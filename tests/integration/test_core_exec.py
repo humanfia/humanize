@@ -800,6 +800,44 @@ def test_strict_cost_caps_refuse_a_route_nobody_prices_before_any_agent_starts(
     assert started(tmp_path) == []
 
 
+def test_a_virtual_entry_pin_does_not_hide_an_unpriced_fallback(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz.coganchor import models, nous
+    from hmz.model.accounts import Model
+    from hmz.model.nous import Nous, chain
+
+    def listed(*_args: object, **_kwargs: object) -> tuple[Model, ...]:
+        return (Model(MODEL, ("low",)), Model("plain", ("low",)))
+
+    monkeypatch.setattr(models, "offered", listed)
+    priced(MODEL)
+    primary = f"{AGENT}:high"
+    fallback = "mcode/plain"
+    nous.put(Nous("smart", graph=chain([primary, fallback])))
+    agents = {"worker": "smart"}
+    checked = Hmz(project).run("goal", "go", agents=agents, budget={"cost": 1})
+    assert checked.holders == {
+        "worker": (
+            Predicted(f"{primary} (via worker=smart)", "start"),
+            Predicted(f"{fallback} (via worker=smart)", "start"),
+        )
+    }
+    setting("strict_cost_caps", value=True)
+    with pytest.raises(Refused, match="mcode/plain "):
+        Hmz(project).run("goal", "go", agents=agents, budget={"cost": 1})
+
+    runner = Runner("goal", agents=agents, workspace=project, budget={"cost": 1})
+    nous.clear("smart")
+    assert [route.split()[0] for route, _, _ in runner.holders()["worker"]] == [
+        primary,
+        fallback,
+    ]
+    with pytest.raises(ModelRefused, match="mcode/plain "):
+        runner.admit()
+    assert not started(tmp_path)
+
+
 def test_strict_cost_caps_refuse_a_fallback_nobody_prices_and_a_harness_that_cannot_count(
     project: Path,
 ) -> None:

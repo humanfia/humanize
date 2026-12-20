@@ -734,3 +734,33 @@ def test_settings_changed_while_running_are_read_again(admin: Path) -> None:
 
     with pytest.raises(Unserved, match="REQUIRE_REVIEW"):
         _agent(fence=_held(writes=True))
+
+
+def test_effort_flag_is_removed_when_returning_to_the_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_answering(*_SAID))
+    session = _agent(effort="").new(tmp_path)
+    list(session.stream("plan", effort="high"))
+    list(session.stream("implement"))
+    hard, default = spawned
+    assert hard.args[hard.args.index("--effort") + 1] == "high"
+    assert "--effort" not in default.args
+    session.close()
+
+
+def test_fixed_rung_model_keeps_its_process_when_a_turn_asks_for_another_effort(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_answering(*_SAID))
+    agent = _agent(model="gemini-3-pro-high", effort="")
+    heard(agent)
+    session = agent.new(tmp_path)
+
+    _turn(session)
+    list(session.stream("second", effort="low"))
+    _turn(session)
+
+    assert len(spawned) == 1
+    assert "--effort" not in spawned[0].args
+    session.close()

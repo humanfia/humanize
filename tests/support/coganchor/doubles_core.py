@@ -98,6 +98,13 @@ class Steered(Turns):
         return f"pursued {objective}"
 
 
+class PromptGoal(Steered):
+    """A driver that implements a goal with one ordinary prompt."""
+
+    def _pursue(self, objective: str) -> str:
+        return self._goal_turn(objective)
+
+
 class Scripted(AgentBase):
     """An agent whose sessions say what `script` says, under whichever backend it is told."""
 

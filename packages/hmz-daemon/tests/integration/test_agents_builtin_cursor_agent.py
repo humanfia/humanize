@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import fence, models
+from hmz.coganchor import fence, models, nous
 from hmz.coganchor.agents import (
     KEEPING,
     Failed,
@@ -906,3 +906,55 @@ def _grok_lists(argv: list[str]) -> str:
     """What Grok Build's `cursor-agent --list-models` prints."""
     del argv
     return _GROK_LISTS
+
+
+def test_turns_check_the_combined_cursor_variant_and_service_tier(
+    spawner: Spawner,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        models,
+        "offered",
+        offering(
+            *(
+                Model(name, ())
+                for name in (*_ACCOUNT, "gpt-5.2-fast", "gpt-5.2-low-fast")
+            )
+        ),
+    )
+    spawner.answering(_turn())
+    session = _cursor(service_tier="fast").new(tmp_path)
+    with pytest.raises(Failed, match="check again"):
+        list(session.stream("unlisted tier", effort="high"))
+    for level in ("low", "auto", None):
+        list(session.stream("go", effort=level))
+    assert [proc.args[proc.args.index("--model") + 1] for proc in spawner.started] == [
+        "gpt-5.2-low-fast",
+        "gpt-5.2-fast",
+        "gpt-5.2-fast",
+    ]
+
+
+def test_a_cursor_stand_in_only_needs_the_variant_the_turn_will_use(
+    spawner: Spawner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(
+        models, "offered", offering(Model("other", ()), Model("other-low", ()))
+    )
+    nous.then("cursor-agent/gpt-5.2", ["cursor-agent/other"])
+    agent = _cursor(effort="high")
+    notices: list[str] = []
+    agent.watch(
+        lambda _a, _s, e: notices.append(e.text) if e.kind == "notice" else None
+    )
+    session = agent.new(tmp_path)
+    session.effort = "low"
+    spawner.answering(_turn())
+    answer = spawner.script
+    spawner.script = lambda proc: (
+        proc.exit(127) if "gpt-5.2-low" in proc.args else answer(proc)
+    )
+    assert session("go") == "done"
+    assert "other-low" in spawner.last.args
+    assert any("cursor-agent/other:low" in line for line in notices)

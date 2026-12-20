@@ -11,11 +11,12 @@ from __future__ import annotations
 import json
 import threading
 from typing import TYPE_CHECKING, Any
+from unittest.mock import Mock
 
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import backends
+from hmz.coganchor import backends, models, nous
 from hmz.coganchor.agents import (
     AcpAgent,
     AcpAgentConfig,
@@ -23,10 +24,11 @@ from hmz.coganchor.agents import (
     Moment,
     ReflectiveTool,
     Unhooked,
+    Unserved,
     driver,
 )
 from hmz.sdk import Hmz
-from tests.support.doubles_agents import MCP, Standins, kinds, standins
+from tests.support.doubles_agents import MCP, OPENCODE_RUN, Standins, kinds, standins
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -167,6 +169,57 @@ def test_an_added_cli_is_driven_by_the_protocol_s_own_driver(acp: Standins) -> N
     assert backends.speaking()["my-agent"] == ("my-agent", "--acp")
     assert driver("my-agent")[0] is AcpAgent
     assert _agent().backend == "my-agent"
+
+
+def test_synthetic_catalogue_accepts_the_configured_effort(acp: Standins) -> None:
+    agent = AcpAgent(
+        AcpAgentConfig(cli="my-agent", model="as configured", effort="high")
+    )
+    session = agent.new()
+    try:
+        assert session("hello") == "hello"
+    finally:
+        session.close()
+
+
+def test_a_named_rung_skips_generic_acp_even_on_a_fallback(
+    acp: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz.harnessdrivers.builtin.claude.claude_agent import (
+        ClaudeCodeAgent,
+        ClaudeCodeAgentConfig,
+    )
+    from hmz.model.accounts import Model
+
+    acp.install("opencode", OPENCODE_RUN)
+    monkeypatch.setattr(
+        models,
+        "offered",
+        Mock(return_value=(Model("first", ("low",)), Model("last", ("high",)))),
+    )
+    nous.then("claude/first", ["my-agent/m", "opencode/last"])
+    session = ClaudeCodeAgent(ClaudeCodeAgentConfig(model="first", effort="")).new()
+    assert list(session.stream("go", effort="high"))[-1].text == "from opencode: go"
+    assert acp.calls("opencode")[0].flag("--variant") == "high"
+    nous.then("claude/first", ["my-agent/m"])
+    with pytest.raises(Failed) as refused:
+        list(session.stream("no route", effort="high"))
+    assert refused.value.fault == "missing"
+    assert not acp.calls("my-agent")
+    assert list(session.stream("default", effort="auto"))[-1].text == "default"
+
+
+def test_direct_acp_session_rejects_named_per_turn_effort(acp: Standins) -> None:
+    session = _agent().new()
+    try:
+        with pytest.raises(Unserved, match="per-turn reasoning effort"):
+            list(session.stream("hello", effort="high"))
+        assert acp.calls("my-agent") == []
+        for accepted in ("auto", "", None):
+            events = list(session.stream("hello", effort=accepted))
+            assert events[-1].text == "hello"
+    finally:
+        session.close()
 
 
 @pytest.mark.usefixtures("daemon", "acp")

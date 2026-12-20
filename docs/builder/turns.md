@@ -69,6 +69,7 @@ function = "__init__:finish"
 | `harness_runtime=` | Where the agent's CLI runs when the turn works on another machine: an `Env`, a `Machine`, or `None` to let Humanize choose. See [Where the harness runs](#where-the-harness-runs). |
 | `output_schema=` | A pydantic model to get back instead of text. See [Typed answers](shapes.md). |
 | `budget=` | A `Budget` for this turn alone. |
+| `effort=` | [Switch effort for one turn](#switch-effort-for-one-turn) without changing the agent's default. |
 
 Run the flow from the CLI:
 
@@ -223,6 +224,22 @@ Set at least one of `duration`, `cost`, or `output_tokens` on `Budget`:
 - Leave `graceful=True` (the default) to let a turn finish and return normally when it hits its own limit.
 - Check `spent.own` when catching `BudgetExceeded`. `True` means only this turn's budget ran out, so the flow can take another turn in the session; `False` means the flow's or caller's budget is spent.
 
+## Switch effort for one turn
+
+Choose a rung from the [harness's ladder](../reference/agents.md#effort-ladders) for one call to `run`. The choice covers the whole call, including a [goal](goals.md), steers and any continuation requested by a `STOP` hook.
+
+```python
+await coder.run(f"Plan how to {task}", session=session, effort="high")
+await coder.run("Implement the plan.", session=session, effort="low")
+await coder.run("Summarize the changes.", session=session)
+```
+
+The last turn inherits the conversation's setting. Passing `None` or `""` does the same. Pass `"auto"` for the harness default. A generic `acp` role or `Outworlder` ignores `"auto"` and rejects named rungs.
+
+A fixed-rung model ID takes precedence, followed by a [nous](../user/nous.md) node pin and then an explicit role setting. A virtual role's entry pin applies only to that node. Unpinned fallbacks translate the effort to their harness's ladder.
+
+For a named request, Humanize checks the ladder and looks for an eligible model before placement, session opening or hooks. It skips candidates whose cached model list rules out the effective rung. If none can serve it, `HarnessMissing` leaves the session and pending forks unchanged. Use **check again** under the account's models to refresh a stale list. Later turns, forks and saved flow state keep their own settings.
+
 ## Steer a running turn
 
 Call `steer` on an agent with `SteeringAgentMixin` to send words into a running turn.
@@ -275,14 +292,15 @@ Import turn exceptions from `hmz.flows`.
 | `CapabilityNotGranted` | The prompt starts with `/goal` or `/loop` and the role lacks the mixin. See [Goals](goals.md). |
 | `BudgetExceeded` | A budget over the turn is spent, before or during the turn. A flow's budget, once spent, stays spent. |
 | `FlowCancelled` | The epic, or the flow that called this one, has already ended. `spawn` and `steer` raise it too. |
-| `UnsupportedOperation` | The harness cannot do this, such as carry the session to another machine, or run where `harness_runtime` asks. |
+| `UnsupportedOperation` | The harness cannot do this, such as carry the session to another machine, run where `harness_runtime` asks, or take a named `effort` (other than `""` or `"auto"`) on an `Outworlder` or generic `acp` role. |
+| `ValueError`, `TypeError` | `effort` is not on the harness's ladder (`ValueError`), or `effort` is neither `None` nor a `str` (`TypeError`). |
 | `OutputSchemaError` | The answer does not fit `output_schema`. |
-| `HarnessNotInstalled`, `HarnessMissing`, `HarnessSandboxed` | The CLI is not installed where it is to run, would not start, or could not be held to the role's permission there. |
+| `HarnessNotInstalled`, `HarnessMissing`, `HarnessSandboxed` | The CLI is missing, cannot start or cannot enforce the role's permission. `HarnessMissing` also covers a nous with no model that can serve the requested effort. |
 | `HarnessRefused`, `HarnessThrottled`, `ModelUnavailable` | The provider refused the credential, the rate or quota, or the model. |
 | `HarnessContended`, `HarnessKilled`, `HarnessDropped` | Another turn held the CLI's local store, the CLI died, or the connection broke. |
 | `HarnessUnrecoverable` | The turn failed for a reason no retry would change. |
 
-Catch `HarnessError` to handle any failed turn. Every exception in the table except `CapabilityNotGranted`, `BudgetExceeded`, and `FlowCancelled` inherits from `HarnessError`. This example falls back to a `backup` role when throttled:
+Catch `HarnessError` to handle any failed turn. Every exception in the table except `CapabilityNotGranted`, `BudgetExceeded`, `FlowCancelled`, `ValueError`, and `TypeError` inherits from `HarnessError`. This example falls back to a `backup` role when throttled:
 
 ```python
 from hmz.flows import HarnessError, HarnessThrottled

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import AnchorConfig, fence, prices
+from hmz.coganchor import AnchorConfig, fence, models, nous, prices, providers
 from hmz.coganchor.agents import (
     Failed,
     Moment,
@@ -36,10 +36,12 @@ from hmz.harnessdrivers.builtin.codex.agent import (
     turning,
 )
 from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
-from hmz.model.budget import Billing, Counting
+from hmz.model.accounts import Model
+from hmz.model.budget import Billing, Counting, Strictness
+from hmz.model.nous import Graph, Node, Nous
 from tests.support import standing
 from tests.support.coganchor.doubles_controller import controlled
-from tests.support.coganchor.doubles_u4 import Process, Spawner, fenceable
+from tests.support.coganchor.doubles_u4 import Process, Spawner, fenceable, offering
 from tests.support.daemon.agents_helpers import (
     CodexServer as _Server,
 )
@@ -2225,6 +2227,272 @@ def test_model_and_effort_move_the_next_turns(
     assert _native(session, "/model") == "model gpt-y, effort medium"
 
 
+def _met(proc: Process, thread: str, turn: str) -> None:
+    proc.say(
+        {
+            "method": "thread/goal/updated",
+            "params": {"threadId": thread, "goal": {"status": "complete"}},
+        }
+    )
+    _says(_message("met it"), total=(5, 21))(proc, thread, turn)
+
+
+@pytest.mark.parametrize(
+    ("configured", "agent_effort", "expected"),
+    [
+        (None, "", "high"),
+        ("low", "", "high"),
+        (None, "low", "low"),
+    ],
+)
+def test_goal_turn_effort_follows_role_precedence(
+    spawner: Spawner,
+    server: _Server,
+    tmp_path: Path,
+    configured: str | None,
+    agent_effort: str,
+    expected: str,
+) -> None:
+    server.configured_effort = configured
+    server.turns = [_met]
+    session = _agent(effort=agent_effort).new(tmp_path)
+    assert session.pursue("ship it", effort="high") == "met it"
+    session("after")
+    assert server.ran == [("gpt-x", expected), ("gpt-x", agent_effort or configured)]
+    assert session.effort == agent_effort
+
+
+def test_pinned_goal_stream_and_fork_use_one_thread(
+    server: _Server, tmp_path: Path
+) -> None:
+    nous.put(Nous("pinned", graph=Graph("p", (Node("p", use="codex/gpt-x:low"),))))
+    nous.put(Nous("nested", graph=Graph("p", (Node("p", use="pinned"),))))
+    agent = _agent(effort="low", nous="nested")
+    session = agent.new(tmp_path)
+    list(session.stream("plan", effort="high"))
+    thread = session.id
+    assert "low" in _native(session, "/effort low")
+    server.turns = [_met]
+    assert session.pursue("ship", effort="high") == "met it"
+    assert session.id == thread
+    assert session.spent().output == agent.spent().output == 21
+    session.fork()("after")
+    assert server.called("thread/fork")[-1]["threadId"] == thread
+    assert server.ran == [("gpt-x", "low")] * 3
+
+
+@pytest.mark.parametrize("other", ["codex/gpt-y:high", "codex@beta/gpt-x:high"])
+def test_balanced_goals_use_the_selected_accounts_pin(
+    server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, other: str
+) -> None:
+    providers.add("codex", "beta")
+
+    def listed(_cli: str, provider: str = "") -> tuple[Model, ...]:
+        return (
+            Model("gpt-x", ("high",) if provider else ("low",)),
+            Model("gpt-y", ("high",)),
+        )
+
+    monkeypatch.setattr(models, "offered", listed)
+    node = Node("p", balance="round-robin", among=(("codex/gpt-x:low", 1), (other, 1)))
+    nous.put(Nous("mix", graph=Graph("p", (node,))))
+    agent = _agent(nous="mix", effort="low")
+    server.turns = [_met, _met, _met]
+    first, second = agent.new(tmp_path), agent.new(tmp_path)
+    for session in (first, second, second):
+        assert session.pursue("ship", effort="medium") == "met it"
+    model = other.partition("/")[2].partition(":")[0]
+    assert server.ran == [("gpt-x", "low"), (model, "high"), (model, "high")]
+    assert len(server.called("thread/start")) == 2
+
+
+def test_skipping_an_ineligible_model_does_not_spend_the_balance_attempt(
+    server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
+    node = Node(
+        "p",
+        balance="round-robin",
+        among=(("codex/gpt-x", 1), ("codex/gpt-y", 1)),
+        spread=1,
+    )
+    nous.put(Nous("pool", graph=Graph("p", (node,))))
+    session = _agent(nous="pool").new(tmp_path)
+    server.turns = [_met]
+    assert session.pursue("ship", effort="high") == "met it"
+    assert server.ran == [("gpt-y", "high")]
+
+
+def test_invalid_goal_pin_never_starts_a_server(
+    spawner: Spawner, tmp_path: Path
+) -> None:
+    node = Node("p", balance="round-robin", among=(("codex/gpt-x:ultracode", 1),))
+    nous.put(Nous("bad", graph=Graph("p", (node,))))
+    with pytest.raises(Failed) as raised:
+        _agent(nous="bad").new(tmp_path).pursue("ship", effort="high")
+    assert raised.value.fault == "missing"
+    assert not _servers(spawner)
+
+
+def test_goal_fallback_keeps_watchers_usage_and_turn_ownership(
+    server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
+    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    server.turns = [_met]
+    agent = _agent()
+    session = agent.new(tmp_path)
+    events: list[str] = []
+
+    def watch(_who: Any, where: Any, event: Any) -> None:
+        if where is session:
+            events.append(event.kind)
+        if event.kind == "text":
+            for rung in (None, "medium"):
+                with pytest.raises(RuntimeError, match="still being taken"):
+                    next(session.stream("overlap", effort=rung))
+            events.append("checked")
+
+    agent.watch(watch)
+    assert session.pursue("ship", effort="high") == "met it"
+    assert events == ["begins", "text", "checked", "result", "ends"]
+    assert session.spent().output == 21
+    assert server.called("thread/goal/set") == [
+        {"threadId": "th-1", "objective": "ship"}
+    ]
+    session("after")
+    assert server.ran == [("gpt-y", "high"), ("gpt-x", None)]
+
+
+def test_interrupted_goal_on_a_fallback_leaves_the_next_turn_alone(
+    server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
+    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    server.turns = [_met]
+    agent = _agent()
+    session = agent.new(tmp_path)
+    notices: list[str] = []
+
+    def interrupt(_who: Any, where: Any, event: Any) -> None:
+        if where is session and event.kind == "text" and not notices:
+            session.interrupt(why="enough")
+        if event.kind == "notice":
+            notices.append(event.text)
+
+    agent.watch(interrupt)
+    session.pursue("ship", effort="high")
+    assert "turn cut off: enough" in notices
+    session("next")
+    assert server.ran == [("gpt-y", "high"), ("gpt-x", None)]
+
+
+def test_turn_effort_returns_to_the_native_chat_setting(
+    server: _Server, tmp_path: Path
+) -> None:
+    session = _agent().new(tmp_path)
+    assert "medium" in _native(session, "/effort medium")
+    list(session.stream("plan", effort="high"))
+    list(session.stream("summarize", effort="auto"))
+    session("continue")
+    assert server.ran == [("gpt-x", "high"), ("gpt-x", None), ("gpt-x", "medium")]
+    assert session.effort == "medium"
+
+
+def test_session_effort_replaces_the_agent_default_before_a_turn_request(
+    server: _Server, tmp_path: Path
+) -> None:
+    session = _agent(effort="high").new(tmp_path)
+    session.effort = "low"
+    for level in ("low", "high", "auto"):
+        list(session.stream("pinned", effort=level))
+    session.effort = "auto"
+    for level in ("low", None, "auto"):
+        list(session.stream("unpinned", effort=level))
+    assert [effort for _, effort in server.ran] == ["low"] * 4 + [None, None]
+
+
+def test_native_and_session_effort_replace_each_other(
+    server: _Server, tmp_path: Path
+) -> None:
+    session = _agent(effort="high").new(tmp_path)
+    session.effort = "high"
+    assert "effort low" in _native(session, "/effort low")
+    session("native")
+    assert "effort medium" in _native(session, "/effort medium")
+    session.effort = ""
+    session("agent default")
+    assert server.ran == [("gpt-x", "low"), ("gpt-x", "high")]
+
+
+def test_native_effort_reports_the_next_turn_even_with_a_turn_request(
+    server: _Server, tmp_path: Path
+) -> None:
+    session = _agent().new(tmp_path)
+    *_, reply = session.stream("/effort low", native=True, effort="high")
+    assert "effort low" in reply.text
+    session("next")
+    assert server.ran == [("gpt-x", "low")]
+
+
+def test_live_model_checks_prompts_and_goals_but_not_settings(
+    server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(models, "offered", offering(Model("gpt-y", ("low",))))
+    session = _agent(effort="high").new(tmp_path)
+    assert "gpt-y" in _native(session, "/model gpt-y")
+    session("inherited")
+    with pytest.raises(Failed, match="check again"):
+        list(session.stream("too-high", effort="high"))
+    with pytest.raises(Failed) as raised:
+        session.pursue("goal-too-high", effort="high")
+    assert raised.value.fault == "missing"
+    assert "effort low" in _native(session, "/effort low")
+    session("recovered")
+    assert server.ran == [("gpt-y", "high"), ("gpt-y", "low")]
+
+
+def test_native_file_and_skill_inputs_survive_effort_fallback(
+    server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
+    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    server.skills = [{"name": "lint", "path": "/s/lint/SKILL.md"}]
+    (tmp_path / "README.md").write_text("hello")
+    session = _agent().new(tmp_path)
+    for prompt in (
+        "@README.md $lint",
+        "/tmp/report.txt summarize",
+        "/README.md summarize",
+    ):
+        list(session.stream(prompt, effort="high", native=True))
+    assert server.ran == [("gpt-y", "high")] * 3
+    assert [one["type"] for one in server.called("turn/start")[0]["input"]] == [
+        "text",
+        "skill",
+        "mention",
+    ]
+
+
+def test_stand_in_rechecks_permissions_and_stops_every_server(
+    spawner: Spawner, server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
+    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    agent = _agent(web_search=True)
+    session = agent.new(tmp_path)
+    list(session.stream("allowed", effort="high"))
+    agent.reconfigure(replace(agent.config, web_search=False))
+    list(session.stream("revoked", effort="high"))
+    first, second = _servers(spawner)
+    assert 'web_search="live"' in first.args
+    assert 'web_search="disabled"' in second.args
+    assert server.ran == [("gpt-y", "high")] * 2
+    agent.stop()
+    assert first.returncode is not None
+    assert second.returncode is not None
+
+
 def test_an_effort_codex_has_no_word_for_is_refused_and_left(
     spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
@@ -2254,3 +2522,94 @@ def test_a_path_is_not_a_command(
     _native(_agent().new(tmp_path), "/usr/bin/env is odd")
     (turned,) = server.called("turn/start")
     assert turned["input"] == [{"type": "text", "text": "/usr/bin/env is odd"}]
+
+
+def test_goal_fallback_skips_accounted_codex(
+    server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz.harnessdrivers.builtin.claude.claude_agent import (
+        ClaudeCodeAgent,
+        ClaudeCodeAgentConfig,
+    )
+    from hmz.model.accounts import Provider
+
+    gateway = Provider(
+        cli="codex",
+        name="gw",
+        way="openai-gateway",
+        env={"CODEX_PROVIDER_URL": "http://127.0.0.1:9", "OPENAI_API_KEY": "k"},
+    )
+
+    def find(cli: str, name: str) -> Provider | None:
+        return gateway if (cli, name) == ("codex", "gw") else None
+
+    monkeypatch.setattr(providers, "find", find)
+    monkeypatch.setattr(models, "offered", offering(Model("claude-stand-in", ("low",))))
+    nous.then("claude/claude-stand-in", ["codex@gw/gpt-y"])
+    agent = ClaudeCodeAgent(
+        ClaudeCodeAgentConfig(model="claude-stand-in", effort="", memory=False)
+    )
+    agent.strictness = Strictness.ACCOUNTED
+    session = agent.new(tmp_path)
+    with pytest.raises(Failed) as raised:
+        session.pursue("ship", effort="high")
+    assert raised.value.fault == "missing"
+    assert not server.called("thread/goal/set")
+    assert not server.called("turn/start")
+
+
+@pytest.mark.parametrize("inherited", ["high", "medium"])
+def test_same_model_downstream_pin_beats_inherited_effort(
+    server: _Server,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    inherited: str,
+) -> None:
+    monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
+    nous.put(
+        Nous(
+            "same-pin",
+            graph=Graph(
+                "a",
+                (
+                    Node("a", use="codex/gpt-x", on=(("missing", "b"),)),
+                    Node("b", use="codex/gpt-x:low"),
+                ),
+            ),
+        )
+    )
+    agent = _agent(nous="same-pin")
+    session = agent.new(tmp_path)
+    session.effort = inherited
+    list(session.stream("plan", effort="high"))
+    assert server.ran == [("gpt-x", "low")]
+
+
+def test_fork_after_effort_fallback_continues_parent_thread(
+    server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        models,
+        "offered",
+        offering(Model("gpt-x", ("low",)), Model("gpt-y", ("low", "high"))),
+    )
+    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    session = _agent().new(tmp_path)
+    list(session.stream("plan", effort="high"))
+    child = session.fork()
+    for effort in ("high", "low", "high"):
+        list(child.stream("implement", effort=effort))
+    (forked,) = server.called("thread/fork")
+    assert forked["threadId"] == "th-1"
+    assert server.ran == [
+        ("gpt-y", "high"),
+        ("gpt-y", "high"),
+        ("gpt-x", "low"),
+        ("gpt-y", "high"),
+    ]
+    assert [call["threadId"] for call in server.called("turn/start")] == [
+        "th-1",
+        "th-2",
+        "th-3",
+        "th-2",
+    ]

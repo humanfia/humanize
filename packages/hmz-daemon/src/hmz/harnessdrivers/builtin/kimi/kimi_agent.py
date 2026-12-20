@@ -1500,23 +1500,9 @@ class KimiCodeCLISession(SessionBase):
         self._spends(risen)
         return risen
 
-    def _pursue(self, objective: str) -> str:
-        """Runs the turn under a goal of Kimi's own, which its runtime steers until it is met.
-
-        The objective is the prompt as well as the goal, which is what ``/goal`` does: the
-        agent is told what to do, and the runtime is told what it is for.
-
-        Returns:
-          The agent's response once the goal is done with, stripped.
-        """
-        said = ""
-        for event in self._submit(objective, goal=True):
-            # Told to whoever is watching, since a goal does not run through `stream`: it is
-            # one prompt and as many turns of the model as the objective takes.
-            self._agent._heard(event)
-            if event.kind == "result":
-                said = event.text
-        return said.strip()
+    def _pursue(self, objective: str) -> Iterator[Event]:
+        """Set the session goal and submit its objective as the first prompt."""
+        return self._submit(objective, goal=True)
 
     def _fork(self, whence: str) -> str:
         """Cuts a second conversation from one the daemon is holding, as `kimi fork` does.

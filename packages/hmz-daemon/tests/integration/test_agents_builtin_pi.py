@@ -373,6 +373,24 @@ def test_hooks_may_change_settings_and_cannot_steer_outside_a_turn(
     assert not [cmd for cmd in _told(spawned[-1].told) if cmd["type"] == "steer"]
 
 
+def test_a_late_line_begins_a_new_turn_at_the_conversation_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, levels = thinking_rpc(monkeypatch)
+    agent = _agent(effort="")
+    session = agent.new(tmp_path)
+
+    def late(occasion: Occasion) -> None:
+        if occasion.prompt == "first":
+            with pytest.raises(BetweenTurns):
+                session.interject("late")
+
+    agent.hooks.on(Moment.STOP, late)
+    list(session.stream("first", effort="high"))
+    session("late")
+    assert levels == ["high", "medium"]
+
+
 def test_a_fallback_fork_keeps_the_stand_ins_default(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

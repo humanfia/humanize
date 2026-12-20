@@ -579,10 +579,10 @@ async def shared(
     coder = agents["coder"]
     looker = coder.derive(permission=READING)
     narrow = await looker.spawn()
-    await coder.run("x", session=narrow)
+    await coder.run("x", session=narrow, effort="high")
     await looker.run("y", session=narrow)
     wide = await coder.spawn()
-    await looker.run("z", session=wide)
+    await looker.run("z", session=wide, effort="low")
 
 
 async def test_a_session_runs_under_the_agent_it_was_spawned_by_whichever_runs_it() -> (
@@ -591,6 +591,11 @@ async def test_a_session_runs_under_the_agent_it_was_spawned_by_whichever_runs_i
     coder = FakeAgentDriver()
 
     await run_fake(shared, agents={"coder": coder})
+
+    assert [[r.effort for r in s.requests] for s in coder.sessions] == [
+        ["high", None],
+        ["low"],
+    ]
 
     assert [session.permission for session in coder.sessions] == [
         READING,

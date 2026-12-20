@@ -221,6 +221,31 @@ def children() -> Iterator[tuple[psutil.Process, str]]:
         yield one, " ".join(argv)
 
 
+#: A fallback for a nous walk that can fail, hang or reply to an OpenCode prompt.
+OPENCODE_RUN = r"""
+import pathlib, time
+
+said = sys.stdin.read()
+note(said)
+fails = pathlib.Path(sys.argv[0]).with_name("fails")
+left = int(fails.read_text()) if fails.exists() else 0
+if left:
+    fails.write_text(str(left - 1))
+    print("opencode: something broke", file=sys.stderr, flush=True)
+    sys.exit(3)
+if said == "hang":
+    time.sleep(600)
+session = flags.get("--session", "ses_stand_in")
+out({"type": "text", "sessionID": session, "part": {"id": "p1", "type": "text",
+                                                    "text": "from opencode: " + said}})
+if said == "busy":
+    time.sleep(600)
+out({"type": "step_finish", "sessionID": session,
+     "part": {"id": "p2", "type": "step-finish", "reason": "stop",
+              "tokens": {"total": 3, "input": 2, "output": 1, "reasoning": 0,
+                         "cache": {"read": 0, "write": 0}}}})
+"""
+
 #: What a stand-in asks an OpenAI-compatible endpoint with, put beside its body: `chatted`
 #: streams one Chat Completions turn from wherever it is pointed and says what came back.
 CHATTING = r"""
