@@ -1,7 +1,7 @@
 # Checks that the release App can make what a release makes -- an annotated tag and a branch -- at
 # the tip of a branch a release comes from, without making a release: dispatched by hand
 # (`gh workflow run release-app.yml -f branch=release/0.4`), in environment `release`, which holds
-# the App's key and asks a maintainer's approval. The refs are named
+# the App's key. The refs are named
 # `app-check/<run id>-<attempt>`, outside `v*` and `release/*`; it deletes the ones it made, and
 # fails if one cannot be deleted. docs/maintainer/releasing.md has the rest.
 

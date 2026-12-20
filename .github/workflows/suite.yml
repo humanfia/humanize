@@ -3,7 +3,7 @@
 #
 # - pr-check.yml, on a pull request: on Linux alone, and only what the change could alter, so a
 #   pull request merges in minutes;
-# - full-check.yml, every night on `main` and by hand: all of it, on every system;
+# - full-check.yml, every night on `main`, on pushes to `release/*`, and by hand: all of it, on every system;
 # - publish.yml, on a release's dispatch: all of it, before anything is built to be published.
 #
 # `full` runs all of it. Otherwise the `plan` job reads what the change touched against the

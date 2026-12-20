@@ -1,14 +1,14 @@
 # Everything suite.yml holds, on every system, whatever the change touched: every night on `main`,
-# and by hand on any branch (`gh workflow run full-check.yml --ref <it>`). What only the full
-# matrix catches is fixed forward on `main`. A release runs the same matrix itself, on the commit
-# it releases (publish.yml), so a release branch needs no run of its own. One full run at a time
-# with publish.yml, the others waiting their turn: a full run asks for up to 4 macOS jobs, and the
-# organisation runs at most 5. Its runs on `main` write the caches pull requests read.
-# docs/maintainer/ci.md has the rest.
+# on every push to `release/*`, and by hand on any branch (`gh workflow run full-check.yml --ref <it>`).
+# What only the full matrix catches is fixed forward on `main`. Each branch runs one full check at a
+# time, with a newer run replacing the previous one on the same branch. Its runs on `main` write the
+# caches pull requests read. docs/maintainer/ci.md has the rest.
 
 name: full-check
 
 on:
+  push:
+    branches: ["release/*"]
   schedule:
     # 10:17 UTC: off the hour, when GitHub's scheduled runs can be delayed.
     - cron: "17 10 * * *"
@@ -16,12 +16,10 @@ on:
 
 permissions: {}
 
-# Shared with publish.yml. One run at a time; `queue: max` lets up to 100 wait, in the order they
-# began waiting, where the default would let a third one cancel the second, and none is cancelled
-# half-way, a release least of all.
+# Per-branch concurrency: a newer push or dispatch on the same branch cancels an earlier run.
 concurrency:
-  group: full-matrix
-  queue: max
+  group: full-check-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   suite:
