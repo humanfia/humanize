@@ -51,6 +51,7 @@ from hmz.model.nous import (
     Node,
     Nous,
     Strategy,
+    bare,
     chain,
     comes_round,
     counted,
@@ -80,6 +81,7 @@ __all__ = [
     "Walk",
     "answers",
     "book",
+    "candidates",
     "check",
     "checked",
     "clear",
@@ -91,6 +93,7 @@ __all__ = [
     "reads",
     "renamed",
     "retrying",
+    "routed",
     "rule",
     "rung",
     "started",
@@ -788,6 +791,7 @@ class Walk:
         clock: Callable[[], float] = time.monotonic,
         rules: Mapping[str, Nous] | None = None,
         prices: Listing | None = None,
+        checking: bool = False,
     ) -> None:
         """Begins a walk of one nous.
 
@@ -801,10 +805,12 @@ class Walk:
             now.
           prices: The price list a balance picking the cheapest member reads, as the run the
             turn is of read it as it started; None for the list as it is kept.
+          checking: Visit possible candidates without retrying or making balance picks.
         """
         self._memo = memo if memo is not None else {}
         self._clock = clock
         self._prices = prices
+        self._checking = checking
         self._attempts = 0
         self._last: Run | Wait | None = None
         self._picks: list[tuple[str, str]] = []
@@ -879,7 +885,7 @@ class Walk:
                 attempt += 1
                 if attempt > 1:
                     answer = answers(fault)
-                    if answer.held or attempt - 1 > own.tries:
+                    if self._checking or answer.held or attempt - 1 > own.tries:
                         break
                     waiting = max(waits(own.policy, attempt), answer.least)
                     ends = self._clock() + waiting
@@ -917,6 +923,10 @@ class Walk:
         self, node: Node, above: tuple[str, ...], deadline: float | None, before: str
     ) -> Generator[Run | Wait, str, tuple[str, bool]]:
         """Tries the members of a balance node, picked by its strategy, until one answers."""
+        if self._checking:
+            for name in node.names():
+                yield from self._nous(name, above, deadline, before)
+            return "missing", False
         key = ">".join((*above, node.id))
         left: list[tuple[str, int]] = list(node.among)
         fault = before
@@ -966,6 +976,14 @@ class Walk:
         return "missing", False
 
 
+def candidates(root: str, rules: Mapping[str, Nous] | None) -> Iterable[str]:
+    """Follow missing edges without spending retries, deadlines or balance picks."""
+    checking = Walk(root, rules=rules, checking=True, clock=lambda: 0.0)
+    while (step := checking.next("missing", skipped=True)) is not None:
+        if isinstance(step, Run):
+            yield step.nous
+
+
 def walk(
     root: str,
     *,
@@ -1003,9 +1021,9 @@ def reachable(root: str, rules: Mapping[str, Nous]) -> tuple[str, ...]:
     Each is named as the agent taking the turn there is configured
     (`hmz.coganchor.agents.base.AgentBase.stand_in`): the agent itself at its own nous and
     at that nous without its effort; elsewhere one at the harness, account and model the nous
-    names, at the effort it names or else at the agent's own carried down that harness's
-    ladder (:func:`rung`). A nous no agent can be configured at -- a harness there is none of,
-    an effort its harness has no word for -- is no route; a turn is carried past it with the
+    names. Only a concrete root carries its effort down the ladder. A virtual root's
+    entry pin belongs to that node alone. An unknown harness or an unsupported
+    effort is no route; a turn is carried past it with the
     fault of the try that failed last, which is taken here to be any fault, so every edge out
     of it is followed. Two routes alike in harness, account, model and effort are one.
 
@@ -1023,6 +1041,8 @@ def reachable(root: str, rules: Mapping[str, Nous]) -> tuple[str, ...]:
         start at, which no agent is configured at (:func:`entry`).
     """
     own = entry(root, rules)
+    if "/" not in root:
+        own = bare(own) or own
     routes: dict[str, None] = {}
     # What a walk of a nous may fail with, and whether it looks at the clock anywhere, by how
     # deep it is walked: worked out once so, unless a nous on its own way round was cut short
@@ -1103,15 +1123,33 @@ def _stood(place: str, own: str) -> str:
     now = backends.named(backend)
     if now is None:
         return ""
-    if not effort or effort == AUTO:
-        was, _, held = own.partition("/")
-        thinks = parted(held)[1]
-        effort = rung(
-            backends.named(was.partition("@")[0]), now, "" if thinks == AUTO else thinks
-        )
-    elif not now.takes(effort):
-        return ""
-    return spec(now.name, model, account, effort)
+    was, _, held = own.partition("/")
+    level = routed(backends.named(was.partition("@")[0]), now, effort, parted(held)[1])
+    return spec(now.name, model, account, level) if now.takes(level) else ""
+
+
+def routed(
+    was: Profile | None,
+    now: Profile | None,
+    pin: str,
+    role: str,
+    *,
+    session: str | None = None,
+    requested: str | None = None,
+) -> str:
+    """Resolve one step without changing its identity or the conversation.
+
+    A node pin is already in the target ladder. A session setting replaces the role
+    default. Either can leave the choice to the turn by asking for `auto`.
+    """
+    if pin and pin != AUTO:
+        return pin
+    level = session or role
+    if requested and (not level or level == AUTO):
+        level = requested
+    if not level or level == AUTO or now is None:
+        return level
+    return rung(was, now, level)
 
 
 #: The words a ladder here has for not thinking at all, always its last rung where it has one.

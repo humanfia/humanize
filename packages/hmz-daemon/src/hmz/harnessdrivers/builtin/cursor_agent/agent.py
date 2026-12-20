@@ -939,11 +939,17 @@ class CursorAgent(AgentBase):
             offered that it is not offered at this rung or on this service.
         """
         super()._serves(config)
-        grok, listed = _asked(config.provider)
+        self._check_model(config.model, config.effort)
+
+    def _fixed_effort(self) -> str:
+        return _carried(self.config.model)
+
+    def _check_model(self, model: str, effort: str) -> None:
+        grok, listed = _asked(self.config.provider)
         spelled(
-            config.model,
-            config.effort,
-            fast=config.service_tier == _FAST,
+            model,
+            effort,
+            fast=self.config.service_tier == _FAST,
             listed=listed,
             grok=grok,
         )

@@ -63,10 +63,11 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor.beneath import Resolved
 from hmz.coganchor.launch import popen
+from hmz.model.accounts import AUTO
 
 from .background import BackgroundWait
 from .base import AgentBase, SessionBase, _within
-from .config import AgentConfig
+from .config import AgentConfig, Unserved
 from .event import Event, Failed, Saying, Unrecoverable
 from .session import _ended
 from .watchdog import Watchdog
@@ -1379,6 +1380,13 @@ class AcpAgent(AgentBase):
                 "/settings, then add, then `a CLI of your own` is where one is written down"
             )
         return found
+
+    def _turn_effort(self, effort: str | None) -> str | None:
+        """Generic ACP backends accept no per-turn reasoning effort."""
+        rung = self._thinks(effort)
+        if rung is None or rung == AUTO:
+            return None
+        raise Unserved(f"{self.backend} does not take per-turn reasoning effort")
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> AcpSession:
         """Opens a new conversation, in the directory it is given or in this one."""

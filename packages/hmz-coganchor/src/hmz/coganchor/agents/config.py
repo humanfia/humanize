@@ -29,11 +29,37 @@ __all__ = [
     "Unfenced",
     "Unserved",
     "anchored",
+    "checked_effort",
 ]
 
 
 class Unserved(ValueError):  # noqa: N818  -- what the setting is here, not what went wrong
     """Raised for a setting this backend has no way of carrying."""
+
+
+def checked_effort(backend: str, effort: object) -> str | None:
+    """Check a backend rung, keeping an explicit `auto` distinct from inheritance.
+
+    Raises:
+      TypeError: If the request is neither a string nor None.
+      Unserved: If the backend has a ladder and the rung is absent from it.
+    """
+    if effort is None:
+        return None
+    if not isinstance(effort, str):
+        raise TypeError("effort must be a str or None")
+    if not effort:
+        return None
+
+    from hmz.coganchor import backends
+
+    profile = backends.named(backend)
+    if profile is not None and not profile.takes(effort):
+        raise Unserved(
+            f"{profile.name} cannot be asked to think at {effort!r}; expected one of "
+            f"{', '.join(profile.efforts)}"
+        )
+    return effort
 
 
 class Unfenced(Unserved):

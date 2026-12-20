@@ -496,6 +496,12 @@ An `-a` spec sets only the harness, `provider`, `model` and `effort`, or `nous` 
 
 Assign `agent.effort = "low"` or `session.effort = "max"` between turns to change effort for subsequent turns. Set `""` on an agent to revert to its configured effort, or on a session to revert to the agent's effort; set `"auto"` on a session to restore the harness's default even when the agent configures an effort. An unknown rung raises `Unserved`.
 
+Pass `effort=` to `session.stream` or `session.pursue` for one turn or goal. Omit it or pass `None` or `""` to inherit the conversation setting. Pass `"auto"` for the harness default. A fixed-rung model or a node pin takes precedence. A virtual entry pin applies only at that node.
+
+On an unpinned route, `session.effort` replaces the agent's setting. A named setting wins over a turn request. Setting `session.effort = "auto"` lets the turn choose even when the agent sets a rung. In Codex, a native `/effort` command and an assignment to `session.effort` replace each other. A turn request can temporarily override a native choice when the agent leaves effort open.
+
+Only a named request checks each candidate's effective rung against the account's cached model list, including a model chosen by a native `/model` command. Ineligible models are skipped for this turn. Drivers still enforce their own model and tier restrictions on every turn.
+
 ### Budget and Allowance
 
 | Class | Caps | Fields |

@@ -975,6 +975,7 @@ class Runner:
                     elsewhere=elsewhere,
                     fenceless=fenceless,
                     nous=at,
+                    rules=self._rules,
                 )
                 if predicted is not None:
                     said.setdefault(role, []).append((route, *predicted))
@@ -996,6 +997,7 @@ class Runner:
                 elsewhere=elsewhere,
                 fenceless=fenceless,
                 probing=probing,
+                rules=self._rules,
             )
             if why:
                 said.append(f"{self._named}: {role!r}: {why}")
@@ -1182,7 +1184,7 @@ class Runner:
                 counting, why, tier = Counting.EXACT, "", ""
                 if isinstance(driver, FlowHarness):
                     try:
-                        agent = driver.at(one)
+                        agent = driver.at(one, rules=self._rules)
                         if agent is None:
                             continue  # no agent of the role's can take a turn there
                         counting, why = agent.counting, agent.uncounted

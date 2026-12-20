@@ -1187,8 +1187,7 @@ def test_a_strategy_of_ones_own_cannot_take_a_built_in_name() -> None:
 def test_reachable_names_every_route_in_the_order_a_walk_comes_to_it() -> None:
     # Every member of a balance node whatever its strategy and spread, the nous nested in one
     # of them, the `then` of a nous a stand-in takes the turn at, and the root's own `then`:
-    # each as the agent taking the turn there is configured, at the effort the nous names or
-    # else at the agent's own carried down that harness's ladder.
+    # the first member's pin belongs only to it.
     nous.put(Nous("inner", graph=chain(["grok/c", "codex/b"])))
     nous.then("codex/b", ["kimi/k"])
     pool = Node(
@@ -1203,10 +1202,10 @@ def test_reachable_names_every_route_in_the_order_a_walk_comes_to_it() -> None:
     nous.put(Nous("smart", graph=graph, then=chain(["opencode/o:low"])))
     assert nous.reachable("smart", nous.book()) == (
         "claude@team/a:xhigh",
-        "grok/c:xhigh",
-        "codex/b:xhigh",
-        "kimi/k:medium",
-        "dsh/d:low",
+        "grok/c",
+        "codex/b",
+        "kimi/k",
+        "dsh/d",
         "opencode/o:low",
     )
 
