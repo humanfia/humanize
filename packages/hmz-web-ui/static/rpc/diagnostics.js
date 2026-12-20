@@ -1,7 +1,7 @@
 // Unified daemon connection failure explanations, help links, and redacted diagnostics text.
 // Pure functions with no DOM access so views and tests share the same copy and anchor mapping.
 
-import { t } from '../i18n.js'
+import { CATALOGS, t } from '../i18n.js'
 import { PROTOCOL } from './client.js'
 import { routeKind } from './routes.js'
 
@@ -61,6 +61,48 @@ function hasTailscaleRoute(routes = []) {
 }
 
 /**
+ * Checks whether `raw` matches a translation template containing `{placeholder}` tokens.
+ *
+ * @param {string} raw
+ * @param {string} template
+ * @returns {boolean}
+ */
+function matchesTemplate(raw, template) {
+  if (typeof template !== 'string' || !template) return false
+  const parts = template.split(/\{\w+\}/)
+  if (parts.length === 1) return raw.includes(template)
+  let pos = 0
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]
+    if (!part) continue
+    const found = raw.indexOf(part, pos)
+    if (found === -1) return false
+    if (i === 0 && found !== 0) return false
+    pos = found + part.length
+  }
+  const last = parts[parts.length - 1]
+  if (last && !raw.endsWith(last)) return false
+  return true
+}
+
+/**
+ * Checks whether `raw` matches an i18n message key in English or any loaded catalog.
+ *
+ * @param {string} raw
+ * @param {string} key
+ * @returns {boolean}
+ */
+function matchesMessage(raw, key) {
+  if (!raw) return false
+  if (matchesTemplate(raw, key)) return true
+  for (const catalog of Object.values(CATALOGS)) {
+    const entry = catalog[key]
+    if (typeof entry === 'string' && matchesTemplate(raw, entry)) return true
+  }
+  return false
+}
+
+/**
  * Explains a failed daemon connection with a consistent cause, next step, and help link.
  *
  * @param {{name?: string, routes?: string[], state?: string, detail?: string}} entry
@@ -68,6 +110,7 @@ function hasTailscaleRoute(routes = []) {
  */
 export function explainDaemonFailure({ name = '', routes = [], detail = '' } = {}) {
   const raw = String(detail || '')
+  const trimmed = raw.trim()
   const text = raw.toLowerCase()
   const kinds = kindsOf(routes)
   const local = name === 'local'
@@ -90,7 +133,7 @@ export function explainDaemonFailure({ name = '', routes = [], detail = '' } = {
     )
   }
 
-  if (text.includes('needs the secret')) {
+  if (text.includes('needs the secret') || matchesMessage(trimmed, '{route} needs the secret of the daemon it reaches.')) {
     return make(
       'secret-missing',
       t('This route requires the remote daemon secret, but none is saved here.'),
@@ -117,7 +160,12 @@ export function explainDaemonFailure({ name = '', routes = [], detail = '' } = {
     )
   }
 
-  if (text.includes('did not open within 30 seconds') || text.includes('timed out') || text.includes('timeout')) {
+  if (
+    text.includes('did not open within 30 seconds') ||
+    matchesMessage(trimmed, '{route} did not open within 30 seconds.') ||
+    text.includes('timed out') ||
+    text.includes('timeout')
+  ) {
     const anchor =
       primary === 'ssh'
         ? TROUBLESHOOTING_ANCHORS.ssh

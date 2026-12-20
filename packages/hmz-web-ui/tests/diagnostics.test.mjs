@@ -1,15 +1,31 @@
 // Tests for daemon connection failure explanations, troubleshooting links, and redacted diagnostics.
 
+import { languages } from './files.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import {
+const root = { lang: '', dataset: {} }
+Object.assign(globalThis, { document: { documentElement: root } })
+
+const { t } = await import('../static/i18n.js')
+const {
   TROUBLESHOOTING_ANCHORS,
   TROUBLESHOOTING_URL,
   explainDaemonFailure,
   formatDaemonDiagnostics,
-} from '../static/rpc/diagnostics.js'
+} = await import('../static/rpc/diagnostics.js')
+
+await languages()
+
+function written(language, act) {
+  root.lang = language
+  try {
+    return act()
+  } finally {
+    root.lang = ''
+  }
+}
 
 const DOC = readFileSync(new URL('../../../docs/user/troubleshooting.md', import.meta.url), 'utf8')
 
@@ -155,4 +171,72 @@ test('formatDaemonDiagnostics includes structured fields and omits secrets', () 
   assert.match(text, /Cause: /)
   assert.match(text, /Next step: /)
   assert.match(text, new RegExp(`Help: ${TROUBLESHOOTING_URL}#${TROUBLESHOOTING_ANCHORS.tcp}`))
+})
+
+test('localized zh-Hans and zh-Hant frontend error details classify identically to English', () => {
+  const cases = [
+    {
+      name: 'studio',
+      routes: ['tcp://studio.example:41817'],
+      key: '{route} needs the secret of the daemon it reaches.',
+      route: 'tcp://studio.example:41817',
+      kind: 'secret-missing',
+      anchor: TROUBLESHOOTING_ANCHORS.reach,
+    },
+    {
+      name: 'peer',
+      routes: ['p2p'],
+      key: '{route} needs the secret of the daemon it reaches.',
+      route: 'p2p',
+      kind: 'secret-missing',
+      anchor: TROUBLESHOOTING_ANCHORS.reach,
+    },
+    {
+      name: 'devbox',
+      routes: ['ssh://devbox'],
+      key: '{route} did not open within 30 seconds.',
+      route: 'ssh://devbox',
+      kind: 'timeout',
+      anchor: TROUBLESHOOTING_ANCHORS.ssh,
+    },
+    {
+      name: 'studio',
+      routes: ['tcp://studio.tailnet.ts.net:41817'],
+      key: '{route} did not open within 30 seconds.',
+      route: 'tcp://studio.tailnet.ts.net:41817',
+      kind: 'timeout',
+      anchor: TROUBLESHOOTING_ANCHORS.tcp,
+    },
+    {
+      name: 'peer',
+      routes: ['p2p'],
+      key: '{route} did not open within 30 seconds.',
+      route: 'p2p',
+      kind: 'timeout',
+      anchor: TROUBLESHOOTING_ANCHORS.p2p,
+    },
+  ]
+
+  for (const item of cases) {
+    const english = written('en', () => explainDaemonFailure({ name: item.name, routes: item.routes, detail: t(item.key, { route: item.route }) }))
+    assert.equal(english.kind, item.kind)
+    assert.equal(english.anchor, item.anchor)
+
+    for (const locale of ['zh-Hans', 'zh-Hant']) {
+      const detail = written(locale, () => t(item.key, { route: item.route }))
+      assert.notEqual(detail, written('en', () => t(item.key, { route: item.route })), `${locale}: expected translated detail`)
+
+      const localized = written(locale, () => explainDaemonFailure({ name: item.name, routes: item.routes, detail }))
+      assert.equal(localized.kind, english.kind, `${locale} ${item.kind}: ${detail}`)
+      assert.equal(localized.anchor, english.anchor, `${locale} ${item.kind}: anchor`)
+      assert.equal(localized.helpUrl, english.helpUrl, `${locale} ${item.kind}: helpUrl`)
+      assert.notEqual(localized.cause, english.cause, `${locale} ${item.kind}: expected localized cause`)
+      assert.notEqual(localized.nextStep, english.nextStep, `${locale} ${item.kind}: expected localized nextStep`)
+
+      // Also classify localized details when the active UI locale differs (e.g. English).
+      const crossLocale = explainDaemonFailure({ name: item.name, routes: item.routes, detail })
+      assert.equal(crossLocale.kind, english.kind, `cross-locale ${locale} ${item.kind}: ${detail}`)
+      assert.equal(crossLocale.anchor, english.anchor, `cross-locale ${locale} ${item.kind}: anchor`)
+    }
+  }
 })
