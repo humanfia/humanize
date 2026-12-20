@@ -113,6 +113,8 @@ NOT_CONNECTED = {
     "omp.sh": "the install command of `omp`, shown to the user",
     "cursor.com": "the install command of `cursor-agent`, shown to the user",
     "cli.devin.ai": "the install command of `devin`, shown to the user",
+    # A link to the docs shown to the user or copied with diagnostics, which hmz never fetches.
+    "humanfia.ai": "the documentation link shown to the user in daemon failure diagnostics",
 }
 
 
