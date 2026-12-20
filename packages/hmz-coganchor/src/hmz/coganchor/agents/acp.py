@@ -64,6 +64,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from hmz.coganchor.beneath import Resolved
 from hmz.coganchor.launch import popen
 
+from .background import BackgroundWait
 from .base import AgentBase, SessionBase, _within
 from .config import AgentConfig
 from .event import Event, Failed, Saying, Unrecoverable
@@ -1131,6 +1132,7 @@ class AcpSession(SessionBase):
         # conversation does not survive -- the protocol's only way to open a session
         # opens a new one -- which is what it says before it does it.
         with Watchdog(self, riding=lambda: link.proc) as watch:
+            baseline = BackgroundWait.snapshot_children(link.proc)
             try:
                 at = link.send(
                     "session/prompt",
@@ -1189,6 +1191,8 @@ class AcpSession(SessionBase):
                     "\n".join(said),
                     f"the turn ended on {why}",
                 )
+            if not self._cutting() and not self._agent.stopped:
+                BackgroundWait.await_children(self, link.proc, baseline)
         yield Event(kind="result", text="\n".join(said).strip())
 
     def interject(self, text: str) -> None:

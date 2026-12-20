@@ -35,6 +35,7 @@ import yaml
 from hmz.harnessdrivers.engine import (
     AgentBase,
     AgentConfig,
+    BackgroundWait,
     Event,
     Failed,
     Saying,
@@ -516,6 +517,8 @@ class DshSession(SessionBase):
         try:
             self._require_key(session_id)
             harness = self._running()
+            runtime_proc = _runtime_proc(harness)
+            baseline = BackgroundWait.snapshot_children(runtime_proc)
             with harness.client.subscribe_session_notifications(
                 session_id
             ) as subscribed:
@@ -604,6 +607,12 @@ class DshSession(SessionBase):
                             and payload.get("status") == "idle"
                         ):
                             break
+                    if (
+                        runtime_proc is not None
+                        and not self._cutting()
+                        and not self._agent.stopped
+                    ):
+                        BackgroundWait.await_children(self, runtime_proc, baseline)
 
             # A runtime that fell idle without closing its last message still said what it
             # said, and words held back for a boundary that never came would be swallowed.
@@ -1097,6 +1106,22 @@ def _harness_type() -> Callable[..., _Harness]:
             raise
         raise ModuleNotFoundError(_EXTRA) from why
     return cast("Callable[..., _Harness]", vars(module)["DeepSeekHarness"])
+
+
+def _runtime_proc(harness: object) -> subprocess.Popen[str] | None:
+    """Returns the SDK runtime's local subprocess handle when exposed, else None."""
+    for owner in (harness, getattr(harness, "client", None)):
+        if owner is None:
+            continue
+        for attr in ("_process", "process", "_proc"):
+            candidate = getattr(owner, attr, None)
+            if (
+                candidate is not None
+                and hasattr(candidate, "pid")
+                and hasattr(candidate, "poll")
+            ):
+                return cast("subprocess.Popen[str]", candidate)
+    return None
 
 
 def _runtime_args() -> tuple[str, ...]:
