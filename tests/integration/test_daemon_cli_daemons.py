@@ -23,8 +23,8 @@ import pytest
 
 from hmz import cli
 from hmz.sdk.client import Client
-from tests.homes import places
-from tests.integration.doubles_daemon import hosting, project, serve_tcp, until
+from tests.support.doubles_daemon import hosting, project, serve_tcp, until
+from tests.support.homes import places
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

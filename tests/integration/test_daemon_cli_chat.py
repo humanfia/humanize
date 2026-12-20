@@ -22,8 +22,8 @@ from hmz.model.figures import money
 from hmz.places import machine
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
-from tests.integration.doubles_core import AGENT, MODEL, install, started
-from tests.integration.doubles_daemon import until
+from tests.support.doubles_core import AGENT, MODEL, install, started
+from tests.support.doubles_daemon import until
 
 if TYPE_CHECKING:
     from pathlib import Path

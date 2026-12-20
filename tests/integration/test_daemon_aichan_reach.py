@@ -24,8 +24,8 @@ from hmz.rpc import PROTOCOL, Peer, RpcError
 from hmz.rpc.pipe import SocketPipe
 from hmz.runtime.epic import Epic, every, read
 from hmz.runtime.flowing.index import kept
-from tests.integration.doubles_core import AGENT, install, write_flow
-from tests.integration.doubles_daemon import WAITS, hosting, until, written
+from tests.support.doubles_core import AGENT, install, write_flow
+from tests.support.doubles_daemon import WAITS, hosting, until, written
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

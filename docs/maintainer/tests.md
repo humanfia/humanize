@@ -1,36 +1,44 @@
 ---
 title: Where a test goes
-description: Put a Python test in the one directory that decides when it runs.
+description: Put a Python test in the directory that matches its package boundary and decides when it runs.
 ---
 
 # Where a test goes
 
-A Python test goes in exactly one of three directories. The directory decides when it runs;
-there is no marker to write.
+Tests follow a two-tier monorepo layout: package-local tests live inside `packages/<pkg>/tests/`,
+and workspace-level cross-package and end-to-end tests live under the single root `tests/`
+directory. The directory decides when a test runs; there is no marker to write.
 
 | Directory | Holds | Rules |
 | --- | --- | --- |
-| `tests/unit/<package>/` | one top-level `hmz` package alone, in the directory named for it; the modules at the top of `packages/hmz-core/src/hmz/`, `atomic`, `places`, `settings`, `telemetry`, `where`, `memory`, `page` and `model`, in `tests/unit/hmz/` | only the package's public names, never a `_private` name or module; every other `hmz` package mocked; no subprocess, no socket. Its tests finish in 3 minutes |
-| `tests/integration/test_<topic>_*.py` | packages wired together against fakes this repository writes | flat; the topic is one of `core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`, and CI runs each alone. A topic finishes in 10 minutes. No browser |
-| `e2e/` | real agents on real tasks; in `e2e/web/`, the web page driven in real browsers through Playwright; in `e2e/docs/`, the scenes that make the docs' pictures | never in CI. 5 to 30 minutes and real tokens a test outside `web/` and `docs/`. Run only the file that covers a path you changed |
+| `packages/<pkg>/tests/unit/` | unit tests for one package alone (multi-module packages like `hmz-core`, `hmz-daemon`, and `hmz-connector-p2p` group by subpackage underneath) | only public names, never a `_private` name or module; only `<pkg>` and its declared `pyproject.toml` dependencies; other `hmz` packages mocked; no subprocess, no socket. Its tests finish in 3 minutes |
+| `packages/<pkg>/tests/integration/` | single-package integration tests against fakes or binaries within `<pkg>`'s declared dependencies | may start subprocesses or sockets; MUST stay within `<pkg>` and its declared `pyproject.toml` dependencies (enforced by `test_core_ci_filters.py`). No browser |
+| `tests/integration/test_<topic>_*.py` | cross-package integration tests (wiring sibling packages outside each other's declared deps) and workspace-level governance/contract tests | flat; the topic is one of `core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`, and CI runs each alone. A topic finishes in 10 minutes. No browser |
+| `tests/e2e/` | real agents on real tasks; in `tests/e2e/web/`, the web page driven in real browsers through Playwright; in `tests/e2e/docs/`, the scenes that make the docs' pictures | never in CI. 5 to 30 minutes and real tokens a test outside `web/` and `docs/`. Run only the file that covers a path you changed |
 
-- `uv run pytest` runs unit and integration and leaves `e2e` out. Name a file to run
-  an end-to-end test. It skips, saying why, when this machine lacks what it needs.
-- `e2e/web/` and `e2e/docs/` need browsers:
+- `uv run pytest` runs all `packages/*/tests/{unit,integration}` and `tests/integration` suites and
+  leaves `tests/e2e` out. Name a file to run an end-to-end test. It skips, saying why, when this
+  machine lacks what it needs.
+- `tests/e2e/web/` and `tests/e2e/docs/` need browsers:
   `uv run playwright install chromium webkit`.
 - The Rust crate's tests are in `packages/hmz-coganchor/`, in-file `#[cfg(test)]` modules and
-  `packages/hmz-coganchor/tests/`, and run with `cargo test -p coganchor`.
-- The web page's JavaScript tests are in `packages/hmz-web-ui/tests/` and run with
-  `node --test 'packages/hmz-web-ui/tests/*.test.mjs'`.
-- A new directory under `tests/unit/` needs a `unit-<package>` filter in the `plan` job of
-  `.github/workflows/suite.yml`. A new topic needs an `integration-<topic>` filter there and a
-  place in one of the shards of each layout of `.github/test-shards.yml`, Linux's and macOS's.
-  `tests/integration/test_core_ci_filters.py` fails when either is missing, or when a
-  topic's filter leaves out a package its tests import.
+  `packages/hmz-coganchor/tests/*.rs`, and run with `cargo test -p coganchor`. Cargo ignores
+  the `unit/` and `integration/` Python subdirectories because they contain no `main.rs`.
+- JavaScript tests live in `packages/hmz-web-ui/tests/` (`node --test 'packages/hmz-web-ui/tests/*.test.mjs'`)
+  and `packages/hmz-sdk-javascript/tests/` (`node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'`).
+- Shared Python test infrastructure (`homes.py`, `standing.py`, `held.py`, `fakes.py`, `unit.py`,
+  `integration.py`, `flows/`, doubles) lives in `tests/support/`.
+- A new package unit directory under `packages/<pkg>/tests/unit/` needs a `unit-<pkg>` filter in
+  the `plan` job of `.github/workflows/suite.yml`. A new package integration directory under
+  `packages/<pkg>/tests/integration/` needs a `pkg-<pkg>` filter there and a shard entry in
+  `.github/test-shards.yml`. A new root topic needs an `integration-<topic>` filter and shard
+  entry. `tests/integration/test_core_ci_filters.py` fails when any filter, shard, `prot/` read,
+  or package dependency boundary is violated.
 - Every test runs with its own `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
   `XDG_CACHE_HOME`, `HOME` and `TMPDIR`. A test that writes into your real Humanize directories
-  or `~/.hmz` fails the run: `tests/homes.py`, which the root `conftest.py` loads for both
-  trees, sees to it. A scratch script outside `tests/` and `e2e/` sets them itself.
+  or `~/.hmz` fails the run: `tests/support/homes.py`, which the root `conftest.py` loads for
+  every test tree, sees to it. A scratch script outside `tests/` and `packages/*/tests/` sets
+  them itself.
 - The TCP fixtures use `doubles_daemon.serve_tcp` to run `hmz ctl run` with a standalone TCP
   connector (`hmz-connector-tcp`) without a controlling terminal and with a stand-in login shell.
   The daemon environment test supplies a profile of its own and checks its exports.

@@ -11,8 +11,8 @@ from hmz.daemon import linked
 from hmz.runtime import Holding, Host
 from hmz.tui import Humanize
 from hmz.tui.interface.prompt import Editor
-from tests.integration.doubles_daemon import WAITS, written
-from tests.integration.doubles_tui import SIZE, screen, shows, stand_in, typed, until
+from tests.support.doubles_daemon import WAITS, written
+from tests.support.doubles_tui import SIZE, screen, shows, stand_in, typed, until
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

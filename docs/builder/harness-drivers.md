@@ -423,12 +423,12 @@ class EchoCliDriver:
         return Listing(read=_models)
 ```
 
-Both files are in hmz's repository under `e2e/harnessdrivers/echo-cli/`, and
-`hmz/tests/integration/test_agents_harness_driver.py` drives them against a stand-in `echo-cli`.
+Both files are in hmz's repository under `tests/e2e/harnessdrivers/echo-cli/`, and
+`tests/integration/test_agents_harness_driver.py` drives them against a stand-in `echo-cli`.
 Put an `echo-cli` on `PATH` and install the example from the repository root:
 
 ```sh
-hmz driver harness install ./e2e/harnessdrivers/echo-cli
+hmz driver harness install ./tests/e2e/harnessdrivers/echo-cli
 hmz driver harness list
 hmz driver harness show echo
 hmz run -f my-flow -a coder=echo/echo-small "say hello"
@@ -463,7 +463,7 @@ names it: its profile, its agent and config, and each capability are the driver'
 
 The flow API's names for them -- `HarnessKind.CLAUDE` and the rest, and the protocols
 `ClaudeCodeAgent` and the rest -- are held to these drivers rather than said again:
-`hmz/tests/integration/test_agents_harness_driver.py` fails unless every constant of
+`tests/integration/test_agents_harness_driver.py` fails unless every constant of
 `HarnessKind` is a built-in driver, each driver one, and each protocol serves exactly the
 `agent-mixins` its driver's `hmz.toml` names. Adding a harness to hmz is adding its directory
 under `builtin/`, its constant and its protocol, and its effects to

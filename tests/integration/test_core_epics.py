@@ -18,8 +18,8 @@ from hmz.cli import main
 from hmz.runtime import Hmz as Workspace
 from hmz.runtime.epic import JOURNAL, Epic, foreign, logs, sessions, under
 from hmz.sdk import Hmz, Refused
-from tests.homes import rehome
-from tests.integration.doubles_core import AGENT, hmz_run, install, priced, started
+from tests.support.doubles_core import AGENT, hmz_run, install, priced, started
+from tests.support.homes import rehome
 
 if TYPE_CHECKING:
     from pathlib import Path

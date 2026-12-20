@@ -33,8 +33,7 @@ from hmz.runtime.epic import ACCOUNTING, epics
 from hmz.runtime.runner import Runner
 from hmz.sdk import Hmz, Refused, Run
 from hmz.sdk.running import Predicted
-from tests.homes import setting
-from tests.integration.doubles_core import (
+from tests.support.doubles_core import (
     AGENT,
     MODEL,
     RATES,
@@ -45,6 +44,7 @@ from tests.integration.doubles_core import (
     started,
     write_flow,
 )
+from tests.support.homes import setting
 
 #: Every epic here is held by a daemon of the test's own, in this process.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")

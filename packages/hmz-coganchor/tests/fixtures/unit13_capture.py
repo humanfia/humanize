@@ -1,4 +1,3 @@
-# ruff: noqa: INP001 -- a script beside the fixture it writes, not a package
 """Captures what Python's native `drive` asks of a `local:` target, for unit 13's Rust tests.
 
 Run from the repository's root as `uv run python coganchor/tests/fixtures/unit13_capture.py`.
@@ -20,9 +19,9 @@ import tarfile
 from pathlib import Path
 
 # Fixed paths, so the fixture reads the same wherever it is captured.
-ROOT = Path("/tmp/hmz-unit13")  # noqa: S108
+ROOT = Path("/tmp/hmz-unit13")
 WORKSPACE = "/coganchor-native"
-SESSION = "/tmp/tmp.SESSION"  # noqa: S108
+SESSION = "/tmp/tmp.SESSION"
 REFRESHED = '{"tokens": {"access_token": "a2", "refresh_token": "r2"}}\n'
 CLI = (
     'printf %s "$REFRESHED" > "$CODEX_HOME/auth.json.tmp" && '

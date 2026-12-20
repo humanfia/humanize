@@ -11,7 +11,7 @@ from jsonschema import Draft202012Validator
 
 from hmz.model import Refused
 from hmz.reach import local
-from tests.integration.doubles_daemon import (
+from tests.support.doubles_daemon import (
     WAITS,
     Heard,
     hosting,

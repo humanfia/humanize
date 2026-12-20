@@ -16,7 +16,7 @@ import pytest
 
 from hmz.model import Refused
 from hmz.reach import local
-from tests.integration.doubles_daemon import (
+from tests.support.doubles_daemon import (
     REVIEWS,
     Heard,
     hosting,

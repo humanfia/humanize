@@ -46,10 +46,9 @@ from hmz.tui.pick.remote import RemoteEpics, Starting
 from hmz.tui.pick.runs import Exporting
 from hmz.tui.pick.sheet import Acts
 from hmz.tui.settings import Adjusts
-from tests.homes import homed
-from tests.integration.doubles_daemon import ASKS
-from tests.integration.doubles_ssh import Host, faked
-from tests.integration.doubles_tui import (
+from tests.support.doubles_daemon import ASKS
+from tests.support.doubles_ssh import Host, faked
+from tests.support.doubles_tui import (
     OWN,
     PATIENCE,
     RUNS,
@@ -70,6 +69,7 @@ from tests.integration.doubles_tui import (
     until,
     wrapped,
 )
+from tests.support.homes import homed
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

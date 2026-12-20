@@ -19,8 +19,8 @@ import pytest
 
 from hmz.coganchor.machines import store
 from hmz.model import machines
-from tests.integration.doubles_anchor import fakes
-from tests.integration.doubles_core import (
+from tests.support.doubles_anchor import fakes
+from tests.support.doubles_core import (
     AGENT,
     hmz_run,
     install,

@@ -27,8 +27,8 @@ from hmz.reach.local import running, start
 from hmz.rpc import PROTOCOL, Closed, Code, Peer, RpcError, hello
 from hmz.trust import psk
 from hmz.trust.secrets import Secret, Secrets
-from tests.integration import doubles_ssh
-from tests.integration.doubles_daemon import (
+from tests.support import doubles_ssh
+from tests.support.doubles_daemon import (
     WAITS,
     hosting,
     login_shell,

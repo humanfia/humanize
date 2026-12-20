@@ -21,8 +21,8 @@ from hmz.places import config
 from hmz.runtime.epic import Epic
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
-from tests.homes import QUIET
-from tests.integration.doubles_daemon import hosting, project
+from tests.support.doubles_daemon import hosting, project
+from tests.support.homes import QUIET
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

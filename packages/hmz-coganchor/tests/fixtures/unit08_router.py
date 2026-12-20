@@ -1,4 +1,3 @@
-# ruff: noqa: INP001, S108  -- a script beside its fixture; the paths are only compared.
 """Writes `unit08_router.json`: what Python's `Router` answers, for the Rust port to match.
 
 Run from the repository's root, and commit what it writes:

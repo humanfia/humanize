@@ -27,8 +27,8 @@ from hmz.reach.pipes import StreamPipe
 from hmz.rpc import PROTOCOL, Peer, hello
 from hmz.runtime import Holding, Host, epic
 from hmz.sdk.client import Client
-from tests.integration.doubles_core import AGENT
-from tests.integration.doubles_daemon import (
+from tests.support.doubles_core import AGENT
+from tests.support.doubles_daemon import (
     SAYS,
     Heard,
     hosting,

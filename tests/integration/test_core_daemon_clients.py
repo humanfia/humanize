@@ -37,8 +37,8 @@ from hmz.flows import (
 )
 from hmz.sdk import Hmz, Refused
 from hmz.sdk.client import Client
-from tests import fakes
-from tests.integration.doubles_core import AGENT, install, write_flow
+from tests.support import fakes
+from tests.support.doubles_core import AGENT, install, write_flow
 
 if TYPE_CHECKING:
     from collections.abc import Callable

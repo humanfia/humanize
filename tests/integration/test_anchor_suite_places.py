@@ -42,7 +42,11 @@ def test_collecting_the_suite_starts_nothing_in_the_runtime_directory() -> None:
             "no:randomly",
             "-p",
             "no:cacheprovider",
-            "hmz/tests/integration",
+            "tests/integration",
+            *(
+                str(one.relative_to(ROOT))
+                for one in sorted((ROOT / "packages").glob("hmz*/tests/integration"))
+            ),
         ],
         cwd=ROOT,
         env={**environ, "XDG_RUNTIME_DIR": str(runtime)},

@@ -29,8 +29,7 @@ from hmz.runtime.chatting import Chat, ChatEnd, ChatSpec
 from hmz.runtime.epic import CHATTED, SESSIONS, epics, forked, note, read, under
 from hmz.runtime.epic import chats as held_in
 from hmz.sdk import Hmz
-from tests.homes import setting
-from tests.integration.doubles_core import (
+from tests.support.doubles_core import (
     AGENT,
     MODEL,
     hmz_run,
@@ -39,6 +38,7 @@ from tests.integration.doubles_core import (
     started,
     write_flow,
 )
+from tests.support.homes import setting
 
 if TYPE_CHECKING:
     import subprocess

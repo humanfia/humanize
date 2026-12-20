@@ -16,7 +16,7 @@ import pytest
 from hmz import where
 from hmz.reach.local import host
 from hmz.rpc import PROTOCOL, Lines, encode
-from tests.integration.doubles_daemon import WAITS, hosting, project, until, written
+from tests.support.doubles_daemon import WAITS, hosting, project, until, written
 
 if TYPE_CHECKING:
     import socket

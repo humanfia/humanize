@@ -30,8 +30,8 @@ from hmz.reach import (
     dial,
     race,
 )
-from tests.homes import setting
-from tests.integration import doubles_ssh
+from tests.support import doubles_ssh
+from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

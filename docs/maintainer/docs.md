@@ -52,7 +52,7 @@ Each section answers one kind of question. A page that answers two is two pages.
   `<name>.dark.svg` for the dark one, the same size and the same frames. A page names the
   light file; the site shows the one that fits the theme the reader chose.
 - **A picture of an interface is never drawn by hand.** It is captured from the real
-  interface by a scene under `e2e/docs/`, which writes both files to
+  interface by a scene under `tests/e2e/docs/`, which writes both files to
   `docs/public/shots/` from one run: the page as it draws light and as it draws dark, a
   terminal in a light profile and in a dark one. Commit both with the scene that made them.
 - **A concept diagram is a hand-written SVG** in `docs/public/diagrams/`, drawn light with
@@ -62,10 +62,10 @@ Each section answers one kind of question. A page that answers two is two pages.
 - **Nothing private.** A picture shows no real account, machine, path or name: only what the
   scene's made-up world holds.
 
-A scene is a test in `e2e/docs/test_docs_<page>.py`, one file per docs page. It asks
+A scene is a test in `tests/e2e/docs/test_docs_<page>.py`, one file per docs page. It asks
 for the `world` fixture, which stages a made-up person (`alex`), machine (`studio`) and project
 (`shop`) with stand-in agents and flows; drives the interface as a person would; and takes its
-pictures with `e2e/docs/shots.py`:
+pictures with `tests/e2e/docs/shots.py`:
 
 | Call | Takes |
 | --- | --- |
@@ -77,7 +77,7 @@ pictures with `e2e/docs/shots.py`:
 
 ```sh
 uv run playwright install chromium
-uv run pytest e2e/docs/test_docs_<page>.py
+uv run pytest tests/e2e/docs/test_docs_<page>.py
 ```
 
 The scenes stage their world under `/private/tmp` and draw in a Mac's fonts, so they run on a
@@ -87,7 +87,7 @@ light and dark. Look at each, and commit them with the scenes that made them; fr
 repository's root:
 
 ```sh
-gh workflow run docs-pictures.yml --ref <branch> -f scenes="e2e/docs/test_docs_<page>.py"
+gh workflow run docs-pictures.yml --ref <branch> -f scenes="tests/e2e/docs/test_docs_<page>.py"
 gh run download <run-id> -n pictures -D docs/public/shots
 ```
 

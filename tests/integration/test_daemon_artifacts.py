@@ -12,7 +12,7 @@ from hmz.model import Refused
 from hmz.runtime import artifacts
 from hmz.runtime.epic import Epic, under
 from hmz.sdk import Hmz
-from tests.integration.doubles_daemon import project, written
+from tests.support.doubles_daemon import project, written
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -26,9 +26,8 @@ from hmz.tui.flows.questions import Fetches, Uninstalls
 from hmz.tui.pick.runs import Exporting, ImportingEpic
 from hmz.tui.views.flowspage import FlowsPage
 from hmz.tui.views.transfers import Download, Export, Import, moving
-from tests.homes import QUIET
-from tests.integration.doubles_core import declare
-from tests.integration.doubles_tui import (
+from tests.support.doubles_core import declare
+from tests.support.doubles_tui import (
     OWN,
     SIZE,
     folds_fast,
@@ -42,6 +41,7 @@ from tests.integration.doubles_tui import (
     until,
     wrapped,
 )
+from tests.support.homes import QUIET
 
 #: Every epic here is held by a daemon of the test's own, in this process.
 pytestmark = [pytest.mark.usefixtures("daemon", "loops"), pytest.mark.timeout(180)]

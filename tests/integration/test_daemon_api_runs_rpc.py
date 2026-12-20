@@ -24,8 +24,8 @@ from hmz.daemon.api import backups, chats, files, runs
 from hmz.rpc import PROTOCOL, Call, Dispatcher, Peer, RpcError, admit, hello
 from hmz.runtime.epic import RESUME, Epic, called, note
 from hmz.runtime.epic import chats as written_chats
-from tests.integration.doubles_core import install
-from tests.integration.doubles_daemon import old_chat
+from tests.support.doubles_core import install
+from tests.support.doubles_daemon import old_chat
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

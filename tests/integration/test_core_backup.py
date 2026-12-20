@@ -20,8 +20,8 @@ from hmz.places import config
 from hmz.runtime import backing
 from hmz.runtime.epic import logs, read, sessions
 from hmz.sdk import Hmz
-from tests.homes import QUIET, rehome
-from tests.integration.doubles_core import AGENT, hmz_run, install, write_flow
+from tests.support.doubles_core import AGENT, hmz_run, install, write_flow
+from tests.support.homes import QUIET, rehome
 
 if TYPE_CHECKING:
     from pathlib import Path

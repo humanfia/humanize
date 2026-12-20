@@ -18,8 +18,8 @@ from hmz.runtime.settings import Settings
 from hmz.tui import Humanize
 from hmz.tui.pick.aichan import AiChanNew, AiChans, AiForgets
 from hmz.tui.pick.sheet import Acts
-from tests.integration.doubles_core import declare
-from tests.integration.doubles_tui import (
+from tests.support.doubles_core import declare
+from tests.support.doubles_tui import (
     MODEL,
     OWN,
     RUNS,

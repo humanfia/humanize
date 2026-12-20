@@ -22,7 +22,7 @@ from hmz.tui.views import newchat
 from hmz.tui.views.chips import Chips
 from hmz.tui.views.harness import Session
 from hmz.tui.views.newchat import NewChat
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     MODEL,
     SIZE,
     Chats,

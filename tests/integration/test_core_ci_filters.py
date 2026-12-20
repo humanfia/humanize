@@ -1,20 +1,25 @@
-"""CI runs a topic when what its tests import changed, as `docs/maintainer/ci.md` says.
+"""CI runs a suite when what its tests import changed, as `docs/maintainer/ci.md` says.
 
-`.github/workflows/suite.yml`'s `plan` job lists, a topic at a time, the paths a change has to
-touch for `tests/integration/test_<topic>_*.py` to run. Read here against what those tests
-import, with `ast`: the `hmz` packages they name, the doubles beside them, and what those
-doubles import in turn. A path a filter leaves out is a change that merges with the topic's
-tests never run on it.
+`.github/workflows/suite.yml`'s `plan` job lists, a suite at a time, the paths a change has to
+touch for:
+- `packages/<pkg>/tests/unit/` (`unit-<pkg>`)
+- `packages/<pkg>/tests/integration/` (`pkg-<pkg>`)
+- `tests/integration/test_<topic>_*.py` (`integration-<topic>`)
 
-A unit package's filter is read the same way against the `conftest.py` files above it. And a
-test that reads a document of `prot/` holds the code to it, so the filter of its package,
-of its topic, or of the page's node tests lists that document.
+Read here against what those tests import, with `ast`: the `hmz` packages they name, the
+doubles and support modules under `tests/`, and what those helpers import in turn. A path a
+filter leaves out is a change that merges with the suite's tests never run on it.
+
+Every package-local test under `packages/<pkg>/tests/{unit,integration}/` is also held to that
+package's declared dependency boundary in `packages/<pkg>/pyproject.toml`: it may import only
+`hmz.*` modules owned by `<pkg>` or its transitive declared dependencies.
 """
 
 from __future__ import annotations
 
 import ast
 import re
+import tomllib
 from functools import cache
 from pathlib import Path
 from typing import Any, cast
@@ -25,7 +30,7 @@ import yaml
 #: The tree being read: the repository `tests/` is in.
 ROOT = Path(__file__).resolve().parents[2]
 
-#: The tests of every topic, and the doubles they share.
+#: The cross-package integration tests.
 HERE = Path(__file__).parent
 
 #: The workflow that holds the filters, and the file that holds the shards the `tests` job runs
@@ -33,8 +38,28 @@ HERE = Path(__file__).parent
 SUITE = ROOT / ".github/workflows/suite.yml"
 SHARDS = ROOT / ".github/test-shards.yml"
 
-#: The topics, as `tests/integration/test_<topic>_*.py` names them.
+#: Cross-package integration topics, as `tests/integration/test_<topic>_*.py` names them.
 TOPICS = tuple(sorted({p.name.split("_")[1] for p in HERE.glob("test_*_*.py")}))
+
+#: Python packages with unit tests under `packages/<pkg>/tests/unit/`.
+UNIT_PACKAGES = tuple(
+    sorted(
+        {
+            p.relative_to(ROOT / "packages").parts[0]
+            for p in (ROOT / "packages").glob("hmz*/tests/unit/**/test_*.py")
+        }
+    )
+)
+
+#: Python packages with single-package integration tests under `packages/<pkg>/tests/integration/`.
+PKG_INTEGRATION = tuple(
+    sorted(
+        {
+            p.relative_to(ROOT / "packages").parts[0]
+            for p in (ROOT / "packages").glob("hmz*/tests/integration/**/test_*.py")
+        }
+    )
+)
 
 #: A `/` between two parts of a path: inside one string, or between two strings Python joins.
 _JOIN = r"""(?:["']\s*/\s*["']|/)"""
@@ -70,7 +95,7 @@ def _globs(listed: Any) -> list[str]:
 
 @cache
 def _filters() -> dict[str, list[re.Pattern[str]]]:
-    """Every filter of the `changes` job, by name."""
+    """Every filter of the `plan` job, by name."""
     workflow = yaml.safe_load(SUITE.read_text())
     step = next(s for s in workflow["jobs"]["plan"]["steps"] if s.get("id") == "filter")
     filters = cast("dict[str, Any]", yaml.safe_load(step["with"]["filters"]))
@@ -80,8 +105,54 @@ def _filters() -> dict[str, list[re.Pattern[str]]]:
     }
 
 
+@cache
+def _module_owners() -> dict[str, str]:
+    """Maps `hmz.<top>` to the package directory under `packages/` that ships it."""
+    owners: dict[str, str] = {}
+    for pyproj in sorted((ROOT / "packages").glob("hmz*/pyproject.toml")):
+        pkg = pyproj.parent.name
+        hmz_dir = pyproj.parent / "src" / "hmz"
+        if not hmz_dir.is_dir():
+            continue
+        for entry in hmz_dir.iterdir():
+            name = entry.stem if entry.suffix == ".py" else entry.name
+            if name not in ("py.typed", "__main__", "__pycache__"):
+                owners[f"hmz.{name}"] = pkg
+    return owners
+
+
+@cache
+def _package_closure() -> dict[str, set[str]]:
+    """Maps each package directory to itself plus its transitive declared `hmz*` dependencies."""
+    direct: dict[str, set[str]] = {}
+    for pyproj in sorted((ROOT / "packages").glob("hmz*/pyproject.toml")):
+        pkg = pyproj.parent.name
+        data = tomllib.loads(pyproj.read_text())
+        deps: set[str] = set()
+        for raw in data.get("project", {}).get("dependencies", []):
+            name = re.split(r"[<>=!~;\s\[]", raw, maxsplit=1)[0]
+            if name == "hmz-sdk":
+                name = "hmz-sdk-python"
+            if name.startswith("hmz") and name != pkg:
+                deps.add(name)
+        direct[pkg] = deps
+
+    closures: dict[str, set[str]] = {}
+    for pkg in direct:
+        seen = {pkg}
+        stack = [pkg]
+        while stack:
+            cur = stack.pop()
+            for dep in direct.get(cur, ()):
+                if dep not in seen:
+                    seen.add(dep)
+                    stack.append(dep)
+        closures[pkg] = seen
+    return closures
+
+
 def _imported(file: Path, seen: set[Path]) -> set[str]:
-    """The paths `file` runs: an `hmz` package's directory, or a file beside this one."""
+    """The paths `file` runs: an `hmz` package's directory, or a helper under `tests/`."""
     if file in seen:
         return set()
     seen.add(file)
@@ -89,25 +160,35 @@ def _imported(file: Path, seen: set[Path]) -> set[str]:
     for node in ast.walk(ast.parse(file.read_text())):
         names: list[str] = []
         if isinstance(node, ast.ImportFrom):
-            module = ".".join(
-                ["tests.integration"] * bool(node.level) + [node.module or ""]
-            )
+            if node.level and file.is_relative_to(ROOT / "tests"):
+                rel = file.relative_to(ROOT).parent.parts
+                base = ".".join(rel[: len(rel) - node.level + 1])
+                module = f"{base}.{node.module}" if node.module else base
+            else:
+                module = node.module or ""
             names = [module, *(f"{module}.{alias.name}" for alias in node.names)]
         elif isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
         for name in names:
-            parts = name.strip(".").split(".")
+            parts = [p for p in name.strip(".").split(".") if p]
+            if not parts:
+                continue
             if parts[0] == "hmz" and len(parts) > 1:
                 for pkg_dir in (ROOT / "packages").glob(f"hmz*/src/hmz/{parts[1]}"):
                     if pkg_dir.is_dir():
                         paths.add(f"{pkg_dir.relative_to(ROOT).as_posix()}/module.py")
-            # A helper of the tests' own anywhere under `tests/`: a double beside this
-            # file, `tests.standing`, or a unit package's double a test borrows. Not
-            # `tests.homes`, the plugin every test runs under, which `shared` lists whole.
+            # Any helper of the tests' own under `tests/` (except `tests.support.homes`,
+            # `tests.support.unit`, and `tests.support.integration`, which are checked
+            # directly as shared fixtures).
             beside = ROOT / Path(*parts).with_suffix(".py")
             if (
                 parts[0] == "tests"
-                and parts[1:] != ["homes"]
+                and parts[:3]
+                not in (
+                    ["tests", "support", "homes"],
+                    ["tests", "support", "unit"],
+                    ["tests", "support", "integration"],
+                )
                 and len(parts) > 1
                 and beside.is_file()
             ):
@@ -130,10 +211,11 @@ def _unheld(files: set[Path], filters: list[re.Pattern[str]]) -> list[str]:
 @pytest.mark.parametrize("topic", TOPICS)
 def test_a_topic_runs_when_what_its_tests_import_changed(topic: str) -> None:
     filters = _filters()[f"integration-{topic}"]
-    # pytest loads the directory's conftest.py for every topic, and it copies the stand-in loops.
     runs = {
-        "tests/integration/conftest.py",
-        "tests/integration/flows/loop/__init__.py",
+        "conftest.py",
+        "tests/support/homes.py",
+        "tests/support/integration.py",
+        "tests/support/flows/loop/__init__.py",
     }
     seen: set[Path] = set()
     for test in HERE.glob(f"test_{topic}_*.py"):
@@ -147,26 +229,84 @@ def test_a_topic_runs_when_what_its_tests_import_changed(topic: str) -> None:
     assert not skipped, f"a change to {skipped} would not run the {topic} topic"
 
 
-@pytest.mark.parametrize(
-    "package",
-    # The directories that hold tests: a run leaves a `__pycache__` beside them.
-    sorted({p.parent.name for p in (ROOT / "tests/unit").glob("*/test_*.py")}),
-)
+@pytest.mark.parametrize("package", PKG_INTEGRATION)
+def test_a_package_integration_suite_runs_when_what_it_imports_changed(
+    package: str,
+) -> None:
+    filters = _filters()[f"pkg-{package}"]
+    runs = {
+        "conftest.py",
+        "tests/support/homes.py",
+        "tests/support/integration.py",
+        "tests/support/flows/loop/__init__.py",
+    }
+    seen: set[Path] = set()
+    for test in (ROOT / "packages" / package / "tests" / "integration").rglob(
+        "test_*.py"
+    ):
+        runs.add(test.relative_to(ROOT).as_posix())
+        runs |= _imported(test, seen)
+
+    skipped = sorted(
+        path for path in runs if not any(f.fullmatch(path) for f in filters)
+    )
+
+    assert not skipped, f"a change to {skipped} would not run pkg-{package}"
+
+
+@pytest.mark.parametrize("package", UNIT_PACKAGES)
 def test_a_package_runs_when_what_every_unit_test_starts_from_changed(
     package: str,
 ) -> None:
     filters = _filters()[f"unit-{package}"]
-    # pytest loads all three for every package: their fixtures are under every unit test.
-    runs = [
+    runs = {
         "conftest.py",
-        "tests/homes.py",
-        "tests/unit/conftest.py",
-        "tests/standing.py",
-    ]
+        "tests/support/homes.py",
+        "tests/support/unit.py",
+        "tests/support/standing.py",
+    }
+    seen: set[Path] = set()
+    for test in (ROOT / "packages" / package / "tests" / "unit").rglob("*.py"):
+        runs.add(test.relative_to(ROOT).as_posix())
+        runs |= _imported(test, seen)
 
-    skipped = [path for path in runs if not any(f.fullmatch(path) for f in filters)]
+    skipped = sorted(
+        path for path in runs if not any(f.fullmatch(path) for f in filters)
+    )
 
-    assert not skipped, f"a change to {skipped} would not run tests/unit/{package}"
+    assert not skipped, f"a change to {skipped} would not run unit-{package}"
+
+
+@pytest.mark.parametrize("package", sorted({*UNIT_PACKAGES, *PKG_INTEGRATION}))
+def test_package_local_tests_stay_within_declared_dependencies(package: str) -> None:
+    allowed = _package_closure()[package]
+    owners = _module_owners()
+    violations: list[str] = []
+    for kind in ("unit", "integration"):
+        tree = ROOT / "packages" / package / "tests" / kind
+        if not tree.is_dir():
+            continue
+        for file in sorted(tree.rglob("*.py")):
+            for node in ast.walk(ast.parse(file.read_text())):
+                names: list[str] = []
+                if isinstance(node, ast.ImportFrom) and node.module:
+                    names = [
+                        node.module,
+                        *(f"{node.module}.{a.name}" for a in node.names),
+                    ]
+                elif isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                for name in names:
+                    parts = name.split(".")
+                    if parts[0] == "hmz" and len(parts) > 1:
+                        owner = owners.get(f"hmz.{parts[1]}")
+                        if owner is not None and owner not in allowed:
+                            rel = file.relative_to(ROOT).as_posix()
+                            violations.append(
+                                f"{rel} imports {name} (owned by {owner}, not in {sorted(allowed)})"
+                            )
+
+    assert not violations, "\n".join(violations)
 
 
 @pytest.mark.parametrize("topic", TOPICS)
@@ -180,24 +320,36 @@ def test_a_topic_runs_when_the_prot_its_tests_read_changed(topic: str) -> None:
     assert not skipped, f"a change to {skipped} would not run the {topic} topic"
 
 
-@pytest.mark.parametrize(
-    "package",
-    sorted({p.parent.name for p in (ROOT / "tests/unit").glob("*/test_*.py")}),
-)
+@pytest.mark.parametrize("package", PKG_INTEGRATION)
+def test_a_package_integration_runs_when_the_prot_its_tests_read_changed(
+    package: str,
+) -> None:
+    files: set[Path] = set()
+    for test in (ROOT / "packages" / package / "tests" / "integration").rglob("*.py"):
+        _imported(test, files)
+
+    skipped = _unheld(files, _filters()[f"pkg-{package}"])
+
+    assert not skipped, f"a change to {skipped} would not run pkg-{package}"
+
+
+@pytest.mark.parametrize("package", UNIT_PACKAGES)
 def test_a_package_runs_when_the_prot_its_tests_read_changed(package: str) -> None:
-    files = set((ROOT / "tests/unit" / package).rglob("*.py"))
+    files = set((ROOT / "packages" / package / "tests" / "unit").rglob("*.py"))
 
     skipped = _unheld(files, _filters()[f"unit-{package}"])
 
-    assert not skipped, f"a change to {skipped} would not run tests/unit/{package}"
+    assert not skipped, f"a change to {skipped} would not run unit-{package}"
 
 
 def test_the_page_runs_when_the_prot_its_tests_read_changed() -> None:
-    files = set((ROOT / "packages/hmz-web-ui/tests").glob("*.mjs"))
+    files = set((ROOT / "packages/hmz-web-ui/tests").glob("*.mjs")) | set(
+        (ROOT / "packages/hmz-sdk-javascript/tests").glob("*.mjs")
+    )
 
     skipped = _unheld(files, _filters()["js"])
 
-    assert not skipped, f"a change to {skipped} would not run the page's node tests"
+    assert not skipped, f"a change to {skipped} would not run the JS node tests"
 
 
 def test_every_suite_runs_in_one_shard() -> None:
@@ -211,6 +363,7 @@ def test_every_suite_runs_in_one_shard() -> None:
         "a shard is not a list"
     )
 
+    expected = sorted({"unit", *TOPICS, *(f"pkg-{p}" for p in PKG_INTEGRATION)})
     for shards in (layouts["shards"], layouts["macos"]):
         placed = [suite for shard in shards for suite in shard]
-        assert sorted(placed) == sorted({"unit", *TOPICS})
+        assert sorted(placed) == expected

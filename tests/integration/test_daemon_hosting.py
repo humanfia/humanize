@@ -15,7 +15,7 @@ from hmz import where
 from hmz.reach import local
 from hmz.rpc import PROTOCOL
 from hmz.sdk.daemons import Daemons
-from tests.integration.doubles_daemon import (
+from tests.support.doubles_daemon import (
     SAYS,
     WAITS,
     Heard,

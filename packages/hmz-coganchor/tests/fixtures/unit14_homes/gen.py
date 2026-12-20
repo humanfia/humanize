@@ -11,8 +11,6 @@ For each case: the files of `user` are laid out under a fresh root, the home is 
 are said with `{root}`, `{at}` and `{home}` in place of the root, the home and its name.
 """
 
-# ruff: noqa: INP001 -- a script beside its fixtures, not a package
-
 from __future__ import annotations
 
 import json

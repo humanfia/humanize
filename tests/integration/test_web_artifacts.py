@@ -10,7 +10,7 @@ import pytest
 
 from hmz.runtime import artifacts
 from hmz.runtime.epic import Epic
-from tests.integration.doubles_web import Browser, served
+from tests.support.doubles_web import Browser, served
 
 if TYPE_CHECKING:
     from pathlib import Path

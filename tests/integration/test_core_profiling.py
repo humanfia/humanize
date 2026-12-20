@@ -15,7 +15,7 @@ import pytest
 
 from hmz.runtime.tracing.profile import FLOW_PROFILE, PROFILE, read
 from hmz.sdk import Hmz
-from tests.integration.doubles_core import AGENT, TOKENS, hmz_run, install
+from tests.support.doubles_core import AGENT, TOKENS, hmz_run, install
 
 if TYPE_CHECKING:
     from pathlib import Path

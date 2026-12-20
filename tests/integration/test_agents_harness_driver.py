@@ -39,15 +39,21 @@ from hmz.runtime.flowing.spi import (
     harness_of,
     nowhere,
 )
-from tests.integration.doubles_agents import kinds, standins
+from tests.support.doubles_agents import kinds, standins
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from tests.integration.doubles_agents import Standins
+    from tests.support.doubles_agents import Standins
 
 #: The worked example, as the guide prints it.
-EXAMPLE = Path(__file__).resolve().parents[2] / "e2e" / "harnessdrivers" / "echo-cli"
+EXAMPLE = (
+    Path(__file__).resolve().parents[2]
+    / "tests"
+    / "e2e"
+    / "harnessdrivers"
+    / "echo-cli"
+)
 
 #: Humanize's own harness drivers, one directory apiece.
 BUILTIN = Path(harnessdriving.builtin())
@@ -298,7 +304,7 @@ def test_what_a_builtin_keeps_on_this_machine_is_under_the_home(name: str) -> No
 
 @pytest.mark.parametrize("example", ["hmz.toml", "echo_cli_driver.py"])
 def test_the_guide_prints_the_example_as_it_runs(example: str) -> None:
-    guide = EXAMPLE.parents[2] / "docs" / "builder" / "harness-drivers.md"
+    guide = EXAMPLE.parents[3] / "docs" / "builder" / "harness-drivers.md"
     assert (EXAMPLE / example).read_text().rstrip("\n") in guide.read_text()
 
 

@@ -22,9 +22,9 @@ from hmz.places import config
 from hmz.reach import local
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
-from tests.homes import QUIET
-from tests.integration.doubles_core import AGENT, install
-from tests.integration.doubles_daemon import Heard, hosting, until
+from tests.support.doubles_core import AGENT, install
+from tests.support.doubles_daemon import Heard, hosting, until
+from tests.support.homes import QUIET
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

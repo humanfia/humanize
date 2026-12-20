@@ -23,7 +23,7 @@ from hmz.tui.pick.sheet import Acts
 from hmz.tui.views import _rows
 from hmz.tui.views.epicside import Side
 from hmz.tui.views.navigator import HostStatus, Navigator, StopsHost
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     OWN,
     on,
     opens,

@@ -22,8 +22,7 @@ from hmz.tui import Humanize
 from hmz.tui.chats import Archived, Deletes, Renames, Resumes
 from hmz.tui.pick.sheet import Acts
 from hmz.tui.settings import Adjusts
-from tests.homes import QUIET
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     RUNS,
     SIZE,
     Chats,
@@ -41,6 +40,7 @@ from tests.integration.doubles_tui import (
     until,
     wrapped,
 )
+from tests.support.homes import QUIET
 
 if TYPE_CHECKING:
     from pathlib import Path

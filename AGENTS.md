@@ -8,13 +8,15 @@ For implementation:
 
 For tests:
 
-- MUST put a Python test in exactly one of `tests/unit/`, `tests/integration/`, `e2e/`.
-- The Rust crate's own tests live in `packages/hmz-coganchor/`, in-file `#[cfg(test)]` modules and `packages/hmz-coganchor/tests/`, and run with `cargo test -p coganchor`; the three directories above are for Python tests.
-- The web page's JavaScript tests live in `packages/hmz-web-ui/tests/` and run with `node --test 'packages/hmz-web-ui/tests/*.test.mjs'`.
-- `tests/unit/<package>/`, one directory per `hmz` top-level package (`tests/unit/hmz/` for the modules at the top of `packages/hmz-core/src/hmz/`): MUST test only that package's public names (no `_private` names or modules), MUST mock other `hmz` packages, MUST NOT start a subprocess or open a socket.
-- `tests/integration/test_<topic>_*.py`, flat: packages wired together against fakes this repo writes; CI runs each topic alone (`core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`).
-- `uv run pytest` runs unit and integration, which is what CI runs.
-- `e2e/` is OPTIONAL: real agents on real tasks, 5–30 minutes and real tokens per test, and in `e2e/web/` the web page driven in real browsers (Playwright), never in CI. Unit and integration tests MUST NOT drive a browser. Do NOT run it on every change; run only the file that covers an end-to-end path you changed, e.g. `uv run pytest e2e/test_flows_ralph.py`.
+- MUST put a Python test in one of four places, by boundary:
+  - `packages/<pkg>/tests/unit/`: unit tests for that package alone; MUST test only public names (no `_private` names or modules), MUST stay within `<pkg>` and its declared `pyproject.toml` dependencies, MUST mock other `hmz` packages, MUST NOT start a subprocess or open a socket.
+  - `packages/<pkg>/tests/integration/`: single-package integration tests that stay within `<pkg>` and its declared `pyproject.toml` dependencies (may start subprocesses/sockets/fakes).
+  - `tests/integration/test_<topic>_*.py`: cross-package integration tests (wiring packages outside each other's declared dependencies) and workspace-level governance/contract tests; CI runs each topic alone (`core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`).
+  - `tests/e2e/`: OPTIONAL end-to-end tests — real agents on real tasks (5–30 minutes and real tokens per test), Playwright browser tests in `tests/e2e/web/`, and docs picture scenes in `tests/e2e/docs/`; never in CI. Unit and integration tests MUST NOT drive a browser. Do NOT run it on every change; run only the file that covers an end-to-end path you changed, e.g. `uv run pytest tests/e2e/test_flows_ralph.py`.
+- Shared Python test infrastructure (`homes.py`, `standing.py`, `held.py`, `fakes.py`, `unit.py`, `integration.py`, `flows/`, doubles) lives in `tests/support/`, loaded via root `conftest.py`.
+- The Rust crate's own tests live in `packages/hmz-coganchor/`, in-file `#[cfg(test)]` modules and `packages/hmz-coganchor/tests/*.rs`, and run with `cargo test -p coganchor`.
+- JavaScript tests live in `packages/hmz-web-ui/tests/` (`node --test 'packages/hmz-web-ui/tests/*.test.mjs'`) and `packages/hmz-sdk-javascript/tests/` (`node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'`).
+- `uv run pytest` runs all package-local unit/integration suites and root cross-package integration suites (everything CI runs), leaving `tests/e2e/` out.
 
 For `prot/`:
 

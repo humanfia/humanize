@@ -24,7 +24,7 @@ from hmz.runtime.envdriving.hosting import hosted
 from hmz.sdk import Hmz
 from hmz.sdk import Refused as Rejected
 from hmz.sdk.running import Predicted
-from tests.integration.doubles_core import AGENT, install, started, write_flow
+from tests.support.doubles_core import AGENT, install, started, write_flow
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence

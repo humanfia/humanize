@@ -34,9 +34,9 @@ from hmz.flows import (
     load,
 )
 from hmz.sdk import Hmz, Refused
-from tests import fakes
-from tests.integration.conftest import FLOWS
-from tests.integration.doubles_core import MODEL, install
+from tests.support import fakes
+from tests.support.doubles_core import MODEL, install
+from tests.support.integration import FLOWS
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -151,7 +151,7 @@ RELATIVE = """
 import asyncio
 
 from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
-from tests import fakes
+from tests.support import fakes
 
 
 @flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)

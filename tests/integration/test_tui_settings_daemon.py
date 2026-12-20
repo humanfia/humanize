@@ -15,7 +15,7 @@ from hmz.model import machines
 from hmz.tui import Humanize
 from hmz.tui.pick.nous import NousForm
 from hmz.tui.settings import Adjusts
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     SIZE,
     leaves,
     on,

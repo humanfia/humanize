@@ -20,7 +20,7 @@ from hmz.tui.pick.sheet import Acts
 from hmz.tui.shell import Zone
 from hmz.tui.views.navigator import Navigator
 from hmz.tui.views.search import Search
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     OWN,
     SIZE,
     folds_fast,

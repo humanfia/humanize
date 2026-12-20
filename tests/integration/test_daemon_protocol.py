@@ -20,7 +20,7 @@ from hmz import where
 from hmz.reach import local
 from hmz.reach.link import reached
 from hmz.rpc import LONGEST, PROTOCOL, Lines, encode
-from tests.integration.doubles_daemon import hosting, project, standing, until
+from tests.support.doubles_daemon import hosting, project, standing, until
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

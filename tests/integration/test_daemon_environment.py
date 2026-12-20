@@ -23,14 +23,14 @@ from hmz.cli.service import service
 from hmz.model import Refused
 from hmz.reach import local
 from hmz.runtime import Hmz
-from tests.homes import BASES
-from tests.integration.doubles_daemon import (
+from tests.support.doubles_daemon import (
     hosting,
     login_shell,
     project,
     until,
     written,
 )
+from tests.support.homes import BASES
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
