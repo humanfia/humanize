@@ -18,19 +18,18 @@ have the rest.
 | `packages/` | All 14 packages of the multi-language monorepo, flat under `packages/hmz-*`: 11 Python packages sharing the PEP 420 namespace `hmz` (`hmz`, `hmz-core`, `hmz-coganchor`, `hmz-daemon`, `hmz-connector-stdio`, `hmz-connector-tcp`, `hmz-connector-p2p`, `hmz-cli`, `hmz-tui`, `hmz-sdk-python` [PyPI `hmz-sdk`], `hmz-web`), two JS packages (`hmz-sdk-javascript` [`@hmz/sdk`] and `hmz-web-ui` [`@hmz/web-ui`]), and the desktop app (`hmz-desktop`) |
 | `packages/hmz-coganchor/` | `coganchor`, one static Rust program plus its Python wheel wrapper: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; both shared, one per machine and user. The cog runs every turn of its machine at once, each held inside its own fence and answered its own credentials; a turn with no target is a plain one, and `procs.run` runs under a plain cog of its own, `coganchor cog --plain` ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the `hmz-coganchor` wheel at `packages/hmz-coganchor/src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
 | `packages/hmz-web-ui/` | The web page, `@hmz/web-ui`: its files in `packages/hmz-web-ui/static/`, which `hmz web` serves and the desktop app carries, their tests in `packages/hmz-web-ui/tests/`, and the build of its third-party code in `packages/hmz-web-ui/vendor/`. A release copies `static/` into the `hmz-web` wheel, where `hmz.page` finds it; a checkout serves it where it is |
-| `packages/hmz-sdk-javascript/` | The JavaScript/TypeScript RPC client `@hmz/sdk`, extracted from the web page and shared by `@hmz/web-ui` and `hmz-desktop` |
+| `packages/hmz-sdk-javascript/` | The JavaScript/TypeScript RPC client `@hmz/sdk`, extracted from the web page and shared by `@hmz/web-ui` and `hmz-desktop`, with unit tests in `packages/hmz-sdk-javascript/tests/` |
 | `packages/hmz-desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on `@hmz/web-ui` beside the splash of `packages/hmz-desktop/ui/app`, and the pipes (`packages/hmz-desktop/src-tauri/`) that reach daemons by spawning `hmz connector stdio` |
-| `tests/` | Python unit (`tests/unit/<package>/`) and integration (`tests/integration/test_<topic>_*.py`) suites at the repository root ([where a test goes](tests.md)), plus the shared `tests/homes.py` isolation plugin |
+| `tests/` | The single root test directory ([where a test goes](tests.md)): `tests/support/` holds shared test infrastructure (`homes.py`, `standing.py`, `held.py`, `fakes.py`, `unit.py`, `integration.py`, `flows/`, doubles); `tests/integration/` holds cross-package integration tests and workspace-level governance tests; `tests/e2e/` holds end-to-end tests (real agents on real tasks, Playwright web tests in `tests/e2e/web/`, docs picture scenes in `tests/e2e/docs/`, example drivers in `tests/e2e/envdrivers/` and `tests/e2e/harnessdrivers/`), never run in CI. Single-package unit and integration tests live inside each `packages/<pkg>/tests/` |
 | `Cargo.toml` | The Cargo workspace of `packages/hmz-coganchor` and `packages/hmz-desktop/src-tauri`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor`, `desktop` for the app |
 | `docs/` | The documentation site |
-| `e2e/` | The end-to-end tests: real agents on real tasks, and the web page in real browsers; never in CI ([where a test goes](tests.md)). `e2e/envdrivers/` holds the two env drivers the [builder guide](../builder/env-drivers.md) prints, which `e2e/test_env_drivers.py` installs and runs; `e2e/harnessdrivers/` the harness driver the [harness driver guide](../builder/harness-drivers.md) prints, which `tests/integration/test_agents_harness_driver.py` drives |
 | `tools/` | The scripts maintainers run by hand: the CLI reference's writer, and the checks and the writer of the interfaces' texts |
-| `pyproject.toml`, `uv.lock`, `conftest.py` | The uv workspace of the 11 Python packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree; and `conftest.py`, which loads `tests/homes.py` for `tests/` and `e2e/` |
+| `pyproject.toml`, `uv.lock`, `conftest.py` | The uv workspace of the 11 Python packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree; and `conftest.py`, which loads `tests/support/{homes,unit,integration}.py` for `packages/*/tests/` and `tests/` |
 | `package.json`, `pnpm-workspace.yaml` | The pnpm workspace of `packages/hmz-sdk-javascript`, `packages/hmz-web-ui`, `packages/hmz-desktop` and `docs/`, on one `pnpm-lock.yaml` |
 
 Humanize ships no flow. Every flow lives in a repository of its own, listed in
 [humanfia/flowverse](https://github.com/humanfia/flowverse); the stand-ins the integration
-tests run are in `tests/integration/flows/`.
+tests run are in `tests/support/flows/`.
 
 ### The protocol
 
@@ -374,16 +373,16 @@ found as `builtin`:
 3. **Declare what it does.** Every file, variable, program and host it touches, in
    `prot/harnessdriver/effects.yaml`, each line saying it is used by hmz's built-in `<id>`
    driver.
-4. **Test it.** Unit tests of what it does alone in `tests/unit/harnessdrivers/`, other
+4. **Test it.** Unit tests of what it does alone in `packages/hmz-daemon/tests/unit/harnessdrivers/`, other
    hmz packages mocked. A fake of the CLI, its flags read off the real `--help`, and
-   `tests/integration/test_agents_<name>.py` driving it. Its cheapest model in `CHEAPEST`
-   in `e2e/test_harness_task.py`.
+   `packages/hmz-daemon/tests/integration/test_agents_<name>.py` driving it. Its cheapest model in `CHEAPEST`
+   in `tests/e2e/test_harness_task.py`.
 5. **Say so** in the docs pages that list the backends.
 
 ```sh
-uv run pytest tests/unit/harnessdrivers tests/integration/test_agents_harness_driver.py \
-    tests/integration/test_agents_<name>.py tests/integration/test_core_layering.py
-uv run pytest -n0 e2e/test_harness_task.py -k <name>   # real tokens
+uv run pytest packages/hmz-daemon/tests/unit/harnessdrivers tests/integration/test_agents_harness_driver.py \
+    packages/hmz-daemon/tests/integration/test_agents_<name>.py tests/integration/test_core_layering.py
+uv run pytest -n0 tests/e2e/test_harness_task.py -k <name>   # real tokens
 ```
 
 ## Adding an env driver
@@ -399,9 +398,9 @@ package under `envdrivers/builtin/<module>/`, found as `builtin`:
 2. **A typed role**, where flows should be able to ask for it alone: a `DriverEnv` subclass
    setting `driver` to its id and a `DriverEnvPool[E]` for its pool in `flows/envs.py`,
    exported from `flows/__init__.py` and stated in `prot/flow/`.
-3. **Test it.** Unit tests in `tests/unit/envdrivers/` with its platform's commands
-   mocked; `tests/integration/test_anchor_*.py` against a fake of the platform; an
-   `e2e/test_machines_<id>.py` on the real one.
+3. **Test it.** Unit tests in `packages/hmz-daemon/tests/unit/envdrivers/` with its platform's commands
+   mocked; `packages/hmz-daemon/tests/integration/test_anchor_*.py` against a fake of the platform; an
+   `tests/e2e/test_machines_<id>.py` on the real one.
 4. **Say so** in the docs pages that list the drivers: [Environments and
    runtimes](../reference/environments.md#drivers) and the user guide's
    [Environments](../user/environments.md).
@@ -413,7 +412,7 @@ package under `envdrivers/builtin/<module>/`, found as `builtin`:
 2. An entry in `COMMANDS` there.
 3. Its output through `cli/output.py` where it has a `--json`.
 4. A terse help: every flag's help, summary, description and epilog is thirty words or fewer.
-   A unit test in `tests/unit/cli/` fails on anything longer.
+   A unit test in `packages/hmz-cli/tests/unit/` fails on anything longer.
 
 ## The web page
 
@@ -450,6 +449,7 @@ stylesheets, served as they are, speaking JSON-RPC to daemons via `@hmz/sdk`
   commit what it wrote.
   CI's `vendor` job fails when the committed files differ. So Dependabot proposes no version
   update for these packages, only security updates, which need that rebuild on their branch.
-- **Tests.** `node --test 'packages/hmz-web-ui/tests/*.test.mjs'` for the modules; `e2e/web/`
+- **Tests.** `node --test 'packages/hmz-web-ui/tests/*.test.mjs'` for the page modules,
+  `node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'` for `@hmz/sdk`, and `tests/e2e/web/`
   for the page in real browsers. A test imports `./files.mjs` before anything else, so that
   `fetch` reads the page's own files from disk as `i18n.js` fetches its catalogs.

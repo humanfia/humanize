@@ -23,8 +23,8 @@ from hmz.tui.exomyth.screen import Exomyth
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.epics import Does, Epics
 from hmz.tui.pick.runs import Exporting, ImportingEpic
-from tests.integration.doubles_core import hmz_run, priced, write_flow
-from tests.integration.doubles_tui import (
+from tests.support.doubles_core import hmz_run, priced, write_flow
+from tests.support.doubles_tui import (
     MODEL,
     OWN,
     SIZE,

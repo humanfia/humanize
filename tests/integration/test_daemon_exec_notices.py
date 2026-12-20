@@ -15,7 +15,7 @@ import pytest
 
 from hmz.daemon import routing
 from hmz.daemon.api import notices
-from tests.integration.doubles_core import hmz_run, write_flow
+from tests.support.doubles_core import hmz_run, write_flow
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -13,7 +13,7 @@ from hmz.tui.monitoring.sheets import Entry
 from hmz.tui.shell import Zone
 from hmz.tui.views import newepic
 from hmz.tui.views.newepic import NewEpic
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     MODEL,
     OWN,
     SIZE,

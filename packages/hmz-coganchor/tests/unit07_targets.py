@@ -1,5 +1,4 @@
 # A script beside the crate's tests, not a module of any package.
-# ruff: noqa: INP001
 """Writes unit07_targets.json: what Python's transport makes of many target spellings.
 
 Run from the repository root, and commit what it writes beside it:
@@ -173,8 +172,8 @@ def kept(target: Target) -> dict[str, object]:
         users = [value for key, value in target.options if key == "user"]
         own = f"-{users[-1].split(':')[0]}" if users else ""
         # A container's own `/tmp`, not this machine's.
-        cache = f"/tmp/hmz{own}"  # noqa: S108
-        mirrors = f"/tmp/hmz-mirrors{own}"  # noqa: S108
+        cache = f"/tmp/hmz{own}"
+        mirrors = f"/tmp/hmz-mirrors{own}"
         owned = True
     return {"cache": cache, "mirrors": mirrors, "owned": owned}
 

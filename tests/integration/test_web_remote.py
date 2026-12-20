@@ -25,11 +25,10 @@ from websockets.exceptions import ConnectionClosed
 
 from hmz import where
 from hmz.rpc import Peer, hello
-from tests.homes import places
-
-from .doubles_daemon import serve_tcp
-from .doubles_ssh import Host, faked
-from .doubles_web import PATIENCE, Browser, PagePipe, served, states
+from tests.support.doubles_daemon import serve_tcp
+from tests.support.doubles_ssh import Host, faked
+from tests.support.doubles_web import PATIENCE, Browser, PagePipe, served, states
+from tests.support.homes import places
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator

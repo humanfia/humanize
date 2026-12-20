@@ -13,7 +13,7 @@ from hmz import words
 from hmz.places import config
 from hmz.tui import Humanize, humanfia
 from hmz.tui.settings import Adjusts
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     SIZE,
     on,
     onto,

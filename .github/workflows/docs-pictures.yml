@@ -1,9 +1,9 @@
-# The docs' pictures, captured again on a Mac: the scenes of e2e/docs/ stage their made-up
+# The docs' pictures, captured again on a Mac: the scenes of tests/e2e/docs/ stage their made-up
 # world under /private/tmp and draw in Menlo and the system's own fonts, as every picture in
 # docs/public/shots/ is drawn, so a change that alters what a scene shows is captured here
 # where no Mac is at hand. Run by hand on a branch:
 #
-#   gh workflow run docs-pictures.yml --ref <branch> -f scenes="e2e/docs/test_docs_<page>.py ..."
+#   gh workflow run docs-pictures.yml --ref <branch> -f scenes="tests/e2e/docs/test_docs_<page>.py ..."
 #
 # It runs only the scenes named and commits nothing. Its artifact, `pictures`, holds only the
 # SVG files those scenes wrote in this run, light and dark, to be looked at and committed with
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       scenes:
-        description: The scene files to run, separated by spaces, such as e2e/docs/test_docs_user_efforts.py.
+        description: The scene files to run, separated by spaces, such as tests/e2e/docs/test_docs_user_efforts.py.
         type: string
         required: true
 
@@ -42,8 +42,8 @@ jobs:
           read -ra scenes <<< "${SCENES//[$'\r\n']/ }"
           [[ ${#scenes[@]} -gt 0 ]] || { echo "::error::no scene named"; exit 1; }
           for scene in "${scenes[@]}"; do
-            [[ $scene =~ ^e2e/docs/test_docs_[a-z0-9_]+\.py$ && -f $scene ]] ||
-              { echo "::error::$scene is no scene of e2e/docs/"; exit 1; }
+            [[ $scene =~ ^tests/e2e/docs/test_docs_[a-z0-9_]+\.py$ && -f $scene ]] ||
+              { echo "::error::$scene is no scene of tests/e2e/docs/"; exit 1; }
           done
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

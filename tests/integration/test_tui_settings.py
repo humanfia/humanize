@@ -17,7 +17,7 @@ from hmz.tui.pick.agents import Agent, Catalogue, Clis
 from hmz.tui.pick.envdrivers import EnvDrivers, Installing
 from hmz.tui.pick.runtimes import Hosts, Runtiming
 from hmz.tui.settings import PAGES, Adjusts
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     MODEL,
     RUNS,
     SIZE,

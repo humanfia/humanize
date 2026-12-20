@@ -19,8 +19,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.places import machine
-
-from .doubles_web import PATIENCE
+from tests.support.doubles_web import PATIENCE
 
 if TYPE_CHECKING:
     from collections.abc import Callable

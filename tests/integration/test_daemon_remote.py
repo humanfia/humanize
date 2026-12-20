@@ -30,10 +30,9 @@ from hmz.reach import SocketPipe, link
 from hmz.reach.daemons import Daemons, Remotes, Unreached
 from hmz.trust import psk
 from hmz.trust.secrets import Secret
-from tests.homes import places
-
-from .doubles_daemon import serve_tcp
-from .doubles_ssh import Host, faked, written
+from tests.support.doubles_daemon import serve_tcp
+from tests.support.doubles_ssh import Host, faked, written
+from tests.support.homes import places
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

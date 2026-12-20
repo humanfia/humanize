@@ -122,7 +122,7 @@ GitHub's attestations of the package and the apps tie each file to this workflow
    ```
 
 2. **Run the end-to-end tests that cover what changed** since the last release, on the branch's
-   tip, a file at a time: `uv run pytest e2e/test_flows_ralph.py`. CI never runs them.
+   tip, a file at a time: `uv run pytest tests/e2e/test_flows_ralph.py`. CI never runs them.
 3. **Dispatch the release** on the branch the version goes on:
 
    ```sh

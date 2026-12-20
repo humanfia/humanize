@@ -14,7 +14,7 @@ from hmz.runtime.tracing.timeline import VERSION, Timeline
 from hmz.tui import Humanize
 from hmz.tui.exomyth.screen import Exomyth
 from hmz.tui.pick.epics import Does, Epics
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     SIZE,
     claude_logged,
     on,

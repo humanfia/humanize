@@ -24,7 +24,7 @@ from hmz.reach import dial
 from hmz.rpc import PROTOCOL, Closed, Peer, hello
 from hmz.rpc.pipe import SocketPipe
 from hmz.trust.secrets import Secrets
-from tests.integration.doubles_daemon import until
+from tests.support.doubles_daemon import until
 
 if TYPE_CHECKING:
     from collections.abc import Callable

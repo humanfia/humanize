@@ -18,8 +18,8 @@ from hmz.places import machine
 from hmz.runtime import Holding
 from hmz.runtime.flowing import FakeOutworlder
 from hmz.sdk import Hmz, Refused
-from tests.integration.doubles_core import hmz_run, install, write_flow
-from tests.integration.doubles_daemon import hosting
+from tests.support.doubles_core import hmz_run, install, write_flow
+from tests.support.doubles_daemon import hosting
 
 #: A flow that needs no agent, and adds the task it was given to a list in the workspace.
 FETCHED = """

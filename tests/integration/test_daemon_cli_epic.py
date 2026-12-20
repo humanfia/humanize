@@ -12,7 +12,7 @@ import pytest
 from hmz import cli
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
-from tests.integration.doubles_daemon import (
+from tests.support.doubles_daemon import (
     ASKS,
     REVIEWS,
     WAITS,

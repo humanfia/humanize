@@ -24,9 +24,9 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgentConfig,
 )
 from hmz.runtime.epic import Epic, logs, sessions, where
-from tests.homes import setting
-from tests.integration.doubles_anchor import fakes
-from tests.integration.doubles_core import MODEL, install
+from tests.support.doubles_anchor import fakes
+from tests.support.doubles_core import MODEL, install
+from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from collections.abc import Callable

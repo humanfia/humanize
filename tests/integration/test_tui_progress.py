@@ -10,8 +10,8 @@ import pytest
 from hmz.runtime.settings import Settings
 from hmz.tui import Humanize
 from hmz.tui.monitoring.screen import Monitoring
-from tests.integration.doubles_daemon import PROGRESS, WAITS, written
-from tests.integration.doubles_tui import (
+from tests.support.doubles_daemon import PROGRESS, WAITS, written
+from tests.support.doubles_tui import (
     SIZE,
     on,
     opened,

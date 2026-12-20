@@ -1,27 +1,34 @@
 # How suite.yml's `tests` job splits the suites into jobs: a shard is the suites that run one
-# after another in one job. `unit` is every unit package; any other suite is the topic of
-# tests/integration/test_<topic>_*.py. `shards` lays them out for Linux and `macos` for macOS;
-# tests/integration/test_core_ci_filters.py holds every suite to exactly one shard of each.
+# after another in one job. `unit` is every package's `packages/<pkg>/tests/unit/`; `pkg-<pkg>`
+# is a package's single-package `packages/<pkg>/tests/integration/`; any other suite is the topic
+# of cross-package `tests/integration/test_<topic>_*.py`. `shards` lays them out for Linux and
+# `macos` for macOS; `tests/integration/test_core_ci_filters.py` holds every suite to exactly one
+# shard of each.
 #
-# Under each suite, the seconds its pytest took: the median of the runs on 2026-12-14 that
-# followed the dev profile's change to line tables (a full run and pull requests), `ubuntu` on
-# ubuntu-latest (4 vCPUs) and `macos` on macos-latest (3 cores). A job adds about a minute of
-# setup, and a cargo build on a cache miss, to its suites; the `tests` job stops at 20 minutes.
-# When a suite's time moves, move it to the shard that keeps the longest one shortest.
+# Under each suite, the seconds its pytest took: `ubuntu` on ubuntu-latest (4 vCPUs) and `macos`
+# on macos-latest (3 cores). A job adds about a minute of setup, and a cargo build on a cache
+# miss, to its suites; the `tests` job stops at 20 minutes. When a suite's time moves, move it
+# to the shard that keeps the longest one shortest.
 
 shards:
-  - agents: {ubuntu: 192, macos: 350}
+  - pkg-hmz-daemon: {ubuntu: 195, macos: 350}
+    agents: {ubuntu: 15, macos: 25}
   - tui: {ubuntu: 156, macos: 286}
-  - anchor: {ubuntu: 105, macos: 69}
-    daemon: {ubuntu: 79, macos: 164}
-  - unit: {ubuntu: 85, macos: 114}
-    core: {ubuntu: 61, macos: 110}
-    reach: {ubuntu: 8, macos: 11}
+    reach: {ubuntu: 6, macos: 8}
     web: {ubuntu: 4, macos: 10}
+  - pkg-hmz-coganchor: {ubuntu: 75, macos: 50}
+    anchor: {ubuntu: 30, macos: 20}
+    daemon: {ubuntu: 70, macos: 150}
+  - unit: {ubuntu: 85, macos: 114}
+    core: {ubuntu: 55, macos: 100}
+    pkg-hmz-core: {ubuntu: 5, macos: 8}
+    pkg-hmz-cli: {ubuntu: 5, macos: 8}
+    pkg-hmz-connector-p2p: {ubuntu: 3, macos: 5}
+    pkg-hmz-connector-tcp: {ubuntu: 3, macos: 5}
 
 # macOS takes the same suites in two shards, by their `macos` times above, so that a full run asks
 # for four macOS jobs (these two, coganchor and the desktop app) of the five the organisation may
 # run at once; each stays well under the 20 minutes.
 macos:
-  - [agents, anchor, daemon]
-  - [tui, unit, core, reach, web]
+  - [pkg-hmz-daemon, agents, pkg-hmz-coganchor, anchor, daemon]
+  - [tui, unit, core, pkg-hmz-core, pkg-hmz-cli, pkg-hmz-connector-p2p, pkg-hmz-connector-tcp, reach, web]

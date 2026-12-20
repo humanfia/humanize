@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.doubles_core import hmz_run, write_flow
+from tests.support.doubles_core import hmz_run, write_flow
 
 #: Every epic here is held by a daemon of the test's own, in this process.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")

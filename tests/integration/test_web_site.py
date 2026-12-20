@@ -20,8 +20,8 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from hmz.places import state
 from hmz.web import is_allowed_host, is_host, is_origin, kept_port, serve
-from tests.integration.doubles_daemon import WAITS, written
-from tests.integration.doubles_web import PATIENCE, Browser, served
+from tests.support.doubles_daemon import WAITS, written
+from tests.support.doubles_web import PATIENCE, Browser, served
 
 #: Every epic here is held by a daemon of the test's own, in this process.
 pytestmark = pytest.mark.usefixtures("daemon")

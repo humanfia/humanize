@@ -26,7 +26,7 @@ from hmz.coganchor.agents import (
     driver,
 )
 from hmz.sdk import Hmz
-from tests.integration.doubles_agents import MCP, Standins, kinds, standins
+from tests.support.doubles_agents import MCP, Standins, kinds, standins
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

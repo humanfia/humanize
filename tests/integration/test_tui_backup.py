@@ -23,8 +23,7 @@ from hmz.tui.pick.backups import Backing, Targets
 from hmz.tui.pick.epics import Does, Epics
 from hmz.tui.settings import Adjusts
 from hmz.tui.stored import Stored
-from tests.homes import QUIET
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     OWN,
     RUNS,
     SIZE,
@@ -45,6 +44,7 @@ from tests.integration.doubles_tui import (
     worked,
     wrapped,
 )
+from tests.support.homes import QUIET
 
 if TYPE_CHECKING:
     from pathlib import Path

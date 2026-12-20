@@ -18,7 +18,7 @@ from hmz import cli
 from hmz.places import data
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
-from tests.integration.doubles_daemon import hosting, project
+from tests.support.doubles_daemon import hosting, project
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

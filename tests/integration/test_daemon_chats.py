@@ -45,9 +45,8 @@ from hmz.runtime.epic import (
 )
 from hmz.runtime.epic import chats as written_chats
 from hmz.runtime.epic.lines import HELD
-from tests.homes import QUIET, setting
-from tests.integration.doubles_core import AGENT, MODEL, install, started
-from tests.integration.doubles_daemon import (
+from tests.support.doubles_core import AGENT, MODEL, install, started
+from tests.support.doubles_daemon import (
     WAITS,
     Heard,
     chats,
@@ -56,6 +55,7 @@ from tests.integration.doubles_daemon import (
     until,
     written,
 )
+from tests.support.homes import QUIET, setting
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

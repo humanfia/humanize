@@ -25,7 +25,7 @@ from hmz.reach import local
 from hmz.runtime import Holding, Host
 from hmz.runtime.epic import JOURNAL, Epic, under
 from hmz.sdk import Hmz
-from tests.integration.doubles_daemon import (
+from tests.support.doubles_daemon import (
     ASKS,
     PATIENCE,
     SAYS,

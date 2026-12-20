@@ -65,13 +65,31 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# `e2e` runs real agents for minutes a test, so a plain `pytest` leaves it out;
+# `tests/e2e` runs real agents for minutes a test, so a plain `pytest` leaves it out;
 # name a file under it to run one. AGENTS.md says when.
-testpaths = ["tests/unit", "tests/integration"]
+testpaths = [
+    "packages/hmz-core/tests/unit",
+    "packages/hmz-core/tests/integration",
+    "packages/hmz-coganchor/tests/unit",
+    "packages/hmz-coganchor/tests/integration",
+    "packages/hmz-daemon/tests/unit",
+    "packages/hmz-daemon/tests/integration",
+    "packages/hmz-connector-stdio/tests/unit",
+    "packages/hmz-connector-tcp/tests/unit",
+    "packages/hmz-connector-tcp/tests/integration",
+    "packages/hmz-connector-p2p/tests/unit",
+    "packages/hmz-connector-p2p/tests/integration",
+    "packages/hmz-cli/tests/unit",
+    "packages/hmz-cli/tests/integration",
+    "packages/hmz-tui/tests/unit",
+    "packages/hmz-sdk-python/tests/unit",
+    "packages/hmz-web/tests/unit",
+    "tests/integration",
+]
 # The interface is an async application, and its tests drive it as one.
 asyncio_mode = "auto"
 # Tests are imported by path, so two directories may hold files of the same name. The root
-# goes on the path for `tests.<...>` and `e2e.<...>` helper imports.
+# goes on the path for `tests.<...>` helper and e2e imports.
 pythonpath = ["."]
 consider_namespace_packages = true
 addopts = [
@@ -91,7 +109,7 @@ timeout = 300
 line-length = 88
 # The package's `requires-python`, which this file, holding no project, cannot say for it.
 target-version = "py313"
-# First-party, as each is imported: `e2e` and `tests` from the root, `hmz` from each package's src/.
+# First-party, as each is imported: `tests` from the root, `hmz` from each package's src/.
 src = [
     ".",
     "packages/hmz/src",
@@ -109,7 +127,7 @@ src = [
 # The Python in Markdown is left as written: a page lays its blocks out for the reader, and a
 # spec's signatures are the spec. Only `ruff format` with no paths would reach them.
 # And the sample project the end-to-end tests set agents to work on, which is not this one's code.
-extend-exclude = ["*.md", "e2e/sample"]
+extend-exclude = ["*.md", "tests/e2e/sample"]
 
 [tool.ruff.lint]
 # Everything, less what this codebase has a reason to be without. A rule is off
@@ -214,8 +232,8 @@ ignore = [
 # loops are written the way anybody's flow is, against what the flow API hands every one of
 # them: the params and context a flow is called with whether or not it reads them, and a
 # state that is read like a dict and has no `.get`.
-"tests/integration/flows/**" = ["T201", "ARG001", "SIM401"]
-"{tests,e2e}/**" = [
+"tests/support/flows/**" = ["T201", "ARG001", "SIM401"]
+"{packages/*/tests,tests}/**" = [
     "S101",    # an assert is what a test is
     "INP001",  # tests are imported by path (`--import-mode=importlib`), not as packages
     "PLR2004", # the literal a test compares against is the expectation
@@ -234,27 +252,37 @@ max-line-length = 100
 convention = "google"
 
 [tool.ruff.lint.isort]
-known-first-party = ["hmz", "tests", "e2e"]
+known-first-party = ["hmz", "tests"]
 
 [tool.pyright]
 include = [
     "conftest.py",
     "packages/hmz/src",
     "packages/hmz-core/src",
+    "packages/hmz-core/tests",
     "packages/hmz-coganchor/src",
+    "packages/hmz-coganchor/tests/unit",
+    "packages/hmz-coganchor/tests/integration",
     "packages/hmz-daemon/src",
+    "packages/hmz-daemon/tests",
     "packages/hmz-connector-stdio/src",
+    "packages/hmz-connector-stdio/tests",
     "packages/hmz-connector-tcp/src",
+    "packages/hmz-connector-tcp/tests",
     "packages/hmz-connector-p2p/src",
+    "packages/hmz-connector-p2p/tests",
     "packages/hmz-cli/src",
+    "packages/hmz-cli/tests",
     "packages/hmz-tui/src",
+    "packages/hmz-tui/tests",
     "packages/hmz-sdk-python/src",
+    "packages/hmz-sdk-python/tests",
     "packages/hmz-web/src",
+    "packages/hmz-web/tests",
     "tests",
-    "e2e",
 ]
 # The project the end-to-end tests set agents to work on, not this one's code.
-exclude = ["e2e/sample"]
+exclude = ["tests/e2e/sample"]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
 # As CI checks it, on any machine: the fences and the sandbox call what only Linux's `os`
@@ -303,20 +331,72 @@ reportPrivateUsage = "error"
 reportUnusedFunction = "none"
 
 [[tool.pyright.executionEnvironments]]
-root = "e2e"
+root = "packages/hmz-core/tests"
+extraPaths = [".", "packages/hmz-core/src"]
+reportPrivateUsage = "error"
+reportUnusedFunction = "none"
+
+[[tool.pyright.executionEnvironments]]
+root = "packages/hmz-coganchor/tests"
+extraPaths = [".", "packages/hmz-core/src", "packages/hmz-coganchor/src"]
+reportPrivateUsage = "error"
+reportUnusedFunction = "none"
+
+[[tool.pyright.executionEnvironments]]
+root = "packages/hmz-daemon/tests"
 extraPaths = [
     ".",
-    "packages/hmz/src",
     "packages/hmz-core/src",
     "packages/hmz-coganchor/src",
-    "packages/hmz-daemon/src",
     "packages/hmz-connector-stdio/src",
-    "packages/hmz-connector-tcp/src",
-    "packages/hmz-connector-p2p/src",
-    "packages/hmz-cli/src",
-    "packages/hmz-tui/src",
-    "packages/hmz-sdk-python/src",
-    "packages/hmz-web/src",
+    "packages/hmz-daemon/src",
 ]
+reportPrivateUsage = "error"
+reportUnusedFunction = "none"
+
+[[tool.pyright.executionEnvironments]]
+root = "packages/hmz-connector-stdio/tests"
+extraPaths = [".", "packages/hmz-core/src", "packages/hmz-connector-stdio/src"]
+reportPrivateUsage = "error"
+reportUnusedFunction = "none"
+
+[[tool.pyright.executionEnvironments]]
+root = "packages/hmz-connector-tcp/tests"
+extraPaths = [".", "packages/hmz-core/src", "packages/hmz-connector-tcp/src"]
+reportPrivateUsage = "error"
+reportUnusedFunction = "none"
+
+[[tool.pyright.executionEnvironments]]
+root = "packages/hmz-connector-p2p/tests"
+extraPaths = [".", "packages/hmz-core/src", "packages/hmz-connector-p2p/src"]
+reportPrivateUsage = "error"
+reportUnusedFunction = "none"
+
+[[tool.pyright.executionEnvironments]]
+root = "packages/hmz-cli/tests"
+extraPaths = [
+    ".",
+    "packages/hmz-core/src",
+    "packages/hmz-sdk-python/src",
+    "packages/hmz-cli/src",
+]
+reportPrivateUsage = "error"
+reportUnusedFunction = "none"
+
+[[tool.pyright.executionEnvironments]]
+root = "packages/hmz-tui/tests"
+extraPaths = [".", "packages/hmz-core/src", "packages/hmz-tui/src"]
+reportPrivateUsage = "error"
+reportUnusedFunction = "none"
+
+[[tool.pyright.executionEnvironments]]
+root = "packages/hmz-sdk-python/tests"
+extraPaths = [".", "packages/hmz-core/src", "packages/hmz-sdk-python/src"]
+reportPrivateUsage = "error"
+reportUnusedFunction = "none"
+
+[[tool.pyright.executionEnvironments]]
+root = "packages/hmz-web/tests"
+extraPaths = [".", "packages/hmz-core/src", "packages/hmz-web/src"]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"

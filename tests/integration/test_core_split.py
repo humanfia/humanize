@@ -17,8 +17,8 @@ from typing import Any
 
 import pytest
 
-from tests.integration.doubles_core import install, write_flow
 from tests.integration.test_core_layering import CORE, SPLIT
+from tests.support.doubles_core import install, write_flow
 
 #: The distributions a client install provides, besides `CORE`.
 CLIENTS = ("cli", "sdk")

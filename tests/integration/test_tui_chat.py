@@ -31,8 +31,7 @@ from hmz.tui.chats import Resumes
 from hmz.tui.envs.pages import Envs
 from hmz.tui.flows.menu import Flows
 from hmz.tui.monitoring.screen import Monitoring
-from tests.homes import QUIET
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     MODEL,
     OWN,
     PATIENCE,
@@ -59,6 +58,7 @@ from tests.integration.doubles_tui import (
     typed,
     until,
 )
+from tests.support.homes import QUIET
 
 if TYPE_CHECKING:
     from pathlib import Path

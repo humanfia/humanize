@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import hmz.places
-from tests.homes import QUIET, home_of
+from tests.support.homes import QUIET, home_of
 
 if TYPE_CHECKING:
     import pytest
@@ -50,7 +50,7 @@ def test_a_tests_home_and_temporary_directory_are_undone_to_the_suites(
 def test_a_tests_home_directory_and_path_are_undone_to_the_suites(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from tests.homes import APART_IN, ON_CI, THEIRS, guards_the_home
+    from tests.support.homes import APART_IN, ON_CI, THEIRS, guards_the_home
 
     mine = Path.home()
 
@@ -82,7 +82,7 @@ def test_a_tests_home_directory_and_path_are_undone_to_the_suites(
 def test_what_names_a_test_directory_in_their_home_is_found(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests import homes
+    from tests.support import homes
 
     theirs = tmp_path / "theirs"
     (theirs / "flowverses").mkdir(parents=True)

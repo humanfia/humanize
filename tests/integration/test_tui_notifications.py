@@ -16,7 +16,7 @@ from hmz.runtime.epic import Epic
 from hmz.tui import Humanize
 from hmz.tui.pick.epics import Epics
 from hmz.tui.settings import Adjusts
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     OWN,
     RUNS,
     SIZE,

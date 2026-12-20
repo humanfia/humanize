@@ -8,7 +8,7 @@ import pytest
 
 from hmz.tui import Humanize
 from hmz.tui.shell import Zone
-from tests.integration.doubles_tui import SIZE, screen, stand_in, until
+from tests.support.doubles_tui import SIZE, screen, stand_in, until
 
 if TYPE_CHECKING:
     from pathlib import Path

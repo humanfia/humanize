@@ -9,8 +9,7 @@ import pytest
 
 from hmz.places import state
 from hmz.tui import Humanize
-from tests.homes import setting
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     RUNS,
     SIZE,
     nothing_installed,
@@ -22,6 +21,7 @@ from tests.integration.doubles_tui import (
     typed,
     until,
 )
+from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -51,7 +51,7 @@ async def test_it_opens_on_chat_with_the_model_the_installed_agent_says_it_runs(
 async def test_it_opens_on_a_new_chat_whatever_flow_is_held(
     workspace: Path,
 ) -> None:
-    from tests.integration.doubles_tui import OWN, own_flow, set_up_own_flow
+    from tests.support.doubles_tui import OWN, own_flow, set_up_own_flow
 
     own_flow(workspace)
     async with Humanize().run_test(size=SIZE) as pilot:
@@ -115,7 +115,7 @@ async def test_a_half_typed_command_is_offered_and_tab_takes_it(
 async def test_shift_enter_breaks_the_line_and_enter_sends_both_lines(
     workspace: Path,
 ) -> None:
-    from tests.integration.doubles_tui import heard
+    from tests.support.doubles_tui import heard
 
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)

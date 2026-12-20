@@ -16,7 +16,7 @@ from hmz.tui import Humanize
 from hmz.tui.envs.editor import Editing
 from hmz.tui.envs.pages import Changes, Envs, Files
 from hmz.tui.envs.sheets import Conflict
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     SIZE,
     nothing_installed,
     on,

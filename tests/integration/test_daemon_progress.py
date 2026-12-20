@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.reach import local
-from tests.integration.doubles_daemon import (
+from tests.support.doubles_daemon import (
     PROGRESS,
     Heard,
     hosting,

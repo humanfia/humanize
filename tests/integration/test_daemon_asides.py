@@ -18,8 +18,8 @@ from hmz.reach import local
 from hmz.runtime.epic import chats, every, read
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
-from tests.integration.doubles_core import AGENT, install
-from tests.integration.doubles_daemon import (
+from tests.support.doubles_core import AGENT, install
+from tests.support.doubles_daemon import (
     WAITS,
     Heard,
     folds,

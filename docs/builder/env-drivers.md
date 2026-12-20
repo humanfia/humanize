@@ -868,8 +868,8 @@ under `dependencies`. The stand-in streams bytes; an SDK whose streams are text 
 bytes some other way, such as base64, since what coganchor sends is binary.
 
 Both examples, with the stand-in SDK, are in
-[`e2e/envdrivers/`](https://github.com/humanfia/humanize/tree/main/e2e/envdrivers), and
-`e2e/test_env_drivers.py` installs and runs them.
+[`tests/e2e/envdrivers/`](https://github.com/humanfia/humanize/tree/main/tests/e2e/envdrivers), and
+`tests/e2e/test_env_drivers.py` installs and runs them.
 
 ## Try a driver
 

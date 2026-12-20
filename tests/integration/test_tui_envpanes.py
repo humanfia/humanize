@@ -19,7 +19,7 @@ from hmz.tui.envs.panes import ChangesPane, FilesPane
 from hmz.tui.envs.sheets import Commit
 from hmz.tui.envs.terminal import TerminalPane, Tty
 from hmz.tui.shell import Zone
-from tests.integration.doubles_tui import (
+from tests.support.doubles_tui import (
     SIZE,
     on,
     opened,

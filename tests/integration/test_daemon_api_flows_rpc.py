@@ -23,7 +23,7 @@ from hmz.cli import main
 from hmz.daemon.api import flows, flowverses, notices, paths, workspaces
 from hmz.rpc import PROTOCOL, Call, Code, Dispatcher, Peer, RpcError, admit, hello
 from hmz.runtime import envdriving
-from tests.integration.doubles_core import AGENT, MODEL, declare, install, started
+from tests.support.doubles_core import AGENT, MODEL, declare, install, started
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
