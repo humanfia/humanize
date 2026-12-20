@@ -56,6 +56,7 @@ from hmz.flows import (
     HarnessKind,
     HookKind,
     LoopCommandAgentMixin,
+    MemoryAgentMixin,
     OutworlderAway,
     PermissionRequestHookAgentMixin,
     ScratchDirEnvMixin,
@@ -136,6 +137,7 @@ AGENT_CAPABILITIES: frozenset[type] = frozenset(
     {
         GoalCommandAgentMixin,
         LoopCommandAgentMixin,
+        MemoryAgentMixin,
         SteeringAgentMixin,
         PermissionRequestHookAgentMixin,
         SubagentStartHookAgentMixin,
@@ -198,6 +200,7 @@ AGENT_MIXINS: Mapping[str, type] = MappingProxyType(
         "blocking-pre-tool-use-hook": BlockingPreToolUseHookAgentMixin,
         "goal-command": GoalCommandAgentMixin,
         "loop-command": LoopCommandAgentMixin,
+        "memory": MemoryAgentMixin,
         "steering": SteeringAgentMixin,
         "permission-request-hook": PermissionRequestHookAgentMixin,
         "subagent-start-hook": SubagentStartHookAgentMixin,
@@ -917,6 +920,7 @@ class AgentDriver(Protocol):
         carry_on: Kept | None = None,
         tools: tuple[ReflectiveTool, ...] = (),
         clis: tuple[ReflectiveTool, ...] = (),
+        memory: Path | None = None,
     ) -> SessionHandle:
         """Opens a session.
 
@@ -939,6 +943,8 @@ class AgentDriver(Protocol):
             `call` -- the program's own or each command's -- a coroutine function like a
             tool's; given only where there are any, and only to a driver of a harness
             :data:`~hmz.flows.REFLECTIVE_MODES` lists `cli` for.
+          memory: Where this role's scoped cross-session memory lives when the role declares
+            :class:`~hmz.flows.MemoryAgentMixin`, or None to keep cross-session memory off.
 
         Returns:
           The session.

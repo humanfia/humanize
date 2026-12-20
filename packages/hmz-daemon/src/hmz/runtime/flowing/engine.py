@@ -1822,6 +1822,12 @@ class Run:
             self.conversing = conversing
         return conversing[0]
 
+    def memory(self, role: str) -> Path:
+        """Where one role's scoped cross-session memory lives for this run."""
+        at = self.sessions() / ".memory" / role
+        at.mkdir(parents=True, exist_ok=True)
+        return at
+
     def workspace(self) -> EnvDriver:
         """The run's own workspace, where a turn given no environment works."""
         driver = self.here_driver

@@ -14,6 +14,7 @@ aliases = []
 agent-mixins = [
     "fork",
     "goal-command",
+    "memory",
     "steering",
     "permission-request-hook",
     "subagent-start-hook",

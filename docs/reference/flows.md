@@ -262,6 +262,7 @@ Subclass these mixins on a role to request extra capabilities.
 | --- | --- |
 | `GoalCommandAgentMixin` | Passing `/goal <objective>` to `run`, letting the harness loop until it meets the goal. |
 | `LoopCommandAgentMixin` | Passing `/loop <interval> <task>` to `run` for recurring harness tasks. |
+| `MemoryAgentMixin` | Opting the role into its harness's cross-session memory (`claude`, `codex`, `grok`, `qwen`), strictly scoped to the run and role so it never reads or writes the user's global home. |
 | `SteeringAgentMixin` | Calling `steer` to inject a prompt into a running turn. |
 | `PermissionRequestHookAgentMixin` | `on_permission_request`: approve or deny tool execution requests. |
 | `SubagentStartHookAgentMixin` | `on_subagent_start`: observe subagent launches. |

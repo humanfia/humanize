@@ -88,24 +88,24 @@ The Reflective tools column is not a mixin: it is the modes `REFLECTIVE_MODES` l
 
 Three mixins name sets often needed together, and declaring one declares its parts: `SubagentHookAgentMixin` (SubagentStartHook and SubagentStopHook), `InteractiveAgentMixin` (Steering and AskUserHook), and `SupervisedAgentMixin` (Interactive, GoalCommand and PermissionRequestHook).
 
-| Harness | Reflective tools | GoalCommand | LoopCommand | Steering | PermissionRequestHook | SubagentStartHook | SubagentStopHook | AskUserHook | Fork | BlockingPreToolUseHook |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `claude` | `mcp`, `cli` | yes | yes | yes | yes | yes | yes | yes | anywhere | yes |
-| `agy` | `mcp`, `cli` |  |  |  |  |  |  |  |  |  |
-| `codex` | `mcp`, `cli` | yes |  | yes | yes | yes | yes | yes | anywhere |  |
-| `dsh` | `mcp`, `cli` | yes |  |  |  |  |  |  |  |  |
-| `grok` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
-| `kimi` | `mcp`, `cli` | yes |  | yes | yes |  |  | yes | anywhere |  |
-| `pi` | `mcp`, `cli` |  |  | yes |  |  |  | yes | in place |  |
-| `omp` | `mcp`, `cli` |  |  | yes |  |  |  | yes | in place |  |
-| `qwen` | `mcp`, `cli` |  |  |  |  |  |  |  | in place | yes |
-| `opencode` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
-| `mimo` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
-| `cursor-agent` | `mcp`, `cli` |  |  |  |  | yes | yes |  |  |  |
-| `mcode` | `mcp`, `cli` |  |  |  |  | yes | yes |  |  |  |
-| `devin` | `mcp`, `cli` |  |  |  |  |  |  |  |  |  |
-| `litellm` | `mcp` |  |  |  |  |  |  |  | anywhere |  |
-| ACP CLI | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
+| Harness | Reflective tools | GoalCommand | LoopCommand | Memory | Steering | PermissionRequestHook | SubagentStartHook | SubagentStopHook | AskUserHook | Fork | BlockingPreToolUseHook |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `claude` | `mcp`, `cli` | yes | yes | yes | yes | yes | yes | yes | yes | anywhere | yes |
+| `agy` | `mcp`, `cli` |  |  |  |  |  |  |  |  |  |  |
+| `codex` | `mcp`, `cli` | yes |  | yes | yes | yes | yes | yes | yes | anywhere |  |
+| `dsh` | `mcp`, `cli` | yes |  |  |  |  |  |  |  |  |  |
+| `grok` | `mcp`, `cli` |  |  | yes |  |  |  |  |  | in place |  |
+| `kimi` | `mcp`, `cli` | yes |  |  | yes | yes |  |  | yes | anywhere |  |
+| `pi` | `mcp`, `cli` |  |  |  | yes |  |  |  | yes | in place |  |
+| `omp` | `mcp`, `cli` |  |  |  | yes |  |  |  | yes | in place |  |
+| `qwen` | `mcp`, `cli` |  |  | yes |  |  |  |  |  | in place | yes |
+| `opencode` | `mcp`, `cli` |  |  |  |  |  |  |  |  | in place |  |
+| `mimo` | `mcp`, `cli` |  |  |  |  |  |  |  |  | in place |  |
+| `cursor-agent` | `mcp`, `cli` |  |  |  |  |  | yes | yes |  |  |  |
+| `mcode` | `mcp`, `cli` |  |  |  |  |  | yes | yes |  |  |  |
+| `devin` | `mcp`, `cli` |  |  |  |  |  |  |  |  |  |  |
+| `litellm` | `mcp` |  |  |  |  |  |  |  |  | anywhere |  |
+| ACP CLI | `mcp`, `cli` |  |  |  |  |  |  |  |  | in place |  |
 
 ## Other harness facts
 

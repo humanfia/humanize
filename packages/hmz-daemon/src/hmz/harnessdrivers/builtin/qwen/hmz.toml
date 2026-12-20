@@ -12,7 +12,7 @@ object = "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver"
 aliases = ["qwen-code"]
 # What `hmz.flows.QwenCodeAgent` declares: a tool call it gates before it runs, and a session
 # forked by resuming it under `--fork-session`.
-agent-mixins = ["blocking-pre-tool-use-hook", "fork-in-place"]
+agent-mixins = ["blocking-pre-tool-use-hook", "fork-in-place", "memory"]
 reflective = ["cli", "mcp"]
 environment = true
 order = 90

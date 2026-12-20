@@ -91,6 +91,7 @@ class Config:
     fence: Any = None
     nous: str = ""
     memory: bool = True
+    memory_dir: Any = None
     fence_backend: str = ""
 
 

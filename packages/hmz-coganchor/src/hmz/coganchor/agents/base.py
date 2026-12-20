@@ -836,7 +836,10 @@ class AgentBase(ABC):
             must be said no to rather than silently served at another one. And for a change of
             :attr:`~hmz.coganchor.agents.config.AgentConfig.memory`, which is the agent's.
         """
-        if config.memory != self._config.memory:
+        if (
+            config.memory != self._config.memory
+            or config.memory_dir != self._config.memory_dir
+        ):
             # Read once, as a process of the CLI starts, and a process may be held open
             # across turns: what it was started with would go on holding.
             raise Unserved(
@@ -909,6 +912,12 @@ class AgentBase(ABC):
                 f"{type(self).__name__} keeps its CLI's own memory out of a turn only where "
                 "this machine starts that CLI, and this agent's turns land on another "
                 "machine's; give it no machine, or one whose harness runs here"
+            )
+        if config.memory and config.memory_dir is not None and afar(config.machine):
+            raise Unserved(
+                f"{type(self).__name__} scopes its CLI's own memory to this machine's run "
+                "directory only where this machine starts that CLI, and this agent's turns "
+                "land on another machine's; give it no machine, or one whose harness runs here"
             )
 
     def _unrouted(self, config: AgentConfig) -> None:
@@ -1417,6 +1426,12 @@ class AgentBase(ABC):
             stage = str(staged)
             if (keeps := self.keeps) is not None:
                 writes.append(keeps / (profile.name if profile else self.backend))
+            if (
+                self._config.memory
+                and (memory_dir := self._config.memory_dir) is not None
+            ):
+                memory_dir.mkdir(parents=True, exist_ok=True)
+                writes.append(memory_dir)
             if (provider := self.provider) is not None:
                 try:
                     reading, writing = providers.grants(provider)
