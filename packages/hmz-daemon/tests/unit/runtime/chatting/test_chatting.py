@@ -345,8 +345,8 @@ def test_each_answer_is_shown_and_the_next_message_is_the_next_turn(
     assert (wired.driver.closes, wired.env.closes) == (1, 1)
     assert ended == ChatEnd(ended.at, "stopped")
     assert [str(one) for one in wired.specs] == ["assistant=claude/haiku:low"]
-    # A chat keeps its CLI's own memory as the person set it up.
-    assert wired.memories == [True]
+    # A chat keeps its CLI's own cross-session memory off by default, just as a flow does.
+    assert wired.memories == [False]
 
 
 def test_a_chat_is_written_down_as_one_spending_without_a_budget(
@@ -1543,7 +1543,7 @@ def test_a_chat_given_another_model_and_effort_is_carried_on_at_them_by_its_harn
         ("claude", "haiku", "low"),
         ("claude", "opus", "high"),
     ]
-    assert wired.memories == [True, True]
+    assert wired.memories == [False, False]
     assert person.shown == ["did: hi", "did: more", "did: and more"]
     (set_,) = [one for one in _events(ended.at) if one["event"] == "set"]
     assert (set_["agents"][0]["model"], set_["agents"][0]["effort"]) == ("opus", "high")

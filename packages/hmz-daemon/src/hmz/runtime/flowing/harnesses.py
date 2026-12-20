@@ -108,6 +108,7 @@ from hmz.flows import (
     HarnessSandboxed,
     HarnessUnrecoverable,
     HookKind,
+    MemoryAgentMixin,
     OutputSchemaError,
     OutputTokensExceeded,
     OutworlderAway,
@@ -562,6 +563,7 @@ class FlowHarness:
         carry_on: Kept | None = None,
         tools: tuple[ReflectiveTool, ...] = (),
         clis: tuple[ReflectiveTool, ...] = (),
+        memory: Path | None = None,
     ) -> HarnessSession:
         """Opens a session, which starts no CLI until its first turn.
 
@@ -575,6 +577,7 @@ class FlowHarness:
             None.
           tools: The flow's tools its turns offer the agent.
           clis: The flow's command lines its turns put on the agent's PATH.
+          memory: Where this role's scoped cross-session memory lives, or None.
 
         Returns:
           The session.
@@ -598,6 +601,10 @@ class FlowHarness:
         """
         if self._closed:
             raise SessionError("the agent's driver is closed")
+        if memory is not None and MemoryAgentMixin not in self._capabilities:
+            raise UnsupportedOperation(
+                f"{self.harness} does not support scoped memory (MemoryAgentMixin)"
+            )
         parent = None
         if fork_of is not None:
             if not isinstance(fork_of, HarnessSession) or fork_of.driver is not self:
@@ -612,6 +619,7 @@ class FlowHarness:
             hooks=hooks,
             parent=parent,
             carry_on=carry_on,
+            memory=memory,
         )
         handle = HarnessSession(
             self,
@@ -625,6 +633,7 @@ class FlowHarness:
             carry_on=carry_on,
             tools=tools,
             clis=clis,
+            memory=memory,
         )
         if self._closed:
             # Closed while the session was being made, so it is closed with the rest.
@@ -642,6 +651,7 @@ class FlowHarness:
         hooks: HookTable,
         parent: HarnessSession | None,
         carry_on: Kept | None = None,
+        memory: Path | None = None,
     ) -> tuple[AgentBase, SessionBase]:
         """A session's own coganchor agent at `placement`, and its conversation there.
 
@@ -653,6 +663,7 @@ class FlowHarness:
           parent: The session whose conversation it carries on, checked by :meth:`cut_from`,
             or None for a fresh one.
           carry_on: A kept conversation it carries on instead, or None.
+          memory: Where this role's scoped cross-session memory lives, or None.
 
         Returns:
           The agent, and the conversation: a fork of `parent`'s or of the kept one, cut by its
@@ -672,7 +683,9 @@ class FlowHarness:
                 raise UnsupportedOperation(f"{self.harness} cannot fork a session")
         cwd = self._where(placement)
         hung = frozenset(kind for kind in _STARTING if kind in hooks)
-        config = self._configured(permission, placement, hung, placement.machine)
+        config = self._configured(
+            permission, placement, hung, placement.machine, memory=memory
+        )
         machine = await self.landing(
             placement,
             config,
@@ -691,7 +704,7 @@ class FlowHarness:
             self._check_installed()
         # Its fence drawn again for the machine it was put on: around the mirror of the work
         # here, for a CLI run here in one.
-        config = self._configured(permission, placement, hung, machine)
+        config = self._configured(permission, placement, hung, machine, memory=memory)
         return await asyncio.to_thread(
             self._made, config, skills, parent, cwd, carry_on
         )
@@ -1009,7 +1022,9 @@ class FlowHarness:
         One that keeps its CLI's own memory out of a turn, of a CLI that keeps it out only where
         this machine starts it (:attr:`~hmz.coganchor.agents.AgentBase.forgets_afar`).
         """
-        return not config.memory and not self._kind.forgets_afar
+        return (not config.memory and not self._kind.forgets_afar) or (
+            config.memory and getattr(config, "memory_dir", None) is not None
+        )
 
     def _made_as(self, config: AgentConfig) -> AgentBase:
         """The agent a session is built as, refused as `open` refuses it.
@@ -1205,14 +1220,16 @@ class FlowHarness:
             or (asked.on is not None and isinstance(asked.on.machine, AnchoredConfig))
         ):
             # Refused before anything is asked of that machine or built for it.
-            raise self.refusal(
-                placement,
-                UnsupportedOperation(
-                    f"{self.harness} keeps its own memory out of a flow's turn only "
-                    "where this machine starts it; pass no harness_runtime, or "
-                    "<a LocalEnv>.machine"
-                ),
+            why_stays = (
+                f"{self.harness} scopes its own memory to this machine's run directory "
+                "only where this machine starts it; pass no harness_runtime, or "
+                "<a LocalEnv>.machine"
+                if config.memory and getattr(config, "memory_dir", None) is not None
+                else f"{self.harness} keeps its own memory out of a turn only where "
+                "this machine starts it; pass no harness_runtime, or "
+                "<a LocalEnv>.machine"
             )
+            raise self.refusal(placement, UnsupportedOperation(why_stays))
         try:
             put = await self._put(
                 placement,
@@ -1450,6 +1467,8 @@ class FlowHarness:
         placement: Placement,
         hung: frozenset[HookKind],
         machine: MachineConfig | None,
+        *,
+        memory: Path | None = None,
     ) -> AgentConfig:
         """What a session's own agent is configured with.
 
@@ -1459,6 +1478,7 @@ class FlowHarness:
           hung: The hooks among :data:`_STARTING` hung on it.
           machine: The machine its turns land on: `placement`'s own until its harness is
             put somewhere, then the one it was put on.
+          memory: Where this role's scoped cross-session memory lives, or None.
 
         Raises:
           HarnessUnrecoverable: If the CLI cannot be configured so.
@@ -1472,6 +1492,7 @@ class FlowHarness:
             machine=machine,
             workdir=str(placement.workdir),
             profile=self._profile,
+            memory=memory,
         )
 
     def _made(
@@ -1652,6 +1673,7 @@ def settled(
     machine: MachineConfig | None = None,
     workdir: str = "",
     profile: Profile | None = None,
+    memory: Path | None = None,
 ) -> AgentConfig:
     """A driver's config, set up for one session given the hooks hung on it now.
 
@@ -1666,6 +1688,7 @@ def settled(
         home of whoever runs the CLI. "" for the directory this process is in. Under a
         `machine` whose CLI runs here in a mirror of the work, the mirror instead.
       profile: What coganchor knows of the CLI, for the hosts a fence lets it reach.
+      memory: Where this role's scoped cross-session memory lives, or None.
 
     Returns:
       The config.
@@ -1699,6 +1722,9 @@ def settled(
         "machine": machine,
         "fence": fence,
     }
+    if memory is not None:
+        changes["memory"] = True
+        changes["memory_dir"] = memory
     said = _flowing(harness)
     if said is not None and said.configure is not None:
         changes.update(said.configure(config, frozenset(hung)))
@@ -1791,6 +1817,7 @@ class HarnessSession:
         "_left",
         "_lock",
         "_loop",
+        "_memory",
         "_native",
         "_onward",
         "_over",
@@ -1827,6 +1854,7 @@ class HarnessSession:
         carry_on: Kept | None = None,
         tools: tuple[ReflectiveTool, ...] = (),
         clis: tuple[ReflectiveTool, ...] = (),
+        memory: Path | None = None,
     ) -> None:
         """Initializes a session that has taken no turn.
 
@@ -1842,6 +1870,7 @@ class HarnessSession:
           carry_on: The kept conversation `session` is a fork of, or None.
           tools: The flow's tools its turns offer the agent.
           clis: The flow's command lines its turns put on the agent's PATH.
+          memory: Where this role's scoped cross-session memory lives, or None.
         """
         self._driver = driver
         self._loop = asyncio.get_running_loop()
@@ -1858,6 +1887,7 @@ class HarnessSession:
         #: The kept conversation it carries on, until a turn has cut a conversation of its own
         #: from it: one moved before that is cut from it again, wherever it moves to.
         self._carry_on = carry_on
+        self._memory = memory
         # A question waits on a person, and a tool or a command line on the flow's function,
         # for as long as the loop runs.
         self._asking = HookBridge(self._loop, timeout=None)
@@ -2705,6 +2735,7 @@ class HarnessSession:
             hooks=self._hooks,
             parent=parent,
             carry_on=self._carry_on,
+            memory=self._memory,
         )
         if self._closed:
             await asyncio.to_thread(_stopped, agent, session)

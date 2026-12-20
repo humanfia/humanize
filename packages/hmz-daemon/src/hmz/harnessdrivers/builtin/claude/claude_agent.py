@@ -787,6 +787,10 @@ class ClaudeCodeSession(Reading):
         self._hurrying = self._agent.config.service_tier == "fast"
         if self._hurrying:
             settings["fastMode"] = True
+        config = self._agent.config
+        if config.memory and config.memory_dir is not None:
+            config.memory_dir.mkdir(parents=True, exist_ok=True)
+            settings["autoMemoryDirectory"] = str(config.memory_dir)
         # Read once and kept, so that what the process is recorded as having been told is what
         # this line actually tells it: a hook hung by a sibling session between two reads
         # would otherwise be written down as a table the process never got.

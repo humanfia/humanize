@@ -10,6 +10,7 @@ import { t } from './i18n.js'
 import { chipSelect, composer } from './composer.js'
 import { choice, menu, section, submenu } from './shell.js'
 import { line } from './transcript.js'
+import { toast } from './ui.js'
 import { questionCard } from './asking/card.js'
 
 /**
@@ -67,6 +68,7 @@ export function saying(workspace, session = '', { asked = () => null, to: into =
   box.node.dataset.hmz = 'say'
   return {
     node: box.node,
+    text: box.text,
     /** Offers the agents, by name, sessions and people there are to say a line to, keeping the one picked. */
     offers(agents, sessions, working, outworlders) {
       const picked = to.value
@@ -80,6 +82,46 @@ export function saying(workspace, session = '', { asked = () => null, to: into =
       if ([...to.options].some((option) => option.value === picked)) to.value = picked
     },
   }
+}
+
+/**
+ * Queued lines waiting for a turn to claim them, shown above the composer with a button
+ * to withdraw each line back into the input box via `epic.unsay`.
+ */
+export function queuedLines(workspace, items, restore) {
+  return h(
+    'div',
+    { class: 'queued-lines', 'data-hmz': 'queued-lines', role: 'region', 'aria-label': t('Queued lines') },
+    items.map((one) => {
+      const button = h(
+        'button',
+        {
+          class: 'btn quiet small queued-withdraw',
+          type: 'button',
+          'data-hmz': 'unsay',
+          'data-id': one.id,
+          onclick: async () => {
+            button.disabled = true
+            try {
+              const answer = await ask(workspace, 'unsay', { id: one.id })
+              restore(answer.text ?? one.text ?? '')
+            } catch (error) {
+              button.disabled = false
+              toast(error.message)
+            }
+          },
+        },
+        t('Withdraw'),
+      )
+      return h(
+        'div',
+        { class: 'queued-line', 'data-id': one.id },
+        h('span', { class: 'queued-text' }, one.text),
+        one.to ? h('span', { class: 'queued-to dim' }, one.to) : null,
+        button,
+      )
+    }),
+  )
 }
 
 /** The run's board: a handful of named lines the run and you both write and neither waits on. */

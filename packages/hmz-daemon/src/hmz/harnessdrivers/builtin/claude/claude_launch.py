@@ -202,7 +202,11 @@ class Launching(StreamSessionBase):
 
     def _environment(self) -> dict[str, str]:
         """What the turn runs with, plus :data:`_TURN_ENV`, which nothing else outranks."""
-        return {**super()._environment(), **_TURN_ENV}
+        env = {**super()._environment(), **_TURN_ENV}
+        config = self._agent.config
+        if config.memory and config.memory_dir is not None:
+            env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "0"
+        return env
 
     def _launch_environment(self) -> dict[str, str]:
         """The engine always builds a full environment because we add _TURN_ENV."""

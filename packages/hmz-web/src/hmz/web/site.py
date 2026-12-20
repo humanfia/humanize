@@ -23,6 +23,7 @@ does over JSON-RPC to a daemon (`hmz.web.bridge`).
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import errno
 import hashlib
@@ -104,6 +105,60 @@ _LONGEST = 200
 
 #: What only an admitted browser is answered: everything but the page's own files.
 _ADMITTED = frozenset({"/here", "/rpc", "/dial"})
+
+#: Path prefix for authenticated artifact download/preview streaming.
+_ARTIFACTS_PREFIX = "/artifacts/"
+
+#: Lowercase hex characters allowed in an artifact SHA-256 digest.
+_HEX = frozenset("0123456789abcdef")
+
+#: Length of a hex SHA-256 digest.
+_DIGEST_LEN = 64
+
+#: Largest artifact streamed over HTTP (matches daemon MAX_BYTES, 64 MiB).
+_MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
+
+#: Chunk size for bounded streaming from the daemon via `files.read` (256 KiB).
+_ARTIFACT_CHUNK = 1 << 18
+
+#: Strict allowlist of media types safe to render inline with `nosniff` + sandbox CSP.
+_INLINE_SAFE = frozenset(
+    {
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/gif",
+        "text/plain; charset=utf-8",
+    }
+)
+
+#: Restrictive CSP on artifact responses so active content can never execute.
+_ARTIFACT_POLICY = "default-src 'none'; sandbox"
+
+
+#: Printable ASCII boundaries for safe `Content-Disposition` filename sanitization.
+_ASCII_MIN = 0x20
+_ASCII_MAX = 0x7E
+_ASCII_DEL = 0x7F
+
+
+def _content_disposition(name: str, *, inline: bool) -> str:
+    """Builds a safe RFC 6266 / RFC 5987 Content-Disposition header value."""
+    tail = name.rsplit("/", 1)[-1]
+    cleaned = "".join(
+        ch for ch in tail if ord(ch) >= _ASCII_MIN and ord(ch) != _ASCII_DEL
+    ).strip()
+    if not cleaned or cleaned in {".", ".."}:
+        cleaned = "artifact"
+    ascii_safe = "".join(
+        ch
+        if (_ASCII_MIN <= ord(ch) <= _ASCII_MAX and ch not in {'"', "\\", ";"})
+        else "_"
+        for ch in cleaned
+    )
+    encoded = urllib.parse.quote(cleaned, safe="")
+    kind = "inline" if inline else "attachment"
+    return f"{kind}; filename=\"{ascii_safe}\"; filename*=UTF-8''{encoded}"
 
 
 #: The port each scheme a page is served over goes to where an address names none.
@@ -540,11 +595,14 @@ class _Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/" and "key" in query:
             self._signs_in(query["key"])
             return
-        if path in _ADMITTED:
+        is_artifact = path.startswith(_ARTIFACTS_PREFIX)
+        if path in _ADMITTED or is_artifact:
             self._admits()
         if method != "GET":
             raise _Refusal("Only the page's own files are here.", 405)
-        if path not in _ADMITTED:
+        if is_artifact:
+            self._artifact(path, query)
+        elif path not in _ADMITTED:
             self._file(path)
         elif path == "/here":
             self._sends(
@@ -628,6 +686,94 @@ class _Handler(BaseHTTPRequestHandler):
             rpc(opened)
         else:
             dials(opened, query.get("route", ""), self.site.dials)
+
+    def _artifact(self, path: str, query: dict[str, str]) -> None:
+        """`/artifacts/<epic>/<digest>`: authenticated, verified, bounded artifact streaming."""
+        rest = path.removeprefix(_ARTIFACTS_PREFIX)
+        epic_raw, sep, digest = rest.partition("/")
+        if not sep or "/" in digest or not epic_raw:
+            raise _Refusal("That is not an artifact address.", 400)
+        epic = urllib.parse.unquote(epic_raw)
+        if not epic or "/" in epic or "\\" in epic or epic in {".", ".."}:
+            raise _Refusal("That is not an artifact address.", 400)
+        if len(digest) != _DIGEST_LEN or any(ch not in _HEX for ch in digest):
+            raise _Refusal("That is not an artifact digest.", 400)
+
+        from hmz.reach import dial, local
+        from hmz.rpc import Code, Peer, RpcError, hello
+
+        try:
+            pipe = dial("unix:", start=local.start)
+        except (OSError, ValueError) as why:
+            raise _Refusal(f"The daemon cannot be reached: {why}", 503) from why
+
+        peer = Peer(pipe)
+        handle: str | None = None
+        try:
+            hello(peer, "hmz-web", "web", timeout=10)
+            try:
+                meta = peer.call(
+                    "runs.artifact", {"name": epic, "digest": digest}, timeout=30
+                )
+            except RpcError as why:
+                status_map = {
+                    int(Code.REFUSED): 400,
+                    int(Code.NOT_FOUND): 404,
+                    int(Code.CONFLICT): 409,
+                }
+                raise _Refusal(why.message, status_map.get(why.code, 502)) from why
+            handle = str(meta["handle"])
+            size = int(meta["size"])
+            if not 0 <= size <= _MAX_ARTIFACT_BYTES:
+                raise _Refusal("That artifact is larger than this server streams.", 413)
+            names = [str(one) for one in meta.get("names") or ()]
+            requested_name = query.get("filename", "")
+            shown = (
+                requested_name
+                if requested_name and requested_name in names
+                else str(meta.get("name") or digest)
+            )
+            media_type = str(meta.get("type") or "application/octet-stream")
+            if media_type not in _INLINE_SAFE:
+                media_type = "application/octet-stream"
+            force_download = query.get("download", "").lower() in {"1", "true", "yes"}
+            inline = (not force_download) and (media_type in _INLINE_SAFE)
+
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", media_type)
+            self.send_header(
+                "Content-Disposition", _content_disposition(shown, inline=inline)
+            )
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy", _ARTIFACT_POLICY)
+            self._ends(size)
+
+            offset = 0
+            while offset < size:
+                length = min(_ARTIFACT_CHUNK, size - offset)
+                part = peer.call(
+                    "files.read",
+                    {"handle": handle, "offset": offset, "length": length},
+                    timeout=30,
+                )
+                chunk = base64.b64decode(str(part.get("data", "")), validate=True)
+                if not chunk:
+                    break
+                if offset + len(chunk) > size:
+                    self.close_connection = True
+                    break
+                self.wfile.write(chunk)
+                offset += len(chunk)
+                if part.get("eof"):
+                    break
+            if offset != size:
+                self.close_connection = True
+        finally:
+            if handle is not None:
+                with contextlib.suppress(Exception):
+                    peer.call("files.close", {"handle": handle}, timeout=5)
+            with contextlib.suppress(Exception):
+                peer.close()
 
     def _file(self, path: str) -> None:
         """One of the files the page is made of."""

@@ -1818,5 +1818,13 @@
   "Some drivers find the runtimes already set up on the daemon’s machine, as SSH finds the hosts of an SSH config.": "有些驅動能找到常駐程式所在機器上已設好的執行環境，例如 SSH 能找到 SSH 設定檔裡的主機。",
   "{size} each": "每張 {size}",
   "GiB, or 512 MiB": "GiB，或 512 MiB",
-  "What a runtime and an environment may be of": "執行環境和環境可以屬於的類型"
+  "What a runtime and an environment may be of": "執行環境和環境可以屬於的類型",
+  "Queued lines": "排隊中的訊息",
+  "Withdraw": "撤回",
+  "Artifacts": "產物",
+  "Bytes omitted from archive": "封存檔未攜帶此檔案位元組",
+  "Bytes omitted ({reason})": "已略過位元組（{reason}）",
+  "Bytes missing": "檔案位元組缺失",
+  "Bytes damaged": "檔案位元組已損毀",
+  "Could not load preview.": "無法載入預覽。"
 }

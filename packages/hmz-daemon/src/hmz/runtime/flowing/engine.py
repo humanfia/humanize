@@ -66,6 +66,7 @@ from hmz.flows import (
 )
 from hmz.flows import engine as flows_engine
 from hmz.model.budget import Counting, Strictness, api_part
+from hmz.runtime import artifacts
 
 from .declaring import (
     AgentRole,
@@ -977,6 +978,27 @@ class _Clock:
             self.task.uncancel()
 
 
+class _Artifacts:
+    """The files one call produced, as its flow registers them."""
+
+    __slots__ = ("_call",)
+
+    def __init__(self, call: Call) -> None:
+        self._call = call
+
+    def add(self, name: str, data: bytes) -> None:
+        """Registers one file this call produced.
+
+        Args:
+          name: What to call the file, as a reader is shown it. A name, not a path.
+          data: Its bytes.
+
+        Raises:
+          FlowRuntimeError: If the run keeps nothing, or the file cannot be taken.
+        """
+        self._call._register_artifact(name, data)
+
+
 class Call:
     """One flow call: its place in the run, what it spent, and what it keeps.
 
@@ -1080,6 +1102,32 @@ class Call:
         if impl is None:
             raise FlowRuntimeError("the run's own call is no flow's")
         return impl
+
+    @property
+    def artifacts(self) -> _Artifacts:
+        """Where this call registers the files it produced."""
+        return _Artifacts(self)
+
+    def _register_artifact(self, name: str, data: bytes) -> None:
+        """Keeps one file for this run, and writes down that it was registered."""
+        epic = self.run.epic
+        if epic is None:
+            raise FlowRuntimeError(
+                f"{self.ref}: this run keeps nothing, so it can register no files"
+            )
+        recorder = self.run.recorder
+        target = self.record()
+        try:
+            artifacts.stored(
+                epic,
+                name,
+                data,
+                record=None
+                if recorder is None
+                else lambda kept: recorder.artifact(target, kept),
+            )
+        except artifacts.ArtifactRefused as why:
+            raise FlowRuntimeError(f"{self.ref}: {why}") from why
 
     def leaves(self, cost: float) -> float:
         """What a cap of `cost` dollars on this call leaves it, once it is spent nothing at all.
@@ -1517,6 +1565,17 @@ class Recorder(Protocol):
         """
         ...
 
+    def artifact(self, call: LiveCall, kept: artifacts.Artifact) -> None:
+        """A flow call registered a file, which the run keeps beside its record.
+
+        A recorder that leaves this out keeps no files.
+
+        Args:
+          call: The call that registered it.
+          kept: The file, by name, size and SHA-256.
+        """
+        ...
+
     def turned(self) -> bool:
         """A turn of an agent is over, and cleaned up after: what `spent()` says now stands.
 
@@ -1529,19 +1588,20 @@ class Recorder(Protocol):
         ...
 
 
-#: What a recorder may leave out: the five a recorder was first written without, which one
+#: What a recorder may leave out: what a recorder was first written without, which one
 #: that has no use for them -- a test counting calls, say -- need not grow.
-_LATER = ("began", "named", "closed", "turning", "turned")
+_LATER = ("artifact", "began", "named", "closed", "turning", "turned")
 
 
 class _Whole:
-    """A recorder written before the five it may leave out (:data:`_LATER`), made whole.
+    """A recorder written before the methods it may leave out (:data:`_LATER`), made whole.
 
-    Put in front of only such a recorder, so that one answering all eight is called directly
+    Put in front of only such a recorder, so that one answering all methods is called directly
     and costs a run nothing to have been given.
     """
 
     __slots__ = (
+        "artifact",
         "began",
         "closed",
         "entered",
@@ -1561,6 +1621,7 @@ class _Whole:
         self.closed = getattr(recorder, "closed", _nothing)
         self.turning = getattr(recorder, "turning", _nothing)
         self.turned = getattr(recorder, "turned", _nothing)
+        self.artifact = getattr(recorder, "artifact", _nothing)
 
 
 def _nothing(*_: object) -> None:
@@ -1638,6 +1699,7 @@ class Run:
         "derived",
         "dropped",
         "due",
+        "epic",
         "fetched",
         "given",
         "held",
@@ -1681,6 +1743,7 @@ class Run:
         recorder: Recorder | None,
         reading: Mapping[str, Nous] | None = None,
         strict: Strictness = Strictness.OFF,
+        epic: Path | None = None,
     ) -> None:
         """A run about to start, on the loop running now.
 
@@ -1688,6 +1751,9 @@ class Run:
           RuntimeError: If no loop is.
         """
         self.loop = asyncio.get_running_loop()
+        #: The run's directory, where the files its flows register are kept; None where
+        #: nothing writes the run down.
+        self.epic = epic
         #: The reading of the nous book (`hmz.coganchor.nous.book`) every session of the run
         #: walks its turns through, whichever thread opens it (`spi.READING`); None for the
         #: book as it stands as each turn begins.
@@ -1821,6 +1887,12 @@ class Run:
                 conversing = (scratch(state() / SESSIONS), True)
             self.conversing = conversing
         return conversing[0]
+
+    def memory(self, role: str) -> Path:
+        """Where one role's scoped cross-session memory lives for this run."""
+        at = self.sessions() / ".memory" / role
+        at.mkdir(parents=True, exist_ok=True)
+        return at
 
     def workspace(self) -> EnvDriver:
         """The run's own workspace, where a turn given no environment works."""
@@ -2265,6 +2337,7 @@ async def run_flow(
     attempt: str = "",
     reading: Mapping[str, Nous] | None = None,
     strict: Strictness = Strictness.OFF,
+    epic: Path | None = None,
 ) -> Any:
     """Runs a flow at the top of a run, over drivers: what every way in calls.
 
@@ -2293,6 +2366,8 @@ async def run_flow(
       pools: What opens an environment for each pool role, by role: for a flow that
         declares pools.
       attempt: What the start of the run is called, which its flow reads; "" for none.
+      epic: The run's directory, whose artifacts a flow may register into, or None
+        for a run that keeps nothing.
       reading: The reading of the nous book (`hmz.coganchor.nous.book`) every session the
         run opens walks its turns through, or None for the book as it stands as each turn
         begins.
@@ -2328,6 +2403,7 @@ async def run_flow(
         recorder=None if recorder is None else _whole(recorder),
         reading=reading,
         strict=strict,
+        epic=epic,
     )
     run.given = recorder
     run.attempt = attempt

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import queue
 import subprocess
 import sys
@@ -21,15 +22,15 @@ from typing import (
     ClassVar,
 )
 
-from hmz.coganchor.launch import popen
+from hmz.coganchor.launch import Carried, popen
 
+from .background import BackgroundWait
 from .event import BetweenTurns, Event, Failed, Usage, say
 from .metering import statement, states_cost
 from .session import SessionBase, _ended
 from .watchdog import Watchdog
 
 if TYPE_CHECKING:
-    import os
     from collections.abc import (
         Generator,
         Iterable,
@@ -291,6 +292,12 @@ class CommandSessionBase(SessionBase):
                     # The directory the session was opened at, which is this one unless it was
                     # opened at another; an anchored turn is put there by the anchor instead.
                     cwd=None if self._agent.anchor is not None else where,
+                    start_new_session=os.name != "nt",
+                )
+                pgid = (
+                    proc.pid
+                    if (os.name != "nt" and not isinstance(proc, Carried))
+                    else 0
                 )
                 # This turn runs in it: what holds it holds the session.
                 self._runs_in(argv)
@@ -371,11 +378,20 @@ class CommandSessionBase(SessionBase):
                                             say(event.text, sys.stderr)
                                         yield event
                         status = proc.wait()
+                        if (
+                            status == 0
+                            and pgid
+                            and not self._cutting()
+                            and not self._agent.stopped
+                        ):
+                            BackgroundWait.await_process_group(self, pgid)
                 finally:
                     # However the turn is leaving, the reader having let go of it included:
                     # nothing of it is left running, and there is nothing left to cut off.
                     self._underway = None
                     _let_go(proc, pumps, gone)
+                    if pgid:
+                        BackgroundWait.cleanup_process_group(pgid)
 
             stdout = "".join(out)
             if status != 0:
@@ -430,6 +446,11 @@ class StreamSessionBase(SessionBase):
     a later word to go: the agent is still there, still reading, so :meth:`interject` reaches
     the turn already under way instead of waiting for the next one.
     """
+
+    #: Whether to wait for turn-owned descendant child processes left running after a turn
+    #: settles, using :class:`BackgroundWait`. False for harnesses with their own structured
+    #: background-task protocol (e.g. Claude Code).
+    background_children: ClassVar[bool] = True
 
     def __init__(
         self, agent: AgentBase, cwd: str | os.PathLike[str] | None = None
@@ -504,6 +525,11 @@ class StreamSessionBase(SessionBase):
                 # Cut off while this was starting, which for a CLI that takes a second to
                 # come up is a real moment: the turn is over before it is told anything.
                 self._cuts()
+            baseline: frozenset[tuple[int, float]] = (
+                BackgroundWait.snapshot_children(proc)
+                if type(self).background_children
+                else frozenset()
+            )
             try:
                 self._say(prompt)
             except RuntimeError as gone:
@@ -585,6 +611,12 @@ class StreamSessionBase(SessionBase):
                         ):  # a reader that pauses is not the backend's silence
                             yield event
                     if settled:
+                        if (
+                            type(self).background_children
+                            and not self._cutting()
+                            and not self._agent.stopped
+                        ):
+                            BackgroundWait.await_children(self, proc, baseline)
                         break
                 else:
                     # stdout ended instead: the agent is gone, and a turn it never answered is a

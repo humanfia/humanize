@@ -213,12 +213,14 @@ A directory ending in `….part.<pid>` is a copy in progress; `….part.gone.<ra
 ├── .taken
 ├── resume.lost
 ├── host.log
+├── artifacts/<sha256>
 ├── sessions/<cli>/
 └── traces/
 ```
 
 | File | Present | Holds |
 | --- | --- | --- |
+| `artifacts/<sha256>` | When a flow registered files | The bytes of a file the run registered, kept once per distinct content. |
 | `epic.jsonl` | Always | The epic record: one JSON event a line, each with `event` and `at`. Appended as things happen, never rewritten. See [Events and records](events.md). |
 | `epic.<flow>_<hex6>.jsonl` | One per call of a flow by a flow | The call record, in the same format. Its first event names the record it was called under. A flow called twice has two. |
 | `resume.jsonl` | Resumable flows only, from the moment the epic is made | The resume journal: one compact JSON object a line, starting with `{"t":"journal","v":1}`. An epic that resumes another starts from a copy of that epic's journal. An epic of a resumable flow without it cannot be resumed: what it saved is not known. |

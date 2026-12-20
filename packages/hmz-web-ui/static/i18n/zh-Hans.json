@@ -1818,5 +1818,13 @@
   "Some drivers find the runtimes already set up on the daemon’s machine, as SSH finds the hosts of an SSH config.": "有些驱动能找到守护进程所在机器上已设好的运行时，比如 SSH 能找到 SSH 配置里的主机。",
   "{size} each": "每块 {size}",
   "GiB, or 512 MiB": "GiB，或 512 MiB",
-  "What a runtime and an environment may be of": "运行时和环境可以属于的类型"
+  "What a runtime and an environment may be of": "运行时和环境可以属于的类型",
+  "Queued lines": "排队中的消息",
+  "Withdraw": "撤回",
+  "Artifacts": "产物",
+  "Bytes omitted from archive": "归档未携带此文件字节",
+  "Bytes omitted ({reason})": "已略过字节（{reason}）",
+  "Bytes missing": "文件字节缺失",
+  "Bytes damaged": "文件字节已损坏",
+  "Could not load preview.": "无法加载预览。"
 }

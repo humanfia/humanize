@@ -1532,9 +1532,20 @@ class QwenCodeAgent(AgentBase):
         where it looks for one, and what it writes there goes with the home.
         """
         spec = super().virtual(skills, merges)
-        if spec is None or self.config.memory:
+        if spec is None:
             return spec
-        return replace(spec, private=(*spec.private, *_FORGOTTEN))
+        if not self.config.memory:
+            return replace(spec, private=(*spec.private, *_FORGOTTEN))
+        if self.config.memory_dir is not None:
+            return replace(
+                spec,
+                private=(*spec.private, "QWEN.md"),
+                scoped=(
+                    *spec.scoped,
+                    ("memories", str(self.config.memory_dir / "memories")),
+                ),
+            )
+        return spec
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> QwenCodeSession:
         """Opens a new Qwen Code session, in the directory it is given or in this one."""

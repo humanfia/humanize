@@ -143,6 +143,7 @@ AGENT_MIXINS = (
     "blocking-pre-tool-use-hook",
     "goal-command",
     "loop-command",
+    "memory",
     "steering",
     "permission-request-hook",
     "subagent-start-hook",

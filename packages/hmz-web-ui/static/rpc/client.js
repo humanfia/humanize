@@ -235,6 +235,61 @@ export class Client {
   }
 
   /**
+   * Lists the files an epic registered (`runs.artifacts`), with verified availability status.
+   *
+   * @param {string} name
+   * @param {{timeout?: number, signal?: AbortSignal}} [options]
+   */
+  async artifacts(name, options = {}) {
+    const result = await this.call('runs.artifacts', { name }, options)
+    return Array.isArray(result?.artifacts) ? result.artifacts : []
+  }
+
+  /**
+   * Opens and reads one verified artifact blob (`runs.artifact` + chunked `files.read`).
+   *
+   * @param {string} name
+   * @param {string} digest
+   * @param {{timeout?: number, signal?: AbortSignal}} [options]
+   */
+  async artifact(name, digest, options = {}) {
+    const CHUNK = 1 << 20
+    const meta = await this.call('runs.artifact', { name, digest }, options)
+    const handle = String(meta.handle)
+    const size = Number(meta.size) || 0
+    const parts = []
+    let offset = 0
+    try {
+      while (offset < size) {
+        const part = await this.call('files.read', { handle, offset, length: CHUNK }, options)
+        const raw = atob(String(part.data || ''))
+        const chunk = new Uint8Array(raw.length)
+        for (let i = 0; i < raw.length; i += 1) chunk[i] = raw.charCodeAt(i)
+        if (!chunk.length) break
+        parts.push(chunk)
+        offset += chunk.length
+        if (part.eof) break
+      }
+    } finally {
+      this.call('files.close', { handle }).catch(() => {})
+    }
+    const bytes = new Uint8Array(offset)
+    let pos = 0
+    for (const chunk of parts) {
+      bytes.set(chunk, pos)
+      pos += chunk.length
+    }
+    return {
+      name: String(meta.name || digest),
+      names: Array.isArray(meta.names) ? meta.names.map(String) : [],
+      digest: String(meta.digest || digest),
+      size,
+      type: String(meta.type || 'application/octet-stream'),
+      bytes,
+    }
+  }
+
+  /**
    * Attaches to an epic (`epic.attach`), telling `told` each
    * message of it, and attaches again with `since` after each reconnection.
    *

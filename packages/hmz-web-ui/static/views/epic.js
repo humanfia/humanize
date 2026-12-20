@@ -22,9 +22,10 @@
 // what is new is added, and how it stands, what it waits on and what its box does are only ever
 // the daemon's word.
 
-import { asides, board, outworlders, question, saying } from '../acting.js'
+import { asides, board, outworlders, queuedLines, question, saying } from '../acting.js'
+import { artifactList } from '../artifacts.js'
 import { settle } from '../asking/card.js'
-import { call, daemon, given, hash, idOf, refresh } from '../api.js'
+import { artifactBytes, artifacts as fetchArtifacts, call, daemon, downloadArtifact, given, hash, idOf, refresh } from '../api.js'
 import { go, renamed } from '../app.js'
 import { confirming } from '../confirm.js'
 import { acting, ago, badge, flowName, pathText, empty, fill, h, headline, icon, lasting, patched, problem, progressOf, secondsOf, when } from '../dom.js'
@@ -142,6 +143,8 @@ export function mount(root, { parts, query }) {
   let traceStamp = 0
   let tracing = false
   let traceError = null
+  /** Registered artifacts of this epic, loaded from `runs.artifacts`. */
+  let epicArtifacts = { key: '', items: [] }
   let tab = 'epic'
   const drawn = {}
 
@@ -828,6 +831,7 @@ export function mount(root, { parts, query }) {
       const focused = typing && document.activeElement === from.text
       dock.querySelector('.composer, .dock-note')?.remove()
       drawn['dock-standing'] = undefined
+      drawn['dock-queued'] = undefined
       if (composer) dock.append(composer)
       if (typing && from.text.value && !to.text.value && !from.node.classList.contains('busy')) {
         const caret = [from.text.selectionStart, from.text.selectionEnd]
@@ -844,6 +848,22 @@ export function mount(root, { parts, query }) {
         dock.append(h('p', { class: 'dock-note' }, pieces('Ended · {resume}', { resume: h('a', { href: hash(`/new?flow=${encodeURIComponent(detail.flow)}&resume=${encodeURIComponent(detail.name)}`) }, t('Resume')) })))
       // Imported from a workspace this machine has not got as it was: why it is not picked up here.
       else if (detail.foreign && !chat) dock.append(h('p', { class: 'dock-note', 'data-hmz': 'foreign' }, t('Imported · not resumable here: {why}', { why: detail.foreign })))
+    })
+    const queued = going && !chat && standing.waiting ? standing.waiting.queued || [] : []
+    region('dock-queued', [queued], () => {
+      dock.querySelector('[data-hmz=queued-lines]')?.remove()
+      if (!queued.length) return
+      const active = reading(mode) && sayToKey ? sayTo : say
+      const list = queuedLines(here, queued, (text) => {
+        if (!active?.text) return
+        active.text.value = text
+        active.text.dispatchEvent(new Event('input', { bubbles: true }))
+        active.text.focus()
+        active.text.setSelectionRange(text.length, text.length)
+      })
+      const box = dock.querySelector('.composer')
+      if (box) box.before(list)
+      else dock.append(list)
     })
     if (chat) drawStanding(detail, going)
   }
@@ -898,8 +918,9 @@ export function mount(root, { parts, query }) {
     })
     const pane = panel.body.querySelector('.panel-pane')
     if (tab === 'epic') {
+      if (!chat) ensureArtifacts(detail.name, going)
       const figures = held() && held().figures
-      region('panel-run', [model.agents, model.handovers, focus, going, detail, run && run.ended, figures && figures.tally, figures && figures.lasting, standing.usage, standing.calls, run && run.offset, Math.floor(Date.now() / 1000)], () =>
+      region('panel-run', [model.agents, model.handovers, focus, going, detail, run && run.ended, figures && figures.tally, figures && figures.lasting, standing.usage, standing.calls, run && run.offset, epicArtifacts.items, Math.floor(Date.now() / 1000)], () =>
         fill(pane, overview(detail, run, model, focus, going, figures, standing, chat)),
       )
     } else if (tab === 'aside') {
@@ -1075,8 +1096,36 @@ export function mount(root, { parts, query }) {
     } else if (!chat && detail.calls.length) {
       parts.push(section(t('Called flows'), tree(detail.calls)))
     }
+    if (!chat && epicArtifacts.items.length) {
+      const useHttp = on === 'local' && !(typeof window !== 'undefined' && window.__TAURI_INTERNALS__)
+      parts.push(
+        section(
+          t('Artifacts'),
+          artifactList({
+            epic: detail.name,
+            entries: epicArtifacts.items,
+            useHttp,
+            loadBytes: (epicName, digest) => artifactBytes(epicName, digest, { on }),
+            downloadArtifact: (epicName, entry) => downloadArtifact(epicName, entry, { on }),
+          }),
+        ),
+      )
+    }
     parts.push(section(chat ? t('About this chat') : t('Setup'), facts(detail, chat)))
     return parts
+  }
+
+  function ensureArtifacts(epicName, going) {
+    const key = `${epicName}:${going ? 'live' : 'done'}`
+    if (epicArtifacts.key === key) return
+    epicArtifacts = { key, items: epicArtifacts.key.startsWith(`${epicName}:`) ? epicArtifacts.items : [] }
+    fetchArtifacts(epicName, { on })
+      .then((items) => {
+        if (left || epicArtifacts.key !== key) return
+        epicArtifacts = { key, items }
+        draw()
+      })
+      .catch(() => {})
   }
 
   // ------------------------------------------------------------------ following it

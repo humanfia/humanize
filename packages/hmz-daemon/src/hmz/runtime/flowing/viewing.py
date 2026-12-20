@@ -82,6 +82,7 @@ from hmz.flows import (
     HarnessKind,
     HookKind,
     LoopCommandAgentMixin,
+    MemoryAgentMixin,
     NotificationHookParams,
     OutputSchemaError,
     OutworlderAway,
@@ -756,6 +757,8 @@ class AgentView:
         # Under the permission and skills of the agent that spawned or forked it, whichever
         # of it and the agents derived alongside it runs its first turn.
         owner = cast("AgentView", session._agent)
+        if MemoryAgentMixin in owner._grant.capabilities:
+            extra["memory"] = run.memory(owner._role)
         with _reading(run):
             handle = await self._driver.open(
                 placement,

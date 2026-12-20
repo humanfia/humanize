@@ -588,6 +588,7 @@ class _Frontend:
 class _Line:
     """One line said to the run and not taken yet, and the view it was said on."""
 
+    id: str
     text: str
     by: str
     client: str
@@ -598,6 +599,7 @@ class _Line:
 class _Given:
     """One line put into an agent's turn, which the agent has not said it has yet."""
 
+    id: str
     agent: str
     key: str
     text: str
@@ -798,6 +800,8 @@ class Host:
         self._faces: dict[str, tuple[str, str]] = {}
         self._queue: list[_Line] = []
         self._given: list[_Given] = []
+        self._saying = itertools.count(1)
+        self._claimed_lines: set[str] = set()
         self._handed = False
         self._asides: dict[str, _Aside] = {}
         self._sides = itertools.count(1)
@@ -824,6 +828,7 @@ class Host:
         ] = {
             "start": self._start,
             "say": self._say,
+            "unsay": self._unsay,
             "answer": self._answer,
             "face": self._face,
             "stop": self._stop,
@@ -1316,11 +1321,18 @@ class Host:
         self._snap(
             "waiting",
             queued=[
-                {"text": one.text, "by": one.by, "client": one.client, "to": one.to}
+                {
+                    "id": one.id,
+                    "text": one.text,
+                    "by": one.by,
+                    "client": one.client,
+                    "to": one.to,
+                }
                 for one in self._queue
             ],
             given=[
                 {
+                    "id": one.id,
                     "agent": one.agent,
                     "text": one.text,
                     "by": one.by,
@@ -1643,6 +1655,7 @@ class Host:
                 self._kept = self._elided = 0
                 self._queue.clear()
                 self._given.clear()
+                self._claimed_lines.clear()
                 self._handed = False
                 # A side conversation is about the run it was opened on, and that run has
                 # gone.
@@ -1922,7 +1935,7 @@ class Host:
             # A native line is a turn of its own, and never words put into the turn open.
             to = _NATIVE if read.kind == "native" else ""
             current.spoken = True
-            self._queue.append(_Line(text, by, client, to))
+            self._queue.append(_Line(f"l{next(self._saying)}", text, by, client, to))
             self._snap_waiting()
             self._spoke.notify_all()
         self._hand_over()
@@ -2574,12 +2587,48 @@ class Host:
                 role = to.removeprefix(_OUTWORLDER)
                 if not self._may(frontend.client, role):
                     return _no(f"{role} is {self._name_of(self._claims[role])}'s")
-            self._queue.append(_Line(text, frontend.name, frontend.client, to))
+            self._queue.append(
+                _Line(
+                    f"l{next(self._saying)}", text, frontend.name, frontend.client, to
+                )
+            )
             self._snap_waiting()
             # A flow between turns is waiting to be told something.
             self._spoke.notify_all()
         self._hand_over()
         return _ok()
+
+    def _unsay(self, frontend: _Frontend, said: dict[str, Any]) -> dict[str, Any]:
+        if self._slot.startswith("chat:"):
+            return _no(_TO_CHAT)
+        line_id = said.get("id")
+        if not isinstance(line_id, str) or not line_id:
+            return _no("a line id is required", 400)
+        with self._lock:
+            if self._current is None:
+                return _no("no flow is running")
+            line = next((one for one in self._queue if one.id == line_id), None)
+            if line is not None:
+                self._queue.remove(line)
+                self._record(
+                    {
+                        "type": "unsaid",
+                        "run": self._current.number,
+                        "id": line.id,
+                        "text": line.text,
+                        "to": line.to,
+                        "by": frontend.name,
+                        "client": frontend.client,
+                    }
+                )
+                self._snap_waiting()
+                return _ok(id=line.id, text=line.text, to=line.to)
+            if (
+                any(one.id == line_id for one in self._given)
+                or line_id in self._claimed_lines
+            ):
+                return _no("that line has already been claimed by a turn")
+            return _no(f"no waiting line matches {line_id}")
 
     def _at_turn_start(
         self, current: _Run, agent: AgentBase, session: SessionBase
@@ -2602,6 +2651,7 @@ class Host:
             if line is None:
                 return []
             self._queue.remove(line)
+            self._claimed_lines.add(line.id)
             self._record(
                 {
                     "type": "said",
@@ -2639,7 +2689,9 @@ class Host:
                 line, agent, session, key = picked
                 handed.add(agent.id)
                 self._queue.remove(line)
-                given = _Given(agent.id, key, line.text, line.by, line.client, line.to)
+                given = _Given(
+                    line.id, agent.id, key, line.text, line.by, line.client, line.to
+                )
                 self._given.append(given)
                 self._snap_waiting()
             # Off every lock, and off the thread that asked: this writes to the agent.
@@ -2757,7 +2809,7 @@ class Host:
             else:
                 self._given.remove(given)
                 self._queue.insert(
-                    0, _Line(given.text, given.by, given.client, given.to)
+                    0, _Line(given.id, given.text, given.by, given.client, given.to)
                 )
             if because is not None:
                 self._record(
@@ -2781,6 +2833,7 @@ class Host:
         if given is None:
             return False  # somebody else's word, or one already written down
         self._given.remove(given)
+        self._claimed_lines.add(given.id)
         self._record(
             {
                 "type": "said",
@@ -2826,6 +2879,7 @@ class Host:
         if not held:
             return
         self._given = [one for one in self._given if one not in held]
+        self._claimed_lines.update(one.id for one in held)
         self._record(
             {
                 "type": "unheld",
@@ -2862,6 +2916,7 @@ class Host:
         )
         self._queue.clear()
         self._given.clear()
+        self._claimed_lines.clear()
         self._snap_waiting()
 
     # ---------------------------------------------------------------- questions
@@ -3072,6 +3127,7 @@ class Host:
                     and (line := self._line_for(current, role)) is not None
                 ):
                     self._queue.remove(line)
+                    self._claimed_lines.add(line.id)
                     self._answers(asked, line.text, line.by, line.client)
                     self._snap_waiting()
                     continue

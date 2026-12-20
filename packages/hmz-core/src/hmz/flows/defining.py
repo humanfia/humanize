@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from .envs import Env, EnvCollection, EnvPool, EnvPoolCollection
 
 __all__ = [
+    "Artifacts",
     "Flow",
     "FlowContext",
     "FlowFn",
@@ -94,6 +95,32 @@ class FlowState(Protocol):
         ...
 
 
+class Artifacts(Protocol):
+    """What a flow registers as files the run produced.
+
+    The bytes are kept once per distinct content, so the same file registered twice is one
+    file on disk, remembered as two registrations. A run may register at most 256 files,
+    64 MiB each, and 256 MiB of distinct bytes in all.
+    """
+
+    def add(self, name: str, data: bytes) -> None:
+        """Keeps one file for this run, under a name a reader is shown.
+
+        Args:
+          name: What the flow calls the file: a name, not a path. It is what the record
+            and whoever lists the run's files call it; the bytes are found by their SHA-256.
+            `/` separates the parts the tool that made it names; control characters and
+            direction overrides are refused.
+          data: Its bytes.
+
+        Raises:
+          FlowRuntimeError: If the run cannot take it: a name that is not a name, more than
+            64 MiB for one file, more than 256 registrations, or more than 256 MiB of
+            distinct bytes.
+        """
+        ...
+
+
 class FlowContext(Protocol):
     """What a flow knows about its own call."""
 
@@ -133,6 +160,11 @@ class FlowContext(Protocol):
     @property
     def usage(self) -> Usage:
         """What this call, and every call under it, has spent so far."""
+        ...
+
+    @property
+    def artifacts(self) -> Artifacts:
+        """What this call registers as files the run produced."""
         ...
 
 

@@ -22,12 +22,14 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import weakref
 from collections import Counter, deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.harnessdrivers.builtin.codex import accounted
+from hmz.harnessdrivers.builtin.codex.background import CodexBackground
 from hmz.harnessdrivers.builtin.codex.items import _FLEET, _NAMING, _OURS, shown
 from hmz.harnessdrivers.builtin.codex.ledger import DEADLINE, kinds
 from hmz.harnessdrivers.builtin.codex.settings import _Requirements, served
@@ -39,7 +41,14 @@ from hmz.harnessdrivers.builtin.codex.settled import (
     pins,
 )
 from hmz.harnessdrivers.engine import (
+    BACKGROUND_CLEANUP as _DEFAULT_BACKGROUND_CLEANUP,
+)
+from hmz.harnessdrivers.engine import (
+    BACKGROUND_WAIT as _DEFAULT_BACKGROUND_WAIT,
+)
+from hmz.harnessdrivers.engine import (
     AgentBase,
+    BackgroundWait,
     Event,
     Failed,
     Moment,
@@ -66,6 +75,10 @@ if TYPE_CHECKING:
     from hmz.harnessdrivers.builtin.codex.ledger import Ledger
     from hmz.harnessdrivers.engine import Attempt, Fence, Home
 
+
+#: Bounded background-work wait and teardown defaults for Codex app-server turns.
+BACKGROUND_WAIT = _DEFAULT_BACKGROUND_WAIT
+BACKGROUND_CLEANUP = _DEFAULT_BACKGROUND_CLEANUP
 
 #: What the server calls a turn stopping to ask its user something. Every other request it
 #: makes of a client is an approval, which an unattended flow does not stop for.
@@ -119,6 +132,13 @@ class _Running:
     #: turn it cannot settle is not known, where one nothing holds is neither held up nor
     #: told about for a quality nobody reads (:meth:`_AppServer._settles`).
     strictly_capped: bool = False
+    #: The session taking this turn, used to arm :class:`BackgroundWait` timers and checks.
+    session: SessionBase | None = None
+    #: Whether the turn received ``turn/completed`` while turn-owned background work is
+    #: still running and is holding its mailbox open for late completions.
+    holding: bool = False
+    #: Wakes a holding turn's mailbox on interruption, close, or deadline expiry.
+    wake: Callable[[str], None] | None = None
 
 
 #: What the server calls each of the ways it asks a client to approve something. All three are
@@ -830,8 +850,37 @@ class _AppServer:
             refused = False
             started: set[Any] = set()  # the items this turn has already shown
             worked = False  # whether the model said or did anything in it
+            bg = CodexBackground()
+            bg_wait: BackgroundWait | None = None
+            holding_turn_id = ""
+            bg_timed_out = False
+            settle_deadline: float | None = None
+
+            def _wake(reason: str) -> None:
+                mailbox.put({"_hmz_wake": reason})
+
+            running.wake = _wake
             try:
-                while (message := self._take(mailbox)) is not None:
+                while True:
+                    if settle_deadline is not None:
+                        remaining = settle_deadline - time.monotonic()
+                        if remaining <= 0:
+                            if bg_wait is not None:
+                                bg_wait.settle(outstanding=False)
+                            break
+                        message = self._take(mailbox, timeout=remaining)
+                        if message is None:
+                            if bg_wait is not None:
+                                bg_wait.settle(outstanding=False)
+                            break
+                    else:
+                        message = self._take(mailbox)
+                        if message is None:
+                            break
+                    if "_hmz_wake" in message:
+                        if message["_hmz_wake"] == "overdue":
+                            bg_timed_out = True
+                        break
                     if message.get("id") == ident and "method" not in message:
                         try:
                             self._answer(message, said)
@@ -855,6 +904,7 @@ class _AppServer:
                         case "item/started" | "item/completed":
                             reviewed: dict[str, Any] = told.get("item") or {}
                             worked = worked or reviewed.get("type") not in _OURS
+                            bg.observe_item(message["method"], reviewed)
                             if reviewed.get("type") == "exitedReviewMode":
                                 # A review's findings, which the message after it repeats
                                 # on codex-cli 0.163.0 and which are the answer without one.
@@ -865,6 +915,32 @@ class _AppServer:
                                 if event.kind == "text":
                                     said = event.text
                                 yield event
+                            if running.holding:
+                                if not bg.outstanding:
+                                    # Briefly let an immediately-following `turn/started`
+                                    # (e.g. a sub-agent completion waking a follow-up turn)
+                                    # arrive before settling the held turn.
+                                    if settle_deadline is None:
+                                        settle_deadline = time.monotonic() + 0.05
+                                else:
+                                    settle_deadline = None
+                                    if bg_wait is not None:
+                                        if bg.waiting:
+                                            bg_wait.suspend_watchdog()
+                                        else:
+                                            bg_wait.resume_watchdog()
+                        case "turn/started":
+                            if running.holding:
+                                follow_turn = cast(
+                                    "dict[str, Any]", told.get("turn") or {}
+                                )
+                                follow_id = str(
+                                    follow_turn.get("id") or told.get("turnId") or ""
+                                )
+                                bg.turn_started(follow_id)
+                                settle_deadline = None
+                                if bg_wait is not None:
+                                    bg_wait.resume_watchdog()
                         case "thread/tokenUsage/updated" | "rawResponse/completed":
                             # Charged where the stream was read, in the order it was said
                             # (:meth:`_route`): what is left here is what this turn says it
@@ -890,21 +966,68 @@ class _AppServer:
                             else:
                                 # A reconnect error can precede a successful completion.
                                 failed = None
-                            if self.ledger is not None and self.ledger.holds(thread):
-                                owed = self._settles(
-                                    thread,
-                                    str(turn_said.get("id") or ""),
-                                    str(turn_said.get("status") or ""),
-                                    running,
-                                    tier,
-                                )
-                                settled = True
-                            # The thread may fall idle before this arrives. Only completion
-                            # says whether its turn succeeded, so idle cannot close a reader.
-                            break
+                            if not running.holding:
+                                if self.ledger is not None and self.ledger.holds(
+                                    thread
+                                ):
+                                    owed = self._settles(
+                                        thread,
+                                        str(turn_said.get("id") or ""),
+                                        str(turn_said.get("status") or ""),
+                                        running,
+                                        tier,
+                                    )
+                                    settled = True
+                                if (
+                                    failed is None
+                                    and bg.outstanding
+                                    and running.session is not None
+                                    and not running.session._cutting()
+                                    and not running.session._agent.stopped
+                                ):
+                                    with self._routing:
+                                        running.holding = True
+                                    holding_turn_id = str(
+                                        turn_said.get("id") or running.turn or ""
+                                    )
+
+                                    def _on_due(
+                                        fallback: str = holding_turn_id,
+                                    ) -> None:
+                                        target = bg.active_turn() or fallback
+                                        if target:
+                                            self.interrupt_turn(thread, target)
+
+                                    bg_wait = BackgroundWait(
+                                        running.session,
+                                        limit=BACKGROUND_WAIT,
+                                        cleanup=BACKGROUND_CLEANUP,
+                                        on_due=_on_due,
+                                        on_overdue=lambda: _wake("overdue"),
+                                    )
+                                    bg_wait.arm(waiting=bg.waiting)
+                                    continue
+                                # The thread may fall idle before this arrives. Only completion
+                                # says whether its turn succeeded, so idle cannot close a reader.
+                                break
+                            follow_id = str(
+                                turn_said.get("id") or told.get("turnId") or ""
+                            )
+                            bg.turn_completed(follow_id)
+                            if failed is not None or not bg.outstanding:
+                                if bg_wait is not None:
+                                    bg_wait.settle(outstanding=bg.outstanding)
+                                break
+                            if bg_wait is not None and bg.waiting:
+                                bg_wait.suspend_watchdog()
                         case _:  # the rest of the stream is not this turn's to show
                             pass
             finally:
+                running.wake = None
+                waited_bg = False
+                overdue_bg = False
+                if bg_wait is not None:
+                    waited_bg, overdue_bg = bg_wait.finish()
                 # Left before it completed -- but not refused at its start, which began
                 # nothing -- an accounted turn is settled by nothing: what its records
                 # already hold is charged all the same, and it is not known.
@@ -927,12 +1050,30 @@ class _AppServer:
                 # Both at once, so that nothing the stream says of this turn after it has
                 # ended can tell it that it is running again: it is remembered as over.
                 with self._routing:
+                    running.holding = False
                     if running.turn is not None:
                         self._ends(thread, running.turn, self._spent_by(running))
                     held, running.pending = running.pending, []
                     running.turn, running.starting = None, False
                     if self._turning.get(thread) is running:
                         del self._turning[thread]
+                if (
+                    bg_wait is not None
+                    and (
+                        bg_timed_out
+                        or overdue_bg
+                        or (
+                            waited_bg and bg_wait.unfinished(outstanding=bg.outstanding)
+                        )
+                    )
+                    and (running.session is None or not running.session._cutting())
+                ):
+                    raise Unrecoverable(
+                        1,
+                        self._argv,
+                        said,
+                        bg_wait.timeout_message("codex", bg.summary()),
+                    )
                 # A turn left before its start was answered leaves nobody to answer what Codex
                 # asked of it meanwhile, and a request left unanswered stalls its thread. What
                 # the thread spent meanwhile is charged as a start never answered leaves it:
@@ -1310,6 +1451,18 @@ class _AppServer:
             }
         )
 
+    def interrupt_turn(self, thread: str, turn: str) -> None:
+        """Asks the app server to interrupt an active or holding turn on ``thread``."""
+        with contextlib.suppress(Failed, OSError):
+            self._write(
+                {
+                    "jsonrpc": "2.0",
+                    "id": next(self._pending),
+                    "method": "turn/interrupt",
+                    "params": {"threadId": thread, "turnId": turn},
+                }
+            )
+
     def stop(self) -> None:
         """Takes the server and its children down, leaving its threads on disk.
 
@@ -1442,7 +1595,9 @@ class _AppServer:
         """
         if turn in self._ended.get(thread, ()):
             return self._spent_in.get((thread, turn))
-        if active is not None and active.turn is not None and turn in (active.turn, ""):
+        if active is not None and (
+            active.holding or (active.turn is not None and turn in (active.turn, ""))
+        ):
             return self._spent_by(active)
         return None
 
@@ -1598,7 +1753,11 @@ class _AppServer:
                     active.pending.append(message)
                     return
                 goal = mailbox is not None and active is None
-                ours = goal or not turn or (active is not None and active.turn == turn)
+                ours = (
+                    goal
+                    or not turn
+                    or (active is not None and (active.turn == turn or active.holding))
+                )
                 if not ours and not late and message.get("method") == "turn/completed":
                     self._ends(thread, turn)
                 reading = [mailbox] if ours and mailbox is not None else []
@@ -1626,7 +1785,9 @@ class _AppServer:
                         )
                     risen = message["_usage"]
                     unknown = message.pop("_unknown", "")
-                    if kept and not (active is not None and active.turn == turn):
+                    if kept and not (
+                        active is not None and (active.turn == turn or active.holding)
+                    ):
                         # A response of no turn of ours under way: one Codex took by itself,
                         # or one said after its turn settled, which nothing settles now.
                         unknown = unknown or "a response no turn of ours was taking"

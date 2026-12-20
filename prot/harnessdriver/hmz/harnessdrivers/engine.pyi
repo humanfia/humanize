@@ -24,7 +24,8 @@ names, and what each is for, are:
 - Hooks: `Moment`, `Occasion`, `Verdict`, `Gate`, `Hook`, `Hooks`, `Hung`, `Unhooked`,
   `EVERYWHERE`, `SUBAGENTS`, `WAITING`, `about`, `answers`, `arriving`.
 - Starting a CLI: `popen`, `run`, `signalled`, `spawnable`, `program`, `elsewhere`,
-  `runs_elsewhere`, `named`, `NativeCommand`, `Watchdog`, `snapshot`, and
+  `runs_elsewhere`, `named`, `NativeCommand`, `Watchdog`, `BackgroundWait`,
+  `BACKGROUND_WAIT`, `BACKGROUND_CLEANUP`, `snapshot`, and
   `supervises` (whether a turn can be supervised on this machine at all).
 - Asking a CLI what it runs, what `CanListModels` answers: `loaded` (the one JSON object a
   CLI printed), `rungs` (the efforts one model takes: its CLI's ladder narrowed to what the
@@ -166,6 +167,8 @@ __all__ = [
     "ACP_GRANTS",
     "ACP_SAYS",
     "ACP_VERSION",
+    "BACKGROUND_CLEANUP",
+    "BACKGROUND_WAIT",
     "CUTOFFS",
     "DRAIN_SECONDS",
     "EVERYWHERE",
@@ -187,6 +190,7 @@ __all__ = [
     "AnchorConfig",
     "AnchoredConfig",
     "Attempt",
+    "BackgroundWait",
     "Budget",
     "CommandSessionBase",
     "Counting",

@@ -55,6 +55,10 @@ UNTYPED = {
         "closes a side conversation of the frontend that opened it, which a command that "
         "ends never has open"
     ),
+    "epic.unsay": (
+        "withdraws a queued line by its live `waiting.queued` id from an attached frontend; "
+        "a command that ends holds no live subscription"
+    ),
     "hosts.env.read": (
         "`hmz env read` reads the same file through `env.read`, which also reads it whole "
         "against the etag it was first read with"
@@ -97,6 +101,14 @@ UNTYPED = {
     "runs.attempt": (
         "finds a start by the name its starter gave it, which only that program holds: "
         "`Epics.attempt` of the SDK asks it; a person finds an epic with `hmz epic list`"
+    ),
+    "runs.artifacts": (
+        "lists the files an epic kept in its artifacts catalog for the web interface and "
+        "the SDK (`Runs.artifacts`); from a shell, the files live under the epic directory"
+    ),
+    "runs.artifact": (
+        "opens a file handle to stream one verified epic artifact over RPC for the web "
+        "interface's preview/download endpoint and the SDK (`Runs.artifact`)"
     ),
 }
 

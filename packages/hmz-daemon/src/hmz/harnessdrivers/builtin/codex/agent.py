@@ -88,7 +88,7 @@ import re
 import sys
 import threading
 import weakref
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -639,6 +639,7 @@ class CodexSession(SessionBase):
                 # rather than to whichever the agent hands out by the time somebody types.
                 self._running.on = server
                 self._running.thread = thread
+                self._running.session = self
                 self._running.strictly_capped = self.strictly_capped
                 included = self._included = self._signs(server)
                 if server.ledger is not None and (
@@ -1159,6 +1160,22 @@ class CodexSession(SessionBase):
             f" at {now}{asked}"
         )
 
+    def close(self) -> None:
+        """Interrupt a holding background wait when closing the session."""
+        if self._running.holding and not self._cutting() and not self._agent.stopped:
+            self.interrupt(why="the session was closed")
+        super().close()
+
+    def _cuts(self) -> None:
+        """Wakes a holding background wait and asks Codex to interrupt the turn."""
+        running = self._running
+        if running.holding:
+            if running.on is not None and running.thread and running.turn:
+                running.on.interrupt_turn(running.thread, running.turn)
+            if running.wake is not None:
+                running.wake("cut")
+        super()._cuts()
+
     def _lets_go(self) -> None:
         """Takes down the app server, which is what a wedged turn here is waiting on.
 
@@ -1526,7 +1543,18 @@ class CodexAgent(AgentBase):
         names = [name for name in unsandboxed if name in shelved]
         if names:
             merges = (*merges, merged(_ruled, names))
-        return super().virtual(skills, merges)
+        spec = super().virtual(skills, merges)
+        if spec is None or not (
+            self.config.memory and self.config.memory_dir is not None
+        ):
+            return spec
+        memory_dir = self.config.memory_dir
+        return replace(
+            spec,
+            kept=tuple(one for one in spec.kept if one != "memories_*.sqlite*"),
+            private=(*spec.private, "memories_*.sqlite*"),
+            scoped=(*spec.scoped, ("memories", str(memory_dir / "memories"))),
+        )
 
     def _knowing(self) -> tuple[_Knows, list[_AppServer]]:
         """What a server started now would know, dropping this agent's that know otherwise.
@@ -1841,6 +1869,10 @@ class CodexAgent(AgentBase):
             for name in _MEMORIES:
                 argv += ["--disable", name]
             argv += ["-c", f"{_DRAWN}=false"]
+        elif self.config.memory_dir is not None:
+            if "memories" not in dict(getattr(self.config, "features", ())):
+                argv += ["--enable", "memories"]
+            argv += ["-c", f"{_DRAWN}=true"]
         # Launched to be accounted where its turns can be (:attr:`counting`): with what Codex
         # would spend outside its records off where the flow left it at its default.
         accounting = route is not None
