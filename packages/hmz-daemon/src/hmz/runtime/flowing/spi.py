@@ -462,12 +462,14 @@ class TurnRequest:
       limits: What the turn may spend.
       native: Whether the prompt is a line a person typed in a chat, read as the harness's
         own prompt reads it; a flow's prompts never are.
+      effort: This turn's rung, "auto" for the harness default, or None to inherit.
     """
 
     prompt: str
     output_schema: type[pydantic.BaseModel] | None = None
     limits: Limits = Limits()
     native: bool = False
+    effort: str | None = None
 
 
 class UsageSink(Protocol):

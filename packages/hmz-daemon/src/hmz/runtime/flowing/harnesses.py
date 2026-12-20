@@ -97,6 +97,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from hmz.flows import (
+    REFLECTIVE_MODES,
     AskUserHookAgentMixin,
     BlockingPreToolUseHookAgentMixin,
     CostExceeded,
@@ -104,6 +105,7 @@ from hmz.flows import (
     GoalCommandAgentMixin,
     HarnessError,
     HarnessKind,
+    HarnessMissing,
     HarnessNotInstalled,
     HarnessSandboxed,
     HarnessUnrecoverable,
@@ -132,6 +134,7 @@ from .spi import (
     HookBridge,
     Kept,
     away_answer,
+    harness_of,
     nowhere,
 )
 
@@ -165,7 +168,9 @@ if TYPE_CHECKING:
         Permission,
         ReflectiveTool,
     )
+    from hmz.model.nous import Nous
 
+    from .declaring import Grant
     from .specs import AgentSpec
     from .spi import (
         Ask,
@@ -552,6 +557,58 @@ class FlowHarness:
         """
         self._listeners.append(listener)
 
+    def is_goal(self, prompt: str) -> bool:
+        """Whether the driver handles this prompt as a goal."""
+        return prompt.startswith(_GOAL) and GoalCommandAgentMixin in self.capabilities
+
+    def _probe(
+        self, config: AgentConfig, rules: Mapping[str, Nous] | None
+    ) -> AgentBase:
+        """Ask about a route without starting a session or probing a controller."""
+        made = self._kind(dataclasses.replace(config, fence=None), name=self._name)
+        made.nous_rules = rules
+        made.strictness = self.strictness
+        return made
+
+    def check_effort(
+        self,
+        effort: str,
+        prompt: str,
+        grant: Grant,
+        source: SessionHandle | None,
+        *,
+        forking: bool,
+    ) -> None:
+        """Check a named effort before placement, under the session owner's grant."""
+        from hmz.coganchor.agents import Unserved
+
+        config = self._drawn(grant.permission, _SOMEWHERE)
+        fence = config.fence
+
+        def allowed(candidate: AgentBase) -> bool:
+            if fence is not None and candidate.refuses(fence):
+                return False
+            if not grant.tools and not grant.clis:
+                return True
+            modes = REFLECTIVE_MODES[harness_of(candidate.backend)]
+            return (not grant.tools or "mcp" in modes) and (
+                not grant.clis or "cli" in modes
+            )
+
+        probe = self._probe(config, READING.get())
+        try:
+            probe.check_effort(
+                effort,
+                session=source.coganchor
+                if isinstance(source, HarnessSession)
+                else None,
+                goal=self.is_goal(prompt),
+                allow=allowed,
+                forking=forking,
+            )
+        except Unserved as refused:
+            raise HarnessMissing(str(refused)) from refused
+
     async def open(
         self,
         placement: Placement,
@@ -709,7 +766,9 @@ class FlowHarness:
             self._made, config, skills, parent, cwd, carry_on
         )
 
-    def at(self, nous: str) -> AgentBase | None:
+    def at(
+        self, nous: str, *, rules: Mapping[str, Nous] | None = None
+    ) -> AgentBase | None:
         """The agent that would take this driver's turns at a nous, to be asked about them.
 
         Made as every session's is, held as strictly as this driver's run, and let go
@@ -718,6 +777,7 @@ class FlowHarness:
 
         Args:
           nous: The concrete nous, its own among them.
+          rules: The run's reading of the nous book.
 
         Returns:
           The agent, or None for a nous no agent can take a turn of this one's at.
@@ -726,9 +786,7 @@ class FlowHarness:
           ValueError: For a harness driver there that will not load, or whose dependencies
             are not installed.
         """
-        made = self._kind(self._config, name=self._name)
-        made.strictness = self.strictness
-        return made.at(nous)
+        return self._probe(self._config, rules).at(nous)
 
     def unheld(
         self,
@@ -738,6 +796,7 @@ class FlowHarness:
         elsewhere: bool,
         fenceless: bool = False,
         probing: bool = True,
+        rules: Mapping[str, Nous] | None = None,
     ) -> str:
         """Why nothing could hold a session of this agent to `permission`, known before it opens.
 
@@ -781,13 +840,14 @@ class FlowHarness:
             supervised from here.
           probing: Whether this machine may be asked what it can fence, and a CLI whether its
             own sandbox starts here; without, only the CLI's own refusal is said.
+          rules: The run's reading of the nous book.
 
         Returns:
           What refuses it, in the words its opening would; or "" where it can be held, where
           only its placement can say, and where something else would refuse it first.
         """
         home = os.path.expanduser("~")  # noqa: PTH111
-        built = self._asked(permission, dirs)
+        built = self._asked(permission, dirs, rules=rules)
         if built is None:
             return ""
         at, config, asked = built
@@ -830,6 +890,7 @@ class FlowHarness:
         elsewhere: bool,
         fenceless: bool = False,
         nous: str = "",
+        rules: Mapping[str, Nous] | None = None,
     ) -> tuple[Prediction, str] | None:
         """What would hold a session of this agent to `permission`, as a check can tell it.
 
@@ -854,13 +915,14 @@ class FlowHarness:
           fenceless: Whether every place there says it cannot fence, which leaves this
             machine's answer, the start's, to decide it.
           nous: The concrete nous a turn is taken at, or "" for this agent's own.
+          rules: The run's reading of the nous book.
 
         Returns:
           The prediction, and why nothing could hold it where that is refused, else "". None
           where no agent of this one's takes a turn at `nous`, or something other than what
           holds it would refuse the session first, as its opening says.
         """
-        built = self._asked(permission, dirs, nous)
+        built = self._asked(permission, dirs, nous, rules=rules)
         if built is None:
             return None
         _, config, asked = built
@@ -887,7 +949,12 @@ class FlowHarness:
         return Prediction.START, ""
 
     def _asked(
-        self, permission: Permission, dirs: Sequence[PurePosixPath], nous: str = ""
+        self,
+        permission: Permission,
+        dirs: Sequence[PurePosixPath],
+        nous: str = "",
+        *,
+        rules: Mapping[str, Nous] | None,
     ) -> tuple[PurePosixPath, AgentConfig, AgentBase] | None:
         """The agent a session would be asked of before it opens, and where it was drawn.
 
@@ -909,7 +976,7 @@ class FlowHarness:
         at = next((one for one in (*dirs, home) if one != root), _SOMEWHERE)
         try:
             config = self._drawn(permission, at)
-            made = self._kind(dataclasses.replace(config, fence=None), name=self._name)
+            made = self._probe(config, rules)
             asked = made.at(nous) if nous else made
         except (HarnessError, UnsupportedOperation, ValueError):
             return None
@@ -2201,7 +2268,7 @@ class HarnessSession:
                     body = f"{body}\n\n{submitted.context}"
             again = 0
             while True:
-                said = await self._taken(body, request.output_schema, goal=goal)
+                said = await self._taken(body, request, goal=goal)
                 # Every round after the first goes on with this turn (`stream`'s `onward`).
                 self._onward = True
                 if self._over is not None:
@@ -2250,10 +2317,7 @@ class HarnessSession:
             why = said.unoffered(fence) if said.unoffered and self._tools else None
             if why is not None:
                 raise HarnessUnrecoverable(f"{self._driver.harness}: {why}")
-        goal = (
-            request.prompt.startswith(_GOAL)
-            and GoalCommandAgentMixin in self._driver.capabilities
-        )
+        goal = self._driver.is_goal(request.prompt)
         body = request.prompt.removeprefix(_GOAL) if goal else request.prompt
         self._native = request.native and not goal
         return body, goal
@@ -2300,9 +2364,7 @@ class HarnessSession:
         if turn is not None:
             turn.sink.add(cost=0.0, output_tokens=0, duration=duration)
 
-    async def _taken(
-        self, body: str, schema: type[pydantic.BaseModel] | None, *, goal: bool
-    ) -> str:
+    async def _taken(self, body: str, request: TurnRequest, *, goal: bool) -> str:
         """Takes one coganchor turn or goal on a thread of its own, and answers with its text.
 
         Returns:
@@ -2332,7 +2394,7 @@ class HarnessSession:
             body = "\n\n".join([body, *steered])
         threading.Thread(
             target=self._call,
-            args=(loop, landed, take, returned, settle, body, schema, goal),
+            args=(loop, landed, take, returned, settle, body, request, goal),
             name=f"{self._agent.id}-turn",
             daemon=True,
         ).start()
@@ -2364,7 +2426,7 @@ class HarnessSession:
         returned: threading.Event,
         settle: Callable[[], None] | None,
         body: str,
-        schema: type[pydantic.BaseModel] | None,
+        request: TurnRequest,
         goal: bool,  # noqa: FBT001 -- positional, as a thread's arguments are
     ) -> None:
         """The coganchor call one turn is, on the thread it runs on.
@@ -2373,7 +2435,7 @@ class HarnessSession:
         made once this one is, so a cut meant for this one never reaches it (:meth:`_cutter`).
         """
         try:
-            said = self._called(take, settle, body, schema, goal=goal)
+            said = self._called(take, settle, body, request, goal=goal)
         except BaseException as why:  # noqa: BLE001 -- carried to the loop, not handled
             self._over_with(take, returned)
             _posted(loop, _failed, landed, why)
@@ -2393,7 +2455,7 @@ class HarnessSession:
         take: int,
         settle: Callable[[], None] | None,
         body: str,
-        schema: type[pydantic.BaseModel] | None,
+        request: TurnRequest,
         *,
         goal: bool,
     ) -> str:
@@ -2413,13 +2475,15 @@ class HarnessSession:
             and turn.limits.cost is not None
         )
         if goal:
-            return self._session.pursue(body)
+            return self._session.pursue(body, effort=request.effort)
         said = ""
-        # Said only where it is so, so that a session written before chats were is still one.
-        natively = {"native": True} if self._native else {}
-        if self._onward:
-            natively["onward"] = True
-        for event in self._session.stream(body, schema=schema, **natively):
+        for event in self._session.stream(
+            body,
+            schema=request.output_schema,
+            effort=request.effort,
+            native=self._native,
+            onward=self._onward,
+        ):
             if event.kind == "result":
                 said = event.text
         return said.strip()

@@ -182,6 +182,7 @@ class Attempt:
         "_model",
         "_settled",
         "_told",
+        "goal_result",
         "stated",
     )
 
@@ -211,6 +212,7 @@ class Attempt:
         #: Whether an end has said what an answer of it cost: a backend's own reader may say
         #: it as each answer arrives, and what the try then ends on says nothing more.
         self.stated = False
+        self.goal_result: Event | None = None
 
     @property
     def unsettled(self) -> bool:

@@ -60,6 +60,7 @@ from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.rpc.errors import Code, RpcError
 from tests.support.coganchor.doubles_controller import controlled
 from tests.support.coganchor.doubles_core import (
+    PromptGoal,
     Run,
     Scripted,
     Steered,
@@ -72,7 +73,7 @@ from tests.support.coganchor.doubles_u5 import afar, carried, spawning
 from tests.support.homes import setting
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Generator, Iterable, Iterator, Mapping
     from pathlib import Path
 
     from hmz.coganchor.agents.metering import Charge
@@ -540,6 +541,94 @@ def test_auto_effort_is_no_rung(effort: str) -> None:
     agent = Scripted(AgentConfig(model="m", effort=effort))
     assert agent.effort == ""
     assert agent.new().effort == ""
+
+
+def test_a_driver_can_assign_its_live_model() -> None:
+    class Switching(Turns):
+        def choose(self, model: str) -> None:
+            self.model = model
+
+    session = Switching(Scripted(), None)
+    session.choose("other")
+    assert session.model == "other"
+    assert list(session.stream("go", effort="high"))[-1].text == "done"
+
+
+def test_a_fork_during_a_turn_inherits_only_the_persistent_effort() -> None:
+    agent = Scripted(backend="claude", script=_forking())
+    parent = agent.new()
+    parent("seed")
+    turn = parent.stream("think", effort="high")
+    next(turn)
+    assert parent.effort == "high"
+    child = parent.fork()
+    list(turn)
+    assert child.effort == parent.effort == ""
+
+
+@pytest.mark.parametrize(
+    ("effort", "error"),
+    [("bogus", Unserved), (False, TypeError), (0, TypeError), (42, TypeError)],
+)
+def test_invalid_effort_leaves_the_turn_and_its_fork_untouched(
+    effort: Any, error: type[Exception]
+) -> None:
+    agent = Scripted(backend="claude", session=Steered, script=_forking())
+    session = agent.new()
+    session("seed")
+    session.effort = "low"
+    child = session.fork()
+    events = heard(agent)
+
+    with pytest.raises(error):
+        next(session.stream("bad turn", effort=effort))
+    with pytest.raises(error):
+        session.pursue("bad goal", effort=effort, suppress=True)
+
+    assert events == []
+    assert session.told == ["seed"]
+    assert session.effort == "low"
+    # The fork can still open only if neither call advanced its parent.
+    assert child("continue") == "done"
+
+
+def test_overlapping_streams_cannot_replace_or_leak_the_turn_effort() -> None:
+    session = Scripted(backend="claude", script=_said(Event("text", "working"))).new()
+    first = cast("Generator[Event]", session.stream("first", effort="high"))
+    second = cast("Generator[Event]", session.stream("second", effort="max"))
+    next(first)
+    with pytest.raises(RuntimeError, match="still being taken"):
+        next(second)
+    with pytest.raises(RuntimeError, match="still being taken"):
+        session.pursue("goal", effort="max")
+    assert session.effort == "high"
+    assert session.told == ["first"]
+    first.close()
+    second.close()
+    assert session.effort == ""
+    list(session.stream("next"))
+    assert session.told == ["first", "next"]
+
+
+def test_a_prompt_goal_takes_the_session_pin_before_a_turn_request() -> None:
+    session = Scripted(
+        backend="claude",
+        session=PromptGoal,
+        script=lambda turn, _: [Event("result", turn.effort)],
+    ).new()
+    assert session.pursue("think", effort="high") == "high"
+    session.effort = "low"
+    assert session.pursue("session", effort="high") == "low"
+    assert session("next") == "low"
+
+
+def test_an_aborted_turn_preserves_an_explicit_auto() -> None:
+    agent = Scripted(AgentConfig(model="m", effort="high"), backend="claude")
+    session = agent.new()
+    session.effort = "auto"
+    with pytest.raises(NotImplementedError):
+        session.pursue("impossible", effort="max")
+    assert session.effort == ""
 
 
 def test_a_rung_off_the_ladder_is_refused_wherever_it_arrives() -> None:
@@ -1748,13 +1837,29 @@ def test_a_goal_holds_its_conversation_unless_it_hands_it_to_a_turn() -> None:
         def _pursue(self, objective: str) -> str:
             return self(objective)
 
-    class Taken(Steered):
-        def _pursue(self, objective: str) -> str:
-            return self._goal_turn(objective)
-
     with pytest.raises(RuntimeError, match="still being taken"):
         Scripted(session=Nested).new().pursue("ship it")
-    assert Scripted(session=Taken).new().pursue("ship it") == "done"
+    assert Scripted(session=PromptGoal).new().pursue("ship it") == "done"
+
+
+def test_goal_turn_preserves_tool_hooks_result_metadata_and_cut() -> None:
+    observed: list[str] = []
+
+    def script(_session: Turns, _prompt: str) -> Iterator[Event]:
+        yield Event(kind="tool", text="bash ls")
+        observed.append("after-tool")
+        yield Event(kind="result", text="partial", tokens={"m": 8}, cut="truncated")
+
+    agent = Scripted(session=PromptGoal, script=script)
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda o: observed.append(o.tool))
+    agent.hooks.on(Moment.STOP, lambda _o: observed.append("stop"))
+    events = heard(agent)
+
+    assert agent.new().pursue("ship it") == "partial"
+    assert observed == ["bash", "after-tool"]
+    (result,) = [event for event in events if event.kind == "result"]
+    assert result.cut == "truncated"
+    assert result.tokens == {"m": 8}
 
 
 # -- the agent -------------------------------------------------------------------------
