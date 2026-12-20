@@ -155,7 +155,7 @@ $ hmz epic show 20261012T091500.123Z-1a2b3c
 | `hmz epic show NAME` | Prints one epic: its fields one per line, then its whole task. |
 | `hmz epic trace NAME` | Prints what each session said and did, in order. |
 
-`--status` is `running`, `done`, `failed`, `stopped` or `unfinished`. Add `--json` for one JSON document. These commands list epics only; chats are not among them. See [The hmz command](../reference/cli.md#hmz-epic).
+`--status` is `running`, `done`, `failed`, `stopped` or `unfinished`. Add `--json` for one JSON document. These commands list epics only; chats are not among them. See [The hmz command](../reference/cli.md#hmz-run).
 
 ## Good to know
 

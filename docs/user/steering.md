@@ -86,7 +86,7 @@ hmz epic say 'use the staging database'
 hmz epic say --to NeiKos 'skip the migration'
 ```
 
-Without `--to`, the line goes where a line typed in the app's message box goes. `--to` takes an agent's name, a session such as `NeiKos/2`, or `outworlder:<role>`. `hmz epic attach` follows the epic and shows the line when a session takes it. See [`hmz epic`](../reference/cli.md#hmz-epic) for `-w` and `--slot`, which name an epic elsewhere.
+Without `--to`, the line goes where a line typed in the app's message box goes. `--to` takes an agent's name, a session such as `NeiKos/2`, or `outworlder:<role>`. `hmz epic attach` follows the epic and shows the line when a session takes it. See [`hmz epic`](../reference/cli.md#hmz-run) for `-w` and `--slot`, which name an epic elsewhere.
 
 ## Follow one epic from several interfaces
 

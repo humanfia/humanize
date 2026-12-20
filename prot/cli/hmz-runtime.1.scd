@@ -22,85 +22,76 @@ hmz-runtime - list, write, check and remove the runtimes environments are put on
 
 *hmz runtime import* _DRIVER_ [_NAME_...] [*--source* _PATH_] [*--update*]
 
-Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*; *add* and
-*import* take *--daemon* more than once.
+Every form also takes global options *-t*/*--target* _NAME_, *--json*,
+*--no-color*, *-q*/*--quiet* and *-v*/*--verbose*; *add* and *import* accept
+*-t*/*--target* more than once for multi-target writes.
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) on runtimes, the machines
-environments are put on, each named by its _DRIVER_ and _NAME_ in the daemon's
-settings. _DRIVER_ is the id of any env driver the daemon finds but *local*:
-Humanize's own (*ssh*, *docker*, *swarm*, *apple-container*, *slurm*) and those
-installed as packages. Install a project driver with *hmz driver env install*
-_PATH_ before asking for its schema or using it. Every runtime is the same
-record whatever its driver: its config, which the driver's own *Config*
-validates, and Humanize's own *workdir* and *fallback*. An unknown driver or an
-invalid runtime is refused (*400*), with the *Config*'s own message; a runtime
-not written is *404*; a name taken without *--replace* is *409*.
+A group of declared commands (see *hmz*(1)) on runtimes, the machines or
+clusters environments execute on, identified by _DRIVER_ and _NAME_ in the
+controller's settings. _DRIVER_ is any env driver other than *local* (*ssh*,
+*docker*, *swarm*, *apple-container*, *slurm*, or an installed driver package).
+Each runtime record holds driver-validated config fields plus *workdir* and
+*fallback*.
 
-*list*
-	The daemon's own machine and every runtime written.
+*list*, *drivers*, *show*
+	List the controller's own machine and all configured runtimes; list
+	available env drivers and their config JSON Schemas; inspect one runtime
+	(or driver defaults when _NAME_ is omitted).
 
-*drivers*
-	Every env driver a runtime may be written for, with where it was found and
-	the JSON Schema of its *Config* (*runtimes.drivers*).
-
-*show*
-	One runtime's fields, the ones it does not set at the defaults its
-	driver's schema gives; without _NAME_, those defaults.
-
-*add*
-	Writes the runtime with the fields given, each read by the type its
-	driver's schema gives the field: a number as an integer or decimal; a
-	boolean as *true* or *false*; a list item, or a whole JSON array; an object
-	member _KEY_=_MEMBER_, or a whole JSON object; an empty list or object value
-	as none; otherwise text. *workdir* and *fallback* are Humanize's own and
-	written beside the config. It writes to more than one daemon (see *hmz*(1)).
-
-*rm*
-	Removes the runtime.
+*add*, *rm*
+	Write a runtime with typed _FIELD_=_VALUE_ arguments (supports multi-target
+	writes via repeated *-t*/*--target*), or remove a runtime.
 
 *check*
-	Has the daemon check the runtime through its driver; exits 4 where it was
-	not reached.
+	Verify reachability and readiness of runtime _DRIVER_ _NAME_ through its
+	driver; exits 1 if the runtime cannot be reached or fails its check.
 
-*discover*
-	The runtimes the driver finds set up on the daemon's machine (for *ssh*,
-	the hosts of the ssh config), each as it would be written, and whether one
-	of its name is.
-
-*import*
-	Writes each runtime *discover* finds, or each _NAME_ given (for *ssh*, a
-	*Host* too); one already written is left alone unless *--update*, and one
-	typed in is never written over.
+*discover*, *import*
+	Discover runtimes configured on the controller's machine (such as hosts in
+	SSH config), and import discovered runtimes (supporting multi-target writes
+	via repeated *-t*/*--target*).
 
 # OPTIONS
 
 _FIELD_=_VALUE_
-	*add*: one field. Repeatable. A value with no _FIELD_= is a usage error.
+	*add*: typed config field (repeatable).
 
 *--replace*
-	*add*: start from the fields already written, each _FIELD_ given replacing
-	its field; without it, the line's fields alone.
+	*add*: update an existing runtime's fields rather than refusing on conflict.
 
 *--source* _PATH_
-	*discover*, *import*: where the driver looks, a path on the daemon's
-	machine; for *ssh*, an ssh config file in place of _~/.ssh/config_.
+	*discover*, *import*: path on the controller's machine (for *ssh*, an
+	alternate SSH config file).
 
 *--update*
-	*import*: write a runtime imported before again, keeping its workdir and
-	fallback.
+	*import*: refresh previously imported runtimes while preserving *workdir*
+	and *fallback*.
 
-*--json*, *--daemon* _NAME_, *--no-color*
-	As every declared command takes them (see *hmz*(1)).
+*-t*, *--target* _NAME_, *--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
+	Global options (see *hmz*(1)). *-t*/*--target* is repeatable on *add* and
+	*import*.
 
 *-h*, *--help*
 	Write the help and exit 0.
 
 # EXIT STATUS
 
-*0* done; *1* refused; *2* usage error; *3* the daemon cannot be reached; *4*
-*check* only: the runtime did not answer; *130* interrupted.
+*0*
+	Done, or *check* succeeded.
+
+*1*
+	Refused, or *check* failed / runtime did not answer.
+
+*2*
+	Usage error.
+
+*3*
+	Target controller cannot be reached.
+
+*130*
+	Interrupted.
 
 # ENVIRONMENT
 

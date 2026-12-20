@@ -145,7 +145,7 @@ hmz settings set chat claude/claude-opus-4-1 -w ~/project
 hmz settings forget -w ~/project      # Forgotten. or Nothing to forget.
 ```
 
-Add `--json` for one JSON object. `hmz settings set --help` lists every setting it writes, including listeners, STUN and TURN servers and [backup targets](backups.md). See the [CLI reference](../reference/cli.md#hmz-settings).
+Add `--json` for one JSON object. `hmz settings set --help` lists every setting it writes, including listeners, STUN and TURN servers and [backup targets](backups.md). See the [CLI reference](../reference/cli.md#hmz-config).
 
 ## Where settings are kept
 

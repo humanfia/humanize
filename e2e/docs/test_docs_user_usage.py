@@ -366,7 +366,11 @@ async def test_the_tally_of_an_epic_and_the_usage_page_in_the_terminal(
         await _settled(pilot)
 
         # -- an epic going: the readout over the editor, and the monitor ------------
-        app.settings.remember(
+        from pathlib import Path as _Path
+
+        from hmz.runtime.settings import Settings
+
+        Settings(_Path.cwd()).remember(
             "rlar",
             {"actor": Runs(_OPUS), "reviewer": Runs(AGENT)},
             {},

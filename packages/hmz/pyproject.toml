@@ -1,0 +1,59 @@
+[project]
+name = "hmz"
+version = "0.0.0"
+description = "The agent flow system for token maxxing."
+readme = "README.md"
+authors = [
+    { name = "Zijian Zhang", email = "35801754+futrime@users.noreply.github.com" },
+]
+requires-python = ">=3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["agents", "ai", "claude-code", "codex", "coding-agents", "infrastructure", "llm", "scheduling", "tui"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development",
+    "Typing :: Typed",
+]
+dependencies = [
+    "hmz-daemon",
+    "hmz-coganchor",
+    "hmz-cli",
+]
+
+[project.optional-dependencies]
+tui = ["hmz-tui"]
+web = ["hmz-web"]
+sdk = ["hmz-sdk"]
+connector-tcp = ["hmz-connector-tcp"]
+connector-p2p = ["hmz-connector-p2p"]
+dsh = ["hmz-daemon[dsh]"]
+kimi = ["hmz-daemon[kimi]"]
+litellm = ["hmz-daemon[litellm]"]
+all = ["hmz[tui,web,sdk,connector-tcp,connector-p2p,dsh,kimi,litellm]"]
+
+[project.urls]
+Homepage = "https://github.com/humanfia/humanize"
+Documentation = "https://humanfia.ai/humanize/"
+Changelog = "https://github.com/humanfia/humanize/releases"
+Source = "https://github.com/humanfia/humanize"
+Issues = "https://github.com/humanfia/humanize/issues"
+
+[project.scripts]
+hmz = "hmz.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "hmz"
+namespace = true

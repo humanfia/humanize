@@ -2,22 +2,70 @@ hmz-run(1)
 
 # NAME
 
-hmz-run - run an agent flow in this directory
+hmz-run - run, follow, and manage flows
 
 # SYNOPSIS
 
 *hmz run* *-f* _REF_ [*-a* _AGENTS_]... [*-e* _ENVS_]... [*-p* _PARAMS_]...
-\[*--profile-flow*] [*--profile-environment*] [*--resume*] [*--json*]
-\[*--backup* _TARGET_]... [*--*] _TASK_
+\[*--profile-flow*] [*--profile-environment*] [*--resume*] [*--resume-from* _EPIC_]
+\[*--backup* _TARGET_]... [*--no-backup*] [*--detach*] [*--remember*]
+\[*--scratch*] [*--away*] [*--slot* _SLOT_] [*--*] _TASK_
+
+*hmz run list* [*--status* _STATUS_] [*--flow* _NAME_] [*--search* _TEXT_]
+\[*--offset* _N_] [*--limit* _N_]
+
+*hmz run show* _NAME_
+
+*hmz run stop* [_NAME_] [*--slot* _SLOT_]
+
+*hmz run force* [_NAME_] [*--slot* _SLOT_]
+
+*hmz run export* _NAME_ [*-o* _FILE_]
+
+*hmz run import* _FILE_ [*--there*]
+
+*hmz run rm* _NAME_ [*-y*]
+
+*hmz run attach* [_NAME_] [*--slot* _SLOT_] [*--no-replay*]
+
+*hmz run say* _TEXT_ [*--to* _WHO_] [*--slot* _SLOT_]
+
+*hmz run answer* [_TEXT_] [*--question* _ID_] [*--value* _JSON_] [*--slot* _SLOT_]
+
+*hmz run face* _QUESTION_ [*--slot* _SLOT_]
+
+*hmz run board* [_KEY_ [_VALUE_]] [*--remove*] [*--slot* _SLOT_]
+
+*hmz run claim* [_ROLE_...] [*--take*] [*--no-replay*] [*--slot* _SLOT_]
+
+*hmz run release* _ROLE_ [*--slot* _SLOT_]
+
+*hmz run afk* [_ROLE_] [*--back*] [*--slot* _SLOT_]
+
+*hmz run status* [*--slot* _SLOT_]
+
+*hmz run trace* _NAME_
+
+*hmz run timeline* _NAME_ [*--spans*]
+
+*hmz run span* _NAME_ _ID_ [*--layout* _LAYOUT_]
+
+*hmz run usage* [*--days* _N_]
+
+Every form also takes global options *-t*/*--target* _NAME_, *-w*/*--workspace*
+_DIR_, *--json*, *--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
 
 # DESCRIPTION
 
-*hmz run* runs the flow _REF_ names as one new epic in this machine's daemon,
-starting the daemon where none runs, with the current directory as its
-workspace and every role away, and follows the epic until it ends. A question
-the flow asks is answered as for an away outworlder. _TASK_ is the task of the
-epic; one beginning with *-* follows *--*. Options may come before or after
-_TASK_. Ending *hmz run* other than by a signal does not stop the epic.
+*hmz run* both executes agent flows as epics and manages existing epics on the
+target controller (*-t*/*--target*, *local* by default).
+
+## Streaming flow execution
+
+*hmz run -f* _REF_ ... _TASK_ runs the flow _REF_ names as one new epic on the
+target controller with *-w*/*--workspace* (current directory by default) and
+follows it until it ends (unless *--detach* is given). A task beginning with
+*-* follows *--*.
 
 Each *-a*, *-e* and *-p* is split into items at every *,* outside *[ ]* that is
 followed, after optional white space, by _KEY_*=* or *budget.*_KEY_*=*; the
@@ -28,14 +76,14 @@ usage error.
 
 ```
 ref      = name [":" key] / path [":" key] / vcs
-name     = ["@" flowverse "/"] id
+name     = ["@" source "/"] id
 id       = %x61-7A *(%x61-7A / DIGIT / "_" / "-")
 key      = (ALPHA / DIGIT / "_") *(ALPHA / DIGIT / "_" / "." / "-")
 path     = ("." / "/" / "~") *VCHAR
 vcs      = "git+" url ["@" rev] ["#" subdir] [":" key]
-agent    = role "=" (harness ["@" account] "/" model [":" effort] / nous)
+agent    = role "=" (harness ["@" account] "/" model [":" effort] / agent-alias)
 env      = role "=" driver ["@" (runtime / "[" host "]")] [workdir]
-driver  = %x61-7A *(%x61-7A / DIGIT / "-")
+driver   = %x61-7A *(%x61-7A / DIGIT / "-")
 host     = [login "@"] hostname [":" 1*5DIGIT]
 workdir  = "/" *VCHAR
 param    = key "=" value / "budget." limit "=" value
@@ -44,128 +92,127 @@ limit    = "duration" / "cost" / "output_tokens"
 ```
 
 - A _REF_ beginning *git+* or containing *#* is a _vcs_; one beginning *.*,
-  */* or *~* a _path_; any other a _name_. For a bare _ID_, *hmz run*
-  searches *user* first, then flows installed from *official*, then flows
-  installed from other flowverses. Among these other flowverses, those
-  named by a ref come before those without a ref. Each group is sorted
-  by flowverse name. A bare _ID_ skips *local*.
-  Use *@local/*_ID_ or a path for the workspace's *.hmz/flows* and
-  *@user/*_ID_ for the user's flows. _ID_ is the *id* of a flow's
-  *hmz.toml*, found in any directory, or any *.zip*, *.tar*, *.tar.gz*, *.tgz* or
-  *.tar.xz* archive, holding one at any depth of those places. *:*_KEY_ names one
-  of the entry points the *hmz.toml* declares as *[entries.*_KEY_*]*; it may be
-  left out only where the flow declares one, and is otherwise refused with the
-  keys it declares. A _path_ names a flow directory or archive, a _vcs_'s
-  _subdir_ a flow directory or archive of the repository. *hmz run* never
-  installs a flow.
-- _role_ is a Python identifier, given at most once across every *-a*, and at
-  most once across every *-e*. _model_ is passed to the harness unchecked; a
-  text after the last *:* that is empty or letters is the effort, and an empty
-  or *auto* effort is the harness's default. Without *@*_ACCOUNT_ the harness
-  runs as the machine's own login. A rest with no */* names a virtual nous.
-- _driver_ is the *id* of an env driver there is: *local*, *ssh*, *docker*,
-  *swarm*, *apple-container* and *slurm* are hmz's own, and any other one is
-  found as a package (see *hmz-driver*(1)); one there is none of is refused,
-  listing those there are. *local* takes no provider; *ssh* requires one. A
-  bracketed host is for *ssh* only. Without a provider, any other driver
-  means this machine, which only one whose package says *here-default* has
-  (*docker*, *swarm*, *apple-container* and *slurm* do); any other requires
-  one. _workdir_ may be omitted only where the runtime was
-  written with one; */~* is the login's home.
-- *budget.duration* takes seconds, unit-suffixed numbers (*w d h m s*), an ISO
-  8601 duration or *HH:MM:SS*; *budget.cost* US dollars, optionally with *$*, or
-  *inf*; *budget.output_tokens* a whole number, with *\_*, *k* or *m*;
-  *budget.graceful*[*.*_LIMIT_] a boolean (*1 true yes on* / *0 false no off*).
-  A budget setting none of *duration*, *cost* and *output_tokens* is a usage
-  error, and a line with no budget is refused.
+  */* or *~* a _path_; any other a _name_. For a bare _ID_, *hmz run* searches
+  *user* first, then flows installed from *official*, then flows installed from
+  other flow sources. Use *@local/*_ID_ or a path for the workspace's
+  *.hmz/flows* and *@user/*_ID_ for the user's flows. *:*_KEY_ selects an entry
+  point declared as *[entries.*_KEY_*]* in *hmz.toml*. *hmz run* never installs
+  a flow.
+- _role_ is a Python identifier, given at most once across *-a* and at most
+  once across *-e*. A rest with no */* names a configured agent alias
+  (*hmz-agent*(1)).
+- _driver_ is the *id* of an env driver (*local*, *ssh*, *docker*, *swarm*,
+  *apple-container*, *slurm*, or an installed driver package).
+- *budget.duration* takes seconds, unit-suffixed numbers (*w d h m s*), ISO
+  8601 duration or *HH:MM:SS*; *budget.cost* US dollars (optionally with *$*)
+  or *inf*; *budget.output_tokens* a whole number (with *\_*, *k* or *m*);
+  *budget.graceful*[*.*_LIMIT_] a boolean. A budget setting none of *duration*,
+  *cost* and *output_tokens* is a usage error, and a run with no budget is
+  refused.
 
-## Refusals
+## Output and signals
 
-A well-formed line that cannot run is refused before any agent starts, written
-to standard error as *hmz run: error:* _REASON_, with status 2: a flow that
-cannot be found or loaded; a role the flow does not declare or fills itself; a
-required role unfilled; a harness or capability the role does not allow; an
-unknown account; params the flow refuses; an unsatisfiable *--resume*; an
-unknown backup target; an env that cannot be reached or lacks the resources
-its role declares; an agent role whose CLI refuses the permission it declares
-wherever it runs, or that nothing could hold to it, nor to any narrower
-permission, at any place its sessions can work that is known by then (this
-machine's directories; another machine only for a harness supervised from
-here, or where every runtime there says its machines cannot fence), before any
-env is reached, whether or not the flow would open it;
-a skill that cannot be fetched; the daemon's own refusal.
-Under strict cost caps (*strict_cost_caps* in the settings) with a finite
-*budget.cost*, that includes a route an agent's turns can be taken at, its own or
-one its nous can fall back to, that has no price for its tokens, at the service
-tier its agent asks for, in the price list, a stale or missing one fetched
-first, or whose harness cannot say what
-each model it runs spends as well as they take it: exactly, or under
-*strict_cost_caps = "accounted"* exactly or accounted, counted from the
-backend's own per-response records; and a *--resume* of an epic whose line was
-counted under an older rule than Humanize counts spend by now, or, unless they
-are *"accounted"*, some of whose spend is accounted rather than exact. Without
-them, a route with no price is said once on standard error and the epic runs.
+Without *--json*, the answer of each turn is written to standard output and
+progress to standard error. With *--json*, standard output receives an NDJSON
+stream of events conforming to *prot/cli/schemas/run-event.schema.json*, each
+flushed as written.
 
-Under strict cost caps, an epic whose *budget.cost* is finite ends *refused*
-once one of its turns spends what cannot be counted as they take it, and so
-does any epic its flow lets such a turn's refusal end, written to standard
-error as *hmz run: error:* _REASON_, with status 2.
+On *SIGINT*, *SIGTERM* or *SIGHUP* during a foreground streaming run, *hmz run*
+stops its epic, waits until it has ended, and exits with 128 plus the signal
+number. A second *SIGINT* forces the epic and exits within 5 seconds.
 
-## Output
+## Epic management subcommands
 
-Earlier storage can be reported once on standard error. A flow uses current
-storage without prompting for migration. See *hmz-migrate*(1).
+*list*
+	Lists matching epics newest first: name, status, flow, start time and task.
 
-Without *--json*, the answer of each turn is written to standard output, and
-the progress of the epic to standard error.
+*show*
+	Shows one epic's full metadata and outcome fields.
 
-With *--json*, standard output holds an NDJSON stream, one object per event of
-the epic, each flushed as written, each as *prot/cli/schemas/run-event.schema.json*;
-nothing else is written to standard output.
+*stop*, *force*
+	Gracefully stops, or forcefully terminates, a running epic (named by _NAME_
+	or by *-w*/*--slot*).
 
-## Signals
+*export*
+	Exports the epic as a *.hmzepic* archive, copies it to this machine
+	atomically (mode 0600), and writes its absolute path.
 
-On *SIGINT*, *SIGTERM* or *SIGHUP*, *hmz run* stops its epic, waits until it
-has ended, and exits with 128 plus the number of the first signal. A signal
-ignored at start stays ignored. A second *SIGINT* forces the epic and ends the
-process within 5 seconds.
+*import*
+	Copies _FILE_ to the controller (or reads it directly on the controller with
+	*--there*) and imports the epic. Refused if an epic of that name already
+	exists.
+
+*rm*
+	Deletes the stored epic record and artifacts, asking for confirmation
+	unless *-y*/*--yes* is given.
+
+*attach*, *say*, *answer*, *face*, *board*, *claim*, *release*, *afk*, *status*
+	Attach to and steer a running epic host: stream host events (*attach*),
+	send text (*say*), answer waiting questions (*answer*, *face*), inspect or
+	update board entries (*board*), claim/release human roles (*claim*,
+	*release*), mark roles away (*afk*), or show host state (*status*).
+
+*trace*, *timeline*, *span*, *usage*
+	Inspect an epic's session trace, process/track timeline, single span, or
+	aggregate token/cost usage across epics and chats over *--days*.
 
 # OPTIONS
 
 *-f*, *--flow* _REF_
-	The flow to run. Required; the last given is used.
+	Flow to run.
 
 *-a*, *--agents* _ROLE_=_SPEC_[,...]
-	What an agent role runs. Repeatable.
+	Agent binding for a role. Repeatable.
 
 *-e*, *--envs* _ROLE_=_SPEC_[,...]
-	Where an environment role works. Repeatable.
+	Environment binding for a role. Repeatable.
 
 *-p*, *--params* _KEY_=_VALUE_[,...]
-	A flow param, read as its type or as JSON, or a *budget.* limit.
-	Repeatable.
+	Flow parameter or *budget.* limit. Repeatable.
 
-*--profile-flow*
-	Profile the flow's own Python code for the epic.
+*--profile-flow*, *--profile-environment*
+	Enable flow or environment profiling.
 
-*--profile-environment*
-	Profile the programs the epic's agents start.
+*--resume*, *--resume-from* _EPIC_
+	Resume the newest resumable epic of this flow in the workspace, or the
+	explicit epic _EPIC_.
 
-*--resume*
-	Pick up the newest epic of this flow in this workspace that no epic picked
-	up, passing over one that is going and one that saved no progress, with the
-	agents, envs, params and budget this command gives. Where anything else
-	stands in that epic's way, the run is refused with status 2, never started
-	from an older epic. Under a finite *budget.cost*, what the epics it goes on
-	from spent counts against that cost. Without it every epic starts from the
-	beginning.
+*--backup* _TARGET_, *--no-backup*
+	Backup targets for the epic (repeatable), or disable backups.
 
-*--json*
-	Write the epic's events as NDJSON to standard output.
+*--force*, *--follow*
+	*stop*: force-stop the epic; *start*: follow events until the epic ends.
 
-*--backup* _TARGET_
-	A backup target of the settings to back the epic up to. Repeatable. *none*
-	backs up nowhere and stands alone. Absent, the default targets.
+*--remember*, *--scratch*, *--away*
+	Remember setup for the workspace; start in a folderless scratch workspace;
+	start with every role away.
+
+*--slot* _SLOT_
+	Host slot on the workspace (*""* by default; *exec:* allocates a new slot).
+
+*--status* _STATUS_
+	*list*: filter by *running*, *done*, *failed*, *stopped* or *unfinished*.
+
+*--flow* _NAME_
+	*list*: filter by flow name.
+
+*--search* _TEXT_
+	*list*: filter by substring in task, flow or name.
+
+*--offset* _N_, *--limit* _N_
+	*list*: pagination offset and limit (1–200, default 50).
+
+*-o*, *--output* _FILE_
+	*export*: destination file or directory.
+
+*--there*
+	*import*: read _FILE_ from the controller's own filesystem.
+
+*--no-replay*, *--to* _WHO_, *--question* _ID_, *--value* _JSON_, *--remove*, *--take*, *--back*, *--spans*, *--layout* _LAYOUT_, *--days* _N_
+	Subcommand-specific options for steering and inspection.
+
+*-t*, *--target* _NAME_, *-w*, *--workspace* _DIR_, *--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
+	Global options (see *hmz*(1)).
 
 *-h*, *--help*
 	Write the help and exit 0.
@@ -173,49 +220,50 @@ process within 5 seconds.
 # EXIT STATUS
 
 *0*
-	The flow returned, or the epic's budget stopped it.
+	Done, flow returned, or budget stopped the epic.
 
 *1*
-	The epic ended *failed* or *crashed*, or the daemon cannot be reached or is
-	of another protocol version.
+	Refused, runtime error, or epic ended *failed* or *crashed*.
 
 *2*
-	Usage error, a refusal before the epic started, or the epic ended
-	*refused*.
+	Usage error, pre-start validation refusal, or epic ended *refused*.
+
+*3*
+	Target controller unreachable or timed out.
 
 *129*, *130*, *143*
-	*SIGHUP*, *SIGINT* or *SIGTERM* stopped the epic. 130 also where
-	interrupted before the epic started or after it ended.
+	Interrupted by *SIGHUP*, *SIGINT* or *SIGTERM*.
 
 # ENVIRONMENT
 
+*HOME*
+	Expands leading *~* in paths where applicable.
+
 *NO_COLOR*, *FORCE_COLOR*, *TERM*
-	Whether escapes are written. No option has an equivalent variable.
+	Whether escapes are written.
 
 # FILES
 
-_WORKSPACE_/.hmz/flows/
-	Flows of the flowverse *local*.
-
-_DATA_/flows/
-	Flows of the flowverse *user*.
+_WORKSPACE_/.hmz/flows/, _DATA_/flows/
+	Local and user flow directories.
 
 _MDIR_/daemon.sock
-	The socket of this machine's daemon.
+	The Unix socket of this machine's controller.
 
 # EXAMPLES
 
-Run *ralph_loop* with Claude Code at effort *high* until it returns or has
-spent 5 US dollars:
+Run *ralph_loop* with a 5 USD budget:
 
 ```
 hmz run -f ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5 "$(cat TASK.md)"
 ```
 
-Run the workspace's flow *review* on the runtime *gpu-box* for at most two
-hours, back it up to *lab*, and write its events as NDJSON:
+List failed runs, export one, and stop a running epic:
 
 ```
-hmz run -f @local/review -a rev=codex@work/gpt-5:medium -e repo=ssh@gpu-box/~/repo \
-  -p budget.duration=2h,budget.graceful=yes --backup lab --json -- "-fix the build"
+hmz run list --status failed --limit 10
+hmz run export 20261117T100000.000Z-ab12cd -o ~/archives/
+hmz run stop 20261117T100000.000Z-ab12cd
+hmz run force 20261117T100000.000Z-ab12cd
+hmz run rm 20261117T100000.000Z-ab12cd -y
 ```

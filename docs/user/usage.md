@@ -105,7 +105,7 @@ Run `hmz epic usage` to total what chats and epics spent: a table of flows (cost
 $ hmz epic usage --days 7 --workspace .
 ```
 
-`--days N` sets how many days back to count (1 to 365, default 30), and `--workspace PATH` counts one folder only. Add `--json` for the figures as numbers. See [The hmz command](../reference/cli.md#hmz-epic).
+`--days N` sets how many days back to count (1 to 365, default 30), and `--workspace PATH` counts one folder only. Add `--json` for the figures as numbers. See [The hmz command](../reference/cli.md#hmz-run).
 
 ## Prices {#prices}
 

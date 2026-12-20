@@ -21,23 +21,23 @@ edit of its title or its base: its check `release-line` takes only fixes picked 
 | Job | Runs | In `pr-check.yml` when the change touched |
 | --- | --- | --- |
 | `plan` | decides what the rest runs | always |
-| `static` | every pre-commit hook, the specs of `prot/` through their validators, then the wheel and sdist built with the page copied in, as a release builds them, and checked with `twine` | always |
+| `static` | every pre-commit hook, the specs of `prot/` through their validators, then the 11 Python wheels and sdists built as a release builds them and checked with `twine`, plus isolated-install verification (`hmz-sdk` without `hmz-daemon`/`hmz-coganchor`, default `hmz` without optional extras) | always |
 | `coganchor-debug (<os>)` | builds the debug `coganchor` once per system and writes its cache before any non-unit test shard starts | whenever a non-unit shard of `tests` runs |
-| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `hmz/tests/integration/test_<topic>_*.py`. Four shards on Linux and two on macOS, which `.github/test-shards.yml` lays out by the time of each suite | that package, or what that topic's tests import; or, for every shard, `.github/actions/coganchor-debug/` |
-| `js` | the page's modules, by `node --test` | `web/static/`, the page's tests in `web/tests/`, or `prot/daemon/openrpc.json` |
-| `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
-| `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `hmz/pyproject.toml`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
-| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, the workspace's `Cargo.toml` or `Cargo.lock`, or `prot/coganchor/node.proto` |
+| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `tests/integration/test_<topic>_*.py`. Four shards on Linux and two on macOS, which `.github/test-shards.yml` lays out by the time of each suite | that package, or what that topic's tests import; or, for every shard, `.github/actions/coganchor-debug/` |
+| `js` | the web page and JS SDK modules, by `node --test` | `packages/hmz-web-ui/`, `packages/hmz-sdk-javascript/`, or `prot/daemon/openrpc.json` |
+| `vendor` | `packages/hmz-web-ui/static/vendor/` is what `packages/hmz-web-ui/vendor/` builds, byte for byte | either, `packages/hmz-web-ui/package.json`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
+| `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `packages/hmz/pyproject.toml`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
+| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `packages/hmz-coganchor/`, the workspace's `Cargo.toml` or `Cargo.lock`, or `prot/coganchor/node.proto` |
 | `landlock (<kernel>)` | the real Landlock ABI in QEMU: on Linux 5.15 that a fence on paths is refused; on 6.8, 6.10, 6.12 and 7.1 its path (truncation included), TCP, signal and abstract Unix socket behaviour | never: full runs only |
-| `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | never: full runs only |
+| `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app (`packages/hmz-desktop/`) | never: full runs only |
 
 In `pr-check.yml`, `plan` reads the filters written in `suite.yml`: a job runs only where the
-change could alter its result. `pyproject.toml`, `hmz/pyproject.toml`, `uv.lock`, a file directly
-in `hmz/src/hmz/`, `hmz/tests/homes.py` or the shared `conftest.py` files run every package and
-topic. A change to `suite.yml` runs a job only where it changed that job's own definition (its
-`if` aside), and every job where it changed the `env`, `permissions` or inputs all of them share;
-its filters run nothing but the `core` topic, whose `test_core_ci_filters.py` holds them to the
-tests. A pull request that changes 3,000 files or more reaches the most the API `plan` reads the
+change could alter its result. `pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`,
+a file directly in `packages/hmz-core/src/hmz/`, `tests/homes.py` or the shared `conftest.py`
+files run every package and topic. A change to `suite.yml` runs a job only where it changed that
+job's own definition (its `if` aside), and every job where it changed the `env`, `permissions`
+or inputs all of them share; its filters run nothing but the `core` topic, whose
+`tests/integration/test_core_ci_filters.py` holds them to the tests. A pull request that changes 3,000 files or more reaches the most the API `plan` reads the
 changed files from lists, so it may be cut short: it runs every fast-path Linux job, and none of
 the Landlock, desktop or macOS ones. `plan` itself fails, in every run, on a topic or unit
 package of tests with no filter, or a filter with none.
@@ -99,8 +99,8 @@ built from, and a run that hits a cache writes nothing:
 ## Following a failure
 
 - CI runs each package and topic alone, so a test that leans on another's passes in a plain
-  `uv run pytest` and fails there. Run the one command: `uv run pytest hmz/tests/unit/<package>`
-  or `uv run pytest hmz/tests/integration/test_<topic>_*.py`.
+  `uv run pytest` and fails there. Run the one command: `uv run pytest tests/unit/<package>`
+  or `uv run pytest tests/integration/test_<topic>_*.py`.
 - `static` prints the diff each hook wants: run `uv run pre-commit run --all-files`, commit
   what it changed, and push.
 - `gh pr checks --watch` follows a run, and `gh run view --log-failed` prints what failed. In

@@ -6,29 +6,41 @@ hmz-update - update hmz to its newest release
 
 # SYNOPSIS
 
-*hmz update*
+*hmz update* [*--json*] [*--no-color*] [*-q* | *-v*]
 
 # DESCRIPTION
 
-*hmz update* asks this machine's daemon, starting it where none runs, for the
-newest release of hmz it has learned (*newer* of *session.hello*: what PyPI, or
-the source the setting *releases* names, said within the last day, and asked
-first where the daemon never learned it; pre-releases excluded), and updates
-hmz to it with what installed it: *uv tool upgrade hmz*, *pipx upgrade hmz*, or otherwise pip in the
-running interpreter (*uv pip* where pip is not importable), keeping the extras
-whose distributions are installed.
+*hmz update* asks this machine's controller (starting it where none runs) for
+the newest release of *hmz* it has learned (*newer* of *session.hello*: what
+PyPI, or the source configured in *releases*, reported within the last day,
+fetched first if unknown; pre-releases excluded), and updates *hmz* with the
+installer that installed it: *uv tool upgrade hmz*, *pipx upgrade hmz*, or pip
+in the running interpreter (*uv pip* where pip is not importable), preserving
+all currently installed optional extras (such as *tui*, *web*, *sdk*,
+*connector-tcp*, *connector-p2p*).
 
-Where hmz already is that release or newer, or the daemon knows of none newer
-than its own, it changes nothing. It refuses where
-hmz runs from its source, was installed from a URL or a local directory, or
-was installed by *uv* or *pipx* not found on *PATH*.
+Where *hmz* already is that release or newer, or no newer release is known, it
+changes nothing. It refuses where *hmz* runs from a source checkout, was
+installed from a URL or local directory, or was installed by *uv* or *pipx* not
+found on *PATH*.
 
-It stops, restarts and signals no process of hmz and starts no daemon but the
-one it asks; a running daemon keeps its release until it restarts. Running epics,
-chats and their runners keep their release until they end, including across a
-normal daemon restart that the host processes holding them survive.
+It stops, restarts and signals no *hmz* process and starts no controller other
+than the local one it queries. A running controller, running connectors, and
+running epics or chats keep their release until restarted.
+
+Under *--json*, it writes one JSON object with *previous*, *current*,
+*updated* (boolean), and *installer*.
 
 # OPTIONS
+
+*--json*
+	Write the update result as one JSON document.
+
+*--no-color*
+	Disable ANSI escapes.
+
+*-q*, *--quiet*, *-v*, *--verbose*
+	As every command takes them (see *hmz*(1)).
 
 *-h*, *--help*
 	Write the help and exit 0.
@@ -36,14 +48,21 @@ normal daemon restart that the host processes holding them survive.
 # EXIT STATUS
 
 *0*
-	hmz is the newest release, after updating or already; or help was written.
+	*hmz* is at the newest release (updated or already current), or help was
+	written.
 
 *1*
-	No installer can update hmz, the daemon could not be reached or started, or
-	the installer failed or left another version.
+	No installer can update *hmz*, or the installer failed or left another
+	version.
 
 *2*
 	Usage error.
+
+*3*
+	The local controller could not be reached or started.
+
+*130*
+	Interrupted.
 
 # ENVIRONMENT
 
@@ -56,10 +75,11 @@ normal daemon restart that the host processes holding them survive.
 # FILES
 
 _MDIR_/daemon.sock
-	The socket of this machine's daemon.
+	The socket of this machine's controller.
 
 # EXAMPLES
 
 ```
 hmz update
+hmz update --json
 ```

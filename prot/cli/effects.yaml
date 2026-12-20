@@ -1,41 +1,26 @@
 # ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
 # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
 # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
-# {route:...} a route of a daemon of `daemons` or one `--route` names, {arg:...} what the
-# command line names, {harness:skills} a skills folder the daemon's `harnesses.skills` names.
+# {route:...} a route of a remote target or one `--route` names, {arg:...} what the
+# command line names, {harness:skills} a skills folder the controller's `harnesses.skills` names.
 # Dialling a route: {route:tmp} each temporary directory the host of an ssh route may name
 # (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp); {ice:candidate} a
-# daemon's ICE candidate; {dht:node} a Mainline DHT node; {proxy:variable} and {proxy:url}
+# target's ICE candidate; {dht:node} a Mainline DHT node; {proxy:variable} and {proxy:url}
 # the proxy variables and the proxies they or the system name; {tls:ca} the certificates a
 # medium's TLS is verified against; {media:redirect} where a medium redirects;
-# {libc:candidate} a file the search for the C library looks at. A p2p route is dialled
-# through aiortc, aioice, paho-mqtt, httpx and websockets: what each of those does of its own
-# is declared here as this unit's, saying whose it is.
-# A migration target is a path in the XDG config, data or state directory, or
-# the current macOS application data directory. Targets and the source entries
-# eligible for cleanup are designated by the migration plan, as hmz-migrate(1)
-# describes. The manager's XDG_CONFIG_HOME can also come from systemctl.
+# {libc:candidate} a file the search for the C library looks at.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: cli
 
 filesystem:
   read:
-    - ${XDG_RUNTIME_DIR}/  # install checks whether this directory can locate the daemon
-    - "{migration:target}/**"
-    - "{migration:target-parent}/.hmz-migrate-*/**"
-    - ${HUMANIZE_HOME}/**  # migration source paths
-    - ${HOME}/.hmz/**
-    - ${HOME}/.cache/humanize/{litellm,shadows}/**
-    - ${HOME}/Library/{Application Support,Logs,WebKit,Caches}/ai.humanfia.humanize/**
-    - ${HOME}/Library/Application Support/ai.humanfia.hmz/**
-    - ${TMPDIR}/hmz-????????/**
-    - ${TMPDIR}/humanize-{uid}/nofolder/**
+    - ${XDG_RUNTIME_DIR}/  # service install and doctor check whether this directory can locate the controller
     - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_DATA_HOME}/hmz/**
-    - ${XDG_CONFIG_HOME}/hmz/settings.yaml
     - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
     - ${XDG_CONFIG_HOME}/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
@@ -43,36 +28,26 @@ filesystem:
     - "{harness:skills}/**"  # `hmz skill`
     - "{arg:dir}/**"  # `hmz skill --dir`
     - "{arg:file}"  # a file a command names, e.g. a .hmzepic to import
-    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone
     - ${TMPDIR}/hmz-ssh-{uid}/  # the same
     - /tmp/hmz-ssh-{uid}/  # the same
-    - "{tls:ca}"  # certifi's bundle (httpx), OpenSSL's default store, or what SSL_CERT_FILE and SSL_CERT_DIR name: a p2p route's media
-    - "{libc:candidate}"  # by ctypes.util.find_library, as ifaddr (under aioice) finds the C library: on macOS the paths dyld searches, on Linux what ldconfig, gcc or ld report
-    - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe: whether a daemon runs there
+    - "{tls:ca}"  # certifi's bundle, OpenSSL's default store, or SSL_CERT_FILE / SSL_CERT_DIR
+    - "{libc:candidate}"  # ctypes.util.find_library when dialling p2p routes
+    - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe
     - ssh:{route:tmp}/hmz-{uid}/daemon.json
-    - ssh:{route:tmp}/humanize-{uid}/daemon.json
   write:
-    - ${XDG_STATE_HOME}/hmz/migration.json
-    - ${XDG_STATE_HOME}/hmz/.migration.json.*.new
-    - "{migration:target}/**"  # verified copy at its destination
-    - "{migration:target-parent}/.hmz-migrate-*/**"  # private staging beside the destination
-    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, under its lock
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # remote target registry under its lock
     - "{harness:skills}/hmz/SKILL.md"  # `hmz skill add`, renamed over from `.*.new` beside it
     - "{harness:skills}/hmz/reference.md"
     - "{arg:dir}/hmz/SKILL.md"
     - "{arg:dir}/hmz/reference.md"
-    - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by a daemon the command starts
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended by a local controller started on demand
     - ${TMPDIR}/hmz-{uid}/daemon.log
-    - "{arg:destination}"  # the archive `hmz epic export` writes, mode 0600
-    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
+    - "{arg:destination}"  # the archive `hmz run export` writes, mode 0600
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz service install`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
-    - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of a p2p route's media, appended by Python's ssl
+    - ${SSLKEYLOGFILE}  # where set: TLS secrets appended by Python's ssl
   create:
-    - ${XDG_STATE_HOME}/hmz/migration.json
-    - ${XDG_STATE_HOME}/hmz/.migration.json.*.new
-    - ${XDG_STATE_HOME}/hmz/.migration.lock
-    - "{migration:target-parent}/.hmz-migrate-*/**"
-    - "{migration:target}/**"
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
@@ -80,7 +55,7 @@ filesystem:
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
     - "{arg:destination-dir}/.*.new"  # an export in progress, renamed over the destination
-    - "{harness:skills}/hmz/"  # `hmz skill add`, and the folders above it
+    - "{harness:skills}/hmz/"  # `hmz skill add`, and parent directories
     - "{harness:skills}/hmz/.*.new"
     - "{arg:dir}/hmz/"
     - "{arg:dir}/hmz/.*.new"
@@ -88,9 +63,6 @@ filesystem:
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ${SSLKEYLOGFILE}
   delete:
-    - ${XDG_STATE_HOME}/hmz/.migration.json.*.new
-    - "{migration:target-parent}/.hmz-migrate-*/**"
-    - "{migration:eligible-source}/**"  # only after the separate cleanup consent
     - "{arg:destination-dir}/.*.new"
     - "{harness:skills}/hmz/SKILL.md"  # `hmz skill rm`, and the folder hmz once empty
     - "{harness:skills}/hmz/reference.md"  # and by `hmz skill add` where it is not needed
@@ -98,22 +70,22 @@ filesystem:
     - "{arg:dir}/hmz/SKILL.md"
     - "{arg:dir}/hmz/reference.md"
     - "{arg:dir}/hmz/"
-    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz daemon uninstall`
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz service uninstall`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
-  tmpdir: true  # install probes the effective temporary directory when the machine directory uses it
+  tmpdir: true  # service install probes the effective temporary directory when the machine directory uses it
 
 network:
   outbound:
     - https://o4511914126344192.ingest.us.sentry.io:443
-    - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
-    - ssh://{route:host}:*  # a route; a probe; a replacement
-    - https://astral.sh:443/uv/0.12.24/install.sh  # fetched by the ssh host, replacing an hmz of another version there
+    - tcp://{route:host}:{route:port}  # TLS 1.3, the target's secret as external PSK
+    - ssh://{route:host}:*  # an ssh route; probe; bootstrap
+    - https://astral.sh:443/uv/0.12.24/install.sh  # fetched by the ssh host when bootstrapping hmz
     - stun:stun.l.google.com:19302
     - stun:stun1.l.google.com:19302
     - stun:stun.cloudflare.com:3478
     - stun:global.stun.twilio.com:3478
     - "{settings:ice_servers}"  # STUN and TURN
-    - udp://{ice:candidate}:*  # the daemon's ICE candidates, WebRTC data channel
+    - udp://{ice:candidate}:*  # ICE candidates when dialling a p2p target
     - mqtts://broker.emqx.io:8883
     - mqtts://broker.hivemq.com:8883
     - mqtts://test.mosquitto.org:8886
@@ -137,15 +109,14 @@ network:
     - wss://relay.nostr.net:443
     - wss://relay.nos.social:443
     - wss://relay.coinos.io:443
-    - udp://224.0.0.251:5353  # mDNS, by aioice: a daemon's candidate named `<name>.local`, resolved
-    - "{media:redirect}"  # by websockets: where a tracker or relay redirects, wss alone, at most WEBSOCKETS_MAX_REDIRECTS times
-    - "{proxy:url}"  # by httpx, websockets and paho-mqtt: the proxy a proxy variable or, on macOS, the system's proxy settings name, for a medium not exempted
+    - udp://224.0.0.251:5353  # mDNS when dialling a p2p target
+    - "{media:redirect}"
+    - "{proxy:url}"
   listen:
-    - udp://*:*  # a p2p route: its signalling (the Mainline DHT) as it is dialled, then ICE, DTLS and SCTP for as long as its connection lasts; and 5353 for mDNS while aioice resolves a candidate
+    - udp://*:*  # dialling a p2p target: Mainline DHT, ICE/DTLS/SCTP, and mDNS 5353
 
 env:
   read:
-    - HUMANIZE_HOME
     - CI
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
@@ -157,6 +128,8 @@ env:
     - TMP
     - HOME
     - PATH
+    - SHELL
+    - UV_TOOL_BIN_DIR
     - NO_COLOR
     - FORCE_COLOR
     - TERM
@@ -164,12 +137,12 @@ env:
     - TERM_PROGRAM
     - LC_TERMINAL
     - "{arg:var}"  # the variable `--env NAME[=VAR]` of `hmz account add` and `correct` names
-    - "{proxy:variable}"  # by Python's urllib, for httpx, websockets and paho-mqtt: every variable whose name ends in _proxy, in any case (mqtt_proxy among them); on macOS also the system's proxy settings
-    - REQUEST_METHOD  # by Python's urllib, beside those
-    - SSL_CERT_FILE  # by httpx and OpenSSL
+    - "{proxy:variable}"
+    - REQUEST_METHOD
+    - SSL_CERT_FILE
     - SSL_CERT_DIR
-    - SSLKEYLOGFILE  # by Python's ssl
-    - WEBSOCKETS_MAX_REDIRECTS  # by websockets, as it is imported, as are the rest of these
+    - SSLKEYLOGFILE
+    - WEBSOCKETS_MAX_REDIRECTS
     - WEBSOCKETS_MAX_NUM_HEADERS
     - WEBSOCKETS_MAX_LINE_LENGTH
     - WEBSOCKETS_MAX_BODY_SIZE
@@ -181,51 +154,50 @@ env:
     - WEBSOCKETS_BACKOFF_FACTOR
     - WEBSOCKETS_USER_AGENT
     - WEBSOCKETS_SERVER
-    - LD_LIBRARY_PATH  # by ctypes.util, for ld, where ldconfig finds no C library
-    - DYLD_FRAMEWORK_PATH  # by ctypes.util on macOS, as dyld does, as are the rest of these
+    - LD_LIBRARY_PATH
+    - DYLD_FRAMEWORK_PATH
     - DYLD_LIBRARY_PATH
     - DYLD_FALLBACK_FRAMEWORK_PATH
     - DYLD_FALLBACK_LIBRARY_PATH
     - DYLD_IMAGE_SUFFIX
   write:
-    # The installation snapshot, including unsets, passed to the daemon by its service manager.
-    - HUMANIZE_HOME
+    # The installation snapshot, including unsets, passed to `hmz serve` by its service manager.
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME
     - XDG_CACHE_HOME
     - XDG_RUNTIME_DIR
-    - TMPDIR  # on a daemon it starts, and the installed service when its machine directory uses it
+    - TMPDIR
     - TEXTUAL_DISABLE_KITTY_KEY
-    - UV_NO_MODIFY_PATH  # on the replacement of an hmz of another version on an ssh host
-    - PATH  # on an ssh host, for its probe and a replacement there: ~/.local/bin and ~/.cargo/bin first
-    - LC_ALL  # C, on the commands ctypes.util runs
+    - UV_NO_MODIFY_PATH  # when bootstrapping hmz on an ssh host
+    - PATH
+    - LC_ALL
     - LANG
 
 subprocess:
   exec:
-    - "{python}"  # this machine's daemon, where none is present; `-Pm pip` and the `-Pc` version check for `hmz update`
+    - "{python}"  # starting local controller on demand, supervising connectors via `hmz serve`, and `hmz update`
     - ssh
     - wsl.exe
     - launchctl
     - systemctl
     - uv
     - pipx
-    - /bin/sh  # on an ssh host: probing it, replacing an hmz of another version with curl or wget and uv
-    - /sbin/ldconfig  # by ctypes.util.find_library on Linux, as ifaddr (under aioice) finds the C library: ldconfig -p
-    - gcc  # the same, where ldconfig finds none: gcc, else cc, then objdump, else ld
+    - /bin/sh  # on an ssh host: probing and bootstrapping hmz
+    - /sbin/ldconfig
+    - gcc
     - cc
     - objdump
     - ld
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
-    - stdio:{ssh,wsl.exe}  # destination login and connect: prot/daemon/effects.yaml
-    - unix://{route:path}  # a daemon's socket a `unix:` route names
-    - "pipe:{ldconfig,gcc,cc,objdump,ld}"  # their output, read
-    - signal:SIGTERM  # to an ssh carrier, probe or replacement it lets go of, on POSIX
-    - signal:SIGKILL  # to the same where it is not gone after that, and at once to a probe or replacement that outlived its time
-    - signal:0  # whether a daemon's process is alive, nothing sent: the one this machine's daemon.json names; on an ssh host, by its probe, the one there
+    - stdio:{ssh,wsl.exe}  # invokes `hmz connector stdio` on remote host
+    - unix://{route:path}  # a target's socket a `unix:` route names
+    - "pipe:{ldconfig,gcc,cc,objdump,ld}"
+    - signal:SIGTERM  # stopping supervised processes or ssh carriers
+    - signal:SIGKILL  # forceful termination after timeout
+    - signal:0  # liveness check for local controller PID
 
 system:
   clock: true

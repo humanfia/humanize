@@ -71,12 +71,19 @@ Other ways to install or run it:
 
 With `pipx` or `pip`, use Python 3.13 or newer; on an older Python they install the newest release that Python supports.
 
-Three coding agents need an extra, such as `uv tool install --python '>=3.13' 'hmz[all]'`: see [Coding agents](agents.md). Updates keep the extras you installed.
+The default `hmz` install includes the local Unix-socket daemon (`hmz-daemon`), `hmz-coganchor`, and the command line (`hmz-cli`). Install optional extras for interfaces, remote connectors, or Python-packaged agent backends:
+
+- Interfaces and SDK: `[tui]` (`hmz-tui`), `[web]` (`hmz-web`), `[sdk]` (`hmz-sdk`).
+- Remote connectors: `[connector-tcp]` (TLS 1.3 PSK over TCP), `[connector-p2p]` (WebRTC P2P with TLS 1.3 PSK).
+- Coding agents: `[dsh]`, `[kimi]`, `[litellm]` (see [Coding agents](agents.md)).
+- `[all]` for every extra above, e.g. `uv tool install --python '>=3.13' 'hmz[all]'`.
+
+Updates keep the extras you installed. Running a plugin command whose extra is not installed exits with status `4` and prints the install hint.
 
 Verify the installation:
 
 ```sh
-hmz --version
+hmz version
 ```
 
 ![The command hmz --version printing the installed version](/shots/user-install-version.svg)
@@ -132,7 +139,7 @@ Removing the app leaves `hmz` and your epics intact, and removing `hmz` leaves t
 | The app, Windows | **Quit** from the tray icon, then **Settings → Apps → Installed apps**. | `%APPDATA%\ai.humanfia.hmz`, `%LOCALAPPDATA%\ai.humanfia.hmz` and `%ProgramData%\ai.humanfia.hmz` |
 | The CLI | `uv tool uninstall hmz`, `pipx uninstall hmz` or `pip uninstall hmz` (in WSL on Windows) | `~/.config/hmz`, `~/.local/share/hmz`, `~/.local/state/hmz` and `~/.cache/hmz` (or `hmz` in the folders `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` name), and `.hmz/` in each project where you keep flows |
 
-If you ever ran `hmz daemon install`, run `hmz daemon uninstall` before you remove the CLI.
+If you ever ran `hmz service install`, run `hmz service uninstall` before you remove the CLI.
 
 To erase your epics, chats, accounts, and installed flows, delete `~/.local/share/hmz`. See [Files on disk](../reference/files.md) for the full list of files.
 

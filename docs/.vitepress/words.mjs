@@ -25,7 +25,7 @@ const { BANNER, WORDS, SCALE, INFRA, PILLARS, SCENES } = await import(`data:text
 const bare = (text) => text.replace(/\.$/, '')
 const front = (page, key) => new RegExp(`^${key}: "([^"\\n]*)"$`, 'm').exec(page)?.[1]
 
-const description = /^description = "([^"\n]*)"$/m.exec(await read('../hmz/pyproject.toml'))?.[1]
+const description = /^description = "([^"\n]*)"$/m.exec(await read('../packages/hmz/pyproject.toml'))?.[1]
 const index = await read('index.md')
 const title = front(index, 'title')
 

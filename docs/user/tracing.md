@@ -175,7 +175,7 @@ $ hmz epic span 20261012T091500.123Z-1a2b3c 42
 | `hmz epic span NAME ID` | Prints one span whole, with what it carried: a model call's prompt and answer, a tool call's input and output. |
 | `hmz epic trace NAME` | Prints each session and its actions in order, without the layout. |
 
-Span ids hold for one layout of the timeline. While an epic runs, it is laid out again on each read; pass `--layout` with the `layout` of the timeline you read the id from, and the daemon refuses if it has changed. Add `--json` for the whole document. See [The hmz command](../reference/cli.md#hmz-epic).
+Span ids hold for one layout of the timeline. While an epic runs, it is laid out again on each read; pass `--layout` with the `layout` of the timeline you read the id from, and the daemon refuses if it has changed. Add `--json` for the whole document. See [The hmz command](../reference/cli.md#hmz-run).
 
 ## Export a Chrome trace
 

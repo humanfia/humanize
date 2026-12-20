@@ -14,48 +14,61 @@ hmz-secret - list, create, rotate and revoke the secrets that admit clients
 
 *hmz secret revoke* _NAME_
 
-Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
+Every form also takes global options *-t*/*--target* _NAME_, *--json*,
+*--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) on the secrets that admit clients
-to the daemon *--daemon* names over an untrusted route, *tcp* or *p2p*. A
-secret's _NAME_ is a lower-case letter or digit, then up to 31 lower-case
-letters, digits and *-*, and not *local*. Over an untrusted route each command
-is refused with code *403*; one that takes _NAME_ refuses any other name
+A group of declared commands (see *hmz*(1)) on the secrets that authenticate
+remote clients to the target controller's network connectors (*tcp* or *p2p*).
+A secret's _NAME_ is a lower-case letter or digit followed by up to 31
+lower-case letters, digits and *-*, and must not be *local*. Over an untrusted
+route each command is refused with code *403*; an invalid name is refused
 (*400*).
 
 *list*
-	Each secret, with when it was made and its last recorded admission of a
-	session; never its value.
+	Lists each secret with its creation time and last recorded session
+	admission; never prints secret values.
 
 *create*
-	Makes a secret under _NAME_ and writes it once, alone, to standard output,
-	with a line on standard error saying it is not shown again; under *--json*,
-	the fields *name* and *secret*. It is never shown again. A name already
-	kept is refused (*409*).
+	Creates a secret under _NAME_ and writes its value once to standard output
+	with a note on standard error that it will not be shown again (under
+	*--json*, fields *name* and *secret*). Refused if _NAME_ already exists
+	(*409*).
 
 *rotate*
-	Replaces the secret _NAME_ with a new one, written as *create* writes it,
-	and closes the sessions the old one admitted. A name not kept is refused
-	(*404*).
+	Replaces secret _NAME_ with a new value (printed as in *create*) and
+	immediately closes all downgraded sessions authenticated as _NAME_. Refused
+	if _NAME_ does not exist (*404*).
 
 *revoke*
-	Removes the secret _NAME_ and closes the sessions it admitted. A name not
-	kept is refused (*404*).
+	Removes secret _NAME_ and immediately closes all downgraded sessions
+	authenticated as _NAME_. Refused if _NAME_ does not exist (*404*).
 
 # OPTIONS
 
-*--json*, *--daemon* _NAME_, *--no-color*
-	As every declared command takes them (see *hmz*(1)).
+*-t*, *--target* _NAME_, *--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
+	Global options (see *hmz*(1)).
 
 *-h*, *--help*
 	Write the help and exit 0.
 
 # EXIT STATUS
 
-*0* done; *1* the daemon refused; *2* usage error; *3* the daemon cannot be
-reached, did not answer in time, or went away; *130* interrupted.
+*0*
+	Done.
+
+*1*
+	The controller refused.
+
+*2*
+	Usage error.
+
+*3*
+	Target controller cannot be reached, timed out, or disconnected.
+
+*130*
+	Interrupted.
 
 # ENVIRONMENT
 
@@ -64,23 +77,25 @@ None.
 # FILES
 
 _MDIR_/daemon.sock
-	The socket of this machine's daemon.
+	The Unix socket of this machine's controller.
 
 _CONFIG_/settings.toml
-	The registry *--daemon* _NAME_ is read from (see *hmz-remote*(1)).
+	The remote registry from which *-t*/*--target* _NAME_ is resolved (see
+	*hmz-remote*(1)).
 
-_DATA_/secrets.json, on the daemon's machine
-	The secrets, which the daemon alone writes.
+_DATA_/secrets.json, on the controller's machine
+	The secrets file written exclusively by the controller and read by
+	connectors.
 
 # EXAMPLES
 
-Make a secret to type into *hmz remote add* on a laptop:
+Create a secret to register on a laptop:
 
 ```
 hmz secret create laptop
 ```
 
-Make a secret on *gpu-box* and keep its daemon as *gpu* here:
+Create a secret on *gpu-box* and register it locally as *gpu*:
 
 ```
 ssh gpu-box hmz secret create laptop | hmz remote add gpu p2p

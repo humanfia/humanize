@@ -6,13 +6,13 @@ hmz-chat - start chats with an agent, send messages, and manage them
 
 # SYNOPSIS
 
-*hmz chat start* _MESSAGE_ [*-a* _AGENT_] [*-e* _ENV_] [*-w* _DIR_] [*--no-folder*]
+*hmz chat start* _MESSAGE_ [*-a* _AGENT_] [*-e* _ENV_] [*--no-folder*]
 \[*--worktree*] [*--permission* _PERMISSION_] [*--prefer* _PREFER_] [*--remember*]
 \[*--detach*] [*--events*]
 
 *hmz chat say* _CHAT_ _MESSAGE_ [*--detach*] [*--events*]
 
-*hmz chat list* [*-w* _DIR_] [*--all*] [*--archived*] [*-q* _TEXT_] [*--limit* _N_] [*--offset* _N_]
+*hmz chat list* [*--all*] [*--archived*] [*--search* _TEXT_] [*--limit* _N_] [*--offset* _N_]
 
 *hmz chat show* _CHAT_ [*--trace*]
 
@@ -32,134 +32,91 @@ hmz-chat - start chats with an agent, send messages, and manage them
 
 *hmz chat backup* _CHAT_ [*--to* _TARGET_]...
 
-*hmz chat harness list* [*-w* _DIR_] [*--limit* _N_] [*--offset* _N_]
+*hmz chat aside ask* _QUESTION_ [*--to* _SESSION_] [*--aside* _NAME_] [*--epic* _NAME_ | *--chat* _NAME_]
 
-*hmz chat harness show* _HARNESS_ _SESSION_ [*-w* _DIR_] [*--trace*]
+*hmz chat aside sessions* *--epic* _NAME_ | *--chat* _NAME_
 
-*hmz chat harness adopt* _HARNESS_ _SESSION_ [*-w* _DIR_] [*-a* _AGENT_]
+*hmz chat aside list* [*--epic* _NAME_ | *--chat* _NAME_]
 
-Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
+*hmz chat aside show* _ASIDE_ [*--epic* _NAME_ | *--chat* _NAME_]
+
+*hmz chat aside leave* _ASIDE_ | *--all*
+
+*hmz chat harness list* [*--limit* _N_] [*--offset* _N_]
+
+*hmz chat harness show* _HARNESS_ _SESSION_ [*--trace*]
+
+*hmz chat harness adopt* _HARNESS_ _SESSION_ [*-a* _AGENT_]
+
+Every form also takes global options *-t*/*--target* _NAME_, *-w*/*--workspace*
+_DIR_, *--json*, *--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) on chats, conversations with one
-agent in a workspace. Every command has the daemon do what it does; *say*,
-*stop*, *set* and *commands* first carry on a chat no host holds.
+A group of declared commands (see *hmz*(1)) on chats (conversations with one
+agent in a workspace) and side conversations (*aside*). Every command operates
+through the controller *-t*/*--target* names (*local* by default).
 
 *start*, *say*
-	*start* starts a chat with _MESSAGE_ as its first message; without *-a* it
-	uses the agent the workspace remembers, and is refused where none is. *say*
-	says _MESSAGE_ to the chat as its next line; a blank message is refused.
-	Unless *--detach* is given, each follows the chat until the turn is done,
-	the chat ended or its host went, writing the answer to standard output and
-	the turn to standard error, and then ends a host it started. Neither stops
-	a turn. Under *--json* each writes the document
-	*prot/cli/schemas/chat-turn.schema.json*; a failed turn exits 1 with the
-	error document beside *chat*, *workspace* and *slot*. On *SIGINT*,
-	*SIGTERM* or *SIGHUP* each leaves the chat to its host and exits 128 plus
-	the signal number.
+	*start* begins a chat with _MESSAGE_ as its first turn; without *-a* it
+	uses the workspace's remembered agent, and is refused where none is set.
+	*say* sends _MESSAGE_ as the next turn. Unless *--detach* is given, each
+	follows the turn until complete, writing the answer to standard output and
+	progress to standard error. Under *--json* each writes
+	*prot/cli/schemas/chat-turn.schema.json*. On *SIGINT*, *SIGTERM* or
+	*SIGHUP* each detaches, leaving the chat running, and exits 128 plus the
+	signal number.
 
-*list*, *show*
-	The chats of the workspace, newest first, one line each; one chat's fields.
+*list*, *show*, *rename*, *fork*, *archive*, *unarchive*, *rm*, *stop*, *set*, *move*, *agent*, *commands*, *backup*
+	List, inspect, rename, fork, archive/unarchive, delete (confirming unless
+	*-y*), stop an open turn, change permission/preference, move to another
+	environment, switch model, inspect command catalogue, or queue backups.
 
-*rename*, *archive*, *unarchive*, *agent*
-	Change the chat and write its line. *agent* carries it on with another
-	model of the same harness and account.
-
-*fork*
-	Make a new chat that goes on from the chat's turns, and write its id.
-
-*rm*
-	Delete the chat and its harness sessions, asking first.
-
-*stop*
-	Stop the chat's open turn.
-
-*set*
-	Set the permission (from the next turn) and preference of the chat.
-
-*move*
-	Move the chat to _ENV_, and write the env it works in. A chat no host holds
-	is carried on there with nothing said: what holds its assistant there is
-	decided, and the move kept, once something is said in it.
-
-*commands*
-	The chat's catalogue of commands.
-
-*backup*
-	Queue a backup of the chat to each *--to*, else the targets it was started
-	with, and write each target queued for, without waiting.
+*aside*
+	Side conversations that ask questions of a session of a chat or epic
+	without disturbing it: *ask* a question, list *sessions*, *list* open
+	asides, *show* one aside, or *leave* one or *--all* asides. Giving both
+	*--epic* and *--chat*, *sessions* with neither, or *leave* with both or
+	neither of _ASIDE_ and *--all* is refused with status 1.
 
 *harness list*, *harness show*, *harness adopt*
-	The harness sessions of the workspace, last written first; one session;
-	adopt a session as a new chat, leaving the session as it is, and write the
-	new chat's id.
+	List, inspect, or adopt native harness sessions of the workspace as a new
+	*hmz* chat without modifying the original session.
 
 # OPTIONS
 
 *-a*, *--agent* _AGENT_
-	*start*: the agent to talk to. *harness adopt*: a model of the session's
-	harness to go on with.
+	*start*: agent to talk to. *harness adopt*: model of the session's harness.
 
 *-e*, *--env* _ENV_
-	*start*: the env the agent works in; the folder itself by default.
+	*start*: environment the agent works in (workspace folder by default).
 
-*-w*, *--workspace* _DIR_
-	The workspace the command is about.
-
-*--no-folder*
-	*start*: start in a folderless workspace made for the chat alone. Refused
-	with *--worktree*.
-
-*--worktree*
-	*start*: start in a new git worktree of the folder.
+*--no-folder*, *--worktree*
+	*start*: start in a folderless scratch workspace, or a new git worktree.
+	Mutually exclusive.
 
 *--permission* _PERMISSION_
 	*start*, *set*: *read-only*, *workspace-write* (default) or
 	*danger-full-access*.
 
 *--prefer* _PREFER_
-	*start*, *set*: *native* or *flow*: what a *$*_NAME_ line runs where both a
-	harness skill and a flow have that name.
+	*start*, *set*: *native* or *flow*.
 
-*--remember*
-	*start*: have the workspace remember the agent for the next chat.
+*--remember*, *--detach*, *--events*
+	*start*, *say*: remember agent; return without following; stream NDJSON
+	turn records followed by the turn document.
 
-*--detach*
-	*start*, *say*: return once the line is said, following no host; without
-	*--json*, write the chat's id.
-
-*--events*
-	*start*, *say*: write each history record of the turn to standard output as
-	a JSON line as it arrives, then the turn document as the last line;
-	otherwise as *--json*.
-
-*--all*
-	*list*: the chats of every workspace.
-
-*--archived*
-	*list*: the archived chats in place of the others.
-
-*-q*, *--search* _TEXT_
-	*list*: only chats whose title, first message or id contains _TEXT_.
-
-*--limit* _N_
-	*list*, *harness list*: the most listed, up to 200.
-
-*--offset* _N_
-	*list*, *harness list*: the number skipped.
-
-*--trace*
-	*show*, *harness show*: also what was said and done, from the logs.
-
-*-y*, *--yes*
-	*rm*: delete without asking.
+*--all*, *--archived*, *--search* _TEXT_, *--limit* _N_, *--offset* _N_, *--trace*
+	Listing and inspection options.
 
 *--to* _TARGET_
-	*backup*: a backup target. Repeatable.
+	*backup*: backup target (repeatable). *aside ask*: session _AGENT_/_N_.
 
-*--json*, *--daemon* _NAME_, *--no-color*
-	As every declared command takes them (see *hmz*(1)).
+*--aside* _NAME_, *--epic* _NAME_, *--chat* _NAME_
+	*aside*: select the side conversation and target epic or chat.
+
+*-t*, *--target* _NAME_, *-w*, *--workspace* _DIR_, *--json*, *-y*, *--yes*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
+	Global options (see *hmz*(1)).
 
 *-h*, *--help*
 	Write the help and exit 0.
@@ -167,22 +124,19 @@ agent in a workspace. Every command has the daemon do what it does; *say*,
 # EXIT STATUS
 
 *0*
-	Done; of *start* and *say*, the turn is done or the chat ended without
-	failing.
+	Done, or turn completed without failing.
 
 *1*
-	The daemon or the command refused, or *rm* was not answered yes; of
-	*start* and *say*, the turn failed.
+	Refused, turn failed, or *rm* not confirmed.
 
 *2*
 	Usage error.
 
 *3*
-	The daemon cannot be reached, did not answer in time, or went away.
+	Target controller unreachable, timed out, or disconnected.
 
 *129*, *130*, *143*
-	*start* or *say* ended by *SIGHUP*, *SIGINT* or *SIGTERM*; the chat goes on.
-	130 also for any other command interrupted.
+	Interrupted by *SIGHUP*, *SIGINT* or *SIGTERM*.
 
 # ENVIRONMENT
 
@@ -192,7 +146,7 @@ agent in a workspace. Every command has the daemon do what it does; *say*,
 # FILES
 
 _MDIR_/daemon.sock
-	The socket of this machine's daemon.
+	The Unix socket of this machine's controller.
 
 # EXAMPLES
 
@@ -200,6 +154,6 @@ _MDIR_/daemon.sock
 hmz chat start -a claude/claude-haiku-4-5 "What does charge() do?"
 id=$(hmz chat start --json -a codex/gpt-5.2:high "Fix the failing test" | jq -r .chat)
 hmz chat say --events "$id" "Now run the linter"
+hmz chat aside ask "why this approach?" --chat "$id"
 hmz chat rm --yes "$id"
-hmz chat harness adopt claude 7c1d0f5e
 ```

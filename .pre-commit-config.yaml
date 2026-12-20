@@ -15,7 +15,7 @@ default_stages: [pre-commit]
 # The page's third-party code: built and minified by web/vendor, and held by CI's
 # `vendor` job to be what that builds, byte for byte. Large, and nobody's to tidy: whitespace
 # at the end of a line in it can be inside a string.
-exclude: ^web/static/vendor/
+exclude: ^packages/hmz-web-ui/static/vendor/
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -55,17 +55,17 @@ repos:
         name: uv lock --check
         entry: uv lock --check
         language: system
-        files: ^((hmz/)?pyproject\.toml|uv\.lock)$
+        files: ^((packages/[^/]+/)?pyproject\.toml|uv\.lock)$
         pass_filenames: false
 
       # The package's description on PyPI and the license its wheel carries are the
-      # repository's: a build reads only what is under hmz/, so hmz/ holds a copy of each, and
-      # this writes it again from the root's whenever either side moved.
+      # repository's: a build reads only what is under packages/hmz/, so packages/hmz/ holds a
+      # copy of each, and this writes it again from the root's whenever either side moved.
       - id: package-readme-license
-        name: hmz/README.md and hmz/LICENSE are the root's
-        entry: sh -c 'cp README.md hmz/README.md && cp LICENSE hmz/LICENSE'
+        name: packages/hmz/README.md and packages/hmz/LICENSE are the root's
+        entry: sh -c 'cp README.md packages/hmz/README.md && cp LICENSE packages/hmz/LICENSE'
         language: system
-        files: ^(hmz/)?(README\.md|LICENSE)$
+        files: ^(packages/hmz/)?(README\.md|LICENSE)$
         pass_filenames: false
 
       # The linter first: `--fix` can emit code the formatter then wants to reflow, so

@@ -1,0 +1,278 @@
+"""``hmz ctl`` -- run or inspect the local Unix-socket controller and detached runners."""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import os
+import signal
+import sys
+import time
+from typing import TYPE_CHECKING, Any
+
+from .tree import DONE, REFUSED, UNREACHED, missing_plugin, table
+
+if TYPE_CHECKING:
+    from types import ModuleType
+
+__all__ = ["ctl"]
+
+#: The daemon's own process, handed off to by name: it ships with `hmz-daemon`.
+_SERVING = "hmz.daemon.serving"
+
+
+def _serving() -> ModuleType | None:
+    try:
+        return importlib.import_module(_SERVING)
+    except ModuleNotFoundError as missing:
+        from hmz.sdk.running import absent
+
+        if not absent(missing, _SERVING):
+            raise
+        return None
+
+
+def _run(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="hmz ctl run",
+        allow_abbrev=False,
+        description="Run the local Unix-socket controller in the foreground.",
+    )
+    parser.add_argument("--no-color", action="store_true", help="disable colour output")
+    parser.add_argument("-q", "--quiet", action="store_true", help="quiet output")
+    parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
+    parser.parse_args(argv)
+
+    serving = _serving()
+    if serving is None:
+        return missing_plugin("ctl run", "hmz-daemon", "daemon")
+    return int(serving.serve())
+
+
+def _probe_local() -> dict[str, Any]:
+    from hmz import where
+
+    at = where.at()
+    info = where.held(at)
+    pid = info.get("pid")
+    running = False
+    if pid is not None:
+        try:
+            where.connects(at, 1.0).close()
+            running = True
+        except OSError:
+            running = False
+    return {
+        "running": running,
+        "pid": pid if running else None,
+        "socket": str(at),
+        "version": info.get("version") if running else None,
+    }
+
+
+def _status(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="hmz ctl status",
+        allow_abbrev=False,
+        description="Inspect the local Unix-socket controller status.",
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="print JSON instead of text"
+    )
+    parser.add_argument("--no-color", action="store_true", help="disable colour output")
+    parser.add_argument("-q", "--quiet", action="store_true", help="quiet output")
+    parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
+    args = parser.parse_args(argv)
+
+    state = _probe_local()
+    if args.json:
+        print(json.dumps(state, ensure_ascii=False))
+    elif state["running"]:
+        print(f"running (pid {state['pid']}) at {state['socket']}")
+    else:
+        print(f"not running ({state['socket']})")
+    return DONE if state["running"] else UNREACHED
+
+
+def _stop(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="hmz ctl stop",
+        allow_abbrev=False,
+        description="Stop the local Unix-socket controller.",
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="print JSON instead of text"
+    )
+    parser.add_argument("--no-color", action="store_true", help="disable colour output")
+    parser.add_argument("-q", "--quiet", action="store_true", help="quiet output")
+    parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
+    args = parser.parse_args(argv)
+
+    state = _probe_local()
+    if not state["running"] or not isinstance(state["pid"], int):
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "error": {
+                            "code": 503,
+                            "message": "local controller is not running",
+                        }
+                    },
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print("hmz ctl stop: local controller is not running", file=sys.stderr)
+        return UNREACHED
+
+    pid = state["pid"]
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    except OSError as why:
+        if args.json:
+            print(
+                json.dumps(
+                    {"error": {"code": 500, "message": str(why)}},
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print(f"hmz ctl stop: {why}", file=sys.stderr)
+        return REFUSED
+
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        if not _probe_local()["running"]:
+            break
+        time.sleep(0.1)
+
+    if args.json:
+        print(json.dumps({"stopped": True, "pid": pid}, ensure_ascii=False))
+    else:
+        print(f"stopped local controller (pid {pid})")
+    return DONE
+
+
+def _runners(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="hmz ctl runners",
+        allow_abbrev=False,
+        description="List detached flow runners managed by the controller.",
+    )
+    parser.add_argument(
+        "--running",
+        action="store_true",
+        help="list only runners with an active run or chat",
+    )
+    parser.add_argument(
+        "-t",
+        "--target",
+        default="",
+        metavar="NAME",
+        help="controller target to inspect (`local` by default)",
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="print JSON instead of text"
+    )
+    parser.add_argument("--no-color", action="store_true", help="disable colour output")
+    parser.add_argument("-q", "--quiet", action="store_true", help="quiet output")
+    parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
+    args = parser.parse_args(argv)
+
+    from hmz.sdk.client import Client
+
+    try:
+        client = (
+            Client.local(kind="cli")
+            if args.target in ("", "local")
+            else Client.named(args.target, kind="cli")
+        )
+    except LookupError:
+        msg = f"No controller target is kept under the name {args.target}."
+        if args.json:
+            print(json.dumps({"error": {"code": 404, "message": msg}}))
+        else:
+            print(f"hmz ctl runners: {msg}", file=sys.stderr)
+        return REFUSED
+    except OSError as why:
+        if args.json:
+            print(json.dumps({"error": {"code": 503, "message": str(why)}}))
+        else:
+            print(f"hmz ctl runners: {why}", file=sys.stderr)
+        return UNREACHED
+
+    with client:
+        hosts = client.hosts
+        going = {(one.workspace, one.slot): one for one in hosts.running()}
+        listed = [
+            {
+                "workspace": one.workspace,
+                "slot": one.slot,
+                "pid": one.pid,
+                "started": one.started,
+                "state": doing.state if doing else "idle",
+                "kind": doing.kind if doing else "",
+                "flow": doing.flow if doing else "",
+                "run": doing.epic if doing else "",
+                "chat": doing.chat if doing else "",
+                "task": doing.task if doing else "",
+                "asking": list(doing.asking) if doing else [],
+            }
+            for one in hosts.list()
+            for doing in [going.get((one.workspace, one.slot))]
+            if doing or not args.running
+        ]
+
+    if args.json:
+        print(json.dumps({"runners": listed}, ensure_ascii=False))
+    else:
+        for line in table(
+            [
+                [
+                    str(one[key])
+                    for key in ("workspace", "slot", "state", "flow", "task")
+                ]
+                for one in listed
+            ]
+        ):
+            print(line)
+    return DONE
+
+
+def _help_text() -> str:
+    return (
+        "usage: hmz ctl <command> [args...]\n\n"
+        "Run or inspect the local Unix-socket controller and detached runners.\n\n"
+        "commands:\n"
+        "  run       run the local Unix-socket controller in the foreground\n"
+        "  status    inspect local controller status\n"
+        "  stop      stop the local controller\n"
+        "  runners   list detached flow runners\n"
+    )
+
+
+def ctl(argv: list[str]) -> int:
+    """Runs ``hmz ctl <subcommand>``."""
+    if not argv or argv[0] in ("-h", "--help"):
+        print(_help_text(), end="")
+        return DONE
+
+    sub, rest = argv[0], argv[1:]
+    handlers = {
+        "run": _run,
+        "status": _status,
+        "stop": _stop,
+        "runners": _runners,
+    }
+    handler = handlers.get(sub)
+    if handler is None:
+        print(
+            f"hmz ctl: unknown command {sub!r} (expected one of: {', '.join(handlers)})",
+            file=sys.stderr,
+        )
+        return 2
+    return handler(rest)

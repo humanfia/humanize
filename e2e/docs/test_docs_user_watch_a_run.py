@@ -228,7 +228,11 @@ async def test_the_log_and_the_monitor_in_the_terminal(world: World) -> None:
     async with world.tui(size=(100, 34)) as (app, pilot):
         await shows(pilot, MODEL)
         # Set up as its `/flow rlar` page would leave it: an agent a role, and a budget.
-        app.settings.remember(
+        from pathlib import Path
+
+        from hmz.runtime.settings import Settings
+
+        Settings(Path.cwd()).remember(
             "rlar",
             {"actor": Runs(AGENT), "reviewer": Runs(AGENT)},
             {},
