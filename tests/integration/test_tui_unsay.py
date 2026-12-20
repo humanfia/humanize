@@ -81,8 +81,7 @@ async def test_tui_unsay_numbers_pins_hides_when_empty_and_restores_into_editor(
         await until(
             pilot,
             lambda: (
-                "❯ 1. first line" in screen(app)
-                and "❯ 2. second line" in screen(app)
+                "❯ 1. first line" in screen(app) and "❯ 2. second line" in screen(app)
             ),
             "numbered pinned lines",
         )

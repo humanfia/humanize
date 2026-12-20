@@ -1253,9 +1253,7 @@ def test_unsay_refuses_line_already_claimed_by_a_turn(
     _heard(run, agent, session, Event("begins"))
 
     assert alice.asks("say", text="in flight") == {"ok": True}
-    given = alice.waits(
-        lambda one: one["type"] == "waiting" and len(one["given"]) == 1
-    )
+    given = alice.waits(lambda one: one["type"] == "waiting" and len(one["given"]) == 1)
     line_id = given["given"][0]["id"]
 
     assert alice.asks("unsay", id=line_id) == {

@@ -80,6 +80,7 @@ def test_every_call_to_an_epic_is_served() -> None:
     assert set(EPIC) == {
         "start",
         "say",
+        "unsay",
         "answer",
         "face",
         "stop",

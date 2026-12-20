@@ -150,6 +150,7 @@ jobs:
               - packages/hmz-web-ui/static/**
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
+              - prot/daemon/schemas/epic-record.schema.json # test_daemon_unsay.py reads it
               - tests/integration/*_daemon*.py
               - tests/integration/doubles_core.py
               - tests/integration/doubles_ssh.py

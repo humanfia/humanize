@@ -2588,7 +2588,9 @@ class Host:
                 if not self._may(frontend.client, role):
                     return _no(f"{role} is {self._name_of(self._claims[role])}'s")
             self._queue.append(
-                _Line(f"l{next(self._saying)}", text, frontend.name, frontend.client, to)
+                _Line(
+                    f"l{next(self._saying)}", text, frontend.name, frontend.client, to
+                )
             )
             self._snap_waiting()
             # A flow between turns is waiting to be told something.
