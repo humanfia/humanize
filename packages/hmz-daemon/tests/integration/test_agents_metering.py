@@ -37,6 +37,7 @@ from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
 from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 from hmz.model.budget import Billing, Counting
 from hmz.runtime.flowing import AgentSpec, open_agent, run_flow
+from tests.support.daemon.agents_helpers import CLAUDE_SPENDING as CLAUDE
 from tests.support.doubles_agents import standins
 from tests.support.homes import setting
 
@@ -46,32 +47,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.coganchor.agents.metering import Charge
-
-#: A Claude that spends on the model it was started at: at the one a turn starts at it writes
-#: six output tokens and crashes; at the one the turn falls back to it writes four, reported
-#: as its message lands and again in the result it ends on.
-CLAUDE = r"""
-note()
-session = flags.get("--session-id") or flags.get("--resume") or "s-none"
-model = flags["--model"]
-out({"type": "system", "subtype": "init", "session_id": session, "model": model,
-     "served_by_anthropic": True, "apiKeySource": "none"})
-for line in sys.stdin:
-    held = json.loads(line)
-    if held.get("type") == "control_request":
-        continue
-    note(held["message"]["content"][0]["text"])
-    spent = {"model-cheap": 6, "model-dear": 4}[model]
-    out({"type": "assistant", "message": {"id": "m-" + model, "model": model,
-         "content": [{"type": "text", "text": "working"}],
-         "usage": {"output_tokens": spent}}})
-    if model == "model-cheap":
-        print("claude: something broke", file=sys.stderr, flush=True)
-        sys.exit(3)
-    out({"type": "result", "subtype": "success", "is_error": False, "session_id": session,
-         "result": "done", "usage": {"output_tokens": spent},
-         "modelUsage": {model: {"outputTokens": spent}}})
-"""
 
 
 def _priced(dollars: float) -> list[dict[str, object]]:

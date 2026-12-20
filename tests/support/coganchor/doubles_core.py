@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
+    from hmz.coganchor.agents.event import Usage
+
 #: One turn, as a test scripts it: given the session and what it was told, what it says.
 type Script = Callable[[Turns, str], Iterable[Event]]
 
@@ -51,6 +53,8 @@ class Turns(SessionBase):
         self.told: list[str] = []
         #: The shape each of those turns was asked for, or None.
         self.shaped: list[type[BaseModel] | None] = []
+        #: Whether the backend was interrupted while it ran the current script.
+        self.interrupted = False
 
     def names(self, session: str) -> None:
         """Has the backend name this conversation, as a driver does once a turn lands."""
@@ -64,9 +68,17 @@ class Turns(SessionBase):
         """Has the backend say which process this conversation's turns now run in."""
         self._runs_in(launch)
 
+    def reports(self, usage: Usage, *, turn: bool = True, checks: bool = True) -> None:
+        """Reports a request or a settlement as a driver would."""
+        self._spends(usage, turn=turn, checks=checks)
+
+    def _cuts(self) -> None:
+        self.interrupted = True
+
     def _stream(
         self, prompt: str, *, schema: type[BaseModel] | None = None
     ) -> Iterator[Event]:
+        self.interrupted = False
         self.told.append(prompt)
         self.shaped.append(schema)
         for event in self.script(self, prompt):

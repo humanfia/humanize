@@ -507,6 +507,8 @@ All numeric fields default to `0`, which means no cap. `when="next-response"`, t
 
 Set `budget` on the config to cap every session of the agent, or set `session.budget` for a single conversation. Assign `session.budget = Budget()` to opt that session out of the agent's budget.
 
+Every attempt counts toward the same turn budget, including failed attempts and those taken by a stand-in. Once the budget is spent, a failed attempt is not retried and does not move to another stand-in.
+
 Attach an `Allowance` through a `Ledger` by assigning `agent.allowance = Ledger(Allowance(...), [agent, ...])` to every agent in the run. When the allowance is spent, every session in the run stops.
 
 ### AcpAgentConfig
