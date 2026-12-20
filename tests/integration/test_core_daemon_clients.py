@@ -176,12 +176,13 @@ async def faked(task, *, agents, envs, params, ctx):
 
 #: The lines of an epic's record, as prot states them.
 RECORD = (
-    Path(__file__).resolve().parents[2] / "prot/daemon/schemas/epic-record.schema.json"
+    Path(__file__).resolve().parents[2]
+    / "protocol/daemon/schemas/epic-record.schema.json"
 )
 
 #: The daemon's methods, as prot states them: what an epic's `ended` message and a host's
 #: status are held to.
-DOCUMENT = Path(__file__).resolve().parents[2] / "prot/daemon/openrpc.json"
+DOCUMENT = Path(__file__).resolve().parents[2] / "protocol/daemon/openrpc.json"
 
 
 def _conforms(said: object, where: str) -> None:

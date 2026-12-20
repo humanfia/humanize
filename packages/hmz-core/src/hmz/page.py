@@ -4,7 +4,7 @@ The page is a unit of its own, beside this package rather than in it: `web/stati
 of the repository. The wheel carries a copy of it under `web/static/` beside this module, which
 publish.yml stages there before building. :func:`static` reaches the checkout's `web/static`
 first, for a run from a checkout, and that copy otherwise: a copy left behind by a local build
-then never hides an edit to the page, as `hmz.rpc` reads `prot/daemon/openrpc.json` first too.
+then never hides an edit to the page, as `hmz.rpc` reads `protocol/daemon/openrpc.json` first too.
 
 Under every layer, as `hmz.where` is: `hmz.web` serves these files, and `hmz.words` reads the
 page's catalogs among them (`i18n/<lang>.json`), which are what the command line and the

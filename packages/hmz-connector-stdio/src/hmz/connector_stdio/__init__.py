@@ -1,7 +1,7 @@
 """Standalone stdio connector (`hmz connector stdio [--route ROUTE]`).
 
 Bridges standard input and standard output to an hmz daemon's JSON-RPC 2.0 NDJSON session
-(`prot/daemon/asyncapi.yaml`, `prot/connector-stdio/hmz-connector-stdio.1.scd`).
+(`protocol/daemon/asyncapi.yaml`, `protocol/connector-stdio/hmz-connector-stdio.1.scd`).
 
 With no `--route`, connects to this machine's local daemon over `<mdir>/daemon.sock` (starting
 it on demand where none runs, verifying peer UID), writes the sync line `{"hmz":"stdio/1"}`

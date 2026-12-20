@@ -139,7 +139,7 @@ Each epic and chat keeps an append-only JSON Lines record on disk. See [Files on
 | `epic.<flow>_<id>.jsonl` | One call of a flow by a flow inside the epic. `<id>` is six hex digits. A flow called twice has two. |
 | `chat.jsonl` | One chat. |
 
-Every line is a JSON object with `event` (the event name), `at` (the UTC time it was written, as in `2026-11-21T05:13:22.007Z`), and that event's keys. The file is UTF-8 with non-ASCII characters escaped. Readers must ignore unknown keys and events. The lines of an epic record and of a call record are stated in [`prot/daemon/schemas/epic-record.schema.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/schemas/epic-record.schema.json).
+Every line is a JSON object with `event` (the event name), `at` (the UTC time it was written, as in `2026-11-21T05:13:22.007Z`), and that event's keys. The file is UTF-8 with non-ASCII characters escaped. Readers must ignore unknown keys and events. The lines of an epic record and of a call record are stated in [`protocol/daemon/schemas/epic-record.schema.json`](https://github.com/humanfia/humanize/blob/main/protocol/daemon/schemas/epic-record.schema.json).
 
 ![The four events of a short epic's record, printed by jq](/shots/reference-events-record.svg)
 

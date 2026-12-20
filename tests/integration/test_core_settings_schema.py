@@ -1,4 +1,4 @@
-"""`settings.toml` against `prot/daemon/schemas/settings.schema.json`, which is normative.
+"""`settings.toml` against `protocol/daemon/schemas/settings.schema.json`, which is normative.
 
 The schema is checked as a schema; the file every writer of the settings writes, into a home
 of the test's own, is checked against it; and the keys the schema names are checked against the
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
 #: The schema, as prot publishes it.
 SCHEMA = (
-    Path(__file__).resolve().parents[2] / "prot/daemon/schemas/settings.schema.json"
+    Path(__file__).resolve().parents[2] / "protocol/daemon/schemas/settings.schema.json"
 )
 
 #: The top-level keys hmz reads and never writes -- `sandbox` and `envs`, and `fallbacks`, which

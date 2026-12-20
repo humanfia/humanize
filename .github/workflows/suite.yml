@@ -62,7 +62,7 @@ jobs:
           # daemon and tui topics run the packages they import, and `hmz`, which loads the
           # rest lazily; core, anchor and web run `hmz` whole. runtime, flows and coganchor
           # import each other, so each is the three. A double counts for every topic whose
-          # tests import it, and a document of prot/ for every suite whose tests read it,
+          # tests import it, and a document of protocol/ for every suite whose tests read it,
           # which tests/integration/test_core_ci_filters.py holds these to.
           filters: |
             shared: &shared
@@ -127,7 +127,7 @@ jobs:
               - tests/support/core/**
               - packages/hmz-web-ui/static/index.html
               - packages/hmz-web-ui/static/vendor/codemirror.js
-              - prot/daemon/openrpc.json
+              - protocol/daemon/openrpc.json
             unit-hmz-daemon:
               - *unit
               - packages/hmz-daemon/src/hmz/**
@@ -136,7 +136,7 @@ jobs:
               - packages/hmz-daemon/tests/unit/**
               - tests/support/daemon/**
               - tests/support/coganchor/**
-              - prot/daemon/openrpc.json
+              - protocol/daemon/openrpc.json
             unit-hmz-sdk-python:
               - *unit
               - packages/hmz-core/src/hmz/{flows,reach,rpc}/**
@@ -159,14 +159,14 @@ jobs:
               - packages/hmz-cli/src/hmz/cli/**
               - packages/hmz-cli/tests/integration/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
-              - prot/daemon/openrpc.json
+              - protocol/daemon/openrpc.json
             pkg-hmz-coganchor:
               - *shared
               - packages/hmz-core/src/hmz/{reach,rpc,trust}/**
               - packages/hmz-coganchor/**
               - Cargo.toml
               - Cargo.lock
-              - prot/coganchor/openrpc.json
+              - protocol/coganchor/openrpc.json
               - tests/support/doubles_anchor.py
             pkg-hmz-connector-p2p:
               - *shared
@@ -182,7 +182,7 @@ jobs:
               - *shared
               - packages/hmz-core/src/hmz/**
               - packages/hmz-core/tests/integration/**
-              - prot/daemon/openrpc.json
+              - protocol/daemon/openrpc.json
             pkg-hmz-daemon:
               - *shared
               - *kernel
@@ -193,7 +193,7 @@ jobs:
               - packages/hmz-coganchor/**
               - Cargo.toml
               - Cargo.lock
-              - prot/daemon/openrpc.json
+              - protocol/daemon/openrpc.json
               - tests/support/standing.py
               - tests/support/coganchor/**
               - tests/support/daemon/**
@@ -224,8 +224,8 @@ jobs:
               - packages/hmz-web/src/hmz/web/**
               - packages/hmz-web-ui/static/**
               # hmz.rpc serves rpc.discover and checks every call against it.
-              - prot/daemon/openrpc.json
-              - prot/daemon/schemas/epic-record.schema.json # test_daemon_unsay.py reads it
+              - protocol/daemon/openrpc.json
+              - protocol/daemon/schemas/epic-record.schema.json # test_daemon_unsay.py reads it
               - tests/integration/*_daemon*.py
               - tests/support/doubles_core.py
               - tests/support/doubles_daemon.py
@@ -240,7 +240,7 @@ jobs:
               # test_tui_themes.py holds the terminal's presets to the page's.
               - packages/hmz-web-ui/static/presets.js
               # hmz.rpc serves rpc.discover and checks every call against it.
-              - prot/daemon/openrpc.json
+              - protocol/daemon/openrpc.json
               - tests/integration/*_tui*.py
               - tests/support/doubles_core.py
               - tests/support/doubles_daemon.py
@@ -257,22 +257,22 @@ jobs:
               - tests/integration/*_core*.py
               # tests/integration/test_core_cli_reference.py holds the reference to what the
               # script writes from the commands, and test_core_cli_pages.py every command to its
-              # page of prot/cli/.
-              - prot/cli/**
-              - prot/daemon/schemas/settings.schema.json # test_core_settings_schema.py reads it
-              - prot/daemon/schemas/epic-record.schema.json # test_core_daemon_clients.py reads it
+              # page of protocol/cli/.
+              - protocol/cli/**
+              - protocol/daemon/schemas/settings.schema.json # test_core_settings_schema.py reads it
+              - protocol/daemon/schemas/epic-record.schema.json # test_core_daemon_clients.py reads it
               # test_core_daemon_clients.py reads it.
-              - prot/daemon/openrpc.json
+              - protocol/daemon/openrpc.json
               # test_core_runtime_coverage.py holds every unit's effects.yaml to the variables
               # and hosts the code names, which it reads in the page, the crate and the desktop
               # app as well as in packages/hmz*/src/hmz.
-              - prot/*/effects.yaml
+              - protocol/*/effects.yaml
               # test_core_stubs.py holds hmz.flows, hmz.sdk, hmz.envdrivers and hmz.harnessdrivers
               # to their stubs, less what each allowlist names.
-              - prot/flow/**
-              - prot/sdk/**
-              - prot/envdriver/**
-              - prot/harnessdriver/**
+              - protocol/flow/**
+              - protocol/sdk/**
+              - protocol/envdriver/**
+              - protocol/harnessdriver/**
               - tests/integration/stubtest_allowlist_*.txt
               - packages/hmz-coganchor/src/**
               - packages/hmz-desktop/src-tauri/src/**
@@ -280,12 +280,12 @@ jobs:
               # test_core_protocol_versions.py holds every copy of a protocol's version to what
               # the script writes from its owner (packages/hmz*/src/hmz/** and packages/hmz-coganchor/src/** above).
               - tools/protocol_versions.py
-              - prot/daemon/asyncapi.yaml
-              - prot/connector-tcp/asyncapi.yaml
-              - prot/connector-p2p/asyncapi.yaml
-              - prot/web/openapi.yaml
-              - prot/coganchor/openrpc.json
-              - prot/coganchor/control.openrpc.json
+              - protocol/daemon/asyncapi.yaml
+              - protocol/connector-tcp/asyncapi.yaml
+              - protocol/connector-p2p/asyncapi.yaml
+              - protocol/web/openapi.yaml
+              - protocol/coganchor/openrpc.json
+              - protocol/coganchor/control.openrpc.json
               - docs/reference/daemon.md
               - docs/tutorials/custom-client.md
               # test_core_words.py holds the page's catalogs to its calls by this script.
@@ -307,7 +307,7 @@ jobs:
               - Cargo.lock
               - tests/integration/*_anchor*.py
               # hmz.rpc serves rpc.discover and checks every call against it.
-              - prot/daemon/openrpc.json
+              - protocol/daemon/openrpc.json
               - tests/support/doubles_anchor.py
               - tests/support/doubles_core.py
             integration-web:
@@ -317,9 +317,9 @@ jobs:
               - packages/hmz-sdk-javascript/**
               - tests/integration/*_web*.py
               # hmz.rpc serves rpc.discover and checks every call against it.
-              - prot/daemon/openrpc.json
+              - protocol/daemon/openrpc.json
               # The headers and the policy a page is served with are read out of openapi.yaml.
-              - prot/web/**
+              - protocol/web/**
               - tests/support/doubles_core.py
               - tests/support/doubles_daemon.py
               - tests/support/doubles_ssh.py
@@ -336,18 +336,18 @@ jobs:
               - packages/hmz-connector-tcp/src/hmz/connector_tcp/**
               - packages/hmz-connector-p2p/src/hmz/{connector_p2p,p2p}/**
               # hmz.rpc serves rpc.discover and checks every call against it.
-              - prot/daemon/openrpc.json
+              - protocol/daemon/openrpc.json
               - tests/integration/*_reach*.py
               - tests/support/doubles_core.py
               - tests/support/doubles_daemon.py
               - tests/support/doubles_ssh.py
             # The page's own modules, tested by node alone, its writes against the methods of
-            # prot/daemon/openrpc.json.
+            # protocol/daemon/openrpc.json.
             js:
               - packages/hmz-web-ui/static/**
               - packages/hmz-web-ui/tests/**
               - packages/hmz-sdk-javascript/**
-              - prot/daemon/openrpc.json
+              - protocol/daemon/openrpc.json
             # The page's third-party code, what builds it, and the lockfile it is built from.
             vendor:
               - packages/hmz-web-ui/vendor/**
@@ -362,7 +362,7 @@ jobs:
               - Cargo.toml
               - Cargo.lock
               # What two nodes say to each other: the crate's copy is held to it.
-              - prot/coganchor/node.proto
+              - protocol/coganchor/node.proto
               # The Python peer of net_psk_python.
               - packages/hmz-core/src/hmz/trust/**
             # The app, and the page it carries.
@@ -493,7 +493,7 @@ jobs:
           python-version: "3.13"
 
       # The hooks' environments, the npm package pyright's PyPI wrapper fetches, and the npm
-      # packages that validate prot/.
+      # packages that validate protocol/.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
@@ -515,18 +515,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: uv run --frozen --all-extras pre-commit run --all-files --show-diff-on-failure
 
-      # Every spec of prot/ passes its standard's own validator: the man pages scdoc, the HTTP
-      # server's OpenAPI and the daemon's AsyncAPI their CLIs. The OpenRPC documents, the JSON
-      # Schemas and the stubs are held by the tests that read them.
-      - name: prot/ validates
+      # Every spec of protocol/ passes its standard's own validator: the man pages scdoc, the HTTP
+      # server's OpenAPI and the daemon's AsyncAPI their CLIs, and every unit directory the
+      # Protocol Coding validator (Inbound specs, behavior.md, and effects.yaml). The OpenRPC
+      # documents, the JSON Schemas and the stubs are held by the tests that read them.
+      - name: protocol/ validates
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends scdoc
-          for page in prot/*/*.1.scd; do scdoc < "$page" > /dev/null; done
-          npx --yes "@redocly/cli@$REDOCLY" lint prot/web/openapi.yaml
-          for doc in prot/*/asyncapi.yaml; do
+          for page in protocol/*/*.1.scd; do scdoc < "$page" > /dev/null; done
+          for unit in protocol/*/; do
+            python3 .claude/skills/protocol-coding/scripts/protocol_validate.py "$unit" --strict-warnings
+          done
+          npx --yes "@redocly/cli@$REDOCLY" lint protocol/web/openapi.yaml
+          for doc in protocol/*/asyncapi.yaml; do
             npx --yes "@asyncapi/cli@$ASYNCAPI" validate "$doc"
           done
 
@@ -538,7 +542,7 @@ jobs:
       # As publish.yml stages it: where hmz.rpc reads the daemon's methods in an install.
       - name: Stage the daemon's OpenRPC document
         if: ${{ !cancelled() }}
-        run: cp prot/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/openrpc.json
+        run: cp protocol/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/openrpc.json
 
       - name: Build the wheels and the sdists
         if: ${{ !cancelled() }}

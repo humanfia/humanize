@@ -90,7 +90,7 @@ def _reaches_coganchor_as(kind: str) -> None:
 
 
 def _records(record: str, said: dict[str, object], *, must: bool = False) -> None:
-    """Writes a runner's record whole, as `prot/daemon/schemas/runner-record.schema.json` says.
+    """Writes a runner's record whole, as `protocol/daemon/schemas/runner-record.schema.json` says.
 
     Args:
       record: Where.

@@ -32,7 +32,7 @@ directory. The directory decides when a test runs; there is no marker to write.
   the `plan` job of `.github/workflows/suite.yml`. A new package integration directory under
   `packages/<pkg>/tests/integration/` needs a `pkg-<pkg>` filter there and a shard entry in
   `.github/test-shards.yml`. A new root topic needs an `integration-<topic>` filter and shard
-  entry. `tests/integration/test_core_ci_filters.py` fails when any filter, shard, `prot/` read,
+  entry. `tests/integration/test_core_ci_filters.py` fails when any filter, shard, `protocol/` read,
   or package dependency boundary is violated.
 - Every test runs with its own `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
   `XDG_CACHE_HOME`, `HOME` and `TMPDIR`. A test that writes into your real Humanize directories

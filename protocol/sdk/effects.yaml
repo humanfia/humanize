@@ -1,0 +1,114 @@
+# ${NAME} is an environment variable; ${XDG_*_HOME} stand for their defaults ($HOME/.config,
+# $HOME/.local/share, $HOME/.local/state, $HOME/.cache) where unset, and ${TMPDIR} for the
+# temporary directory as Python's tempfile finds it (TMPDIR, TEMP or TMP, else /tmp, /var/tmp or
+# /usr/tmp).
+# {source:name} is a value known only at run time: {arg:...} what the calling program passes a
+# member or a function of `hmz`, {arg:at:ancestor} each directory above the one it passes
+# `hmz.scratch`, {flow:dir} the directory of a flow it passes or names, {route:...} a route of a
+# daemon of `daemons` that `Client.named` reaches, {route:tmp} each temporary directory the host
+# of an ssh route may name (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp).
+# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+version: 1
+unit: sdk
+
+filesystem:
+  read:
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
+    - ${XDG_DATA_HOME}/hmz/providers/**
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.json
+    - ${TMPDIR}/hmz-{uid}/daemon.json
+    - ${HOME}/.ssh/config  # and the files it includes
+    - "{arg:archive}"  # a .hmzepic to import
+    - "{flow:dir}/hmz.toml"  # resolving a Flow or module passed to Hmz.run/Hmz.runner to <where>:<key>
+    - ${XDG_RUNTIME_DIR}/  # `hmz.machine()` and `hmz.location_environment()`: whether it is a directory of this user's
+    - ${XDG_RUNTIME_DIR}/hmz/  # `hmz.machine()`: whether the machine directory is a directory of this user's that nobody else can write
+    - ${TMPDIR}/hmz-{uid}/  # the same, where XDG_RUNTIME_DIR names no directory of this user's
+    - "{arg:at}/"  # `hmz.scratch(at)`: whether it is there already
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
+    - ${TMPDIR}/hmz-ssh-{uid}/  # the same
+    - /tmp/hmz-ssh-{uid}/  # the same
+    - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe: whether a daemon runs there
+    - ssh:{route:tmp}/hmz-{uid}/daemon.json
+    - ssh:{route:tmp}/humanize-{uid}/daemon.json
+  write:
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `workspaces`, under its lock
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
+    - ${TMPDIR}/hmz-{uid}/daemon.log
+    - "{arg:destination}"  # what a member is told to write, as the `output` of `Epics.bundled` and `Epics.traced`
+    - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of a `tcp` route, appended by Python's ssl
+  create:
+    - ${XDG_CONFIG_HOME}/hmz/
+    - ${XDG_DATA_HOME}/hmz/
+    - ${XDG_RUNTIME_DIR}/hmz/
+    - ${TMPDIR}/hmz-{uid}/
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
+    - ${TMPDIR}/hmz-ssh-{uid}/
+    - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
+    - ${TMPDIR}/hmz.*/  # a directory `hmz.scratch()` makes, which its caller removes
+    - "{arg:at}/"  # `hmz.scratch(at)`: `at`, of mode 0700, where it is not there
+    - "{arg:at:ancestor}/"  # each directory missing above it, of the default mode, as mkdir -p makes them
+    - "{arg:at}/hmz.*/"  # `hmz.scratch(at)`, of mode 0700, in `at`
+    - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
+    - "{arg:destination}/"  # the directories an `output` of `Epics.bundled` or `Epics.traced` is in
+    - ${SSLKEYLOGFILE}
+  delete:
+    - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
+  tmpdir: true
+
+network:
+  outbound:
+    - https://o4511914126344192.ingest.us.sentry.io:443
+    - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
+    - ssh://{route:host}:*  # a route; a probe; a replacement
+    - https://astral.sh:443/uv/0.12.24/install.sh  # fetched by the ssh host, replacing an hmz of another version there
+  listen: []
+
+env:
+  read:
+    - HUMANIZE_AICHAN_LINK
+    - HUMANIZE_HOME  # `hmz.former_homes()` and `hmz.location_environment()`
+    - XDG_CONFIG_HOME
+    - XDG_DATA_HOME
+    - XDG_STATE_HOME
+    - XDG_CACHE_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR
+    - TEMP
+    - TMP
+    - HOME
+    - PATH
+    - SSLKEYLOGFILE  # by Python's ssl
+  write:
+    - TMPDIR  # on the daemon it starts
+    - UV_NO_MODIFY_PATH  # on the replacement of an hmz of another version on an ssh host
+    - PATH  # on an ssh host, for its probe and a replacement there: ~/.local/bin and ~/.cargo/bin first
+
+subprocess:
+  exec:
+    - "{python}"  # this machine's daemon, where none is present; a sign-in's supervisor
+    - "{harness:sign-in}"  # Accounts.sign_in: what accounts.login says the sign-in runs
+    - /bin/sh  # Accounts.sign_in: a key a sign-in reads off its standard input, piped; on an ssh host: probing it, replacing an hmz of another version with curl or wget and uv
+    - ssh
+    - wsl.exe
+    - git
+  ipc:
+    - "stdio://{ssh,wsl.exe}"  # destination login and connect: protocol/daemon/effects.yaml
+    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock
+    - unix://${HUMANIZE_AICHAN_LINK}  # a session of kind `ai-chan`
+    - unix://{route:path}  # a daemon's socket a `unix:` route names
+    - signal://SIGTERM  # to an ssh carrier, probe or replacement it lets go of, on POSIX
+    - signal://SIGKILL  # to the same where it is not gone after that, and at once to a probe or replacement that outlived its time
+    - signal://0  # whether a daemon's process is alive, nothing sent: the one this machine's daemon.json names; on an ssh host, by its probe, the one there
+
+system:
+  clock: true
+  random: true
+  hardware: []
+
+observability:
+  stdout: false
+  stderr: false
+  endpoints:
+    - https://o4511914126344192.ingest.us.sentry.io:443  # once `Hmz.reports()` started reporting

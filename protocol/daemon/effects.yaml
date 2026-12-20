@@ -1,0 +1,269 @@
+# ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
+# ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
+# {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
+# {env:...}, {flow:...}, {harness:...}, {account:...} what an env, a flow, a harness or an account names;
+# {flowverse:url} the url of a flowverse's hmz.toml or of a ref to a flowverse; {ref:url} the url of a ref
+# (`type = "ref"`) to a flow, an env driver or a harness driver; {env-driver:source} the source `envdrivers.install` names;
+# {harness-driver:source} the source `harnessdrivers.install` names;
+# {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names;
+# {rpc:runtime} a runtime `runtimes.check` is given unsaved.
+# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+# {route:tmpdir} is TMPDIR or /tmp on the destination of the ssh or WSL stdio carrier
+# in asyncapi.yaml. Its csh login file is unlinked before any exports are written.
+# Only user, flowverse and built-in drivers are imported. Discovery in a workspace's
+# .hmz/{envdrivers,harnessdrivers}/ reads manifests only. Install copies the source.
+# Env drivers are imported into this process and its flow runners, each process opening
+# environments of a driver importing it: what protocol/envdriver/effects.yaml declares of
+# hmz.envdrivers and of Humanize's own drivers is declared here too, as this unit's own.
+version: 1
+unit: daemon
+
+filesystem:
+  read:
+    - "{route:tmpdir}/hmz-login.*"
+    - /bin/env  # serve locates the system env utility before querying the login shell
+    - /usr/bin/env
+    - ${HOME}/.cache/humanize/{litellm,shadows}/**  # migration planning
+    - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
+    - ${HOME}/Library/{Application Support,Logs,WebKit,Caches}/ai.humanfia.humanize/
+    - ${HOME}/Library/Application Support/ai.humanfia.humanize/**
+    - ${HOME}/Library/Application Support/ai.humanfia.hmz/
+    - ${HOME}/Library/Application Support/ai.humanfia.hmz/config.json  # metadata for the fence
+    - ${HOME}/Library/{WebKit,Caches}/ai.humanfia.hmz/  # likewise
+    - "{sdk:original-tmpdir}/hmz-{uid}/"  # ownership check before excluding the SDK caller's machine store
+    - ${TMPDIR}/hmz-????????/
+    - ${TMPDIR}/humanize-{uid}/nofolder/
+    - ${XDG_CONFIG_HOME}/hmz/**
+    - ${XDG_DATA_HOME}/hmz/**
+    - ${XDG_STATE_HOME}/hmz/**
+    - ${XDG_CACHE_HOME}/hmz/**
+    - ${XDG_RUNTIME_DIR}/  # ownership and directory check before importing the login environment
+    - ${XDG_RUNTIME_DIR}/hmz/**
+    - ${TMPDIR}/hmz-{uid}/**
+    - ${TMPDIR}/hmz.*/**
+    - ${HUMANIZE_HOME}/**  # read when checking for earlier homes
+    - ${HOME}/.hmz/**
+    - ${HOME}/.ssh/config  # and the files it includes; never an identity file
+    - "{rpc:source}"  # an ssh config runtimes.discover names as its source, and the files it includes
+    - "{harness:home}/**"  # each harness's real home, where its driver's profile says (protocol/harnessdriver/effects.yaml names each built-in one's) or its variable moves it: copied into a virtual home, a session forked or carried on
+    - "{harness:runtime}"  # each harness's program, the tree it was installed in and what its driver names of its runtime besides, such as the versions its installer keeps: whether each is there and where its links lead, for the fence its agent is held to, which keeps them to reading
+    - "{workspace}/**"
+    - "{flow:dir}/**"
+    - "{env:path}"  # a file named whole to a local env, links followed: by a flow's absolute or ~ path, or by any path a person opens in its panels, out of the workspace too
+    - "{flowverse:url}/**"  # a flowverse, or an archive of one, a ref names by its path, read in place
+    - "{ref:url}/**"  # a flow, an env driver or a harness driver, or an archive of one, a ref names by its path
+    - "{import:archive}"  # a .hmzepic a client uploads
+    - bin/*/coganchor  # the builds beside the package hmz.coganchor
+    - envdrivers/builtin/**  # the env drivers shipped in the package hmz
+    - harnessdrivers/builtin/**  # the harness drivers shipped in the package hmz
+    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, installing an env driver's dependencies
+    - ${XDG_CACHE_HOME}/uv/**  # by `uv`
+    - "{env-driver:source}/**"  # a directory or archive `envdrivers.install` names by its path
+    - "{harness-driver:source}/**"  # a directory or archive `harnessdrivers.install` names by its path
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
+    - ${TMPDIR}/hmz-ssh-{uid}/  # the same
+    - /tmp/hmz-ssh-{uid}/  # the same
+  write:
+    - "{route:tmpdir}/hmz-login.*"
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml
+    - ${XDG_DATA_HOME}/hmz/**
+    - ${XDG_STATE_HOME}/hmz/**  # includes the one migration check and its status
+    - ${XDG_RUNTIME_DIR}/hmz/**
+    - ${TMPDIR}/hmz-{uid}/**
+    - ${TMPDIR}/hmz.*/**
+    - "{workspace}/**"  # through a local env, and <workspace>/.hmz/flows/
+    - "{env:path}"  # such a file, replaced whole
+    - "{env:path:parent}/.*.hmz-tmp"  # what it is written as first, beside it, then renamed over it
+    - "{env:path}.part.gone.*/**"  # the directories of a tree a person removes in its panels, made writable where one is in the way
+    - ${XDG_CACHE_HOME}/hmz/archives/**  # a flow archive unpacked, by its SHA-256
+    - ${XDG_CACHE_HOME}/hmz/envdrivers/**  # an env driver's dependencies, by `uv`, and an archive downloaded
+    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a harness driver's dependencies, by `uv`
+    - ${XDG_CACHE_HOME}/hmz/files/hmz.*/*  # a file carried over a session: an archive bundled, a trace gathered, the bytes a client writes
+    - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache, and the builds of sdists it makes there
+    - "{harness:home}/{harness:kept-paths}/**"  # a session forked or carried on, not kept in an epic
+    - "{harness:home}/{harness:kept-paths}/**/.*.new"  # what each of its files is written as first, beside it
+  create:
+    - "{route:tmpdir}/hmz-login.*"
+    - ${XDG_CONFIG_HOME}/hmz/**
+    - ${XDG_DATA_HOME}/hmz/**
+    - ${XDG_STATE_HOME}/hmz/**
+    - ${XDG_CACHE_HOME}/hmz/**
+    - ${XDG_CACHE_HOME}/uv/**  # by `uv`
+    - ${XDG_RUNTIME_DIR}/hmz/**
+    - ${TMPDIR}/hmz-{uid}/**
+    - ${TMPDIR}/hmz.*/**
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
+    - ${TMPDIR}/hmz-ssh-{uid}/
+    - /tmp/hmz-ssh-{uid}/  # the ssh env driver's ControlPath directory, where XDG_RUNTIME_DIR leaves too short a socket path
+    - "{workspace}/**"
+    - "{env:path}"  # that file, where it is new; a directory a person makes, or a path one moves something to, in its panels
+    - "{env:path}.part.gone.*"  # a directory a person removes in its panels, moved aside first
+    - "{env:path:ancestor}/"  # each directory missing above it, made by mkdir -p
+    - "{env:path:parent}/.*.hmz-tmp"  # the temporary beside it
+    - "{harness:state}/"  # each directory a harness keeps its state in that is not there yet, made before a fenced turn of it so that the fence grants it
+    - "{harness:runtime}/"  # a store of a harness's own program that its driver names and the CLI fills on its first run, not there yet, directly in its state: made empty before a fenced turn on this machine, so that the fence keeps it to reading
+    - "{harness:home}/{harness:kept-paths}/**"  # a session forked or carried on, not kept in an epic: each of its files not there yet, and each directory missing on the way to one
+    - "{harness:home}/{harness:kept-paths}/**/.*.new"  # what each is written as first, beside it, then linked or renamed into place
+  delete:
+    - "{route:tmpdir}/hmz-login.*"
+    - "{env:path:parent}/.*.hmz-tmp"  # that temporary, where it could not be renamed over the file
+    - "{env:path}"  # a file, link or directory a person removes, or moves elsewhere, in its panels
+    - "{env:path}.part.gone.*/**"  # that directory moved aside, removed whole
+    - ${XDG_DATA_HOME}/hmz/**
+    - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
+    - ${XDG_CACHE_HOME}/hmz/envdrivers/*/.*/**  # an env driver's dependencies half installed
+    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/*/.*/**  # a harness driver's dependencies half installed
+    - ${XDG_CACHE_HOME}/hmz/envdrivers/.downloads/**  # an archive half downloaded
+    - ${XDG_CACHE_HOME}/hmz/files/hmz.*/  # a file carried over a session, with its directory, once its handle ends or the method it was given to has taken it
+    - ${XDG_CACHE_HOME}/uv/**  # by `uv`, pruning its own cache
+    - ${XDG_STATE_HOME}/hmz/**
+    - ~/.local/state/hmz/envs/mirrors/**  # the slurm env driver's sweep, where XDG_STATE_HOME names no absolute path
+    - ${XDG_RUNTIME_DIR}/hmz/**
+    - ${TMPDIR}/hmz-{uid}/**
+    - ${TMPDIR}/hmz.*/**
+    - "{workspace}/**"  # through a local env
+    - "{harness:home}/{harness:kept-paths}/**/.*.new"  # that temporary, once linked into place, or where it could not be put there
+  tmpdir: true
+
+network:
+  outbound:
+    - https://pypi.org:443/pypi/hmz/json
+    - https://{settings:releases}
+    - https://openllmprices.com:443/data/prices.json
+    - https://{settings:prices}
+    - https://o4511914126344192.ingest.us.sentry.io:443
+    - git+https://github.com:443/humanfia/flowverse  # the official flowverse: git ls-remote, clone, fetch
+    - https://github.com:443/{owner}/{repo}  # a flow's repository, or a skill a flow names
+    - "git+https://{flowverse:url}"  # git+<repository> (ls-remote, shallow clone, fetch) or an https:// archive, downloaded through no proxy
+    - "https://{flowverse:url}"
+    - "git+https://{ref:url}"  # git+<repository> (ls-remote --tags, clone of the version installed) or an https:// archive
+    - "https://{ref:url}"
+    - "git+https://{flow:repository}"
+    - "git+https://{env-driver:source}"  # git+<repository> (ls-remote, clone) or an https:// archive, downloaded through no proxy
+    - "https://{env-driver:source}"
+    - "git+https://{harness-driver:source}"  # the same, for `harnessdrivers.install`
+    - "https://{harness-driver:source}"
+    - https://pypi.org:443/simple/**  # by `uv`, for an env driver's dependencies
+    - https://files.pythonhosted.org:443/**  # by `uv`
+    - "https://{uv:index}"  # by `uv`: an index its own configuration names
+    - "git+https://{settings:backup}"  # each backup target
+    - ssh://{settings:runtimes}:*  # ssh runtimes and targets, docker ssh endpoints, swarm nodes
+    - ssh://{rpc:runtime}:*  # an ssh runtime runtimes.check is given unsaved, by the ssh env driver's check
+    - "docker://{settings:runtimes}"  # tcp://{host}:{port}, ssh://..., a context, a Unix socket
+  listen:
+    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
+    - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock
+    - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # local 0600 socket for untrusted connectors (`connector-tcp`, `connector-p2p`) after connector-side TLS-PSK termination and downgrade preamble (asyncapi.yaml `ingress`)
+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock  # the same three, where the machine directory is there
+    - unix://${TMPDIR}/hmz-{uid}/ai-*.sock
+    - unix://${TMPDIR}/hmz-{uid}/ingress.sock
+
+env:
+  read:
+    - HUMANIZE_HOME
+    - XDG_CONFIG_HOME
+    - XDG_DATA_HOME
+    - XDG_STATE_HOME
+    - XDG_CACHE_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR
+    - TEMP
+    - TMP
+    - HOME
+    - PATH
+    - SHELL
+    # dynamic env var pattern: {login:variable} # the exports of the user's login shell, locally or on a stdio destination
+    - UV_TOOL_BIN_DIR
+    - CUDA_VISIBLE_DEVICES
+    - WSL_DISTRO_NAME
+    - DOCKER_HOST
+    - GIT_SSH_COMMAND
+    - GIT_SSH
+    - NO_PROXY
+    - USER
+    - LOGNAME
+    # dynamic env var pattern: {harness:home-var} # each harness's home variable, as its driver's profile names it
+    # dynamic env var pattern: {account:variables} # the variables the ways in of each harness name, an account's `env`
+  write:
+    # dynamic env var pattern: {login:variable} # importing the login environment for serve or the destination's connect
+    # The caller's locations, including absent values, when importing the login environment.
+    - HUMANIZE_HOME
+    - XDG_CONFIG_HOME
+    - XDG_DATA_HOME
+    - XDG_STATE_HOME
+    - XDG_CACHE_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR  # the caller's effective temporary directory when the machine directory uses it
+    - PATH  # the login shell's under serve; and its own as the daemon and each flow runner start, its empty and relative entries dropped, the system's standard search path where it is unset or none is left
+    - HUMANIZE_AICHAN_LINK
+    # dynamic env var pattern: {account:variables} # set from the account; every other of its kind removed
+    # dynamic env var pattern: {harness:home-var} # each harness's home variable, as its driver's profile names it, pointed at a virtual home
+    - GIT_TERMINAL_PROMPT
+    - GIT_SSH_COMMAND
+    - GIT_OPTIONAL_LOCKS
+    - GIT_PAGER
+    - GIT_EDITOR
+    - GIT_AUTHOR_NAME
+    - GIT_AUTHOR_EMAIL
+    - GIT_COMMITTER_NAME
+    - GIT_COMMITTER_EMAIL
+    - GIT_ALLOW_PROTOCOL  # empty, for git looking at the workspace of a run imported here: no transport allowed
+    - GIT_NO_LAZY_FETCH  # the same: nothing a partial clone left out fetched
+    - DOCKER_HOST  # removed, for an endpoint other than the default
+    - DOCKER_CONTEXT
+    - DOCKER_TLS
+    - DOCKER_TLS_VERIFY
+    - DOCKER_CERT_PATH
+    - HOME  # /tmp, in an env's container
+    - NVIDIA_VISIBLE_DEVICES
+    - SSH_ASKPASS_REQUIRE
+
+subprocess:
+  exec:
+    - systemctl  # --user show-environment, to locate an earlier default-path service
+    - ${SHELL}  # sh-family: -ilc for serve, -lc on a stdio destination; csh/tcsh: -l with a command on stdin
+    - /bin/sh
+    - mktemp  # the private file for the csh/tcsh stdio carrier
+    - rm  # unlink that file on its destination
+    - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination
+    - "{python}"  # the installed version check (`-Pc`), the daemon itself (`hmz ctl`) and its detached flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json)
+    - coganchor
+    - "{harness:program}"  # each harness's CLI, as its driver's profile names it (protocol/harnessdriver/effects.yaml names each built-in one's): started for a turn by the engine, and asked its version
+    - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell
+    - ssh
+    - docker
+    - container
+    - sbatch
+    - srun
+    - squeue
+    - sinfo  # the slurm env driver's check
+    - "{target:argv}"  # the first word of an exec:// target's argv, a command run on it
+    - scancel
+    - git
+    - nvidia-smi  # this machine's GPUs, where an environment here is asked for them
+    - uv  # `uv pip install --target`, for an env driver's dependencies
+    - wslpath
+  ipc:
+    - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
+    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # a flow runner dials it, says `runners.hello`, and redials once the daemon has gone
+    - "pipe://{python}"  # a flow runner says on a pipe that it runs, or why it could not
+    - signal://0  # an env driver's sharing.stale, to a machine's humanize.pid label: whether that process still exists, nothing sent
+    - signal://SIGTERM  # to a flow runner's process group, not gone 20 s after it was closed
+    - signal://SIGKILL  # to a flow runner's process group, not gone 20 s after that; to the ssh env driver's check's ssh, where it outlives its time or is cancelled
+    - signal://SIGHUP  # ignored
+    - pipe://ssh  # the ssh env driver's check's output, read; and `ssh -G`'s, which connection sharing reads
+
+system:
+  clock: true
+  random: true
+  hardware:
+    - cpu
+    - memory
+    - gpu
+
+observability:
+  stdout: true  # appended to <machine directory>/daemon.log, or a host.log
+  stderr: true
+  endpoints:
+    - https://o4511914126344192.ingest.us.sentry.io:443  # crash and halt reports, once the user says yes

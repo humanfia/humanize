@@ -109,7 +109,7 @@ Any other is refused with error `426`, and its `data` holds the daemon's `protoc
 
 `rpc.discover` answers the daemon's OpenRPC document: every method, its parameters, its result
 and its errors. The same document is
-[`prot/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/openrpc.json)
+[`protocol/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/protocol/daemon/openrpc.json)
 in the repository. Parameters go by name. `runs.list` reads the epics written down in a
 workspace, which is a folder on the daemon's machine.
 
@@ -258,6 +258,6 @@ answers what it answered the first time, and does not do it twice.
 ## Next
 
 - [Daemon and wire](../reference/daemon.md): routes, secrets, lines and versions.
-- [`prot/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/openrpc.json):
+- [`protocol/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/protocol/daemon/openrpc.json):
   every method and notification.
 - [Drive Humanize from Python](drive-from-python.md): the same work through the SDK.

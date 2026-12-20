@@ -1,4 +1,4 @@
-"""The daemon's methods, prot/daemon/openrpc.json, make an OpenRPC document.
+"""The daemon's methods, protocol/daemon/openrpc.json, make an OpenRPC document.
 
 The two meta-schemas beside this file are `@open-rpc/meta-schema` 1.14.9 and the
 `@json-schema-tools/meta-schema` 1.8.3 it refers to for every schema, as published, so the test
@@ -17,7 +17,7 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT7
 
 ROOT = Path(__file__).resolve().parents[5]
-DOCUMENT = ROOT / "prot" / "daemon" / "openrpc.json"
+DOCUMENT = ROOT / "protocol" / "daemon" / "openrpc.json"
 META = Path(__file__).with_name("openrpc-meta-schema.json")
 SCHEMA_META = Path(__file__).with_name("json-schema-meta-schema.json")
 

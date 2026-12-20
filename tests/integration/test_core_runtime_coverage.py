@@ -1,6 +1,6 @@
 """Every variable the code names, and every host it connects to, the effect manifests name too.
 
-Each unit's `prot/<unit>/effects.yaml` lists the environment variables that unit reads and sets,
+Each unit's `protocol/<unit>/effects.yaml` lists the environment variables that unit reads and sets,
 and the destinations it connects to. Read here against the sources of each program hmz ships --
 `hmz` (the daemon, the command line, the terminal interface, `hmz web`, the flow API, the
 SDK and the env driver API), `coganchor` and the desktop application: a `HUMANIZE_*`, `HMZ_*`
@@ -21,10 +21,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
-PROT = ROOT / "prot"
+PROT = ROOT / "protocol"
 
 #: The sources of every program hmz ships, as source files of each language they are in, each
-#: with the units of `prot/` that program is.
+#: with the units of `protocol/` that program is.
 PROGRAMS = {
     ROOT / "packages" / "hmz-core" / "src" / "hmz": (
         "daemon",

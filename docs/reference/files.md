@@ -163,7 +163,7 @@ Removing the account deletes its directory.
 | `created` | When it was made or last rotated, in UTC to the second: `YYYY-MM-DDTHH:MM:SSZ`. |
 | `used` | When a session last opened with it, written as `created` is, or null if never. |
 
-An entry not in this form, an entry named `local`, and a secret two entries hold admit no session. The schema is [`prot/daemon/schemas/secrets.schema.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/schemas/secrets.schema.json).
+An entry not in this form, an entry named `local`, and a secret two entries hold admit no session. The schema is [`protocol/daemon/schemas/secrets.schema.json`](https://github.com/humanfia/humanize/blob/main/protocol/daemon/schemas/secrets.schema.json).
 
 An `identity/` directory, a `devices.yaml` or an `easytier/` directory an earlier release wrote is left where it is and never read.
 

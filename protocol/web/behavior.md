@@ -1,0 +1,63 @@
+# Behavior Specification: web
+
+## Purpose
+
+Serve the `hmz web` local HTTP and WebSocket interface specified in `protocol/web/openapi.yaml`, enforcing loopback origin checks, optional `Host` allowlists, per-start session key authentication, and strict Content-Security-Policy headers.
+
+## Out of Scope
+
+- `OOS-001`: Accepting unauthenticated HTTP or WebSocket requests when a session key is required by `protocol/web/openapi.yaml`.
+- `OOS-002`: Serving routes or methods absent from `protocol/web/openapi.yaml`.
+- `OOS-003`: Modifying daemon state directly without routing through the daemon JSON-RPC session.
+
+## Requirements
+
+### Requirement: REQ-WEB-001 Loopback client restriction
+
+WHILE bound to a loopback address (`127.0.0.1` or `::1`), the web server SHALL reject any request originating from a non-loopback client IP with HTTP status `403`.
+
+#### Scenario: Non-loopback client rejected
+- **GIVEN** `hmz web` is bound to loopback addresses
+- **WHEN** a request arrives from a non-loopback client address
+- **THEN** the server responds with HTTP `403` and the refusal message declared in `protocol/web/openapi.yaml`
+
+### Requirement: REQ-WEB-002 Allowed Host header enforcement
+
+WHERE `--allow-host` is configured, the web server SHALL reject any HTTP request whose `Host` header does not match an allowed host with HTTP status `403`.
+
+#### Scenario: Disallowed Host header
+- **GIVEN** `hmz web` was started with `--allow-host example.internal`
+- **WHEN** a request arrives with `Host: evil.invalid`
+- **THEN** the server responds with HTTP `403` before checking session cookies or routes
+
+### Requirement: REQ-WEB-003 Per-start cryptographic session key
+
+WHEN `hmz web` starts, the web server SHALL generate a fresh 32-byte random URL-safe base64 key and require that key via query bootstrap or authenticated session cookie before granting access to protected endpoints.
+
+#### Scenario: Missing key on protected endpoint
+- **GIVEN** a running `hmz web` server
+- **WHEN** a client requests a protected route or WebSocket without a valid key or session cookie
+- **THEN** the server denies access with the unauthorized status declared in `protocol/web/openapi.yaml`
+
+### Requirement: REQ-WEB-004 Strict Content-Security-Policy on served pages
+
+The web server SHALL attach the exact Content-Security-Policy header declared in `protocol/web/openapi.yaml` to every served HTML document.
+
+#### Scenario: Fetching the web UI index page
+- **GIVEN** an authenticated request to `/`
+- **WHEN** the server returns the HTML page
+- **THEN** the HTTP response includes the Content-Security-Policy header specified in `protocol/web/openapi.yaml`
+
+## Invariants
+
+### Invariant: INV-WEB-001 OpenAPI contract compliance
+- **Category:** `format`
+- **Verification:** `contract`
+
+The web server SHALL serve only paths, methods, status codes, and headers declared in `protocol/web/openapi.yaml`.
+
+### Invariant: INV-WEB-002 Request check ordering
+- **Category:** `ordering`
+- **Verification:** `contract`
+
+The web server SHALL evaluate loopback client IP checks before `Host` allowlist checks and before session authentication on every incoming request.

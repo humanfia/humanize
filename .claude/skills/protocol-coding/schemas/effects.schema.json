@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/futrime/protocol-coding/main/skills/protocol-coding/schemas/effects.schema.json",
+  "title": "Protocol Coding Outbound Effects Manifest",
+  "description": "Default-deny manifest declaring every external side effect a software unit is permitted to perform across six orthogonal surfaces.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "unit",
+    "filesystem",
+    "network",
+    "env",
+    "subprocess",
+    "system",
+    "observability"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version of the effects manifest."
+    },
+    "unit": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9._-]*$",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Canonical identifier of the governed software unit."
+    },
+    "filesystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["read", "write", "create", "delete", "tmpdir"],
+      "properties": {
+        "read": { "$ref": "#/$defs/nonEmptyStringList" },
+        "write": { "$ref": "#/$defs/nonEmptyStringList" },
+        "create": { "$ref": "#/$defs/nonEmptyStringList" },
+        "delete": { "$ref": "#/$defs/nonEmptyStringList" },
+        "tmpdir": { "type": "boolean" }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outbound", "listen"],
+      "properties": {
+        "outbound": { "$ref": "#/$defs/endpointList" },
+        "listen": { "$ref": "#/$defs/endpointList" }
+      }
+    },
+    "env": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["read", "write"],
+      "properties": {
+        "read": { "$ref": "#/$defs/envVarList" },
+        "write": { "$ref": "#/$defs/envVarList" }
+      }
+    },
+    "subprocess": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exec", "ipc"],
+      "properties": {
+        "exec": { "$ref": "#/$defs/nonEmptyStringList" },
+        "ipc": { "$ref": "#/$defs/endpointList" }
+      }
+    },
+    "system": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clock", "random", "hardware"],
+      "properties": {
+        "clock": { "type": "boolean" },
+        "random": { "type": "boolean" },
+        "hardware": { "$ref": "#/$defs/nonEmptyStringList" }
+      }
+    },
+    "observability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stdout", "stderr", "endpoints"],
+      "properties": {
+        "stdout": { "type": "boolean" },
+        "stderr": { "type": "boolean" },
+        "endpoints": { "$ref": "#/$defs/endpointList" }
+      }
+    }
+  },
+  "$defs": {
+    "nonEmptyStringList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "envVarList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z_][A-Z0-9_]*$"
+      }
+    },
+    "endpointList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9+.-]*://\\S+$"
+      }
+    }
+  }
+}

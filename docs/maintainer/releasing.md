@@ -56,7 +56,7 @@ its notes and the tag's name as its title; nothing is generated.
    other way round.
 3. **builds**: `coganchor` for Linux and macOS on x86-64 and arm64; wheels and sdists for all
    11 Python packages under `packages/` (embedding the four `coganchor` binaries only in
-   `hmz-coganchor`, `@hmz/web-ui` only in `hmz-web`, and `prot/daemon/openrpc.json` in
+   `hmz-coganchor`, `@hmz/web-ui` only in `hmz-web`, and `protocol/daemon/openrpc.json` in
    `hmz-core`, all checked with `twine check --strict`); and the attested apps,
    `humanize-X.Y.Z-macos-universal.dmg` and `humanize-X.Y.Z-windows-x64-setup.exe`, with their
    updates.
@@ -151,7 +151,7 @@ cherry-picked in order with `-x`, in a pull request against `release/X.Y`.
 
 **Checking the package without releasing**: copy in what `publish.yml` copies
 (`rm -rf packages/hmz-web/src/hmz/web/static && cp -R packages/hmz-web-ui/static packages/hmz-web/src/hmz/web/static`
-and `cp prot/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/`), build the workspace packages
+and `cp protocol/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/`), build the workspace packages
 with `uv build --all-packages --no-sources`, then check with
 `uvx --find-links dist --from hmz hmz version`, and remove both copies again.
 

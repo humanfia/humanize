@@ -3,7 +3,7 @@
 The engine writes the journal (:mod:`hmz.runtime.flowing.journaling`) and replays it to pick a
 run up; whatever asks whether a run can be picked up reads it the same way, strictly, as the
 engine goes on from it -- never a journal it would pass over and start afresh from. Its
-records are described there, and stated in `prot/daemon/schemas/resume-journal.schema.json`.
+records are described there, and stated in `protocol/daemon/schemas/resume-journal.schema.json`.
 
 And how any file of JSON lines Humanize appends to is read, the epic's own record among them
 (:func:`framed`): a line ends in a newline, and a last line without one is what a process was

@@ -36,12 +36,12 @@ dev = [
     # The web interface's page is driven in a real browser by `e2e/web`: what it
     # draws and what it sends are only seen there.
     "playwright>=1.55",
-    # prot/daemon/openrpc.json, the daemon's methods, is held to the OpenRPC meta-schema,
+    # protocol/daemon/openrpc.json, the daemon's methods, is held to the OpenRPC meta-schema,
     # which is a JSON Schema; the meta-schema it refers to is registered with jsonschema's own
     # reference resolver.
     "jsonschema>=4.26",
-    # stubtest holds the runtime of `hmz.flows` and `hmz.sdk` to the stubs under prot/flow/
-    # and prot/sdk/, which state every public signature.
+    # stubtest holds the runtime of `hmz.flows` and `hmz.sdk` to the stubs under protocol/flow/
+    # and protocol/sdk/, which state every public signature.
     "mypy>=2.4.1",
     "pre-commit>=4.6.2",
     # The docs' pictures are SVG made from the real interfaces by `e2e/docs`: the
@@ -126,8 +126,9 @@ src = [
 ]
 # The Python in Markdown is left as written: a page lays its blocks out for the reader, and a
 # spec's signatures are the spec. Only `ruff format` with no paths would reach them.
-# And the sample project the end-to-end tests set agents to work on, which is not this one's code.
-extend-exclude = ["*.md", "tests/e2e/sample"]
+# And the sample project the end-to-end tests set agents to work on, which is not this one's code,
+# and the vendored upstream Protocol Coding validator bundled in `.claude/skills/protocol-coding/`.
+extend-exclude = ["*.md", "tests/e2e/sample", ".claude/skills/protocol-coding/scripts"]
 
 [tool.ruff.lint]
 # Everything, less what this codebase has a reason to be without. A rule is off
