@@ -1,5 +1,5 @@
 {
-  "name": "@hmz/sdk",
+  "name": "@humanfia/hmz-sdk",
   "version": "0.0.0",
   "description": "JavaScript / TypeScript JSON-RPC 2.0 and transport client for Humanize daemons",
   "type": "module",

@@ -1,4 +1,4 @@
-# The repository's Rust: `coganchor`, the anchor as one static program, and `humanize`, the
+# The repository's Rust: `coganchor`, the anchor as one static program, and `hmz-desktop`, the
 # desktop app. One lock and one `target/` for both; cargo reads profiles from here alone.
 
 [workspace]

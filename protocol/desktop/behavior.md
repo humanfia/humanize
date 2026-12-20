@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Host Humanize Desktop (`hmz-desktop`) on macOS and Windows, bridging the embedded `@hmz/web-ui` frontend to local, SSH, and WSL daemons through `hmz connector stdio` pipes and enforcing single-instance handoff on macOS while keeping window chrome and visual UI inside the black box.
+Host Humanize Desktop (`hmz-desktop`) on macOS and Windows, bridging the embedded `@humanfia/hmz-web-ui` frontend to local, SSH, and WSL daemons through `hmz connector stdio` pipes and enforcing single-instance handoff on macOS while keeping window chrome and visual UI inside the black box.
 
 ## Out of Scope
 

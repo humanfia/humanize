@@ -2,14 +2,14 @@
 # alone, which a release sets; this one stays 0.0.0, as hmz/pyproject.toml does on `main`.
 
 [package]
-name = "humanize"
+name = "hmz-desktop"
 version = "0.0.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
 
 [lib]
-name = "humanize_lib"
+name = "hmz_desktop_lib"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

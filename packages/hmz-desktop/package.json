@@ -1,9 +1,9 @@
 {
-  "name": "humanize-desktop",
+  "name": "@humanfia/hmz-desktop",
   "private": true,
   "devDependencies": {
-    "@hmz/sdk": "workspace:*",
-    "@hmz/web-ui": "workspace:*",
+    "@humanfia/hmz-sdk": "workspace:*",
+    "@humanfia/hmz-web-ui": "workspace:*",
     "@resvg/resvg-js": "^2.6.2",
     "@tauri-apps/cli": "^2.13.0"
   },

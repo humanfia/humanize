@@ -1,5 +1,5 @@
 /**
- * `@hmz/sdk`: JavaScript / TypeScript JSON-RPC 2.0 and transport client for Humanize daemons.
+ * `@humanfia/hmz-sdk`: JavaScript / TypeScript JSON-RPC 2.0 and transport client for Humanize daemons.
  *
  * Layers, bottom up:
  * - {@link Pipe}: ordered byte carrier abstraction
