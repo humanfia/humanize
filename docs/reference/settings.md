@@ -277,7 +277,7 @@ Each node is either a use node or a balance node, plus routing edges:
 | `use` | string | Use node: routes the turn to this nous. |
 | `balance` | string | Balance node strategy: `shuffle`, `round-robin`, `least-busy`, `latency`, `usage`, or `cost`. |
 | `among` | mapping of nous to integer | Candidate nous for a balance node, mapped to weights of 1 or more. |
-| `spread` | integer, 0 or more | How many candidates a balance node tries before it fails. Default `0`: all of them. |
+| `spread` | integer, 0 or more | How many candidates a balance node tries before it fails. Default `0`: all of them. Candidates skipped before running (for example, an unavailable harness or setting) do not count against `spread`. |
 | `on` | mapping | Edges mapping a fault class (or `*` for any other failure) to the next node ID. |
 | `next` | string | Shorthand for `on` with only `*`. |
 
