@@ -75,7 +75,9 @@ def test_web_artifact_endpoint_streams_inline_safe_and_forces_attachment_for_uns
         assert png.headers["x-content-type-options"] == "nosniff"
         assert png.headers["cache-control"] == "no-store"
         assert png.headers["content-security-policy"] == "default-src 'none'; sandbox"
-        assert png.headers["content-disposition"].startswith('inline; filename="chart.png"')
+        assert png.headers["content-disposition"].startswith(
+            'inline; filename="chart.png"'
+        )
 
         # download=1 forces attachment
         dl = browser.get(

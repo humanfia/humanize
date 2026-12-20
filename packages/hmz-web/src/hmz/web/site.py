@@ -158,7 +158,7 @@ def _content_disposition(name: str, *, inline: bool) -> str:
     )
     encoded = urllib.parse.quote(cleaned, safe="")
     kind = "inline" if inline else "attachment"
-    return f'{kind}; filename="{ascii_safe}"; filename*=UTF-8\'\'{encoded}'
+    return f"{kind}; filename=\"{ascii_safe}\"; filename*=UTF-8''{encoded}"
 
 
 #: The port each scheme a page is served over goes to where an address names none.
@@ -721,9 +721,7 @@ class _Handler(BaseHTTPRequestHandler):
                     int(Code.NOT_FOUND): 404,
                     int(Code.CONFLICT): 409,
                 }
-                raise _Refusal(
-                    why.message, status_map.get(why.code, 502)
-                ) from why
+                raise _Refusal(why.message, status_map.get(why.code, 502)) from why
             handle = str(meta["handle"])
             size = int(meta["size"])
             if not 0 <= size <= _MAX_ARTIFACT_BYTES:

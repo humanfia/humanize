@@ -207,7 +207,9 @@ def test_catalog_and_verified_check_containment_digest_size_and_omission(
     assert omitted_entry.reason == "excluded"
 
 
-def test_media_type_allows_safe_types_and_forces_octet_stream_for_active_types() -> None:
+def test_media_type_allows_safe_types_and_forces_octet_stream_for_active_types() -> (
+    None
+):
     assert artifacts.media_type("plots/chart.png") == "image/png"
     assert artifacts.media_type("report.txt") == "text/plain; charset=utf-8"
     assert artifacts.media_type("summary.json") == "text/plain; charset=utf-8"

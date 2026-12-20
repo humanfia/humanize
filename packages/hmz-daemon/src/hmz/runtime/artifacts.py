@@ -438,7 +438,9 @@ def verified(epic: Path, digest: str) -> tuple[Path, int, list[str]]:
         raise FileNotFoundError(f"artifact {digest} is not registered in {epic.name}")
     path, status, reason = _check_blob(epic, digest, expected_size)
     if status == "missing":
-        raise FileNotFoundError(f"artifact {digest} bytes are not present in {epic.name}")
+        raise FileNotFoundError(
+            f"artifact {digest} bytes are not present in {epic.name}"
+        )
     if status != "present" or path is None:
         raise ValueError(f"artifact {digest} failed verification ({reason})")
     return path, expected_size, names

@@ -102,6 +102,14 @@ UNTYPED = {
         "finds a start by the name its starter gave it, which only that program holds: "
         "`Epics.attempt` of the SDK asks it; a person finds an epic with `hmz epic list`"
     ),
+    "runs.artifacts": (
+        "lists the files an epic kept in its artifacts catalog for the web interface and "
+        "the SDK (`Runs.artifacts`); from a shell, the files live under the epic directory"
+    ),
+    "runs.artifact": (
+        "opens a file handle to stream one verified epic artifact over RPC for the web "
+        "interface's preview/download endpoint and the SDK (`Runs.artifact`)"
+    ),
 }
 
 
