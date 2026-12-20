@@ -71,6 +71,7 @@ The list also completes arguments: flows after `/flow` and `$`, the eleven pages
 | `/flow [flow] [task]` | Set up a flow, or start one on a task. | [Find and install flows](flows.md), [Start an epic](epics.md) |
 | `/epics [@daemon]` | View and manage the epics here, or those of another daemon. | [History and search](history.md) |
 | `/resume` | Resume the last epic here; in a chat, pick an earlier chat. | [Resume a run](resuming.md), [Organise chats](manage-chats.md) |
+| `/unsay [n]` | Withdraw a queued line back into the editor. | [Talk to a running flow](steering.md) |
 | `/stop` | Stop the flow or the chat's turn. | [Stop a run](stopping.md) |
 | `/exit`, `/quit` | Quit. You can leave a running flow running. | [Leave it running and come back](leaving.md) |
 | `/clear` | Clear the current view; in a chat, start a new chat. | [Chat with an agent](chat.md) |

@@ -22,7 +22,7 @@
 // what is new is added, and how it stands, what it waits on and what its box does are only ever
 // the daemon's word.
 
-import { asides, board, outworlders, question, saying } from '../acting.js'
+import { asides, board, outworlders, queuedLines, question, saying } from '../acting.js'
 import { settle } from '../asking/card.js'
 import { call, daemon, given, hash, idOf, refresh } from '../api.js'
 import { go, renamed } from '../app.js'
@@ -828,6 +828,7 @@ export function mount(root, { parts, query }) {
       const focused = typing && document.activeElement === from.text
       dock.querySelector('.composer, .dock-note')?.remove()
       drawn['dock-standing'] = undefined
+      drawn['dock-queued'] = undefined
       if (composer) dock.append(composer)
       if (typing && from.text.value && !to.text.value && !from.node.classList.contains('busy')) {
         const caret = [from.text.selectionStart, from.text.selectionEnd]
@@ -844,6 +845,22 @@ export function mount(root, { parts, query }) {
         dock.append(h('p', { class: 'dock-note' }, pieces('Ended · {resume}', { resume: h('a', { href: hash(`/new?flow=${encodeURIComponent(detail.flow)}&resume=${encodeURIComponent(detail.name)}`) }, t('Resume')) })))
       // Imported from a workspace this machine has not got as it was: why it is not picked up here.
       else if (detail.foreign && !chat) dock.append(h('p', { class: 'dock-note', 'data-hmz': 'foreign' }, t('Imported · not resumable here: {why}', { why: detail.foreign })))
+    })
+    const queued = going && !chat && standing.waiting ? standing.waiting.queued || [] : []
+    region('dock-queued', [queued], () => {
+      dock.querySelector('[data-hmz=queued-lines]')?.remove()
+      if (!queued.length) return
+      const active = reading(mode) && sayToKey ? sayTo : say
+      const list = queuedLines(here, queued, (text) => {
+        if (!active?.text) return
+        active.text.value = text
+        active.text.dispatchEvent(new Event('input', { bubbles: true }))
+        active.text.focus()
+        active.text.setSelectionRange(text.length, text.length)
+      })
+      const box = dock.querySelector('.composer')
+      if (box) box.before(list)
+      else dock.append(list)
     })
     if (chat) drawStanding(detail, going)
   }

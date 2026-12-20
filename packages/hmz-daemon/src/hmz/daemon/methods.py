@@ -43,6 +43,7 @@ _log = logging.getLogger(__name__)
 EPIC = (
     "start",
     "say",
+    "unsay",
     "answer",
     # A read, carrying no `idem`: the HTML of a face a question names.
     "face",

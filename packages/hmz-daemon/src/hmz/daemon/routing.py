@@ -270,9 +270,12 @@ class Router:
         from hmz.reach import unix
         from hmz.rpc.pipe import SocketPipe
 
-        self._listening.settimeout(_TICK)
-        touched = time.monotonic()
         try:
+            try:
+                self._listening.settimeout(_TICK)
+            except OSError:
+                return
+            touched = time.monotonic()
             while not self._done.is_set():
                 # Gone idle, it takes at once whoever connected as it looked, and goes only
                 # where nobody did: a client queued behind the accept is served, not dropped as

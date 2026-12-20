@@ -30,7 +30,7 @@ Write a flow name in a `$` line as `<id>` or `@<flowverse>/<id>`. Add `:<key>` t
 
 ## Slash commands
 
-Type `/` to see the commands that work in the current view and state. If you run one of the fifteen commands where it does not apply, `hmz` refuses it and tells you why.
+Type `/` to see the commands that work in the current view and state. If you run one of the sixteen commands where it does not apply, `hmz` refuses it and tells you why.
 
 | Command | Argument | What it does |
 | --- | --- | --- |
@@ -39,6 +39,7 @@ Type `/` to see the commands that work in the current view and state. If you run
 | `/resume` | none | Outside a chat, resumes the newest resumable epic of this directory. In a chat, opens the list of earlier chats here. Refused while a flow runs. |
 | `/chat` | none | Puts the chat back on screen after a flow was on it. |
 | `/clear` | none | Clears the view on screen. In a chat, starts a new chat; the old one stays in `/resume`. |
+| `/unsay` | `[n]` | Withdraws a queued line not yet claimed by a turn back into the editor (defaults to the last queued line). Hidden when nothing is queued. |
 | `/stop` | none | Stops the running epic for everyone, without asking. In a chat, stops only the open turn. |
 | `/exit` | none | Leaves. With an epic running, asks whether to stop it or detach. |
 | `/quit` | none | Same as `/exit`. |

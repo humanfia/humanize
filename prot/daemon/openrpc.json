@@ -1242,6 +1242,84 @@
       "x-hmz-writes": true
     },
     {
+      "name": "epic.unsay",
+      "summary": "Withdraw a queued line.",
+      "description": "Withdraws a line still waiting in waiting.queued by its id, returning {id, text, to}. Appends an unsaid record and broadcasts the updated waiting snapshot. Refused 409 while no epic is going, on a chat host, where the line was already claimed by a turn, or where no waiting line matches id.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "sub",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Sub"
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "idem",
+          "schema": {
+            "$ref": "#/components/schemas/Idem"
+          }
+        }
+      ],
+      "result": {
+        "name": "unsaid",
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "text",
+            "to"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/UnknownSubscription"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "epic",
+        "sub": "sub"
+      },
+      "x-hmz-writes": true
+    },
+    {
       "name": "epic.answer",
       "summary": "Answer a question, in words or as a value of its schema.",
       "description": "Takes question and exactly one of text and value (value null = not sent). With options, text `n` (1..count, not itself an option) picks the n-th option. With a schema the answer is value or text as JSON and is taken only where it fits; answered.text is it as JSON with `hmz:widget: secret` fields as `***`. One that does not fit is refused 400 DoesNotFit, data {errors: [{path, message}]}; the question stays waiting. First answer wins; a role claimed by another client is refused.",
@@ -11998,7 +12076,7 @@
             }
           }
         ],
-        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event (spent tokens by kind; cost, US dollars they came to, each model's at its own price, at the price list the agent's epic read as it started, or null where it spent none, not every token of them could be priced, the turn names several models without telling apart what each spent, or the agent does not report every token at the model that served it; money, the cost as a line says it, what was priced followed by `+` where not every token could be, `$?` where the price list is unreadable and `` where nothing could be priced), asked, answered, withdrawn (why away|over), shown, said, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how, why, error and fields, as Ending states them; mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls (each row as Status states its calls, `since` for `seconds`), waiting, pending, usage (at most 1/s; run, budget, usage, cost_complete, cost_accounted and api_equivalent, as Status states the last five), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
+        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event (spent tokens by kind; cost, US dollars they came to, each model's at its own price, at the price list the agent's epic read as it started, or null where it spent none, not every token of them could be priced, the turn names several models without telling apart what each spent, or the agent does not report every token at the model that served it; money, the cost as a line says it, what was priced followed by `+` where not every token could be, `$?` where the price list is unreadable and `` where nothing could be priced), asked, answered, withdrawn (why away|over), shown, said, unsaid, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how, why, error and fields, as Ending states them; mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls (each row as Status states its calls, `since` for `seconds`), waiting (queued items carry id, text, by, client, to; given items carry id, agent, text, by, client), pending, usage (at most 1/s; run, budget, usage, cost_complete, cost_accounted and api_equivalent, as Status states the last five), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
       },
       "Ending": {
         "type": "object",

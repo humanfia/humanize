@@ -684,6 +684,8 @@ class _Hosts(_Prompt):
                 str(message.get("key") or ""),
                 self._by(message),
             )
+        elif kind == "unsaid":
+            pass
         elif kind == "refused":
             self.show(f"hmz: {message['because']}", "red")
         elif kind == "unheld":

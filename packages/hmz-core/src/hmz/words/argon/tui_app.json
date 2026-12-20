@@ -798,6 +798,31 @@
    "text": "Stop the turn, and go on with the chat"
   },
   {
+   "wants": "what `/unsay` does: withdraw a queued line back into the editor",
+   "where": "what a slash command is for, beside its name in the list offered as `/` is typed in the terminal interface; one short line, sentence case, no full stop",
+   "text": "Withdraw a queued line back into the editor"
+  },
+  {
+   "wants": "`/unsay` typed when no queued line is waiting: nothing is queued to withdraw",
+   "where": "refusal printed in red in the transcript of the terminal interface, right after the prefix `hmz: `; one sentence, sentence case",
+   "text": "Nothing is queued to withdraw."
+  },
+  {
+   "wants": "`/unsay` given more than one argument: `/unsay` takes at most one number",
+   "where": "refusal printed in red in the transcript of the terminal interface, right after the prefix `hmz: `; one sentence, sentence case",
+   "text": "`/unsay` takes at most one number."
+  },
+  {
+   "wants": "`/unsay` given an invalid or out-of-range index: pick a queued line from 1 to {n}",
+   "where": "refusal printed in red in the transcript of the terminal interface, right after the prefix `hmz: `; one sentence, sentence case",
+   "text": "Pick a queued line from 1 to {n}."
+  },
+  {
+   "wants": "confirmation after `/unsay` withdraws a queued line back into the editor",
+   "where": "dim divider line printed in the transcript of the terminal interface; short phrase, sentence case, no full stop",
+   "text": "Withdrew queued line"
+  },
+  {
    "wants": "what `/chat` does: back to the chat, which went on while a flow was on the screen",
    "where": "what a slash command is for, beside its name in the list offered as `/` is typed in the terminal interface; one short line, sentence case, no full stop",
    "text": "Back to the chat, which went on while a flow was on the screen"
