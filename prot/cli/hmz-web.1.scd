@@ -6,8 +6,9 @@ hmz-web - serve the browser web interface on loopback
 
 # SYNOPSIS
 
-*hmz web* [*--port* _PORT_] [*--origin* _ORIGIN_] [*--no-open*] [*--attached*]
-\[*-t* _NAME_] [*-w* _DIR_] [*--no-color*] [*-q* | *-v*]
+*hmz web* [*--host* _ADDR_] [*--port* _PORT_] [*--origin* _ORIGIN_]
+\[*--allow-host* _HOST_] [*--no-open*] [*--attached*] [*-t* _NAME_] [*-w* _DIR_]
+\[*--no-color*] [*-q* | *-v*]
 
 # DESCRIPTION
 
@@ -22,25 +23,54 @@ Where *hmz-web* is not installed, *hmz web* writes an actionable install hint
 (such as *uv tool install 'hmz[web]'*) to standard error and exits 4 before
 contacting any controller.
 
-It listens on *127.0.0.1* and, where this machine has IPv6, on *::1*, on the
-same port, and on no other address. Unless *--no-open* is given, it opens a
-browser on its address where this machine is macOS or *DISPLAY* or
-*WAYLAND_DISPLAY* is set; otherwise it writes the address to standard output.
-The address carries the key that admits the browser.
+By default (when *--host* is omitted), it listens on *127.0.0.1* and, where
+this machine has IPv6, on *::1*, on the same port, and admits connections from
+loopback addresses alone. When *--host* _ADDR_ is given, it binds that address
+instead; if _ADDR_ is not a loopback address, non-loopback client connections
+are admitted while the key cookie and origin/host admission checks remain
+enforced. When *--allow-host* _HOST_ is given, incoming requests must carry a
+*Host* header matching one of the allowed hosts, or they are refused with 403.
+
+Whenever *--host* names a non-loopback address, or *--allow-host* or *--origin*
+is given, *hmz web* writes a prominent security warning to standard error
+stating that exposing the server beyond loopback or behind a reverse proxy is
+at the operator's own risk and that securing access is the operator's
+responsibility.
+
+Unless *--no-open* is given, it opens a browser on its address where this
+machine is macOS or *DISPLAY* or *WAYLAND_DISPLAY* is set; otherwise it writes
+the address to standard output. The address carries the key that admits the
+browser.
 
 It stops on *SIGINT*, *SIGTERM* or *SIGHUP*, and with *--attached* when
 standard input ends or cannot be read. Stopping it stops no epic.
 
 # OPTIONS
 
+*--host* _ADDR_
+	The IP address (or *localhost*) to listen on, such as *127.0.0.1*, *::1*,
+	*0.0.0.0*, *::*, or a LAN/VPN interface address. Default: loopback
+	(*127.0.0.1* and, where this machine has IPv6, *::1*). Binding a
+	non-loopback address relaxes loopback-only client IP enforcement and
+	writes a security warning to standard error.
+
 *--port* _PORT_
-	The loopback port to listen on, 0 to 65535; 0 is any free port. Default:
-	the port the last *hmz web* listened on, or any free port where that one
-	cannot be bound.
+	The port to listen on, 0 to 65535; 0 is any free port. Default: the port
+	the last *hmz web* listened on, or any free port where that one cannot
+	be bound.
 
 *--origin* _ORIGIN_
 	The origin, *http*[*s*]*://*_HOST_[*:*_PORT_], a reverse proxy that
 	rewrites *Host* serves the page at; requests from it are admitted too.
+	Writes a security warning to standard error.
+
+*--allow-host* _HOST_
+	An allowed *Host* header value, as _HOST_ or _HOST_*:*_PORT_ (for IPv6,
+	*[*_ADDR_*]* or *[*_ADDR_*]:*_PORT_). May be given more than once. When
+	set, requests whose *Host* header does not match an allowed host are
+	refused with 403, and allowed hosts are also admitted alongside
+	*--origin* and *Sec-Fetch-Site*. Writes a security warning to standard
+	error.
 
 *--no-open*
 	Print the address rather than open a browser on it.
@@ -105,4 +135,11 @@ a browser:
 
 ```
 hmz web --port 8080 --origin https://hmz.example.com --no-open
+```
+
+Bind all interfaces on port 8080 behind a reverse proxy, admitting only the
+proxy's *Host* header:
+
+```
+hmz web --host 0.0.0.0 --port 8080 --allow-host hmz.example.com --no-open
 ```

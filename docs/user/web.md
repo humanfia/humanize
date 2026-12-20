@@ -23,7 +23,10 @@ This starts the daemon if none is running, prints the page address, and opens it
 
 | Option | What it does |
 | --- | --- |
+| `--host ADDR` | IP address (or `localhost`) to listen on, such as `127.0.0.1`, `::1`, `0.0.0.0`, `::`, or a LAN/VPN interface IP. Defaults to loopback (`127.0.0.1` and `::1`). Binding a non-loopback address relaxes loopback-only client IP enforcement and prints a security warning to standard error. |
 | `--port PORT` | Listen on this port. `0` picks any free port. Without this option, `hmz web` reuses the last port, or picks a free one the first time or if that port is taken. |
+| `--origin ORIGIN` | Public origin (`http://HOST[:PORT]` or `https://HOST[:PORT]`) of a reverse proxy that rewrites `Host`. Prints a security warning to standard error. |
+| `--allow-host HOST` | Allowed `Host` header (`HOST` or `HOST:PORT`, or `[IPV6][:PORT]`). Repeatable. When set, requests with any other `Host` header are refused with 403. Prints a security warning to standard error. |
 | `--no-open` | Print the address without opening a browser. |
 | `--attached` | Also stop when standard input closes. Use this when a program starts `hmz web` and must not leave it running. |
 
@@ -196,18 +199,22 @@ Each browser (and Humanize Desktop) stores its own interface state locally, sepa
 
 ## Behind a reverse proxy
 
-`hmz web` can sit behind an HTTP or HTTPS reverse proxy such as nginx or Caddy. The proxy must run on the same machine, or reach `hmz web` through a port forwarded to that machine's loopback, because `hmz web` answers loopback connections only. It must also pass WebSocket upgrades for `/rpc` and `/dial`.
+`hmz web` can sit behind an HTTP or HTTPS reverse proxy such as nginx or Caddy. By default `hmz web` listens on loopback (`127.0.0.1` and `::1`) and answers loopback connections only, so a proxy on the same machine (or reaching it through an SSH port forward) works out of the box. If the proxy runs on another host or you want to bind another interface (for example a LAN or VPN interface), pass `--host <ADDR>` (such as `--host 0.0.0.0` or `--host 100.64.0.1`). The proxy must also pass WebSocket upgrades for `/rpc` and `/dial`.
 
-- **The proxy keeps `Host`.** Nothing else is needed. The page's requests are accepted when the browser's `Origin` is `http` or `https` and names the same host and port as `Host`; a missing port counts as 443 for `https` and 80 for `http`. In nginx this is `proxy_set_header Host $http_host;`. Caddy keeps `Host` by default.
-- **The proxy rewrites `Host`.** Tell `hmz web` the public origin: `hmz web --origin https://hmz.example.com`. Requests whose `Origin` is exactly that origin are accepted too. Without `--origin` the page loads but its connection to the daemon is refused with 403.
+- **The proxy keeps `Host`.** Nothing else is needed when listening on loopback. To restrict which `Host` headers are accepted (recommended when binding a non-loopback interface), pass `--allow-host hmz.example.com` (repeatable, accepts `HOST` or `HOST:PORT`). The page's requests are accepted when the browser's `Origin` is `http` or `https` and names the same host and port as `Host` (or matches an `--allow-host` entry); a missing port counts as 443 for `https` and 80 for `http`. In nginx this is `proxy_set_header Host $http_host;`. Caddy keeps `Host` by default.
+- **The proxy rewrites `Host`.** Tell `hmz web` the public origin: `hmz web --origin https://hmz.example.com`. Requests whose `Origin` is exactly that origin are accepted too. Without `--origin` (or `--allow-host`) the page loads but its connection to the daemon is refused with 403.
 
-Open the printed address with the proxy's origin in place of `http://127.0.0.1:<port>`, keeping `/?key=<key>`, for example `https://hmz.example.com/?key=<key>`. The key lets that browser in under that name.
+Open the printed address with the proxy's origin in place of `http://<host>:<port>`, keeping `/?key=<key>`, for example `https://hmz.example.com/?key=<key>`. The key lets that browser in under that name.
 
-A request from any other site is still refused, and `hmz web` never reads `X-Forwarded-Host`, `X-Forwarded-Proto` or `Forwarded`. Anyone who can reach the proxy and has the key acts as you on this machine, so put the proxy's own sign-in in front of it when it is reachable from a network.
+::: warning
+Whenever `--host` is set to a non-loopback address, or `--allow-host` or `--origin` is passed, `hmz web` prints a security warning to standard error. Anyone who can reach the server and has the key acts as you on this machine. Securing access (TLS, authentication, firewall rules, and reverse-proxy configuration) is your responsibility; proceed at your own risk.
+:::
+
+A request from any other site is still refused, and `hmz web` never reads `X-Forwarded-Host`, `X-Forwarded-Proto` or `Forwarded`.
 
 ## Good to know
 
-- `hmz web` accepts connections from the local machine only. To reach it from another computer, forward the port over SSH (for example, `ssh -L 8420:127.0.0.1:8420 you@server`) and open the printed address locally. To serve it under a name of your own over HTTPS, see [Behind a reverse proxy](#behind-a-reverse-proxy). For phones or machines without SSH, see [Use Humanize from a browser and your phone](../tutorials/browser-and-phone.md).
+- By default `hmz web` accepts connections from the local machine only. To reach it from another computer without binding a network interface, forward the port over SSH (for example, `ssh -L 8420:127.0.0.1:8420 you@server`) and open the printed address locally. To bind another interface or serve it under a name of your own over HTTPS, see [Behind a reverse proxy](#behind-a-reverse-proxy). For phones or machines without SSH, see [Use Humanize from a browser and your phone](../tutorials/browser-and-phone.md).
 - If the port passed to `--port` is taken, `hmz web` exits with `hmz: the web interface cannot be served:` and the reason. It also exits with a message if a daemon from an older, incompatible Humanize is running on this machine.
 - Scripts can read the address from standard output: `hmz web --no-open` prints a single line, `hmz web: <address>`. See [CLI](../reference/cli.md).
 - The browser tab title is `Humanize · ` followed by the machine's name.

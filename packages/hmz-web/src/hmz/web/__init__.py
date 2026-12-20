@@ -15,16 +15,25 @@ from __future__ import annotations
 import contextlib
 import html
 import os
+import sys
 import threading
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Sequence
     from pathlib import Path
 
     from .site import Site
 
-__all__ = ["is_origin", "kept_port", "listening", "serve"]
+__all__ = [
+    "is_allowed_host",
+    "is_host",
+    "is_loopback_host",
+    "is_origin",
+    "kept_port",
+    "listening",
+    "serve",
+]
 
 #: The page a browser is opened on, which goes on to the address: the key is in a file only
 #: this account can read rather than on the command line of the browser, which every account
@@ -74,6 +83,72 @@ def is_origin(said: str) -> bool:
     return _origin(said) is not None
 
 
+def is_host(said: str) -> bool:
+    """Whether a text is a valid `--host` listen address.
+
+    Args:
+      said: The text.
+
+    Returns:
+      True for an IPv4 literal, an IPv6 literal, or `localhost`.
+    """
+    from .site import _parse_host  # pyright: ignore[reportPrivateUsage]
+
+    return _parse_host(said) is not None
+
+
+def is_loopback_host(said: str) -> bool:
+    """Whether a listen address is loopback (including empty default and `localhost`).
+
+    Args:
+      said: The text.
+
+    Returns:
+      True for `""`, `localhost`, or a loopback IP address; False otherwise.
+    """
+    if not said:
+        return True
+    from .site import _parse_host  # pyright: ignore[reportPrivateUsage]
+
+    parsed = _parse_host(said)
+    return parsed is not None and parsed[2]
+
+
+def is_allowed_host(said: str) -> bool:
+    """Whether a text is a valid `--allow-host` entry.
+
+    Args:
+      said: The text.
+
+    Returns:
+      True for `<host>[:<port>]` or `[<ipv6>][:<port>]`.
+    """
+    from .site import _allow_host  # pyright: ignore[reportPrivateUsage]
+
+    return _allow_host(said) is not None
+
+
+def _exposure_warning(
+    *, host: str, origin: str, allow_hosts: Sequence[str]
+) -> str | None:
+    """A security warning for non-default exposure, or None for default loopback-only serving."""
+    reasons: list[str] = []
+    if host and not is_loopback_host(host):
+        reasons.append(f"--host {host}")
+    if allow_hosts:
+        reasons.append("--allow-host")
+    if origin:
+        reasons.append("--origin")
+    if not reasons:
+        return None
+    return (
+        f"WARNING: hmz web is running with non-default exposure ({', '.join(reasons)}).\n"
+        "Anyone who can reach this server and obtains the key can act as you on this machine.\n"
+        "Securing access (TLS, authentication, firewall, and reverse-proxy rules) is your "
+        "responsibility; proceed at your own risk."
+    )
+
+
 def _keeps(port: int) -> None:
     """Writes the port listened on, by atomic replacement, where it has changed."""
     if kept_port() == port:
@@ -87,8 +162,14 @@ def _keeps(port: int) -> None:
 
 
 @contextlib.contextmanager
-def listening(*, port: int = 0, origin: str = "") -> Generator[Site]:
-    """The web interface, listening on this machine's loopback for as long as the block runs.
+def listening(
+    *,
+    port: int = 0,
+    origin: str = "",
+    host: str = "",
+    allow_hosts: Sequence[str] = (),
+) -> Generator[Site]:
+    """The web interface, listening for as long as the block runs.
 
     This machine's daemon is reached first, started where none runs. Listening is not
     answering: what answers is :meth:`Site.serve_forever`, on whichever thread calls it, until
@@ -97,6 +178,8 @@ def listening(*, port: int = 0, origin: str = "") -> Generator[Site]:
     Args:
       port: The port to listen on, or 0 for any free one.
       origin: The origin a proxy that rewrites `Host` serves the page at, or "" for none.
+      host: The listen address, or "" for dual-stack loopback.
+      allow_hosts: Allowed `Host` header values, or empty for unrestricted.
 
     Yields:
       The server.
@@ -104,12 +187,12 @@ def listening(*, port: int = 0, origin: str = "") -> Generator[Site]:
     Raises:
       hmz.reach.local.Older: If this machine's daemon is one of an older Humanize.
       OSError: If the daemon cannot be reached, or the port cannot be listened on.
-      ValueError: If the origin is not one.
+      ValueError: If `origin`, `host`, or any entry in `allow_hosts` is invalid.
     """
     from .site import Site
 
     _reaches()
-    site = Site(port, origin)
+    site = Site(port, origin, host=host, allow_hosts=allow_hosts)
     try:
         yield site
     finally:
@@ -140,10 +223,12 @@ def serve(
     stopping: threading.Event,
     port: int | None = None,
     origin: str = "",
+    host: str = "",
+    allow_hosts: Sequence[str] = (),
     shown: Callable[[str], object] = print,
     opened: Callable[[str], object] | None = None,
 ) -> None:
-    """Serves the web interface on this machine's loopback, until it is told to stop.
+    """Serves the web interface until it is told to stop.
 
     Args:
       stopping: The word to stop: a thread of its own waits on it, takes the page that forwards
@@ -156,6 +241,8 @@ def serve(
         of this home listened on -- any free one where that cannot be listened on.
       origin: The origin a proxy that rewrites `Host` serves the page at, as
         `<scheme>://<host>[:<port>]`, or "" for none.
+      host: The IP address (or `localhost`) to listen on, or "" for dual-stack loopback.
+      allow_hosts: Allowed `Host` header values, or empty for unrestricted.
       shown: What the address is said through, once the server is listening. The address
         carries the key a browser is let in with.
       opened: What opens that address in a browser, or None to leave that to whoever reads it.
@@ -163,7 +250,7 @@ def serve(
     Raises:
       hmz.reach.local.Older: If this machine's daemon is one of an older Humanize.
       OSError: If the daemon cannot be reached, or the port cannot be listened on.
-      ValueError: If the origin is not one.
+      ValueError: If `origin`, `host`, or any entry in `allow_hosts` is invalid.
     """
     from .site import Site
 
@@ -172,18 +259,22 @@ def serve(
     _reaches()
     if port is None:
         try:
-            site = Site(kept_port(), origin)
+            site = Site(kept_port(), origin, host=host, allow_hosts=allow_hosts)
         except OSError:
             # The port kept is taken now: any free one.
-            site = Site(0, origin)
+            site = Site(0, origin, host=host, allow_hosts=allow_hosts)
     else:
-        site = Site(port, origin)
+        site = Site(port, origin, host=host, allow_hosts=allow_hosts)
     with contextlib.ExitStack() as made:
         made.callback(site.server_close)
         _keeps(site.port)
         if stopping.is_set():
             # Told to stop while the daemon was reached: nothing to say or open.
             return
+        warning = _exposure_warning(host=host, origin=origin, allow_hosts=allow_hosts)
+        if warning is not None:
+            sys.stderr.write(f"{warning}\n")
+            sys.stderr.flush()
         shown(site.address)
         page: Path | None = None
         if opened is not None:

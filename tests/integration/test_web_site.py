@@ -19,7 +19,7 @@ import yaml
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from hmz.places import state
-from hmz.web import is_origin, kept_port, serve
+from hmz.web import is_allowed_host, is_host, is_origin, kept_port, serve
 from tests.integration.doubles_daemon import WAITS, written
 from tests.integration.doubles_web import PATIENCE, Browser, served
 
@@ -565,3 +565,151 @@ def test_a_page_it_cannot_remove_does_not_keep_it_serving(project: Path) -> None
     assert isinstance(ended[0], OSError)
     assert ended[0].filename == str(pages[0])
     pages[0].rmdir()
+
+
+def test_explicit_host_binding_and_loopback_enforcement(project: Path) -> None:
+    del project
+    with served(host="127.0.0.1") as site:
+        assert site.loopback_only is True
+        assert site.address.startswith(f"http://127.0.0.1:{site.port}/?key=")
+        browser = Browser(site)
+        browser.signs_in()
+        assert browser.get("/here").status == 200
+
+    with served(host="0.0.0.0") as site:  # noqa: S104
+        assert site.loopback_only is False
+        assert site.address.startswith(f"http://0.0.0.0:{site.port}/?key=")
+        # Key cookie and origin checks still apply on non-loopback bindings.
+        stranger = Browser(site)
+        assert stranger.get("/here").status == 401
+        browser = Browser(site)
+        browser.signs_in()
+        assert browser.get("/here").status == 200
+        assert browser.get("/here", Origin="https://evil.example").status == 403
+        assert browser.get("/here", **{"Sec-Fetch-Site": "cross-site"}).status == 403
+
+
+@pytest.mark.skipif(not socket.has_ipv6, reason="no IPv6 here")
+def test_explicit_ipv6_loopback_host_formats_bracketed_address(project: Path) -> None:
+    del project
+    try:
+        with socket.create_server(("::1", 0), family=socket.AF_INET6):
+            pass
+    except OSError:
+        pytest.skip("no IPv6 loopback here")
+    with served(host="::1") as site:
+        assert site.loopback_only is True
+        assert site.address.startswith(f"http://[::1]:{site.port}/?key=")
+        browser = Browser(site, host=f"[::1]:{site.port}", at="::1")
+        browser.signs_in()
+        assert browser.get("/here").status == 200
+
+
+def test_allow_host_restricts_host_header_and_admits_matching_origins(
+    project: Path,
+) -> None:
+    del project
+    with served(
+        allow_hosts=("HMZ.example", "proxy.example:8443", "[::1]:9443")
+    ) as site:
+        # Unlisted Host headers are refused with 403 before sign-in or file serving.
+        disallowed = Browser(site, host="evil.example")
+        refused = disallowed.get("/")
+        assert refused.status == 403
+        assert refused.json() == {
+            "error": "This Host header is not allowed by hmz web."
+        }
+        assert Browser(site).get("/").status == 403
+        assert Browser(site, host="proxy.example").get("/").status == 403
+        assert Browser(site, host="proxy.example:9000").get("/").status == 403
+
+        # Host-only entry matches with or without port, case-insensitively.
+        allowed = Browser(site, host="hmz.example")
+        assert allowed.get("/").status == 200
+        allowed.signs_in()
+        assert allowed.get("/here").status == 200
+        assert (
+            Browser(site, host="hmz.example:8443", cookie=allowed.cookie)
+            .get("/here")
+            .status
+            == 200
+        )
+
+        # Host:port entry matches only that exact port.
+        ported = Browser(site, host="proxy.example:8443", cookie=allowed.cookie)
+        assert ported.get("/here").status == 200
+        assert ported.get("/here", Origin="https://proxy.example:8443").status == 200
+        assert ported.get("/here", Origin="https://hmz.example").status == 200
+        assert ported.get("/here", Origin="https://evil.example").status == 403
+        assert ported.get("/here", **{"Sec-Fetch-Site": "cross-site"}).status == 403
+
+        # IPv6 bracketed entry matches too.
+        v6 = Browser(site, host="[::1]:9443", cookie=allowed.cookie)
+        assert v6.get("/here").status == 200
+        assert v6.get("/here", Origin="https://[::1]:9443").status == 200
+
+        # Cookie is still required even when Host is allowed.
+        assert Browser(site, host="hmz.example").get("/here").status == 401
+
+
+@pytest.mark.parametrize("bad_host", ["not-an-ip", "http://127.0.0.1", "127.0.0.1:80"])
+def test_invalid_host_is_refused_before_listening(bad_host: str) -> None:
+    assert not is_host(bad_host)
+    with (
+        pytest.raises(ValueError, match="is not a listen address"),
+        served(host=bad_host),
+    ):
+        pass
+
+
+@pytest.mark.parametrize(
+    "bad_allow", ["https://hmz.example", "hmz.example/path", "hmz.example:0", "::1"]
+)
+def test_invalid_allow_host_is_refused_before_listening(bad_allow: str) -> None:
+    assert not is_allowed_host(bad_allow)
+    with (
+        pytest.raises(ValueError, match="is not a host"),
+        served(allow_hosts=(bad_allow,)),
+    ):
+        pass
+
+
+def test_security_warning_is_printed_only_for_non_default_exposure(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    del project
+
+    def run_once(
+        *, host: str = "", origin: str = "", allow_hosts: tuple[str, ...] = ()
+    ) -> str:
+        stopping = threading.Event()
+        serve(
+            stopping=stopping,
+            port=0,
+            host=host,
+            origin=origin,
+            allow_hosts=allow_hosts,
+            shown=lambda _: stopping.set(),
+        )
+        return capsys.readouterr().err
+
+    # Default loopback and explicit loopback hosts emit no warning.
+    assert run_once() == ""
+    assert run_once(host="127.0.0.1") == ""
+    assert run_once(host="localhost") == ""
+
+    # Non-loopback --host, --allow-host, and --origin each emit an unmistakable warning.
+    warn_host = run_once(host="0.0.0.0")  # noqa: S104
+    assert "WARNING:" in warn_host
+    assert "--host 0.0.0.0" in warn_host
+    assert "your responsibility" in warn_host
+
+    warn_allow = run_once(allow_hosts=("hmz.example",))
+    assert "WARNING:" in warn_allow
+    assert "--allow-host" in warn_allow
+    assert "your responsibility" in warn_allow
+
+    warn_origin = run_once(origin="https://hmz.example")
+    assert "WARNING:" in warn_origin
+    assert "--origin" in warn_origin
+    assert "your responsibility" in warn_origin

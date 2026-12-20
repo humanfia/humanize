@@ -4,19 +4,24 @@ info:
   version: 4.14.0
   summary: The HTTP server `hmz web` runs for its page.
   description: |
-    The server listens on `127.0.0.1` and, where the machine has IPv6, on `::1`, on one port, and
-    on no other address; port `0` picks one free on both. It does not check `Host`. At each start
-    it makes a fresh key, 32 random bytes in URL-safe base64, and prints the address
-    `http://127.0.0.1:<port>/?key=<key>`. It closes an HTTP connection idle for 60 seconds, but
+    By default the server listens on `127.0.0.1` and, where the machine has IPv6, on `::1`, on
+    one port, and on no other address; port `0` picks one free on both. When `--host` is given,
+    it binds that address instead; a non-loopback `--host` relaxes the loopback-only client IP
+    check. When `--allow-host` is omitted it does not check `Host`; when `--allow-host` is
+    given, every request's `Host` header must match an allowed host. At each start it makes a
+    fresh key, 32 random bytes in URL-safe base64, and prints the address
+    `http://<host>:<port>/?key=<key>`. It closes an HTTP connection idle for 60 seconds, but
     never a WebSocket for being quiet.
 
     Every request is checked in this order, the first failed check answering its refusal:
-    1. a connection not from a loopback address: 403
-       `Open the address hmz web printed, on the machine it runs on.`;
-    2. `GET /?key=`: 303 or 403, as that operation states;
-    3. `/here`, `/rpc` and `/dial` alone: security scheme `admission`, 401 or 403;
-    4. any method but `GET`, on any path: 405 `Only the page's own files are here.`;
-    5. `/rpc` and `/dial` alone: not a WebSocket upgrade, 400 `Open this as a WebSocket.`
+    1. when bound to loopback (the default, or a loopback `--host`), a connection not from a
+       loopback address: 403 `Open the address hmz web printed, on the machine it runs on.`;
+    2. when `--allow-host` is given, a `Host` header that does not match an allowed host: 403
+       `This Host header is not allowed by hmz web.`;
+    3. `GET /?key=`: 303 or 403, as that operation states;
+    4. `/here`, `/rpc` and `/dial` alone: security scheme `admission`, 401 or 403;
+    5. any method but `GET`, on any path: 405 `Only the page's own files are here.`;
+    6. `/rpc` and `/dial` alone: not a WebSocket upgrade, 400 `Open this as a WebSocket.`
 
     A failure the server does not anticipate is refused 500 `Something went wrong here: <why>`,
     its traceback written to standard error alone. A refusal's body is a `Refusal`. Every answer
@@ -200,8 +205,8 @@ components:
         the page, else 403 `Use this server's own page to make this request.`: it carries
         `Sec-Fetch-Site: same-origin`; or, without `Sec-Fetch-Site`, no `Origin`, or an `Origin`
         that is the origin given to `hmz web --origin`, or whose scheme is `http` or `https` and
-        whose host and port are those of `Host`, an absent port being the scheme's default. No
-        other header is read for the origin or the host.
+        whose host and port match an entry of `hmz web --allow-host` or those of `Host`, an absent
+        port being the scheme's default. No other header is read for the origin or the host.
   parameters:
     Upgrade:
       name: Upgrade

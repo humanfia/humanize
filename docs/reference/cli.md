@@ -235,16 +235,18 @@ After the epic ends, the command waits up to 60 seconds for backups, unless stop
 
 ## hmz web
 
-Serve the browser interface for all workspaces until stopped, on `127.0.0.1` and, where the machine has it, on `::1` at the same port, and on nothing else. Prints `hmz web: http://127.0.0.1:<port>/?key=<key>` on stdout.
+Serve the browser interface for all workspaces until stopped. By default listens on `127.0.0.1` and, where the machine has it, on `::1` at the same port, and admits loopback connections only. Prints `hmz web: http://<host>:<port>/?key=<key>` on stdout. Whenever `--host` is non-loopback or `--allow-host` / `--origin` is passed, prints a security warning to stderr stating that securing access is the operator's responsibility.
 
 ```text
-hmz web [--port PORT] [--origin ORIGIN] [--no-open] [--attached]
+hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-open] [--attached]
 ```
 
 | Option | Value | What it does |
 | --- | --- | --- |
-| `--port` | `0` to `65535` | The loopback port. `0` picks any free port. Defaults to the last port `hmz web` used, or any free port if there is none or it is taken. |
-| `--origin` | `http://HOST[:PORT]` or `https://HOST[:PORT]` | The public origin of a reverse proxy that rewrites `Host`. The page's requests are accepted from it too. Any other value is a usage error. See [The browser page](../user/web.md#behind-a-reverse-proxy). |
+| `--host` | IP address or `localhost` | The address to listen on (for example `127.0.0.1`, `::1`, `0.0.0.0`, `::`, or a LAN/VPN IP). Defaults to dual-stack loopback (`127.0.0.1` and `::1`). A non-loopback address relaxes loopback-only client IP enforcement and prints a security warning to stderr. |
+| `--port` | `0` to `65535` | The port to listen on. `0` picks any free port. Defaults to the last port `hmz web` used, or any free port if there is none or it is taken. |
+| `--origin` | `http://HOST[:PORT]` or `https://HOST[:PORT]` | The public origin of a reverse proxy that rewrites `Host`. The page's requests are accepted from it too. Prints a security warning to stderr. Any other value is a usage error. See [The browser page](../user/web.md#behind-a-reverse-proxy). |
+| `--allow-host` | `HOST[:PORT]` or `[IPV6][:PORT]` | An allowed `Host` header value (repeatable). When set, requests with any other `Host` header are refused with 403, and allowed hosts are also admitted alongside `--origin` and `Sec-Fetch-Site`. Prints a security warning to stderr. Any other value is a usage error. |
 | `--no-open` | | Prints the address without opening a browser. |
 | `--attached` | | Stops when standard input closes. |
 

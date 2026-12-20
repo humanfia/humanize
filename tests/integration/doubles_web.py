@@ -25,7 +25,7 @@ from hmz.rpc import Code, Peer, RpcError, hello
 from hmz.web import listening
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Sequence
 
     from hmz.rpc import Call
     from hmz.web.site import Site
@@ -70,13 +70,20 @@ class PagePipe:
 
 
 @contextlib.contextmanager
-def served(origin: str = "") -> Generator[Site]:
+def served(
+    origin: str = "",
+    *,
+    host: str = "",
+    allow_hosts: Sequence[str] = (),
+) -> Generator[Site]:
     """The web interface, answering on a thread of its own until the block ends.
 
     Args:
       origin: The origin a proxy that rewrites `Host` serves its page at, or "" for none.
+      host: The listen address, or "" for dual-stack loopback.
+      allow_hosts: Allowed `Host` header values, or empty for unrestricted.
     """
-    with listening(origin=origin) as site:
+    with listening(origin=origin, host=host, allow_hosts=allow_hosts) as site:
         threading.Thread(
             target=site.serve_forever,
             kwargs={"poll_interval": 0.05},
