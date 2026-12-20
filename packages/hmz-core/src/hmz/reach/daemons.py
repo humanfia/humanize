@@ -1004,7 +1004,7 @@ def _secured(
                 raise
             msg = (
                 "hmz-connector-p2p is not installed; "
-                "install with: uv tool install 'hmz[connector-p2p]'"
+                "install with: uv tool install 'hmz[p2p]'"
             )
             raise ValueError(msg) from None
 
@@ -1268,7 +1268,7 @@ class _Remote:
         there = found.get("hmz", "")
         pinned = self._version != "0.0.0"
         wanted = f"hmz {self._version}" if pinned else "hmz"
-        named = f"hmz=={self._version}" if pinned else "hmz"
+        named = f"hmz[stdio]=={self._version}" if pinned else "hmz[stdio]"
         if not there:
             self._asked()
         elif not pinned or there == self._version:

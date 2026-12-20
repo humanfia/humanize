@@ -26,7 +26,7 @@ Requires macOS 11 or later on Apple silicon or Intel.
    xattr -dr com.apple.quarantine "/Applications/Humanize Desktop.app"
    ```
 
-3. [Install the CLI](#install-the-cli). On macOS, the app installs nothing else.
+3. [Install the CLI](#install-the-cli) with the `stdio` extra (e.g. `uv tool install --python '>=3.13' 'hmz[stdio]'` or `'hmz[all]'`). On macOS, the app installs nothing else.
 
 ### Windows
 
@@ -73,8 +73,8 @@ With `pipx` or `pip`, use Python 3.13 or newer; on an older Python they install 
 
 The default `hmz` install includes the local Unix-socket daemon (`hmz-daemon`), `hmz-coganchor`, and the command line (`hmz-cli`). Install optional extras for interfaces, remote connectors, or Python-packaged agent backends:
 
-- Interfaces and SDK: `[tui]` (`hmz-tui`), `[web]` (`hmz-web`), `[sdk]` (`hmz-sdk`).
-- Remote connectors: `[connector-tcp]` (TLS 1.3 PSK over TCP), `[connector-p2p]` (WebRTC P2P with TLS 1.3 PSK).
+- Interfaces: `[tui]` (`hmz-tui`), `[web]` (`hmz-web`).
+- Transport connectors: `[stdio]` (stdio bridge for Humanize Desktop and SSH/WSL routes), `[tcp]` (TLS 1.3 PSK over TCP), `[p2p]` (WebRTC P2P with TLS 1.3 PSK).
 - Coding agents: `[dsh]`, `[kimi]`, `[litellm]` (see [Coding agents](agents.md)).
 - `[all]` for every extra above, e.g. `uv tool install --python '>=3.13' 'hmz[all]'`.
 

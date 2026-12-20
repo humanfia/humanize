@@ -349,7 +349,6 @@ extraPaths = [
     ".",
     "packages/hmz-core/src",
     "packages/hmz-coganchor/src",
-    "packages/hmz-connector-stdio/src",
     "packages/hmz-daemon/src",
 ]
 reportPrivateUsage = "error"

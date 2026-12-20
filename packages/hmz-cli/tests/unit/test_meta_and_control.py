@@ -103,13 +103,24 @@ def test_connector_list_and_dispatch(
     assert main(["connector", "tcp"]) == 4
     err = capsys.readouterr().err
     assert "hmz-connector-tcp is not installed" in err
-    assert "uv tool install 'hmz[connector-tcp]'" in err
+    assert "uv tool install 'hmz[tcp]'" in err
 
     # Under --json, emits error schema with code 501.
     assert main(["connector", "p2p", "--json"]) == 4
     payload = json.loads(capsys.readouterr().out)
     assert payload["error"]["code"] == 501
     assert "hmz-connector-p2p" in payload["error"]["message"]
+    assert "uv tool install 'hmz[p2p]'" in payload["error"]["message"]
+
+    # Missing stdio connector exits 4 with hmz[stdio] hint.
+    def no_entry_points(*, group: str = "") -> list[Any]:
+        return []
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", no_entry_points)
+    assert main(["connector", "stdio"]) == 4
+    err = capsys.readouterr().err
+    assert "hmz-connector-stdio is not installed" in err
+    assert "uv tool install 'hmz[stdio]'" in err
 
     # Unknown connector exits 2.
     assert main(["connector", "unknown"]) == 2

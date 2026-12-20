@@ -61,7 +61,7 @@ hmz serve
 
 Run `hmz serve` to supervise `hmz ctl` together with any configured connectors in your terminal until you press <kbd>ctrl+c</kbd>. It never exits when idle. Pressing <kbd>ctrl+c</kbd> leaves the hosts running. If you use the Linux login service instead, let runs finish before stopping it.
 
-Pass `--listen` as many times as you need to open TCP or P2P connectors for other machines (requires `hmz[connector-tcp]` or `hmz[connector-p2p]`). Each connector prints one line when it opens. A TCP or P2P listener opens only once this machine holds a secret; until then, `serve` says how to make one:
+Pass `--listen` as many times as you need to open TCP or P2P connectors for other machines (requires `hmz[tcp]` or `hmz[p2p]`). Each connector prints one line when it opens. A TCP or P2P listener opens only once this machine holds a secret; until then, `serve` says how to make one:
 
 ![hmz serve with a TCP listener and no secret yet: it says to make one with hmz secret create <name>](/shots/user-daemon-serve.svg)
 

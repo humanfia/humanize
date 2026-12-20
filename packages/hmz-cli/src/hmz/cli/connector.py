@@ -14,9 +14,9 @@ __all__ = ["KNOWN_CONNECTORS", "connector"]
 
 #: Known built-in connector kinds mapped to (package, extra).
 KNOWN_CONNECTORS: Final[dict[str, tuple[str, str]]] = {
-    "stdio": ("hmz-connector-stdio", "connector-stdio"),
-    "tcp": ("hmz-connector-tcp", "connector-tcp"),
-    "p2p": ("hmz-connector-p2p", "connector-p2p"),
+    "stdio": ("hmz-connector-stdio", "stdio"),
+    "tcp": ("hmz-connector-tcp", "tcp"),
+    "p2p": ("hmz-connector-p2p", "p2p"),
 }
 
 

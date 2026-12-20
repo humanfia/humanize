@@ -25,7 +25,7 @@ _KNOWN_PACKAGES: tuple[str, ...] = (
     "hmz-connector-stdio",
     "hmz-connector-tcp",
     "hmz-connector-p2p",
-    "coganchor",
+    "hmz-coganchor",
 )
 
 

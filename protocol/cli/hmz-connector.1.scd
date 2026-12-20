@@ -23,7 +23,8 @@ process and bridges external clients to this machine's Unix-only controller
 
 Where the package for a requested connector is not installed, *hmz connector*
 writes an actionable install hint (such as
-*uv tool install 'hmz[connector-tcp]'* or *uv tool install 'hmz[connector-p2p]'*)
+*uv tool install 'hmz[stdio]'*, *uv tool install 'hmz[tcp]'*, or
+*uv tool install 'hmz[p2p]'*)
 to standard error and exits 4.
 
 *list*
