@@ -184,10 +184,17 @@ def web(argv: list[str]) -> int:
         description="Serve the web interface on loopback until interrupted.",
     )
     parser.add_argument(
+        "--host",
+        default=None,
+        metavar="ADDR",
+        help="the IP address (or localhost) to listen on; by default loopback "
+        "(127.0.0.1 and ::1); binding a non-loopback address prints a security warning",
+    )
+    parser.add_argument(
         "--port",
         type=_port,
         default=None,
-        help="the port to listen on, on this machine's loopback; 0 picks any free one; "
+        help="the port to listen on; 0 picks any free one; "
         "by default the one the last hmz web listened on",
     )
     parser.add_argument(
@@ -195,7 +202,17 @@ def web(argv: list[str]) -> int:
         action="append",
         default=[],
         help="the origin a reverse proxy that rewrites Host serves the page at, as "
-        "https://<host>[:<port>]; the page's requests are admitted from it too",
+        "https://<host>[:<port>]; the page's requests are admitted from it too; "
+        "prints a security warning",
+    )
+    parser.add_argument(
+        "--allow-host",
+        action="append",
+        default=[],
+        metavar="HOST",
+        help="an allowed Host header value, as <host>[:<port>] or [<ipv6>][:<port>] "
+        "(repeatable); requests with other Host headers are refused with 403; "
+        "prints a security warning",
     )
     parser.add_argument(
         "--no-open",
@@ -233,6 +250,14 @@ def web(argv: list[str]) -> int:
     page = _page()
     if page is None:
         return missing_plugin("web", "hmz-web", "web")
+    host: str = ""
+    if line.host is not None:
+        if not page.is_host(line.host):
+            parser.error(
+                f"argument --host: {line.host} is not a listen address: "
+                "an IP address (such as 127.0.0.1, ::1, 0.0.0.0, ::) or localhost"
+            )
+        host = line.host
     # Each one given is read, as argparse read each, and the last is the one served.
     origins: list[str] = line.origin
     for said in origins:
@@ -240,6 +265,13 @@ def web(argv: list[str]) -> int:
             parser.error(
                 f"argument --origin: {said} is not an origin: http://<host>[:<port>] "
                 "or https://<host>[:<port>]"
+            )
+    allow_hosts: list[str] = line.allow_host
+    for said in allow_hosts:
+        if not page.is_allowed_host(said):
+            parser.error(
+                f"argument --allow-host: {said} is not a host: "
+                "<host>[:<port>] or [<ipv6>][:<port>]"
             )
 
     import webbrowser
@@ -256,6 +288,8 @@ def web(argv: list[str]) -> int:
                 stopping=stopping,
                 port=line.port,
                 origin=origins[-1] if origins else "",
+                host=host,
+                allow_hosts=tuple(allow_hosts),
                 shown=shown,
                 opened=opened,
             )

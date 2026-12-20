@@ -39,11 +39,14 @@ import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz import page
 
 from .bridge import Dials
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 __all__ = ["Site"]
 
@@ -106,6 +109,108 @@ _ADMITTED = frozenset({"/here", "/rpc", "/dial"})
 #: The port each scheme a page is served over goes to where an address names none.
 _DEFAULTS = {"http": 80, "https": 443}
 
+#: Characters allowed in an RFC 1123 hostname label.
+_HOST_CHARS = frozenset(string.ascii_lowercase + string.digits + "-")
+
+#: Bounds for ports and RFC 1123 hostnames in `Host` / `--allow-host`.
+_MAX_PORT = 65535
+_MAX_HOST_LEN = 253
+_MAX_LABEL_LEN = 63
+
+
+def _is_loopback_ip(said: str) -> bool:
+    """Whether an IP literal is a loopback address, including IPv4-mapped IPv6 loopback."""
+    addr = ipaddress.ip_address(said)
+    if addr.is_loopback:
+        return True
+    return (
+        isinstance(addr, ipaddress.IPv6Address)
+        and addr.ipv4_mapped is not None
+        and addr.ipv4_mapped.is_loopback
+    )
+
+
+def _parse_host(said: str) -> tuple[str, int, bool] | None:
+    """A `--host` listen address as `(canonical, address_family, is_loopback)`, or None.
+
+    Accepts IPv4 literals, IPv6 literals, or `localhost`.
+    """
+    if not said or any(ch.isspace() for ch in said):
+        return None
+    if said.lower() == "localhost":
+        return "localhost", socket.AF_INET, True
+    try:
+        addr = ipaddress.ip_address(said)
+    except ValueError:
+        return None
+    family = (
+        socket.AF_INET6 if isinstance(addr, ipaddress.IPv6Address) else socket.AF_INET
+    )
+    loopback = addr.is_loopback or (
+        isinstance(addr, ipaddress.IPv6Address)
+        and addr.ipv4_mapped is not None
+        and addr.ipv4_mapped.is_loopback
+    )
+    return str(addr), family, loopback
+
+
+def _allow_host(said: str) -> tuple[str, int | None] | None:
+    """A `Host` header or `--allow-host` entry as `(host, port)`, or None if malformed.
+
+    Accepts `<host>`, `<host>:<port>`, `[<ipv6>]`, or `[<ipv6>]:<port>`.
+    """
+    if (
+        not said
+        or any(ch.isspace() for ch in said)
+        or "://" in said
+        or "/" in said
+        or "?" in said
+        or "#" in said
+        or "@" in said
+        or said.endswith(":")
+    ):
+        return None
+    try:
+        split = urllib.parse.urlsplit(f"http://{said}")
+        port = split.port
+    except ValueError:
+        return None
+    if (
+        not split.hostname
+        or split.username is not None
+        or split.password is not None
+        or split.path
+        or split.query
+        or split.fragment
+        or (port is not None and not (1 <= port <= _MAX_PORT))
+    ):
+        return None
+    if said.startswith("["):
+        try:
+            addr = ipaddress.IPv6Address(split.hostname)
+        except ValueError:
+            return None
+        return str(addr), port
+    if ":" in split.hostname:
+        return None
+    try:
+        return str(ipaddress.IPv4Address(split.hostname)), port
+    except ValueError:
+        pass
+    host = split.hostname.lower()
+    if len(host) > _MAX_HOST_LEN or host.startswith(".") or host.endswith("."):
+        return None
+    labels = host.split(".")
+    if any(
+        not (1 <= len(label) <= _MAX_LABEL_LEN)
+        or label.startswith("-")
+        or label.endswith("-")
+        or not set(label) <= _HOST_CHARS
+        for label in labels
+    ):
+        return None
+    return host, port
+
 
 def _origin(said: str) -> tuple[str, str, int] | None:
     """An origin as its scheme, host and port, or None for what is not one over HTTP.
@@ -131,7 +236,11 @@ def _origin(said: str) -> tuple[str, str, int] | None:
         or split.fragment
     ):
         return None
-    return split.scheme, split.hostname, port or _DEFAULTS[split.scheme]
+    hostname = split.hostname
+    if ":" in hostname:
+        with contextlib.suppress(ValueError):
+            hostname = str(ipaddress.IPv6Address(hostname))
+    return split.scheme, hostname, port or _DEFAULTS[split.scheme]
 
 
 class _Refusal(Exception):  # noqa: N818 -- what the browser is told, not what went wrong here
@@ -159,42 +268,76 @@ class _Bound(ThreadingHTTPServer):
 class Site(_Bound):
     """The server.
 
-    Listens on IPv4's loopback itself and on IPv6's beside it, on the same port, so that a
-    browser reaching `localhost` by either is answered; a machine with no IPv6 is answered on
-    IPv4's alone.
+    By default listens on IPv4's loopback itself and on IPv6's beside it, on the same port,
+    so that a browser reaching `localhost` by either is answered; a machine with no IPv6 is
+    answered on IPv4's alone. When `host` is given, binds that address instead; a non-loopback
+    `host` relaxes loopback-only client IP enforcement.
 
     Args:
-      port: The port to listen on, or 0 for any free one on both.
+      port: The port to listen on, or 0 for any free one.
       origin: The origin the page is served at by a proxy that rewrites `Host`, as
         `<scheme>://<host>[:<port>]` over `http` or `https`, or "" for none.
+      host: The IP address (or `localhost`) to listen on, or "" for dual-stack loopback.
+      allow_hosts: Allowed `Host` header values, each `<host>[:<port>]` or `[<ipv6>][:<port>]`.
 
     Raises:
       OSError: If the port cannot be listened on.
-      ValueError: If the origin is not one.
+      ValueError: If `origin`, `host`, or any entry in `allow_hosts` is invalid.
     """
 
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, port: int, origin: str = "") -> None:
+    def __init__(
+        self,
+        port: int,
+        origin: str = "",
+        *,
+        host: str = "",
+        allow_hosts: Sequence[str] = (),
+    ) -> None:
         #: The one origin beside its own a request is admitted from.
         self.origin = _origin(origin) if origin else None
         if origin and self.origin is None:
             raise ValueError(f"{origin!r} is not an origin: https://<host>[:<port>]")
+        parsed_hosts: list[tuple[str, int | None]] = []
+        for entry in allow_hosts:
+            parsed = _allow_host(entry)
+            if parsed is None:
+                raise ValueError(
+                    f"{entry!r} is not a host: <host>[:<port>] or [<ipv6>][:<port>]"
+                )
+            parsed_hosts.append(parsed)
+        #: Allowed `Host` header entries; empty means `Host` is not restricted.
+        self.allow_hosts: tuple[tuple[str, int | None], ...] = tuple(parsed_hosts)
         self._beside: _Beside | None = None
         #: Every `/dial` open, closed as the server closes.
         self.dials = Dials()
-        for left in reversed(range(_PORTS)):
-            super().__init__(("127.0.0.1", port), _Handler)
-            try:
-                self._beside = _beside(self)
-                break
-            except OSError:
-                self.server_close()
-                # A port any would do for, free on one loopback and taken on the other: the
-                # next one picked may be free on both.
-                if port or not left:
-                    raise
+        if not host or host.lower() == "localhost":
+            self.bind_host = ""
+            self.loopback_only = True
+            for left in reversed(range(_PORTS)):
+                super().__init__(("127.0.0.1", port), _Handler)
+                try:
+                    self._beside = _beside(self)
+                    break
+                except OSError:
+                    self.server_close()
+                    # A port any would do for, free on one loopback and taken on the other: the
+                    # next one picked may be free on both.
+                    if port or not left:
+                        raise
+        else:
+            parsed_bind = _parse_host(host)
+            if parsed_bind is None:
+                raise ValueError(
+                    f"{host!r} is not a listen address: an IP address or localhost"
+                )
+            bind_addr, family, is_loopback = parsed_bind
+            self.address_family = family
+            self.bind_host = bind_addr
+            self.loopback_only = is_loopback
+            super().__init__((bind_addr, port), _Handler)
         #: The directory the server started in, which `/here` answers.
         self.here = Path.cwd()
         self._key = secrets.token_urlsafe(32)
@@ -211,8 +354,10 @@ class Site(_Bound):
 
     @property
     def address(self) -> str:
-        """Where a browser on this machine reaches it, with the key that lets the browser in."""
-        return f"http://127.0.0.1:{self.port}/?key={self._key}"
+        """Where a browser reaches it, with the key that lets the browser in."""
+        host = self.bind_host or "127.0.0.1"
+        shown = f"[{host}]" if ":" in host else host
+        return f"http://{shown}:{self.port}/?key={self._key}"
 
     @property
     def cookie(self) -> str:
@@ -222,6 +367,30 @@ class Site(_Bound):
     def lets_in(self, key: str) -> bool:
         """Whether a key is the one `address` carries."""
         return secrets.compare_digest(key.encode(), self._key.encode())
+
+    def allows_host(self, header: str) -> bool:
+        """Whether an incoming `Host` header is admitted by `allow_hosts`."""
+        if not self.allow_hosts:
+            return True
+        parsed = _allow_host(header)
+        if parsed is None:
+            return False
+        req_host, req_port = parsed
+        return any(
+            allowed_host == req_host
+            and (allowed_port is None or allowed_port == req_port)
+            for allowed_host, allowed_port in self.allow_hosts
+        )
+
+    def allows_origin_host(self, host: str, port: int) -> bool:
+        """Whether an `Origin`'s host and port match an entry of `allow_hosts`."""
+        if not self.allow_hosts:
+            return False
+        norm_host = host.lower()
+        return any(
+            allowed_host == norm_host and (allowed_port is None or allowed_port == port)
+            for allowed_host, allowed_port in self.allow_hosts
+        )
 
     def serve_forever(self, poll_interval: float = 0.5) -> None:
         """Answers both loopbacks until `shutdown`: IPv6's on a thread of its own.
@@ -362,10 +531,12 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _routes(self, method: str, path: str, query: dict[str, str]) -> None:
         """Answers one request, checking it in order."""
-        if not ipaddress.ip_address(str(self.client_address[0])).is_loopback:
+        if self.site.loopback_only and not _is_loopback_ip(str(self.client_address[0])):
             raise _Refusal(
                 "Open the address hmz web printed, on the machine it runs on.", 403
             )
+        if not self.site.allows_host(self.headers.get("Host", "")):
+            raise _Refusal("This Host header is not allowed by hmz web.", 403)
         if method == "GET" and path == "/" and "key" in query:
             self._signs_in(query["key"])
             return
@@ -427,7 +598,7 @@ class _Handler(BaseHTTPRequestHandler):
         return said in (
             self.site.origin,
             _origin(f"{said[0]}://{self.headers.get('Host', '')}"),
-        )
+        ) or self.site.allows_origin_host(said[1], said[2])
 
     def _signs_in(self, key: str) -> None:
         """Hands a browser that came in with the key a cookie carrying it, and the page."""

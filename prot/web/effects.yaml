@@ -88,6 +88,7 @@ network:
   listen:
     - tcp://127.0.0.1:{arg:port}  # HTTP/1.1 and WebSocket, no TLS; else the kept port, else any
     - tcp://[::1]:{arg:port}  # where this machine has IPv6
+    - tcp://{arg:host}:{arg:port}  # when --host is given
     - udp://*:*  # a p2p route: its signalling (the Mainline DHT) as it is dialled, then ICE, DTLS and SCTP for as long as its connection lasts; and 5353 for mDNS while aioice resolves a candidate
 
 env:
