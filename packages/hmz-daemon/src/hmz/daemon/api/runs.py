@@ -349,8 +349,15 @@ class Runs:
                 Code.NOT_FOUND, f"Epic {ran.name} has no span {ident}."
             ) from why
 
-    def bundled(self, ran: Ran) -> tuple[Path, dict[str, Any]]:
+    def bundled(
+        self, ran: Ran, *, artifacts: bool = False
+    ) -> tuple[Path, dict[str, Any]]:
         """One run as one archive, struck of credentials, in a directory of its own.
+
+        Args:
+          ran: The run.
+          artifacts: Whether to carry the bytes of the files it registered, as well as the
+            records of them.
 
         Returns:
           The archive, `<name>.hmzepic`, whose directory whoever asked removes once done;
@@ -358,10 +365,34 @@ class Runs:
         """
         scratch = files.scratch()
         try:
-            return self.hmz(ran).epics.bundled(ran.at, output=scratch)
+            return self.hmz(ran).epics.bundled(
+                ran.at, output=scratch, artifacts=artifacts
+            )
         except Exception:
             shutil.rmtree(scratch, ignore_errors=True)
             raise
+
+    def artifacts(self, ran: Ran) -> list[dict[str, Any]]:
+        """Lists every registered artifact of one run with its verified availability."""
+        return self.hmz(ran).epics.artifacts(ran.at)
+
+    def artifact(self, ran: Ran, digest: str) -> tuple[Path, int, list[str]]:
+        """Verifies and locates one artifact blob of a run, strictly inside its `artifacts/`.
+
+        Raises:
+          RpcError: 400 for a malformed digest, 404 when not registered or bytes are
+            missing/omitted, 409 when the blob on disk fails size or SHA-256 verification.
+        """
+        from hmz.runtime.artifacts import ArtifactRefused
+
+        try:
+            return self.hmz(ran).epics.artifact(ran.at, digest)
+        except ArtifactRefused as why:
+            raise RpcError(Code.REFUSED, str(why)) from why
+        except FileNotFoundError as why:
+            raise RpcError(Code.NOT_FOUND, str(why)) from why
+        except ValueError as why:
+            raise RpcError(Code.CONFLICT, str(why)) from why
 
     def gathered(
         self, ran: Ran, *, start: str | None, end: str | None, keep: bool
@@ -1280,7 +1311,8 @@ def _span(call: Call) -> dict[str, Any]:
 
 
 def _bundle(call: Call) -> dict[str, Any]:
-    at, manifest = RUNS.bundled(RUNS.named(call.params["name"]))
+    artifacts = bool(call.params.get("artifacts", False))
+    at, manifest = RUNS.bundled(RUNS.named(call.params["name"]), artifacts=artifacts)
     try:
         handle = files.reading(call.peer, at)
     except Exception:
@@ -1292,6 +1324,28 @@ def _bundle(call: Call) -> dict[str, Any]:
         "size": at.stat().st_size,
         "type": BUNDLE,
         "manifest": manifest,
+    }
+
+
+def _artifacts(call: Call) -> dict[str, Any]:
+    return {"artifacts": RUNS.artifacts(RUNS.named(call.params["name"]))}
+
+
+def _artifact(call: Call) -> dict[str, Any]:
+    from hmz.runtime.artifacts import media_type
+
+    ran = RUNS.named(call.params["name"])
+    digest = str(call.params["digest"])
+    path, size, names = RUNS.artifact(ran, digest)
+    shown = names[0] if names else digest
+    handle = files.reading(call.peer, path, owned=False)
+    return {
+        "handle": handle,
+        "name": shown,
+        "names": names,
+        "size": size,
+        "digest": digest,
+        "type": media_type(shown),
     }
 
 
@@ -1383,6 +1437,8 @@ METHODS: Mapping[str, Handler] = {
     "runs.traced": _traced,
     "runs.timeline": _timeline,
     "runs.span": _span,
+    "runs.artifacts": _artifacts,
+    "runs.artifact": _artifact,
     "runs.bundle": _bundle,
     "runs.backup": _backup,
     "runs.import": _import,

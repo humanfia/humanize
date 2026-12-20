@@ -83,6 +83,8 @@ def test_each_family_names_the_methods_it_makes() -> None:
         "runs.traced",
         "runs.timeline",
         "runs.span",
+        "runs.artifacts",
+        "runs.artifact",
         "runs.bundle",
         "runs.backup",
         "runs.import",

@@ -206,7 +206,10 @@ def _span(call: Call) -> None:
 def _export(call: Call) -> None:
     client = call.client
     with local():
-        out = client.runs.export(call.name, call.output)
+        if getattr(call, "artifacts", False):
+            out = client.runs.export(call.name, call.output, artifacts=True)
+        else:
+            out = client.runs.export(call.name, call.output)
     call.answers(
         {"path": str(out.path), "filename": out.filename, "size": out.size},
         [str(out.path)],
@@ -715,6 +718,11 @@ KEPT: Final = (
                 "the file to write, or a directory to write it into; `<name>.hmzepic` "
                 "in the current directory when not given; an existing file is replaced",
                 metavar="FILE",
+            ),
+            Arg(
+                ("--artifacts",),
+                "carry the bytes of the files the run registered, not only the records "
+                "of them",
             ),
         ),
         examples=(

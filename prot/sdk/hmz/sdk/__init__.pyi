@@ -1089,14 +1089,29 @@ class Epics:
     def timeline(self, epic: str) -> Timeline:
         """The epic as an Exomyth timeline; writes nothing."""
 
+    def artifacts(self, epic: str) -> list[dict[str, Any]]:
+        """List the files registered for the epic, with verified availability status."""
+
+    def artifact(self, epic: str, digest: str) -> bytes:
+        """Read and return the verified bytes of one artifact blob of the epic.
+
+        Raises:
+            Refused: Malformed digest (code 400), unregistered/missing/omitted artifact
+                (code 404), or blob failing size/digest verification (code 409).
+        """
+
     def bundled(
-        self, epic: str, *, output: str | os.PathLike[str]
+        self,
+        epic: str,
+        *,
+        output: str | os.PathLike[str],
+        artifacts: bool = False,
     ) -> tuple[Path, dict[str, Any]]:
         """Write the epic, credentials struck out, as one `.hmzepic`; return its path and manifest.
 
         `output` is the file, or a directory to write `<name>.hmzepic` into: one there
         is, or a path ending in a separator. Its directories are made; a file already
-        there is replaced.
+        there is replaced. Pass `artifacts=True` to carry registered artifact bytes too.
         """
 
     def imported(self, archive: str | os.PathLike[str]) -> str:

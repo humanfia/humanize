@@ -167,6 +167,8 @@ Only one question stays open at a time. Press <kbd>esc</kbd>, click elsewhere, m
 
 Chats and epics have a right-hand side panel for details, files, changes, a terminal, and side questions. See [Files, changes and terminal](environment-panels.md) and [Ask a side question](side-questions.md).
 
+When a flow registers artifacts for an epic, the epic's **Details** pane lists them under **Artifacts** with inline preview for safe image and plain-text types and a **Download** button. For an imported epic whose archive intentionally omitted artifact bytes (exported without `--artifacts`), each affected artifact is marked clearly as omitted.
+
 Click a pane's button in the top bar to open or close it. The browser remembers whether you left the panel open or shut. Opening a second panel closes the first only if the central view would shrink below 480 pixels.
 
 ## Use on narrow windows and touch screens

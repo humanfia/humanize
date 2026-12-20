@@ -71,6 +71,7 @@ class _Open:
     path: Path
     size: int
     writes: bool = False
+    owned: bool = True
     name: str = ""
     written: int = 0
     used: float = field(default_factory=time.monotonic)
@@ -97,20 +98,22 @@ def scratch() -> Path:
     return places.scratch(places.cache() / _HELD)
 
 
-def reading(peer: Peer, path: Path) -> str:
-    """Makes a read handle of a file, the file and its directory the handle's own.
+def reading(peer: Peer, path: Path, *, owned: bool = True) -> str:
+    """Makes a read handle of a file.
 
-    The directory the file is in is removed with the handle: give it a directory of its own
-    (:func:`scratch`).
+    When `owned` is True (the default), the directory the file is in is removed with the
+    handle: give it a directory of its own (:func:`scratch`). When `owned` is False, the
+    handle reads an existing file in place and removes nothing when it ends.
 
     Args:
       peer: The session it belongs to.
       path: The file.
+      owned: Whether the handle owns `path.parent` and removes it on close.
 
     Returns:
       The handle.
     """
-    return _made(_Open(peer, path, path.stat().st_size))
+    return _made(_Open(peer, path, path.stat().st_size, owned=owned))
 
 
 def taken(call: Call, handle: str) -> tuple[str, Path]:
@@ -217,7 +220,8 @@ def _end(handle: str, peer: Peer) -> None:
             return
         del _open[handle]
     with one.lock:
-        shutil.rmtree(one.path.parent, ignore_errors=True)
+        if one.owned:
+            shutil.rmtree(one.path.parent, ignore_errors=True)
 
 
 def _still(handle: str, one: _Open, *, drop: bool = False) -> None:

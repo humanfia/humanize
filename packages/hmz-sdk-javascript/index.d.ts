@@ -144,6 +144,30 @@ export interface ConnectOptions {
   install?: boolean;
 }
 
+/** Availability status of a registered epic artifact on the daemon. */
+export type ArtifactStatus = "present" | "omitted" | "missing" | "damaged";
+
+/** One registered artifact returned by {@link Client.artifacts} (`runs.artifacts`). */
+export interface ArtifactEntry {
+  name: string;
+  size: number;
+  digest: string;
+  available: boolean;
+  status: ArtifactStatus;
+  type: string;
+  reason?: string;
+}
+
+/** Verified artifact metadata and bytes returned by {@link Client.artifact}. */
+export interface ArtifactContent {
+  name: string;
+  names: string[];
+  digest: string;
+  size: number;
+  type: string;
+  bytes: Uint8Array;
+}
+
 /** A resumable daemon subscription returned by {@link Client.attach} or {@link Client.notices}. */
 export interface Subscription {
   /** Current subscription id on the active session, or `null` when detached. */
@@ -284,6 +308,18 @@ export class Client {
     params?: Record<string, unknown>,
     options?: CallOptions,
   ): Promise<unknown>;
+  /**
+   * Lists the files an epic registered (`runs.artifacts`), with verified availability status.
+   */
+  artifacts(name: string, options?: CallOptions): Promise<ArtifactEntry[]>;
+  /**
+   * Opens and reads one verified artifact blob (`runs.artifact` + chunked `files.read`).
+   */
+  artifact(
+    name: string,
+    digest: string,
+    options?: CallOptions,
+  ): Promise<ArtifactContent>;
   /**
    * Attaches to an epic (`epic.attach`), delivering `epic.event` messages to `told` and
    * automatically re-attaching with `since` across reconnections or lag.

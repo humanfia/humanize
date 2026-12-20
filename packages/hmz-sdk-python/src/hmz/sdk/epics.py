@@ -491,8 +491,22 @@ class Epics:
         with self._client() as client:
             return Timeline(self._client, epic, client.runs.timeline(epic))
 
+    def artifacts(self, epic: str) -> list[dict[str, Any]]:
+        """Lists the files registered for an epic, with verified availability status."""
+        with self._client() as client:
+            return client.runs.artifacts(epic)
+
+    def artifact(self, epic: str, digest: str) -> bytes:
+        """Reads and returns the verified bytes of one artifact blob of an epic."""
+        with self._client() as client:
+            return client.runs.artifact(epic, digest)
+
     def bundled(
-        self, epic: str, *, output: str | os.PathLike[str]
+        self,
+        epic: str,
+        *,
+        output: str | os.PathLike[str],
+        artifacts: bool = False,
     ) -> tuple[Path, dict[str, Any]]:
         """Writes one whole epic, credentials struck out, as one `.hmzepic` of this machine.
 
@@ -501,6 +515,8 @@ class Epics:
           output: The file to write, or a directory to write `<name>.hmzepic` into -- one
             there is, or a path ending in a separator. Its directories are made; a file
             already there is replaced.
+          artifacts: Whether to carry the bytes of the files the run registered, as well as
+            the records of them.
 
         Returns:
           Where it was written, and its manifest as it was written into it.
@@ -509,7 +525,7 @@ class Epics:
           OSError: If the file cannot be written.
         """
         with self._client() as client:
-            packed = client.runs.bundle(epic)
+            packed = client.runs.bundle(epic, artifacts=artifacts)
             said = os.fspath(output)
             to = Path(said)
             if to.is_dir() or said.endswith(("/", os.sep)):

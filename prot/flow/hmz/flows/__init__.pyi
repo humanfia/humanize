@@ -63,6 +63,7 @@ __all__ = [
     "AntigravityAgent",
     "AppleContainerEnv",
     "AppleContainerEnvPool",
+    "Artifacts",
     "AskUserHookAgentMixin",
     "AskUserHookParams",
     "AskUserHookResult",
@@ -384,8 +385,40 @@ class FlowParams(pydantic.BaseModel):
 
 # Flow context and state
 
+class Artifacts(Protocol):
+    """The files a flow produced, and where it registers them.
+
+    The bytes are kept once per distinct content, so the same file registered twice is one
+    file on disk, remembered as two registrations. A run may register at most 256 files,
+    64 MiB each, and 256 MiB of distinct bytes in all.
+    """
+
+    def add(self, name: str, data: bytes) -> None:
+        """Registers one file this call produced, to be carried with the run.
+
+        Args:
+          name: What to call the file, as a reader is shown it. A name, not a path: `/`
+            separates the parts the tool that made it names, and a character that is not
+            drawn -- a control character or a direction override -- is refused.
+          data: Its bytes. Registered again, the same bytes are kept once and counted once.
+
+        Raises:
+          FlowRuntimeError: If the run cannot take it: a name that is not a name, more
+            than 64 MiB for one file, more than 256 registrations, or more than 256 MiB
+            of distinct bytes.
+        """
+
 class FlowContext(Protocol):
     """The context of one flow call; each call has its own."""
+
+    @property
+    def artifacts(self) -> Artifacts:
+        """Where this call registers the files it produced.
+
+        They are carried with the epic: kept beside its record, named by the SHA-256 of
+        their bytes, and carried in a bundle only when whoever exports it asks for the
+        bytes as well as the records.
+        """
 
     @property
     def attempt(self) -> str:

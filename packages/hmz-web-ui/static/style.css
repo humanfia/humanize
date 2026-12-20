@@ -8548,3 +8548,72 @@ pre.ask-plain {
     padding-right: calc(var(--control-h-sm) + 2 * var(--space-8));
   }
 }
+
+/* Registered epic artifacts list, inline preview, and omitted-bytes status */
+.artifacts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.artifact-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.artifact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.artifact-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.artifact-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifact-size {
+  font-size: var(--text-xs, 12px);
+}
+
+.artifact-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-shrink: 0;
+}
+
+.artifact-status {
+  font-size: var(--text-xs, 12px);
+  flex-shrink: 0;
+}
+
+.artifact-preview {
+  padding-top: var(--space-4);
+}
+
+.artifact-preview-img {
+  display: block;
+  max-width: 100%;
+  max-height: 280px;
+  border-radius: var(--radius-sm, 4px);
+}
+
+.artifact-preview-text {
+  max-height: 240px;
+  overflow: auto;
+  margin: 0;
+}
