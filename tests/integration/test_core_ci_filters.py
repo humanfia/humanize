@@ -33,10 +33,8 @@ ROOT = Path(__file__).resolve().parents[2]
 #: The cross-package integration tests.
 HERE = Path(__file__).parent
 
-#: The workflow that holds the filters, and the file that holds the shards the `tests` job runs
-#: them in.
+#: The workflow that holds both the path filters and the shard layouts.
 SUITE = ROOT / ".github/workflows/_suite.yml"
-SHARDS = ROOT / ".github/test-shards.yml"
 
 #: Cross-package integration topics, as `tests/integration/test_<topic>_*.py` names them.
 TOPICS = tuple(sorted({p.name.split("_")[1] for p in HERE.glob("test_*_*.py")}))
@@ -355,7 +353,9 @@ def test_the_page_runs_when_the_prot_its_tests_read_changed() -> None:
 
 
 def test_every_suite_runs_in_one_shard() -> None:
-    layouts = yaml.safe_load(SHARDS.read_text())
+    workflow = yaml.safe_load(SUITE.read_text())
+    step = next(s for s in workflow["jobs"]["plan"]["steps"] if s.get("id") == "run")
+    layouts = yaml.safe_load(step["env"]["TEST_SHARDS"])
     # `plan` reads a Linux shard's suites as the keys of a map of their times, and a macOS
     # shard's as a list of their names.
     assert all(isinstance(shard, dict) for shard in layouts["shards"]), (
