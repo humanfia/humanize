@@ -74,9 +74,11 @@ open, once for each attempt; when the newest run passes, it closes the issue. On
 on `main` speaks. When its first attempt ended so only because no runner took its jobs, as
 GitHub's own annotation on each of them says, `_alert.yml` reruns the failed jobs once instead,
 notes the rerun in its job summary and posts nothing; a rerun it cannot make or confirm, and a
-second attempt that fails too, are told in the issue. It posts only fixed text with the run's id,
-attempt, commit, conclusion and URL, each checked against its form first: which jobs did not
-pass, and why, is on the run's page.
+second attempt that fails too, are told in the issue. Core fields (run id, attempt, commit sha,
+conclusion, URL) are validated against their exact form before posting; the issue also includes a
+sanitized, bounded summary of the trigger, commit subject, job pass/fail/cancel/skip counts,
+unsuccessful jobs (with direct links and failed step names), and up to three failure annotations
+per job (degrading gracefully if optional API lookups fail).
 
 ## Caches
 
