@@ -5,10 +5,11 @@
 # it opens an issue, or comments on the one that is open, once for that attempt; a pass closes the
 # issue. So an older run never speaks for `main`, and an alert that GitHub drops while another waits
 # loses nothing: the one that runs does the same look, and the newest run's own end triggers one
-# after it. What it posts is fixed text and the run's id, attempt, commit, conclusion and URL, each
-# checked against its form first; which jobs failed, and why, is read on the run. A first attempt
-# that ended so only because no runner took its jobs, as GitHub's own annotation on each says, has
-# its failed jobs rerun once instead, with nothing posted.
+# after it. Core fields (run id, attempt, commit sha, conclusion, URL) are validated against their
+# form first; structured details (commit subject, trigger, job summary, unsuccessful jobs/steps,
+# and failure annotations) are read via the GitHub API, sanitized, bounded, and degrade gracefully
+# if optional lookups fail. A first attempt that ended so only because no runner took its jobs, as
+# GitHub's own annotation on each says, has its failed jobs rerun once instead, with nothing posted.
 # docs/maintainer/ci.md has the rest.
 #
 # `workflow_run` runs this file as it is on `main`, with a token that can write, whatever the run it

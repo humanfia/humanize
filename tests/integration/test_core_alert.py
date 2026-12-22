@@ -166,7 +166,7 @@ elif method == "GET" and ran and len(parts) == 3:
                              conclusion=None)
         json.dump(world, open(os.environ["WORLD"], "w"))
     body = runs[parts[2]]
-elif method == "GET" and ran and parts[3:] == ["attempts", "1", "jobs"]:
+elif method == "GET" and ran and len(parts) == 6 and parts[3] == "attempts" and parts[5] == "jobs":
     jobs = world["jobs"].get(parts[2], [])
     page = jobs if paginate else jobs[: int(asks.get("per_page", 30))]
     body = {"total_count": len(jobs), "jobs": page}
@@ -221,23 +221,52 @@ def run(
     }
 
 
-def red(conclusion: str, *, attempt: int = 1, number: int = RUN, sha: str = SHA) -> str:
+def red(
+    conclusion: str,
+    *,
+    attempt: int = 1,
+    number: int = RUN,
+    sha: str = SHA,
+    event: str = "schedule",
+    subject: str = "",
+    jobs_summary: str = "0 passed, 0 failed, 0 cancelled, 0 skipped",
+    unsuccessful: str = "",
+) -> str:
     """What the issue says first, and each comment after, of run `number` ended so."""
-    return (
-        f"The newest full-check.yml run on main, on commit {sha}, ended with the conclusion"
-        f" {conclusion} (run {number} attempt {attempt}):"
-        f" https://github.com/{REPOSITORY}/actions/runs/{number}\n\n"
-        "Which jobs did not pass, and why, is on the run's page, where a job that no"
-        " runner took can be rerun. This issue is closed once the newest full-check.yml run"
-        " on main passes."
+    commit_line = (
+        f"- **Commit**: [`{sha[:7]}`](https://github.com/{REPOSITORY}/commit/{sha})"
     )
+    if subject:
+        commit_line += f" — `{subject}`"
+    lines = [
+        (
+            f"The newest `full-check.yml` run on `main` ended with **{conclusion}**"
+            f" (run {number} attempt {attempt})."
+        ),
+        "",
+        f"- **Run**: https://github.com/{REPOSITORY}/actions/runs/{number}",
+        commit_line,
+    ]
+    if event:
+        lines.append(f"- **Trigger**: `{event}`")
+    lines.append(f"- **Jobs**: {jobs_summary}")
+    if unsuccessful:
+        lines.extend(["", "### Unsuccessful jobs", "", unsuccessful])
+    lines.extend(
+        [
+            "",
+            "This issue is closed once the newest `full-check.yml` run on `main` passes.",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def passed(attempt: int) -> str:
     """What the step says on the open issue as it closes it, for run :data:`RUN` passing."""
     return (
-        f"The newest full-check.yml run on main, on commit {SHA}, passed (run {RUN} attempt"
-        f" {attempt}): https://github.com/{REPOSITORY}/actions/runs/{RUN}"
+        f"The newest `full-check.yml` run on `main`, on commit"
+        f" [`{SHA[:7]}`](https://github.com/{REPOSITORY}/commit/{SHA}), passed"
+        f" (run {RUN} attempt {attempt}): https://github.com/{REPOSITORY}/actions/runs/{RUN}"
     )
 
 
@@ -605,13 +634,14 @@ def test_a_first_attempt_no_runner_took_is_rerun_once_with_nothing_posted(
     ]
     assert rerun.summary == rerun_note(number=ACCEPTANCE, sha=ACCEPTANCE_SHA)
     assert (waiting.status, waiting.posted, waiting.summary) == (0, [], "")
-    assert told.posted == [
-        (
-            "POST",
-            "issues/1/comments",
-            {"body": red("failure", attempt=2, number=ACCEPTANCE, sha=ACCEPTANCE_SHA)},
-        )
-    ]
+    assert told.posted[0][0] == "POST"
+    assert told.posted[0][1] == "issues/1/comments"
+    told_body = told.posted[0][2]["body"]
+    assert f"(run {ACCEPTANCE} attempt 2)" in told_body
+    assert "18 passed, 0 failed, 2 cancelled, 0 skipped" in told_body
+    assert "suite / desktop" in told_body
+    assert "suite / tests (macos-latest, agents)" in told_body
+    assert "no runner acquired" in told_body
     assert (told.status, told.summary) == (0, "")
 
 
@@ -719,9 +749,11 @@ def test_only_a_first_attempt_no_runner_took_is_rerun(
     said = github.alert()
 
     assert said.status == 0, said.printed
-    assert said.posted == [
-        ("POST", "issues", {"title": TITLE, "body": red("failure", attempt=attempt)})
-    ]
+    assert len(said.posted) == 1
+    assert said.posted[0][0] == "POST"
+    assert said.posted[0][1] == "issues"
+    assert said.posted[0][2]["title"] == TITLE
+    assert f"(run {RUN} attempt {attempt})" in said.posted[0][2]["body"]
     assert said.summary == ""
 
 
@@ -761,10 +793,12 @@ def test_a_rerun_not_made_or_not_confirmed_is_told_in_the_issue(
     said = github.alert()
 
     assert said.status == 0, said.printed
-    assert said.posted == [
-        *reran,
-        ("POST", "issues", {"title": TITLE, "body": red("failure")}),
-    ]
+    assert said.posted[:-1] == reran
+    assert said.posted[-1][0] == "POST"
+    assert said.posted[-1][1] == "issues"
+    assert said.posted[-1][2]["title"] == TITLE
+    assert f"(run {RUN} attempt 1)" in said.posted[-1][2]["body"]
+    assert "no runner acquired" in said.posted[-1][2]["body"]
     assert (said.summary, said.slept) == ("", slept)
 
 
@@ -799,3 +833,146 @@ def test_an_attempt_told_already_is_not_rerun(github: GitHub) -> None:
     said = github.alert()
 
     assert (said.status, said.posted, said.summary) == (0, [], ""), said.printed
+
+
+def test_red_issue_lists_unsuccessful_jobs_steps_and_failure_annotations(
+    github: GitHub,
+) -> None:
+    github.runs = [
+        run(
+            "failure",
+            event="workflow_dispatch",
+            head_commit={"message": "fix(core): tighten rpc timeout\n\nLonger body."},
+        )
+    ]
+    github.jobs = {
+        RUN: [
+            job(10, conclusion="success", runner=1, name="suite / static"),
+            job(11, conclusion="skipped", runner=0, name="suite / desktop"),
+            job(
+                12,
+                conclusion="failure",
+                runner=2,
+                name="suite / tests (macos-latest, tui)",
+                steps=[
+                    {"name": "uv sync", "conclusion": "success"},
+                    {
+                        "name": "pytest, a package or a topic at a time",
+                        "conclusion": "failure",
+                    },
+                ],
+            ),
+            job(
+                13,
+                conclusion="cancelled",
+                runner=0,
+                name="suite / coganchor (macos-latest)",
+            ),
+        ]
+    }
+    github.annotations = {
+        12: [
+            {
+                "annotation_level": "failure",
+                "message": "Process completed with exit code 1.",
+            },
+            {
+                "annotation_level": "failure",
+                "path": "tests/integration/test_tui_themes.py",
+                "start_line": 42,
+                "message": "AssertionError: theme preset mismatch",
+            },
+            {
+                "annotation_level": "failure",
+                "path": ".github",
+                "start_line": 1,
+                "message": "second failure",
+            },
+            {"annotation_level": "failure", "message": "third failure"},
+            {"annotation_level": "failure", "message": "fourth failure (capped)"},
+            {"annotation_level": "warning", "message": "ignored warning"},
+        ],
+        13: failure(NO_RUNNER),
+    }
+
+    said = github.alert()
+
+    assert said.status == 0, said.printed
+    assert len(said.posted) == 1
+    body = said.posted[0][2]["body"]
+    assert f"- **Run**: https://github.com/{REPOSITORY}/actions/runs/{RUN}" in body
+    assert (
+        f"- **Commit**: [`{SHA[:7]}`](https://github.com/{REPOSITORY}/commit/{SHA})"
+        " — `fix(core): tighten rpc timeout`"
+    ) in body
+    assert "- **Trigger**: `workflow_dispatch`" in body
+    assert "- **Jobs**: 1 passed, 1 failed, 1 cancelled, 1 skipped" in body
+    assert (
+        f"- [`suite / tests (macos-latest, tui)`]"
+        f"(https://github.com/{REPOSITORY}/actions/runs/{RUN}/job/12)"
+        " (`failure`) — failed step: `pytest, a package or a topic at a time`"
+    ) in body
+    assert (
+        "  - `tests/integration/test_tui_themes.py:42`: `AssertionError: theme preset mismatch`"
+        in body
+    )
+    assert "  - `second failure`" in body
+    assert "  - `third failure`" in body
+    assert "fourth failure" not in body
+    assert "Process completed with exit code 1." not in body
+    assert "ignored warning" not in body
+    assert (
+        f"- [`suite / coganchor (macos-latest)`]"
+        f"(https://github.com/{REPOSITORY}/actions/runs/{RUN}/job/13)"
+        " (`cancelled`, no runner acquired)"
+    ) in body
+
+
+def test_red_issue_sanitizes_untrusted_text_and_caps_jobs(github: GitHub) -> None:
+    github.runs = [
+        run(
+            "failure",
+            head_commit={"message": "fix: ping @alice and `rm -rf`"},
+        )
+    ]
+    github.jobs = {
+        RUN: [
+            job(
+                100 + idx,
+                conclusion="failure",
+                runner=idx + 1,
+                name=f"job [#{idx}] @bob `cmd`",
+            )
+            for idx in range(12)
+        ]
+    }
+    long_msg = "line1\nline2\t@charlie `evil` " + ("x" * 250)
+    github.annotations = {100: failure(long_msg)}
+
+    said = github.alert()
+
+    assert said.status == 0, said.printed
+    body = said.posted[0][2]["body"]
+    assert "@alice" not in body
+    assert "@bob" not in body
+    assert "@charlie" not in body
+    assert "`fix: ping @ alice and 'rm -rf'`" in body
+    assert "[`job (#0) @ bob 'cmd'`]" in body
+    assert "line1 line2 @ charlie 'evil' " in body
+    assert "..." in body
+    assert "- _...and 2 more unsuccessful jobs._" in body
+
+
+def test_red_issue_degrades_gracefully_when_job_or_annotation_lookup_fails(
+    github: GitHub,
+) -> None:
+    github.runs = [run("failure")]
+    github.fails = [r"^GET .*/jobs\?"]
+
+    said = github.alert()
+
+    assert said.status == 0, said.printed
+    assert len(said.posted) == 1
+    body = said.posted[0][2]["body"]
+    assert "- **Jobs**: _Could not fetch job details from GitHub API._" in body
+    assert f"(run {RUN} attempt 1)" in body
