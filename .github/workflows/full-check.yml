@@ -1,4 +1,4 @@
-# Everything suite.yml holds, on every system, whatever the change touched: every night on `main`,
+# Everything _suite.yml holds, on every system, whatever the change touched: every night on `main`,
 # on every push to `release/*`, and by hand on any branch (`gh workflow run full-check.yml --ref <it>`).
 # What only the full matrix catches is fixed forward on `main`. Each branch runs one full check at a
 # time, with a newer run replacing the previous one on the same branch. Its runs on `main` write the
@@ -23,9 +23,11 @@ concurrency:
 
 jobs:
   suite:
-    uses: ./.github/workflows/suite.yml
+    uses: ./.github/workflows/_suite.yml
     with:
-      full: true
+      mode: main
+    secrets:
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
     permissions:
       contents: read
       pull-requests: read # asked by the job that reads a change, which a full run skips

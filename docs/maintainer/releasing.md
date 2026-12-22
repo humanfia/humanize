@@ -29,31 +29,30 @@ it builds and pins `hmz`'s first-party subpackage dependencies to `==X.Y.Z`.
 
 The first beta that is released freezes its line: the release run starts `release/X.Y` at its
 commit, `main` keeps merging, and the branch takes only fixes that `main` already has,
-cherry-picked with `-x`, in pull requests against it. There the check `release-line`
-(`release-line.yml`, run on every push and on an edit of the title or the base) asks that the
-title and each commit be a `fix`, `docs`, `test`, `ci` or `revert` commit, never marked `!` or
-with a `BREAKING CHANGE` footer, and that each commit's last `(cherry picked from commit ...)`
-line name a commit on `main` of those types too. CI does not prove that a pick changes what its
-source changed: reviewers read the change of a pick that had to be adapted. Once `merge-ready` and
-`release-line` pass, the pull request merges with **Rebase and merge**, preserving each
-cherry-picked commit and its trailer.
+cherry-picked with `-x`, in pull requests against it. There `pr-check.yml` runs `_suite.yml` in
+`pr-release` mode (on every push and on an edit of the title or the base), and its `pr-policy` job
+asks that the title and each commit be a `fix`, `docs`, `test`, `ci` or `revert` commit, never
+marked `!` or with a `BREAKING CHANGE` footer, and that each commit's last
+`(cherry picked from commit ...)` line name a commit on `main` of those types too. CI does not
+prove that a pick changes what its source changed: reviewers read the change of a pick that had
+to be adapted. Once `merge-ready` passes, the pull request merges with **Rebase and merge**,
+preserving each cherry-picked commit and its trailer.
 
-A release's text is a file, `.github/release-notes/X.Y.Z.md` for version `X.Y.Z`, which a pull
-request adds to `main` and the release branch takes with the fixes. The GitHub release has it as
-its notes and the tag's name as its title; nothing is generated.
+Release notes are generated automatically from Conventional Commits since the previous published
+release (`release-line.sh notes`), grouped into user-facing sections (Breaking Changes, Features,
+Bug Fixes, Performance, Reverts) with a full changelog link.
 
 **`publish.yml`**, dispatched with the version:
 
 1. **plan** (`release-line.sh plan`): the version is one of the forms above; the run is on the
-   branch it goes on; neither the tag nor PyPI has the version yet; the commit holds its notes,
-   a regular file of 1 to 125,000 bytes (GitHub's limit on a release's notes); and on
+   branch it goes on; neither the tag nor PyPI has the version yet; and on
    `release/X.Y`, every commit since the line's previous release is a `fix`, `docs`, `test`, `ci`
    or `revert` commit. The previous release is the nearest release of `X.Y`, but an alpha, that
    GitHub has published and the commit holds: a version whose run failed has no GitHub release,
    so its commits are checked again. What it refuses it names, and nothing is built.
-2. **suite**: every check of `suite.yml` on every system, the full matrix, on that commit. One
-   release runs at a time, queued in its own concurrency group rather than waiting on
-   `full-check.yml`.
+2. **suite**: every check of `_suite.yml` in `release` mode on every system, including the Release
+   App check, on that commit. One release runs at a time, queued in its own concurrency group
+   rather than waiting on `full-check.yml`.
 3. **builds**: `coganchor` for Linux and macOS on x86-64 and arm64; wheels and sdists for all
    11 Python packages under `packages/` (embedding the four `coganchor` binaries only in
    `hmz-coganchor`, `@humanfia/hmz-web-ui` only in `hmz-web`, and `protocol/daemon/openrpc.json` in
@@ -101,9 +100,8 @@ GitHub's attestations of the package and the apps tie each file to this workflow
 1. **Bring the commit to its branch.** For an alpha, or a beta that starts its line, that is
    `main` as it is. For every later version, the fixes `main` already has go to `release/X.Y`,
    cherry-picked in `main`'s order, `-x` noting where each came from; a fix `main` does not have
-   yet merges there first. The release's notes merge on `main` by a pull request of their own,
-   and are cherry-picked with the fixes. The picks go to the line in a pull request against it,
-   titled as a fix, whose `merge-ready` and `release-line` check them:
+   yet merges there first. The picks go to the line in a pull request against it,
+   titled as a fix, checked by `merge-ready` (`pr-release` mode):
 
    ```sh
    git fetch origin &&
@@ -113,7 +111,7 @@ GitHub's attestations of the package and the apps tie each file to this workflow
      gh pr create --base release/0.5 --head pick/0.5.1 --title "fix: <what the picks fix>" --body ""
    ```
 
-   Once both pass, merge the pull request with **Rebase and merge**. Each push to `release/X.Y`
+   Once `merge-ready` passes, merge the pull request with **Rebase and merge**. Each push to `release/X.Y`
    triggers `full-check.yml` on that branch (cancelling any earlier in-progress run on the same
    branch).
 
@@ -151,12 +149,11 @@ and `cp protocol/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/`), build the
 with `uv build --all-packages --no-sources`, then check with
 `uvx --find-links dist --from hmz hmz version`, and remove both copies again.
 
-**Checking the release App without releasing**:
-`gh workflow run release-app.yml --repo humanfia/humanize -f branch=release/0.4` (or `main`). With
-the token a release job takes, the App makes an
-annotated tag and a branch named `app-check/<run id>-<attempt>` at that branch's tip, checks
-them, and deletes the ones it made; the run fails if one cannot be deleted. A release branch's tip
-shows it can make refs where the workflow files differ from `main`'s.
+**Checking the release App without releasing**: the `release-app` job runs automatically inside
+`_suite.yml` in `main` and `release` modes on `main` and `release/X.Y` branches (for example via
+`gh workflow run full-check.yml --ref release/0.4`). With the token a release job takes, the App
+makes an annotated tag and a branch named `app-check/<run id>-<attempt>` at that branch's tip,
+checks them, and deletes the ones it made; the run fails if one cannot be deleted.
 
 ## Yanking
 
@@ -175,7 +172,7 @@ left, so a rerun goes on from there; never dispatch the version again once PyPI 
 
 | The run fails in | Do |
 | --- | --- |
-| `plan` | nothing was built, and the log says why. A version of another form, or dispatched on another branch than the one it goes on: dispatch it right. A version already tagged or on PyPI is out: release the next one. No notes, or notes that are not a regular file of 1 to 125,000 bytes: merge them, take them onto the branch, and dispatch again. A version that follows no published release of its line: release the line's first beta from `main` first. A commit since the line's previous release that is not a fix (the log names each): the line must not hold it, and what is not a fix ships in the next minor version, from `main` |
+| `plan` | nothing was built, and the log says why. A version of another form, or dispatched on another branch than the one it goes on: dispatch it right. A version already tagged or on PyPI is out: release the next one. A version that follows no published release of its line: release the line's first beta from `main` first. A commit since the line's previous release that is not a fix (the log names each): the line must not hold it, and what is not a fix ships in the next minor version, from `main` |
 | `suite` or a build | nothing is out: fix it on `main`, take the fix onto the branch where the version goes on one, and dispatch again |
 | `publish to PyPI` | the branch moved, or PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi` |
 | `publish the release` | PyPI has the version: rerun it, never dispatch again. A draft or a tag that is not this run's, a branch elsewhere than this first beta's commit, or a published release that differs stops it: find out who made it before anything else |

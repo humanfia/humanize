@@ -1,6 +1,6 @@
 """CI runs a suite when what its tests import changed, as `docs/maintainer/ci.md` says.
 
-`.github/workflows/suite.yml`'s `plan` job lists, a suite at a time, the paths a change has to
+`.github/workflows/_suite.yml`'s `plan` job lists, a suite at a time, the paths a change has to
 touch for:
 - `packages/<pkg>/tests/unit/` (`unit-<pkg>`)
 - `packages/<pkg>/tests/integration/` (`pkg-<pkg>`)
@@ -35,7 +35,7 @@ HERE = Path(__file__).parent
 
 #: The workflow that holds the filters, and the file that holds the shards the `tests` job runs
 #: them in.
-SUITE = ROOT / ".github/workflows/suite.yml"
+SUITE = ROOT / ".github/workflows/_suite.yml"
 SHARDS = ROOT / ".github/test-shards.yml"
 
 #: Cross-package integration topics, as `tests/integration/test_<topic>_*.py` names them.

@@ -155,12 +155,6 @@ class Repository:
         if published:
             self.releases.append({"tag_name": name, "draft": False})
 
-    def notes(self, version: str, text: str = "Fixes.\n") -> None:
-        """The release's notes for `version`, in the checkout."""
-        notes = self.path / ".github/release-notes" / f"{version}.md"
-        notes.parent.mkdir(parents=True, exist_ok=True)
-        notes.write_text(text)
-
     def run(self, *args: str, ref: str = "", sha: str = "") -> tuple[int, str, str]:
         """Runs the rules with `args`, dispatched on `ref` at `sha`: status, output, outputs."""
         world, outputs = self.home / "world.json", self.home / "outputs"
@@ -241,8 +235,6 @@ def test_a_version_on_its_line_carries_only_fixes_since_the_previous_release(
 ) -> None:
     line.commit("fix(core): a fix taken before")
     odd = line.commit(message)
-    line.commit("docs(release): add the release notes of 0.5.0")
-    line.notes("0.5.0")
 
     status, printed, outputs = line.plan("0.5.0")
 
@@ -273,8 +265,6 @@ def test_the_previous_release_is_the_nearest_published_one_of_its_line(
     line.tag("v0.5.1-beta.1", line.commit("fix(core): one more"), published=True)
     line.releases.append({"tag_name": "v0.5.1", "draft": False})
     line.commit("fix(core): a fix")
-    line.notes("0.5.1")
-    line.notes("0.6.1")
 
     patch = line.plan("0.5.1")
     stray = line.plan("0.6.1", ref="release/0.6")
@@ -290,7 +280,6 @@ def test_no_alpha_is_a_previous_release(line: Repository) -> None:
     # The first beta's run failed before GitHub published it: only the alpha before it was.
     line.releases.remove({"tag_name": "v0.5.0-beta.1", "draft": False})
     line.pick(line.fix)
-    line.notes("0.5.0-beta.2")
 
     status, printed, _ = line.plan("0.5.0-beta.2")
 
@@ -348,7 +337,6 @@ def test_a_release_on_main_is_planned_with_what_the_jobs_after_need(
     line: Repository,
 ) -> None:
     line.git("switch", "-q", "main")
-    line.notes("0.6.0-alpha.1")
 
     status, printed, outputs = line.plan("0.6.0-alpha.1", ref="main")
 
@@ -404,26 +392,6 @@ def _github(fails: list[str], answers: dict[str, Any]) -> Any:
     return make
 
 
-def _notes(text: str | None, laid_out: str = "file") -> Any:
-    def make(line: Repository) -> str:
-        notes = line.path / ".github/release-notes/0.6.0-rc.1.md"
-        if laid_out == "directory":
-            notes.unlink()
-            notes.mkdir()
-        elif laid_out == "link":
-            outside = line.home / "elsewhere.md"
-            outside.write_text("Fixes.\n")
-            notes.unlink()
-            notes.symlink_to(outside)
-        elif text is None:
-            notes.unlink()
-        else:
-            notes.write_text(text)
-        return "holds no .github/release-notes/0.6.0-rc.1.md"
-
-    return make
-
-
 @pytest.mark.parametrize(
     "make",
     [
@@ -441,11 +409,6 @@ def _notes(text: str | None, laid_out: str = "file") -> Any:
             _github([], {"matching-refs/tags": {}}),
             id="the tag's lookup saying nothing",
         ),
-        pytest.param(_notes(None), id="no notes"),
-        pytest.param(_notes(""), id="empty notes"),
-        pytest.param(_notes("x" * 125_001), id="notes past GitHub's limit"),
-        pytest.param(_notes(None, "directory"), id="notes a directory"),
-        pytest.param(_notes(None, "link"), id="notes a link out of the commit"),
     ],
 )
 def test_a_release_the_rules_refuse_is_planned_no_further(
@@ -454,7 +417,6 @@ def test_a_release_the_rules_refuse_is_planned_no_further(
     line.branches.append("release/0.6")
     line.git("switch", "-q", "-c", "release/0.6", line.beta)
     line.tag("v0.6.0-beta.1", line.beta, published=True)
-    line.notes("0.6.0-rc.1")
     names = make(line)
     ref = "main" if make is _wrong_ref else "release/0.6"
 
@@ -519,3 +481,71 @@ def test_a_pull_request_into_a_line_takes_only_fixes_picked_from_main(
     )
     assert unread[0] != 0
     assert "Every rule" not in unread[1], unread[1]
+
+
+@pytest.mark.parametrize(
+    ("title", "valid"),
+    [
+        ("feat(core): add new mode", True),
+        ("fix: handle edge case", True),
+        ("refactor(ci)!: drop legacy flag", True),
+        ("docs(maintainer): update ci guide", True),
+        ("chore(deps): bump ruff", True),
+        ("revert: undo previous change", True),
+        ("Update README", False),
+        ("feat:no space after colon", False),
+        ("feature(core): unknown type", False),
+        ("feat(): empty scope", False),
+        ("fix(core): ", False),
+    ],
+)
+def test_pr_title_checks_conventional_commits(
+    line: Repository, title: str, valid: bool
+) -> None:
+    status, printed, _ = line.run("pr-title", title)
+
+    assert (status == 0) == valid, printed
+
+
+def test_notes_generates_user_facing_grouped_changelog(line: Repository) -> None:
+    line.git("switch", "-q", "main")
+    line.commit("docs: internal doc tweak")
+    line.commit("chore(ci): tidy workflow")
+    line.commit("not a conventional commit")
+    line.commit("feat(cli)!: remove legacy flag")
+    line.commit("perf(daemon): speed up rpc")
+    line.commit("revert(core): undo flaky change")
+    line.commit("fix(web): repair theme toggle\n\nBREAKING CHANGE: config key renamed")
+
+    status, printed, _ = line.run("notes", "0.6.0-alpha.1", line.tip())
+
+    assert status == 0, printed
+    assert "### Breaking Changes" in printed
+    assert "- **cli**: remove legacy flag (" in printed
+    assert "- **web**: repair theme toggle (" in printed
+    assert "### Features" in printed
+    assert "- **core**: what 0.6 adds (" in printed
+    assert "### Bug Fixes" in printed
+    assert "- **core**: a fix (" in printed
+    assert "### Performance" in printed
+    assert "- **daemon**: speed up rpc (" in printed
+    assert "### Reverts" in printed
+    assert "- **core**: undo flaky change (" in printed
+    assert "internal doc tweak" not in printed
+    assert "tidy workflow" not in printed
+    assert "not a conventional commit" not in printed
+    assert (
+        "**Full Changelog**: https://github.com/humanfia/humanize/compare/v0.5.0-beta.1...v0.6.0-alpha.1"
+        in printed
+    )
+
+
+def test_notes_falls_back_when_no_user_facing_commits(line: Repository) -> None:
+    line.commit("docs(ci): refresh maintainer guide")
+    line.commit("ci: adjust cache key")
+
+    status, printed, _ = line.run("notes", "0.5.0", line.tip())
+
+    assert status == 0, printed
+    assert printed.startswith("No user-facing changes.\n")
+    assert "compare/v0.5.0-beta.1...v0.5.0" in printed

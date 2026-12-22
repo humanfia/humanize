@@ -27,6 +27,7 @@ const SKIP = new Set(['node_modules', '.vitepress', 'public'])
 const HEAVIEST = 500 * 1024
 const MOVING = /\.(mp4|webm|mov|gif|apng|cast|m4v|ogv)\b/i
 const DARK = /\.dark\.svg$/
+const SKIP_SHOTS = process.argv.includes('--skip-shots')
 
 /** How large an SVG says it is: the box its opening tag draws in. */
 const sized = (text) => /<svg\b[^>]*\sviewBox="([^"]*)"/.exec(text)?.[1]
@@ -63,6 +64,7 @@ for (const page of await walk(DOCS, (name) => name.endsWith('.md'))) {
     if (!src.startsWith('/')) wrong.push(`${at}: ${src} is not a file of this site`)
     else if (!src.endsWith('.svg')) wrong.push(`${at}: ${src} is not an SVG`)
     else if (DARK.test(src)) wrong.push(`${at}: ${src} is a dark twin; name ${src.replace(DARK, '.svg')}, and the site shows the one of its theme`)
+    else if (SKIP_SHOTS && src.startsWith('/shots/')) shown.add(src)
     else if (!(await stat(join(PUBLIC, src)).catch(() => null))) wrong.push(`${at}: ${src} does not exist`)
     else shown.add(src)
   }
@@ -79,7 +81,8 @@ for (const part of await walk(join(DOCS, '.vitepress', 'theme'), (name) => /\.(v
 const scenes = await readFile(join(DOCS, '.vitepress', 'theme', 'home', 'copy.ts'), 'utf8')
 for (const m of scenes.matchAll(/\bkey: '([a-z]+)'/g)) {
   for (const src of [`/shots/home-${m[1]}.svg`, `/shots/home-${m[1]}-phone.svg`]) {
-    if (await stat(join(PUBLIC, src)).catch(() => null)) shown.add(src)
+    if (SKIP_SHOTS) shown.add(src)
+    else if (await stat(join(PUBLIC, src)).catch(() => null)) shown.add(src)
     else wrong.push(`.vitepress/theme/home/copy.ts: ${src} does not exist`)
   }
 }
@@ -88,6 +91,7 @@ for (const file of await walk(PUBLIC, () => true)) {
   const src = `/${relative(PUBLIC, file)}`
   if (MOVING.test(src)) wrong.push(`public${src}: a video, a GIF or a cast`)
   if (!/^\/(shots|diagrams)\//.test(src)) continue
+  if (SKIP_SHOTS && src.startsWith('/shots/')) continue
   if (!src.endsWith('.svg')) {
     wrong.push(`public${src}: not an SVG`)
     continue
