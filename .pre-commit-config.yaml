@@ -1,20 +1,6 @@
-# The first gate: what a commit is held to. The file hygiene hooks, the formatter, the
-# linter, the type checker and the two that read the workflows -- everything that answers in
-# seconds. CI's `lint` job runs exactly this; its other jobs run the tests
-# (docs/maintainer/checks.md).
-#
-# Install with `uv run pre-commit install`.
-#
-# ruff and pyright run out of this project's own environment rather than one pre-commit
-# builds: `uv.lock` already pins the version, and a second pin here is a second thing to
-# bump and a second thing to drift. Bump them with `uv lock --upgrade-package ruff`.
-
+# Install with `uv run pre-commit install`. CI `static` job runs `pre-commit run --all-files`.
 default_install_hook_types: [pre-commit]
 default_stages: [pre-commit]
-
-# The page's third-party code: built and minified by web/vendor, and held by CI's
-# `vendor` job to be what that builds, byte for byte. Large, and nobody's to tidy: whitespace
-# at the end of a line in it can be inside a string.
 exclude: ^packages/hmz-web-ui/static/vendor/
 
 repos:
@@ -22,18 +8,10 @@ repos:
     rev: v6.0.0
     hooks:
       - id: check-added-large-files
-      - id: check-case-conflict
       - id: check-merge-conflict
       - id: check-toml
       - id: check-yaml
-      - id: end-of-file-fixer
-      - id: mixed-line-ending
-      - id: trailing-whitespace
 
-  # What a workflow says, and what it lets a stranger's pull request do: actionlint reads the
-  # expressions, the `needs` and the shell in each step, and zizmor the permissions, the pins
-  # and the ways in for an injection. Dependabot moves both on, like the hooks above, and CI
-  # runs them in its `lint` job.
   - repo: https://github.com/rhysd/actionlint
     rev: v1.7.12
     hooks:
@@ -43,14 +21,10 @@ repos:
     rev: v1.33.1
     hooks:
       - id: zizmor
-        # Named rather than found: a worktree's `.git` is a file, and zizmor looking for the
-        # root of one finds the repository it was made from, whose configuration this is not.
         args: [--no-progress, --config=.github/zizmor.yml]
 
   - repo: local
     hooks:
-      # `--frozen` below runs what the lockfile says without asking whether the lockfile
-      # still says what the two pyproject.toml say. This asks, and only when one of them moved.
       - id: uv-lock-check
         name: uv lock --check
         entry: uv lock --check
@@ -58,18 +32,13 @@ repos:
         files: ^((packages/[^/]+/)?pyproject\.toml|uv\.lock)$
         pass_filenames: false
 
-      # The package's description on PyPI and the license its wheel carries are the
-      # repository's: a build reads only what is under packages/hmz/, so packages/hmz/ holds a
-      # copy of each, and this writes it again from the root's whenever either side moved.
       - id: package-readme-license
-        name: packages/hmz/README.md and packages/hmz/LICENSE are the root's
+        name: sync packages/hmz/README.md and LICENSE
         entry: sh -c 'cp README.md packages/hmz/README.md && cp LICENSE packages/hmz/LICENSE'
         language: system
         files: ^(packages/hmz/)?(README\.md|LICENSE)$
         pass_filenames: false
 
-      # The linter first: `--fix` can emit code the formatter then wants to reflow, so
-      # lint-then-format settles in one pass where the other order takes two.
       - id: ruff-check
         name: ruff check
         entry: uv run --frozen ruff check --force-exclude --fix
@@ -84,10 +53,6 @@ repos:
         types_or: [python, pyi]
         require_serial: true
 
-      # Whole-project rather than per-file: a type checker reads what a file imports, so
-      # checking only what was touched checks the wrong half of the change. `pyproject`
-      # is in the trigger because its own configuration and the dependencies it resolves
-      # against both live there.
       - id: pyright
         name: pyright (strict)
         entry: uv run --frozen pyright

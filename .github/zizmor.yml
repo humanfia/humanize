@@ -1,13 +1,9 @@
 rules:
   self-repository:
-    # `$/` is what zizmor asks for, and actionlint 1.7.12 refuses every workflow that uses it.
-    # Each `./` here is read after the checkout of the commit being run, which is what `$/`
-    # would name anyway.
+    # zizmor recommends `$/...`, which actionlint 1.7.12 rejects.
     disable: true
   dangerous-triggers:
-    # _alert.yml reports on a run of full-check.yml through the API: it runs only its own script, from a
-    # sparse checkout of main, and checks out nothing of the run it reports on. Core fields are checked
-    # against their exact form first, structured job/step/annotation summaries are sanitized and bounded,
-    # and a runnerless first attempt has its failed jobs rerun once.
+    # _alert.yml reports on full-check.yml via the API from a sparse checkout of main,
+    # checking out nothing from the triggered run.
     ignore:
       - _alert.yml
