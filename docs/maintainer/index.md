@@ -9,7 +9,7 @@ Work on Humanize itself with this guide: set up a checkout, run the checks a cha
 
 **`protocol/` is the contract.** Each unit's interfaces are stated there in the standard spec of
 their kind, its observable semantics in `behavior.md`, and its effects on the outside in
-`effects.yaml`, as the `protocol-coding` skill in `.claude/skills/protocol-coding/` says. Change
+`effects.yaml`, as the `protocol-coding` skill in `.agents/skills/protocol-coding/` says. Change
 the code to match it. A pull request that changes a file of `protocol/` links the issue where a
 maintainer asked for that change.
 

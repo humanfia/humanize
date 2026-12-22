@@ -636,7 +636,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends scdoc
           for page in protocol/*/*.1.scd; do scdoc < "$page" > /dev/null; done
           for unit in protocol/*/; do
-            python3 .claude/skills/protocol-coding/scripts/protocol_validate.py "$unit" --strict-warnings
+            python3 .agents/skills/protocol-coding/scripts/protocol_validate.py "$unit" --strict-warnings
           done
           npx --yes "@redocly/cli@$REDOCLY" lint protocol/web/openapi.yaml
           for doc in protocol/*/asyncapi.yaml; do
