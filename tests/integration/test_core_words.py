@@ -8,7 +8,7 @@ interfaces say through `t` is one of them -- so that no sentence is written wher
 from __future__ import annotations
 
 import ast
-import importlib.util
+import json
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,9 +22,12 @@ from hmz.tui.app import commands as said_at_the_prompt
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[2]
+_WEB_STATIC = ROOT / "packages/hmz-web-ui/static"
+_WEB_LANGUAGES = ("en", "zh-Hans", "zh-Hant")
+_WEB_SAID = re.compile(r"(?<![\w.$])(?:t|pieces)\(\s*(?=['\"`])")
+_JS_ESCAPES = {"n": "\n", "t": "\t", "\\": "\\", "'": "'", '"': '"', "`": "`", "\n": ""}
 
 #: What is written to the rule that every text is one of `hmz.words`: the commands that are
 #: declarations, and the shell of the terminal interface with its views.
@@ -114,17 +117,101 @@ _MARKUP = re.compile(r"\[/?[^\]]*\]")
 _WORD = re.compile(r"[A-Za-z]{2}")
 
 
-def _script(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, ROOT / "tools" / f"{name}.py")
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def _js_literal(source: str, at: int) -> tuple[str, int] | None:
+    """The JavaScript string opening at `at`, and where it ends; None for a template with holes."""
+    quote, here = source[at], at + 1
+    out: list[str] = []
+    while here < len(source):
+        char = source[here]
+        if char == "\\":
+            follows = source[here + 1]
+            if follows == "u":
+                out.append(chr(int(source[here + 2 : here + 6], 16)))
+                here += 6
+                continue
+            out.append(_JS_ESCAPES.get(follows, follows))
+            here += 2
+            continue
+        if char == quote:
+            return "".join(out), here + 1
+        if quote == "`" and source.startswith("${", here):
+            return None
+        out.append(char)
+        here += 1
+    return None
+
+
+def _js_said(source: str) -> list[str]:
+    """Every text a script says through `t` or `pieces`, in the order it says them."""
+    found: list[str] = []
+    for match in _WEB_SAID.finditer(source):
+        one = _js_literal(source, match.end())
+        if one is not None:
+            found.append(one[0])
+    return found
+
+
+def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """An object of a catalog, refusing a key written twice, of which JSON keeps the last."""
+    held: dict[str, object] = {}
+    for key, value in pairs:
+        if key in held:
+            raise ValueError(f"{key!r} is written twice")
+        held[key] = value
+    return held
+
+
+def _web_catalog(language: str) -> dict[str, str | dict[str, str]]:
+    """A language's catalog, without its notes; ValueError where a key is written twice."""
+    held = json.loads(
+        (_WEB_STATIC / "i18n" / f"{language}.json").read_text(encoding="utf-8"),
+        object_pairs_hook=_unique_pairs,
+    )
+    return {key: value for key, value in held.items() if not key.startswith("//")}
+
+
+def _web_spoken() -> set[str]:
+    """Every text the page's scripts say through `t` or `pieces`."""
+    texts: set[str] = set()
+    for script in sorted(_WEB_STATIC.rglob("*.js")):
+        if script.relative_to(_WEB_STATIC).parts[0] in ("vendor", "i18n"):
+            continue
+        texts.update(_js_said(script.read_text(encoding="utf-8")))
+    return texts
+
+
+def _web_catalogs_parted() -> list[str]:
+    """Where the catalogs and the page's calls part, one line each; none where they agree."""
+    texts = _web_spoken()
+    held: dict[str, dict[str, str | dict[str, str]]] = {}
+    found: list[str] = []
+    for language in _WEB_LANGUAGES:
+        try:
+            held[language] = _web_catalog(language)
+        except ValueError as twice:
+            found.append(f"{language}.json: {twice}")
+    if found:
+        return found
+    found += [
+        f"en.json lacks {text!r}, which the page says"
+        for text in sorted(texts - held["en"].keys())
+    ]
+    found += [
+        f"{language}.json holds {text!r}, which no call says"
+        for language in _WEB_LANGUAGES
+        for text in sorted(held[language].keys() - texts)
+    ]
+    for text, value in sorted(held["en"].items()):
+        plain = re.sub(r"@@.*$", "", text, flags=re.DOTALL)
+        if isinstance(value, str) and value != plain:
+            found.append(f"en.json says {text!r} as {value!r}, not as itself")
+        if isinstance(value, dict) and sorted(value) != ["one", "other"]:
+            found.append(f"en.json gives {text!r} forms other than one and other")
+    return found
 
 
 def test_the_pages_catalogs_hold_every_text_it_says_and_nothing_else() -> None:
-    parted = _script("words_gui").parted()
+    parted = _web_catalogs_parted()
 
     assert not parted, "\n".join(parted)
 
@@ -151,8 +238,8 @@ def test_every_text_a_command_or_a_view_declares_is_one_of_the_words() -> None:
     )
 
     assert not unknown, (
-        "texts written where they are said -- take the page's own, or have "
-        "tools/words_argon.py write them:\n" + "\n".join(unknown)
+        "texts written where they are said -- take the page's own, or add them to "
+        "packages/hmz-core/src/hmz/words/argon/:\n" + "\n".join(unknown)
     )
 
 

@@ -23,7 +23,7 @@ have the rest.
 | `tests/` | The single root test directory ([where a test goes](tests.md)): `tests/support/` holds shared test infrastructure (`homes.py`, `standing.py`, `held.py`, `fakes.py`, `unit.py`, `integration.py`, `flows/`, doubles); `tests/integration/` holds cross-package integration tests and workspace-level governance tests; `tests/e2e/` holds end-to-end tests (real agents on real tasks, Playwright web tests in `tests/e2e/web/`, docs picture scenes in `tests/e2e/docs/`, example drivers in `tests/e2e/envdrivers/` and `tests/e2e/harnessdrivers/`), never run in CI. Single-package unit and integration tests live inside each `packages/<pkg>/tests/` |
 | `Cargo.toml` | The Cargo workspace of `packages/hmz-coganchor` and `packages/hmz-desktop/src-tauri`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor`, `desktop` for the app |
 | `docs/` | The documentation site |
-| `tools/` | The scripts maintainers run by hand: the CLI reference's writer, and the checks and the writer of the interfaces' texts |
+| `tools/` | The scripts maintainers run by hand: the CLI reference's writer and protocol version sync |
 | `pyproject.toml`, `uv.lock`, `conftest.py` | The uv workspace of the 11 Python packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree; and `conftest.py`, which loads `tests/support/{homes,unit,integration}.py` for `packages/*/tests/` and `tests/` |
 | `package.json`, `pnpm-workspace.yaml` | The pnpm workspace of `packages/hmz-sdk-javascript`, `packages/hmz-web-ui`, `packages/hmz-desktop` and `docs/`, on one `pnpm-lock.yaml` |
 
@@ -439,7 +439,7 @@ stylesheets, served as they are, speaking JSON-RPC to daemons via `@humanfia/hmz
   them. A key that begins with `//` is a note to whoever edits the file, which nothing looks up.
   `i18n.js` fetches English and the page's language as it loads; the command line and the
   terminal interface read shared i18n JSON catalogs bundled in `hmz-core` (`hmz.words`), and
-  `uv run python tools/words_gui.py` says where they and the page's calls part. Names stay
+  `tests/integration/test_core_words.py` holds them to the page's calls. Names stay
   in Latin script: Humanize, Ai-chan, Nous, Epic, Flow, Flowverse, Harness, Daemon, Exomyth,
   Agent, Worktree, and every harness and model. `packages/hmz-web-ui/tests/i18n.test.mjs` holds
   the catalogs to the source.

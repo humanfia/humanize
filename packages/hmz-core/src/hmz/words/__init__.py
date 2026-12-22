@@ -5,7 +5,7 @@ One text is one English sentence wherever it is read: a button the page calls `A
 catalogs are kept here as `i18n/<lang>.json`:
 English holds every text the page says, each as itself or as its plural forms, and each other
 language what a text is in it. A text the page has no need of is written once (`argon/`, one
-file an area, written by `tools/words_argon.py`) rather than wherever it is said, with what it
+file an area) rather than wherever it is said, with what it
 is in each other language beside it where somebody wrote that down. As on the
 page, the English text is what a text is looked up by, and an entry whose key begins with `//`
 is a note to whoever edits a catalog, which nothing looks up.
