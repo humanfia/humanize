@@ -127,8 +127,8 @@ src = [
 # The Python in Markdown is left as written: a page lays its blocks out for the reader, and a
 # spec's signatures are the spec. Only `ruff format` with no paths would reach them.
 # And the sample project the end-to-end tests set agents to work on, which is not this one's code,
-# and the vendored upstream Protocol Coding validator bundled in `.claude/skills/protocol-coding/`.
-extend-exclude = ["*.md", "tests/e2e/sample", ".claude/skills/protocol-coding/scripts"]
+# and the vendored upstream Protocol Coding validator bundled in `.agents/skills/protocol-coding/`.
+extend-exclude = ["*.md", "tests/e2e/sample", ".agents/skills/protocol-coding/scripts"]
 
 [tool.ruff.lint]
 # Everything, less what this codebase has a reason to be without. A rule is off
