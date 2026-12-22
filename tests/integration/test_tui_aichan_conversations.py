@@ -191,7 +191,7 @@ async def test_every_line_said_to_her_is_drawn_before_what_she_answers_it(
         await _new(pilot)
         await _done(pilot)
         await typed(pilot, "hello there")
-        await shows(pilot, "heard hello there")
+        await shows(pilot, "heard hello there", "◉ Done")
 
         # Her next turn, which answers what her flow waits on.
         await typed(pilot, "go on")

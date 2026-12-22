@@ -1536,13 +1536,14 @@ class Humanize(_Flows):
                 )
             )
             self.show(f"hmz: {said}", "red")
+        elif self._ai is not None:
+            # Into her open turn, or her next turn once her flow waits on what to say next:
+            # `to=""` steers her open turn and also answers her between-turns listen wait.
+            self._asks("say", text=text, to="")
         elif self._run is not None or self._starting:
             # Into the turn on the view being read, or the next one to start there: the runs
             # pin it above the prompt until it goes, and say who said it once it has. Asked
             # after the start before it, so a run still starting is the one it is said to.
-            self._asks("say", text=text, to=self._attached)
-        elif self._ai is not None:
-            # Her next turn, whatever her host says of it: no flow is started on her host.
             self._asks("say", text=text, to=self._attached)
         else:
             # No flow going, which leaves the chat to say it to.
