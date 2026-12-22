@@ -1,23 +1,27 @@
-# What a pull request has to pass to merge: suite.yml on Linux alone, and only what the change
-# could alter. `merge-ready` is the one check a branch rule needs. What this leaves out -- macOS,
-# the Landlock kernels, the desktop app -- full-check.yml runs every night on `main`.
-# docs/maintainer/ci.md has the rest.
+# What a pull request has to pass to merge: _suite.yml on Linux alone, and only what the change
+# could alter, plus PR title Conventional Commit validation (mode `pr`) or release-line cherry-pick
+# validation for pull requests targeting `release/**` (mode `pr-release`). `merge-ready` is the one
+# check a branch rule needs. What this leaves out -- macOS, the Landlock kernels, the desktop app
+# -- full-check.yml runs every night on `main`. docs/maintainer/ci.md has the rest.
 
 name: pr-check
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions: {}
 
-# A newer push to a pull request replaces its run.
+# A newer push or title/base edit replaces its run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   suite:
-    uses: ./.github/workflows/suite.yml
+    uses: ./.github/workflows/_suite.yml
+    with:
+      mode: ${{ startsWith(github.base_ref, 'release/') && 'pr-release' || 'pr' }}
     permissions:
       contents: read
       pull-requests: read # what the change touched

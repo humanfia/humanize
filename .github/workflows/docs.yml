@@ -1,5 +1,6 @@
-# The documentation site: built and deployed from `main`. Every check of the site lives in
-# suite.yml's `docs` job.
+# The documentation site: captures interface screenshots on macOS (cached across shards),
+# validates every picture, builds VitePress, and deploys to GitHub Pages from `main`.
+# Fast-path PR checks of the site live in _suite.yml's `docs` job (with `--skip-shots`).
 
 name: docs
 
@@ -9,13 +10,24 @@ on:
     paths:
       - .github/workflows/docs.yml
       - docs/**
+      - tests/e2e/docs/**
       # The workspace docs/ is installed from.
       - package.json
       - pnpm-workspace.yaml
       - pnpm-lock.yaml
       # The package's metadata, which the site reads during the build.
       - packages/hmz/pyproject.toml
+      # Interface sources that affect captured screenshots.
+      - packages/hmz-web-ui/static/**
+      - packages/hmz-tui/src/**
+      - packages/hmz-cli/src/**
+      - packages/hmz-core/src/hmz/words/**
   workflow_dispatch:
+    inputs:
+      refresh_shots:
+        description: Force regeneration of all docs screenshots instead of using cached shards.
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -26,7 +38,110 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Captures all interface screenshots in tests/e2e/docs/ on macos-15 (Menlo & macOS fonts)
+  # across 4 shards, cached by scene + UI/lockfile hash so unchanged runs finish in seconds.
+  capture:
+    name: capture (shard ${{ matrix.shard }})
+    runs-on: macos-15
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select scenes and cache key
+        id: select
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: "4"
+          REFRESH: ${{ inputs.refresh_shots == true }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          all_scenes=()
+          while IFS= read -r line; do
+            [[ -n "$line" ]] && all_scenes+=("$line")
+          done < <(find tests/e2e/docs -maxdepth 1 -type f -name 'test_docs_*.py' | sort)
+          selected=()
+          for i in "${!all_scenes[@]}"; do
+            if (( i % SHARDS == SHARD )); then
+              selected+=("${all_scenes[$i]}")
+            fi
+          done
+          printf '%s\n' "${selected[@]}" > "$RUNNER_TEMP/scenes.txt"
+          key_hash="$(
+            {
+              cat uv.lock Cargo.lock
+              find tests/e2e/docs -maxdepth 1 -type f -name '*.py' ! -name 'test_docs_*.py' | sort | xargs cat
+              cat "${selected[@]}"
+              find packages/hmz-web-ui/static packages/hmz-tui/src packages/hmz-cli/src packages/hmz-core/src/hmz/words -type f | sort | xargs cat
+            } | shasum -a 256 | awk '{print $1}'
+          )"
+          if [[ "$REFRESH" == "true" ]]; then
+            key_hash="${key_hash}-refresh-${RUN_ID}"
+          fi
+          echo "key=docs-shots-macos15-s${SHARD}-${key_hash}" >> "$GITHUB_OUTPUT"
+          echo "count=${#selected[@]}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: shots-cache
+        with:
+          path: docs/public/shots
+          key: ${{ steps.select.outputs.key }}
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.shots-cache.outputs.cache-hit != 'true' && steps.select.outputs.count != '0'
+        with:
+          python-version: "3.13"
+
+      - name: uv sync
+        if: steps.shots-cache.outputs.cache-hit != 'true' && steps.select.outputs.count != '0'
+        run: uv sync --frozen --all-extras
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.shots-cache.outputs.cache-hit != 'true' && steps.select.outputs.count != '0'
+        with:
+          shared-key: coganchor-native
+
+      # Every agent of a scene is fenced, which `coganchor` does: found in the Cargo
+      # workspace's target/.
+      - name: cargo build -p coganchor
+        if: steps.shots-cache.outputs.cache-hit != 'true' && steps.select.outputs.count != '0'
+        run: cargo build --locked -p coganchor
+
+      - name: Install Chromium
+        if: steps.shots-cache.outputs.cache-hit != 'true' && steps.select.outputs.count != '0'
+        run: uv run --frozen playwright install chromium
+
+      # One scene at a time: two scenes may serve the page on one port.
+      - name: Run the scenes
+        if: steps.shots-cache.outputs.cache-hit != 'true' && steps.select.outputs.count != '0'
+        run: |
+          set -euo pipefail
+          rm -rf docs/public/shots
+          mkdir -p docs/public/shots
+          scenes=()
+          while IFS= read -r line; do
+            [[ -n "$line" ]] && scenes+=("$line")
+          done < "$RUNNER_TEMP/scenes.txt"
+          uv run --frozen --all-extras pytest -n 0 "${scenes[@]}"
+          ls docs/public/shots
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.select.outputs.count != '0'
+        with:
+          name: shots-${{ matrix.shard }}
+          path: docs/public/shots/
+          if-no-files-found: error
+
   build:
+    needs: capture
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -41,6 +156,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: shots-*
+          merge-multiple: true
+          path: docs/public/shots
+
       # The version is the one package.json's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -54,8 +175,14 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --filter @humanfia/hmz-docs
 
+      - name: Every picture is an SVG, light and dark, and nothing plays
+        run: pnpm check:pictures
+
       - name: Build
         run: pnpm build
+
+      - name: Every #fragment resolves
+        run: pnpm check:anchors
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

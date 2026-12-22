@@ -5,16 +5,17 @@
 # once PyPI has the package, and only then publishes the GitHub release.
 #
 # It first plans, with release-line.sh, the one owner of the release rules: the version is one,
-# the run is on the branch it goes on, neither the tag nor PyPI has it yet, the commit holds the
-# release's notes, `.github/release-notes/<version>.md`, and a version on `release/X.Y` carries
-# only fixes since the line's previous release. Then it runs every check suite.yml holds on that
-# commit, builds the package, carrying coganchor built for each platform, and the desktop app --
-# the macOS disk image, the Windows installer, and the signed updates the installed apps fetch
-# through the release's `latest.json` -- assembles the release's files, publishes the package to
-# PyPI (environment `pypi`), and then, in environment `release`, makes the tag through the release
-# App, starts the line's branch at a first beta, and publishes the GitHub release, titled with the
-# tag's name, its notes that file. A job that fails is rerun in the same run; each step that
-# publishes first looks at what is already there. docs/maintainer/releasing.md has the rest.
+# the run is on the branch it goes on, neither the tag nor PyPI has it yet, and a version on
+# `release/X.Y` carries only fixes since the line's previous release. Then it runs every check
+# _suite.yml holds on that commit (in `release` mode), builds the package, carrying coganchor built
+# for each platform, and the desktop app -- the macOS disk image, the Windows installer, and the
+# signed updates the installed apps fetch through the release's `latest.json` -- assembles the
+# release's files, publishes the package to PyPI (environment `pypi`), and then, in environment
+# `release`, makes the tag through the release App, starts the line's branch at a first beta, and
+# publishes the GitHub release, titled with the tag's name, its notes generated automatically from
+# Conventional Commits since the previous published release. A job that fails is rerun in the same
+# run; each step that publishes first looks at what is already there. docs/maintainer/releasing.md
+# has the rest.
 #
 # PyPI trusts this file by its name and the `pypi` environment, through trusted publishing:
 # no token is stored anywhere, so renaming this file or the environment stops releases until
@@ -56,9 +57,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          sparse-checkout: |
-            .github/scripts
-            .github/release-notes
+          sparse-checkout: .github/scripts
           persist-credentials: false
 
       - name: The rules of a release
@@ -68,13 +67,15 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: .github/scripts/release-line.sh plan "$VERSION"
 
-  # Everything suite.yml holds, on every system, on the commit released, before anything is built:
+  # Everything _suite.yml holds, on every system, on the commit released, before anything is built:
   # a release publishes nothing that fails it.
   suite:
     needs: plan
-    uses: ./.github/workflows/suite.yml
+    uses: ./.github/workflows/_suite.yml
     with:
-      full: true
+      mode: release
+    secrets:
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
     permissions:
       contents: read
       pull-requests: read # asked by the job that reads a change, which a full run skips
@@ -637,7 +638,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: .github/release-notes
+          fetch-depth: 0
+          sparse-checkout: .github/scripts
           persist-credentials: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -656,6 +658,7 @@ jobs:
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
           tag="v$VERSION" repo="$GITHUB_REPOSITORY"
+          .github/scripts/release-line.sh notes "$VERSION" "$SHA" > "$RUNNER_TEMP/notes.md"
           (cd assembled/release && sha256sum --check --strict ../release.sha256)
           want="$(sort assembled/release.sha256)"
           assets() {
@@ -683,12 +686,12 @@ jobs:
           fi
           if [[ -z "$id" ]]; then
             id="$(gh api "repos/$repo/releases" -f tag_name="$tag" -f target_commitish="$SHA" -f name="$tag" \
-              -F draft=true -F "body=@.github/release-notes/$VERSION.md" --jq .id)"
+              -F draft=true -F "body=@$RUNNER_TEMP/notes.md" --jq .id)"
           fi
           # A draft this run did not make is never changed: it must still be a draft of this tag, and
           # its commit, title and notes this release's.
           gh api "repos/$repo/releases/$id" > "$RUNNER_TEMP/draft.json"
-          if ! jq -e --arg sha "$SHA" --arg tag "$tag" --rawfile notes ".github/release-notes/$VERSION.md" \
+          if ! jq -e --arg sha "$SHA" --arg tag "$tag" --rawfile notes "$RUNNER_TEMP/notes.md" \
             '.draft and .tag_name == $tag and .target_commitish == $sha and .name == $tag
               and (.body | rtrimstr("\n")) == ($notes | rtrimstr("\n"))' \
             "$RUNNER_TEMP/draft.json" > /dev/null; then

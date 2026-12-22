@@ -1,4 +1,2 @@
 # CI and the release flow are reviewed by the maintainers.
 /.github/ @humanfia/maintainers
-# Each release's notes need no extra review.
-/.github/release-notes/

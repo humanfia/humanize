@@ -29,7 +29,7 @@ directory. The directory decides when a test runs; there is no marker to write.
 - Shared Python test infrastructure (`homes.py`, `standing.py`, `held.py`, `fakes.py`, `unit.py`,
   `integration.py`, `flows/`, doubles) lives in `tests/support/`.
 - A new package unit directory under `packages/<pkg>/tests/unit/` needs a `unit-<pkg>` filter in
-  the `plan` job of `.github/workflows/suite.yml`. A new package integration directory under
+  the `plan` job of `.github/workflows/_suite.yml`. A new package integration directory under
   `packages/<pkg>/tests/integration/` needs a `pkg-<pkg>` filter there and a shard entry in
   `.github/test-shards.yml`. A new root topic needs an `integration-<topic>` filter and shard
   entry. `tests/integration/test_core_ci_filters.py` fails when any filter, shard, `protocol/` read,

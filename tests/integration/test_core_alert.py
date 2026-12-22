@@ -1,4 +1,4 @@
-"""alert.yml's step, `.github/scripts/alert.sh`, against made-up runs of `full-check.yml` on `main`.
+"""_alert.yml's step, `.github/scripts/alert.sh`, against made-up `full-check.yml` runs on `main`.
 
 The step asks GitHub through `gh api`. A stand-in for `gh` answers from a world each test makes
 up: the runs of `full-check.yml` on `main`, newest first, the jobs of each run's first attempt and
