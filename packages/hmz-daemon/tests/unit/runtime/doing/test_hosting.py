@@ -2407,6 +2407,28 @@ def test_a_line_said_to_a_conversation_between_turns_of_another_flow_waits_for_i
     run.released.set()
 
 
+def test_a_line_said_to_her_between_turns_of_an_ai_chan_host_answers_her_wait(
+    where: Workspace, outworlders: Outworlders
+) -> None:
+    host = Host(cast("Any", where), "ai:1")
+    try:
+        alice = Told(host, "alice")
+        run = _started(alice, where)
+        agent, session = Agent(), Session()
+        _opened(run, agent, session)
+        assert outworlders.ask is not None
+        alice.asks("say", text="go on", to="NeiKos496")
+
+        asking = Asking()(outworlders.ask, Question("what next?"))
+
+        assert asking.done.wait(PATIENCE)
+        assert asking.answer == "go on"
+        assert alice.told("asked", run=1)["mode"] == "listen"
+        run.released.set()
+    finally:
+        host.close()
+
+
 def test_a_line_said_to_a_conversation_working_is_no_answer(
     host: Host, where: Workspace, outworlders: Outworlders
 ) -> None:

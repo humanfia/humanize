@@ -3138,12 +3138,12 @@ class Host:
     def _line_for(self, current: _Run, role: str) -> _Line | None:
         """The oldest line waiting that answers what a role asks, where one does.
 
-        One said to the run at large or to the role does. And in a chat, whose every question
-        between turns is what to say next and whose every line is said to it, so does any
-        line it was said: a native one held for this turn, and one that found no turn open to
-        go into. Under the lock.
+        One said to the run at large or to the role does. And in a chat or an Ai-chan
+        conversation, whose every question between turns is what to say next and whose every
+        line is said to it, so does any line it was said: a native one held for this turn,
+        and one that found no turn open to go into. Under the lock.
         """
-        chat = current.run.kind == "chat"
+        chat = current.run.kind == "chat" or self._slot.startswith("ai:")
         return next(
             (
                 one
