@@ -116,8 +116,8 @@ Installing copies the flow's directory at that version without running any code,
 ### In the terminal
 
 ```sh
-hmz flowverse add git+https://github.com/alex/flowverse --name team
-hmz flowverse show team
+hmz flow source add git+https://github.com/alex/flowverse --name team
+hmz flow source show team
 hmz flow install @team/review
 hmz flow install @team/review --version v0.1.0
 ```

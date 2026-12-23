@@ -779,6 +779,13 @@ for line in sys.stdin:
               "error": {"code": -32600, "message": refused}})
         continue
     result = {}
+    if method == "config/read":
+        result = {"config": {
+            "features": {"memories": False, "memory_tool": False, "multi_agent_v2": False,
+                         "async_compaction": False, "async_compaction_root_only": False},
+            "memories": {"generate_memories": False},
+            "agents": {"enabled": False},
+        }}
     if method == "configRequirements/read":
         result = {"requirements": required}
     if method in ("thread/start", "thread/fork"):

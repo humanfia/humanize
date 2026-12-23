@@ -211,12 +211,19 @@ def test_a_chat_answered_elsewhere_is_marked_unread(world: World) -> None:
         page.wait_for_url(re.compile(r".*#/chats/[^/?]+$"))
         expect(page.get_by_role("button", name="Stop")).to_be_visible()
         # Left while its turn is open: what it answers is heard on another view.
+        chat = page.url.rsplit("/", 1)[-1]
         go(page, "/new/chat")
-        expect(page.locator("[data-hmz=unread]").first).to_be_attached()
+        # While the chat waits for a reply its waiting dot takes the place of
+        # the unread dot. Check the unread mark itself before opening the drawer.
+        page.wait_for_function(
+            """name => JSON.parse(localStorage.getItem('hmz-unread') || '[]')
+                .includes('local ' + name)""",
+            arg=chat,
+        )
         page.get_by_role("button", name="Show sidebar").click()
         sidebar = page.locator("[data-hmz=sidebar]")
         expect(sidebar).to_be_in_viewport()
-        expect(sidebar.locator("[data-hmz=unread]").first).to_be_visible()
+        expect(sidebar.locator(".side-chat .side-unread").first).to_be_visible()
         expect(sidebar).not_to_contain_text("Running")
         page.wait_for_timeout(400)
         shots.web(page, f"{_PAGE}-unread")
@@ -229,7 +236,7 @@ def test_a_chat_answered_elsewhere_is_marked_unread(world: World) -> None:
 
 @dataclasses.dataclass(frozen=True)
 class _Devbox:
-    """`hmz daemon serve` on a machine called `devbox`, under a home of its own."""
+    """`hmz serve` on a machine called `devbox`, under a home of its own."""
 
     env: dict[str, str]
     port: int
@@ -283,7 +290,6 @@ def _devbox(world: World) -> Generator[_Devbox]:
             sys.executable,
             "-m",
             "hmz",
-            "daemon",
             "serve",
             "--listen",
             f"tcp://127.0.0.1:{_LISTENS}",

@@ -86,7 +86,7 @@ def _reads_its_skills() -> None:
     assert found is not None
     claude = Path(found)
     source = claude.read_text()
-    init = 'out({"type": "system", "subtype": "init", "session_id": session, "model": model})'
+    init = 'out({"type": "system", "subtype": "init",'
     skip = '    if said.get("type") != "user":\n        continue\n'
     result = '        time.sleep(tool.get("takes", 0))\n'
     assert source.count(init) == 1
@@ -96,8 +96,7 @@ def _reads_its_skills() -> None:
         init,
         "carried = sorted({one.parent.name for root in (home / 'skills',"
         " pathlib.Path('.claude/skills')) for one in root.glob('*/SKILL.md')})\n    "
-        'out({"type": "system", "subtype": "init", "session_id": session, "model": model,'
-        f' "slash_commands": {_COMMANDS!r} + carried, "skills": carried}})',
+        f'{init} "slash_commands": {_COMMANDS!r} + carried, "skills": carried,',
     )
     source = source.replace(
         skip,

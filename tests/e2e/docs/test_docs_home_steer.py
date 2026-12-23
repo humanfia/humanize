@@ -305,11 +305,12 @@ def _steered(world: World, page: Page, reel: shots.Reel, *, folded: bool) -> Non
     def frame(**how: Any) -> None:
         """Takes the next frame, the page's clock at when in the reel it is shown."""
         nonlocal shown
-        moved, under = log.evaluate(_WHOLE)
-        assert under <= 0, f"the thread's last row is cut by {under}px, moved {moved}px"
         page.clock.set_fixed_time(began + datetime.timedelta(seconds=shown))
         # The header says how long the epic has taken once a second.
         page.wait_for_timeout(1100)
+        # Measure after the thread has followed the incoming message.
+        moved, under = log.evaluate(_WHOLE)
+        assert under <= 0, f"the thread's last row is cut by {under}px, moved {moved}px"
         hold = next(holds)
         reel.web(page, hold=hold, **how)
         shown += hold

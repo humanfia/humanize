@@ -7,9 +7,7 @@ description: Run flows from a Python program, follow and stop their epics, answe
 
 Use `hmz.sdk` to run flows, follow and stop epics, answer questions, and read back records from a Python program. It is included in the `hmz` package and requires Python 3.13 or newer. For a step-by-step script, see [Drive Humanize from Python](../tutorials/drive-from-python.md).
 
-![With every role given as text, the machine's daemon holds the epic and keeps it; with a role given as an object, a private daemon inside your process holds it and removes it at the end](/diagrams/builder-sdk-1.svg)
-
-*Your program starts and follows the epic. A daemon holds it.*
+Your program starts and follows the epic. The machine's daemon holds it.
 
 ## Run a flow
 
@@ -33,8 +31,8 @@ Call `hmz.run(flow, task, ...)` to have the machine's daemon check the epic, sta
 | --- | --- |
 | `flow` | Flow name, path, or ref; or a `Flow` object or the module that holds it, which is sent as the path it was imported from. |
 | `task` | Task description. |
-| `agents` | Mapping of agent roles to `-a` values (after `<role>=`) or driver objects. |
-| `envs` | Mapping of environment roles to `-e` values (after `<role>=`) or driver objects. |
+| `agents` | Mapping of agent roles to `-a` values (after `<role>=`). |
+| `envs` | Mapping of environment roles to `-e` values (after `<role>=`). |
 | `params` | Flow parameters as a mapping or model. Defaults to the flow's defaults. |
 | `budget` | Spending limit as a mapping or `Budget`. Required for every flow. |
 | `resume` | `True` to resume the newest epic of this flow here that no epic resumed yet, or an epic's name or directory to resume that one. An epic is resumed once. |
@@ -272,26 +270,23 @@ See [Trace a run](../user/tracing.md), [Export and import](../user/export.md), a
 
 `hmz.daemons` holds the daemons of other machines that this one knows: `all()`, `find(name)`, `write(name, fields, replace=False)`, `remove(name)`, `offered()` for the SSH hosts not yet written, and `imported(wanted)` to write some of them. See [Daemons](../user/daemons.md).
 
-## Run on objects of your own
+## Run a project flow
 
-Pass a custom object—such as a scripted agent or an in-memory filesystem—to a role instead of a string. Because the machine's daemon cannot hold Python objects from your process, the SDK runs a private in-process daemon for that epic.
+Use `@local/` to select a flow from your project. This example runs the flow in
+`.hmz/flows/tidy/`, which has one role named `worker`. Pass the agent name for that role.
 
 ```python
-from hmz.sdk import Hmz, fakes
+from hmz.sdk import Hmz
 
-worker = fakes.FakeAgentDriver(reply="Added WELCOME10.")
 run = Hmz().run(
-    "@local/tidy", "Add a coupon code to checkout", agents={"worker": worker}, budget={"cost": 1}
+    "@local/tidy", "Add a coupon code to checkout",
+    agents={"worker": "claude/claude-haiku-4-5"}, budget={"output_tokens": 20000},
 )
 print(run.run())
-print(worker.sessions[0].prompts)
 ```
-
-Here `@local/tidy` is a project flow with one `worker` role. `run.run()` returns the exact object the flow returned, or raises the exact exception it raised. See [Test a flow](testing.md) for `hmz.sdk.fakes` and `run_fake`.
 
 ## Good to know
 
-- A private daemon uses a temporary home containing only a copy of your settings file. Flows installed from a flowverse are unavailable there, so pass a project flow or a path. When the run finishes, the epic is deleted, and nothing outlives your process but what you keep under `hmz.state(lasting=True)`: your own state directory, where `hmz.state()` answers the temporary home's while a private daemon is up.
 - Flows referenced with `git+` are fetched and checked only when the epic starts, so a refusal surfaces once the run is started (from `start()` or `run.run()`) rather than from `hmz.run(...)`.
 - If the daemon connection drops, `Run` reconnects automatically.
 - After an epic finishes, `Run` stays attached for up to 60 seconds while backups complete.
