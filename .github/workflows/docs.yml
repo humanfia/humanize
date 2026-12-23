@@ -42,7 +42,9 @@ jobs:
   # across 4 shards, cached by scene + UI/lockfile hash so unchanged runs finish in seconds.
   capture:
     name: capture (shard ${{ matrix.shard }})
-    runs-on: macos-15
+    runs-on: >-
+      ${{ github.repository == 'humanfia/humanize' && github.ref == 'refs/heads/main' && vars.HUMANIZE_MACOS_VM == 'true' &&
+          'humanize-macos' || 'macos-15' }}
     timeout-minutes: 180
     permissions:
       contents: read
