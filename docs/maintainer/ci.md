@@ -52,6 +52,11 @@ before merging:
 gh workflow run full-check.yml --ref <branch>
 ```
 
+For a manual check with local Tart VMs, add `-f tart=true`. Each macOS job then waits for
+a runner labelled `tart-macos-arm64-<run-id>`. Use a fresh VM per job and verify the run,
+commit and actor before registering it. The label routes jobs and does not authorize them.
+Omit the flag to use GitHub's macOS runners.
+
 `full-check.yml` uses per-branch concurrency (`cancel-in-progress: true`), so a newer push or
 dispatch on the same branch replaces an earlier run. `publish.yml` runs in its own concurrency
 group: one release at a time, up to 100 waiting their turn, and none cancelled half-way through an

@@ -13,6 +13,11 @@ on:
     # 10:17 UTC: off the hour, when GitHub's scheduled runs can be delayed.
     - cron: "17 10 * * *"
   workflow_dispatch:
+    inputs:
+      tart:
+        description: Run macOS jobs in local Tart VMs reserved for this run
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -26,6 +31,7 @@ jobs:
     uses: ./.github/workflows/_suite.yml
     with:
       mode: main
+      macos_runner: ${{ github.event_name == 'workflow_dispatch' && inputs.tart && format('tart-macos-arm64-{0}', github.run_id) || 'macos-latest' }}
     permissions:
       contents: read
       pull-requests: read # asked by the job that reads a change, which a full run skips

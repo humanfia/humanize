@@ -31,6 +31,10 @@ on:
         description: "Run mode: pr, main, or release."
         type: string
         required: true
+      macos_runner:
+        description: Runner label for the macOS jobs in a full check
+        type: string
+        default: macos-latest
 
 permissions:
   contents: read
@@ -620,7 +624,7 @@ jobs:
     name: coganchor-debug (${{ matrix.os }})
     needs: plan
     if: ${{ needs.plan.outputs.coganchor_debug != '[]' }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && inputs.macos_runner || matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -653,7 +657,7 @@ jobs:
     name: tests (${{ matrix.os }}, ${{ matrix.suites }})
     needs: [plan, coganchor-debug]
     if: ${{ always() && !cancelled() && needs.plan.result == 'success' && (needs.coganchor-debug.result == 'success' || needs.coganchor-debug.result == 'skipped') && needs.plan.outputs.tests != '[]' }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && inputs.macos_runner || matrix.os }}
     timeout-minutes: 20
     env:
       # A test's child that dies on a signal writes every thread's stack to its stderr, which
@@ -896,7 +900,7 @@ jobs:
     name: coganchor (${{ matrix.os }})
     needs: plan
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'coganchor') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && inputs.macos_runner || matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -1014,7 +1018,7 @@ jobs:
   desktop:
     needs: plan
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'desktop') }}
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_runner }}
     timeout-minutes: 30
     defaults:
       run:
