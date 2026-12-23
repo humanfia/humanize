@@ -620,7 +620,10 @@ jobs:
     name: coganchor-debug (${{ matrix.os }})
     needs: plan
     if: ${{ needs.plan.outputs.coganchor_debug != '[]' }}
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ matrix.os == 'macos-latest' && inputs.mode == 'main' &&
+          github.repository == 'humanfia/humanize' && github.ref == 'refs/heads/main' && vars.HUMANIZE_MACOS_VM == 'true' &&
+          'humanize-macos' || matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -653,7 +656,10 @@ jobs:
     name: tests (${{ matrix.os }}, ${{ matrix.suites }})
     needs: [plan, coganchor-debug]
     if: ${{ always() && !cancelled() && needs.plan.result == 'success' && (needs.coganchor-debug.result == 'success' || needs.coganchor-debug.result == 'skipped') && needs.plan.outputs.tests != '[]' }}
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ matrix.os == 'macos-latest' && inputs.mode == 'main' &&
+          github.repository == 'humanfia/humanize' && github.ref == 'refs/heads/main' && vars.HUMANIZE_MACOS_VM == 'true' &&
+          'humanize-macos' || matrix.os }}
     timeout-minutes: 20
     env:
       # A test's child that dies on a signal writes every thread's stack to its stderr, which
@@ -896,7 +902,10 @@ jobs:
     name: coganchor (${{ matrix.os }})
     needs: plan
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'coganchor') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ matrix.os == 'macos-latest' && inputs.mode == 'main' &&
+          github.repository == 'humanfia/humanize' && github.ref == 'refs/heads/main' && vars.HUMANIZE_MACOS_VM == 'true' &&
+          'humanize-macos' || matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
