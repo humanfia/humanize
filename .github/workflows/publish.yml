@@ -618,15 +618,26 @@ jobs:
           exit 1
 
   # The tag and the GitHub release, from this run's files. Each step first looks at what a failed
-  # attempt left and goes on from there, and publishing the release is the last.
+  # attempt left and goes on from there, and publishing the release is the last. Authenticated as
+  # the `humanfia-release` GitHub App (via the `release` environment), the only actor allowed to
+  # create `v*` tags under the `Release Tag Creation` ruleset.
   release:
     name: publish the release
     needs: [plan, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment:
+      name: release
     permissions:
-      contents: write # the draft release, its files, the tag, and its publication
+      contents: read
     steps:
+      - name: Mint humanfia-release app token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -644,7 +655,7 @@ jobs:
       - name: The release, as a draft, with this run's files
         id: draft
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           VERSION: ${{ needs.plan.outputs.version }}
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
@@ -709,7 +720,7 @@ jobs:
       - name: The tag
         if: steps.draft.outputs.done != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           VERSION: ${{ needs.plan.outputs.version }}
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
@@ -739,7 +750,7 @@ jobs:
       - name: Publish
         if: steps.draft.outputs.done != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           tag="v$VERSION" prerelease=false latest=false

@@ -66,7 +66,7 @@ dev = [
 
 [tool.pytest.ini_options]
 # `tests/e2e` runs real agents for minutes a test, so a plain `pytest` leaves it out;
-# name a file under it to run one. AGENTS.md says when.
+# name a file under it to run one. docs/maintainer/tests.md says when.
 testpaths = [
     "packages/hmz-core/tests/unit",
     "packages/hmz-core/tests/integration",

@@ -34,7 +34,7 @@ tests run are in `tests/support/flows/`.
 ### The protocol
 
 `protocol/` is written by Protocol Coding, as the `protocol-coding` skill in
-`.agents/skills/protocol-coding/` (symlinked into `.claude/skills/` and `.cursor/skills/`) states it. It has one directory a unit, each holding that unit's
+`.agents/skills/protocol-coding/` (symlinked into `.claude/skills/`) states it. It has one directory a unit, each holding that unit's
 inbound interfaces, including what the other units of hmz call, in the standard spec of their
 kind, and its outbound effects in `effects.yaml`: the files it reads and writes, the network it
 reaches and listens on, the environment variables it reads, and the programs it starts. What
