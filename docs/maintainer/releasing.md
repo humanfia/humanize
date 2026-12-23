@@ -8,9 +8,8 @@ description: Release a Humanize version by dispatching publish.yml on release/X.
 For maintainers of [humanfia/humanize](https://github.com/humanfia/humanize). Every release —
 including the first beta of a minor line — is dispatched from `release/X.Y` through `publish.yml`.
 The tag `vX.Y.Z` is what a release that passed leaves behind, never what starts one. A release is
-never replaced: a broken one is yanked, and the next one fixes it. The rules are in
-[AGENTS.md](https://github.com/humanfia/humanize/blob/main/AGENTS.md), under "For releases", and
-`.github/scripts/release-line.sh` is their one owner.
+never replaced: a broken one is yanked, and the next one fixes it.
+`.github/scripts/release-line.sh` is the single owner of the release rules.
 
 ## How it works
 
@@ -56,14 +55,16 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
    one of this run's, byte for byte; then the missing ones are uploaded by trusted publishing, with
    attestations, and the run checks that PyPI holds exactly this run's files. From here on the
    version is out.
-6. **publish the release**: a draft release holding exactly this run's files, each checked by its
+6. **publish the release** (environment `release`, authenticated as the `humanfia-release` GitHub App): a draft release holding exactly this run's files, each checked by its
    sha256; the annotated tag `vX.Y.Z` on the commit, its message its name; and, last, the release
    out of draft. A version with a `-` is a pre-release and never the latest release; a stable
    version is the latest when no published stable release is newer.
 
-The `Release Tags` ruleset blocks updating or deleting any `v*` tag, so published tags remain
-immutable. The tag is not signed: GitHub's attestations of the package and the apps tie each file
-to this workflow and commit.
+The `Release Tag Creation` ruleset blocks creating `v*` tags for everyone except the
+`humanfia-release` GitHub App, and the `Release Tags` ruleset blocks updating or deleting any `v*`
+tag for everyone, so published tags are created exclusively by `publish.yml` and remain immutable.
+The tag is not signed: GitHub's attestations of the package and the apps tie each file to this
+workflow and commit.
 
 ### The apps' signing and updates
 
