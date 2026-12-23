@@ -1,14 +1,12 @@
 # Every check of the repository, in one place, called by the workflows that decide how much of
 # it a commit gets, through `mode`:
 #
-# - `pr` (pr-check.yml on non-release PRs): on Linux alone, only what the change could alter, plus
+# - `pr` (pr-check.yml on pull requests): on Linux alone, only what the change could alter, plus
 #   PR title Conventional Commit validation;
-# - `pr-release` (pr-check.yml on PRs targeting `release/**`): as `pr`, plus release-line
-#   cherry-pick and fix-only validation;
 # - `main` (full-check.yml, nightly on `main`, pushes to `release/*`, or manual dispatch): all of
-#   it, on every system, plus Release App check on `main` and `release/*`;
-# - `release` (publish.yml, on a release's dispatch): all of it, on every system, plus Release App
-#   check, before anything is built to be published.
+#   it, on every system;
+# - `release` (publish.yml, on a release's dispatch): all of it, on every system, before anything
+#   is built to be published.
 #
 # `main` and `release` run the full matrix. Otherwise the `plan` job reads what the change touched
 # against the filters below it: a package's unit tests when the package or its tests changed, a
@@ -30,12 +28,9 @@ on:
   workflow_call:
     inputs:
       mode:
-        description: "Run mode: pr, pr-release, main, or release."
+        description: "Run mode: pr, main, or release."
         type: string
         required: true
-    secrets:
-      RELEASE_APP_PRIVATE_KEY:
-        required: false
 
 permissions:
   contents: read
@@ -64,7 +59,7 @@ jobs:
 
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
-        if: ${{ inputs.mode == 'pr' || inputs.mode == 'pr-release' }}
+        if: ${{ inputs.mode == 'pr' }}
         with:
           # Unit tests mock every other package, so a package's run only for it. The agents,
           # daemon and tui topics run the packages they import, and `hmz`, which loads the
@@ -418,7 +413,6 @@ jobs:
           REPO: ${{ github.repository }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           MODE: ${{ inputs.mode }}
-          REF: ${{ github.ref }}
           MATCHED: ${{ steps.filter.outputs.changes }}
           WORKFLOW: ${{ steps.filter.outputs.workflow }}
           PR_FILES: ${{ github.event.pull_request.changed_files }}
@@ -445,14 +439,10 @@ jobs:
         run: |
           set -euo pipefail
           case "$MODE" in
-            pr | pr-release) FULL=false; PR_POLICY=true ;;
+            pr) FULL=false; PR_POLICY=true ;;
             main | release) FULL=true; PR_POLICY=false ;;
-            *) echo "::error::Unknown suite mode: $MODE (expected pr, pr-release, main, or release)"; exit 1 ;;
+            *) echo "::error::Unknown suite mode: $MODE (expected pr, main, or release)"; exit 1 ;;
           esac
-          RELEASE_APP=false
-          if [[ $FULL == true && ( $REF == "refs/heads/main" || $REF =~ ^refs/heads/release/[0-9]+\.[0-9]+$ ) ]]; then
-            RELEASE_APP=true
-          fi
           here=.github/workflows/_suite.yml
           filters=$(yq '.jobs.plan.steps[] | select(.id == "filter") | .with.filters' "$here" | yq -o=json 'keys')
           found=$( { find tests/integration -maxdepth 1 -type f -name 'test_*_*.py' | sed -E 's|.*/test_([^_]*)_.*|integration-\1|'
@@ -483,7 +473,7 @@ jobs:
           shards=$(yq -o=json '[.shards[] | keys]' <<< "$TEST_SHARDS")
           macos=$(yq -o=json '.macos' <<< "$TEST_SHARDS")
           jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" --argjson full "$FULL" \
-            --argjson pr_policy "$PR_POLICY" --argjson release_app "$RELEASE_APP" \
+            --argjson pr_policy "$PR_POLICY" \
             --argjson shards "$shards" --argjson macos "$macos" \
             '$ARGS.positional as $changed
              | def hit($job): ($changed | index("*")) or ($changed | index($job)) or ($matched | index($job));
@@ -508,12 +498,10 @@ jobs:
                "jobs=\(["static"]
                  + (if $pr_policy then ["pr-policy"] else [] end)
                  + [("js", "vendor", "coganchor", "docs") | select(hit(.))]
-                 + (if $full then ["landlock", "desktop", "desktop-windows"] else [] end)
-                 + (if $release_app then ["release-app"] else [] end) | tojson)"' \
+                 + (if $full then ["landlock", "desktop", "desktop-windows"] else [] end) | tojson)"' \
             --args ${changed[@]+"${changed[@]}"} | tee -a "$GITHUB_OUTPUT"
 
-  # Pull request policy: in `pr` mode, the PR title must be a Conventional Commit; in `pr-release`
-  # mode, the title and every commit must be a fix/docs/test/ci/revert cherry-picked from `main`.
+  # Pull request policy: the PR title must be a Conventional Commit.
   pr-policy:
     needs: plan
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'pr-policy') }}
@@ -524,80 +512,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ inputs.mode == 'pr' && 1 || 0 }}
+          fetch-depth: 1
           sparse-checkout: .github/scripts
           persist-credentials: false
 
       - name: Check pull request policy
         env:
-          MODE: ${{ inputs.mode }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
           TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          if [[ "$MODE" == "pr-release" ]]; then
-            .github/scripts/release-line.sh pr "$BASE" "$HEAD" "$TITLE"
-          else
-            .github/scripts/release-line.sh pr-title "$TITLE"
-          fi
-
-  # Checks that the release App can make what a release makes -- an annotated tag and a branch --
-  # at the tip of `main` or `release/X.Y`, without making a release. Runs in `main` and `release`
-  # modes on `main` and `release/X.Y` branches.
-  release-app:
-    needs: plan
-    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'release-app') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment:
-      name: release
-    steps:
-      - id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
-
-      - name: The App makes an annotated tag and a branch, and deletes them
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          BRANCH: ${{ github.ref_name }}
-        run: |
-          repo="$GITHUB_REPOSITORY" name="app-check/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" made=()
-          if [[ "$BRANCH" != main && ! "$BRANCH" =~ ^release/[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::The branch is main or release/X.Y, not \"$BRANCH\"."
-            exit 1
-          fi
-          cleanup() {
-            local status=$? ref
-            for ref in "${made[@]}"; do
-              if ! gh api -X DELETE "repos/$repo/git/refs/$ref" --silent; then
-                echo "::error::refs/$ref is still there: delete it by hand."
-                status=1
-              fi
-            done
-            exit "$status"
-          }
-          trap cleanup EXIT
-          sha="$(gh api "repos/$repo/git/ref/heads/$BRANCH" --jq .object.sha)"
-          object="$(gh api "repos/$repo/git/tags" -f tag="$name" -f message="$name" -f object="$sha" -f type=commit \
-            --jq .sha)"
-          gh api "repos/$repo/git/refs" -f ref="refs/tags/$name" -f sha="$object" --silent
-          made+=("tags/$name")
-          gh api "repos/$repo/git/refs" -f ref="refs/heads/$name" -f sha="$sha" --silent
-          made+=("heads/$name")
-          tagged="$(gh api "repos/$repo/git/ref/tags/$name" --jq '"\(.object.type) \(.object.sha)"')"
-          annotated="$(gh api "repos/$repo/git/tags/$object" \
-            --jq ".tag == \"$name\" and .object.type == \"commit\" and .object.sha == \"$sha\"
-              and (.message | rtrimstr(\"\n\")) == \"$name\"")"
-          branched="$(gh api "repos/$repo/git/ref/heads/$name" --jq .object.sha)"
-          if [[ "$tagged" != "tag $object" || "$annotated" != true || "$branched" != "$sha" ]]; then
-            echo "::error::The App's tag ($tagged, annotated as made: $annotated) or branch ($branched) is wrong."
-            exit 1
-          fi
-          echo "The App made the annotated tag $name ($object) and the branch $name at $BRANCH's $sha."
+        run: .github/scripts/release-line.sh pr-title "$TITLE"
 
   # Every pre-commit hook: ruff, pyright, actionlint, zizmor and the file hygiene. Then what a
   # release would build, so any commit can be tagged and released.

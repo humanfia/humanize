@@ -1,15 +1,14 @@
 ---
 title: Releasing
-description: Release a Humanize version by dispatching publish.yml on the branch the version goes on, check what was published, and yank a broken one.
+description: Release a Humanize version by dispatching publish.yml on release/X.Y, check what was published, and yank a broken one.
 ---
 
 # Releasing
 
-For maintainers of [humanfia/humanize](https://github.com/humanfia/humanize). You dispatch
-`publish.yml` with the version, on `main` for an alpha or a beta that starts its line and on the
-line's branch `release/X.Y` for every later version, and check what was published. The tag `vX.Y.Z`
-is what a release that passed leaves behind, never what starts one. A release is never replaced: a
-broken one is yanked, and the next one fixes it. The rules are in
+For maintainers of [humanfia/humanize](https://github.com/humanfia/humanize). Every release —
+including the first beta of a minor line — is dispatched from `release/X.Y` through `publish.yml`.
+The tag `vX.Y.Z` is what a release that passed leaves behind, never what starts one. A release is
+never replaced: a broken one is yanked, and the next one fixes it. The rules are in
 [AGENTS.md](https://github.com/humanfia/humanize/blob/main/AGENTS.md), under "For releases", and
 `.github/scripts/release-line.sh` is their one owner.
 
@@ -17,42 +16,33 @@ broken one is yanked, and the next one fixes it. The rules are in
 
 `main`'s 11 Python workspace `packages/hmz*/pyproject.toml`,
 `packages/hmz-desktop/src-tauri/tauri.conf.json`, `packages/hmz-coganchor/Cargo.toml`, and the
-JS workspace `package.json` files say `0.0.0`. A release run releases the commit its branch is
+JS workspace `package.json` files say `0.0.0`. A release run releases the commit `release/X.Y` is
 at when it is dispatched, as the version given in lockstep; every job stamps that version where
 it builds and pins `hmz`'s first-party subpackage dependencies to `==X.Y.Z`.
 
 | Version | On PyPI | Released from |
 | --- | --- | --- |
-| `X.Y.0-alpha.N`, an alpha | `X.Y.0aN` | `main` |
-| `X.Y.0-beta.N`, a beta, while `release/X.Y` does not exist | `X.Y.0bN` | `main` |
-| any other: a later beta `X.Y.0-beta.N`, a release candidate `X.Y.Z-rc.N`, `X.Y.0` or a patch `X.Y.Z` | `X.Y.0bN`, `X.Y.ZrcN`, `X.Y.Z` | `release/X.Y` |
+| `X.Y.0-beta.N`, a beta | `X.Y.0bN` | `release/X.Y` |
+| `X.Y.Z`, a stable or patch release | `X.Y.Z` | `release/X.Y` |
 
-The first beta that is released freezes its line: the release run starts `release/X.Y` at its
-commit, `main` keeps merging, and the branch takes only fixes that `main` already has,
-cherry-picked with `-x`, in pull requests against it. There `pr-check.yml` runs `_suite.yml` in
-`pr-release` mode (on every push and on an edit of the title or the base), and its `pr-policy` job
-asks that the title and each commit be a `fix`, `docs`, `test`, `ci` or `revert` commit, never
-marked `!` or with a `BREAKING CHANGE` footer, and that each commit's last
-`(cherry picked from commit ...)` line name a commit on `main` of those types too. CI does not
-prove that a pick changes what its source changed: reviewers read the change of a pick that had
-to be adapted. Once `merge-ready` passes, the pull request merges with **Rebase and merge**,
-preserving each cherry-picked commit and its trailer.
+A maintainer cuts `release/X.Y` from `main` when ready to start the `X.Y` line (for example before
+`X.Y.0-beta.1`). Later changes to `release/X.Y` land through pull requests against it, gated by
+`merge-ready` (`pr-check.yml`, which also checks that the PR title follows Conventional Commits).
+Fixes normally land on `main` first and are cherry-picked onto `release/X.Y`; maintainers decide
+what belongs on the branch.
 
 Release notes are generated automatically from Conventional Commits since the previous published
 release (`release-line.sh notes`), grouped into user-facing sections (Breaking Changes, Features,
 Bug Fixes, Performance, Reverts) with a full changelog link.
 
-**`publish.yml`**, dispatched with the version:
+**`publish.yml`**, dispatched on `release/X.Y` with the version:
 
-1. **plan** (`release-line.sh plan`): the version is one of the forms above; the run is on the
-   branch it goes on; neither the tag nor PyPI has the version yet; and on
-   `release/X.Y`, every commit since the line's previous release is a `fix`, `docs`, `test`, `ci`
-   or `revert` commit. The previous release is the nearest release of `X.Y`, but an alpha, that
-   GitHub has published and the commit holds: a version whose run failed has no GitHub release,
-   so its commits are checked again. What it refuses it names, and nothing is built.
-2. **suite**: every check of `_suite.yml` in `release` mode on every system, including the Release
-   App check, on that commit. One release runs at a time, queued in its own concurrency group
-   rather than waiting on `full-check.yml`.
+1. **plan** (`release-line.sh plan`): the version is `X.Y.0-beta.N` or `X.Y.Z`; the run is on
+   `release/X.Y`; and neither the tag nor PyPI has the version yet. What it refuses it names, and
+   nothing is built.
+2. **suite**: every check of `_suite.yml` in `release` mode on every system, on that commit. One
+   release runs at a time, queued in its own concurrency group rather than waiting on
+   `full-check.yml`.
 3. **builds**: `coganchor` for Linux and macOS on x86-64 and arm64; wheels and sdists for all
    11 Python packages under `packages/` (embedding the four `coganchor` binaries only in
    `hmz-coganchor`, `@humanfia/hmz-web-ui` only in `hmz-web`, and `protocol/daemon/openrpc.json` in
@@ -62,21 +52,18 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
 4. **assemble**: every file of the GitHub release, `latest.json` checked against the version,
    and the sha256 of these and of the wheel and the sdist. Nothing is uploaded anywhere before
    all of it exists.
-5. **publish to PyPI** (environment `pypi`): the branch is decided
-   again, as another beta may have started the line since; every file PyPI already holds of the
-   version must be one of this run's, byte for byte; then the missing ones are uploaded by
-   trusted publishing, with attestations, and the run checks that PyPI holds exactly this run's
-   files. From here on the version is out.
-6. **publish the release** (environment `release`; it holds the
-   release App's key): a draft release holding exactly this run's files, each checked by its
-   sha256; the annotated tag `vX.Y.Z` on the commit, made by the release App, its message its
-   name; for a beta that starts its line, `release/X.Y` at the commit; and, last, the release
+5. **publish to PyPI** (environment `pypi`): every file PyPI already holds of the version must be
+   one of this run's, byte for byte; then the missing ones are uploaded by trusted publishing, with
+   attestations, and the run checks that PyPI holds exactly this run's files. From here on the
+   version is out.
+6. **publish the release**: a draft release holding exactly this run's files, each checked by its
+   sha256; the annotated tag `vX.Y.Z` on the commit, its message its name; and, last, the release
    out of draft. A version with a `-` is a pre-release and never the latest release; a stable
    version is the latest when no published stable release is newer.
 
-Only the release App can create `v*` tags and `release/*` branches, so a tag is never pushed by
-hand and a line starts only where a released beta starts it. The App's tag is not signed:
-GitHub's attestations of the package and the apps tie each file to this workflow and commit.
+The `Release Tags` ruleset blocks updating or deleting any `v*` tag, so published tags remain
+immutable. The tag is not signed: GitHub's attestations of the package and the apps tie each file
+to this workflow and commit.
 
 ### The apps' signing and updates
 
@@ -97,27 +84,31 @@ GitHub's attestations of the package and the apps tie each file to this workflow
 
 ## Release a version
 
-1. **Bring the commit to its branch.** For an alpha, or a beta that starts its line, that is
-   `main` as it is. For every later version, the fixes `main` already has go to `release/X.Y`,
-   cherry-picked in `main`'s order, `-x` noting where each came from; a fix `main` does not have
-   yet merges there first. The picks go to the line in a pull request against it,
-   titled as a fix, checked by `merge-ready` (`pr-release` mode):
+1. **Prepare `release/X.Y`.**
+   - For the first release of a new minor line (e.g. `0.5.0-beta.1`), cut `release/0.5` from `main`:
 
-   ```sh
-   git fetch origin &&
-     git switch -c pick/0.5.1 origin/release/0.5 &&
-     git cherry-pick -x <commit-on-main>... &&
-     git push origin pick/0.5.1 &&
-     gh pr create --base release/0.5 --head pick/0.5.1 --title "fix: <what the picks fix>" --body ""
-   ```
+     ```sh
+     git fetch origin &&
+       git push origin origin/main:refs/heads/release/0.5
+     ```
 
-   Once `merge-ready` passes, merge the pull request with **Rebase and merge**. Each push to `release/X.Y`
-   triggers `full-check.yml` on that branch (cancelling any earlier in-progress run on the same
-   branch).
+   - For later releases on an existing line, cherry-pick the fixes from `main` in a pull request
+     against `release/X.Y` and merge once `merge-ready` passes:
+
+     ```sh
+     git fetch origin &&
+       git switch -c pick/0.5.1 origin/release/0.5 &&
+       git cherry-pick -x <commit-on-main>... &&
+       git push origin pick/0.5.1 &&
+       gh pr create --base release/0.5 --head pick/0.5.1 --title "fix: <what the picks fix>" --body ""
+     ```
+
+   Each push to `release/X.Y` triggers `full-check.yml` on that branch (cancelling any earlier
+   in-progress run on the same branch).
 
 2. **Run the end-to-end tests that cover what changed** since the last release, on the branch's
    tip, a file at a time: `uv run pytest tests/e2e/test_flows_ralph.py`. CI never runs them.
-3. **Dispatch the release** on the branch the version goes on:
+3. **Dispatch the release** on `release/X.Y`:
 
    ```sh
    gh workflow run publish.yml --repo humanfia/humanize --ref release/0.5 -f version=0.5.1
@@ -127,8 +118,7 @@ GitHub's attestations of the package and the apps tie each file to this workflow
    ```
 
    Once `plan`, `suite`, the builds and `assemble` pass, `publish.yml` uploads to PyPI, creates
-   the tag `vX.Y.Z` (and `release/X.Y` on a first beta) through the release App, and publishes the
-   GitHub release without requiring manual approval.
+   the tag `vX.Y.Z`, and publishes the GitHub release without requiring manual approval.
 4. **Check it worked:**
 
    ```sh
@@ -140,20 +130,13 @@ GitHub's attestations of the package and the apps tie each file to this workflow
    ```
 
 A run uses the `publish.yml` and `.github/scripts/` of the commit it releases, so a line cut
-before a change to either takes the commits that made it on `main` before its next release,
-cherry-picked in order with `-x`, in a pull request against `release/X.Y`.
+before a change to either needs those commits backported in a pull request against `release/X.Y`.
 
 **Checking the package without releasing**: copy in what `publish.yml` copies
 (`rm -rf packages/hmz-web/src/hmz/web/static && cp -R packages/hmz-web-ui/static packages/hmz-web/src/hmz/web/static`
 and `cp protocol/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/`), build the workspace packages
 with `uv build --all-packages --no-sources`, then check with
 `uvx --find-links dist --from hmz hmz version`, and remove both copies again.
-
-**Checking the release App without releasing**: the `release-app` job runs automatically inside
-`_suite.yml` in `main` and `release` modes on `main` and `release/X.Y` branches (for example via
-`gh workflow run full-check.yml --ref release/0.4`). With the token a release job takes, the App
-makes an annotated tag and a branch named `app-check/<run id>-<attempt>` at that branch's tip,
-checks them, and deletes the ones it made; the run fails if one cannot be deleted.
 
 ## Yanking
 
@@ -172,17 +155,11 @@ left, so a rerun goes on from there; never dispatch the version again once PyPI 
 
 | The run fails in | Do |
 | --- | --- |
-| `plan` | nothing was built, and the log says why. A version of another form, or dispatched on another branch than the one it goes on: dispatch it right. A version already tagged or on PyPI is out: release the next one. A version that follows no published release of its line: release the line's first beta from `main` first. A commit since the line's previous release that is not a fix (the log names each): the line must not hold it, and what is not a fix ships in the next minor version, from `main` |
-| `suite` or a build | nothing is out: fix it on `main`, take the fix onto the branch where the version goes on one, and dispatch again |
-| `publish to PyPI` | the branch moved, or PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi` |
-| `publish the release` | PyPI has the version: rerun it, never dispatch again. A draft or a tag that is not this run's, a branch elsewhere than this first beta's commit, or a published release that differs stops it: find out who made it before anything else |
+| `plan` | nothing was built, and the log says why. A version other than `X.Y.0-beta.N` or `X.Y.Z`, or dispatched off `release/X.Y`: dispatch it right. A version already tagged or on PyPI is out: release the next one |
+| `suite` or a build | nothing is out: fix it on `main`, bring the fix onto `release/X.Y`, and dispatch again |
+| `publish to PyPI` | PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi` |
+| `publish the release` | PyPI has the version: rerun it, never dispatch again. A draft or a tag that is not this run's, or a published release that differs stops it: find out who made it before anything else |
 
 GitHub reruns a run for 30 days. A version that reached PyPI but whose run could not be finished
 in that time is abandoned: yank it on PyPI with a reason naming the next version, and release
-that one; the abandoned version's commits are checked again as part of the next one's, as it has
-no GitHub release. Where the abandoned version was a beta that had started its line, the line
-has a branch but no published release, which no later version can follow: an administrator
-deletes `release/X.Y`, after checking that GitHub has no published non-alpha release of `X.Y` and
-that the branch is still at the abandoned beta's commit, with a lease on that commit
-(`git push --force-with-lease=refs/heads/release/X.Y:<commit> origin :refs/heads/release/X.Y`);
-its tag stays, and the next beta starts the line from `main`.
+that one.

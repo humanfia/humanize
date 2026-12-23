@@ -1,21 +1,19 @@
-# Releases a version: a maintainer dispatches it with the version, on the branch the version goes
-# on (`gh workflow run publish.yml --ref <branch> -f version=<version>`), and the run releases the
+# Releases a version: a maintainer dispatches it with the version, on `release/X.Y`
+# (`gh workflow run publish.yml --ref release/X.Y -f version=<version>`), and the run releases the
 # branch's commit at that moment as that version. `main` says 0.0.0; each job writes the version
 # where it builds. The tag `v<version>` is the run's result, never its trigger: the run makes it
 # once PyPI has the package, and only then publishes the GitHub release.
 #
-# It first plans, with release-line.sh, the one owner of the release rules: the version is one,
-# the run is on the branch it goes on, neither the tag nor PyPI has it yet, and a version on
-# `release/X.Y` carries only fixes since the line's previous release. Then it runs every check
-# _suite.yml holds on that commit (in `release` mode), builds the package, carrying coganchor built
-# for each platform, and the desktop app -- the macOS disk image, the Windows installer, and the
-# signed updates the installed apps fetch through the release's `latest.json` -- assembles the
-# release's files, publishes the package to PyPI (environment `pypi`), and then, in environment
-# `release`, makes the tag through the release App, starts the line's branch at a first beta, and
-# publishes the GitHub release, titled with the tag's name, its notes generated automatically from
-# Conventional Commits since the previous published release. A job that fails is rerun in the same
-# run; each step that publishes first looks at what is already there. docs/maintainer/releasing.md
-# has the rest.
+# It first plans, with release-line.sh, the one owner of the release rules: the version is `X.Y.Z`
+# or `X.Y.0-beta.N`, the run is on `release/X.Y`, and neither the tag nor PyPI has it yet. Then it
+# runs every check _suite.yml holds on that commit (in `release` mode), builds the package, carrying
+# coganchor built for each platform, and the desktop app -- the macOS disk image, the Windows
+# installer, and the signed updates the installed apps fetch through the release's `latest.json` --
+# assembles the release's files, publishes the package to PyPI (environment `pypi`), and then makes
+# the tag and publishes the GitHub release, titled with the tag's name, its notes generated
+# automatically from Conventional Commits since the previous published release. A job that fails is
+# rerun in the same run; each step that publishes first looks at what is already there.
+# docs/maintainer/releasing.md has the rest.
 #
 # PyPI trusts this file by its name and the `pypi` environment, through trusted publishing:
 # no token is stored anywhere, so renaming this file or the environment stops releases until
@@ -27,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "X.Y.Z, X.Y.Z-rc.N, X.Y.0-alpha.N or X.Y.0-beta.N, dispatched on the branch it goes on"
+        description: "X.Y.Z or X.Y.0-beta.N, dispatched on release/X.Y"
         required: true
         type: string
 
@@ -74,8 +72,6 @@ jobs:
     uses: ./.github/workflows/_suite.yml
     with:
       mode: release
-    secrets:
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
     permissions:
       contents: read
       pull-requests: read # asked by the job that reads a change, which a full run skips
@@ -566,8 +562,7 @@ jobs:
           name: release
           path: assembled/
 
-      # Before anything is uploaded: the version still goes on the branch planned (a rerun keeps
-      # plan's answer, and another beta may have started the line since), and each file PyPI
+      # Before anything is uploaded: verify the branch matches what was planned, and each file PyPI
       # already holds of it is one of this run's, byte for byte, as after an upload a failed
       # attempt left half done.
       - name: The branch still, and what PyPI holds already
@@ -622,19 +617,15 @@ jobs:
           diff <(echo "$want") <(echo "$held") || true
           exit 1
 
-  # The tag, the line's branch at a first beta, and the GitHub release, from this run's files, in
-  # environment `release`: its secrets are the release App's key, and only the App can create `v*`
-  # tags and `release/*` branches. Each step first looks at what a failed attempt left and goes on
-  # from there, and publishing the release is the last.
+  # The tag and the GitHub release, from this run's files. Each step first looks at what a failed
+  # attempt left and goes on from there, and publishing the release is the last.
   release:
     name: publish the release
     needs: [plan, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment:
-      name: release
     permissions:
-      contents: write # the draft release, its files, and its publication
+      contents: write # the draft release, its files, the tag, and its publication
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -713,22 +704,12 @@ jobs:
           fi
           echo "The draft of $tag holds exactly this run's files."
 
-      - id: app
-        if: steps.draft.outputs.done != 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
-
-      # The one step that makes the tag. It is an annotated tag the release App makes, unsigned,
-      # its message its name; a tag signed with a bot's key would change this step alone. A tag a
-      # failed attempt made passes only as this release's.
+      # The one step that makes the tag. It is an annotated tag, unsigned, its message its name; a
+      # tag a failed attempt made passes only as this release's.
       - name: The tag
         if: steps.draft.outputs.done != 'true'
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
@@ -752,31 +733,6 @@ jobs:
             exit 1
           fi
           echo "$tag is the annotated tag $object on $SHA."
-
-      # A first beta starts its line at its commit (release-line.sh's rule: a beta goes on `main`
-      # while `release/X.Y` does not exist). A branch a failed attempt made passes only at that
-      # commit.
-      - name: The line's branch, at a first beta
-        if: >-
-          steps.draft.outputs.done != 'true' && needs.plan.outputs.branch == 'main'
-          && contains(needs.plan.outputs.version, '-beta.')
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          VERSION: ${{ needs.plan.outputs.version }}
-          SHA: ${{ needs.plan.outputs.sha }}
-        run: |
-          line="release/$(cut -d. -f1-2 <<< "$VERSION")" repo="$GITHUB_REPOSITORY"
-          at="$(gh api "repos/$repo/git/matching-refs/heads/$line" \
-            --jq "map(select(.ref == \"refs/heads/$line\")) | .[0].object.sha // empty")"
-          if [[ -z "$at" ]]; then
-            gh api "repos/$repo/git/refs" -f ref="refs/heads/$line" -f sha="$SHA" > /dev/null
-            at="$SHA"
-          fi
-          if [[ "$at" != "$SHA" ]]; then
-            echo "::error::$line exists at $at, not at this first beta's $SHA."
-            exit 1
-          fi
-          echo "$line starts at $SHA."
 
       # Last: the release, out of draft. A pre-release is never the latest; a stable version is
       # when no published stable release is newer -- GitHub's releases, never bare tags.

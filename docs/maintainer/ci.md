@@ -6,19 +6,18 @@ description: Read what CI runs on a pull request, every night and before a relea
 # CI
 
 Every check lives in `.github/workflows/_suite.yml` (non-entrypoint workflows carry a leading `_`).
-Three entrypoint workflows call it with a `mode` (`pr`, `pr-release`, `main`, or `release`):
+Three entrypoint workflows call it with a `mode` (`pr`, `main`, or `release`):
 
 | Workflow | Runs on | Mode & scope of `_suite.yml` |
 | --- | --- | --- |
-| `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | `pr` (non-release base) or `pr-release` (`release/**` base): on Linux alone, only the jobs the change could alter, plus `pr-policy` (Conventional Commit PR title check in `pr`, release-line cherry-pick check in `pr-release`). **`merge-ready`** is the one check that gates a merge |
-| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch | `main`: everything, on Linux, macOS and Windows, whatever changed, plus `release-app` on `main` and `release/X.Y` |
-| `publish.yml` | a maintainer's dispatch of a release, with its version, on the branch the version goes on | `release`: everything, as `full-check.yml`, on the commit released, once `release-line.sh` has planned it, and before anything is built to be published ([Releasing](releasing.md)) |
+| `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | `pr`: on Linux alone, only the jobs the change could alter, plus `pr-policy` (Conventional Commit PR title check). **`merge-ready`** is the one check that gates a merge |
+| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch | `main`: everything, on Linux, macOS and Windows, whatever changed |
+| `publish.yml` | a maintainer's dispatch of a release, with its version, on `release/X.Y` | `release`: everything, as `full-check.yml`, on the commit released, once `release-line.sh` has planned it, and before anything is built to be published ([Releasing](releasing.md)) |
 
 | Job | Runs | In `pr-check.yml` when the change touched |
 | --- | --- | --- |
 | `plan` | validates `mode` and decides what the rest runs | always |
-| `pr-policy` | in `pr` mode, checks that the PR title follows Conventional Commits; in `pr-release` mode, checks that the title and every commit are fixes cherry-picked from `main` | always (on PRs) |
-| `release-app` | verifies the Release App token can create and delete an annotated tag and branch at the tip of `main` or `release/X.Y` | never: `main` and `release` modes on `main`/`release/X.Y` only |
+| `pr-policy` | checks that the PR title follows Conventional Commits | always (on PRs) |
 | `static` | every pre-commit hook, the specs of `protocol/` through their validators, then the 11 Python wheels and sdists built as a release builds them and checked with `twine`, plus isolated-install verification (`hmz-sdk` without `hmz-daemon`/`hmz-coganchor`, default `hmz` without optional extras) | always |
 | `coganchor-debug (<os>)` | builds the debug `coganchor` once per system and writes its cache before any non-unit test shard starts | whenever a non-unit shard of `tests` runs |
 | `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time (`packages/<pkg>/tests/unit`), `pkg-<pkg>` (`packages/<pkg>/tests/integration`), and cross-package topics (`tests/integration/test_<topic>_*.py`). Four shards on Linux and two on macOS, laid out in `_suite.yml` by the time of each suite | that package, or what that suite's tests import; or, for every shard, `.github/scripts/build-coganchor-debug.sh` |
@@ -63,8 +62,7 @@ type hosted even after multiple attempts" (in our runs, after 15 minutes or more
 jobs. For the newest run on `main`, `_alert.yml` does that once by itself, as below.
 
 A red nightly is fixed forward, by a pull request of its own on `main`. A release needs no
-earlier full run: its own run is the full matrix of the commit it releases, on `main` for an
-alpha or a beta that starts its line, on `release/X.Y` for every later version
+earlier full run: its own run is the full matrix of the commit it releases on `release/X.Y`
 ([Releasing](releasing.md)). To see how the latest full runs on `main` ended:
 `gh run list --workflow full-check.yml --branch main`.
 
