@@ -394,9 +394,10 @@ def _stand_in() -> str:
     # What a turn spends: by how much was said, not ten tokens in and seven out.
     patched('spent["in"] += 10', 'spent["in"] += 2400 + 3 * len(text)')
     patched('spent["out"] += 7', 'spent["out"] += 60 + len(answered or "") // 3')
+    # The live reply assigns this mapping to usage; the transcript embeds it inline.
     patched(
-        '"usage": {"input_tokens": 10, "output_tokens": 7}',
-        '"usage": {"input_tokens": 2400 + 3 * len(text),'
+        '{"input_tokens": 10, "output_tokens": 7}',
+        '{"input_tokens": 2400 + 3 * len(text),'
         ' "output_tokens": 60 + len(answered or "") // 3}',
         2,
     )
