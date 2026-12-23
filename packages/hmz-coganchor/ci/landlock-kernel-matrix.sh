@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the Landlock integration tests inside one kernel under QEMU's software emulation.
 #
-#   coganchor/ci/landlock-kernel-matrix.sh 5.15 1
+#   packages/hmz-coganchor/ci/landlock-kernel-matrix.sh 5.15 1
 #
 # KVM is deliberately not needed: these tests check kernel behaviour, not speed. Kernels are
 # downloaded from kernel.org, checked against fixed SHA-256 sums, built once under the workspace's target/ with
@@ -13,7 +13,8 @@ version=${1:?usage: landlock-kernel-matrix.sh KERNEL ABI}
 abi=${2:?usage: landlock-kernel-matrix.sh KERNEL ABI}
 here=$(cd "$(dirname "$0")/.." && pwd)
 # The Cargo workspace's, at the repository root.
-built=$(cd "$here/.." && pwd)/target
+root=$(cd "$here/../.." && pwd)
+built=$root/target
 jobs=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 qemu=${QEMU:-qemu-system-x86_64}
 busybox=${BUSYBOX:-$(command -v busybox)}
@@ -87,7 +88,7 @@ fi
 build_log=$(mktemp "${TMPDIR:-/tmp}/hmz-landlock-cargo.XXXXXX")
 trap 'rm -f "$build_log"' EXIT
 if ! (
-  cd "$here/.."
+  cd "$root"
   cargo test --locked -p coganchor --target "$target" --test landlock_kernel \
     --no-run --message-format=json-render-diagnostics
 ) >"$build_log"; then
@@ -103,7 +104,7 @@ test_binary=$(jq -r '
 rm -f "$build_log"
 trap - EXIT
 if [[ -n "$test_binary" && "$test_binary" != /* ]]; then
-  test_binary=$here/../$test_binary
+  test_binary=$root/$test_binary
 fi
 [ -n "$test_binary" ] && [ -x "$test_binary" ] \
   || { echo "the Landlock test executable is missing" >&2; exit 1; }

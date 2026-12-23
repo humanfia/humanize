@@ -1,83 +1,38 @@
 #!/usr/bin/env bash
 # The release rules, in one place: which versions there are, the branch each is released from,
-# what a release line takes once X.Y's first beta is out, pull request title checks, and automatic
-# release note generation from Conventional Commits.
+# pull request title checks, and automatic release note generation from Conventional Commits.
 #
-# A version is X.Y.Z, X.Y.Z-rc.N, X.Y.0-alpha.N or X.Y.0-beta.N: a patch has no alpha or beta. Its tag is the
-# version with a `v`, and PyPI has it in PEP 440 (X.Y.0aN, X.Y.0bN, X.Y.ZrcN, X.Y.Z). An alpha is released from
-# `main`, and so is a beta while `release/X.Y` does not exist: the first beta that is released starts the line, at
-# its commit. Every later version of X.Y is released from `release/X.Y`.
-#
-# A release line takes fixes, and the docs, tests and CI that go with them. Each commit is a Conventional Commit of
-# type fix, docs, test, ci or revert, neither marked `!` nor carrying a `BREAKING CHANGE` footer: a breaking change
-# waits for the next minor or major version. `feat`, `refactor`, `perf` and `style` are no fixes, and `build` and
-# `chore` are where dependency upgrades go (`build(deps)`, `chore(deps)`): an upgrade that fixes a vulnerability is
-# a `fix(deps)` commit.
+# A version is X.Y.Z or X.Y.0-beta.N: a patch has no beta. Its tag is the version with a `v`,
+# and PyPI has it in PEP 440 (X.Y.0bN, X.Y.Z). Every version of X.Y -- including its first beta --
+# is released from `release/X.Y`, which a maintainer cuts from `main`.
 #
 #   release-line.sh plan VERSION         publish.yml's first step, in a run dispatched on $GITHUB_REF at
-#                                        $GITHUB_SHA: VERSION is a version; the run's ref is the branch VERSION
-#                                        goes on; neither the tag nor PyPI has VERSION yet; and on
-#                                        `release/X.Y`, every commit since the line's previous release is one it
-#                                        takes. Writes `version`, `branch`, `sha`, and `pep440` to $GITHUB_OUTPUT.
+#                                        $GITHUB_SHA: VERSION is a version; the run's ref is `release/X.Y`;
+#                                        and neither the tag nor PyPI has VERSION yet. Writes `version`,
+#                                        `branch`, `sha`, and `pep440` to $GITHUB_OUTPUT.
 #   release-line.sh notes VERSION [SHA]  generates user-facing Markdown release notes for VERSION at SHA
 #                                        (default: $GITHUB_SHA or HEAD) from Conventional Commits since the
 #                                        previous published release.
-#   release-line.sh branch VERSION       the branch VERSION goes on, as GitHub's branches stand now.
+#   release-line.sh branch VERSION       the branch VERSION goes on (`release/X.Y`).
 #   release-line.sh pypi VERSION [PKG]   the files PyPI holds of PKG (default: hmz) at VERSION, as `sha256  name` lines, sorted.
-#   release-line.sh pr-title TITLE       a pull request into main (or any non-release branch): its title must
-#                                        be a valid Conventional Commit.
-#   release-line.sh pr BASE HEAD TITLE   a pull request into release/X.Y: its title, and every commit in
-#                                        BASE..HEAD, each also picked with `git cherry-pick -x` from a commit on
-#                                        main (origin/main) that is itself of those types.
+#   release-line.sh pr-title TITLE       a pull request's title must be a valid Conventional Commit.
 #
-# Runs in a clone that holds those commits, the release tags and origin/main. `plan`, `notes`, and `branch`
-# need GH_TOKEN and GITHUB_REPOSITORY, `contents: read`; `plan` asks pypi.org too. A lookup that fails, or
-# does not say, ends it.
+# Runs in a clone that holds the release commits and tags. `plan` and `notes` need GH_TOKEN and
+# GITHUB_REPOSITORY, `contents: read`; `plan` asks pypi.org too. A lookup that fails, or does not
+# say, ends it.
 set -euo pipefail
 
 conventional='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\(([^()]+)\))?(!)?: (.+)$'
-allowed='^(fix|docs|test|ci|revert)(\([^()]+\))?: '
-refused=0
 
-# Whether the commit message $1 is of a type a release line takes.
-fix() { [[ "$1" =~ $allowed ]] && ! grep -qE '^BREAKING[ -]CHANGE: ' <<< "$1"; }
-
-# Whether each commit in the range $1 is one a release line takes; given $2, each must also be picked from such a
-# commit on main. A range git cannot read ends the check: it never passes for want of commits.
-check() {
-  local commits commit message subject source origin
-  commits="$(git rev-list --reverse "$1")"
-  for commit in $commits; do
-    message="$(git log -1 --format=%B "$commit")"
-    subject="${message%%$'\n'*}"
-    if ! fix "$message"; then
-      echo "$commit is not a fix, docs, test, ci or revert commit: $subject"
-      refused=1
-    fi
-    [[ -n "${2:-}" ]] || continue
-    source="$(sed -nE 's/^\(cherry picked from commit ([0-9a-f]{40})\)$/\1/p' <<< "$message" | tail -n 1)"
-    if [[ -z "$source" ]] || ! git merge-base --is-ancestor "$source" origin/main 2> /dev/null; then
-      echo "$commit is not picked from a commit on main with git cherry-pick -x: $subject"
-      refused=1
-      continue
-    fi
-    origin="$(git log -1 --format=%B "$source")"
-    if ! fix "$origin"; then
-      echo "$commit is picked from $source, which is not a fix, docs, test, ci or revert commit: $subject"
-      refused=1
-    fi
-  done
-}
-
-# Sets `line` (X.Y), `patch` and `pre` (alpha, beta, rc or nothing) from the version $1, or refuses it.
+# Sets `line` (X.Y), `patch` and `pre` (beta or nothing) from the version $1, or refuses it.
 parse() {
-  local version='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[1-9][0-9]*)?$'
+  local version='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(beta)\.[1-9][0-9]*)?$'
   line="" patch="" pre=""
   if [[ "$1" =~ $version ]]; then
     line="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}" pre="${BASH_REMATCH[5]}"
   fi
-  if [[ -z "$patch" || ("$patch" != 0 && ("$pre" == alpha || "$pre" == beta)) ]]; then
-    echo "::error::$1 is no release version: X.Y.Z, X.Y.Z-rc.N, X.Y.0-alpha.N or X.Y.0-beta.N."
+  if [[ -z "$patch" || ("$patch" != 0 && -n "$pre") ]]; then
+    echo "::error::$1 is no release version: X.Y.Z or X.Y.0-beta.N."
     exit 1
   fi
 }
@@ -102,7 +57,7 @@ exists() {
 pypi() {
   local answer status body pkg="${2:-hmz}"
   parse "$1"
-  pep440="${1/-alpha./a}" && pep440="${pep440/-beta./b}" && pep440="${pep440/-rc./rc}"
+  pep440="${1/-beta./b}"
   status=none
   if answer="$(curl -s -w '\n%{http_code}' "https://pypi.org/pypi/$pkg/$pep440/json")"; then
     status="${answer##*$'\n'}" body="${answer%$'\n'*}"
@@ -118,17 +73,10 @@ pypi() {
   fi
 }
 
-# Sets `target`, the branch the version $1 goes on, as GitHub's branches stand now.
+# Sets `target`, the branch the version $1 goes on: always `release/X.Y`.
 decide() {
-  local cut
   parse "$1"
   target="release/$line"
-  if [[ "$pre" == alpha ]]; then
-    target=main
-  elif [[ "$pre" == beta ]]; then
-    cut="$(exists "heads/release/$line")"
-    [[ "$cut" == exists ]] || target=main
-  fi
 }
 
 # Finds the nearest published GitHub release tag reachable from $1, excluding $2; if $3 is given,
@@ -157,8 +105,8 @@ generate_notes() {
   local ctype scope bang desc entry has_any=0
   local -a breaking=() features=() fixes=() perf=() reverts=()
   parse "$version"
-  if [[ "$pre" != alpha && ("$patch" != 0 || "$pre" == rc || -z "$pre") ]]; then
-    local eligible="^v${line//./\\.}\\.(0(-(beta|rc)\\.[1-9][0-9]*)?|[1-9][0-9]*(-rc\\.[1-9][0-9]*)?)$"
+  if [[ "$patch" != 0 || -z "$pre" ]]; then
+    local eligible="^v${line//./\\.}\\.(0(-beta\\.[1-9][0-9]*)?|[1-9][0-9]*)$"
     prev="$(previous_release "$sha" "$tag" "$eligible")"
   fi
   if [[ -z "$prev" ]]; then
@@ -246,22 +194,8 @@ case "${1:-}" in
       echo "::error::PyPI has hmz $pep440 already: a version is released once."
       exit 1
     fi
-    if [[ "$target" == release/* ]]; then
-      # The releases of X.Y the gate admits but alphas, as GitHub has published them.
-      eligible="^v${line//./\\.}\\.(0(-(beta|rc)\\.[1-9][0-9]*)?|[1-9][0-9]*(-rc\\.[1-9][0-9]*)?)$"
-      previous="$(previous_release "$GITHUB_SHA" "$tag" "$eligible")"
-      if [[ -z "$previous" ]]; then
-        echo "::error::$version follows no published release of $line on $target, which its first beta starts."
-        exit 1
-      fi
-      echo "$version follows $previous, the line's previous release."
-      check "$previous..$GITHUB_SHA"
-      what="$version carries more than fixes since $previous"
-    fi
-    if ((refused == 0)); then
-      { echo "version=$version"; echo "branch=$target"; echo "sha=$GITHUB_SHA"; echo "pep440=$pep440"; } \
-        >> "$GITHUB_OUTPUT"
-    fi
+    { echo "version=$version"; echo "branch=$target"; echo "sha=$GITHUB_SHA"; echo "pep440=$pep440"; } \
+      >> "$GITHUB_OUTPUT"
     ;;
   notes)
     [[ $# == 2 || $# == 3 ]] || { echo "usage: release-line.sh notes VERSION [SHA]" >&2; exit 2; }
@@ -291,24 +225,9 @@ case "${1:-}" in
     echo "The pull request title follows Conventional Commits."
     exit 0
     ;;
-  pr)
-    [[ $# == 4 && "$2" =~ ^[0-9a-f]{40}$ && "$3" =~ ^[0-9a-f]{40}$ ]] \
-      || { echo "usage: release-line.sh pr BASE HEAD TITLE, BASE and HEAD full commit ids" >&2; exit 2; }
-    if [[ ! "$4" =~ $allowed ]]; then
-      echo "The title is not a fix, docs, test, ci or revert commit's: $4"
-      refused=1
-    fi
-    check "$2..$3" picked
-    what="This pull request brings a release line more than fixes picked from main"
-    ;;
   *)
-    echo "usage: release-line.sh plan VERSION | notes VERSION [SHA] | branch VERSION | pypi VERSION | pr-title TITLE | pr BASE HEAD TITLE" >&2
+    echo "usage: release-line.sh plan VERSION | notes VERSION [SHA] | branch VERSION | pypi VERSION | pr-title TITLE" >&2
     exit 2
     ;;
 esac
-if ((refused)); then
-  echo "::error::$what: a release line takes only fix, docs, test, ci and revert commits, each picked from main with" \
-    "git cherry-pick -x (docs/maintainer/releasing.md)."
-  exit 1
-fi
 echo "Every rule of a release holds."

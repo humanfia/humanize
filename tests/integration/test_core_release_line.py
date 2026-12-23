@@ -1,12 +1,11 @@
 """The release rules, `.github/scripts/release-line.sh`, against a repository and a GitHub made up.
 
-`plan` is publish.yml's first step on a dispatch: the version, the branch it goes on, its tag and
-PyPI not having it yet, its notes, and on `release/X.Y` every commit since the line's previous
-published release a fix, docs, test, ci or revert commit. `pr` is the check of a pull request into
-a release branch: its title and every commit too, each also picked from `main` with
-`git cherry-pick -x`. The repository is laid out as CI checks one out: `main` as `origin/main`,
-the line's branch, and every tag. Stand-ins for `gh` and `curl` answer from a world each test makes
-up: GitHub's releases and refs, and the files PyPI holds of each version.
+`plan` is publish.yml's first step on a dispatch: the version (`X.Y.0-beta.N` or `X.Y.Z`), the
+branch it goes on (`release/X.Y`), and its tag and PyPI not having it yet. `pr-title` validates
+Conventional Commit pull request titles, and `notes` generates user-facing Markdown release notes
+from Conventional Commits since the previous published release. Stand-ins for `gh` and `curl`
+answer from a world each test makes up: GitHub's releases and refs, and the files PyPI holds of
+each version.
 """
 
 from __future__ import annotations
@@ -81,7 +80,7 @@ else:
 
 
 class Repository:
-    """`main`: 0.5's alpha and first beta, a fix, a feature; and `release/0.5` cut at the beta."""
+    """`main`: 0.5's first beta, a fix, a feature; and `release/0.5` cut at the beta."""
 
     def __init__(self, home: Path) -> None:
         self.home = home
@@ -113,11 +112,6 @@ class Repository:
             "GIT_COMMITTER_EMAIL": "maintainer@example.com",
         }
         self.git("init", "-q", "-b", "main")
-        self.tag(
-            "v0.5.0-alpha.1",
-            self.commit("feat(core): 0.5's first part"),
-            published=True,
-        )
         self.beta = self.commit("feat(core): what 0.5 adds")
         self.tag("v0.5.0-beta.1", self.beta, published=True)
         self.fix = self.commit("fix(core): a fix")
@@ -140,11 +134,6 @@ class Repository:
     def commit(self, message: str) -> str:
         """A commit of `message` on the branch checked out; its id."""
         self.git("commit", "-q", "--allow-empty", "-m", message)
-        return self.git("rev-parse", "HEAD")
-
-    def pick(self, commit: str) -> str:
-        """`commit` picked onto the branch checked out with `git cherry-pick -x`; the pick's id."""
-        self.git("cherry-pick", "-x", "--allow-empty", commit)
         return self.git("rev-parse", "HEAD")
 
     def tag(
@@ -210,104 +199,17 @@ def line(tmp_path: Path) -> Repository:
 
 
 @pytest.mark.parametrize(
-    ("message", "takes"),
+    ("version", "branch"),
     [
-        ("fix(core): a fix", True),
-        ("fix: a fix of no one package", True),
-        ("docs(release): add the release notes of 0.5.0", True),
-        ("test(core): hold the fix", True),
-        ("ci: keep releasing", True),
-        ('revert: "fix(core): a fix"', True),
-        ("feat(core): a feature", False),
-        ("refactor(core): move code", False),
-        ("perf(core): be faster", False),
-        ("style: format", False),
-        ("build(deps): bump a dependency", False),
-        ("chore(deps): bump a dependency", False),
-        ("fix(core)!: drop a call", False),
-        ("fix(core): drop a call\n\nBREAKING CHANGE: the call is gone", False),
-        ('Revert "fix(core): a fix"', False),
-        ("fixup! fix(core): a fix", False),
+        ("0.6.0-beta.1", "release/0.6"),
+        ("0.6.0-beta.12", "release/0.6"),
+        ("0.6.0", "release/0.6"),
+        ("0.6.2", "release/0.6"),
     ],
 )
-def test_a_version_on_its_line_carries_only_fixes_since_the_previous_release(
-    line: Repository, message: str, takes: bool
+def test_every_version_goes_on_its_release_branch(
+    line: Repository, version: str, branch: str
 ) -> None:
-    line.commit("fix(core): a fix taken before")
-    odd = line.commit(message)
-
-    status, printed, outputs = line.plan("0.5.0")
-
-    assert "0.5.0 follows v0.5.0-beta.1," in printed, printed
-    assert (status == 0) == takes, printed
-    assert (odd in printed) != takes, printed
-    assert bool(outputs) == takes, outputs
-
-
-def test_the_previous_release_is_the_nearest_published_one_of_its_line(
-    line: Repository,
-) -> None:
-    # 0.5.0, tagged without a message as releases up to 0.4.0 were; then, nearer, a release of
-    # another line, 0.50, which only starts with this one's name, a candidate whose run failed,
-    # which GitHub lists only as an answer that does not say it is no draft, and a beta of a
-    # patch, which is no release; and the version itself, published already, as when its run
-    # is dispatched again by mistake.
-    line.tag(
-        "v0.5.0",
-        line.commit("feat(core): before 0.5.0"),
-        published=True,
-        annotated=False,
-    )
-    line.tag("v0.50.0", line.commit("fix(core): after 0.5.0"), published=True)
-    refused = line.commit("feat(core): taken by mistake")
-    line.tag("v0.5.1-rc.1", refused)
-    line.releases.append({"tag_name": "v0.5.1-rc.1"})
-    line.tag("v0.5.1-beta.1", line.commit("fix(core): one more"), published=True)
-    line.releases.append({"tag_name": "v0.5.1", "draft": False})
-    line.commit("fix(core): a fix")
-
-    patch = line.plan("0.5.1")
-    stray = line.plan("0.6.1", ref="release/0.6")
-
-    assert "0.5.1 follows v0.5.0," in patch[1], patch[1]
-    assert patch[0] != 0
-    assert f"{refused} is not a fix" in patch[1], patch[1]
-    assert stray[0] != 0
-    assert "0.6.1 follows no published release of 0.6" in stray[1], stray[1]
-
-
-def test_no_alpha_is_a_previous_release(line: Repository) -> None:
-    # The first beta's run failed before GitHub published it: only the alpha before it was.
-    line.releases.remove({"tag_name": "v0.5.0-beta.1", "draft": False})
-    line.pick(line.fix)
-
-    status, printed, _ = line.plan("0.5.0-beta.2")
-
-    assert status != 0
-    assert "0.5.0-beta.2 follows no published release of 0.5" in printed, printed
-
-
-@pytest.mark.parametrize(
-    ("version", "cut", "branch"),
-    [
-        ("0.6.0-alpha.1", True, "main"),
-        ("0.6.0-alpha.12", False, "main"),
-        ("0.6.0-beta.1", False, "main"),
-        ("0.6.0-beta.2", False, "main"),
-        ("0.6.0-beta.2", True, "release/0.6"),
-        ("0.6.0-beta.1", True, "release/0.6"),
-        ("0.6.0-rc.1", False, "release/0.6"),
-        ("0.6.0", True, "release/0.6"),
-        ("0.6.2", True, "release/0.6"),
-        ("0.6.2-rc.1", True, "release/0.6"),
-    ],
-)
-def test_a_beta_goes_on_main_until_its_line_is_cut_and_every_later_version_on_the_line(
-    line: Repository, version: str, cut: bool, branch: str
-) -> None:
-    if cut:
-        line.branches.append("release/0.6")
-
     status, printed, _ = line.run("branch", version)
 
     assert (status, printed.strip()) == (0, branch), printed
@@ -321,6 +223,9 @@ def test_a_beta_goes_on_main_until_its_line_is_cut_and_every_later_version_on_th
         "v0.6.0",
         "06.0.0",
         "0.6.0-dev.1",
+        "0.6.0-alpha.1",
+        "0.6.0-rc.1",
+        "0.6.2-rc.1",
         "0.6.0-beta.0",
         "0.6.2-alpha.1",
         "0.6.2-beta.1",
@@ -333,42 +238,53 @@ def test_no_other_version_is_released(line: Repository, version: str) -> None:
     assert f"{version} is no release version" in printed, printed
 
 
-def test_a_release_on_main_is_planned_with_what_the_jobs_after_need(
-    line: Repository,
+@pytest.mark.parametrize(
+    ("version", "ref", "pep440"),
+    [
+        ("0.6.0-beta.1", "release/0.6", "0.6.0b1"),
+        ("0.5.0", "release/0.5", "0.5.0"),
+        ("0.5.1", "release/0.5", "0.5.1"),
+    ],
+)
+def test_a_release_on_its_branch_is_planned_with_what_the_jobs_after_need(
+    line: Repository, version: str, ref: str, pep440: str
 ) -> None:
-    line.git("switch", "-q", "main")
+    if ref == "release/0.6":
+        line.branches.append("release/0.6")
+        line.git("switch", "-q", "-c", "release/0.6", "main")
+    else:
+        line.commit("feat(core): maintainers decide what lands on release branches")
 
-    status, printed, outputs = line.plan("0.6.0-alpha.1", ref="main")
+    status, printed, outputs = line.plan(version, ref=ref)
 
     assert status == 0, printed
     assert outputs.splitlines() == [
-        "version=0.6.0-alpha.1",
-        "branch=main",
+        f"version={version}",
+        f"branch={ref}",
         f"sha={line.tip()}",
-        "pep440=0.6.0a1",
+        f"pep440={pep440}",
     ]
 
 
 def _wrong_ref(line: Repository) -> str:
-    line.branches.append("release/0.6")
-    return "0.6.0-rc.1 is released from release/0.6"
+    return "0.6.0-beta.1 is released from release/0.6"
 
 
 def _tagged(line: Repository) -> str:
-    line.tag("v0.6.0-rc.1", line.tip())
-    return "v0.6.0-rc.1 exists already"
+    line.tag("v0.6.0-beta.1", line.tip())
+    return "v0.6.0-beta.1 exists already"
 
 
 def _on_pypi(line: Repository) -> str:
     assert line.pypi is not None
-    line.pypi["0.6.0rc1"] = [("hmz-0.6.0rc1.tar.gz", "0" * 64)]
-    return "PyPI has hmz 0.6.0rc1 already"
+    line.pypi["0.6.0b1"] = [("hmz-0.6.0b1.tar.gz", "0" * 64)]
+    return "PyPI has hmz 0.6.0b1 already"
 
 
 def _pypi_empty(line: Repository) -> str:
     assert line.pypi is not None
-    line.pypi["0.6.0rc1"] = []
-    return "PyPI has hmz 0.6.0rc1 already"
+    line.pypi["0.6.0b1"] = []
+    return "PyPI has hmz 0.6.0b1 already"
 
 
 def _pypi_down(line: Repository) -> str:
@@ -387,7 +303,7 @@ def _pypi_broken(how: str) -> Any:
 def _github(fails: list[str], answers: dict[str, Any]) -> Any:
     def make(line: Repository) -> str:
         line.fails, line.answers = fails, answers
-        return "GitHub did not say whether tags/v0.6.0-rc.1 exists"
+        return "GitHub did not say whether tags/v0.6.0-beta.1 exists"
 
     return make
 
@@ -415,12 +331,11 @@ def test_a_release_the_rules_refuse_is_planned_no_further(
     line: Repository, make: Any
 ) -> None:
     line.branches.append("release/0.6")
-    line.git("switch", "-q", "-c", "release/0.6", line.beta)
-    line.tag("v0.6.0-beta.1", line.beta, published=True)
+    line.git("switch", "-q", "-c", "release/0.6", "main")
     names = make(line)
     ref = "main" if make is _wrong_ref else "release/0.6"
 
-    status, printed, outputs = line.plan("0.6.0-rc.1", ref=ref)
+    status, printed, outputs = line.plan("0.6.0-beta.1", ref=ref)
 
     assert status != 0
     assert names in printed, printed
@@ -442,45 +357,6 @@ def test_pypi_lists_the_files_it_holds_of_a_version(line: Repository) -> None:
         f"{'a' * 64}  hmz-0.5.0-py3-none-any.whl\n{'b' * 64}  hmz-0.5.0.tar.gz\n",
     )
     assert none[:2] == (0, "")
-
-
-def test_a_pull_request_into_a_line_takes_only_fixes_picked_from_main(
-    line: Repository,
-) -> None:
-    base = line.tip()
-    picked = line.pick(line.fix)
-    unpicked = line.commit("fix(core): a fix made on the line")
-    line.git("switch", "-q", "-c", "topic", line.beta)
-    elsewhere = line.commit("fix(core): a fix not on main")
-    # main's fix picked onto a branch first: its own last line names that branch's commit.
-    relayed = line.pick(line.fix)
-    line.git("switch", "-q", "release/0.5")
-    off_main = line.pick(elsewhere)
-    via_branch = line.pick(relayed)
-    # main's feature, picked and given a fix's subject.
-    retitled = line.commit(
-        f"fix(core): what 0.6 adds\n\n(cherry picked from commit {line.feature})"
-    )
-
-    good = line.run("pr", base, picked, "fix(core): a fix")
-    titled = line.run("pr", base, picked, "feat(core): a feature")
-    bad = line.run("pr", base, retitled, "fix(core): fixes")
-    # A head the clone does not hold has no commits git can list: that never passes.
-    unread = line.run("pr", base, "f" * 40, "fix(core): a fix")
-
-    assert good[0] == 0, good[1]
-    assert titled[0] != 0
-    assert "The title is not" in titled[1], titled[1]
-    assert bad[0] != 0
-    assert picked not in bad[1], bad[1]
-    assert f"{unpicked} is not picked from a commit on main" in bad[1], bad[1]
-    assert f"{off_main} is not picked from a commit on main" in bad[1], bad[1]
-    assert f"{via_branch} is not picked from a commit on main" in bad[1], bad[1]
-    assert f"{retitled} is picked from {line.feature}, which is not a fix" in bad[1], (
-        bad[1]
-    )
-    assert unread[0] != 0
-    assert "Every rule" not in unread[1], unread[1]
 
 
 @pytest.mark.parametrize(
@@ -508,7 +384,7 @@ def test_pr_title_checks_conventional_commits(
 
 
 def test_notes_generates_user_facing_grouped_changelog(line: Repository) -> None:
-    line.git("switch", "-q", "main")
+    line.git("switch", "-q", "-c", "release/0.6", "main")
     line.commit("docs: internal doc tweak")
     line.commit("chore(ci): tidy workflow")
     line.commit("not a conventional commit")
@@ -517,7 +393,7 @@ def test_notes_generates_user_facing_grouped_changelog(line: Repository) -> None
     line.commit("revert(core): undo flaky change")
     line.commit("fix(web): repair theme toggle\n\nBREAKING CHANGE: config key renamed")
 
-    status, printed, _ = line.run("notes", "0.6.0-alpha.1", line.tip())
+    status, printed, _ = line.run("notes", "0.6.0-beta.1", line.tip())
 
     assert status == 0, printed
     assert "### Breaking Changes" in printed
@@ -535,7 +411,7 @@ def test_notes_generates_user_facing_grouped_changelog(line: Repository) -> None
     assert "tidy workflow" not in printed
     assert "not a conventional commit" not in printed
     assert (
-        "**Full Changelog**: https://github.com/humanfia/humanize/compare/v0.5.0-beta.1...v0.6.0-alpha.1"
+        "**Full Changelog**: https://github.com/humanfia/humanize/compare/v0.5.0-beta.1...v0.6.0-beta.1"
         in printed
     )
 
