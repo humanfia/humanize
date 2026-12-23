@@ -9,8 +9,10 @@ an unread client once the daemon ends its session.
 from __future__ import annotations
 
 import socket
+import tempfile
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import hmz.connector_tcp as connector_tcp  # noqa: PLR0402
@@ -21,8 +23,6 @@ from hmz.trust import psk
 from hmz.trust.secrets import Secrets
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     import pytest
 
 
@@ -32,12 +32,6 @@ def test_tcp_connector_authenticates_sends_preamble_and_closes_unread_client(
     monkeypatch.setattr(connector_tcp, "_DRAINING", 0.2)
     secrets_store = Secrets(tmp_path / "secrets.json")
     made = secrets_store.generate("laptop")
-    ingress_path = tmp_path / where.INGRESS
-
-    def connect_ingress() -> socket.socket:
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.connect(str(ingress_path))
-        return sock
 
     routes: list[str] = []
     ready = threading.Event()
@@ -46,7 +40,17 @@ def test_tcp_connector_authenticates_sends_preamble_and_closes_unread_client(
         routes.append(route)
         ready.set()
 
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as daemon:
+    with (
+        tempfile.TemporaryDirectory(prefix="hmz-", dir="/tmp") as sock_dir,
+        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as daemon,
+    ):
+        ingress_path = Path(sock_dir) / where.INGRESS
+
+        def connect_ingress() -> socket.socket:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sock.connect(str(ingress_path))
+            return sock
+
         daemon.bind(str(ingress_path))
         daemon.listen()
         conn = TcpConnector(
