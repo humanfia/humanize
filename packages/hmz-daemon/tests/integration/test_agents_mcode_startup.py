@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz.coganchor.agents import ReflectiveTool
 from hmz.harnessdrivers.builtin.mcode.mcode_agent import MiniMaxCodeAgent
 from hmz.harnessdrivers.engine import Failed, Fence, Unrecoverable
 from tests.support.daemon.agents_helpers import MCODE, MCODE_CONFIG
@@ -27,7 +28,12 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     held = standins(tmp_path, monkeypatch, "MINIMAX_DATA_DIR")
     monkeypatch.delenv("MINIMAX_DATA_DIR", raising=False)
     monkeypatch.setattr("sys.platform", "darwin")
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", lambda *, net: True)
+
+    def enforceable(*, net: bool) -> bool:
+        del net
+        return True
+
+    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
 
     def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
         del sandbox
@@ -98,6 +104,25 @@ def test_managed_registration(
     assert not managed.exists()
     assert agent.new(tmp_path / "work")("hello") == "hello"
     assert not list(managed.iterdir())
+    assert managed.stat().st_mode & 0o077 == 0
+
+
+@pytest.mark.parametrize("source", ["missing", "unrelated", "other prefix"])
+def test_no_registration_for_other_installs(
+    agent: MiniMaxCodeAgent, managed: Path, source: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-003: neither a marker nor the executable alone earns a grant."""
+    marker = managed.parent / "install.json"
+    if source == "missing":
+        marker.unlink()
+    elif source == "unrelated":
+        monkeypatch.setenv("PATH", os.environ["PATH"].split(os.pathsep, 1)[1])
+    else:
+        marker.write_text(json.dumps({**json.loads(marker.read_text()), "prefix": "/"}))
+    held = agent.fenced()
+    assert held is not None
+    assert str(managed) not in held.write
+    assert not managed.exists()
 
 
 def test_linked_registration(
@@ -152,6 +177,8 @@ assert "enabled: false" in settings.read_text()
     assert first.flag("--config") != second.flag("--config")
     assert config.read_text() == "memory:\n  enabled: true\n"
     assert (other / "messages.jsonl").read_text() == "untouched"
+    assert first.env["MINIMAX_DATA_DIR"] == str(data)
+    assert not Path(first.flag("--config") or "").exists()
 
 
 def test_empty_selected_account(
@@ -192,3 +219,21 @@ def test_linked_account(agent: MiniMaxCodeAgent, cli: Standins, tmp_path: Path) 
     assert not cli.calls()
     assert (data / "auth").is_symlink()
     assert not list(target.iterdir())
+
+
+def test_private_account_does_not_install_flow_tools(
+    agent: MiniMaxCodeAgent, cli: Standins, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-004: don't change a signed-in user's MCP config or drop tools."""
+    data = Path.home() / ".minimax"
+    (data / "auth").mkdir(parents=True, mode=0o700)
+    session = agent.new(tmp_path / "work")
+
+    def check() -> str:
+        return "ok"
+
+    session.offers([ReflectiveTool("check", "Check.", check)])
+    with pytest.raises(Unrecoverable, match="flow tools"):
+        session("not sent")
+    assert not cli.calls()
+    assert not (data / "mcp.json").exists()
