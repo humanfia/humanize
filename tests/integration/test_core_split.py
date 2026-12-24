@@ -215,6 +215,7 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
         "Flowverses",
         "HarnessDrivers",
         "Hmz",
+        "Machines",
         "NousBook",
         "Refused",
         "Run",

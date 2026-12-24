@@ -182,6 +182,7 @@ env:
     - DOCKER_HOST
     - GIT_SSH_COMMAND
     - GIT_SSH
+    - HMZ_FLOW_CALLBACK  # remote flow worker callback socket and token
     - NO_PROXY
     - USER
     - LOGNAME

@@ -995,6 +995,16 @@
    "wants": "error of `hmz backup pull` where the target holds that name from more than one machine: {target} holds {name} from more than one machine, name one of: {keys}. Keep {target}, {name} and {keys}",
    "where": "message the command prints, one sentence",
    "text": "{target} holds {name} from more than one machine, name one of: {keys}."
+  },
+  {
+   "wants": "environment role binding (including LocalEnv override): DRIVER[@MACHINE][/WORKDIR] or DRIVER@[ADDRESS]/WORKDIR",
+   "where": "CLI help or error text",
+   "text": "environment role binding (including LocalEnv override): DRIVER[@MACHINE][/WORKDIR] or DRIVER@[ADDRESS]/WORKDIR"
+  },
+  {
+   "wants": "flow execution environment: DRIVER[@MACHINE][/WORKDIR] or DRIVER@[ADDRESS]/WORKDIR",
+   "where": "CLI help or error text",
+   "text": "flow execution environment: DRIVER[@MACHINE][/WORKDIR] or DRIVER@[ADDRESS]/WORKDIR"
   }
  ]
 }

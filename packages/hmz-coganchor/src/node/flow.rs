@@ -193,6 +193,15 @@ impl FlowOps {
         let use_fence = !fence_rules_empty || !online;
 
         let mut cmd = if use_fence {
+            let mut effective_fence = fence.clone();
+            if let Some(obj) = effective_fence.as_object_mut() {
+                let rules = obj
+                    .entry("rules")
+                    .or_insert_with(|| Value::Array(Vec::new()));
+                if let Some(arr) = rules.as_array_mut() {
+                    arr.push(json!([flow_dir.to_string_lossy(), "write"]));
+                }
+            }
             let exe = crate::transport::ship::myself()
                 .map_err(|e| refuse(-32603, format!("cannot locate coganchor binary: {e}")))?;
             let mut c = Command::new(exe);
@@ -200,9 +209,7 @@ impl FlowOps {
                 "internal",
                 "fence",
                 "--policy",
-                &fence.to_string(),
-                "--callback",
-                &sock_path.to_string_lossy(),
+                &effective_fence.to_string(),
                 "--",
             ]);
             c.args(&argv);

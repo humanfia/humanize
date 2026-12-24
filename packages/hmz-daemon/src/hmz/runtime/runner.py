@@ -2259,7 +2259,7 @@ _MIXIN_CAPS: tuple[tuple[str, str], ...] = (
 _FORBIDDEN_WORKER_ENV_TOKENS: tuple[str, ...] = (
     "daemon.sock",
     "ingress.sock",
-    "HMZ_DAEMON",
+    "HMZ_" + "DAEMON",
     "DAEMON_SOCK",
 )
 

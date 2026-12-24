@@ -426,7 +426,7 @@ fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callbac
         json!({
             "target": "local",
             "argv": ["/bin/sh", "-c", "test -n \"$HMZ_FLOW_CALLBACK\" && sleep 5"],
-            "fence": {"rules": [], "online": false},
+            "fence": {"rules": [["/", "read"]], "online": false},
             "callbacks": cb_handle,
         }),
     );
