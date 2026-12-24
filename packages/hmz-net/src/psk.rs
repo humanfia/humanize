@@ -12,8 +12,8 @@
 //! which in TLS 1.3 make an external PSK whose hash is SHA-256: what Python's `ssl` does too.
 //!
 //! ```no_run
-//! # async fn f(tcp: tokio::net::TcpStream, secret: coganchor::net::secret::Secret) -> std::io::Result<()> {
-//! use coganchor::net::psk;
+//! # async fn f(tcp: tokio::net::TcpStream, secret: hmz_net::secret::Secret) -> std::io::Result<()> {
+//! use hmz_net::psk;
 //! let session = psk::dial(tcp, &secret).await?;
 //! # Ok(()) }
 //! ```
@@ -149,6 +149,18 @@ fn context(method: SslMethod) -> io::Result<SslContextBuilder> {
         .set_ciphersuites(&CIPHERS.join(":"))
         .map_err(failed)?;
     context.set_options(SslOptions::NO_TICKET);
+    if let Some(path) = std::env::var_os("SSLKEYLOGFILE").filter(|p| !p.is_empty()) {
+        context.set_keylog_callback(move |_, line| {
+            use std::io::Write;
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+            {
+                let _ = writeln!(file, "{line}");
+            }
+        });
+    }
     Ok(context)
 }
 
