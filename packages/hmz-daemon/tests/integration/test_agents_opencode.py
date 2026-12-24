@@ -28,6 +28,7 @@ from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
 )
+from hmz.harnessdrivers.engine import Unrecoverable
 from tests.support.doubles_agents import (
     Standins,
     kinds,
@@ -122,6 +123,34 @@ def test_a_run_that_says_nothing_or_exits_non_zero_is_a_failed_turn(
         agent.new()("crash")
     assert failed.value.returncode == 3
     assert "something broke" in str(failed.value.stderr)
+
+
+def test_incompatible_opencode_names_a_working_install(
+    backend: tuple[Standins, AgentBase, str],
+) -> None:
+    """REQ-HRNDRV-001: a failed command turn and the profile's installation guidance."""
+    stands, agent, _ = backend
+    stands.install(
+        agent.backend,
+        r"""
+note()
+print("ERROR\n  Unrecognized flag: --dir in command opencode run", file=sys.stderr)
+sys.exit(1)
+""",
+    )
+    session = agent.new()
+    with pytest.raises(Failed) as caught:
+        session("hello")
+    assert "--dir" in str(caught.value)
+    if agent.backend == "opencode":
+        assert isinstance(caught.value, Unrecoverable)
+        assert "OpenCode 1.x" in str(caught.value)
+        assert "npm i -g opencode-ai@1" in str(caught.value)
+    else:
+        assert "opencode-ai" not in str(caught.value)
+    assert len(stands.calls()) == 1
+    with pytest.raises(RuntimeError):
+        _ = session.id
 
 
 def test_what_the_agent_may_do_is_said_in_the_cli_s_own_variable(

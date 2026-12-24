@@ -26,7 +26,7 @@ Humanize names an agent by its installed command and offers it when that command
 | `mcode` | MiniMax Code | `minimax`, `minimax-code` | `npm i -g @minimax-ai/code` |
 | `mimo` | MiMo Code | `mimocode`, `mimo-code` | `npm i -g @mimo-ai/cli && mimo --version` |
 | `omp` | Oh My Pi | `oh-my-pi` | `curl -fsSL https://omp.sh/install \| sh` |
-| `opencode` | OpenCode | | `npm i -g opencode-ai` |
+| `opencode` | OpenCode | | `npm i -g opencode-ai@1` |
 | `pi` | Pi | | `npm i -g @earendil-works/pi-coding-agent` |
 | `qwen` | Qwen Code | `qwen-code` | `npm i -g @qwen-code/qwen-code` |
 | `litellm` | LiteLLM | | the `hmz[litellm]` extra |
@@ -36,6 +36,8 @@ Cursor became Grok Build in late 2026. `cursor-agent` runs either Cursor's own C
 `dsh` and `litellm` are Python packages, not standalone programs. `dsh`, `kimi` and `litellm` require an `hmz` package extra; if an extra is missing, the terminal agent list shows the exact command to install it.
 
 `kimi` needs Kimi Code 2.7.0 or later (tested with 2.9.1). With an older version, the first turn fails with a message that gives the command to upgrade.
+
+`opencode` needs OpenCode 1.x (tested with 1.19.6). Version 2 removed `run --dir` and changed how permissions are applied. Check `opencode --version` on the machine running the agent, especially if another installation comes first on `PATH`.
 
 `litellm` is a bare model with no shell or files, not a coding agent. See [Gateways, LiteLLM and custom CLIs](gateways.md) to use it or to add any other CLI that speaks the Agent Client Protocol.
 

@@ -38,6 +38,7 @@ STUBS = (
     "package", ["hmz.flows", "hmz.sdk", "hmz.envdrivers", "hmz.harnessdrivers"]
 )
 def test_the_runtime_is_what_its_stub_states(package: str, tmp_path: Path) -> None:
+    """REQ-HRNDRV-001 for hmz.harnessdrivers and the equivalent checks for its peers."""
     for tree in STUBS:
         shutil.copytree(tree / "hmz", tmp_path / "hmz", dirs_exist_ok=True)
     allowlist = Path(__file__).with_name(

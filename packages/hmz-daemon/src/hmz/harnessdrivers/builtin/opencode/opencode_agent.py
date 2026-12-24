@@ -43,14 +43,18 @@ from hmz.harnessdrivers.engine import (
     Event,
     Failed,
     NativeCommand,
+    Unrecoverable,
     Unserved,
     Usage,
+    backends,
     run,
     runs_elsewhere,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
+
+    from pydantic import BaseModel
 
     from hmz.harnessdrivers.engine import Fence
 
@@ -490,6 +494,28 @@ class OpencodeSession(CommandSessionBase):
                     attached += ["--file", path]
                     break
         return [*argv, *attached], prompt
+
+    def _stream(
+        self, prompt: str, *, schema: type[BaseModel] | None = None
+    ) -> Iterator[Event]:
+        """Explain a v2 CLI rejecting the v1 run protocol, without retrying the prompt."""
+        try:
+            yield from super()._stream(prompt, schema=schema)
+        except Failed as failed:
+            # v2 also changed permission handling. Dropping --dir and trying again
+            # would not preserve the grant, even with the right working directory.
+            if type(self).command != "opencode" or not isinstance(failed.stderr, str):
+                raise
+            if "Unrecognized flag: --dir in command opencode run" not in failed.stderr:
+                raise
+            raise Unrecoverable(
+                failed.returncode,
+                failed.cmd,
+                failed.output,
+                f"Humanize requires OpenCode 1.x; OpenCode 2.x removed run --dir. "
+                f"Install with `{backends.installing('opencode')}` and check "
+                f"`opencode --version` on the machine running the agent. {failed.stderr}",
+            ) from failed
 
     def _turn(self, prompt: str) -> tuple[list[str], str | None]:
         """Builds the ``opencode run`` one turn is, and hands it the prompt on stdin.
