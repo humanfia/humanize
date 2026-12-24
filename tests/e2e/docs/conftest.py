@@ -351,8 +351,19 @@ def scripted(said):
         ident = f"toolu_{uuid.uuid4().hex[:12]}"
         used = [{"type": "tool_use", "id": ident, "name": tool["name"],
                  "input": tool.get("input", {})}]
-        out({"type": "assistant", "message": {"id": str(uuid.uuid4()), "model": model,
+        request = str(uuid.uuid4())
+        streams = "--include-partial-messages" in flags
+        if streams:
+            out({"type": "stream_event", "event": {"type": "message_start", "message": {
+                 "id": request, "model": model,
+                 "usage": {"input_tokens": 900, "output_tokens": 1}}}})
+        out({"type": "assistant", "message": {"id": request, "model": model,
              "content": used, "usage": {"input_tokens": 900, "output_tokens": 60}}})
+        if streams:
+            out({"type": "stream_event", "event": {"type": "message_delta",
+                 "usage": {"output_tokens": 60}}})
+        spent["in"] += 900
+        spent["out"] += 60
         record("assistant", used)
         time.sleep(tool.get("takes", 0))
         result = [{"type": "tool_result", "tool_use_id": ident,

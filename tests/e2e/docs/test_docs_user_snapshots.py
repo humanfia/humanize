@@ -131,7 +131,11 @@ _ROUNDS = {
 def _waiting(world: World) -> str:
     """An epic of the flow, both rounds done and snapshotted, waiting on its person."""
     world.committed(
-        "Add the checkpointed flow", flow_files(".hmz/flows/checkpointed", _FLOW)
+        "Add the checkpointed flow",
+        {
+            ".gitignore": "__pycache__/\n",
+            **flow_files(".hmz/flows/checkpointed", _FLOW),
+        },
     )
     world.says(_ROUNDS)
     return world.epic("@local/checkpointed", _TASK, until="asked")

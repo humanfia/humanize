@@ -61,7 +61,7 @@ Host build-server
 
 @dataclasses.dataclass(frozen=True)
 class _Devbox:
-    """`hmz daemon serve` on a machine called `devbox`, under a home of its own."""
+    """`hmz serve` on a machine called `devbox`, under a home of its own."""
 
     env: dict[str, str]
     port: int
@@ -98,7 +98,6 @@ def _devbox(world: World, port: int = _LISTENS) -> Generator[_Devbox]:
             sys.executable,
             "-m",
             "hmz",
-            "daemon",
             "serve",
             "--listen",
             f"tcp://127.0.0.1:{port}",

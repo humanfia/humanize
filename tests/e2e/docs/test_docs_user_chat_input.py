@@ -81,14 +81,13 @@ def _lists_its_commands() -> None:
     assert found is not None
     claude = Path(found)
     source = claude.read_text()
-    init = 'out({"type": "system", "subtype": "init", "session_id": session, "model": model})'
+    init = 'out({"type": "system", "subtype": "init",'
     skip = '    if said.get("type") != "user":\n        continue\n'
     assert source.count(init) == 1
     assert source.count(skip) == 1
     source = source.replace(
         init,
-        'out({"type": "system", "subtype": "init", "session_id": session, "model": model,'
-        f' "slash_commands": {_COMMANDS!r}, "skills": {_SKILLS!r}}})',
+        f'{init} "slash_commands": {_COMMANDS!r}, "skills": {_SKILLS!r},',
     )
     source = source.replace(
         skip,
