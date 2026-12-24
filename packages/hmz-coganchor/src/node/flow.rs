@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use rand::RngExt;
@@ -193,25 +193,11 @@ impl FlowOps {
         let use_fence = !fence_rules_empty || !online;
 
         let mut cmd = if use_fence {
-            let mut effective_fence = fence.clone();
-            if let Some(obj) = effective_fence.as_object_mut() {
-                let rules = obj
-                    .entry("rules")
-                    .or_insert_with(|| Value::Array(Vec::new()));
-                if let Some(arr) = rules.as_array_mut() {
-                    arr.push(json!([flow_dir.to_string_lossy(), "write"]));
-                }
-            }
+            let policy_json = compile_flow_fence(&fence, &flow_dir, cwd.as_deref())?;
             let exe = crate::transport::ship::myself()
                 .map_err(|e| refuse(-32603, format!("cannot locate coganchor binary: {e}")))?;
             let mut c = Command::new(exe);
-            c.args([
-                "internal",
-                "fence",
-                "--policy",
-                &effective_fence.to_string(),
-                "--",
-            ]);
+            c.args(["internal", "fence", "--policy", &policy_json, "--"]);
             c.args(&argv);
             c
         } else {
@@ -729,4 +715,47 @@ pub fn main(args: NodeArgs) -> i32 {
             greeted: true,
         })
     })
+}
+
+fn compile_flow_fence(
+    fence: &Value,
+    flow_dir: &Path,
+    cwd: Option<&str>,
+) -> Result<String, Refusal> {
+    let flow_dir_str = flow_dir.to_string_lossy().into_owned();
+    let compiled = if let Ok(parsed) = crate::fence::Fence::loads(&fence.to_string()) {
+        parsed.granting(&[], &[flow_dir_str], &[], &[])
+    } else {
+        let mut rules: Vec<(String, String)> = Vec::new();
+        if let Some(arr) = fence.get("rules").and_then(Value::as_array) {
+            for item in arr {
+                let Some(pair) = item.as_array() else {
+                    return Err(refuse(-32602, "fence.rules entries must be [path, level]."));
+                };
+                let (Some(path), Some(level)) = (
+                    pair.first().and_then(Value::as_str),
+                    pair.get(1).and_then(Value::as_str),
+                ) else {
+                    return Err(refuse(-32602, "fence.rules entries must be [path, level]."));
+                };
+                rules.push((path.to_owned(), level.to_owned()));
+            }
+        }
+        let online = fence.get("online").and_then(Value::as_bool).unwrap_or(true);
+        let hosts: Vec<String> = fence
+            .get("hosts")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let workdir = cwd.unwrap_or(&flow_dir_str);
+        crate::fence::Fence::of(&rules, online, workdir, "", "", &hosts, &[], &[flow_dir_str])
+            .map_err(|why| refuse(409, format!("invalid flow fence: {why}")))?
+    };
+    serde_json::to_string(&compiled)
+        .map_err(|why| refuse(-32603, format!("cannot serialize flow fence: {why}")))
 }
