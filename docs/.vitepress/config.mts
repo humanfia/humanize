@@ -1,4 +1,4 @@
-import { closeSync, existsSync, openSync, readSync } from 'node:fs'
+import { closeSync, openSync, readSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
@@ -413,22 +413,6 @@ export default defineConfig({
       ],
     },
     plugins: [
-      {
-        // When docs/public/shots/ is absent (PR checks or local dev without running macOS scenes),
-        // treat /shots/*.svg as static public URLs rather than unresolved module imports.
-        name: 'hmz-shots-fallback',
-        resolveId(id) {
-          if (/^\/shots\/.+\.svg$/.test(id) && !existsSync(join(PUBLIC, id))) {
-            return `\0shot:${id}`
-          }
-        },
-        load(id) {
-          if (id.startsWith('\0shot:')) {
-            const path = id.slice('\0shot:'.length)
-            return `export default ${JSON.stringify(`${BASE}${path.slice(1)}`)}`
-          }
-        },
-      },
       {
         // The same redirects while `pnpm dev` is running, where nothing has been built yet and
         // there is no file to serve. Without it an old path is a 404 in development and a

@@ -868,8 +868,8 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --filter @humanfia/hmz-docs
 
-      - name: Every picture is an SVG, light and dark, and nothing plays (shots checked in docs.yml)
-        run: pnpm check:pictures -- --skip-shots
+      - name: Every picture is an SVG, light and dark, and nothing plays
+        run: pnpm check:pictures
 
       - name: The home page's banner is the repository's description, and its words keep to their rules
         run: pnpm check:words

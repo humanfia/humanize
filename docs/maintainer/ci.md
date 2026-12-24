@@ -23,7 +23,7 @@ Three entrypoint workflows call it with a `mode` (`pr`, `main`, or `release`):
 | `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time (`packages/<pkg>/tests/unit`), `pkg-<pkg>` (`packages/<pkg>/tests/integration`), and cross-package topics (`tests/integration/test_<topic>_*.py`). Four shards on Linux and two on macOS, laid out in `_suite.yml` by the time of each suite | that package, or what that suite's tests import; or, for every shard, `.github/scripts/build-coganchor-debug.sh` |
 | `js` | the web page and JS SDK modules, by `node --test` | `packages/hmz-web-ui/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
 | `vendor` | `packages/hmz-web-ui/static/vendor/` is what `packages/hmz-web-ui/vendor/` builds, byte for byte | either, `packages/hmz-web-ui/package.json`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
-| `docs` | the site's `check:pictures -- --skip-shots`, `check:words`, `build`, `check:anchors` and `check:phone` (full `/shots/` capture and validation run in `docs.yml`) | `docs/`, `packages/hmz/pyproject.toml`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
+| `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `packages/hmz/pyproject.toml`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
 | `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `packages/hmz-coganchor/`, the workspace's `Cargo.toml` or `Cargo.lock`, or `protocol/coganchor/node.proto` |
 | `landlock (<kernel>)` | the real Landlock ABI in QEMU: on Linux 5.15 that a fence on paths is refused; on 6.8, 6.10, 6.12 and 7.1 its path (truncation included), TCP, signal and abstract Unix socket behaviour | never: `main` and `release` modes only |
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app (`packages/hmz-desktop/`) | never: `main` and `release` modes only |
@@ -62,9 +62,9 @@ type hosted even after multiple attempts" (in our runs, after 15 minutes or more
 jobs. For the newest run on `main`, `_alert.yml` does that once by itself, as below.
 
 On `humanfia/humanize`'s `main`, setting the Actions repository variable
-`HUMANIZE_MACOS_VM` to `true` sends the macOS test shards, both Coganchor jobs and
-the docs screenshot shards to the `humanize-macos` runner. The organisation restricts
-its runner group to this repository's `_suite.yml` and `docs.yml` on `main`.
+`HUMANIZE_MACOS_VM` to `true` sends the macOS test shards and both Coganchor jobs
+to the `humanize-macos` runner. The organisation restricts
+its runner group to this repository's `_suite.yml` on `main`.
 The desktop disk image still needs Finder on a hosted Mac. Releases, other branches
 and pull requests keep their hosted runners.
 
@@ -115,5 +115,5 @@ built from, and a run that hits a cache writes nothing:
   what it changed, and push.
 - `gh pr checks --watch` follows a run, and `gh run view --log-failed` prints what failed. In
   a `tests` log each package and topic is a group of its own, `unit tui` or `integration core`.
-- `docs.yml` captures interface screenshots, builds and deploys the documentation site from `main` on a docs or UI change or by hand;
-  its fast checks run in `_suite.yml`'s `docs` job and gate `merge-ready`.
+- `docs.yml` builds and deploys the documentation site from `main` on a docs change or by hand;
+  every check of the site runs in `_suite.yml`'s `docs` job and gates `merge-ready`.
