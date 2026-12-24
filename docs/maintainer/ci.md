@@ -63,7 +63,7 @@ jobs. For the newest run on `main`, `_alert.yml` does that once by itself, as be
 
 On `humanfia/humanize`'s `main`, setting the Actions repository variable
 `HUMANIZE_MACOS_VM` to `true` sends the macOS test shards and both Coganchor jobs
-to the `humanize-macos` runner. The organisation restricts
+to the runner labeled `hmz-macos`. The organisation restricts
 its runner group to this repository's `_suite.yml` on `main`.
 The desktop disk image still needs Finder on a hosted Mac. Releases, other branches
 and pull requests keep their hosted runners.

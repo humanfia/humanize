@@ -623,7 +623,7 @@ jobs:
     runs-on: >-
       ${{ matrix.os == 'macos-latest' && inputs.mode == 'main' &&
           github.repository == 'humanfia/humanize' && github.ref == 'refs/heads/main' && vars.HUMANIZE_MACOS_VM == 'true' &&
-          'humanize-macos' || matrix.os }}
+          'hmz-macos' || matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -659,7 +659,7 @@ jobs:
     runs-on: >-
       ${{ matrix.os == 'macos-latest' && inputs.mode == 'main' &&
           github.repository == 'humanfia/humanize' && github.ref == 'refs/heads/main' && vars.HUMANIZE_MACOS_VM == 'true' &&
-          'humanize-macos' || matrix.os }}
+          'hmz-macos' || matrix.os }}
     timeout-minutes: 20
     env:
       # A test's child that dies on a signal writes every thread's stack to its stderr, which
@@ -905,7 +905,7 @@ jobs:
     runs-on: >-
       ${{ matrix.os == 'macos-latest' && inputs.mode == 'main' &&
           github.repository == 'humanfia/humanize' && github.ref == 'refs/heads/main' && vars.HUMANIZE_MACOS_VM == 'true' &&
-          'humanize-macos' || matrix.os }}
+          'hmz-macos' || matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
