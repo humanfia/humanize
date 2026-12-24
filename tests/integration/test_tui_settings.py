@@ -375,7 +375,7 @@ async def test_a_slurm_cluster_made_on_its_form_is_saved_listed_and_checked(
             "128 CPUs, 1000G all told",
             "Partition: gpu · Max jobs: 4",
         )
-    saved = kept(tmp_path)["runtimes"]
+    saved = kept(tmp_path)["machines"]
     assert isinstance(saved, dict)
     assert saved["slurm"]["gpu"]["partition"] == "gpu"
     assert saved["slurm"]["gpu"]["max_jobs"] == 4
@@ -417,7 +417,7 @@ async def test_a_docker_runtime_is_written_as_its_hand_written_form_wrote_it(
         await pilot.click("#act-done")
 
         await shows(pilot, "Image: ubuntu:24.04 · CPUs: 2 · Memory: 4G · GPUs: 0, 1")
-    saved = kept(tmp_path)["runtimes"]
+    saved = kept(tmp_path)["machines"]
     assert isinstance(saved, dict)
     # Every field of a docker runtime, as the form written for docker alone wrote them.
     assert saved["docker"]["local"] == {
@@ -563,7 +563,7 @@ async def test_a_driver_nobody_wrote_a_form_for_gets_one_from_its_schema(
         await shows(pilot, "toy/toybox answers: toy 1.0; 3 CPUs, 1G")
         drawn = await shows(pilot, "Endpoint: tcp://toybox:9 · Slots: 3 · Fast: Yes")
         assert "s3cret" not in drawn
-    saved = kept(tmp_path)["runtimes"]
+    saved = kept(tmp_path)["machines"]
     assert isinstance(saved, dict)
     assert saved["toy"]["toybox"] == {
         "endpoint": "tcp://toybox:9",

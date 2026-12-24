@@ -2,7 +2,7 @@ hmz-runtime(1)
 
 # NAME
 
-hmz-runtime - deprecated compatibility alias for *hmz-machine*(1)
+hmz-runtime - deprecated compatibility alias for `hmz machine`
 
 # SYNOPSIS
 

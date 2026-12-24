@@ -204,9 +204,8 @@ impl Pool {
         }
     }
 
-    /// The channel to the shared unified node on `target` (converging `work`, `harness`, and
-    /// `flow` scopes onto one pooled control channel per `(machine_id, uid)`), opened and
-    /// configured with `ice_servers`.
+    /// The channel to the shared node of `kind` on `target`, opened and configured with
+    /// `ice_servers`.
     pub async fn attach(
         &self,
         kind: Kind,
@@ -214,14 +213,15 @@ impl Pool {
         ice_servers: &[Value],
     ) -> Result<Held, Fault> {
         let spelled = machine(target);
-        // Converge work, harness, and flow onto the single unified `node` channel per
-        // `(machine_id, uid)` (`REQ-COGANCHOR-010`, `INV-COGANCHOR-004`).
-        let _ = kind;
-        let key = format!("node {spelled}");
-        self.lent(key, spelled, Kind::Node, ice_servers, || async {
-            let args = ["attach", "node", "--cap", "work,harness,flow"]
-                .map(OsString::from)
-                .to_vec();
+        let key = format!("{} {spelled}", kind.name());
+        self.lent(key, spelled, kind, ice_servers, || async {
+            let args = if kind == Kind::Node {
+                ["attach", "node", "--cap", "work,harness,flow"]
+                    .map(OsString::from)
+                    .to_vec()
+            } else {
+                ["attach", kind.name()].map(OsString::from).to_vec()
+            };
             Ok(Reach::Started {
                 argv: line(target, args).await?,
                 cwd: None,
@@ -390,13 +390,8 @@ impl Pool {
     /// How many channels are open to the shared node of `kind` the target `target` reaches by
     /// its road (`tcp://` targets are no such): one or none.
     pub fn open(&self, kind: Kind, target: &Target) -> usize {
-        let name = if kind == Kind::Anchor || kind == Kind::Cog || kind == Kind::Node {
-            "node"
-        } else {
-            kind.name()
-        };
         let pooled = locked(&self.machines)
-            .get(&format!("{name} {}", machine(target)))
+            .get(&format!("{} {}", kind.name(), machine(target)))
             .cloned();
         pooled.map_or(0, |pooled| {
             usize::from(

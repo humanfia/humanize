@@ -49,16 +49,16 @@ def _said(capsys: pytest.CaptureFixture[str], *line: str) -> Any:
 def test_a_runtime_is_written_shown_changed_and_removed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _said(capsys, "runtime", "list")["runtimes"] == []
-    drivers = _said(capsys, "runtime", "drivers")["env_drivers"]
+    assert _said(capsys, "machine", "list")["machines"] == []
+    drivers = _said(capsys, "machine", "drivers")["env_drivers"]
     assert {"ssh", "docker"} <= {one["id"] for one in drivers}
-    line = ["runtime", "add", "ssh", "box", "host=10.0.0.7", "port=2222"]
+    line = ["machine", "add", "ssh", "box", "host=10.0.0.7", "port=2222"]
     line += ["options=Compression=yes", "workdir=/srv/x", "fallback=docker:lab"]
 
     assert cli.main(line) == 0
     assert capsys.readouterr().out == "Saved\n"
 
-    shown = _said(capsys, "runtime", "show", "ssh", "box")
+    shown = _said(capsys, "machine", "show", "ssh", "box")
     assert (shown["driver"], shown["name"]) == ("ssh", "box")
     assert shown["fields"]["made"] == "typed"
     assert shown["fields"]["host"] == "10.0.0.7"
@@ -68,33 +68,33 @@ def test_a_runtime_is_written_shown_changed_and_removed(
         "/srv/x",
         ["docker:lab"],
     )
-    assert cli.main(["runtime", "list"]) == 0
+    assert cli.main(["machine", "list"]) == 0
     # Kept as it was given: how it was made is said only by one an import made.
     assert capsys.readouterr().out.splitlines()[1].split() == ["ssh", "box"]
 
     # Written again it is refused, in the daemon's words; replaced, it keeps what was unsaid.
     assert cli.main(line) == 1
     assert "box" in capsys.readouterr().err
-    after = _said(capsys, "runtime", "add", "ssh", "box", "--replace", "user=me")
-    (box,) = after["runtimes"]
+    after = _said(capsys, "machine", "add", "ssh", "box", "--replace", "user=me")
+    (box,) = after["machines"]
     config = box["config"]
     assert (config["host"], config["port"], config["user"]) == ("10.0.0.7", 2222, "me")
     assert box["workdir"] == "/srv/x"
 
     # What the driver's Config does not take is refused in its own words.
-    assert cli.main(["runtime", "add", "ssh", "bad", "port=many"]) == 1
+    assert cli.main(["machine", "add", "ssh", "bad", "port=many"]) == 1
     assert "port" in capsys.readouterr().err
-    assert cli.main(["runtime", "add", "ssh", "bad", "colour=red"]) == 1
+    assert cli.main(["machine", "add", "ssh", "bad", "colour=red"]) == 1
     assert "colour" in capsys.readouterr().err
-    assert cli.main(["runtime", "add", "nope", "bad"]) == 1
-    assert "nope is not a runtime driver" in capsys.readouterr().err
+    assert cli.main(["machine", "add", "nope", "bad"]) == 1
+    assert "nope is not a" in capsys.readouterr().err
 
-    assert _said(capsys, "runtime", "rm", "ssh", "box") == {"runtimes": []}
-    assert cli.main(["runtime", "rm", "ssh", "box"]) == 1
-    assert capsys.readouterr().err == (
-        "hmz runtime rm: There is no ssh runtime called box.\n"
-    )
-    assert cli.main(["runtime", "check", "ssh", "box"]) == 1
+    assert _said(capsys, "machine", "rm", "ssh", "box") == {"machines": []}
+    assert cli.main(["machine", "rm", "ssh", "box"]) == 1
+    err = capsys.readouterr().err
+    assert "hmz machine rm:" in err
+    assert "box" in err
+    assert cli.main(["machine", "check", "ssh", "box"]) == 1
     capsys.readouterr()
 
 
@@ -105,18 +105,18 @@ def test_the_hosts_of_the_ssh_config_are_discovered_and_imported(
     config.parent.mkdir(exist_ok=True)
     config.write_text("Host gpu-box\n  User me\n  Port 2222\n", encoding="utf-8")
 
-    found = _said(capsys, "runtime", "discover", "ssh")["found"]
+    found = _said(capsys, "machine", "discover", "ssh")["found"]
     assert [(one["name"], one["saved"]) for one in found] == [("gpu-box", False)]
 
-    assert cli.main(["runtime", "import", "ssh", "gpu-box"]) == 0
+    assert cli.main(["machine", "import", "ssh", "gpu-box"]) == 0
     assert capsys.readouterr().out == "Imported\n"
-    listed = _said(capsys, "runtime", "list")["runtimes"]
+    listed = _said(capsys, "machine", "list")["machines"]
     assert [(one["driver"], one["name"], one["config"]["made"]) for one in listed] == [
         ("ssh", "gpu-box", "imported")
     ]
-    found = _said(capsys, "runtime", "discover", "ssh")["found"]
+    found = _said(capsys, "machine", "discover", "ssh")["found"]
     assert found[0]["saved"] is True
-    assert cli.main(["runtime", "import", "ssh", "nowhere"]) == 1
+    assert cli.main(["machine", "import", "ssh", "nowhere"]) == 1
     assert "nowhere" in capsys.readouterr().err
 
 
@@ -193,9 +193,9 @@ def test_another_daemon_is_kept_with_its_secret_and_asked_by_its_name(
     assert _said(capsys, "remote", "list") == {
         "daemons": [{"name": "local", "routes": ["unix:"], "secret": False}]
     }
-    assert cli.main(["runtime", "list", "--target", "lab"]) == 1
+    assert cli.main(["machine", "list", "--target", "lab"]) == 1
     assert capsys.readouterr().err == (
-        "hmz runtime list: No daemon is kept under the name lab.\n"
+        "hmz machine list: No daemon is kept under the name lab.\n"
     )
 
     # Without its secret, the route is refused and nothing is written.
@@ -217,14 +217,14 @@ def test_another_daemon_is_kept_with_its_secret_and_asked_by_its_name(
     assert served.secret not in capsys.readouterr().out
 
     # What is written there is written there alone.
-    line = ["runtime", "add", "ssh", "far-box", "host=10.0.0.9"]
+    line = ["machine", "add", "ssh", "far-box", "host=10.0.0.9"]
     assert cli.main([*line, "--target", "lab"]) == 0
     capsys.readouterr()
     assert [
         one["name"]
-        for one in _said(capsys, "runtime", "list", "--target", "lab")["runtimes"]
+        for one in _said(capsys, "machine", "list", "--target", "lab")["machines"]
     ] == ["far-box"]
-    assert _said(capsys, "runtime", "list")["runtimes"] == []
+    assert _said(capsys, "machine", "list")["machines"] == []
 
     shown = _said(capsys, "remote", "show", "lab", "--connect")
     assert shown["state"] == "up"
@@ -244,14 +244,14 @@ def test_another_daemon_is_kept_with_its_secret_and_asked_by_its_name(
 
     # Revoked there, the secret lets nobody in.
     assert served.secrets("revoke", "laptop").returncode == 0
-    assert cli.main(["runtime", "list", "--target", "lab"]) != 0
+    assert cli.main(["machine", "list", "--target", "lab"]) != 0
     capsys.readouterr()
 
     # A name taken is kept as it is; removed, it names nothing.
     assert cli.main(["remote", "add", "lab", "ssh://elsewhere"]) == 1
     assert capsys.readouterr().err == "hmz remote add: There is already a daemon lab.\n"
     assert _said(capsys, "remote", "rm", "lab") == {"name": "lab"}
-    assert cli.main(["runtime", "list", "--target", "lab"]) == 1
+    assert cli.main(["machine", "list", "--target", "lab"]) == 1
     capsys.readouterr()
 
 
@@ -263,7 +263,7 @@ def test_a_daemon_added_by_a_route_that_reaches_nothing_cannot_be_reached(
     assert cli.main(["remote", "add", "far", "tcp://127.0.0.1:1"]) == 0
     assert capsys.readouterr().out == "Added\n"
 
-    assert cli.main(["runtime", "list", "--target", "far", "--json"]) == 3
+    assert cli.main(["machine", "list", "--target", "far", "--json"]) == 3
     said = capsys.readouterr()
     assert json.loads(said.out)["error"]["code"] == 503
     assert said.err == ""

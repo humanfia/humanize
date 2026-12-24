@@ -2,7 +2,7 @@ hmz-machine(1)
 
 # NAME
 
-hmz-machine - list, write, check and remove the saved execution machines environments are put on
+hmz-machine - list, write, check and remove saved execution machines
 
 # SYNOPSIS
 

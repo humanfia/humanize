@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -1664,69 +1664,71 @@ fn valid_uuid(raw: &str) -> Option<String> {
     }
 }
 
-fn machine_id_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
+fn primary_machine_id_dir() -> Option<PathBuf> {
     if let Some(state) =
         std::env::var_os("XDG_STATE_HOME").filter(|s| std::path::Path::new(s).is_absolute())
     {
-        dirs.push(PathBuf::from(state).join("hmz"));
-    } else if let Some(home) =
-        std::env::var_os("HOME").filter(|h| std::path::Path::new(h).is_absolute())
-    {
-        dirs.push(PathBuf::from(home).join(".local/state/hmz"));
+        Some(PathBuf::from(state).join("hmz"))
+    } else {
+        std::env::var_os("HOME")
+            .filter(|h| std::path::Path::new(h).is_absolute())
+            .map(|home| PathBuf::from(home).join(".local/state/hmz"))
     }
-    if let Ok(runtime) = crate::transport::road::machine()
-        && !dirs.contains(&runtime)
-    {
-        dirs.push(runtime);
-    }
-    dirs
 }
 
-fn persisted_machine_uuid() -> Option<String> {
+fn read_or_write_machine_uuid(dir: &Path, candidate: &str) -> Option<String> {
     use std::io::Write as _;
     use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 
-    let dirs = machine_id_dirs();
-    for dir in &dirs {
-        let path = dir.join("machine-id");
-        if let Ok(raw) = std::fs::read_to_string(&path)
-            && let Some(uuid) = valid_uuid(&raw)
-        {
-            return Some(uuid);
-        }
+    let path = dir.join("machine-id");
+    if let Ok(raw) = std::fs::read_to_string(&path)
+        && let Some(uuid) = valid_uuid(&raw)
+    {
+        return Some(uuid);
     }
-    let uuid = generate_uuid_v4();
-    for dir in &dirs {
-        if std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-            .is_err()
-        {
-            continue;
-        }
-        let path = dir.join("machine-id");
-        let tmp = dir.join(format!(
-            "machine-id.{}.{:08x}.tmp",
-            std::process::id(),
-            rand::random::<u32>()
-        ));
-        let Ok(mut file) = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)
-        else {
-            continue;
-        };
-        if file.write_all(format!("{uuid}\n").as_bytes()).is_err() || file.flush().is_err() {
-            continue;
-        }
-        drop(file);
-        if std::fs::rename(&tmp, &path).is_ok() {
-            return Some(uuid);
-        }
+    if std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .is_err()
+    {
+        return None;
+    }
+    let tmp = dir.join(format!(
+        "machine-id.{}.{:08x}.tmp",
+        std::process::id(),
+        rand::random::<u32>()
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)
+        .ok()?;
+    if file.write_all(format!("{candidate}\n").as_bytes()).is_err() || file.flush().is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    drop(file);
+    if std::fs::rename(&tmp, &path).is_ok() {
+        Some(candidate.to_owned())
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+        None
+    }
+}
+
+fn persisted_machine_uuid() -> Option<String> {
+    let candidate = generate_uuid_v4();
+    if let Some(dir) = primary_machine_id_dir()
+        && let Some(uuid) = read_or_write_machine_uuid(&dir, &candidate)
+    {
+        return Some(uuid);
+    }
+    if let Ok(runtime) = crate::transport::road::machine()
+        && let Some(uuid) = read_or_write_machine_uuid(&runtime, &candidate)
+    {
+        return Some(uuid);
     }
     None
 }
