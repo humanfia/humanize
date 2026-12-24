@@ -1,0 +1,278 @@
+//! Stdio connector (`hmz-connector stdio [--route ROUTE]`).
+
+use std::path::Path;
+use std::process::Stdio;
+use std::time::Duration;
+
+use anyhow::{Context, anyhow, bail};
+use hmz_net::psk;
+use hmz_net::secret::Secret;
+use serde::Deserialize;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::{TcpStream, UnixStream};
+use tokio::process::Command;
+use tokio::signal::unix::{SignalKind, signal as unix_signal};
+
+use crate::p2p::racing as p2p_racing;
+use crate::paths;
+use crate::route::Route;
+use crate::settings;
+
+const BANNER: &[u8] = b"{\"hmz\":\"stdio/1\"}\n";
+const MAX_SECRET_LINE: usize = 4096;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+const DAEMON_START_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Deserialize)]
+struct SecretLine {
+    secret: String,
+}
+
+async fn read_secret_line<R: AsyncRead + Unpin>(reader: &mut R) -> anyhow::Result<Secret> {
+    let mut buf = Vec::with_capacity(128);
+    let mut byte = [0u8; 1];
+    loop {
+        let n = reader.read(&mut byte).await?;
+        if n == 0 {
+            bail!("unexpected EOF before secret handshake line");
+        }
+        if byte[0] == b'\n' {
+            break;
+        }
+        buf.push(byte[0]);
+        if buf.len() > MAX_SECRET_LINE {
+            bail!("secret handshake line exceeded {MAX_SECRET_LINE} bytes");
+        }
+    }
+    let line = std::str::from_utf8(&buf).context("secret line was not valid UTF-8")?;
+    let parsed: SecretLine =
+        serde_json::from_str(line.trim()).context("invalid JSON secret handshake line")?;
+    Secret::read(&parsed.secret).map_err(|e| anyhow!("invalid secret: {e}"))
+}
+
+async fn connect_unix(path: &Path) -> anyhow::Result<UnixStream> {
+    paths::connect_verified_unix(path)
+        .await
+        .with_context(|| format!("connecting to {}", path.display()))
+}
+
+async fn ensure_local_daemon() -> anyhow::Result<UnixStream> {
+    let sock = paths::daemon_socket_path();
+    if let Ok(stream) = connect_unix(&sock).await {
+        return Ok(stream);
+    }
+
+    // Attempt detached local daemon start via HMZ_PYTHON or `hmz` on PATH.
+    let mut cmd = if let Ok(py) = std::env::var("HMZ_PYTHON")
+        && !py.is_empty()
+    {
+        let mut c = Command::new(py);
+        c.args(["-m", "hmz", "ctl", "run"]);
+        c
+    } else {
+        let mut c = Command::new("hmz");
+        c.args(["ctl", "run"]);
+        c
+    };
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _child = cmd.spawn();
+
+    let deadline = tokio::time::Instant::now() + DAEMON_START_TIMEOUT;
+    loop {
+        if let Ok(stream) = connect_unix(&sock).await {
+            return Ok(stream);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            bail!(
+                "local daemon socket {} did not become ready within {}s",
+                sock.display(),
+                DAEMON_START_TIMEOUT.as_secs()
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+async fn splice_stdio<S>(stream: S) -> anyhow::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let mut stdout = tokio::io::stdout();
+    stdout.write_all(BANNER).await?;
+    stdout.flush().await?;
+
+    let (mut sr, mut sw) = tokio::io::split(stream);
+    let mut stdin = tokio::io::stdin();
+
+    let in_to_remote = async {
+        let mut buf = [0u8; 16 * 1024];
+        loop {
+            let n = stdin.read(&mut buf).await?;
+            if n == 0 {
+                break;
+            }
+            sw.write_all(&buf[..n]).await?;
+            sw.flush().await?;
+        }
+        Ok::<(), std::io::Error>(())
+    };
+
+    let remote_to_out = async {
+        let mut buf = [0u8; 16 * 1024];
+        loop {
+            let n = sr.read(&mut buf).await?;
+            if n == 0 {
+                break;
+            }
+            stdout.write_all(&buf[..n]).await?;
+            stdout.flush().await?;
+        }
+        Ok::<(), std::io::Error>(())
+    };
+
+    tokio::select! {
+        res = in_to_remote => {
+            if let Err(e) = res {
+                tracing::debug!("stdio stdin->remote ended: {e}");
+            }
+        }
+        res = remote_to_out => {
+            if let Err(e) = res {
+                tracing::debug!("stdio remote->stdout ended: {e}");
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn run_child_proxy(mut cmd: Command) -> anyhow::Result<i32> {
+    let mut child = cmd
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .spawn()?;
+    let status = child.wait().await?;
+    Ok(status.code().unwrap_or(1))
+}
+
+async fn run_inner(route: Route) -> anyhow::Result<i32> {
+    match route {
+        Route::Unix { path: Some(p) } => {
+            let stream = connect_unix(Path::new(&p)).await?;
+            splice_stdio(stream).await?;
+            Ok(0)
+        }
+        Route::Unix { path: None } => {
+            let stream = ensure_local_daemon().await?;
+            splice_stdio(stream).await?;
+            Ok(0)
+        }
+        Route::Tcp { host, port } => {
+            let mut stdin = tokio::io::stdin();
+            let secret = read_secret_line(&mut stdin).await?;
+            let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, async {
+                let tcp = TcpStream::connect((host.as_str(), port))
+                    .await
+                    .with_context(|| format!("connecting to tcp://{host}:{port}"))?;
+                let _ = tcp.set_nodelay(true);
+                psk::dial(tcp, &secret).await.map_err(anyhow::Error::from)
+            })
+            .await
+            .map_err(|_| anyhow!("TCP/TLS handshake timed out"))??;
+            splice_stdio(tls).await?;
+            Ok(0)
+        }
+        Route::P2p => {
+            let mut stdin = tokio::io::stdin();
+            let secret = read_secret_line(&mut stdin).await?;
+            let ice = settings::read_ice_servers();
+            let channel = p2p_racing::dial(secret.clone(), ice, None, HANDSHAKE_TIMEOUT).await?;
+            let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, psk::dial(channel, &secret))
+                .await
+                .map_err(|_| anyhow!("P2P TLS-PSK handshake timed out"))??;
+            splice_stdio(tls).await?;
+            Ok(0)
+        }
+        Route::Ssh {
+            user,
+            host,
+            port,
+            options,
+        } => {
+            let mut cmd = Command::new("ssh");
+            cmd.args([
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ServerAliveInterval=15",
+                "-o",
+                "ServerAliveCountMax=3",
+                "-T",
+            ]);
+            for (k, v) in options {
+                cmd.args(["-o", &format!("{k}={v}")]);
+            }
+            if let Some(p) = port {
+                cmd.args(["-p", &p.to_string()]);
+            }
+            let target = match user {
+                Some(u) => format!("{u}@{host}"),
+                None => host,
+            };
+            cmd.arg(target);
+            cmd.arg("hmz connector stdio");
+            run_child_proxy(cmd).await
+        }
+        Route::Wsl { distro } => {
+            let mut cmd = Command::new("wsl.exe");
+            if let Some(d) = distro {
+                cmd.args(["-d", &d]);
+            }
+            cmd.args(["--", "hmz", "connector", "stdio"]);
+            run_child_proxy(cmd).await
+        }
+    }
+}
+
+pub async fn run(route_arg: Option<&str>) -> i32 {
+    let route = match route_arg {
+        Some(raw) => match Route::parse(raw) {
+            Ok(r) => r,
+            Err(why) => {
+                eprintln!("error: {why}");
+                return 2;
+            }
+        },
+        None => Route::Unix { path: None },
+    };
+
+    let mut sigint = match unix_signal(SignalKind::interrupt()) {
+        Ok(s) => s,
+        Err(_) => return 1,
+    };
+    let mut sigterm = match unix_signal(SignalKind::terminate()) {
+        Ok(s) => s,
+        Err(_) => return 1,
+    };
+
+    tokio::select! {
+        _ = sigint.recv() => {
+            // Exit 130 immediately on SIGINT without blocking on stdin.
+            std::process::exit(130);
+        }
+        _ = sigterm.recv() => {
+            0
+        }
+        res = run_inner(route) => {
+            match res {
+                Ok(code) => code,
+                Err(why) => {
+                    eprintln!("hmz: the daemon cannot be reached: {why:#}");
+                    1
+                }
+            }
+        }
+    }
+}

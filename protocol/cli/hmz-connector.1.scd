@@ -10,31 +10,29 @@ hmz-connector - run or list transport connectors (stdio, tcp, p2p)
 
 *hmz connector stdio* [*--route* _ROUTE_] [*--no-color*] [*-q* | *-v*]
 
-*hmz connector tcp* [*--listen* _SPEC_]... [*--no-color*] [*-q* | *-v*]
+*hmz connector tcp* _ADDR:PORT_ [*--no-color*] [*-q* | *-v*]
 
 *hmz connector p2p* [*--no-color*] [*-q* | *-v*]
 
 # DESCRIPTION
 
-*hmz connector* launches standalone transport connectors discovered through the
-*hmz.connectors* entry-point group. Each connector runs in its own independent
-process and bridges external clients to this machine's Unix-only controller
-(*hmz ctl*), surviving controller restarts.
+*hmz connector* delegates to the standalone Rust *hmz-connector* binary
+(discovered via the *connector* setting in _CONFIG_/settings.toml, *PATH*, or
+a development checkout's Cargo *target/* directory). Each connector runs in its
+own independent process and bridges external clients to this machine's
+Unix-only controller (*hmz ctl*), surviving controller restarts.
 
-Where the package for a requested connector is not installed, *hmz connector*
-writes an actionable install hint (such as
-*uv tool install 'hmz[stdio]'*, *uv tool install 'hmz[tcp]'*, or
-*uv tool install 'hmz[p2p]'*)
-to standard error and exits 4.
+Where the *hmz-connector* binary is not installed, *hmz connector* writes an
+actionable GitHub Release install hint to standard error and exits 4.
 
 *list*
-	Lists every connector registered on this machine, its package, and whether
-	it is available.
+	Lists the built-in connector kinds (*stdio*, *tcp*, *p2p*) and whether the
+	*hmz-connector* binary is available on this machine.
 
 *stdio*
-	Provided by *hmz-connector-stdio*. Carries standard input to this machine's
-	controller (_MDIR_/daemon.sock, starting it where none runs) and controller
-	responses to standard output after the handshake line
+	Delegates to *hmz-connector stdio*. Carries standard input to this
+	machine's controller (_MDIR_/daemon.sock, starting it where none runs) and
+	controller responses to standard output after the handshake line
 	*{"hmz":"stdio/1"}*, until either side closes. This is what *ssh* and *wsl*
 	routes and the desktop application invoke. With *--route* _ROUTE_, bridges
 	standard input and output to the remote controller that route reaches,
@@ -42,16 +40,15 @@ to standard error and exits 4.
 	standard input is *{"secret": "*_SECRET_*"}* and is not forwarded.
 
 *tcp*
-	Provided by *hmz-connector-tcp*. Runs a standalone TCP + TLS 1.3 PSK
-	listener on each *--listen* _SPEC_ (or the *tcp://* entries of *listen* in
-	_CONFIG_/settings.toml). Verifies peers against read-only
-	_DATA_/secrets.json and forwards each authenticated stream to
-	_MDIR_/ingress.sock preceded by the local identity-downgrade preamble
-	*{"trusted": false, "device": "*_SECRET_NAME_*"}*. Only listens while at
-	least one secret exists in _DATA_/secrets.json.
+	Delegates to *hmz-connector tcp* _ADDR:PORT_. Runs a standalone TCP +
+	TLS 1.3 PSK listener verifying peers against read-only _DATA_/secrets.json
+	and forwarding each authenticated stream to _MDIR_/ingress.sock preceded by
+	the local identity-downgrade preamble
+	*{"trusted":false,"device":"*_SECRET_NAME_*"}*. Only listens while at least
+	one secret exists in _DATA_/secrets.json.
 
 *p2p*
-	Provided by *hmz-connector-p2p*. Runs a standalone WebRTC + multi-media
+	Delegates to *hmz-connector p2p*. Runs a standalone WebRTC + multi-media
 	signaling + TLS 1.3 PSK listener watching _DATA_/secrets.json for room
 	refreshes and forwarding authenticated peers to _MDIR_/ingress.sock with
 	the local identity-downgrade preamble.
@@ -86,15 +83,16 @@ to standard error and exits 4.
 	Target controller could not be reached.
 
 *4*
-	The requested connector package is not installed.
+	The *hmz-connector* binary is not installed.
 
 *130*
 	Interrupted (*SIGINT*).
 
 # ENVIRONMENT
 
-*XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_RUNTIME_DIR*, *TMPDIR*
-	Locate settings, secrets, and controller Unix sockets.
+*XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_RUNTIME_DIR*, *TMPDIR*, *PATH*
+	Locate settings, secrets, controller Unix sockets, and the *hmz-connector*
+	binary.
 
 # FILES
 
@@ -108,7 +106,7 @@ _DATA_/secrets.json
 	Read-only peer secrets verified by *tcp* and *p2p*.
 
 _CONFIG_/settings.toml
-	Provides *listen* and *ice_servers* settings.
+	Provides *connector* binary override, *listen*, and *ice_servers* settings.
 
 # EXAMPLES
 
@@ -127,5 +125,5 @@ printf '{"secret": "%s"}\n' "$SECRET" | hmz connector stdio --route tcp://box:74
 Run the standalone TCP TLS-PSK connector:
 
 ```
-hmz connector tcp --listen tcp://0.0.0.0:7443
+hmz connector tcp 0.0.0.0:7443
 ```

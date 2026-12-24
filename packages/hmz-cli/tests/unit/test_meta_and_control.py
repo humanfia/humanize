@@ -73,54 +73,52 @@ def test_connector_list_and_dispatch(
 ) -> None:
     called: list[list[str]] = []
 
-    class FakeEP:
-        name = "stdio"
-        value = "hmz.connector_stdio:main"
+    import os
+    import subprocess
+    from pathlib import Path
 
-        def load(self) -> Any:
-            def _entry(argv: list[str]) -> int:
-                called.append(argv)
-                return 0
+    from hmz.reach import connector as connector_bin
 
-            return _entry
+    monkeypatch.setattr(
+        connector_bin, "found", lambda: Path("/usr/local/bin/hmz-connector")
+    )
 
-    def fake_entry_points(*, group: str = "") -> list[Any]:
-        if group == "hmz.connectors":
-            return [FakeEP()]
-        return []
+    def fake_execve(_path: str, argv: list[str], _env: dict[str, str]) -> None:
+        called.append(argv)
 
-    monkeypatch.setattr(importlib.metadata, "entry_points", fake_entry_points)
+    def fake_run(argv: list[str], **_kwargs: Any) -> Any:
+        called.append(argv)
+        return types.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(os, "execve", fake_execve)
+    monkeypatch.setattr(subprocess, "run", fake_run)
 
     assert main(["connector", "list", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     by_kind = {item["kind"]: item["installed"] for item in data["connectors"]}
-    assert by_kind == {"p2p": False, "stdio": True, "tcp": False}
+    assert by_kind == {"p2p": True, "stdio": True, "tcp": True}
 
     assert main(["connector", "stdio", "--route", "unix:"]) == 0
-    assert called == [["--route", "unix:"]]
+    assert called == [["/usr/local/bin/hmz-connector", "stdio", "--route", "unix:"]]
 
-    # Missing known connector exits 4 with actionable install hint.
+    # Missing hmz-connector binary exits 4 with actionable GitHub Release install hint.
+    monkeypatch.setattr(connector_bin, "found", lambda: None)
+
     assert main(["connector", "tcp"]) == 4
     err = capsys.readouterr().err
-    assert "hmz-connector-tcp is not installed" in err
-    assert "uv tool install 'hmz[tcp]'" in err
+    assert "hmz-connector is not installed" in err
+    assert "releases" in err
 
     # Under --json, emits error schema with code 501.
     assert main(["connector", "p2p", "--json"]) == 4
     payload = json.loads(capsys.readouterr().out)
     assert payload["error"]["code"] == 501
-    assert "hmz-connector-p2p" in payload["error"]["message"]
-    assert "uv tool install 'hmz[p2p]'" in payload["error"]["message"]
+    assert "hmz-connector" in payload["error"]["message"]
 
-    # Missing stdio connector exits 4 with hmz[stdio] hint.
-    def no_entry_points(*, group: str = "") -> list[Any]:
-        return []
-
-    monkeypatch.setattr(importlib.metadata, "entry_points", no_entry_points)
+    # Missing stdio connector exits 4 with hmz-connector hint.
     assert main(["connector", "stdio"]) == 4
     err = capsys.readouterr().err
-    assert "hmz-connector-stdio is not installed" in err
-    assert "uv tool install 'hmz[stdio]'" in err
+    assert "hmz-connector is not installed" in err
 
     # Unknown connector exits 2.
     assert main(["connector", "unknown"]) == 2
@@ -182,13 +180,12 @@ def test_ctl_run_status_stop_and_runners(
 def test_serve_missing_connector_for_explicit_listen_exits_4(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def _no_eps(*, group: str = "") -> list[object]:
-        return []
+    from hmz.reach import connector as connector_bin
 
-    monkeypatch.setattr(importlib.metadata, "entry_points", _no_eps)
+    monkeypatch.setattr(connector_bin, "found", lambda: None)
     assert main(["serve", "--listen", "tcp://127.0.0.1:7777"]) == 4
     err = capsys.readouterr().err
-    assert "hmz-connector-tcp is not installed" in err
+    assert "hmz-connector is not installed" in err
 
 
 def test_service_install_missing_daemon_exits_4(

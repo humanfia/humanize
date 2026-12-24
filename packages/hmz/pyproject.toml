@@ -32,13 +32,10 @@ dependencies = [
 [project.optional-dependencies]
 tui = ["hmz-tui"]
 web = ["hmz-web"]
-stdio = ["hmz-connector-stdio"]
-tcp = ["hmz-connector-tcp"]
-p2p = ["hmz-connector-p2p"]
 dsh = ["hmz-daemon[dsh]"]
 kimi = ["hmz-daemon[kimi]"]
 litellm = ["hmz-daemon[litellm]"]
-all = ["hmz[tui,web,stdio,tcp,p2p,dsh,kimi,litellm]"]
+all = ["hmz[tui,web,dsh,kimi,litellm]"]
 
 [project.urls]
 Homepage = "https://github.com/humanfia/humanize"

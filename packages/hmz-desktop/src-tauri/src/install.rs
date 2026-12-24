@@ -72,12 +72,6 @@ const ASKING: Duration = Duration::from_secs(20);
 /// The Pythons hmz runs on: `requires-python` in hmz/pyproject.toml.
 const PYTHON: &str = ">=3.13";
 
-/// The extra the app's hmz always has, so that it can open a `p2p` route.
-/// The extras the app's own `hmz` requires in WSL: `stdio` for the page's pipes, `p2p` for P2P
-/// routes.
-const STDIO: &str = "stdio";
-const P2P: &str = "p2p";
-
 /// How much of what an install said is kept to show where it fails, from its end.
 const KEPT_LINES: usize = 12;
 
@@ -396,14 +390,15 @@ fn install(
     tell: &dyn Fn(Step, &str),
 ) -> Result<(), String> {
     tell(Step::Hmz, "");
-    let mut extras = extras(hmz, env);
-    // The app's hmz bridges over `stdio` and opens `p2p` routes for the page.
-    for required in [STDIO, P2P] {
-        if !extras.iter().any(|one| one == required) {
-            extras.push(required.to_owned());
-        }
-    }
-    let wanted = format!("hmz[{}]=={pinned}", extras.join(","));
+    let extras: Vec<String> = extras(hmz, env)
+        .into_iter()
+        .filter(|one| !matches!(one.as_str(), "stdio" | "tcp" | "p2p"))
+        .collect();
+    let wanted = if extras.is_empty() {
+        format!("hmz=={pinned}")
+    } else {
+        format!("hmz[{}]=={pinned}", extras.join(","))
+    };
     // `wsl.exe` starts it in WSL's home.
     let mut command = installing(uv, env);
     command

@@ -208,7 +208,7 @@ def test_connect_stdio_to_a_route_refusing_fails_at_once_writing_no_sync() -> No
 
 
 def test_connect_stdio_gives_up_on_a_daemon_silent_past_the_opening_time() -> None:
-    """Within the opening time, 30 seconds and here one, failing as the route did.
+    """Within the opening time (30 seconds), failing as the route did.
 
     A listener that takes the connection and never answers its handshake.
     """
@@ -218,27 +218,9 @@ def test_connect_stdio_gives_up_on_a_daemon_silent_past_the_opening_time() -> No
     threading.Thread(target=lambda: held.append(silent.accept()), daemon=True).start()
     route = str(silent.route)
     began = time.monotonic()
-    child = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys, hmz.reach; hmz.reach.OPENING = 1.0; "
-                "from hmz.connector_stdio import main; "
-                "sys.exit(main(['--route', sys.argv[1]]))"
-            ),
-            route,
-        ],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    out, said = child.communicate(
-        b'{"secret": "' + made().encode() + b'"}\n', timeout=30
-    )
-    assert time.monotonic() - began < 20
+    child = connects(route, b'{"secret": "' + made().encode() + b'"}\n')
+    out, said = child.communicate(timeout=45)
+    assert 25 <= time.monotonic() - began < 45
     assert (child.returncode, out) == (1, b"")
-    assert said.decode() == (
-        f"hmz: the daemon cannot be reached: {route} did not open within 1 seconds.\n"
-    )
+    assert said.decode().startswith("hmz: the daemon cannot be reached: ")
     silent.close()

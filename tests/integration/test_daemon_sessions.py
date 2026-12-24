@@ -108,9 +108,11 @@ def served(under: Path) -> Generator[subprocess.Popen[str]]:
 
 @contextlib.contextmanager
 def tcp_connector(port: int) -> Generator[subprocess.Popen[str]]:
-    """Standalone `python -m hmz.connector_tcp 127.0.0.1:<port>`, stopped by `SIGTERM`."""
+    """Standalone `hmz-connector tcp 127.0.0.1:<port>`, stopped by `SIGTERM`."""
+    from hmz.reach import connector as connector_bin
+
     proc = subprocess.Popen(
-        [sys.executable, "-m", "hmz.connector_tcp", f"127.0.0.1:{port}"],
+        [str(connector_bin.here()), "tcp", f"127.0.0.1:{port}"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

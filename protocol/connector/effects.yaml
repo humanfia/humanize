@@ -1,0 +1,124 @@
+# The unified standalone Rust connector (`hmz-connector`): combines `stdio`, `tcp`, and `p2p`
+# transport connectors in one executable (protocol/connector/asyncapi.yaml,
+# protocol/connector/hmz-connector.1.scd).
+# ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
+# ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
+# {source:name} is a value known only at run time: {route:unix} an explicit `unix:<abs-path>`
+# route; {route:host} and {route:port} a `tcp://` or `ssh://` route destination; {listen:tcp}
+# the `<addr>:<port>` argument of `tcp`; {settings:<key>} a key of settings.toml;
+# {ice:candidate} a peer's ICE candidate; {dht:node} a Mainline DHT node; {tls:ca} system or
+# SSL_CERT_FILE/SSL_CERT_DIR certificates; {proxy:url} configured HTTP/HTTPS proxy.
+version: 1
+unit: connector
+
+filesystem:
+  read:
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.json  # stdio: presence and protocol version check for local daemon
+    - ${TMPDIR}/hmz-{uid}/daemon.json
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # ice_servers (p2p) and route resolution (stdio)
+    - ${XDG_DATA_HOME}/hmz/secrets.json  # read-only: secret presence, p2p rooms, signal keys, TLS 1.3 PSK verification
+    - ${HOME}/.ssh/config  # stdio: when `--route ssh://...` is given
+    - "{tls:ca}"  # OpenSSL / rustls system CA store or SSL_CERT_FILE / SSL_CERT_DIR for signaling media
+  write:
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.lock  # stdio: held while starting the local daemon on demand
+    - ${TMPDIR}/hmz-{uid}/daemon.lock
+    - ${SSLKEYLOGFILE}  # where set: TLS key material appended for session TLS-PSK
+  create:
+    - ${XDG_RUNTIME_DIR}/hmz/
+    - ${TMPDIR}/hmz-{uid}/
+    - ${SSLKEYLOGFILE}
+  delete: []
+  tmpdir: false
+
+network:
+  outbound:
+    - tcp://{route:host}:{route:port}  # stdio: `--route tcp://<host>:<port>`
+    - ssh://{route:host}:*  # stdio: `--route ssh://...`
+    - stun://stun.l.google.com:19302
+    - stun://stun1.l.google.com:19302
+    - stun://stun.cloudflare.com:3478
+    - stun://global.stun.twilio.com:3478
+    - "stun://{settings:ice_servers}"  # STUN and TURN
+    - "turn://{settings:ice_servers}"  # TURN
+    - udp://{ice:candidate}:*  # WebRTC ICE candidates
+    - mqtts://broker.emqx.io:8883
+    - mqtts://broker.hivemq.com:8883
+    - mqtts://test.mosquitto.org:8886
+    - mqtts://broker-cn.emqx.io:8883
+    - udp://router.bittorrent.com:6881
+    - udp://dht.transmissionbt.com:6881
+    - udp://router.utorrent.com:6881
+    - udp://dht.libtorrent.org:25401
+    - udp://{dht:node}:*  # Mainline DHT nodes discovered from bootstrap
+    - https://delegated-ipfs.dev:443/routing/v1
+    - wss://tracker.openwebtorrent.com:443
+    - wss://tracker.webtorrent.dev:443
+    - wss://tracker.novage.com.ua:443
+    - wss://tracker.peerweb.site:443
+    - wss://relay.damus.io:443
+    - wss://nos.lol:443
+    - wss://relay.primal.net:443
+    - wss://nostr.mom:443
+    - wss://relay.snort.social:443
+    - wss://offchain.pub:443
+    - wss://relay.nostr.net:443
+    - wss://relay.nos.social:443
+    - wss://relay.coinos.io:443
+    - "https://{proxy:url}"  # configured HTTP/HTTPS proxy for signaling media
+    - "http://{proxy:url}"
+  listen:
+    - tcp://{listen:tcp}  # tcp: bound only while secrets.json holds at least one secret
+    - udp://*:*  # p2p: ICE, DTLS, SCTP, and Mainline DHT UDP socket
+
+env:
+  read:
+    - HUMANIZE_HOME
+    - XDG_CONFIG_HOME
+    - XDG_DATA_HOME
+    - XDG_STATE_HOME
+    - XDG_CACHE_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR
+    - TEMP
+    - TMP
+    - HOME
+    - PATH
+    - SHELL
+    - WSL_DISTRO_NAME
+    - HMZ_PYTHON
+    - SSL_CERT_FILE
+    - SSL_CERT_DIR
+    - SSLKEYLOGFILE
+    - HTTP_PROXY
+    - HTTPS_PROXY
+    - ALL_PROXY
+    - NO_PROXY
+  write: []
+
+subprocess:
+  exec:
+    - "{python}"  # stdio: starting this machine's daemon (`hmz ctl`) on demand when no `--route` is given
+    - hmz  # stdio: fallback to start local daemon when HMZ_PYTHON is unset
+    - ssh  # stdio: when `--route ssh://...`
+    - wsl.exe  # stdio: when `--route wsl[:<distro>]`
+  ipc:
+    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # stdio: local trusted daemon socket
+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock
+    - unix://{route:unix}  # stdio: explicit `unix:<path>` route
+    - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # tcp/p2p: hmz ctl's downgraded ingress socket
+    - unix://${TMPDIR}/hmz-{uid}/ingress.sock
+    - pipe://ssh
+    - pipe://wsl.exe
+    - signal://SIGHUP  # ignored in tcp/p2p
+    - signal://SIGINT  # exits 130 in stdio; graceful shutdown in tcp/p2p
+    - signal://SIGTERM  # graceful shutdown
+  
+system:
+  clock: true  # handshake timeouts, p2p room hour, secrets polling, bind backoff
+  random: true  # TLS 1.3 External PSK handshakes, signal nonces, WebRTC DTLS/ICE
+  hardware: []
+
+observability:
+  stdout: false  # stdout carries stdio NDJSON framing or tcp/p2p listener route announcement only
+  stderr: true  # diagnostics, refusal reasons, and transport errors
+  endpoints: []

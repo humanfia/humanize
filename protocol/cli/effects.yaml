@@ -167,6 +167,7 @@ env:
     - DYLD_IMAGE_SUFFIX
   write:
     # The installation snapshot, including unsets, passed to `hmz serve` by its service manager.
+    - HMZ_PYTHON
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME
@@ -182,6 +183,7 @@ env:
 subprocess:
   exec:
     - "{python}"  # starting local controller on demand, supervising connectors via `hmz serve`, and `hmz update`
+    - hmz-connector  # standalone Rust connector invoked by `hmz connector`, `hmz serve`, and `p2p` route dialing
     - ssh
     - wsl.exe
     - launchctl
@@ -189,17 +191,11 @@ subprocess:
     - uv
     - pipx
     - /bin/sh  # on an ssh host: probing and bootstrapping hmz
-    - /sbin/ldconfig
-    - gcc
-    - cc
-    - objdump
-    - ld
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
-    - "stdio://{ssh,wsl.exe}"  # invokes `hmz connector stdio` on remote host
+    - "stdio://{ssh,wsl.exe,hmz-connector}"  # invokes `hmz connector stdio` on remote host or local `hmz-connector`
     - unix://{route:path}  # a target's socket a `unix:` route names
-    - "pipe://{ldconfig,gcc,cc,objdump,ld}"
     - signal://SIGTERM  # stopping supervised processes or ssh carriers
     - signal://SIGKILL  # forceful termination after timeout
     - signal://0  # liveness check for local controller PID

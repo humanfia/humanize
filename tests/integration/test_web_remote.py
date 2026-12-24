@@ -151,7 +151,7 @@ def test_another_version_there_is_installed_and_said_as_it_is(
     assert said[0] == {"state": "connecting", "detail": ""}
     assert {"state": "installing", "detail": "hmz 1.2.3"} in said
     assert said[-1] == {"state": "up", "detail": ""}
-    assert "hmz[stdio]==1.2.3" in host.installed()
+    assert "hmz==1.2.3" in host.installed()
 
 
 #: What `/dial` says of a host with no `hmz`: by the route's host, as it is told no name.

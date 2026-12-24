@@ -227,14 +227,6 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.reach.local": {"hmz.reach.link", "hmz.rpc"},
     # NDJSON and JSON-RPC over any pipe, which every end of a session speaks: it names nothing.
     "hmz.rpc": set(),
-    # The p2p carrier: a WebRTC data channel signalled over public media, in rooms a named
-    # secret derives; the pipe it hands back is the one every carrier is.
-    "hmz.p2p": {"hmz.rpc", "hmz.trust"},
-    # Standalone transport connectors, each a child/entry-point bridging a transport to the
-    # local Unix-socket daemon.
-    "hmz.connector_stdio": {"hmz.reach", "hmz.rpc"},
-    "hmz.connector_tcp": {"hmz.reach", "hmz.rpc", "hmz.trust"},
-    "hmz.connector_p2p": {"hmz.p2p", "hmz.reach", "hmz.rpc", "hmz.trust"},
     # Who is at the other end of a carrier: the named secrets a daemon accepts, and TLS 1.3
     # with a PSK one of them derives, over the one pipe a carrier is.
     "hmz.trust": {"hmz.rpc.pipe"},
@@ -288,9 +280,6 @@ SPLIT: dict[str, tuple[str, ...]] = {
         "hmz.harnessdrivers.profile",
         "hmz.runtime",
     ),
-    "connector-stdio": ("hmz.connector_stdio",),
-    "connector-tcp": ("hmz.connector_tcp",),
-    "connector-p2p": ("hmz.connector_p2p", "hmz.p2p"),
     "sdk": ("hmz.sdk",),
     "cli": ("hmz.cli",),
     "tui": ("hmz.tui",),
@@ -315,8 +304,6 @@ HANDOFFS: frozenset[tuple[str, str]] = frozenset(
         ("hmz.flows.engine", "hmz.runtime.flowing.engine"),
         # Harness driver registry lazily loaded by coganchor when needed.
         ("hmz.coganchor.harnessed", "hmz.runtime.harnessdriving"),
-        # Dialing a p2p route lazily loads `hmz.p2p` when `hmz-connector-p2p` is installed.
-        ("hmz.reach.daemons", "hmz.p2p"),
         # `hmz tui` opening the terminal interface.
         ("hmz.cli.tui", "hmz.tui"),
         # `hmz web`: the page's server, and the origins it answers.
@@ -1277,7 +1264,6 @@ def _loaded(*statements: str) -> set[str]:
         "hmz.runtime",
         "hmz.coganchor",
         "hmz.daemon",
-        "hmz.connector_stdio",
         "hmz.sdk",
         "hmz.cli",
         "hmz.migration",

@@ -22,9 +22,6 @@ _KNOWN_PACKAGES: tuple[str, ...] = (
     "hmz-daemon",
     "hmz-tui",
     "hmz-web",
-    "hmz-connector-stdio",
-    "hmz-connector-tcp",
-    "hmz-connector-p2p",
     "hmz-coganchor",
 )
 
@@ -98,6 +95,9 @@ def version(argv: list[str]) -> int:
 
     packages = installed_packages()
     coganchor = _coganchor_version()
+    from hmz.reach import connector as connector_bin
+
+    connector_ver = connector_bin.version()
     py_ver = platform.python_version()
 
     if args.json:
@@ -108,6 +108,8 @@ def version(argv: list[str]) -> int:
         }
         if coganchor is not None:
             payload["coganchor"] = coganchor
+        if connector_ver is not None:
+            payload["hmz-connector"] = connector_ver
         print(json.dumps(payload, ensure_ascii=False))
         return 0
 
@@ -118,4 +120,6 @@ def version(argv: list[str]) -> int:
                 print(f"  {name}: {ver}")
     if coganchor is not None:
         print(f"  coganchor: {coganchor}")
+    if connector_ver is not None:
+        print(f"  hmz-connector: {connector_ver}")
     return 0

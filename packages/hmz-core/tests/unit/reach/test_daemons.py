@@ -499,8 +499,51 @@ def test_a_daemon_is_reached_as_the_kind_of_client_asked_for_and_held_as_its_cla
 
 
 def test_an_untrusted_route_is_opened_in_tls_keyed_by_the_daemon_s_secret(
-    held: dict[str, Any], reached: list[str], trust: SimpleNamespace
+    monkeypatch: pytest.MonkeyPatch,
+    held: dict[str, Any],
+    reached: list[str],
+    trust: SimpleNamespace,
 ) -> None:
+    import io
+    import json
+    import subprocess
+    from pathlib import Path
+
+    from hmz.reach import connector as connector_bin
+
+    spawned: list[list[str]] = []
+    sent: list[bytes] = []
+
+    class _RecordingWriter(io.BytesIO):
+        def write(self, b: Any) -> int:
+            data = bytes(b)
+            sent.append(data)
+            return super().write(data)
+
+    class _FakeProc:
+        def __init__(self, argv: list[str], **_kw: Any) -> None:
+            spawned.append(argv)
+            self.stdin = _RecordingWriter()
+            self.stdout = io.BytesIO(b'{"hmz":"stdio/1"}\n')
+            self.stderr = io.BytesIO(b"")
+
+        def poll(self) -> int | None:
+            return 0
+
+        def wait(self, timeout: float | None = None) -> int:
+            return 0
+
+        def terminate(self) -> None:
+            pass
+
+        def kill(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        connector_bin, "found", lambda: Path("/usr/local/bin/hmz-connector")
+    )
+    monkeypatch.setattr(subprocess, "Popen", _FakeProc)
+
     held["ice_servers"] = [{"urls": "turn:t.example", "username": "u"}, "junk"]
     Daemons().write("lab", {"routes": ["p2p"], "secret": _SECRET})
     remotes = Remotes(version="1.2.3")
@@ -509,12 +552,9 @@ def test_an_untrusted_route_is_opened_in_tls_keyed_by_the_daemon_s_secret(
     finally:
         remotes.close()
     assert reached == []
-    assert trust.p2p == [
-        (_Secret(_SECRET), [{"urls": "turn:t.example", "username": "u"}], 30.0)
-    ]
-    ((pipe, secret, name),) = trust.psk
-    assert (pipe.met, secret, name) == (_Secret(_SECRET), _Secret(_SECRET), "lab")
-    assert cast("Any", _Peer.made[0].pipe).secured == (pipe, secret, name)
+    assert spawned == [["/usr/local/bin/hmz-connector", "stdio", "--route", "p2p"]]
+    assert json.loads(b"".join(sent).decode("utf-8")) == {"secret": _SECRET}
+    assert trust.psk == []
 
 
 @pytest.mark.usefixtures("held")

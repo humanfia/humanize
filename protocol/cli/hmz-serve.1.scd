@@ -20,17 +20,17 @@ _CONFIG_/settings.toml and from any *--listen* options (deduplicated). For
 each listener kind:
 
 - *tcp://...* listeners are served by launching the standalone
-  *hmz-connector-tcp* process (*hmz connector tcp*), which terminates TLS 1.3
+  *hmz-connector* binary (*hmz-connector tcp*), which terminates TLS 1.3
   PSK itself using read-only _DATA_/secrets.json and forwards authenticated
   sessions to _MDIR_/ingress.sock with an identity-downgrade preamble.
-- *p2p* listeners are served by launching the standalone *hmz-connector-p2p*
-  process (*hmz connector p2p*), which handles WebRTC/signaling and TLS 1.3
+- *p2p* listeners are served by launching the standalone *hmz-connector*
+  binary (*hmz-connector p2p*), which handles WebRTC/signaling and TLS 1.3
   PSK itself and forwards sessions to _MDIR_/ingress.sock.
 
-If a requested listener requires a connector package that is not installed (for
-example *hmz-connector-tcp* or *hmz-connector-p2p*), *hmz serve* reports an
-actionable install hint on standard error and exits 4 (for explicit *--listen*)
-or logs the hint and skips that listener (when configured only in settings).
+If a requested listener requires the standalone *hmz-connector* binary and it is
+not installed, *hmz serve* reports an actionable GitHub Release install hint on
+standard error and exits 4 (for explicit *--listen*) or logs the hint and skips
+that listener (when configured only in settings).
 
 As each listener opens, *hmz serve* (or its supervised connector) writes
 *hmz serve: listening on* _ROUTE_ to standard output. If a supervised

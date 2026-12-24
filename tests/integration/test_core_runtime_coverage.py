@@ -28,9 +28,7 @@ PROT = ROOT / "protocol"
 PROGRAMS = {
     ROOT / "packages" / "hmz-core" / "src" / "hmz": (
         "daemon",
-        "connector-stdio",
-        "connector-tcp",
-        "connector-p2p",
+        "connector",
         "cli",
         "tui",
         "web",
@@ -45,9 +43,8 @@ PROGRAMS = {
         "harnessdriver",
     ),
     ROOT / "packages" / "hmz-coganchor" / "src" / "hmz": ("coganchor", "daemon"),
-    ROOT / "packages" / "hmz-connector-stdio" / "src" / "hmz": ("connector-stdio",),
-    ROOT / "packages" / "hmz-connector-tcp" / "src" / "hmz": ("connector-tcp",),
-    ROOT / "packages" / "hmz-connector-p2p" / "src" / "hmz": ("connector-p2p",),
+    ROOT / "packages" / "hmz-connector" / "src": ("connector",),
+    ROOT / "packages" / "hmz-net" / "src": ("connector", "coganchor"),
     ROOT / "packages" / "hmz-cli" / "src" / "hmz": ("cli", "daemon"),
     ROOT / "packages" / "hmz-tui" / "src" / "hmz": ("tui", "web"),
     ROOT / "packages" / "hmz-sdk-python" / "src" / "hmz": ("sdk",),
