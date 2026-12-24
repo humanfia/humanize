@@ -220,7 +220,12 @@ def test_her_conversations_are_listed_and_a_row_has_a_menu(world: World) -> None
         drawer = _drawer(page)
         rows = drawer.locator("[data-hmz=aichan-conversation]")
         expect(rows).to_have_count(3)
-        reel = shots.Reel("user-ai-chan-list", clip=drawer, pad=96)
+        # The reel keeps the first frame's crop. Let the drawer finish sliding open.
+        drawer.evaluate(
+            "el => Promise.allSettled(el.getAnimations()"
+            ".filter(it => it.transitionProperty === 'width').map(it => it.finished))"
+        )
+        reel = shots.Reel("user-ai-chan-list", clip=drawer, pad=0)
         row = rows.filter(has_text=_TODAY)
         reel.web(page, hold=1.6, pointer=row, click=True, caption="right-click a row")
         row.click(button="right")
