@@ -753,8 +753,17 @@ fn compile_flow_fence(
             })
             .unwrap_or_default();
         let workdir = cwd.unwrap_or(&flow_dir_str);
-        crate::fence::Fence::of(&rules, online, workdir, "", "", &hosts, &[], &[flow_dir_str])
-            .map_err(|why| refuse(409, format!("invalid flow fence: {why}")))?
+        crate::fence::Fence::of(
+            &rules,
+            online,
+            workdir,
+            "",
+            "",
+            &hosts,
+            &[],
+            &[flow_dir_str.clone()],
+        )
+        .map_err(|why| refuse(409, format!("invalid flow fence: {why}")))?
     };
     serde_json::to_string(&compiled)
         .map_err(|why| refuse(-32603, format!("cannot serialize flow fence: {why}")))
