@@ -285,9 +285,7 @@ const CHECKED: &str = " && { hmz connector stdio --help >/dev/null 2>&1 || \
 /// Installs `hmz` of a version, or of the release uv picks where none is given, fetching uv
 /// first where there is none.
 fn installing(version: Option<&str>) -> String {
-    let hmz = version.map_or("hmz".to_owned(), |version| {
-        format!("hmz=={version}")
-    });
+    let hmz = version.map_or("hmz".to_owned(), |version| format!("hmz=={version}"));
     let checked = if version.is_some() { "" } else { CHECKED };
     format!(
         "export UV_NO_MODIFY_PATH=1; \

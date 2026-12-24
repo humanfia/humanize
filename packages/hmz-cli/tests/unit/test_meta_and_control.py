@@ -73,17 +73,24 @@ def test_connector_list_and_dispatch(
 ) -> None:
     called: list[list[str]] = []
 
+    import os
     import subprocess
     from pathlib import Path
 
     from hmz.reach import connector as connector_bin
 
-    monkeypatch.setattr(connector_bin, "found", lambda: Path("/usr/local/bin/hmz-connector"))
+    monkeypatch.setattr(
+        connector_bin, "found", lambda: Path("/usr/local/bin/hmz-connector")
+    )
+
+    def fake_execve(_path: str, argv: list[str], _env: dict[str, str]) -> None:
+        called.append(argv)
 
     def fake_run(argv: list[str], **_kwargs: Any) -> Any:
         called.append(argv)
         return types.SimpleNamespace(returncode=0)
 
+    monkeypatch.setattr(os, "execve", fake_execve)
     monkeypatch.setattr(subprocess, "run", fake_run)
 
     assert main(["connector", "list", "--json"]) == 0

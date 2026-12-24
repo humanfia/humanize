@@ -539,7 +539,9 @@ def test_an_untrusted_route_is_opened_in_tls_keyed_by_the_daemon_s_secret(
         def kill(self) -> None:
             pass
 
-    monkeypatch.setattr(connector_bin, "found", lambda: Path("/usr/local/bin/hmz-connector"))
+    monkeypatch.setattr(
+        connector_bin, "found", lambda: Path("/usr/local/bin/hmz-connector")
+    )
     monkeypatch.setattr(subprocess, "Popen", _FakeProc)
 
     held["ice_servers"] = [{"urls": "turn:t.example", "username": "u"}, "junk"]

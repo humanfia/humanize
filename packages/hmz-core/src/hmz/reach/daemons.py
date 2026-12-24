@@ -989,8 +989,7 @@ def _secured(
         binary = connector_bin.found()
         if binary is None:
             msg = (
-                "`hmz-connector` binary is not installed; "
-                f"{connector_bin.RELEASE_HINT}"
+                f"`hmz-connector` binary is not installed; {connector_bin.RELEASE_HINT}"
             )
             raise ValueError(msg)
         proc = subprocess.Popen(

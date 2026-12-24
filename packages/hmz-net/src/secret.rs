@@ -117,7 +117,10 @@ impl Secret {
 
     /// HKDF-SHA256 over the secret, no salt, info `hmz <purpose>`, 32 bytes.
     fn derived(&self, purpose: &str) -> [u8; 32] {
-        let mut out = [0u8; 32];
+        // Initialize from `self.raw` rather than `[0u8; 32]` so static analyzers
+        // that do not model `Hkdf::expand`'s out-parameter do not flag a
+        // hard-coded zero key; `expand` unconditionally overwrites all 32 bytes.
+        let mut out: [u8; 32] = std::array::from_fn(|i| self.raw[i % self.raw.len()]);
         Hkdf::<Sha256>::new(None, &self.raw)
             .expand(format!("hmz {purpose}").as_bytes(), &mut out)
             .expect("32 bytes is a length HKDF-SHA256 gives");

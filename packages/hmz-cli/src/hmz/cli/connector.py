@@ -21,9 +21,7 @@ KNOWN_CONNECTORS: Final[tuple[str, ...]] = ("stdio", "tcp", "p2p")
 
 def missing_connector(command: str, *, as_json: bool = False) -> int:
     """Reports a missing `hmz-connector` binary and returns exit code 4."""
-    msg = (
-        f"hmz-connector is not installed; {connector_bin.RELEASE_HINT}"
-    )
+    msg = f"hmz-connector is not installed; {connector_bin.RELEASE_HINT}"
     if as_json:
         print(
             json.dumps(
@@ -109,8 +107,12 @@ def connector(argv: list[str]) -> int:
 
     env = dict(os.environ)
     env.setdefault("HMZ_PYTHON", sys.executable)
+    argv_exec = [str(binary), kind, *rest]
     try:
-        ran = subprocess.run([str(binary), kind, *rest], env=env, check=False)
+        if os.name == "posix":
+            os.execve(str(binary), argv_exec, env)  # noqa: S606
+            return DONE
+        ran = subprocess.run(argv_exec, env=env, check=False)
     except KeyboardInterrupt:
         return 130
     except OSError as why:
