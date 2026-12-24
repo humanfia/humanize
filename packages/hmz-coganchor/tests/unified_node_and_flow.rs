@@ -105,7 +105,10 @@ impl AttachChannel {
         stdin.flush().unwrap();
         loop {
             let mut said = String::new();
-            assert!(self.stdout.read_line(&mut said).unwrap() > 0, "channel closed");
+            assert!(
+                self.stdout.read_line(&mut said).unwrap() > 0,
+                "channel closed"
+            );
             let said: Value = serde_json::from_str(&said).unwrap();
             if said.get("id") == Some(&json!(id)) {
                 return said;
@@ -157,8 +160,16 @@ impl StartedController {
         BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut line)
             .unwrap();
-        assert!(line.starts_with("listening "), "controller failed: {line:?}");
-        let pid: i32 = line.trim().strip_prefix("listening ").unwrap().parse().unwrap();
+        assert!(
+            line.starts_with("listening "),
+            "controller failed: {line:?}"
+        );
+        let pid: i32 = line
+            .trim()
+            .strip_prefix("listening ")
+            .unwrap()
+            .parse()
+            .unwrap();
         let _ = child.wait();
         let deadline = Instant::now() + Duration::from_secs(5);
         while !socket.exists() && Instant::now() < deadline {
@@ -201,7 +212,9 @@ struct RpcClient {
 impl RpcClient {
     fn connect(socket: &Path) -> Self {
         let stream = UnixStream::connect(socket).unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(15)))
+            .unwrap();
         let writer = stream.try_clone().unwrap();
         Self {
             reader: BufReader::new(stream),
@@ -224,7 +237,9 @@ impl RpcClient {
         let id = self.next;
         self.next += 1;
         let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        self.writer.write_all(format!("{line}\n").as_bytes()).unwrap();
+        self.writer
+            .write_all(format!("{line}\n").as_bytes())
+            .unwrap();
         self.writer.flush().unwrap();
         loop {
             let mut said = String::new();
@@ -251,7 +266,15 @@ impl RpcClient {
 fn req_coganchor_008_unified_node_cli_and_invalid_cap_usage_error() {
     // Invalid capability must exit with status 2.
     let bad = Command::new(BIN)
-        .args(["node", "--cap", "unknown", "--listen", "unix:/tmp/x.sock", "--record", "/tmp/x.json"])
+        .args([
+            "node",
+            "--cap",
+            "unknown",
+            "--listen",
+            "unix:/tmp/x.sock",
+            "--record",
+            "/tmp/x.json",
+        ])
         .output()
         .unwrap();
     assert_eq!(
@@ -273,7 +296,8 @@ fn req_coganchor_008_unified_node_cli_and_invalid_cap_usage_error() {
     assert!(caps.contains(&"work"));
     assert!(caps.contains(&"harness"));
 
-    let record: Value = serde_json::from_slice(&std::fs::read(machine.hmz().join("node.json")).unwrap()).unwrap();
+    let record: Value =
+        serde_json::from_slice(&std::fs::read(machine.hmz().join("node.json")).unwrap()).unwrap();
     assert!(machine.hmz().join("node.sock").exists());
     assert!(record["capabilities"].as_array().is_some());
 
@@ -298,7 +322,10 @@ fn req_coganchor_009_capability_configure_and_conflict_rejection() {
     ch.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
 
     // Configure with combined capabilities.
-    ch.ok("node.configure", json!({"capabilities": ["work", "harness"]}));
+    ch.ok(
+        "node.configure",
+        json!({"capabilities": ["work", "harness"]}),
+    );
 
     // Work RPC (scope.open) works on the same channel.
     let work = tempfile::tempdir_in("/tmp").unwrap();

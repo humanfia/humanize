@@ -99,23 +99,28 @@ impl FlowOps {
                     .collect::<Option<Vec<_>>>()
             })
             .filter(|a| !a.is_empty())
-            .ok_or_else(|| refuse(-32602, "flow.start needs argv as a non-empty array of strings."))?;
+            .ok_or_else(|| {
+                refuse(
+                    -32602,
+                    "flow.start needs argv as a non-empty array of strings.",
+                )
+            })?;
         let fence = params
             .get("fence")
             .filter(|v| v.is_object())
             .ok_or_else(|| refuse(-32602, "flow.start needs fence as an object."))?
             .clone();
-        let cwd = params
-            .get("cwd")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
+        let cwd = params.get("cwd").and_then(Value::as_str).map(str::to_owned);
         let env_map: Option<HashMap<String, String>> = match params.get("env") {
             None | Some(Value::Null) => None,
             Some(Value::Object(obj)) => {
                 let mut parsed = HashMap::new();
                 for (k, v) in obj {
                     let Some(val) = v.as_str() else {
-                        return Err(refuse(-32602, "flow.start takes env as an object of strings."));
+                        return Err(refuse(
+                            -32602,
+                            "flow.start takes env as an object of strings.",
+                        ));
                     };
                     parsed.insert(k.clone(), val.to_owned());
                 }
@@ -245,10 +250,7 @@ impl FlowOps {
             "open"
         };
 
-        notify(
-            "flow.fenced",
-            json!({"flow": flow, "backend": backend}),
-        );
+        notify("flow.fenced", json!({"flow": flow, "backend": backend}));
 
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();

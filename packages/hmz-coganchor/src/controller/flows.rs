@@ -41,13 +41,26 @@ impl RunningFlow {
 
 /// `flows.start`: launch a fenced flow worker on a target node with `--cap flow`.
 pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
-    p.only(&["target", "argv", "cwd", "env", "fence", "callbacks", "token"])?;
+    p.only(&[
+        "target",
+        "argv",
+        "cwd",
+        "env",
+        "fence",
+        "callbacks",
+        "token",
+    ])?;
     let target_spec = p.text("target")?;
-    let target = Target::parse(&target_spec)
-        .map_err(|why| Fault::params(format!("flows.start takes target as a target spelling: {why}")))?;
+    let target = Target::parse(&target_spec).map_err(|why| {
+        Fault::params(format!(
+            "flows.start takes target as a target spelling: {why}"
+        ))
+    })?;
     let argv = p.texts("argv")?;
     if argv.is_empty() {
-        return Err(Fault::params("flows.start needs argv as a non-empty array."));
+        return Err(Fault::params(
+            "flows.start needs argv as a non-empty array.",
+        ));
     }
     let cwd = p.opt_text("cwd")?;
     let env = p.opt_object("env")?;
@@ -57,7 +70,9 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         .clone();
     let cb_handle = p.text("callbacks")?;
     if session.controller.callbacks(&cb_handle).is_none() {
-        return Err(Fault::missing(format!("There is no callbacks {cb_handle}.")));
+        return Err(Fault::missing(format!(
+            "There is no callbacks {cb_handle}."
+        )));
     }
 
     let node = session
@@ -91,7 +106,9 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
                 ));
             }
             let Some(owner) = controller.callbacks(&cb_handle) else {
-                return Err(Fault::missing(format!("There is no callbacks {cb_handle}.")));
+                return Err(Fault::missing(format!(
+                    "There is no callbacks {cb_handle}."
+                )));
             };
             let answer = owner
                 .call(
@@ -216,7 +233,9 @@ pub async fn stop(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         .remove(&handle)
         .ok_or_else(|| Fault::missing(format!("There is no flow {handle}.")))?;
     locked(&running.grants).clear();
-    running.node.unanswering(&format!("flow:{}", running.node_flow));
+    running
+        .node
+        .unanswering(&format!("flow:{}", running.node_flow));
     running.node.forget(&format!("flow:{}", running.node_flow));
     if !running.node.is_ended() {
         let _ = running

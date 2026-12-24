@@ -229,7 +229,9 @@ impl Node {
         if let Some(role) = role {
             params.insert("role".into(), Value::from(role));
         } else if !params.contains_key("capabilities") {
-            return Err(Fault::internal("a node configured with no role or capabilities"));
+            return Err(Fault::internal(
+                "a node configured with no role or capabilities",
+            ));
         }
         self.call("node.configure", Value::Object(params))
             .await
@@ -382,7 +384,11 @@ async fn route(
                 }
             }
             Incoming::Call(call) if call.method == "flow.callback" => {
-                let line = call.params.get("line").and_then(Value::as_str).unwrap_or("");
+                let line = call
+                    .params
+                    .get("line")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 if line.len() > crate::node::flow::FLOW_CALLBACK_MAX_BYTES {
                     call.answer(Err(crate::net::lines::error(
                         413,

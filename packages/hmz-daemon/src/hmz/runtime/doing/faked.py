@@ -124,7 +124,7 @@ class Faked(Holding):
         resume: bool | str | os.PathLike[str] = False,
         backup: Iterable[str] | None = None,
         attempt: str = "",
-        flow_env: str | None = None,
+        flow_env: str | EnvSpec | None = None,
     ) -> Runner:
         """The flow, loaded in the private daemon, with every object it was given."""
         from hmz.places import working_in
@@ -166,7 +166,7 @@ class Faked(Holding):
         backup: Iterable[str] | None = None,
         ai: bool = False,
         attempt: str = "",
-        flow_env: str | None = None,
+        flow_env: str | EnvSpec | None = None,
     ) -> Run:
         """The run, kept for what the flow returned or raised to be read back off it."""
         made = super().run(

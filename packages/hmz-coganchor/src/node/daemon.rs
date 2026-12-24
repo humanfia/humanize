@@ -187,7 +187,13 @@ impl Daemon {
         let hosted = host()?;
         let runtime = crate::node::control::runtime(true)
             .map_err(|e| format!("cannot start the runtime: {e}"))?;
-        let status = runtime.block_on(self.listen(&hosted, &digest, capabilities.as_deref(), lock, telling))?;
+        let status = runtime.block_on(self.listen(
+            &hosted,
+            &digest,
+            capabilities.as_deref(),
+            lock,
+            telling,
+        ))?;
         // Whatever blocking calls are still out are given up rather than waited on.
         runtime.shutdown_background();
         Ok(status)

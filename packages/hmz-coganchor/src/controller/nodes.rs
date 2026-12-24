@@ -232,11 +232,7 @@ impl Pool {
     }
 
     /// The channel to the unified node on `target` with explicit `--cap` capabilities.
-    pub async fn attach_node(
-        &self,
-        target: &Target,
-        ice_servers: &[Value],
-    ) -> Result<Held, Fault> {
+    pub async fn attach_node(&self, target: &Target, ice_servers: &[Value]) -> Result<Held, Fault> {
         self.attach(Kind::Node, target, ice_servers).await
     }
 
@@ -289,7 +285,8 @@ impl Pool {
         }
         let local = spelled == "local";
         let node = Node::open(spelled, local, reach().await?).await?;
-        let canon_key = identity_of(&node.hello).map(|(mid, uid)| (kind.name().to_owned(), mid, uid));
+        let canon_key =
+            identity_of(&node.hello).map(|(mid, uid)| (kind.name().to_owned(), mid, uid));
         // Deduplicate by canonical (kind, machine_id, uid) before configuring: if another route
         // already holds a live pooled channel to the same machine and OS user, merge onto it.
         if let Some(ref canon_key) = canon_key

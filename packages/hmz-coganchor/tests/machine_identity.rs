@@ -104,7 +104,10 @@ impl AttachChannel {
         stdin.flush().unwrap();
         loop {
             let mut said = String::new();
-            assert!(self.stdout.read_line(&mut said).unwrap() > 0, "channel closed");
+            assert!(
+                self.stdout.read_line(&mut said).unwrap() > 0,
+                "channel closed"
+            );
             let said: Value = serde_json::from_str(&said).unwrap();
             if said.get("id") == Some(&json!(id)) {
                 assert!(said.get("error").is_none(), "{method}: {said}");
@@ -645,7 +648,14 @@ async fn inv_coganchor_003_pbt_canonical_channel_pooling() {
     let socket = started.socket.clone();
     let route_specs: Vec<(String, String, String, u64)> = routes
         .iter()
-        .map(|n| (n.target.clone(), n.token.clone(), n.machine_id.clone(), n.uid))
+        .map(|n| {
+            (
+                n.target.clone(),
+                n.token.clone(),
+                n.machine_id.clone(),
+                n.uid,
+            )
+        })
         .collect();
     let tracker_check = tracker.clone();
 

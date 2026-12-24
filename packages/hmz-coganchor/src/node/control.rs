@@ -751,7 +751,11 @@ impl Node {
                 let mut caps = Vec::with_capacity(arr.len());
                 for item in arr {
                     let Some(cap) = item.as_str() else {
-                        return Err(typed(METHOD, "capabilities", "an array of capability names"));
+                        return Err(typed(
+                            METHOD,
+                            "capabilities",
+                            "an array of capability names",
+                        ));
                     };
                     if !matches!(cap, "work" | "harness" | "flow") {
                         return Err(refuse(400, format!("Unknown capability {cap:?}.")));
@@ -800,10 +804,7 @@ impl Node {
         };
 
         if parsed_caps.is_none() && parsed_role.is_none() {
-            return Err(refuse(
-                -32602,
-                "node.configure needs capabilities or role.",
-            ));
+            return Err(refuse(-32602, "node.configure needs capabilities or role."));
         }
 
         let effective_caps: Vec<String> = match parsed_caps {
@@ -1656,11 +1657,7 @@ fn generate_uuid_v4() -> String {
 
 fn valid_uuid(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    if trimmed.len() == 36
-        && trimmed
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() || b == b'-')
-    {
+    if trimmed.len() == 36 && trimmed.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
         Some(trimmed.to_ascii_lowercase())
     } else {
         None
