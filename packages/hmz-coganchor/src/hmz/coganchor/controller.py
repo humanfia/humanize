@@ -43,6 +43,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CHUNK",
+    "FLOW_CALLBACK_MAX_BYTES",
     "LOG",
     "LOST",
     "PROTOCOL",
@@ -51,6 +52,7 @@ __all__ = [
     "Answering",
     "Controller",
     "Exec",
+    "FlowAnswering",
     "Kind",
     "Served",
     "Subscription",
@@ -85,6 +87,9 @@ LOG = "daemon.log"
 #: The most bytes one `fs.read` or `fs.write` carries.
 CHUNK = 1 << 20
 
+#: Strict maximum payload size in bytes for `flow.callback` / `flows.callback` control messages.
+FLOW_CALLBACK_MAX_BYTES = 65536
+
 #: The status a turn or a command is given whose session to the controller was lost before it
 #: said how it ended: what `ssh` exits with for a connection it lost.
 LOST = 255
@@ -96,7 +101,7 @@ _PATIENCE = 10.0
 _EARLY = 256
 
 #: The methods of a notification that is the last its subscription carries.
-_LAST = frozenset({"turns.exited", "exec.exited"})
+_LAST = frozenset({"turns.exited", "exec.exited", "flows.exited"})
 
 
 def encoded(data: bytes) -> str:
@@ -251,6 +256,8 @@ type Listener = Callable[[str, dict[str, Any]], None]
 #: What answers the lines a turn's callback connections send: given the connection's kind
 #: (`tools`, `cli`, `hook` or `said`) and one line, the line to write back, or None for none.
 type Answering = Callable[[str, str], str | None]
+#: What answers one bounded `flows.callback`: `(flow_handle, line) -> response_line | None`.
+type FlowAnswering = Callable[[str, str], str | None]
 
 
 def _dials(mdir: Path | None) -> Dial:
@@ -440,6 +447,8 @@ class Controller:
         #: handle: a handle is its session's alone, and one of an earlier session -- of a
         #: controller that has ended, say -- may share its name with one of a later session.
         self._answering: dict[tuple[_Peer, str], Answering] = {}
+        #: Flow callback handlers keyed by `(session, callbacks_handle)`.
+        self._flow_answering: dict[tuple[_Peer, str], FlowAnswering] = {}
         #: What the controller said to `session.hello`.
         self.hello: dict[str, Any] = {}
         self._peer: _Peer = self._opens()
@@ -523,6 +532,9 @@ class Controller:
         if told.method == "callbacks.call" and getattr(told, "id", None) is not None:
             self._called(held[0], cast("Any", told))
             return
+        if told.method == "flows.callback" and getattr(told, "id", None) is not None:
+            self._flow_called(held[0], cast("Any", told))
+            return
         sub = told.params.get("sub")
         if not isinstance(sub, str) or not held:
             return
@@ -585,6 +597,63 @@ class Controller:
 
         threading.Thread(target=answer, name="hmz-callback", daemon=True).start()
 
+    def _flow_called(self, peer: _Peer, call: Any) -> None:
+        """Answers one bounded `flows.callback` (max 65536 bytes), on a thread of its own."""
+        from hmz.rpc import RpcError as Refused
+
+        params = cast("dict[str, Any]", call.params)
+        line = str(params.get("line", ""))
+        if len(line.encode("utf-8")) > FLOW_CALLBACK_MAX_BYTES:
+            call.fail(
+                Refused(
+                    413,
+                    f"flows.callback payload exceeds {FLOW_CALLBACK_MAX_BYTES} bytes.",
+                )
+            )
+            return
+
+        with self._lock:
+            answering = self._flow_answering.get((peer, str(params.get("callbacks"))))
+
+        def answer() -> None:
+            if answering is None:
+                call.fail(Refused(404, "There is no such flow callbacks handle here."))
+                return
+            try:
+                said = answering(str(params.get("flow", "")), line)
+            except Exception as why:  # noqa: BLE001 -- refused, which closes the connection
+                call.fail(Refused(500, f"The flow callback could not answer: {why}"))
+                return
+            if said is not None and len(said.encode("utf-8")) > FLOW_CALLBACK_MAX_BYTES:
+                call.fail(
+                    Refused(
+                        413,
+                        f"flows.callback response exceeds {FLOW_CALLBACK_MAX_BYTES} bytes.",
+                    )
+                )
+                return
+            call.answer({} if said is None else {"line": said})
+
+        threading.Thread(target=answer, name="hmz-flow-callback", daemon=True).start()
+
+    def open_flow_callbacks(self, answering: FlowAnswering) -> tuple[_Peer, str]:
+        """Opens a callbacks handle for `flows.callback` on the active controller session."""
+        peer = self._session()
+        said = peer.call("callbacks.open", {})
+        handle = str(said["callbacks"])
+        with self._lock:
+            if peer.closed:
+                raise Closed("the session closed as its flow callbacks handle was opened")
+            self._flow_answering[peer, handle] = answering
+        return peer, handle
+
+    def close_flow_callbacks(self, peer: _Peer, handle: str) -> None:
+        """Closes a flow callbacks handle opened by :meth:`open_flow_callbacks`."""
+        with self._lock:
+            self._flow_answering.pop((peer, handle), None)
+        with contextlib.suppress(RpcError, Closed, OSError):
+            peer.call("callbacks.close", {"callbacks": handle})
+
     def serving(self, answering: Answering) -> Served:
         """What a turn's callbacks are answered by from now on: a callbacks handle of its own.
 
@@ -643,6 +712,8 @@ class Controller:
         with self._lock:
             for key in [key for key in self._answering if key[0] is peer]:
                 del self._answering[key]
+            for key in [key for key in self._flow_answering if key[0] is peer]:
+                del self._flow_answering[key]
             ending: list[Listener] = []
             for sub, (of, listener) in list(self._listeners.items()):
                 if of is peer:
@@ -724,13 +795,19 @@ class Controller:
 
     # ------------------------------------------------------------------ anchors
 
+    def anchors_open_info(
+        self, target: str, exports: list[dict[str, str]], *, token: str | None = None
+    ) -> dict[str, Any]:
+        """`anchors.open`: `{anchor, machine_id, uid}` for the opened scope."""
+        return self.call(
+            "anchors.open", _given(target=target, exports=exports, token=token)
+        )
+
     def anchors_open(
         self, target: str, exports: list[dict[str, str]], *, token: str | None = None
     ) -> str:
         """`anchors.open`: an anchor on a target, serving its exports; its id."""
-        said = self.call(
-            "anchors.open", _given(target=target, exports=exports, token=token)
-        )
+        said = self.anchors_open_info(target, exports, token=token)
         return str(said["anchor"])
 
     def anchors_close(self, anchor: str) -> None:
@@ -1102,6 +1179,41 @@ class Controller:
     def sessions_migrate(self, turn: str, to_harness: str) -> dict[str, Any]:
         """`sessions.migrate`: an exited turn's state copied to another harness; `{files}`."""
         return self.call("sessions.migrate", {"turn": turn, "to_harness": to_harness})
+
+    # ------------------------------------------------------------------ flows
+
+    def flows_start(
+        self,
+        target: str,
+        argv: list[str],
+        *,
+        fence: dict[str, Any],
+        callbacks: str,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        token: str | None = None,
+    ) -> dict[str, Any]:
+        """`flows.start`: start a fenced flow worker on a `--cap flow` node."""
+        return self.call(
+            "flows.start",
+            _given(
+                target=target,
+                argv=argv,
+                fence=fence,
+                callbacks=callbacks,
+                cwd=cwd,
+                env=env,
+                token=token,
+            ),
+        )
+
+    def flows_stop(self, flow: str) -> None:
+        """`flows.stop`: stop a running flow worker and revoke its callback and data-edge grants."""
+        self.call("flows.stop", {"flow": flow})
+
+    def flows_grant_scope(self, flow: str, anchor: str) -> dict[str, Any]:
+        """`flows.grant_scope`: broker a scoped `NodeFlow <-> NodeWork` data edge."""
+        return self.call("flows.grant_scope", {"flow": flow, "anchor": anchor})
 
 
 class Served:

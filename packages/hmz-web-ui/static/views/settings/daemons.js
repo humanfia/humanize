@@ -179,7 +179,7 @@ export function draw(holder) {
     let made = () => ({})
     let hosts = null
     // The hosts of Local's ssh config, as its ssh driver finds them, read once a carrier asks for them.
-    const offered = () => (hosts ||= call('runtimes.discover', { driver: 'ssh' }, { on: 'local' }).then((said) => (said.found || []).map((one) => ({ alias: (one.config && one.config.alias) || one.name }))))
+    const offered = () => (hosts ||= call('machines.discover', { driver: 'ssh' }, { on: 'local' }).then((said) => (said.found || []).map((one) => ({ alias: (one.config && one.config.alias) || one.name }))))
     const name = text('daemon-name', was.name, 'gpu-box', { required: true })
     const kinds = h('div', { class: 'segmented', role: 'group', 'aria-label': t('Kind'), 'data-hmz': 'daemon-kind' })
     const body = h('div', { class: 'grid' })

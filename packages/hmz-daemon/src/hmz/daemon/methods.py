@@ -828,8 +828,20 @@ class _Methods:
         Raises:
           RpcError: 409, with what `flows.check` or `flows.setup` refused it with.
         """
+        from hmz.model import SpecError
         from hmz.rpc import Call, Code, RpcError
         from hmz.runtime import Hmz
+        from hmz.runtime.flowing.specs import parse_envs
+
+        raw_flow_env = said.get("flow_env")
+        if raw_flow_env is not None:
+            if not isinstance(raw_flow_env, str):
+                raise _refused(400, "flow_env must be a string.")
+            if raw_flow_env:
+                try:
+                    parse_envs([f"flow_env={raw_flow_env}"])
+                except SpecError as why:
+                    raise _refused(400, str(why)) from why
 
         flow = said.get("flow")
         if not isinstance(flow, str) or not flow:

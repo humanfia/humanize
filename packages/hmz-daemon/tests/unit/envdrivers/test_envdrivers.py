@@ -141,7 +141,7 @@ def test_open_is_idempotent_by_name_and_close_takes_it_down() -> None:
     assert first == again
     assert first.target == "local"
     assert first.managed
-    assert first.placement_harness == "auto"
+    assert not hasattr(first, "placement_harness")
     assert said == ["opening run-1-box", "opening run-1-box"]
     assert driver.open_ == {}
 

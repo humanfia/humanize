@@ -37,6 +37,8 @@ export function draw(holder, query, parts, scope) {
   /** The workspace used for runtime diagnostics. */
   const within = scope.workspace ? { workspace: scope.workspace } : {}
 
+  const listedOf = (answer) => answer?.machines || answer?.runtimes || []
+
   const shown = (answer) => {
     data = answer
     drawListing()
@@ -47,7 +49,8 @@ export function draw(holder, query, parts, scope) {
   const fieldsFor = (driver) => fieldsOf(drivers.get(driver)?.schema || null)
 
   function drawListing() {
-    const rows = data.runtimes.map((one) => {
+    const items = listedOf(data)
+    const rows = items.map((one) => {
       const key = `${one.driver}:${one.name}`
       const config = one.config || {}
       const said = summary(config, fieldsFor(one.driver))
@@ -69,13 +72,13 @@ export function draw(holder, query, parts, scope) {
             acting(
               t('Check'),
               async () => {
-                checked[key] = await scope.call('runtimes.check', { driver: one.driver, name: one.name, ...within })
+                checked[key] = await scope.call('machines.check', { driver: one.driver, name: one.name, ...within })
                 drawListing()
               },
               { kind: 'btn small quiet', busy: t('Asking…') },
             ),
             h('button', { class: 'btn small quiet', type: 'button', onclick: () => edit(one) }, t('Edit')),
-            confirming({ label: t('Remove'), ask: t('Remove {name}?', { name: one.name }), yes: t('Remove'), small: true, act: async () => shown(await scope.call('runtimes.remove', { driver: one.driver, name: one.name })) }),
+            confirming({ label: t('Remove'), ask: t('Remove {name}?', { name: one.name }), yes: t('Remove'), small: true, act: async () => shown(await scope.call('machines.remove', { driver: one.driver, name: one.name })) }),
           ),
         ),
       )
@@ -83,7 +86,7 @@ export function draw(holder, query, parts, scope) {
     fill(
       listing,
       // Each runtime written over the one of its name there, or added; none there taken away.
-      h('header', {}, h('h2', {}, t('Runtimes')), scope.batch(() => data.runtimes.filter((one) => one.config).map(({ driver, name, config, workdir, fallback }) => ['runtimes.set', { driver, name, config, workdir, fallback, replace: true }]))),
+      h('header', {}, h('h2', {}, t('Runtimes')), scope.batch(() => items.filter((one) => one.config).map(({ driver, name, config, workdir, fallback, auto }) => ['machines.set', { driver, name, config, workdir, fallback, ...(auto !== undefined ? { auto } : {}), replace: true }]))),
       own(data.local, scope.name),
       rows.length
         ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('Driver')), h('th', {}, t('Name')), h('th', {}, t('Settings')), h('th', {}, t('Resources')), h('th', {}, ''))), h('tbody', {}, rows)))
@@ -130,7 +133,8 @@ export function draw(holder, query, parts, scope) {
     let drawnFor = []
     const workdir = h('input', { type: 'text', id: 'runtime-workdir', value: was ? was.workdir || '' : '', placeholder: '~/work', autocomplete: 'off' })
     const workdirSaid = h('span', { class: 'hint bad', 'data-hmz': 'field-error', role: 'status' })
-    const fallback = listEditor((was && was.fallback) || [], { id: 'runtime-fallback', options: () => fallbacks(data.runtimes, driver.value, name.value.trim()), none: t('No other runtime') })
+    const fallback = listEditor((was && was.fallback) || [], { id: 'runtime-fallback', options: () => fallbacks(listedOf(data), driver.value, name.value.trim()), none: t('No other runtime') })
+    const auto = h('input', { type: 'checkbox', id: 'runtime-auto', checked: Boolean(was && was.auto) })
     const drawFields = () => {
       const chosen = drivers.get(driver.value)
       fill(about, chosen ? [chosen.description || '', chosen.error ? h('span', { class: 'bad' }, ` ${chosen.error}`) : null] : null)
@@ -176,6 +180,7 @@ export function draw(holder, query, parts, scope) {
           { class: 'grid' },
           h('div', { class: 'field' }, h('label', { for: 'runtime-workdir' }, t('Workdir')), workdir, h('span', { class: 'hint' }, t('Where an environment works that names no directory.')), workdirSaid),
           h('div', { class: ['field', 'wide'] }, h('label', { for: 'runtime-fallback' }, t('Falls back to')), fallback.node, h('span', { class: 'hint' }, t('Tried in this order where this one cannot hold an environment.'))),
+          h('div', { class: ['field', 'wide'] }, h('label', { class: 'check', for: 'runtime-auto' }, auto, t('Auto-select')), h('span', { class: 'hint' }, t('Allow automatic selection when no machine is named.'))),
         ),
         h(
           'div',
@@ -198,7 +203,7 @@ export function draw(holder, query, parts, scope) {
                 throw new Error(t('A field is not what it takes.'))
               }
               try {
-                const answer = await scope.call('runtimes.set', { driver: driver.value, name: name.value.trim(), config, workdir: workdir.value.trim(), fallback: fallback.read(), replace: Boolean(editing), ...within })
+                const answer = await scope.call('machines.set', { driver: driver.value, name: name.value.trim(), config, workdir: workdir.value.trim(), fallback: fallback.read(), auto: auto.checked, replace: Boolean(editing), ...within })
                 editing = null
                 shown(answer)
               } catch (error) {
@@ -232,7 +237,7 @@ export function draw(holder, query, parts, scope) {
       t('Find'),
       async () => {
         const from = driver.value
-        const answer = await scope.call('runtimes.discover', { driver: from, ...(source.value() ? { source: source.value() } : {}), ...within })
+        const answer = await scope.call('machines.discover', { driver: from, ...(source.value() ? { source: source.value() } : {}), ...within })
         drawFound(from, answer.found || [])
       },
       { kind: 'btn', busy: t('Looking…') },
@@ -269,7 +274,7 @@ export function draw(holder, query, parts, scope) {
                     let refused = null
                     for (const one of picked) {
                       try {
-                        shown(await scope.call('runtimes.set', { driver: from, name: one.name, config: one.config, ...within }))
+                        shown(await scope.call('machines.set', { driver: from, name: one.name, config: one.config, ...within }))
                         added.push(one)
                       } catch (error) {
                         refused ||= new Error(`${one.name}: ${error.message}`)
@@ -299,7 +304,7 @@ export function draw(holder, query, parts, scope) {
     )
   }
 
-  Promise.all([scope.call('runtimes.list'), scope.call('runtimes.drivers', within)])
+  Promise.all([scope.call('machines.list'), scope.call('machines.drivers', within)])
     .then(([answer, described]) => {
       drivers = new Map(described.env_drivers.map((one) => [one.id, one]))
       learnKinds(described.env_drivers)

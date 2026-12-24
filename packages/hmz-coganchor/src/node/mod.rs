@@ -5,6 +5,7 @@ pub mod attach;
 pub mod control;
 pub mod daemon;
 pub mod edges;
+pub mod flow;
 pub mod http;
 pub mod ops;
 pub mod relay;

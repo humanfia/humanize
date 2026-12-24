@@ -34,13 +34,14 @@ from hmz.model.machines import SPELLING, named, respelled
 from hmz.places import config
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, MutableMapping
+    from collections.abc import Callable, Generator, Mapping, MutableMapping
     from pathlib import Path
 
 __all__ = [
     "CLIS",
     "CLI_KEYS",
     "DEFAULT",
+    "MACHINES",
     "RUNTIMES",
     "SETTINGS",
     "SPELLED",
@@ -48,6 +49,8 @@ __all__ = [
     "at",
     "changes",
     "from_yaml",
+    "machines_in",
+    "migrate_machines",
     "number",
     "read",
     "reading",
@@ -80,7 +83,10 @@ CLIS = "clis"
 #: The keys the table of an added CLI may have.
 CLI_KEYS = ("command", "hosts", "state")
 
-#: Where the runtimes are kept, by driver and then by name.
+#: Where the machines are kept, by driver and then by name.
+MACHINES = "machines"
+
+#: Deprecated compatibility alias for :data:`MACHINES`.
 RUNTIMES = "runtimes"
 
 #: Where the file says how it spells an `-e`: :data:`hmz.model.machines.SPELLING`, once it
@@ -128,6 +134,58 @@ def read() -> dict[str, Any]:
         return {}
     _fixed(held)
     return held
+
+
+def machines_in(
+    held: Mapping[str, Any] | None = None,
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """Saved machines by driver and name, reading `machines` with fallback to `runtimes`.
+
+    An entry under `machines.<driver>.<name>` takes precedence over a legacy entry under
+    `runtimes.<driver>.<name>`. Each entry's `auto` field is normalized to `True` only when
+    explicitly boolean `True`, and `False` otherwise.
+    """
+    source_doc = read() if held is None else held
+    merged: dict[str, dict[str, dict[str, Any]]] = {}
+    for section_key in (RUNTIMES, MACHINES):
+        section = source_doc.get(section_key)
+        if not isinstance(section, dict):
+            continue
+        for driver, table in cast("dict[Any, Any]", section).items():
+            if not isinstance(table, dict):
+                continue
+            by_name = merged.setdefault(str(driver), {})
+            for name, entry in cast("dict[Any, Any]", table).items():
+                if not isinstance(entry, dict):
+                    continue
+                normalized = {str(k): v for k, v in cast("dict[Any, Any]", entry).items()}
+                normalized["auto"] = normalized.get("auto") is True
+                by_name[str(name)] = normalized
+    return merged
+
+
+def migrate_machines(held: dict[str, Any]) -> dict[str, Any]:
+    """Move legacy `runtimes` entries into `machines` in place and remove `runtimes`.
+
+    Existing `machines.<driver>.<name>` entries take precedence over legacy `runtimes` entries.
+    """
+    legacy = held.pop(RUNTIMES, None)
+    if not isinstance(held.get(MACHINES), dict):
+        held[MACHINES] = {}
+    target = cast("dict[str, Any]", held[MACHINES])
+    if isinstance(legacy, dict):
+        for driver, table in cast("dict[Any, Any]", legacy).items():
+            if not isinstance(table, dict):
+                continue
+            driver_key = str(driver)
+            if not isinstance(target.get(driver_key), dict):
+                target[driver_key] = {}
+            dest = cast("dict[str, Any]", target[driver_key])
+            for name, entry in cast("dict[Any, Any]", table).items():
+                name_key = str(name)
+                if name_key not in dest and isinstance(entry, dict):
+                    dest[name_key] = dict(cast("dict[Any, Any]", entry))
+    return target
 
 
 class Switched(NamedTuple):
@@ -290,14 +348,20 @@ def _fixed(held: dict[str, Any]) -> list[str]:
     clis = held.get(CLIS)
     fixed = _mended(cast("dict[str, object]", clis)) if isinstance(clis, dict) else []
     if held.get(SPELLED) != SPELLING:
-        runtimes = held.get(RUNTIMES)
-        table = (
-            cast("dict[str, object]", runtimes) if isinstance(runtimes, dict) else {}
-        )
+        table_machines = held.get(MACHINES)
+        table_runtimes = held.get(RUNTIMES)
+        tables = [
+            cast("dict[str, object]", one)
+            for one in (table_machines, table_runtimes)
+            if isinstance(one, dict)
+        ]
 
         def saved(driver: str, name: str) -> bool:
-            kept = table.get(driver)
-            return isinstance(kept, dict) and named(name) in kept
+            called = named(name)
+            return any(
+                isinstance(kept := table.get(driver), dict) and called in kept
+                for table in tables
+            )
 
         for place in _mappings(held.get("workspaces")):
             for flow in _mappings(place.get("flows")):

@@ -1804,6 +1804,8 @@
   "{name} (not found)": "{name}（找不到）",
   "Where it works": "工作位置",
   "Where an environment works that names no directory.": "未指定目錄的環境在此工作。",
+  "Auto-select": "自動選擇",
+  "Allow automatic selection when no machine is named.": "未指定機器時允許自動選擇此機器。",
   "Tried in this order where this one cannot hold an environment.": "這個容納不了環境時，依此順序嘗試。",
   "A field is not what it takes.": "有欄位填寫不正確。",
   "Where it looks": "尋找位置",

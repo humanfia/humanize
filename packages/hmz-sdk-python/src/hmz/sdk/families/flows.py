@@ -411,6 +411,7 @@ class Flows(Family):
         *,
         agents: Mapping[str, str | Sequence[str]] | None = None,
         envs: Mapping[str, str] | None = None,
+        flow_env: str | None = None,
         params: Mapping[str, Any] | None = None,
         budget: Mapping[str, Any] | None = None,
         profile_flow: bool | None = None,
@@ -425,6 +426,8 @@ class Flows(Family):
           flow: The flow: a name, a path or a ref, as `hmz run -f` takes one.
           agents: What each agent role runs, as `setup` takes it.
           envs: What each environment role is.
+          flow_env: Flow execution environment spec (`DRIVER[@MACHINE][/WORKDIR]` or
+            `DRIVER@[ADDRESS]/WORKDIR`), or None for default local execution.
           params: The flow's params, None for its defaults.
           budget: What the epic may spend.
           profile_flow: Whether the flow's own Python is profiled.
@@ -441,6 +444,7 @@ class Flows(Family):
             flow=flow,
             agents=_agent_payload(agents),
             envs=None if envs is None else dict(envs),
+            flow_env=flow_env,
             params=None if params is None else dict(params),
             budget=None if budget is None else dict(budget),
             profile_flow=profile_flow,

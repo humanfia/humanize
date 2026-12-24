@@ -2,7 +2,7 @@ hmz-runtime(1)
 
 # NAME
 
-hmz-runtime - list, write, check and remove the runtimes environments are put on
+hmz-runtime - deprecated compatibility alias for *hmz-machine*(1)
 
 # SYNOPSIS
 
@@ -28,12 +28,10 @@ Every form also takes global options *-t*/*--target* _NAME_, *--json*,
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) on runtimes, the machines or
-clusters environments execute on, identified by _DRIVER_ and _NAME_ in the
-controller's settings. _DRIVER_ is any env driver other than *local* (*ssh*,
-*docker*, *swarm*, *apple-container*, *slurm*, or an installed driver package).
-Each runtime record holds driver-validated config fields plus *workdir* and
-*fallback*.
+*hmz runtime* is a deprecated compatibility alias for *hmz machine* (see
+*hmz-machine*(1)). Every *hmz runtime* subcommand forwards to the corresponding
+*hmz machine* subcommand and writes a deprecation warning referencing
+*hmz machine* to standard error (never to standard output).
 
 *list*, *drivers*, *show*
 	List the controller's own machine and all configured runtimes; list

@@ -48,6 +48,100 @@ WHERE the `NO_COLOR` environment variable is set to a non-empty value or `--no-c
 - **WHEN** a command produces text output on `stdout` or `stderr`
 - **THEN** the output contains zero ANSI escape sequences
 
+### Requirement: REQ-CLI-005 Machine management command group
+
+WHEN invoked with `hmz machine` and subcommand `list`, `drivers`, `show`, `add`, `rm`, `check`, `discover`, or `import`, the CLI SHALL invoke the corresponding daemon `machines.*` RPC method and conform to `protocol/cli/hmz-machine.1.scd`.
+
+#### Scenario: Listing configured machines as JSON
+- **GIVEN** a reachable daemon with configured machines
+- **WHEN** `hmz machine list --json` is executed
+- **THEN** the CLI writes one JSON document containing `local` and `machines` to `stdout`, writes nothing to `stderr`, and exits with status `0`
+
+#### Scenario: Checking an unreachable machine
+- **GIVEN** a reachable daemon with saved machine `ssh` `offline-box` whose check returns `reached: false`
+- **WHEN** `hmz machine check ssh offline-box` is executed
+- **THEN** the CLI exits with status `1`
+
+#### Scenario: Unknown machine subcommand
+- **GIVEN** any working directory
+- **WHEN** `hmz machine bogus` is executed
+- **THEN** the CLI writes a usage diagnostic to `stderr` and exits with status `2`
+
+### Requirement: REQ-CLI-006 Machine add opt-in auto option
+
+WHEN `hmz machine add DRIVER NAME` receives `auto=true` or `auto=false`, the CLI SHALL forward the boolean `auto` value to `machines.set` and reject non-boolean `auto` values with exit status `2`.
+
+#### Scenario: Enabling auto-selection on machine add
+- **GIVEN** a reachable daemon and valid `ssh` fields
+- **WHEN** `hmz machine add ssh gpu-box host=gpu-box auto=true` is executed
+- **THEN** the CLI sends `auto: true` to `machines.set` and exits with status `0`
+
+#### Scenario: Invalid auto value rejected before mutation
+- **GIVEN** any working directory
+- **WHEN** `hmz machine add ssh gpu-box host=gpu-box auto=maybe` is executed
+- **THEN** the CLI writes a usage diagnostic to `stderr`, sends no write RPC to the daemon, and exits with status `2`
+
+### Requirement: REQ-CLI-007 Deprecated runtime alias forwarding
+
+WHEN invoked with `hmz runtime` and any documented subcommand, the CLI SHALL emit a deprecation warning to `stderr` and execute the equivalent `hmz machine` behavior with the same exit status.
+
+#### Scenario: Forwarding runtime list with deprecation warning
+- **GIVEN** a reachable daemon with saved machines
+- **WHEN** `hmz runtime list` is executed
+- **THEN** the CLI writes a deprecation warning referencing `hmz machine` to `stderr`, writes the machine listing to `stdout`, and exits with status `0`
+
+#### Scenario: Preserving JSON stdout purity under runtime alias
+- **GIVEN** a reachable daemon with saved machines
+- **WHEN** `hmz runtime list --json` is executed
+- **THEN** the CLI writes valid JSON exclusively to `stdout`, writes the deprecation warning exclusively to `stderr`, and exits with status `0`
+
+### Requirement: REQ-CLI-008 Preserved env commands and unified env spec grammar
+
+The CLI SHALL keep `hmz env` subcommands unchanged without conflict and accept both `-e ROLE=DRIVER[@MACHINE][/WORKDIR]` and ad-hoc `DRIVER@[ADDRESS]/WORKDIR` in `hmz run`.
+
+#### Scenario: Host environment list and rm remain unaffected
+- **GIVEN** an active host with open environments
+- **WHEN** `hmz env list` is executed
+- **THEN** the CLI lists the host's environments without conflicting with `hmz machine list`
+
+#### Scenario: Unified env spec forms accepted by hmz run
+- **GIVEN** a reachable daemon and a flow declaring env role `work`
+- **WHEN** `hmz run` is invoked with `-e work=ssh@gpu-box/srv/repo` or `-e work=ssh@[user@host:2222]/srv/repo`
+- **THEN** the CLI parses the env spec under the unified grammar without raising a usage error
+
+### Requirement: REQ-CLI-009 Flow execution environment option on hmz run
+
+WHEN `hmz run` is invoked with `--flow-env SPEC`, the CLI SHALL validate `SPEC` against the unified `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR` grammar and forward it as `flow_env` to the daemon.
+
+#### Scenario: Running a flow with a saved machine flow_env
+- **GIVEN** a reachable daemon and a saved `ssh` machine `gpu-box`
+- **WHEN** `hmz run -f demo --flow-env ssh@gpu-box/srv/work "run task"` is executed
+- **THEN** the CLI parses `ssh@gpu-box/srv/work` and sends `flow_env: "ssh@gpu-box/srv/work"` to the daemon
+
+#### Scenario: Running a flow with an ad-hoc address flow_env
+- **GIVEN** a reachable daemon
+- **WHEN** `hmz run -f demo --flow-env ssh@[user@host:2222]/srv/work "run task"` is executed
+- **THEN** the CLI parses `ssh@[user@host:2222]/srv/work` and sends it as `flow_env` to the daemon
+
+#### Scenario: Rejecting a malformed --flow-env specification
+- **GIVEN** any working directory
+- **WHEN** `hmz run -f demo --flow-env "://bad-spec" "run task"` is executed
+- **THEN** the CLI writes a usage diagnostic to `stderr`, sends no start RPC to the daemon, and exits with status `2`
+
+### Requirement: REQ-CLI-010 Overriding a flow LocalEnv role via -e
+
+WHEN `hmz run` is invoked with `-e ROLE=SPEC` targeting a flow's `LocalEnv` role, the CLI SHALL accept the unified env spec and forward the binding in `envs` to the daemon without rejecting it as a usage error.
+
+#### Scenario: Overriding a LocalEnv role with a remote machine
+- **GIVEN** a reachable daemon and a flow declaring a `LocalEnv` role named `local`
+- **WHEN** `hmz run -f demo -e local=ssh@gpu-box/srv/work "run task"` is executed
+- **THEN** the CLI forwards `envs: {"local": "ssh@gpu-box/srv/work"}` to the daemon without raising a usage error
+
+#### Scenario: Rejecting duplicate -e bindings for the same LocalEnv role
+- **GIVEN** any working directory
+- **WHEN** `hmz run -f demo -e local=ssh@box1/a -e local=ssh@box2/b "run task"` is executed
+- **THEN** the CLI writes a usage diagnostic to `stderr` and exits with status `2`
+
 ## Invariants
 
 ### Invariant: INV-CLI-001 Stdout data purity
@@ -61,3 +155,15 @@ The CLI SHALL never write debug logs or diagnostic warnings to `stdout` for comm
 - **Verification:** `pbt`
 
 The CLI SHALL exit exclusively with exit status codes documented in the invoked command's man page under `protocol/cli/hmz*.1.scd`.
+
+### Invariant: INV-CLI-003 Deprecation warning stream isolation
+- **Category:** `format`
+- **Verification:** `contract`
+
+The CLI SHALL write deprecation warnings for `hmz runtime` exclusively to `stderr` and never write deprecation text to `stdout`.
+
+### Invariant: INV-CLI-004 Unified env spec grammar consistency
+- **Category:** `format`
+- **Verification:** `pbt`
+
+The CLI SHALL accept the exact same set of `SPEC` strings after `--flow-env` as after `ROLE=` in `-e ROLE=SPEC` under the unified driver grammar.

@@ -28,7 +28,7 @@ export function draw(holder, query, parts, scope) {
 
   /** Reads why each driver could not be asked, which only starting it says; drawn once read. */
   const ask = (data) =>
-    scope.call('runtimes.drivers', within).then(
+    scope.call('machines.drivers', within).then(
       (described) => {
         errors = Object.fromEntries(described.env_drivers.filter((one) => one.error).map((one) => [one.id, one.error]))
         drawListing(data)

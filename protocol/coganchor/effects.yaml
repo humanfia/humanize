@@ -73,6 +73,12 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
     - ${TMPDIR}/hmz-ssh-{uid}/  # the same
     - /tmp/hmz-ssh-{uid}/  # the same
+    - ${XDG_STATE_HOME}/hmz/machine-id
+    - ${XDG_RUNTIME_DIR}/hmz/machine-id
+    - ${TMPDIR}/hmz-{uid}/machine-id
+    - ${XDG_STATE_HOME}/hmz/machine-id.*.tmp
+    - ${XDG_RUNTIME_DIR}/hmz/machine-id.*.tmp
+    - ${TMPDIR}/hmz-{uid}/machine-id.*.tmp
   write:
     - ${XDG_STATE_HOME}/hmz/shadows/*.json
     - ${XDG_STATE_HOME}/hmz/shadows/*.journal
@@ -106,6 +112,14 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/cog.json.lock
     - ${TMPDIR}/hmz-{uid}/cog.json.*.tmp
     - ${TMPDIR}/hmz-{uid}/cog.log
+    - ${XDG_RUNTIME_DIR}/hmz/node.json  # the unified shared node's record, lock and log, as `attach node` names them
+    - ${XDG_RUNTIME_DIR}/hmz/node.json.lock
+    - ${XDG_RUNTIME_DIR}/hmz/node.json.*.tmp
+    - ${XDG_RUNTIME_DIR}/hmz/node.log
+    - ${TMPDIR}/hmz-{uid}/node.json
+    - ${TMPDIR}/hmz-{uid}/node.json.lock
+    - ${TMPDIR}/hmz-{uid}/node.json.*.tmp
+    - ${TMPDIR}/hmz-{uid}/node.log
     - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/ssh
     - ${TMPDIR}/hmz-{uid}/docker-ssh/*/ssh
     - /dev/null  # on a target: the hash tool probes and the sweep's standard error
@@ -127,6 +141,12 @@ filesystem:
     - /proc/self/uid_map  # the same: the user's own uid, mapped in it
     - /proc/self/gid_map  # the same: the user's own gid
     - /dev/pts  # the same: a devpts instance of the fence's own, mounted in that namespace's mount namespace, whose mounts keep receiving what this machine mounts later
+    - ${XDG_STATE_HOME}/hmz/machine-id
+    - ${XDG_RUNTIME_DIR}/hmz/machine-id
+    - ${TMPDIR}/hmz-{uid}/machine-id
+    - ${XDG_STATE_HOME}/hmz/machine-id.*.tmp
+    - ${XDG_RUNTIME_DIR}/hmz/machine-id.*.tmp
+    - ${TMPDIR}/hmz-{uid}/machine-id.*.tmp
   create:
     - "${XDG_CONFIG_HOME}/hmz/"  # bubblewrap mount point for settings, or a store a program under a Seatbelt fence could make, made before its profile is drawn; mode 0700
     - "${XDG_DATA_HOME}/hmz/"  # likewise for accounts, daemon secrets and runs
@@ -145,6 +165,8 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/anchor.sock
     - ${XDG_RUNTIME_DIR}/hmz/cog.sock  # the shared cog's, mode 0600
     - ${TMPDIR}/hmz-{uid}/cog.sock
+    - ${XDG_RUNTIME_DIR}/hmz/node.sock  # the unified shared node's, mode 0600
+    - ${TMPDIR}/hmz-{uid}/node.sock
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the shared ssh connections'; each of the three is also made, mode 0700, to keep a fenced program from them: as a non-open bubblewrap or Seatbelt fence is put up, and as bubblewrap's probe of whether it can hold a fence mounts what it would (`fits`)
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
@@ -204,6 +226,12 @@ filesystem:
     - /tmp/hmz-*/coganchor-*.hmz-*  # in a docker container naming a user
     - "{target:cache}/coganchor-*.hmz-*"  # an exec:// target's `cache`
     - "{client:exports}/**"  # an anchor's `fs.mkdir`, `fs.symlink` and `fs.link`; a file a write or S3 lands where none was, and the directories made above it; an S3 directory object
+    - ${XDG_STATE_HOME}/hmz/machine-id
+    - ${XDG_RUNTIME_DIR}/hmz/machine-id
+    - ${TMPDIR}/hmz-{uid}/machine-id
+    - ${XDG_STATE_HOME}/hmz/machine-id.*.tmp
+    - ${XDG_RUNTIME_DIR}/hmz/machine-id.*.tmp
+    - ${TMPDIR}/hmz-{uid}/machine-id.*.tmp
   delete:
     - ${XDG_CACHE_HOME}/hmz/coganchor-*  # untouched for more than 14 days
     - /tmp/hmz/coganchor-*
@@ -243,6 +271,8 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/anchor.sock
     - ${XDG_RUNTIME_DIR}/hmz/cog.sock  # as the shared cog stops listening, or replaced by the next
     - ${TMPDIR}/hmz-{uid}/cog.sock
+    - ${XDG_RUNTIME_DIR}/hmz/node.sock  # as the unified shared node stops listening, or replaced by the next
+    - ${TMPDIR}/hmz-{uid}/node.sock
     - "{arg:record}.*.tmp"
     - "{file}.hmz-*.tmp"
     - "{file:parent}/.*.hmz-fetch"  # a fetch's own file written aside, where it could not be renamed
@@ -271,8 +301,10 @@ network:
     - unix://${TMPDIR}/hmz-{uid}/anchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock  # `cog --listen`, the user's shared cog of a machine
     - unix://${TMPDIR}/hmz-{uid}/cog.sock
+    - unix://${XDG_RUNTIME_DIR}/hmz/node.sock  # `node --listen`, the user's unified shared node of a machine
+    - unix://${TMPDIR}/hmz-{uid}/node.sock
     - unix://{arg:listen}
-    - unix://${XDG_RUNTIME_DIR}/hmz/tmp/*/s  # a turn's callbacks: the cog, on the socket of the turn's directory; `internal relay`, on a native turn's target
+    - unix://${XDG_RUNTIME_DIR}/hmz/tmp/*/s  # a turn's or flow worker's isolated callback socket: the cog/node, on the socket of the turn's or flow's fence directory; `internal relay`, on a native turn's target
     - unix://${TMPDIR}/hmz-{uid}/tmp/*/s
     - udp://*:*  # a p2p carrier's ICE host candidates
     - unix://{fence:relay}/out-*.sock  # a fence under bubblewrap that cuts the network
@@ -304,6 +336,7 @@ env:
     - PIP_CACHE_DIR
     - GOCACHE
     - HMZ_CALLBACK  # `internal tools|hook|cli` and the preload, reaching their turn
+    - HMZ_FLOW_CALLBACK  # supervised flow worker reaching its per-flow isolated callback socket
     - HMZ_PRELOAD_IN  # by the preload, in a Node program of a turn with `--preload`
     # dynamic env var pattern: {client:preload} # the same: the variable it was loaded through
     # dynamic env var pattern: {self:env} # the controller's, where `turns.start` or `procs.run` is given no `env`: read whole, for the program (procs.run's through its plain cog's `--seat`)
@@ -328,6 +361,7 @@ env:
     - HUMANIZE_TARGET
     - HUMANIZE_WORKSPACE
     - HMZ_CALLBACK  # on the program of a turn with `--callbacks`
+    - HMZ_FLOW_CALLBACK  # on the supervised flow worker process under `--cap flow`
     # dynamic env var pattern: {client:preload} # the variable `--preload` names, `--require` added to it; by the preload, its `--require` taken out again in a program it is not about
     - HMZ_PRELOAD_IN  # by the preload, for what its program starts; removed by it in a program it is not about
     # dynamic env var pattern: {client:env} # a client's `env`, on the program of `turns.start` (`turn.start`), `procs.run` or `exec.start`
@@ -369,13 +403,16 @@ subprocess:
   ipc:
     - unix://{arg:socket}
     - unix://{env:HMZ_CALLBACK}  # `internal tools|hook|cli` and the preload, the turn's socket (on a native turn's target, its relay's) a callback connection is made to
+    - unix://{env:HMZ_FLOW_CALLBACK}  # supervised flow worker connecting to its per-flow isolated callback socket
     - "stdio://{exec}"  # `internal relay`, its frames carried over the streams of a command of the turn's
-    - "stdio://{ssh,docker,container,srun,exec}"  # `attach cog`, `attach anchor` (or `anchor --control stdio`) on a machine
-    - stdio://coganchor  # `attach cog` and `attach anchor` on this machine, and what they read from the node they start
+    - "stdio://{ssh,docker,container,srun,exec}"  # `attach node`, `attach cog`, `attach anchor` (or `anchor --control stdio`) on a machine
+    - stdio://coganchor  # `attach node`, `attach cog`, and `attach anchor` on this machine, and what they read from the node they start
     - unix://${XDG_RUNTIME_DIR}/hmz/anchor.sock  # `attach anchor`, splicing its standard input and output to the shared anchor
     - unix://${TMPDIR}/hmz-{uid}/anchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock  # `attach cog`, splicing its standard input and output to the shared cog
     - unix://${TMPDIR}/hmz-{uid}/cog.sock
+    - unix://${XDG_RUNTIME_DIR}/hmz/node.sock  # `attach node`, splicing its standard input and output to the unified shared node
+    - unix://${TMPDIR}/hmz-{uid}/node.sock
     - signal://SIGUSR1  # `attach anchor` and `attach cog`, to the pid of anchor.json or cog.json: a node of another build, told to drain
     - "signal://{client:sig}"  # `turn.signal`, to a turn's program or its process group
     - signal://0  # the staging sweep: whether the process a directory of copies is named after is there, no signal sent

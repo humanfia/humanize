@@ -25,9 +25,9 @@ or a list of them, which reads back from `model_dump_json()` with `model_validat
 itself: a `Sandbox` is read again from what the driver set of it, and its `handle` is all
 the bridge is handed.
 
-A runtime is one set of settings of a driver, `runtimes.<id>.<runtime>` in
+A machine is one set of settings of a driver, `machines.<id>.<machine>` in
 settings.toml, validated as the driver's `EnvDriver.config` with `name` set to
-`<runtime>`. Its `model_json_schema()` is the form a runtime is edited in, drawn by the
+`<machine>`. Its `model_json_schema()` is the form a machine is edited in, drawn by the
 keys `hints` puts in each field's `json_schema_extra`.
 
 `hmz.envdrivers.__all__` lists exactly the names below. Importing `hmz.envdrivers`
@@ -133,18 +133,19 @@ class Resources(pydantic.BaseModel):
 class OpenRequest(pydantic.BaseModel):
     """What a role asks of the machine `EnvDriver.open` brings up for it; frozen.
 
-    `name`: unique to the role of the run, what `open` is idempotent by. `runtime`: the
-    runtime's name. `role`: the flow's role, "" for the run's workspace. `workdir`: absolute
-    or `~/...` on the machine. `cpu_count`, `memory` (bytes), `gpu_count`, `gpu_memory`
-    (bytes per GPU): `>= 0`, 0 for not asked, which is no limit rather than a limit of 0.
-    `image`: "" for the runtime's own. `needs`: words of `NEEDS`; any other is refused.
-    `labels`: marks to add to the machine where the platform has marks. `progress`: called
-    back with lines while `open` runs, or None; excluded from `model_dump`, its JSON and its
-    JSON Schema, and None in what `model_validate_json` reads.
+    `name`: unique to the role of the run, what `open` is idempotent by. `machine`: the
+    machine's name (also accepts the legacy `runtime` input alias during construction and
+    validation, always serializing as `machine`). `role`: the flow's role, "" for the run's
+    workspace. `workdir`: absolute or `~/...` on the machine. `cpu_count`, `memory` (bytes),
+    `gpu_count`, `gpu_memory` (bytes per GPU): `>= 0`, 0 for not asked, which is no limit
+    rather than a limit of 0. `image`: "" for the machine's own. `needs`: words of `NEEDS`;
+    any other is refused. `labels`: marks to add to the machine where the platform has marks.
+    `progress`: called back with lines while `open` runs, or None; excluded from `model_dump`,
+    its JSON and its JSON Schema, and None in what `model_validate_json` reads.
     """
 
     name: str
-    runtime: str
+    machine: str
     role: str
     workdir: str
     cpu_count: int
@@ -171,12 +172,10 @@ class Sandbox(pydantic.BaseModel):
     what hmz finds the machine to have once reached. `managed`: whether `close` takes it
     down (default True); an agent anchored to a managed machine works in a mirror of its
     own, kept with the environment under `${XDG_STATE_HOME}/hmz/envs/mirrors/` and deleted with it.
-    `placement_harness`: where a session's harness runs, `env` (installed on the machine),
-    `machine` (hmz's carried there) or `auto` (default). `mirrored`: whether an agent
-    anchored to an unmanaged machine works in such a mirror too, rather than at the
-    workdir's own path (default False). `path`: directories put ahead of the target's
-    resolved `PATH` for native CLIs, in order, each absolute or `~`/`~/...` without `:` or
-    control characters (default empty).
+    `mirrored`: whether an agent anchored to an unmanaged machine works in such a mirror too,
+    rather than at the workdir's own path (default False). `path`: directories put ahead of
+    the target's resolved `PATH` for native CLIs, in order, each absolute or `~`/`~/...`
+    without `:` or control characters (default empty).
     """
 
     handle: str
@@ -184,7 +183,6 @@ class Sandbox(pydantic.BaseModel):
     workdir: str
     resources: Resources
     managed: bool
-    placement_harness: Literal["auto", "env", "machine"]
     mirrored: bool
     path: tuple[str, ...]
 

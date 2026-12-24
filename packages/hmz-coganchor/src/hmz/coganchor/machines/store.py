@@ -55,9 +55,6 @@ __all__ = [
     "write",
 ]
 
-#: Where in Humanize's settings the runtimes are written down, by driver and then by name.
-_HELD = settings.RUNTIMES
-
 #: The one driver no runtime is for: the machine hmz runs on.
 _LOCAL = "local"
 
@@ -192,14 +189,7 @@ def saved(driver: str, name: str) -> bool:
     """
     if not ENV_DRIVER_ID.match(driver):
         raise ValueError(f"{driver!r} is not an env driver's id")
-    return named(name) in _of(settings.read(), driver)
-
-
-def _of(held: dict[str, Any], driver: str) -> dict[str, Any]:
-    """The runtimes of one driver in one reading of the settings, by name."""
-    kept = held.get(_HELD)
-    found = cast("dict[str, Any]", kept).get(driver) if isinstance(kept, dict) else None
-    return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
+    return named(name) in settings.machines_in().get(driver, {})
 
 
 def runtimes(driver: str = "") -> list[Runtime]:
@@ -215,12 +205,11 @@ def runtimes(driver: str = "") -> list[Runtime]:
       One apiece, by driver and then by name. An entry that is not a table, or under a name
       no runtime could be made under, is not one and is left out.
     """
-    kept = settings.read()
-    held = kept.get(_HELD)
+    table = settings.machines_in()
     kinds = sorted(
-        str(one)
-        for one in (cast("dict[Any, Any]", held) if isinstance(held, dict) else {})
-        if ENV_DRIVER_ID.match(str(one)) and str(one) != _LOCAL
+        kind
+        for kind in table
+        if ENV_DRIVER_ID.match(kind) and kind != _LOCAL
     )
     found: list[Runtime] = []
     for kind in kinds:
@@ -229,7 +218,7 @@ def runtimes(driver: str = "") -> list[Runtime]:
         found.extend(
             one
             for called, said in sorted(
-                ((str(each), said) for each, said in _of(kept, kind).items()),
+                table[kind].items(),
                 key=lambda one: one[0],
             )
             if NAMED.match(called) and (one := _read(kind, called, said)) is not None
@@ -241,7 +230,7 @@ def find(driver: str, name: str) -> Runtime | None:
     """The runtime of a driver called this, or None -- for a name none could have too."""
     if not ENV_DRIVER_ID.match(driver) or driver == _LOCAL or not NAMED.match(name):
         return None
-    return _read(driver, name, _of(settings.read(), driver).get(name))
+    return _read(driver, name, settings.machines_in().get(driver, {}).get(name))
 
 
 def _read(driver: str, name: str, said: object) -> Runtime | None:
@@ -330,7 +319,8 @@ def write(runtime: Runtime) -> Runtime:
     entry = runtime.entry()
 
     def change(held: dict[str, Any]) -> None:
-        _making(_making(held, _HELD), runtime.driver)[runtime.name] = entry
+        target = settings.migrate_machines(held)
+        _making(target, runtime.driver)[runtime.name] = entry
 
     settings.changes(change)
     return runtime
@@ -350,9 +340,11 @@ def remove(driver: str, name: str) -> bool:
     found: list[bool] = []
 
     def change(held: dict[str, Any]) -> None:
-        kept = _of(held, driver)
-        found.append(name in kept)
-        kept.pop(name, None)
+        target = settings.migrate_machines(held)
+        kept = target.get(driver)
+        if isinstance(kept, dict):
+            found.append(name in kept)
+            cast("dict[str, Any]", kept).pop(name, None)
 
     settings.changes(change)
     return any(found)

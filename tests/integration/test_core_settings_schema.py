@@ -59,6 +59,7 @@ UNWRITTEN = {
     "name": "hmz.reach.link",
     "ssh_reuse": "hmz.reach.ssh",
     "coganchor": "hmz.coganchor.binary",
+    "runtimes": "hmz.settings",
 }
 
 #: The documents the suite writes by hand as fixtures, beside what the writers write.
@@ -288,4 +289,4 @@ def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:
         POLICIES
     )
     assert _props(defs["target"]) == set(Target._fields)
-    assert "runtimes.drivers" in top["runtimes"]["description"]
+    assert "machines.drivers" in top["machines"]["description"]

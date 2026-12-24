@@ -149,27 +149,59 @@ class Runtimes:
         return [kind.value for kind in EnvDriverKind]
 
     def all(self, driver: str = "") -> list[Runtime]:
-        """Every runtime, or one driver's: by driver, then by name."""
-        from hmz.coganchor.machines import store
+        """Every machine, or one driver's: by driver, then by name.
 
-        return store.runtimes(driver)
+        Reads `machines` in `settings.toml` with transparent fallback to deprecated `runtimes`.
+        """
+        from hmz import settings
+        from hmz.model.kinds import ENV_DRIVER_ID
+
+        table = settings.machines_in()
+        kinds = sorted(
+            kind
+            for kind in table
+            if ENV_DRIVER_ID.match(kind) and kind != "local"
+        )
+        found: list[Runtime] = []
+        for kind in kinds:
+            if driver and kind != driver:
+                continue
+            for called, said in sorted(table[kind].items(), key=lambda one: one[0]):
+                if not machines.NAMED.match(called):
+                    continue
+                one = _read_machine(kind, called, said)
+                if one is not None:
+                    found.append(one)
+        return found
 
     def find(self, driver: str, name: str) -> Runtime | None:
-        """The runtime of that driver under that name, or None."""
-        from hmz.coganchor.machines import store
+        """The machine of that driver under that name, or None."""
+        from hmz import settings
+        from hmz.model.kinds import ENV_DRIVER_ID
 
-        return store.find(driver, name)
+        if (
+            not ENV_DRIVER_ID.match(driver)
+            or driver == "local"
+            or not machines.NAMED.match(name)
+        ):
+            return None
+        said = settings.machines_in().get(driver, {}).get(name)
+        return _read_machine(driver, name, said) if said is not None else None
 
     def saved(self, driver: str, name: str) -> bool:
         """Whether one is written down under that name, whether or not it reads.
 
         Raises:
           ValueError: If the driver is no env driver's id, or the name is not one a
-            runtime may have -- which is what asks it of a name before it is made.
+            machine may have -- which is what asks it of a name before it is made.
         """
-        from hmz.coganchor.machines import store
+        from hmz import settings
+        from hmz.model.kinds import ENV_DRIVER_ID
 
-        return store.saved(driver, name)
+        if not ENV_DRIVER_ID.match(driver):
+            raise ValueError(f"{driver!r} is not an env driver's id")
+        called = machines.named(name)
+        return called in settings.machines_in().get(driver, {})
 
     def new(
         self,
@@ -179,8 +211,9 @@ class Runtimes:
         *,
         workdir: str = "",
         fallback: Sequence[str] = (),
+        auto: bool = False,
     ) -> Runtime:
-        """One runtime, checked by its driver's `Config`, and written nowhere.
+        """One machine, checked by its driver's `Config`, and written nowhere.
 
         Args:
           driver: The driver's id.
@@ -188,23 +221,26 @@ class Runtimes:
           config: Its settings as its driver's `Config` reads them, but its name: what is
             left out is as the `Config` defaults it.
           workdir: Where an `-e` naming it with no workdir works, or "".
-          fallback: The runtimes it falls back to, each `<driver>:<name>`.
+          fallback: The machines it falls back to, each `<driver>:<name>`.
+          auto: Whether this machine opts in to automatic selection (default False).
 
         Returns:
           It, its config as it was given, for :meth:`add` or :meth:`write`.
 
         Raises:
-          ValueError: For a name, a workdir or a fallback no runtime may have; a driver
-            there is none of, or that cannot be loaded; or a config its `Config` does
+          ValueError: For a name, a workdir, a fallback or an auto value no machine may have;
+            a driver there is none of, or that cannot be loaded; or a config its `Config` does
             not take, saying why in its words.
         """
         from hmz.flows import EnvError
 
+        if not isinstance(auto, bool):
+            raise ValueError(f"{name}: auto cannot be {auto!r}")  # noqa: TRY004
         given = dict(config or {})
         if taken := sorted({"driver", "name", *machines.HUMANIZE} & set(given)):
             raise ValueError(f"say {', '.join(taken)} beside the config, not in it")
         # What is Humanize's own first, which no driver is asked about.
-        machines.new(driver, name, workdir=workdir, fallback=list(fallback))
+        machines.new(driver, name, workdir=workdir, fallback=list(fallback), auto=auto)
 
         async def validating(host: Host) -> dict[str, Any]:
             return await host.validate({**given, "name": name})
@@ -216,39 +252,65 @@ class Runtimes:
         # Kept as it was given, which the `Config` read: not as the `Config` dumps it, which
         # may spell a field otherwise than it reads one, or mask a secret.
         return machines.new(
-            driver, name, **given, workdir=workdir, fallback=list(fallback)
+            driver, name, **given, workdir=workdir, fallback=list(fallback), auto=auto
         )
 
     def add(self, runtime: Runtime) -> Runtime:
-        """Writes a new runtime down.
+        """Writes a new machine down.
 
         Raises:
           ValueError: If there is one of that driver under that name already.
           OSError: If it cannot be written.
         """
-        from hmz.coganchor.machines import store
-
-        return store.add(runtime)
+        if self.find(runtime.driver, runtime.name) is not None:
+            raise ValueError(
+                f"{runtime.driver} runtime {runtime.name!r} already exists"
+            )
+        return self.write(runtime)
 
     def write(self, runtime: Runtime) -> Runtime:
-        """Writes a runtime down, whole, over whatever was under its name.
+        """Writes a machine down under `machines.<driver>.<name>`, migrating legacy `runtimes`.
 
         Raises:
           OSError: If it cannot be written.
         """
-        from hmz.coganchor.machines import store
+        from hmz import settings
 
-        return store.write(runtime)
+        self.saved(runtime.driver, runtime.name)
+        entry = runtime.entry()
+
+        def change(held: dict[str, Any]) -> None:
+            target = settings.migrate_machines(held)
+            if not isinstance(target.get(runtime.driver), dict):
+                target[runtime.driver] = {}
+            cast("dict[str, Any]", target[runtime.driver])[runtime.name] = entry
+
+        settings.changes(change)
+        return runtime
 
     def remove(self, driver: str, name: str) -> bool:
-        """Takes one away, and says whether there was one.
+        """Remove a machine, migrating legacy `runtimes` to `machines`.
+
+        Returns whether there was one to remove.
 
         Raises:
           ValueError: If the driver or the name is not one there could be.
         """
-        from hmz.coganchor.machines import store
+        from hmz import settings
 
-        return store.remove(driver, name)
+        if not self.saved(driver, name):
+            return False
+        found: list[bool] = []
+
+        def change(held: dict[str, Any]) -> None:
+            target = settings.migrate_machines(held)
+            kept = target.get(driver)
+            if isinstance(kept, dict):
+                found.append(name in kept)
+                cast("dict[str, Any]", kept).pop(name, None)
+
+        settings.changes(change)
+        return any(found)
 
     def drivers(self) -> list[Described]:
         """Every env driver a runtime may be written down for, and what one of it is made of.
@@ -312,8 +374,6 @@ class Runtimes:
         Raises:
           OSError: If the driver cannot be found or started, or failed looking.
         """
-        from hmz.coganchor.machines import store
-
         found: list[Discovered] = []
         for one in self.discovered(driver, source):
             name = str(one.get("name") or "")
@@ -326,7 +386,7 @@ class Runtimes:
                 Discovered(
                     name,
                     config,
-                    bool(name) and store.find(driver, name) is not None,
+                    bool(name) and self.find(driver, name) is not None,
                 )
             )
         return found
@@ -392,6 +452,21 @@ class Runtimes:
             return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
         except (EnvError, ValueError, OSError, RuntimeError) as error:
             return Checked(reached=False, said=str(error))
+
+
+def _read_machine(driver: str, name: str, said: object) -> Runtime | None:
+    """One machine read back from settings, or None where nothing readable is there."""
+    if not isinstance(said, dict):
+        return None
+    fields = {
+        str(key): value
+        for key, value in cast("dict[Any, Any]", said).items()
+        if key not in ("driver", "name")
+    }
+    try:
+        return machines.new(driver, name, **fields)
+    except ValueError:
+        return None
 
 
 def checked(said: Check) -> Checked:

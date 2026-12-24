@@ -80,6 +80,7 @@ from .declaring import (
     budgeted,
     checked_definition,
     env_roles,
+    flow_env_role,
     pool_roles,
     signature_of,
 )
@@ -221,6 +222,8 @@ class FlowImpl:
     __slots__ = (
         "_eroles",
         "_explicit",
+        "_flow_env_role",
+        "_flow_env_type",
         "_order",
         "_proles",
         "_roles",
@@ -249,6 +252,7 @@ class FlowImpl:
         resumable: bool,
         globals_: Mapping[str, Any],
         locals_: Mapping[str, Any],
+        flow_env: type[Any] | None = None,
     ) -> None:
         """A flow, checked by :func:`define_flow`.
 
@@ -262,10 +266,13 @@ class FlowImpl:
           resumable: Whether a run of it can be picked up.
           globals_: The namespace `flow` was written in.
           locals_: The local one.
+          flow_env: Optional `LocalEnv` subclass declared via `@flow(env=...)`.
         """
         self.fn = fn
         self._signed = signed
         self._explicit = explicit
+        self._flow_env_type = flow_env
+        self._flow_env_role: EnvRole | None = None
         self._proles: tuple[PoolRole, ...] = ()
         self.name = name
         self.description = description
@@ -333,6 +340,10 @@ class FlowImpl:
     def expected_pools(self) -> type[EnvPoolCollection] | None:
         return self._pools
 
+    @property
+    def expected_flow_env(self) -> type[Any] | None:
+        return self._flow_env_type
+
     def describe(self) -> Declaration:
         """Everything it declares, resolved.
 
@@ -350,6 +361,7 @@ class FlowImpl:
             envs=eroles,
             params=self._params,
             pools=self._proles,
+            flow_env=self._flow_env_role,
         )
 
     def declared(self) -> tuple[tuple[AgentRole, ...], tuple[EnvRole, ...]]:
@@ -372,9 +384,15 @@ class FlowImpl:
                     f"{self.ref}: {', '.join(sorted(clash))} is both an environment and "
                     "a pool role; the two share one set of names, as -e gives both"
                 )
+            frole = (
+                flow_env_role(self._flow_env_type, eroles, where=self.ref)
+                if self._flow_env_type is not None
+                else None
+            )
             roles = agent_roles(self._agents, self.globals, self.locals)
             self._proles = proles
             self._eroles = eroles
+            self._flow_env_role = frole
             self._skilled = tuple(one for one in roles if one.skills and not one.auto)
             self._order = (
                 tuple(sorted(one.name for one in roles)),
@@ -428,6 +446,7 @@ class FlowImpl:
         params: FlowParams,
         budget: Budget | None = None,
         pools: Mapping[str, Any] | None = None,
+        flow_env: Any | None = None,
     ) -> Any:
         parent = CALLING.get()
         if parent is None:
@@ -457,7 +476,33 @@ class FlowImpl:
         if budget is not None and type(budget) is not Budget:
             raise TypeError(f"{self.ref}: budget={budget!r} is not a Budget")
         run = parent.run
+        if flow_env is not None:
+            if type(flow_env) is not EnvView or flow_env._node.run is not run:
+                raise TypeError(
+                    f"{self.ref}: flow_env={flow_env!r} is not an environment handed out "
+                    "in this epic"
+                )
+            resolved_flow_env: tuple[EnvDriver, Grant, str] | None = (
+                flow_env._driver,
+                flow_env._grant,
+                flow_env._chain,
+            )
+        elif parent.flow_env is not None:
+            resolved_flow_env = parent.flow_env
+        elif self._flow_env_role is not None:
+            ws = run.workspace()
+            assert run.here_grant is not None  # noqa: S101 -- set with workspace()
+            resolved_flow_env = (ws, run.here_grant, run.here_chain)
+        else:
+            resolved_flow_env = None
+        if self._flow_env_role is not None:
+            assert resolved_flow_env is not None  # noqa: S101 -- set above
+            f_driver = resolved_flow_env[0]
+            _serves_env(self, self._flow_env_role, f_driver)
+            if self._flow_env_role.resources:
+                meets(self._flow_env_role, f_driver, self)
         node = Call(run, parent, self, depth, budget, task)
+        node.flow_env = resolved_flow_env
         # What follows is `_agent` and `_env` for the case every call in a large flow is: a
         # view the run handed out, of a kind already checked against this role -- written
         # out here, since a function call per role is a fifth of what a call costs.
@@ -514,7 +559,19 @@ class FlowImpl:
                     continue
             if given is None:
                 if role.auto:
-                    env_views[name] = run.here(role, node, self)
+                    if (
+                        resolved_flow_env is not None
+                        and resolved_flow_env[0] is not run.here_driver
+                    ):
+                        f_drv, f_grant, f_chain = resolved_flow_env
+                        if not role.capabilities <= f_grant.capabilities:
+                            _serves_env(self, role, f_drv)
+                        _on_driver(self, role, f_drv)
+                        env_views[name] = _narrowed(
+                            role, f_drv, f_grant, f_chain, node, self
+                        )
+                    else:
+                        env_views[name] = run.here(role, node, self)
                 elif role.required:
                     raise MissingRole(
                         f"{self.ref}: no environment was given for {name!r}"
@@ -546,7 +603,20 @@ class FlowImpl:
         parent.live += 1
         if budget is not None and budget.duration is not None:
             node.arm(budget)
-        node.default = _inherited(default_env(parent), node)
+        if flow_env is not None:
+            assert resolved_flow_env is not None  # noqa: S101
+            node.default = _inherited(
+                EnvView(
+                    resolved_flow_env[0],
+                    resolved_flow_env[1],
+                    node,
+                    "flow_env",
+                    resolved_flow_env[2],
+                ),
+                node,
+            )
+        else:
+            node.default = _inherited(default_env(parent), node)
         failed: BaseException | None = None
         token = CALLING.set(node)
         try:
@@ -1063,6 +1133,7 @@ class Call:
         "depth",
         "ended",
         "equivalent",
+        "flow_env",
         "impl",
         "jid",
         "live",
@@ -1097,6 +1168,7 @@ class Call:
         self.depth = depth
         self.own = own
         self.task = task
+        self.flow_env: tuple[EnvDriver, Grant, str] | None = None
         self.since = time.monotonic()
         self.deadline = _INF if parent is None else parent.deadline
         self.cost = 0.0
@@ -2253,6 +2325,7 @@ def define_flow(
     caller_globals: Mapping[str, Any],
     caller_locals: Mapping[str, Any],
     pools: type[EnvPoolCollection] | None = None,
+    env: type[Any] | None = None,
 ) -> Flow:
     """Makes a decorated function a flow, which is what `hmz.flows.flow` answers with.
 
@@ -2271,6 +2344,7 @@ def define_flow(
       hidden: Whether to leave it out of the lists a person picks from.
       resumable: Whether a run of it can be picked up where it left off.
       pools: Its `EnvPoolCollection` subclass, or None for a flow that declares no pools.
+      env: Optional `LocalEnv` subclass declaring the flow's execution environment.
       caller_globals: The globals of the module the decorator was written in.
       caller_locals: The locals where it was written, which are the globals at the top of
         a module.
@@ -2290,6 +2364,7 @@ def define_flow(
         name=name,
         description=description,
         pools=pools,
+        env=env,
         globals_=caller_globals,
         locals_=caller_locals,
     )
@@ -2303,6 +2378,7 @@ def define_flow(
         resumable=bool(resumable),
         globals_=caller_globals,
         locals_=caller_locals,
+        flow_env=env,
     )
 
 
@@ -2676,7 +2752,7 @@ def _given(
         role = declared.get(name)
         if role is None:
             raise RequirementError(f"{flow.ref} declares no {what} role {name!r}")
-        if getattr(role, "auto", False):
+        if what == "agent" and getattr(role, "auto", False):
             raise RequirementError(
                 f"{flow.ref}: the {what} role {name!r} is filled by the runtime, and "
                 "cannot be given"

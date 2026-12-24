@@ -55,6 +55,7 @@ GROUPS: Final = (
             "skill",
             "backup",
             "config",
+            "machine",
             "runtime",
             "account",
             "agent",

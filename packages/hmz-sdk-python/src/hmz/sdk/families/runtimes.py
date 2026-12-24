@@ -2,116 +2,23 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from . import Family
+from .machines import Checked, Discovered, Driver, Listed, MachineRecord, machine_of
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 __all__ = ["Checked", "Discovered", "Driver", "Listed", "Runtime", "Runtimes"]
 
-
-@dataclass(frozen=True)
-class Runtime:
-    """One runtime a daemon has written down: the same record whatever its driver."""
-
-    driver: str
-    """The env driver it is of, by id: `ssh`, `docker`, or any driver found as a package."""
-    name: str
-    """What it is called, which with its driver is what an environment names."""
-    config: dict[str, Any]
-    """Its settings as its driver's `Config` reads them, but its name: what `set` takes back."""
-    workdir: str = ""
-    """Where an environment naming it with no workdir works, or ""."""
-    fallback: tuple[str, ...] = ()
-    """The runtimes it falls back to, in order, each `<driver>:<name>`."""
-
-    @property
-    def made(self) -> str:
-        """How it came to be written down, where its config says: `typed` or `imported`."""
-        said = self.config.get("made")
-        return said if isinstance(said, str) else ""
-
-
-@dataclass(frozen=True)
-class Listed:
-    """Every runtime of a daemon, and its own machine."""
-
-    local: dict[str, Any]
-    """The daemon's own machine: `host`, `system`, `machine`, `cpus` and `memory` in bytes."""
-    runtimes: tuple[Runtime, ...]
-    """The runtimes written down, in the daemon's order."""
-
-
-@dataclass(frozen=True)
-class Driver:
-    """One env driver a runtime may be written down for, and what one of it is made of."""
-
-    id: str
-    """What `-e` names it by."""
-    name: str
-    """What it is shown as."""
-    description: str
-    """One line about it."""
-    source: str
-    """Where it was found: `builtin`, `user` or `flowverse`."""
-    schema: dict[str, Any] | None
-    """The JSON Schema of its `Config`, or None where its host could not say."""
-    discovers: bool
-    """Whether `discover` finds runtimes of it."""
-    said: dict[str, Any]
-    """Everything the daemon answered of it, the above included."""
-
-
-@dataclass(frozen=True)
-class Discovered:
-    """One runtime a driver found set up on the daemon's machine, as it says to save it."""
-
-    name: str
-    """What it would be saved as."""
-    config: dict[str, Any]
-    """Its settings, as `set` takes a config."""
-    saved: bool
-    """Whether a runtime of that driver is saved under that name already."""
-
-
-@dataclass(frozen=True)
-class Checked:
-    """What a runtime said when it was reached and asked what it has."""
-
-    reached: bool
-    """Whether it answered at all."""
-    why: str
-    """What its check said: why it is not usable, or what it found."""
-    cpus: float
-    """How many CPUs it has."""
-    memory: int
-    """How many bytes of memory."""
-    gpus: tuple[str, ...]
-    """Its GPUs, by device id."""
-    short: tuple[str, ...]
-    """What it was written down as handing out and has not got."""
-    said: dict[str, Any]
-    """Everything the daemon answered, the above included."""
-
-
-def runtime_of(said: Mapping[str, Any]) -> Runtime:
-    """One runtime as the daemon answers it."""
-    return Runtime(
-        str(said["driver"]),
-        str(said["name"]),
-        dict(said.get("config") or {}),
-        str(said.get("workdir") or ""),
-        tuple(str(one) for one in said.get("fallback") or ()),
-    )
+Runtime = MachineRecord
+runtime_of = machine_of
 
 
 def _listed(said: Mapping[str, Any]) -> Listed:
-    return Listed(
-        dict(said["local"]), tuple(runtime_of(one) for one in said["runtimes"])
-    )
+    items = said["runtimes"] if "runtimes" in said else said.get("machines", ())
+    return Listed(dict(said["local"]), tuple(runtime_of(one) for one in items))
 
 
 class Runtimes(Family):

@@ -315,18 +315,25 @@ class Kept:
 
 @dataclass(frozen=True, slots=True)
 class Harnessing:
-    """Where a session's harness runs, as the flow's `harness_runtime` asks.
+    """Where a session's harness runs, as the flow's `harness_env` asks.
 
     Attributes:
-      kind: `auto` for no choice (the harness installed where the turn works, where it is
-        there and can hold the turn, else this machine); `env` for the harness installed on
-        the machine the turn works on; `machine` for hmz's own harness carried to `on`.
-      on: For `machine`, a placement on the machine the harness runs on, whose workdir is
-        not used; None for this machine.
+      kind: `auto` for no choice (`harness_env=None`: runs in target `work_env` when the
+        harness CLI is installed and fenceable and hook-compatible there, else falls back
+        to the default local harness env); `env` for forced execution on `on` (or target
+        `work_env` when `on` is None).
+      on: For `env`, the placement of the chosen `harness_env` (whose workdir is never
+        polluted with mirror files); None for the target `work_env` itself.
+      env_vars: Environment variables set/unset via `setenv` on `harness_env` to propagate
+        to the harness process environment.
     """
 
-    kind: Literal["auto", "env", "machine"] = "auto"
+    kind: Literal["auto", "env"] = "auto"
     on: Placement | None = None
+    env_vars: Mapping[str, str | None] = MappingProxyType({})
+
+    def __hash__(self) -> int:
+        return hash((self.kind, self.on, tuple(sorted(self.env_vars.items()))))
 
 
 @dataclass(frozen=True, slots=True)
@@ -348,6 +355,9 @@ class Placement:
       unfenced: What the runtime of a machine other than this one declares of it: True, it
         cannot fence what an agent runs there (:class:`~hmz.envdrivers.CanDeclareUnfenced`);
         False, it can; None, nothing is declared, as for this machine.
+      machine_id: Canonical machine identifier when known, used with `uid` for `Machine`
+        identity deduplication across distinct routes.
+      uid: Canonical user ID on the machine when known, paired with `machine_id`.
     """
 
     driver: EnvDriverKind
@@ -357,6 +367,34 @@ class Placement:
     env: str = ""
     harness: Harnessing = Harnessing()
     unfenced: bool | None = None
+    machine_id: str | None = None
+    uid: int | None = None
+
+
+def machine_key(placement: Placement) -> tuple[Any, ...] | None:
+    """Canonical identity key for `placement`'s machine: `(machine_id, uid)` when known.
+
+    When canonical `(machine_id, uid)` is available on `placement` (or its coganchor
+    anchor), distinct routes to the same host or container under the same `uid` yield
+    equal keys. Otherwise falls back to `None` for local placements or
+    `(driver, provider, target_or_machine)` for anchored machines.
+    """
+    if placement.machine_id is not None and placement.uid is not None:
+        return ("id", placement.machine_id, placement.uid)
+    machine = placement.machine
+    anchor = getattr(machine, "anchor", None)
+    anchor_mid = getattr(anchor, "machine_id", None)
+    anchor_uid = getattr(anchor, "uid", None)
+    if anchor_mid is not None and anchor_uid is not None:
+        return ("id", anchor_mid, anchor_uid)
+    if machine is None:
+        return None
+    target = getattr(anchor, "target", None)
+    return (
+        placement.driver,
+        placement.provider,
+        machine if target is None else target,
+    )
 
 
 @dataclass(frozen=True, slots=True)

@@ -14,6 +14,7 @@
 //! shared anchors it reached excepted: only its channels to them end.
 
 pub mod edges;
+pub mod flows;
 pub mod link;
 pub mod nodes;
 pub mod proxy;

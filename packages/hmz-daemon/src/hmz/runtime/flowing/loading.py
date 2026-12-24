@@ -1113,6 +1113,10 @@ class Remote:
         return self._now().expected_pools
 
     @property
+    def expected_flow_env(self) -> type[Any] | None:
+        return self._now().expected_flow_env
+
+    @property
     def resumable(self) -> bool:
         return self._now().resumable
 
@@ -1125,6 +1129,7 @@ class Remote:
         params: Any,
         budget: Budget | None = None,
         pools: Mapping[str, Any] | None = None,
+        flow_env: Any | None = None,
     ) -> Any:
         flow = self.flow
         if flow is None:
@@ -1135,7 +1140,13 @@ class Remote:
                 caller.check()
             flow = await self.fetched()
         return await flow(
-            task, agents=agents, envs=envs, params=params, budget=budget, pools=pools
+            task,
+            agents=agents,
+            envs=envs,
+            params=params,
+            budget=budget,
+            pools=pools,
+            flow_env=flow_env,
         )
 
 

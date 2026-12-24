@@ -144,6 +144,10 @@ def _runs(argv: list[str]) -> int:
         with _before():
             # Nobody is at a prompt, so whoever is outside the epic is away: a flow that asks
             # the person anything is answered with nothing, or its schema's defaults.
+            flow_env = getattr(line, "flow_env", None)
+            extra: dict[str, Any] = (
+                {"flow_env": flow_env} if flow_env is not None else {}
+            )
             running = hmz.run(
                 line.flow,
                 line.task,
@@ -155,6 +159,7 @@ def _runs(argv: list[str]) -> int:
                 profile_environment=line.profile_environment,
                 resume=line.resume,
                 backup=line.backup,
+                **extra,
             )
         ended: list[int] = []
         running.watch(shown.heard)

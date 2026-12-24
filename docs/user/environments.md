@@ -137,19 +137,19 @@ Pass the chat ID and the new environment to move a chat:
 hmz chat move 20261117T100000.000Z-ab12cd ssh@gpu-box/srv/repo
 ```
 
-For flows, pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz run` for each environment role, either as separate flags or comma-separated.
+For flows, pass `-e ROLE=SPEC` to `hmz run` for each environment role (including binding or overriding a flow's `LocalEnv` role), either as separate flags or comma-separated, using the unified `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR` grammar. Pass `--flow-env SPEC` with the same grammar to run the flow process itself in a chosen `Env`.
 
 ```sh
-hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/~/shop -p budget.duration=30m "Add a discount code to checkout"
+hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/~/shop --flow-env ssh@gpu-box/~/shop -p budget.duration=30m "Add a discount code to checkout"
 ```
 
-| Spec | Where the role works |
+| Spec | Where the role or flow works |
 | --- | --- |
 | `local/srv/project` | `/srv/project` on this machine. |
 | `local/~/project` | A directory under your home directory. |
-| `ssh@gpu-box/~/shop` | A directory on the saved SSH runtime `gpu-box`. |
+| `ssh@gpu-box/~/shop` | A directory on the saved SSH machine `gpu-box`. |
 | `ssh@gpu-box` | The default directory saved with `gpu-box`. |
-| `ssh@[me@far.host:2222]/srv/x` | An unsaved SSH host, enclosed in brackets. |
+| `ssh@[me@far.host:2222]/srv/x` | An unsaved ad-hoc SSH host, enclosed in brackets. |
 | `docker/srv/x` | A container on this machine's Docker daemon. |
 
 The driver is named by its id: Humanize's own `local`, `ssh`, `docker`, `swarm`,
@@ -185,5 +185,5 @@ trust. To write one, see [Env drivers](../builder/env-drivers.md).
 - Most agent CLIs cannot transfer conversation state across machines. With those, moving a chat to another machine starts a new conversation and says why.
 - Ai-chan conversations are fixed to their starting environment and cannot move.
 - The terminal interface (`hmz`) cannot create worktree chats or move chats. Use the app, `hmz chat start --worktree` or `hmz chat move`.
-- The `local` driver takes no runtime name. The `ssh` driver always requires one.
-- You cannot override an epic's starting folder role with `-e`.
+- The `local` driver takes no machine name. The `ssh` driver always requires one (or a bracketed `[ADDRESS]`).
+- You can override a flow's `LocalEnv` role with `-e ROLE=SPEC` (for example `-e local=ssh@gpu-box/srv/work`), and you can run the flow itself remotely with `--flow-env SPEC`.

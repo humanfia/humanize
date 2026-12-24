@@ -10,6 +10,6 @@ hmz\.sdk\.NousBook\.__init__
 # What an epic prints, which `hmz run` follows to draw it; `Hmz.exec` of the SDK draws
 # nothing.
 hmz\.sdk\.Run\.printed
-# The modules `Accounts` and `Runtimes` are written in: the protocol names no module of the
-# SDK but `hmz.sdk`.
-hmz\.sdk\.(accounts|runtimes)(\..+)?
+# The modules `Accounts`, `Machines`, and `Runtimes` are written in: the protocol names no
+# module of the SDK but `hmz.sdk`.
+hmz\.sdk\.(accounts|machines|runtimes)(\..+)?

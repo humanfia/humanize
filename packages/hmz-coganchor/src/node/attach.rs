@@ -26,12 +26,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::cli::AttachArgs;
+use crate::cli::{AttachArgs, AttachNodeArgs, parse_capabilities};
 use crate::exit;
 
 /// A shared node `attach` reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    Node,
     Anchor,
     Cog,
 }
@@ -40,12 +41,13 @@ impl Kind {
     /// Its mode of `coganchor`, which also names its files in the machine directory.
     pub fn name(self) -> &'static str {
         match self {
+            Kind::Node => "node",
             Kind::Anchor => "anchor",
             Kind::Cog => "cog",
         }
     }
 
-    /// Its socket in the machine directory: `anchor.sock` or `cog.sock`.
+    /// Its socket in the machine directory: `node.sock`, `anchor.sock`, or `cog.sock`.
     pub fn socket(self) -> String {
         format!("{}.sock", self.name())
     }
@@ -58,6 +60,7 @@ impl Kind {
     /// Its name with its article, as a sentence says it.
     fn spoken(self) -> &'static str {
         match self {
+            Kind::Node => "a node",
             Kind::Anchor => "an anchor",
             Kind::Cog => "a cog",
         }
@@ -74,8 +77,24 @@ pub(crate) const LONGEST: usize = 103;
 
 /// Runs `coganchor attach anchor` or `coganchor attach cog`.
 pub fn main(kind: Kind, args: AttachArgs) -> i32 {
-    crate::log::init(args.log_level.as_deref(), "warning");
-    if !(args.idle > 0.0 && args.idle.is_finite()) {
+    run_attach(kind, None, args.idle, args.log_level.as_deref())
+}
+
+/// Runs `coganchor attach node --cap ...`.
+pub fn main_node(args: AttachNodeArgs) -> i32 {
+    let caps = match parse_capabilities(&args.cap) {
+        Ok(caps) => caps.join(","),
+        Err(why) => {
+            eprintln!("hmz: {why}");
+            return exit::USAGE;
+        }
+    };
+    run_attach(Kind::Node, Some(caps), args.idle, args.log_level.as_deref())
+}
+
+fn run_attach(kind: Kind, cap: Option<String>, idle: f64, log_level: Option<&str>) -> i32 {
+    crate::log::init(log_level, "warning");
+    if !(idle > 0.0 && idle.is_finite()) {
         eprintln!("hmz: --idle must be a positive number of seconds");
         return exit::USAGE;
     }
@@ -114,12 +133,14 @@ pub fn main(kind: Kind, args: AttachArgs) -> i32 {
                     (_, None) => drop(stream),
                 }
             }
-            Err(error) if none_listens(&error) => match start(kind, &socket, &record, &args) {
-                Started::Listening => continue,
-                // Held by a node starting this moment, or one draining.
-                Started::Held => last = held.clone(),
-                Started::Failed(why) => return exit::failed(why),
-            },
+            Err(error) if none_listens(&error) => {
+                match start(kind, cap.as_deref(), &socket, &record, idle, log_level) {
+                    Started::Listening => continue,
+                    // Held by a node starting this moment, or one draining.
+                    Started::Held => last = held.clone(),
+                    Started::Failed(why) => return exit::failed(why),
+                }
+            }
             Err(error) => last = error.to_string(),
         }
         if Instant::now() >= deadline {
@@ -180,19 +201,29 @@ enum Started {
 }
 
 /// Starts a node of this build on `socket`, held apart from this.
-fn start(kind: Kind, socket: &Path, record: &Path, args: &AttachArgs) -> Started {
+fn start(
+    kind: Kind,
+    cap: Option<&str>,
+    socket: &Path,
+    record: &Path,
+    idle: f64,
+    log_level: Option<&str>,
+) -> Started {
     let program = match crate::transport::ship::myself() {
         Ok(program) => program,
         Err(error) => return Started::Failed(format!("cannot find this program: {error}")),
     };
     let mut command = Command::new(program);
+    command.arg(kind.name());
+    if let Some(cap) = cap {
+        command.arg("--cap").arg(cap);
+    }
     command
-        .arg(kind.name())
         .arg(format!("--listen=unix:{}", socket.display()))
         .arg("--record")
         .arg(record)
-        .arg(format!("--idle={}", args.idle));
-    if let Some(level) = &args.log_level {
+        .arg(format!("--idle={idle}"));
+    if let Some(level) = log_level {
         command.arg(format!("--log-level={level}"));
     }
     let done = command

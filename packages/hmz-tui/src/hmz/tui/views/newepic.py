@@ -589,7 +589,7 @@ class NewEpic(Form[None]):
             found, backends, runtimes, settings, nous = await asyncio.gather(
                 self._asked("flows.list", within),
                 self._asked("flows.backends"),
-                self._tried("runtimes.list"),
+                self._tried("machines.list"),
                 self._tried("settings.get", within),
                 self._tried("nous.list"),
             )
@@ -599,7 +599,9 @@ class NewEpic(Form[None]):
         self._read_for = folder
         self._flows = list(found.get("flows") or ())
         self._backends = dict(backends or {})
-        self._runtimes = list(runtimes.get("runtimes") or ())
+        self._runtimes = list(
+            runtimes.get("machines") if "machines" in runtimes else runtimes.get("runtimes") or ()
+        )
         backup = cast("dict[str, Any]", settings.get("backup") or {})
         self._targets = list(backup.get("targets") or ())
         self._defaults = [str(one) for one in backup.get("defaults") or ()]

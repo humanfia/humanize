@@ -570,8 +570,8 @@ AFAR = AnchoredConfig(
 
 #: The flow asking for the CLI the environment's machine has.
 ENV = Harnessing("env")
-#: The flow asking for a harness carried on this machine.
-HERE = Harnessing("machine")
+#: The flow asking for a harness on this machine (local env).
+HERE = Harnessing("env", on=Placement(EnvDriverKind.LOCAL, "", PurePosixPath("/")))
 #: The flow asking for nothing.
 AUTO = Harnessing()
 
@@ -603,12 +603,12 @@ def _on(machine: Any, harness: Harnessing = HERE) -> Placement:
         (
             HarnessKind.CLAUDE,
             HookKind.PERMISSION_REQUEST,
-            "pass harness_runtime=<a LocalEnv>.machine",
+            "pass harness_env=<a LocalEnv>",
         ),
         (
             HarnessKind.CODEX,
             HookKind.PRE_TOOL_USE,
-            "pass harness_runtime=<a LocalEnv>.machine",
+            "pass harness_env=<a LocalEnv>",
         ),
     ],
 )
@@ -629,7 +629,7 @@ async def test_a_hook_that_gates_tools_refuses_a_harness_asked_to_run_on_its_env
         )
 
     said = str(refused.value)
-    assert "harness cannot run where harness_runtime (env) says" in said
+    assert "harness cannot run where harness_env (env) says" in said
     assert said.endswith(remedy)
 
 
@@ -639,9 +639,9 @@ GPU = AnchoredConfig(anchor=AnchorConfig(target="ssh://gpu"))
 PUT = AnchoredConfig(
     anchor=AnchorConfig(target="ssh://box", workspace="/w", harness="ssh://gpu")
 )
-#: The flow asking for a harness carried to the machine :data:`GPU` is.
+#: The flow asking for a harness on the machine :data:`GPU` is.
 ON_GPU = Harnessing(
-    "machine",
+    "env",
     on=Placement(EnvDriverKind.SSH, "gpu", PurePosixPath("/"), machine=GPU),
 )
 
@@ -688,7 +688,7 @@ async def test_a_harness_runtime_for_work_on_a_tcp_target_is_refused_as_it_is_se
 
     said = str(refused.value)
     assert said.startswith(
-        "ssh@[box]: claude's harness cannot run where harness_runtime (ssh@[gpu]) says: "
+        "ssh@[box]: claude's harness cannot run where harness_env (ssh@[gpu]) says: "
     )
     assert "a tcp:// target is a serving half somebody else left listening" in said
 
@@ -748,7 +748,7 @@ async def test_a_hook_that_gates_tools_hung_on_a_native_cli_after_it_opened_is_r
         await session.turn(TurnRequest("go"), Sink())
 
     said = str(refused.value)
-    assert "harness cannot run where harness_runtime (env) says" in said
+    assert "harness cannot run where harness_env (env) says" in said
     assert f"a {kind} hook cannot gate the tools of a CLI on another machine" in said
     assert _cli(session).config.machine == NATIVE
     assert _talk(session).prompts == []
@@ -1012,7 +1012,7 @@ async def test_asking_for_the_env_refuses_a_machine_without_the_cli(
 
     said = str(refused.value)
     assert said.startswith(
-        "ssh@[box]: claude's harness cannot run where harness_runtime (env) says: "
+        "ssh@[box]: claude's harness cannot run where harness_env (env) says: "
     )
     assert "claude is not installed on ssh@[box]" in said
 
@@ -1097,7 +1097,7 @@ async def test_asking_for_another_envs_machine_carries_the_harness_there(
 async def test_asking_for_an_env_on_this_machine_carries_the_harness_here(
     coganchor: type[CLI], tmp_path: Path
 ) -> None:
-    here = Harnessing("machine", on=_placed(tmp_path))
+    here = Harnessing("env", on=_placed(tmp_path))
 
     session = await open_agent(_spec()).open(
         _on(SHADOW, here), permission=Permission(), skills=(), hooks=HookTable()
@@ -1129,7 +1129,7 @@ async def test_work_on_this_machine_is_refused_a_harness_on_another(
             placement, permission=Permission(), skills=(), hooks=HookTable()
         )
 
-    assert "harness cannot run where harness_runtime (ssh@[gpu]) says" in str(
+    assert "harness cannot run where harness_env (ssh@[gpu]) says" in str(
         refused.value
     )
 

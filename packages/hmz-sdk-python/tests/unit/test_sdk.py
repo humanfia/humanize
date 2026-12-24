@@ -38,7 +38,7 @@ def test_each_name_is_the_object_its_layer_holds(name: str, layer: object) -> No
     assert getattr(hmz.sdk, name) is getattr(layer, name)
 
 
-def test_all_is_exactly_the_twelve_names() -> None:
+def test_all_is_exactly_the_thirteen_names() -> None:
     assert hmz.sdk.__all__ == [
         "Accounts",
         "Ask",
@@ -48,6 +48,7 @@ def test_all_is_exactly_the_twelve_names() -> None:
         "Flowverses",
         "HarnessDrivers",
         "Hmz",
+        "Machines",
         "NousBook",
         "Refused",
         "Run",

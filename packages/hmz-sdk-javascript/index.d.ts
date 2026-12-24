@@ -168,6 +168,91 @@ export interface ArtifactContent {
   bytes: Uint8Array;
 }
 
+/** A saved execution machine record returned by `machines.list`. */
+export interface MachineRecord {
+  driver: string;
+  name: string;
+  config: Record<string, unknown>;
+  workdir?: string;
+  fallback?: string[];
+  auto?: boolean;
+  made?: string;
+}
+
+/** An env driver descriptor returned by `machines.drivers`. */
+export interface MachineDriver {
+  id: string;
+  name: string;
+  description: string;
+  source: string;
+  schema: Record<string, unknown> | null;
+  discovers: boolean;
+  [key: string]: unknown;
+}
+
+/** Parameters accepted by `machines.set`. */
+export interface MachineSetParams {
+  driver: string;
+  name: string;
+  config?: Record<string, unknown>;
+  workdir?: string;
+  fallback?: string[];
+  auto?: boolean;
+  replace?: boolean;
+  workspace?: string;
+}
+
+/** Parameters accepted by `machines.remove`. */
+export interface MachineRemoveParams {
+  driver: string;
+  name: string;
+}
+
+/** Parameters accepted by `machines.check`. */
+export interface MachineCheckParams {
+  driver: string;
+  name?: string;
+  config?: Record<string, unknown>;
+  workdir?: string;
+  fallback?: string[];
+  workspace?: string;
+}
+
+/** Parameters accepted by `machines.discover`. */
+export interface MachineDiscoverParams {
+  driver: string;
+  source?: string;
+  workspace?: string;
+}
+
+/** Typed client family for the daemon `machines.*` RPC methods. */
+export interface MachinesClient {
+  list(
+    params?: { driver?: string; workspace?: string },
+    options?: CallOptions,
+  ): Promise<Record<string, unknown>>;
+  drivers(
+    params?: { workspace?: string },
+    options?: CallOptions,
+  ): Promise<Record<string, unknown>>;
+  set(
+    params: MachineSetParams,
+    options?: CallOptions,
+  ): Promise<Record<string, unknown>>;
+  remove(
+    params: MachineRemoveParams,
+    options?: CallOptions,
+  ): Promise<Record<string, unknown>>;
+  check(
+    params: MachineCheckParams,
+    options?: CallOptions,
+  ): Promise<Record<string, unknown>>;
+  discover(
+    params: MachineDiscoverParams,
+    options?: CallOptions,
+  ): Promise<Record<string, unknown>>;
+}
+
 /** A resumable daemon subscription returned by {@link Client.attach} or {@link Client.notices}. */
 export interface Subscription {
   /** Current subscription id on the active session, or `null` when detached. */
@@ -297,6 +382,10 @@ export class Client {
   readonly hello: Record<string, unknown> | null;
   /** The routes configured for this daemon. */
   readonly routes: string[];
+  /** Machine management RPC family (`machines.*`). */
+  readonly machines: MachinesClient;
+  /** Backward-compatible alias for {@link Client.machines}. */
+  readonly runtimes: MachinesClient;
   /** Subscribes to state transitions; returns an unsubscribe function. */
   watch(fn: (state: ClientState) => void): () => void;
   /**

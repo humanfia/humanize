@@ -524,7 +524,7 @@ def test_nous_and_runtimes_are_written_into_the_settings_file(
     assert made["runtimes"][0]["config"]["host"] == "gpu.lab"
     # Written as it was given, which the ssh driver's Config read.
     assert made["runtimes"][0]["config"] == {"host": "gpu.lab"}
-    assert _file()["runtimes"]["ssh"]["gpu"]["host"] == "gpu.lab"
+    assert _file()["machines"]["ssh"]["gpu"]["host"] == "gpu.lab"
     _refused(
         client, 400, "runtimes.set", driver="ssh", name="gpu", config={"name": "x"}
     )
@@ -567,7 +567,7 @@ def test_nous_and_runtimes_are_written_into_the_settings_file(
     spare = next(one for one in fell["runtimes"] if one["name"] == "spare")
     assert spare["fallback"] == ["ssh:gpu", "docker:box"]
     assert spare["workdir"] == "/srv/x"
-    assert _file()["runtimes"]["ssh"]["spare"]["workdir"] == "/srv/x"
+    assert _file()["machines"]["ssh"]["spare"]["workdir"] == "/srv/x"
     _call(client, "runtimes.remove", driver="ssh", name="spare")
     _refused(client, 404, "runtimes.check", driver="ssh", name="nowhere")
     assert _call(client, "runtimes.remove", driver="ssh", name="gpu")["runtimes"] == []

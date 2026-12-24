@@ -6,7 +6,7 @@
 # (`type = "ref"`) to a flow, an env driver or a harness driver; {env-driver:source} the source `envdrivers.install` names;
 # {harness-driver:source} the source `harnessdrivers.install` names;
 # {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names;
-# {rpc:runtime} a runtime `runtimes.check` is given unsaved.
+# {rpc:machine} a machine `machines.check` (or deprecated `runtimes.check`) is given unsaved.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # {route:tmpdir} is TMPDIR or /tmp on the destination of the ssh or WSL stdio carrier
 # in asyncapi.yaml. Its csh login file is unlinked before any exports are written.
@@ -79,6 +79,7 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/archives/**  # a flow archive unpacked, by its SHA-256
     - ${XDG_CACHE_HOME}/hmz/envdrivers/**  # an env driver's dependencies, by `uv`, and an archive downloaded
     - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a harness driver's dependencies, by `uv`
+    - ${XDG_CACHE_HOME}/hmz/flow-workers/**  # cached isolated Python flow worker virtual environments
     - ${XDG_CACHE_HOME}/hmz/files/hmz.*/*  # a file carried over a session: an archive bundled, a trace gathered, the bytes a client writes
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache, and the builds of sdists it makes there
     - "{harness:home}/{harness:kept-paths}/**"  # a session forked or carried on, not kept in an epic
@@ -115,6 +116,7 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/envdrivers/*/.*/**  # an env driver's dependencies half installed
     - ${XDG_CACHE_HOME}/hmz/harnessdrivers/*/.*/**  # a harness driver's dependencies half installed
     - ${XDG_CACHE_HOME}/hmz/envdrivers/.downloads/**  # an archive half downloaded
+    - ${XDG_CACHE_HOME}/hmz/flow-workers/**  # cached isolated Python flow worker virtual environments
     - ${XDG_CACHE_HOME}/hmz/files/hmz.*/  # a file carried over a session, with its directory, once its handle ends or the method it was given to has taken it
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`, pruning its own cache
     - ${XDG_STATE_HOME}/hmz/**
@@ -148,9 +150,9 @@ network:
     - https://files.pythonhosted.org:443/**  # by `uv`
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
     - "git+https://{settings:backup}"  # each backup target
-    - ssh://{settings:runtimes}:*  # ssh runtimes and targets, docker ssh endpoints, swarm nodes
-    - ssh://{rpc:runtime}:*  # an ssh runtime runtimes.check is given unsaved, by the ssh env driver's check
-    - "docker://{settings:runtimes}"  # tcp://{host}:{port}, ssh://..., a context, a Unix socket
+    - ssh://{settings:machines}:*  # ssh machines and targets, docker ssh endpoints, swarm nodes
+    - ssh://{rpc:machine}:*  # an ssh machine machines.check is given unsaved, by the ssh env driver's check
+    - "docker://{settings:machines}"  # tcp://{host}:{port}, ssh://..., a context, a Unix socket
   listen:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock

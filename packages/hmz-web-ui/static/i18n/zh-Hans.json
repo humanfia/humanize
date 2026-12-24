@@ -1805,6 +1805,8 @@
   "Where it works": "工作位置",
   "Where an environment works that names no directory.": "未指定目录的环境在此工作。",
   "Tried in this order where this one cannot hold an environment.": "这个容纳不了环境时，按此顺序尝试。",
+  "Auto-select": "自动选择",
+  "Allow automatic selection when no machine is named.": "未指定机器时允许自动选择此机器。",
   "A field is not what it takes.": "有字段填写不正确。",
   "Where it looks": "查找位置",
   "Where it looks by default": "默认查找位置",

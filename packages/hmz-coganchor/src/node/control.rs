@@ -47,7 +47,7 @@ use crate::node::edges::{
 use crate::node::relay;
 
 /// The node protocol.
-pub const PROTOCOL: &str = "3.5.0";
+pub const PROTOCOL: &str = "3.6.0";
 
 /// The longest line read.
 const MAX_LINE: usize = 32 * 1024 * 1024;
@@ -152,6 +152,7 @@ pub struct Node {
 #[derive(Default)]
 struct Inner {
     role: Option<Role>,
+    capabilities: Option<Vec<String>>,
     ice_servers: Vec<String>,
     /// Pairs carried as one: a hop and the edge riding it, or two spliced hops.
     rides: HashMap<String, String>,
@@ -626,14 +627,53 @@ impl Node {
         }
     }
 
-    /// Whether this node's role serves `method` on its operations.
+    /// Whether this node's configured capabilities or role serve `method` on its operations.
     fn served(&self, method: &str) -> bool {
+        if let Some(caps) = self.inner().capabilities.as_ref() {
+            if ["scope.", "fs.", "exec.", "tunnel."]
+                .iter()
+                .any(|prefix| method.starts_with(prefix))
+            {
+                return caps.iter().any(|c| c == "work");
+            }
+            if method.starts_with("turn.") || method.starts_with("state.") {
+                return caps.iter().any(|c| c == "harness");
+            }
+            if method.starts_with("flow.") {
+                return caps.iter().any(|c| c == "flow");
+            }
+            return false;
+        }
         match self.role() {
             Role::Anchor => ["scope.", "fs.", "exec.", "tunnel."]
                 .iter()
                 .any(|prefix| method.starts_with(prefix)),
             Role::Cog => method.starts_with("turn.") || method.starts_with("state."),
             Role::Relay => false,
+        }
+    }
+
+    /// Capabilities advertised by this node in `node.hello`.
+    fn advertised_capabilities(&self) -> Vec<String> {
+        if let Some(arr) = self
+            .start
+            .about
+            .get("capabilities")
+            .and_then(Value::as_array)
+        {
+            let caps: Vec<String> = arr
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            if !caps.is_empty() {
+                return caps;
+            }
+        }
+        match self.start.kind {
+            Role::Anchor => vec!["work".to_owned()],
+            Role::Cog => vec!["harness".to_owned()],
+            Role::Relay => Vec::new(),
         }
     }
 
@@ -671,7 +711,10 @@ impl Node {
             "protocol": PROTOCOL,
             "pid": std::process::id(),
             "role": self.role().name(),
+            "capabilities": self.advertised_capabilities(),
             "exports": exports,
+            "machine_id": machine_id(),
+            "uid": nix::unistd::geteuid().as_raw(),
         });
         if let (Value::Object(said), Value::Object(about)) = (&mut said, &self.start.about) {
             for (key, value) in about {
@@ -683,17 +726,121 @@ impl Node {
 
     fn configure(&self, params: &Map<String, Value>) -> Answer {
         const METHOD: &str = "node.configure";
-        takes(METHOD, params, &["role", "edge_secrets", "ice_servers"])?;
-        let said = text(METHOD, params, "role")?;
-        let role = Role::named(&said)
-            .filter(|role| match self.start.kind {
-                Role::Cog => *role == Role::Cog,
-                _ => *role != Role::Cog,
-            })
-            .ok_or_else(|| refuse(400, format!("This node cannot be a {said}.")))?;
-        if self.inner().role.is_some_and(|first| first != role) {
-            return Err(refuse(409, "A node keeps its role."));
+        takes(
+            METHOD,
+            params,
+            &["role", "capabilities", "edge_secrets", "ice_servers"],
+        )?;
+        let advertised = self.advertised_capabilities();
+        let is_unified = self
+            .start
+            .about
+            .get("capabilities")
+            .and_then(Value::as_array)
+            .is_some();
+
+        let parsed_caps: Option<Vec<String>> = match params.get("capabilities") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(arr)) => {
+                if arr.is_empty() {
+                    return Err(refuse(
+                        -32602,
+                        "node.configure takes capabilities as a non-empty array.",
+                    ));
+                }
+                let mut caps = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let Some(cap) = item.as_str() else {
+                        return Err(typed(METHOD, "capabilities", "an array of capability names"));
+                    };
+                    if !matches!(cap, "work" | "harness" | "flow") {
+                        return Err(refuse(400, format!("Unknown capability {cap:?}.")));
+                    }
+                    if caps.iter().any(|existing: &String| existing == cap) {
+                        return Err(refuse(
+                            -32602,
+                            format!("Duplicate capability {cap:?} in node.configure."),
+                        ));
+                    }
+                    if !advertised.iter().any(|allowed| allowed == cap) {
+                        return Err(refuse(
+                            400,
+                            format!("This node does not support capability {cap:?}."),
+                        ));
+                    }
+                    caps.push(cap.to_owned());
+                }
+                Some(caps)
+            }
+            Some(_) => return Err(typed(METHOD, "capabilities", "array")),
+        };
+
+        let parsed_role: Option<Role> = match params.get("role") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(said)) => {
+                let role = Role::named(said)
+                    .filter(|role| {
+                        if is_unified {
+                            match role {
+                                Role::Anchor => advertised.iter().any(|c| c == "work"),
+                                Role::Cog => advertised.iter().any(|c| c == "harness"),
+                                Role::Relay => true,
+                            }
+                        } else {
+                            match self.start.kind {
+                                Role::Cog => *role == Role::Cog,
+                                _ => *role != Role::Cog,
+                            }
+                        }
+                    })
+                    .ok_or_else(|| refuse(400, format!("This node cannot be a {said}.")))?;
+                Some(role)
+            }
+            Some(_) => return Err(typed(METHOD, "role", "text")),
+        };
+
+        if parsed_caps.is_none() && parsed_role.is_none() {
+            return Err(refuse(
+                -32602,
+                "node.configure needs capabilities or role.",
+            ));
         }
+
+        let effective_caps: Vec<String> = match parsed_caps {
+            Some(caps) => caps,
+            None => match parsed_role.unwrap() {
+                Role::Anchor => vec!["work".to_owned()],
+                Role::Cog => vec!["harness".to_owned()],
+                Role::Relay => Vec::new(),
+            },
+        };
+        let effective_role: Role = match parsed_role {
+            Some(role) => role,
+            None => {
+                if effective_caps.iter().any(|c| c == "work") {
+                    Role::Anchor
+                } else {
+                    Role::Cog
+                }
+            }
+        };
+
+        {
+            let inner = self.inner();
+            if let Some(first_caps) = inner.capabilities.as_ref() {
+                let mut a = first_caps.clone();
+                let mut b = effective_caps.clone();
+                a.sort();
+                b.sort();
+                if a != b {
+                    return Err(refuse(409, "A node keeps its role."));
+                }
+            }
+            if inner.role.is_some_and(|first| first != effective_role) {
+                return Err(refuse(409, "A node keeps its role."));
+            }
+        }
+        let role = effective_role;
         let mut secrets = Vec::new();
         match params.get("edge_secrets") {
             None | Some(Value::Null) => {}
@@ -757,6 +904,7 @@ impl Node {
         {
             let mut inner = self.inner();
             inner.role = Some(role);
+            inner.capabilities = Some(effective_caps);
             if let Some(ice_servers) = ice_servers {
                 inner.ice_servers = ice_servers;
             }
@@ -1468,6 +1616,124 @@ fn addresses(port: u16) -> Vec<String> {
     addresses
 }
 
+/// Canonical runtime machine instance identifier combining a persisted per-user node instance
+/// UUID with the OS hostname/platform/user fingerprint so cloned images never collide.
+pub fn machine_id() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(compute_machine_id)
+}
+
+fn compute_machine_id() -> String {
+    let uid = nix::unistd::geteuid().as_raw();
+    let uuid = persisted_machine_uuid().unwrap_or_else(generate_uuid_v4);
+    let hostname = nix::unistd::gethostname()
+        .map(|h| h.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let platform = crate::proto::this_platform();
+    let mut hasher = Sha256::new();
+    hasher.update(hostname.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(platform.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(uid.to_string().as_bytes());
+    let fp = hex::encode(&hasher.finalize()[..8]);
+    format!("{uuid}-{fp}")
+}
+
+fn generate_uuid_v4() -> String {
+    let mut bytes = rand::random::<[u8; 16]>();
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    format!(
+        "{}-{}-{}-{}-{}",
+        hex::encode(&bytes[0..4]),
+        hex::encode(&bytes[4..6]),
+        hex::encode(&bytes[6..8]),
+        hex::encode(&bytes[8..10]),
+        hex::encode(&bytes[10..16]),
+    )
+}
+
+fn valid_uuid(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.len() == 36
+        && trimmed
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() || b == b'-')
+    {
+        Some(trimmed.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+fn machine_id_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(state) =
+        std::env::var_os("XDG_STATE_HOME").filter(|s| std::path::Path::new(s).is_absolute())
+    {
+        dirs.push(PathBuf::from(state).join("hmz"));
+    } else if let Some(home) =
+        std::env::var_os("HOME").filter(|h| std::path::Path::new(h).is_absolute())
+    {
+        dirs.push(PathBuf::from(home).join(".local/state/hmz"));
+    }
+    if let Ok(runtime) = crate::transport::road::machine()
+        && !dirs.contains(&runtime)
+    {
+        dirs.push(runtime);
+    }
+    dirs
+}
+
+fn persisted_machine_uuid() -> Option<String> {
+    use std::io::Write as _;
+    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+
+    let dirs = machine_id_dirs();
+    for dir in &dirs {
+        let path = dir.join("machine-id");
+        if let Ok(raw) = std::fs::read_to_string(&path)
+            && let Some(uuid) = valid_uuid(&raw)
+        {
+            return Some(uuid);
+        }
+    }
+    let uuid = generate_uuid_v4();
+    for dir in &dirs {
+        if std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .is_err()
+        {
+            continue;
+        }
+        let path = dir.join("machine-id");
+        let tmp = dir.join(format!(
+            "machine-id.{}.{:08x}.tmp",
+            std::process::id(),
+            rand::random::<u32>()
+        ));
+        let Ok(mut file) = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+        else {
+            continue;
+        };
+        if file.write_all(format!("{uuid}\n").as_bytes()).is_err() || file.flush().is_err() {
+            continue;
+        }
+        drop(file);
+        if std::fs::rename(&tmp, &path).is_ok() {
+            return Some(uuid);
+        }
+    }
+    None
+}
+
 /// What a node says of itself beside its version: its machine, and what it can fence. Asked
 /// before any thread starts (see `anchor::server::fences`).
 pub fn about() -> Value {
@@ -1478,6 +1744,8 @@ pub fn about() -> Value {
             .unwrap_or_default(),
         "platform": crate::proto::this_platform(),
         "fence": {"fs": able.fs, "net": able.net},
+        "machine_id": machine_id(),
+        "uid": nix::unistd::geteuid().as_raw(),
     })
 }
 

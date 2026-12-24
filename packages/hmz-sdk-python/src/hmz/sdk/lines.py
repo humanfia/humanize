@@ -11,6 +11,7 @@ daemon.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, NamedTuple
 
 from hmz.model import AgentSpecError, EnvSpecError, Refused, SpecError, role_items
@@ -21,7 +22,36 @@ if TYPE_CHECKING:
     from hmz.model.budget import Budget
     from hmz.model.kinds import AgentSpec, EnvSpec
 
-__all__ = ["Line", "read"]
+__all__ = ["Line", "read", "validate_env_spec"]
+
+#: Unified environment spec grammar: DRIVER[@MACHINE][/WORKDIR] or DRIVER@[ADDRESS]/WORKDIR.
+_ENV_SPEC = re.compile(
+    r"^(?P<driver>[a-z][a-z0-9-]*)"
+    r"(?:@(?:\[(?P<host>(?:[^\s@/\[\]:]+@)?[^\s@/\[\]:]+(?::\d{1,5})?)\]"
+    r"|(?P<machine>[A-Za-z0-9][A-Za-z0-9._-]*)))?"
+    r"(?P<workdir>/[\x21-\x7e]*)?$"
+)
+
+
+def validate_env_spec(spec: str, option: str = "--flow-env") -> str:
+    """Validates one env spec against the unified driver grammar.
+
+    Args:
+      spec: The env spec (`DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`).
+      option: Option name for diagnostics (`--flow-env` or `-e`).
+
+    Returns:
+      The validated spec string.
+
+    Raises:
+      EnvSpecError: If `spec` does not conform to the unified grammar.
+    """
+    if not spec or not _ENV_SPEC.match(spec):
+        raise EnvSpecError(
+            f"{option} {spec!r}: expected DRIVER[@MACHINE][/WORKDIR] or "
+            "DRIVER@[ADDRESS]/WORKDIR"
+        )
+    return spec
 
 
 class Line(NamedTuple):
@@ -54,6 +84,7 @@ class Line(NamedTuple):
     resume: bool = False
     as_json: bool = False
     backup: tuple[str, ...] | None = None
+    flow_env: str | None = None
 
 
 def read(argv: list[str], workspace: str | os.PathLike[str] | None) -> Line:
@@ -109,9 +140,15 @@ def read(argv: list[str], workspace: str | os.PathLike[str] | None) -> Line:
         action="append",
         default=[],
         metavar="ROLE=SPEC[,...]",
-        help="where an environment role works: ROLE=DRIVER[@PROVIDER][/WORKDIR], "
-        "PROVIDER a saved runtime or, for ssh only, a host in brackets "
-        "(ssh@[me@box:22]/srv); none, except for ssh, is this machine",
+        help="environment role binding (including LocalEnv override): "
+        "ROLE=DRIVER[@MACHINE][/WORKDIR] or ROLE=DRIVER@[ADDRESS]/WORKDIR",
+    )
+    parser.add_argument(
+        "--flow-env",
+        default=None,
+        metavar="SPEC",
+        help="flow execution environment: DRIVER[@MACHINE][/WORKDIR] or "
+        "DRIVER@[ADDRESS]/WORKDIR",
     )
     parser.add_argument(
         "-p",
@@ -175,7 +212,13 @@ def read(argv: list[str], workspace: str | os.PathLike[str] | None) -> Line:
         params, budget = parse_params(args.params), parse_budget(args.params)
         # What needs nothing of the machine to refuse is refused before any daemon is asked.
         role_items(args.agents, "-a", AgentSpecError, allow_duplicates=True)
-        role_items(args.envs, "-e", EnvSpecError)
+        for _role, item in role_items(args.envs, "-e", EnvSpecError):
+            validate_env_spec(item.partition("=")[2], "-e")
+        flow_env = (
+            validate_env_spec(args.flow_env, "--flow-env")
+            if args.flow_env is not None
+            else None
+        )
     except SpecError as bad:
         parser.error(str(bad))
     agents: tuple[AgentSpec, ...] = ()
@@ -209,4 +252,5 @@ def read(argv: list[str], workspace: str | os.PathLike[str] | None) -> Line:
         resume=args.resume,
         as_json=args.as_json,
         backup=None if backup is None else tuple(backup),
+        flow_env=flow_env,
     )

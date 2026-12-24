@@ -1260,17 +1260,28 @@ class FlowHarness:
         """
         from hmz.coganchor.machines import AnchoredConfig
 
+        from .spi import machine_key
+
         machine = placement.machine
         asked = placement.harness
         if nowhere(self.harness):
             if asked.kind != "auto":
                 raise UnsupportedOperation(
                     f"{self.harness} starts no program of its own, so it runs here "
-                    "whatever harness_runtime says; pass none"
+                    "whatever harness_env says; pass none"
                 )
             return None
+        on = asked.on
+        same_machine = asked.kind == "env" and (
+            on is None or machine_key(on) == machine_key(placement)
+        )
         if not isinstance(machine, AnchoredConfig):
-            if asked.on is not None and isinstance(asked.on.machine, AnchoredConfig):
+            if (
+                asked.kind == "env"
+                and on is not None
+                and not same_machine
+                and isinstance(on.machine, AnchoredConfig)
+            ):
                 raise self.refusal(
                     placement,
                     UnsupportedOperation(
@@ -1282,19 +1293,19 @@ class FlowHarness:
             raise HarnessSandboxed(why)
         was = None if parent is None else parent.agent.config.machine
         stays = self._stays(config)
-        if stays and (
-            asked.kind == "env"
-            or (asked.on is not None and isinstance(asked.on.machine, AnchoredConfig))
+        if stays and asked.kind == "env" and (
+            same_machine
+            or (on is not None and isinstance(on.machine, AnchoredConfig))
         ):
             # Refused before anything is asked of that machine or built for it.
             why_stays = (
                 f"{self.harness} scopes its own memory to this machine's run directory "
-                "only where this machine starts it; pass no harness_runtime, or "
-                "<a LocalEnv>.machine"
+                "only where this machine starts it; pass no harness_env, or "
+                "a LocalEnv"
                 if config.memory and getattr(config, "memory_dir", None) is not None
                 else f"{self.harness} keeps its own memory out of a turn only where "
-                "this machine starts it; pass no harness_runtime, or "
-                "<a LocalEnv>.machine"
+                "this machine starts it; pass no harness_env, or "
+                "a LocalEnv"
             )
             raise self.refusal(placement, UnsupportedOperation(why_stays))
         try:
@@ -1318,7 +1329,7 @@ class FlowHarness:
         """`why`, in the words a harness that cannot run where the flow asked is refused in."""
         return type(why)(
             f"{spelled(placement.driver, placement.provider)}: {self._named()}'s "
-            f"harness cannot run where harness_runtime ({_choice(placement)}) says: {why}"
+            f"harness cannot run where harness_env ({_choice(placement)}) says: {why}"
         )
 
     async def _put(
@@ -1333,11 +1344,12 @@ class FlowHarness:
     ) -> AnchoredConfig:
         """The machine a session's turns land on, with its harness where `placement` asks.
 
-        `env` is the CLI the machine has, driven natively there. `machine` is a harness of
-        this machine's carried: here, with a mirror of the work, or onto the machine another
-        environment already open is on. `auto` is the CLI the machine has where it is there
-        and can hold the session's fence, and nothing about the session needs a CLI here;
-        else a harness here -- or, carrying a session on, wherever that one's ran.
+        `auto` runs the CLI in target `work_env` when installed, fenceable, and
+        hook-compatible, else falls back to the default local harness env.
+        `env` forces execution on `asked.on` (or target `work_env` when `asked.on` is
+        None): same-machine (`machine_key(on) == machine_key(placement)`) runs directly
+        without a workspace mirror, while cross-machine mirrors automatically without
+        polluting `on.workdir`.
 
         Args:
           placement: Where the session works.
@@ -1354,6 +1366,8 @@ class FlowHarness:
         from hmz.coganchor.machines import AnchoredConfig
         from hmz.runtime.epic import carried
 
+        from .spi import machine_key
+
         asked = placement.harness
         if asked.kind == "auto":
             if was is not None:
@@ -1365,19 +1379,20 @@ class FlowHarness:
                 return machine
             why = await self._native_on(machine.anchor, config.fence, placement)
             return machine if why is not None else _native(machine)
-        if asked.kind == "env":
+        on = asked.on
+        same_machine = on is None or machine_key(on) == machine_key(placement)
+        if same_machine:
             _ungated(hung, self.capabilities)
             why = await self._native_on(machine.anchor, config.fence, placement)
             if why is not None:
                 kind, said = why
                 raise kind(said)
             return _native(machine)
-        on = asked.on
         there = None if on is None else on.machine
         if on is None or not isinstance(there, AnchoredConfig):
             return machine
         # No mirror of this machine's named for it: a harness elsewhere keeps its own, under
-        # that machine's cache, between turns.
+        # that machine's cache (never inside other_env.workdir), between turns.
         try:
             anchor = dataclasses.replace(
                 machine.anchor, harness=there.anchor.target, shadow=None
@@ -1482,7 +1497,7 @@ class FlowHarness:
                 (
                     f"{self._named()} is not installed on {where}: "
                     f"{backends.installing(self._spec.cli)} there, or run "
-                    "it with harness_runtime=<a LocalEnv>.machine"
+                    "it with harness_env=<a LocalEnv>"
                 ),
             )
         if asked.returncode:
@@ -1524,7 +1539,7 @@ class FlowHarness:
                 f"{' ABI 3' if fence.online else ' ABI 4'} and seccomp, or a bubblewrap "
                 "that starts there"
                 f"{'' if fence.online else ' with a network namespace of its own'}; grant "
-                "the agent everything, or run it with harness_runtime=<a LocalEnv>.machine"
+                "the agent everything, or run it with harness_env=<a LocalEnv>"
             ),
         )
 
@@ -1560,6 +1575,7 @@ class FlowHarness:
             workdir=str(placement.workdir),
             profile=self._profile,
             memory=memory,
+            env_vars=placement.harness.env_vars,
         )
 
     def _made(
@@ -1649,14 +1665,18 @@ class FlowHarness:
 
 
 def _choice(placement: Placement) -> str:
-    """What `harness_runtime` asked for a session at `placement`, in a refusal's words."""
+    """What `harness_env` asked for a session at `placement`, in a refusal's words."""
     from hmz.coganchor.machines import AnchoredConfig
 
+    from .spi import machine_key
+
     asked = placement.harness
-    if asked.kind != "machine":
+    if asked.kind == "auto":
         return asked.kind
     on = asked.on
-    if on is None or not isinstance(on.machine, AnchoredConfig):
+    if on is None or machine_key(on) == machine_key(placement):
+        return "env"
+    if not isinstance(on.machine, AnchoredConfig):
         return "local"
     return spelled(on.driver, on.provider)
 
@@ -1699,7 +1719,7 @@ def _ungated(hung: frozenset[HookKind], capabilities: frozenset[type]) -> None:
             + (
                 "run the role in a LocalEnv or a local/PATH environment"
                 if blocking
-                else "pass harness_runtime=<a LocalEnv>.machine"
+                else "pass harness_env=<a LocalEnv>"
             )
         )
 
@@ -1741,6 +1761,7 @@ def settled(
     workdir: str = "",
     profile: Profile | None = None,
     memory: Path | None = None,
+    env_vars: Mapping[str, str | None] | None = None,
 ) -> AgentConfig:
     """A driver's config, set up for one session given the hooks hung on it now.
 
@@ -1756,6 +1777,7 @@ def settled(
         `machine` whose CLI runs here in a mirror of the work, the mirror instead.
       profile: What coganchor knows of the CLI, for the hosts a fence lets it reach.
       memory: Where this role's scoped cross-session memory lives, or None.
+      env_vars: Variables set or unset on the chosen `harness_env` to propagate.
 
     Returns:
       The config.
@@ -1765,6 +1787,24 @@ def settled(
     """
     from hmz.coganchor.machines import AnchoredConfig
 
+    if env_vars and isinstance(machine, AnchoredConfig):
+        unset = tuple(
+            dict.fromkeys(
+                (*machine.anchor.hushes, *(k for k, v in env_vars.items() if v is None))
+            )
+        )
+        anchor_changes: dict[str, Any] = {}
+        if unset != machine.anchor.hushes:
+            anchor_changes["hushes"] = unset
+        anchor_fields = {f.name for f in dataclasses.fields(machine.anchor)}
+        if "env_vars" in anchor_fields:
+            anchor_changes["env_vars"] = dict(env_vars)
+        elif "env" in anchor_fields:
+            anchor_changes["env"] = dict(env_vars)
+        if anchor_changes:
+            machine = dataclasses.replace(
+                machine, anchor=dataclasses.replace(machine.anchor, **anchor_changes)
+            )
     here = os.path.expanduser(workdir or os.getcwd())  # noqa: PTH109, PTH111
     if (
         isinstance(machine, AnchoredConfig)
@@ -1780,7 +1820,7 @@ def settled(
             workdir=here,
             home=os.path.expanduser("~"),  # noqa: PTH111
             profile=profile,
-            environ=_environ(config, profile),
+            environ=_environ(config, profile, env_vars),
         )
     except ValueError as refused:
         raise HarnessUnrecoverable(str(refused)) from refused
@@ -1789,6 +1829,12 @@ def settled(
         "machine": machine,
         "fence": fence,
     }
+    if env_vars:
+        config_fields = {f.name for f in dataclasses.fields(config)}
+        if "env_vars" in config_fields:
+            changes["env_vars"] = dict(env_vars)
+        elif "env" in config_fields:
+            changes["env"] = dict(env_vars)
     if memory is not None:
         changes["memory"] = True
         changes["memory_dir"] = memory
@@ -1801,7 +1847,11 @@ def settled(
         raise HarnessUnrecoverable(str(refused)) from refused
 
 
-def _environ(config: AgentConfig, profile: Profile | None) -> Mapping[str, str]:
+def _environ(
+    config: AgentConfig,
+    profile: Profile | None,
+    env_vars: Mapping[str, str | None] | None = None,
+) -> Mapping[str, str]:
     """The environment a session's turns run under, its account's variables included.
 
     What says where an account points its CLI's model, which the fence has to let through: a
@@ -1812,9 +1862,20 @@ def _environ(config: AgentConfig, profile: Profile | None) -> Mapping[str, str]:
     """
     from hmz.coganchor import providers
 
-    if profile is None or not config.provider:
-        return os.environ
-    return providers.composed(providers.find(profile.name, config.provider), profile)
+    base: Mapping[str, str] = (
+        os.environ
+        if profile is None or not config.provider
+        else providers.composed(providers.find(profile.name, config.provider), profile)
+    )
+    if not env_vars:
+        return base
+    merged = dict(base)
+    for name, value in env_vars.items():
+        if value is None:
+            merged.pop(name, None)
+        else:
+            merged[name] = value
+    return merged
 
 
 @dataclasses.dataclass(slots=True)

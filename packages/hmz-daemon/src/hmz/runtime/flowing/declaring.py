@@ -75,6 +75,7 @@ __all__ = [
     "agent_roles",
     "checked_definition",
     "env_roles",
+    "flow_env_role",
     "pool_roles",
     "serves",
     "signature_of",
@@ -188,6 +189,7 @@ class AgentRole:
     grant: Grant
     multiple: bool = False
     container: type[list[Any] | tuple[Any, ...]] | None = None
+    default_agent: str | None = None
     #: What a grant offered for this role came to, by the grant: None where it meets the
     #: role, else the refusal -- so that a caller passing the same kind of agent a
     #: thousand times is checked once.
@@ -248,6 +250,7 @@ class EnvRole:
     grant: Grant
     resources: bool
     driver: EnvDriverKind | None = None
+    default_env: str | None = None
     _seen: dict[Grant, Refusal] = field(
         default_factory=dict[Grant, "Refusal"], repr=False
     )
@@ -310,6 +313,7 @@ class Declaration:
     envs: tuple[EnvRole, ...]
     params: type[FlowParams]
     pools: tuple[PoolRole, ...] = ()
+    flow_env: EnvRole | None = None
 
     def agent(self, name: str) -> AgentRole | None:
         """The agent role of that name, or None."""
@@ -336,6 +340,7 @@ def checked_definition(
     name: object,
     description: str | None,
     pools: object = None,
+    env: object = None,
     globals_: Mapping[str, Any] | None = None,
     locals_: Mapping[str, Any] | None = None,
 ) -> tuple[str, str | None, Signature | None]:
@@ -349,6 +354,7 @@ def checked_definition(
       name: The name it was given, or None.
       description: The description it was given, or None.
       pools: Likewise its pools.
+      env: Optional `LocalEnv` subclass declaring the flow's execution environment.
       globals_: The namespace `flow` was written in.
       locals_: The local one.
 
@@ -378,6 +384,10 @@ def checked_definition(
     ):
         raise FlowDefinitionError(
             f"{called}: params={params!r} is not a FlowParams subclass"
+        )
+    if env is not None and not (isinstance(env, type) and LocalEnv in env.__mro__):
+        raise FlowDefinitionError(
+            f"{called}: env={env!r} is not a LocalEnv subclass"
         )
     try:
         signed: Signature | None = signature_of(
@@ -868,9 +878,17 @@ def agent_roles(
         declared, container = _unwrap_agent_sequence(raw, where)
         if Agent not in declared.__mro__:
             raise FlowDefinitionError(f"{where}: {declared!r} is not an Agent")
-        auto, harness, capabilities, permission, skills, tools, clis, grant = (
-            _agent_type(declared)
-        )
+        (
+            auto,
+            harness,
+            capabilities,
+            permission,
+            skills,
+            tools,
+            clis,
+            grant,
+            default_agent,
+        ) = _agent_type(declared)
         roles.append(
             AgentRole(
                 name=name,
@@ -886,6 +904,7 @@ def agent_roles(
                 grant=grant,
                 multiple=container is not None,
                 container=container,
+                default_agent=default_agent,
             )
         )
     return tuple(roles)
@@ -906,9 +925,18 @@ def env_roles(
             raise FlowDefinitionError(
                 f"{collection.__qualname__}.{name}: {declared!r} is not an Env"
             )
-        auto, capabilities, cpus, memory, gpus, gpu_memory, image, grant, driver = (
-            _env_type(declared)
-        )
+        (
+            auto,
+            capabilities,
+            cpus,
+            memory,
+            gpus,
+            gpu_memory,
+            image,
+            grant,
+            driver,
+            default_env,
+        ) = _env_type(declared)
         roles.append(
             EnvRole(
                 name=name,
@@ -924,9 +952,60 @@ def env_roles(
                 grant=grant,
                 resources=cpus > 1 or memory > 0 or gpus > 0 or gpu_memory > 0,
                 driver=driver,
+                default_env=default_env,
             )
         )
     return tuple(roles)
+
+
+def flow_env_role(
+    declared: type[LocalEnv],
+    eroles: tuple[EnvRole, ...] = (),
+    *,
+    where: str = "",
+) -> EnvRole:
+    """Parse `@flow(env=...)` into an `EnvRole` and reject incompatible `LocalEnv` roles."""
+    if not (isinstance(declared, type) and LocalEnv in declared.__mro__):
+        raise FlowDefinitionError(
+            f"{where or declared!r}: env={declared!r} is not a LocalEnv subclass"
+        )
+    (
+        auto,
+        capabilities,
+        cpus,
+        memory,
+        gpus,
+        gpu_memory,
+        image,
+        grant,
+        driver,
+        default_env,
+    ) = _env_type(declared)
+    role = EnvRole(
+        name="flow_env",
+        declared=declared,
+        required=True,
+        auto=auto,
+        capabilities=capabilities,
+        cpu_count=cpus,
+        memory=memory,
+        gpu_count=gpus,
+        gpu_memory=gpu_memory,
+        image=image,
+        grant=grant,
+        resources=cpus > 1 or memory > 0 or gpus > 0 or gpu_memory > 0,
+        driver=driver,
+        default_env=default_env,
+    )
+    for erole in eroles:
+        if not erole.auto:
+            continue
+        if erole.declared not in declared.__mro__:
+            raise FlowDefinitionError(
+                f"{where or declared.__qualname__}: flow declares env={declared.__qualname__} "
+                f"which conflicts with LocalEnv role {erole.name!r} ({erole.declared.__qualname__})"
+            )
+    return role
 
 
 def pool_roles(
@@ -949,9 +1028,18 @@ def pool_roles(
             )
         if Env not in held.__mro__:
             raise FlowDefinitionError(f"{where}: {held!r} is not an Env")
-        auto, capabilities, cpus, memory, gpus, gpu_memory, image, grant, driver = (
-            _env_type(held)
-        )
+        (
+            auto,
+            capabilities,
+            cpus,
+            memory,
+            gpus,
+            gpu_memory,
+            image,
+            grant,
+            driver,
+            default_env,
+        ) = _env_type(held)
         if auto:
             raise FlowDefinitionError(
                 f"{where}: a pool's environments are each brought up for it, and a "
@@ -982,6 +1070,7 @@ def pool_roles(
             grant=grant,
             resources=cpus > 1 or memory > 0 or gpus > 0 or gpu_memory > 0,
             driver=driver,
+            default_env=default_env,
         )
         caps = _pool_caps(declared, where)
         for floor, cap, attribute in (
@@ -1311,13 +1400,25 @@ _AGENT_TYPES: dict[
         tuple[ReflectiveTool, ...],
         tuple[ReflectiveTool, ...],
         Grant,
+        str | None,
     ],
 ] = {}
 
 #: The same for environment types.
 _ENV_TYPES: dict[
     type,
-    tuple[bool, frozenset[type], int, int, int, int, str, Grant, EnvDriverKind | None],
+    tuple[
+        bool,
+        frozenset[type],
+        int,
+        int,
+        int,
+        int,
+        str,
+        Grant,
+        EnvDriverKind | None,
+        str | None,
+    ],
 ] = {}
 
 #: Each harness's own protocol, which a role typed as it asks for.
@@ -1381,6 +1482,7 @@ def _agent_type(
     tuple[ReflectiveTool, ...],
     tuple[ReflectiveTool, ...],
     Grant,
+    str | None,
 ]:
     """What one agent type asks for, read off its bases and class attributes."""
     known = _AGENT_TYPES.get(declared)
@@ -1454,6 +1556,13 @@ def _agent_type(
                     f"{where}.tools holds {mode}-mode tools, which {harness} cannot "
                     f"take; it takes {' and '.join(sorted(takes)) or 'none'}"
                 )
+    default_agent, _ = _field(declared, "default_agent", None, where)
+    if default_agent is not None and (
+        not isinstance(default_agent, str) or not default_agent.strip()
+    ):
+        raise FlowDefinitionError(
+            f"{where}.default_agent is not None or a non-empty string"
+        )
     known = (
         auto,
         harnesses[0] if harnesses else None,
@@ -1463,6 +1572,7 @@ def _agent_type(
         offered,
         shelved,
         Grant.of(capabilities, permission, named, offered, shelved),
+        default_agent.strip() if isinstance(default_agent, str) else None,
     )
     _AGENT_TYPES[declared] = known
     return known
@@ -1470,7 +1580,18 @@ def _agent_type(
 
 def _env_type(
     declared: type,
-) -> tuple[bool, frozenset[type], int, int, int, int, str, Grant, EnvDriverKind | None]:
+) -> tuple[
+    bool,
+    frozenset[type],
+    int,
+    int,
+    int,
+    int,
+    str,
+    Grant,
+    EnvDriverKind | None,
+    str | None,
+]:
     """What one environment type asks for, read off its bases and class attributes."""
     known = _ENV_TYPES.get(declared)
     if known is not None:
@@ -1510,6 +1631,13 @@ def _env_type(
     if bound is not None:
         _serves(bound, mro, where)
     driver = EnvDriverKind(bound.id) if bound is not None else None
+    default_env, _ = _field(declared, "default_env", None, where)
+    if default_env is not None and (
+        not isinstance(default_env, str) or not default_env.strip()
+    ):
+        raise FlowDefinitionError(
+            f"{where}.default_env is not None or a non-empty string"
+        )
     known = (
         LocalEnv in mro,
         capabilities,
@@ -1520,6 +1648,7 @@ def _env_type(
         image,
         Grant.of(capabilities),
         driver,
+        default_env.strip() if isinstance(default_env, str) else None,
     )
     _ENV_TYPES[declared] = known
     return known

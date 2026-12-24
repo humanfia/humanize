@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize daemon",
-    "version": "4.14.0",
+    "version": "4.16.0",
     "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as protocol/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is protocol/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method. For this check, flows.get, flows.check and flows.params count as writes for `@local/` flows, paths and repository refs. flows.parse takes no flow and loads none. List answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. A method naming an epic or a chat whose record is there but cannot be read now is refused 503 `The record of <epic|chat> <name> cannot be read: <why>.` with data {unreadable: true}, never 404. A call carried to a host whose link closes before the host answers is answered 409 `this host has closed` with data {lost: true}: what was asked may have been carried out, and its answer is lost; a call that finds the host's link closed before it is carried is refused 409 `this host has closed` without it. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
@@ -1060,6 +1060,15 @@
             "additionalProperties": {
               "type": "string"
             }
+          }
+        },
+        {
+          "name": "flow_env",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         {
@@ -6470,6 +6479,15 @@
           }
         },
         {
+          "name": "flow_env",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
           "name": "params",
           "schema": {
             "type": [
@@ -9659,8 +9677,432 @@
       "x-hmz-writes": true
     },
     {
+      "name": "machines.list",
+      "summary": "Every machine.",
+      "description": "machines (each driver, name, config, workdir, fallback, auto) and local (host, system, machine, cpus, memory of the daemon's machine, never a saved machine). What a machine of each driver is made of is machines.drivers.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "list",
+        "schema": {
+          "$ref": "#/components/schemas/Machines"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "any"
+      },
+      "x-hmz-writes": false
+    },
+    {
+      "name": "machines.drivers",
+      "summary": "Every env driver a machine may be written down for.",
+      "description": "env_drivers: every env driver found but local, by id (id, name, description, source, env_mixins, pool, here_default, schema, discovers, addresses, error), each host asked for its Config's JSON Schema; one whose host cannot be started is listed with schema null and error saying why.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          },
+          "description": "Workspace for this call (default home). Only active env drivers are used."
+        }
+      ],
+      "result": {
+        "name": "env_drivers",
+        "schema": {
+          "type": "object",
+          "required": [
+            "env_drivers"
+          ],
+          "properties": {
+            "env_drivers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/MachineDriver"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "any"
+      },
+      "x-hmz-writes": false
+    },
+    {
+      "name": "machines.set",
+      "summary": "Write a machine.",
+      "description": "Writes the machine: config validated by its driver's Config, workdir, fallback and auto by Humanize; driver or name, workdir, fallback or auto inside config, an unknown driver or an invalid machine is 400 with the Config's own message; a name taken without replace is 409. Answers as machines.list.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "driver",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "config",
+          "schema": {
+            "type": "object"
+          },
+          "description": "Its settings as its driver's Config reads them, but its name; what is left out is the Config's default."
+        },
+        {
+          "name": "workdir",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "fallback",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "name": "auto",
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether this machine opts in to automatic selection (default false)."
+        },
+        {
+          "name": "replace",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          },
+          "description": "Workspace for this call (default home). Only active env drivers are used."
+        },
+        {
+          "name": "idem",
+          "schema": {
+            "$ref": "#/components/schemas/Idem"
+          }
+        }
+      ],
+      "result": {
+        "name": "set",
+        "schema": {
+          "$ref": "#/components/schemas/Machines"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "daemon"
+      },
+      "x-hmz-writes": true
+    },
+    {
+      "name": "machines.remove",
+      "summary": "Remove a machine.",
+      "description": "Answers as machines.list; unknown machine 404.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "driver",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "idem",
+          "schema": {
+            "$ref": "#/components/schemas/Idem"
+          }
+        }
+      ],
+      "result": {
+        "name": "remove",
+        "schema": {
+          "$ref": "#/components/schemas/Machines"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "daemon"
+      },
+      "x-hmz-writes": true
+    },
+    {
+      "name": "machines.check",
+      "summary": "Reach a machine and say what it has.",
+      "description": "Reaches the machine through its driver's check, without a password prompt; an unreachable machine is reached false, not an error. With config, the machine it describes (with workdir, fallback and auto) is validated as machines.set validates it, reached as described and saved nowhere, which counts as x-hmz-writes for an Ai-chan reach; an invalid one is 400.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "driver",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "config",
+          "schema": {
+            "type": "object"
+          },
+          "description": "Its settings as its driver's Config reads them, but its name; what is left out is the Config's default."
+        },
+        {
+          "name": "workdir",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "fallback",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "name": "auto",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          },
+          "description": "Workspace for this call (default home). Only active env drivers are used."
+        }
+      ],
+      "result": {
+        "name": "check",
+        "schema": {
+          "$ref": "#/components/schemas/MachineCheck"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "daemon"
+      },
+      "x-hmz-writes": false
+    },
+    {
+      "name": "machines.discover",
+      "summary": "The machines an env driver finds set up on the daemon's machine.",
+      "description": "found: each machine the driver's discover found, as it says to save it (name, config, saved -- whether a machine of that driver is saved under that name), in its order; source is where it looks, as it reads it (for ssh, an ssh config file on the daemon's machine), else its default. A driver that does not discover finds none; one that cannot be found or started, or fails looking, is 503. Saving one is machines.set.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "driver",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "source",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          },
+          "description": "Workspace for this call (default home). Only active env drivers are used."
+        }
+      ],
+      "result": {
+        "name": "discover",
+        "schema": {
+          "type": "object",
+          "required": [
+            "found"
+          ],
+          "properties": {
+            "found": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "config",
+                  "saved"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "config": {
+                    "type": "object"
+                  },
+                  "saved": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "daemon"
+      },
+      "x-hmz-writes": false
+    },
+    {
       "name": "runtimes.list",
-      "summary": "Every runtime.",
+      "deprecated": true,
+      "summary": "Every runtime (deprecated alias for machines.list).",
       "description": "runtimes (each driver, name, config, workdir, fallback) and local (host, system, machine, cpus, memory of the daemon's machine, never a runtime). What a runtime of each driver is made of is runtimes.drivers.",
       "paramStructure": "by-name",
       "params": [],
@@ -9694,7 +10136,8 @@
     },
     {
       "name": "runtimes.drivers",
-      "summary": "Every env driver a runtime may be written down for.",
+      "deprecated": true,
+      "summary": "Every env driver a runtime may be written down for (deprecated alias for machines.drivers).",
       "description": "env_drivers: every env driver found but local, by id (id, name, description, source, env_mixins, pool, here_default, schema, discovers, addresses, error), each host asked for its Config's JSON Schema; one whose host cannot be started is listed with schema null and error saying why.",
       "paramStructure": "by-name",
       "params": [
@@ -9747,7 +10190,8 @@
     },
     {
       "name": "runtimes.set",
-      "summary": "Write a runtime.",
+      "deprecated": true,
+      "summary": "Write a runtime (deprecated alias for machines.set).",
       "description": "Writes the runtime: config validated by its driver's Config, workdir and fallback by Humanize; driver or name, workdir or fallback inside config, an unknown driver or an invalid runtime is 400 with the Config's own message; a name taken without replace is 409. Answers as runtimes.list.",
       "paramStructure": "by-name",
       "params": [
@@ -9843,7 +10287,8 @@
     },
     {
       "name": "runtimes.remove",
-      "summary": "Remove a runtime.",
+      "deprecated": true,
+      "summary": "Remove a runtime (deprecated alias for machines.remove).",
       "description": "Answers as runtimes.list; unknown runtime 404.",
       "paramStructure": "by-name",
       "params": [
@@ -9901,7 +10346,8 @@
     },
     {
       "name": "runtimes.check",
-      "summary": "Reach a runtime and say what it has.",
+      "deprecated": true,
+      "summary": "Reach a runtime and say what it has (deprecated alias for machines.check).",
       "description": "Reaches the runtime through its driver's check, without a password prompt; an unreachable runtime is reached false, not an error. With config, the runtime it describes (with workdir and fallback) is validated as runtimes.set validates it, reached as described and saved nowhere, which counts as x-hmz-writes for an Ai-chan reach; an invalid one is 400.",
       "paramStructure": "by-name",
       "params": [
@@ -9985,7 +10431,8 @@
     },
     {
       "name": "runtimes.discover",
-      "summary": "The runtimes an env driver finds set up on the daemon's machine.",
+      "deprecated": true,
+      "summary": "The runtimes an env driver finds set up on the daemon's machine (deprecated alias for machines.discover).",
       "description": "found: each runtime the driver's discover found, as it says to save it (name, config, saved -- whether a runtime of that driver is saved under that name), in its order; source is where it looks, as it reads it (for ssh, an ssh config file on the daemon's machine), else its default. A driver that does not discover finds none; one that cannot be found or started, or fails looking, is 503. Saving one is runtimes.set.",
       "paramStructure": "by-name",
       "params": [
@@ -13023,6 +13470,50 @@
           }
         }
       },
+      "Machines": {
+        "type": "object",
+        "required": [
+          "local",
+          "machines"
+        ],
+        "properties": {
+          "local": {
+            "type": "object",
+            "description": "The daemon's own machine, never a saved machine.",
+            "required": [
+              "host",
+              "system",
+              "machine",
+              "cpus",
+              "memory"
+            ],
+            "properties": {
+              "host": {
+                "type": "string"
+              },
+              "system": {
+                "type": "string"
+              },
+              "machine": {
+                "type": "string"
+              },
+              "cpus": {
+                "type": "integer"
+              },
+              "memory": {
+                "type": "integer"
+              }
+            }
+          },
+          "machines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Machine"
+            },
+            "description": "Every machine, by driver then name."
+          }
+        }
+      },
       "Runtimes": {
         "type": "object",
         "required": [
@@ -13636,6 +14127,201 @@
           "harness_drivers": {},
           "shadowed": {},
           "skipped": {}
+        }
+      },
+      "Machine": {
+        "type": "object",
+        "description": "One machine, the same record whatever its driver: what settings.toml keeps under machines.<driver>.<name>, its config apart from Humanize's own workdir, fallback and auto.",
+        "required": [
+          "driver",
+          "name",
+          "config",
+          "workdir",
+          "fallback",
+          "auto"
+        ],
+        "properties": {
+          "driver": {
+            "type": "string",
+            "description": "The env driver's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "What it is called."
+          },
+          "config": {
+            "type": "object",
+            "description": "Its settings as its driver's Config reads them, but its name: validated by that Config (machines.drivers gives its JSON Schema). A driver that keeps one says how it was made under made: typed, or imported by discover."
+          },
+          "workdir": {
+            "type": "string",
+            "description": "Where an -e naming it with no workdir works: absolute, ~/..., or empty."
+          },
+          "fallback": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The machines it falls back to, in order, each <driver>:<name>."
+          },
+          "auto": {
+            "type": "boolean",
+            "description": "Whether this machine opts in to automatic selection; defaults to false."
+          }
+        }
+      },
+      "MachineDriver": {
+        "type": "object",
+        "description": "One env driver a machine may be written down for: what its hmz.toml says, and the form a machine of it is made on.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "source",
+          "env_mixins",
+          "pool",
+          "here_default",
+          "schema",
+          "discovers",
+          "addresses",
+          "error"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What -e names it by, and machines.<id> keeps its machines under."
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "builtin",
+              "local",
+              "user",
+              "flowverse"
+            ],
+            "description": "Where it was found."
+          },
+          "env_mixins": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "cpu",
+                "memory",
+                "gpu",
+                "image"
+              ]
+            }
+          },
+          "pool": {
+            "enum": [
+              "accelerated",
+              "compute",
+              "none"
+            ]
+          },
+          "here_default": {
+            "type": "boolean",
+            "description": "Whether -e <id>/<path>, naming no machine, is it on this machine."
+          },
+          "schema": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The JSON Schema of its Config (model_json_schema()), each field's form hints in it -- label, order, secret, file, textarea, advanced, readOnly; null where its host could not say."
+          },
+          "discovers": {
+            "type": "boolean",
+            "description": "Whether machines.discover finds machines of it."
+          },
+          "addresses": {
+            "type": "boolean",
+            "description": "Whether it reaches a machine nobody saved, -e <id>@[<address>]/..."
+          },
+          "error": {
+            "type": "string",
+            "description": "Why its host could not be asked, or empty."
+          }
+        }
+      },
+      "MachineCheck": {
+        "type": "object",
+        "description": "What a machine's driver's check found, read the same way for every driver: reached where it is ok or said what it has; the rest from its resources and its details.",
+        "required": [
+          "reached",
+          "said",
+          "home",
+          "cpus",
+          "memory",
+          "gpus",
+          "usable",
+          "gpu_memory",
+          "runtimes",
+          "version",
+          "short",
+          "nodes"
+        ],
+        "properties": {
+          "reached": {
+            "type": "boolean"
+          },
+          "said": {
+            "type": "string",
+            "description": "The line its check said, or why it could not be asked."
+          },
+          "home": {
+            "type": "string"
+          },
+          "cpus": {
+            "type": "number"
+          },
+          "memory": {
+            "type": "integer"
+          },
+          "gpus": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "usable": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "gpu_memory": {
+            "type": "integer"
+          },
+          "runtimes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "string"
+          },
+          "short": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       },
       "Runtime": {

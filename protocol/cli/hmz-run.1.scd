@@ -6,10 +6,10 @@ hmz-run - run, follow, and manage flows
 
 # SYNOPSIS
 
-*hmz run* *-f* _REF_ [*-a* _AGENTS_]... [*-e* _ENVS_]... [*-p* _PARAMS_]...
-\[*--profile-flow*] [*--profile-environment*] [*--resume*] [*--resume-from* _EPIC_]
-\[*--backup* _TARGET_]... [*--no-backup*] [*--detach*] [*--remember*]
-\[*--scratch*] [*--away*] [*--slot* _SLOT_] [*--*] _TASK_
+*hmz run* *-f* _REF_ [*-a* _AGENTS_]... [*-e* _ENVS_]... [*--flow-env* _SPEC_]
+\[*-p* _PARAMS_]... [*--profile-flow*] [*--profile-environment*] [*--resume*]
+\[*--resume-from* _EPIC_] [*--backup* _TARGET_]... [*--no-backup*] [*--detach*]
+\[*--remember*] [*--scratch*] [*--away*] [*--slot* _SLOT_] [*--*] _TASK_
 
 *hmz run list* [*--status* _STATUS_] [*--flow* _NAME_] [*--search* _TEXT_]
 \[*--offset* _N_] [*--limit* _N_]
@@ -82,7 +82,8 @@ key      = (ALPHA / DIGIT / "_") *(ALPHA / DIGIT / "_" / "." / "-")
 path     = ("." / "/" / "~") *VCHAR
 vcs      = "git+" url ["@" rev] ["#" subdir] [":" key]
 agent    = role "=" (harness ["@" account] "/" model [":" effort] / agent-alias)
-env      = role "=" driver ["@" (runtime / "[" host "]")] [workdir]
+env      = role "=" flow-env
+flow-env = driver ["@" (machine / "[" host "]")] [workdir]
 driver   = %x61-7A *(%x61-7A / DIGIT / "-")
 host     = [login "@"] hostname [":" 1*5DIGIT]
 workdir  = "/" *VCHAR
@@ -172,7 +173,13 @@ number. A second *SIGINT* forces the epic and exits within 5 seconds.
 	Agent binding for a role. Repeatable.
 
 *-e*, *--envs* _ROLE_=_SPEC_[,...]
-	Environment binding for a role. Repeatable.
+	Environment binding for a role, including binding or overriding a flow's
+	`LocalEnv` role as well as any other declared environment role. Repeatable.
+
+*--flow-env* _SPEC_
+	Bind the flow's execution environment using the unified
+	`DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR` spec grammar,
+	forwarded as `flow_env` to `epic.start` and `flows.check`.
 
 *-p*, *--params* _KEY_=_VALUE_[,...]
 	Flow parameter or *budget.* limit. Repeatable.

@@ -53,16 +53,191 @@ The coganchor node SHALL authenticate every direct TCP, WebRTC, or relayed node-
 - **WHEN** a peer attempts a TLS handshake using key `K2`
 - **THEN** the TLS handshake fails and zero `coganchor.v1` RPC calls are accepted
 
+### Requirement: REQ-COGANCHOR-005 Node identity reporting in node.hello
+
+WHEN `coganchor controller` calls `node.hello` on a node control channel, the node SHALL return its canonical `machine_id` string and numeric OS `uid` alongside existing `Hello` fields.
+
+#### Scenario: Node returns machine_id and uid on hello
+- **GIVEN** a running cog or anchor node accepting a control channel connection
+- **WHEN** the controller sends `node.hello` with a compatible protocol version
+- **THEN** the response includes a non-empty `machine_id` string and a non-negative integer `uid` matching the node process's effective OS user ID
+
+#### Scenario: Repeated hello calls on the same machine and user return identical identity
+- **GIVEN** a node running on a host for a given OS user
+- **WHEN** two separate control channels invoke `node.hello` against that host and OS user
+- **THEN** both responses return the exact same `machine_id` and `uid`
+
+### Requirement: REQ-COGANCHOR-006 Machine identity propagation in controller RPCs
+
+WHEN `coganchor controller` answers `targets.check` or `anchors.open`, the controller SHALL include the target node's canonical `machine_id` and numeric `uid` in the JSON-RPC result.
+
+#### Scenario: targets.check includes canonical machine identity
+- **GIVEN** a reachable target configured for `coganchor controller`
+- **WHEN** a client calls `targets.check` for that target
+- **THEN** the JSON-RPC result contains `machine_id` and `uid` equal to the values returned by the target node's `node.hello`
+
+#### Scenario: anchors.open includes canonical machine identity
+- **GIVEN** a reachable target and valid `exports` list
+- **WHEN** a client calls `anchors.open` for that target
+- **THEN** the JSON-RPC result contains the session `anchor` handle together with `machine_id` and `uid` of the node serving that scope
+
+### Requirement: REQ-COGANCHOR-007 Runtime control-channel deduplication by machine identity
+
+WHEN two distinct target routes reach a node reporting the same `(machine_id, uid)` pair, `coganchor controller` SHALL merge both routes onto one pooled control channel and return the same canonical `machine_id`.
+
+#### Scenario: Distinct target routes to the same host and user share one pooled channel
+- **GIVEN** two distinct target route strings `T1` and `T2` that resolve to the same host and OS user
+- **WHEN** a client opens an anchor via `T1` and subsequently opens an anchor via `T2`
+- **THEN** `coganchor controller` reuses the single pooled control channel indexed by `(machine_id, uid)` for both scopes
+- **AND** both `anchors.open` responses report the identical `machine_id` and `uid`
+
+#### Scenario: Distinct OS users on the same host keep separate pooled channels
+- **GIVEN** two target routes reaching the same host under different OS user IDs `U1` and `U2`
+- **WHEN** a client opens anchors on both routes
+- **THEN** `coganchor controller` maintains two separate pooled control channels keyed by `(machine_id, U1)` and `(machine_id, U2)`
+
+### Requirement: REQ-COGANCHOR-008 Unified node and attach CLI modes with compatibility shims
+
+WHEN `coganchor` is invoked in `node` or `attach node` mode with `--cap`, the binary SHALL start or attach to the shared node process with the requested capability set while preserving `cog`, `anchor`, `attach cog`, and `attach anchor` as compatibility shims mapping to `--cap harness` and `--cap work`.
+
+#### Scenario: Starting a unified node with combined work and harness capabilities
+- **GIVEN** a writable machine directory with no existing `node.json.lock` held
+- **WHEN** `coganchor node --cap work,harness --listen unix:<machine>/node.sock --record <machine>/node.json` starts
+- **THEN** the binary acquires an exclusive flock on `<machine>/node.json.lock`, writes a discovery record including `capabilities: ["work", "harness"]`, binds `<machine>/node.sock` with mode `0600`, and writes `listening <pid>` to `stdout`
+
+#### Scenario: Legacy attach cog and attach anchor shims remain operational
+- **GIVEN** a machine with `coganchor` installed
+- **WHEN** a caller invokes `coganchor attach cog` or `coganchor attach anchor`
+- **THEN** `attach cog` attaches with capability `harness` and `attach anchor` attaches with capability `work` without returning a usage error
+
+#### Scenario: Invalid capability name rejected with usage error
+- **GIVEN** a caller invoking `coganchor node`
+- **WHEN** `--cap unknown` is passed on the command line
+- **THEN** the binary writes a diagnostic to `stderr` and exits with status `2`
+
+### Requirement: REQ-COGANCHOR-009 Capability-based node.configure and unified node.sock
+
+WHEN `coganchor controller` calls `node.configure` on a unified node control channel over `<machine>/node.sock`, the node SHALL accept `capabilities` from `["work", "harness", "flow"]` or a legacy `role` parameter and enable the corresponding handlers on that channel.
+
+#### Scenario: Configuring a node channel with both work and harness capabilities
+- **GIVEN** an open control channel to `<machine>/node.sock` after a valid `node.hello`
+- **WHEN** the controller calls `node.configure` with `{"capabilities": ["work", "harness"]}`
+- **THEN** the node responds `{}` and serves both `scope.open`/`fs.*`/`exec.*`/`tunnel.*` and `turn.start`/`state.*` calls concurrently on that channel
+
+#### Scenario: Legacy role parameter accepted for backward compatibility
+- **GIVEN** an open control channel after a valid `node.hello`
+- **WHEN** a caller invokes `node.configure` with `{"role": "anchor"}` without `capabilities`
+- **THEN** the node responds `{}` and enables the `work` capability for that channel
+
+#### Scenario: Conflicting capability reconfiguration rejected
+- **GIVEN** a channel already configured with `capabilities: ["work"]`
+- **WHEN** the controller calls `node.configure` again with an incompatible capability or mismatched `role`
+- **THEN** the node rejects the call with error code `409`
+
+### Requirement: REQ-COGANCHOR-010 Shared node channel routing for controller RPCs
+
+WHEN a client invokes `turns.*`, `anchors.*`, `fs.*`, `exec.*`, or `tunnel.*` targeting the same `(machine_id, uid)`, `coganchor controller` SHALL route all of those RPCs over the single shared `node` control channel pooled for that `(machine_id, uid)`.
+
+#### Scenario: Concurrent anchor scope and harness turn share one node control channel
+- **GIVEN** a target machine whose `node.hello` reports `(M1, U1)` with capabilities `["work", "harness"]`
+- **WHEN** a client calls `anchors.open` followed by `fs.stat`, `exec.start`, `tunnel.open`, and `turns.start` targeting `(M1, U1)`
+- **THEN** `coganchor controller` routes every work RPC and turn RPC over the single pooled `node` control channel for `(M1, U1)` without opening a separate `cog` or `anchor` channel
+
+#### Scenario: Closing an anchor handle leaves concurrent turns on the same node channel active
+- **GIVEN** an active anchor scope and an active turn sharing the pooled `node` control channel for `(M1, U1)`
+- **WHEN** the client calls `anchors.close` for the anchor handle
+- **THEN** only that anchor scope closes while the active turn continues running and emitting `turns.output` unaffected
+
+### Requirement: REQ-COGANCHOR-011 Fenced flow worker supervision with isolated callback socket
+
+WHEN `coganchor node` with `--cap flow` handles `flow.start`, the node SHALL launch the flow worker inside its configured fence with a per-flow Unix-domain socket and ephemeral 128-bit token exported via `HMZ_FLOW_CALLBACK=<token>:<socket>` strictly isolated inside the flow's fence directory.
+
+#### Scenario: Flow worker starts inside fence with unique callback socket and token
+- **GIVEN** a running `coganchor node --cap flow` receiving `flow.start` with a valid fence and `argv`
+- **WHEN** the node launches the flow worker process
+- **THEN** the node creates a mode `0700` per-flow directory holding socket `s`, injects `HMZ_FLOW_CALLBACK=<token>:<socket>` into the worker environment, and permits the fenced worker to connect only to its own socket `s`
+
+#### Scenario: Callback connection with invalid token or mismatched peer UID rejected
+- **GIVEN** a running flow worker with callback socket `s` and ephemeral token `T1`
+- **WHEN** a client connects to `s` presenting token `T2` or a non-matching peer UID
+- **THEN** the node closes the connection without writing any response bytes or forwarding a `flow.callback` call
+
+### Requirement: REQ-COGANCHOR-012 Controller flow lifecycle and scope grant RPCs
+
+WHEN a daemon session invokes `flows.start`, `flows.stop`, or `flows.grant_scope` on `coganchor controller`, the controller SHALL orchestrate the flow worker lifecycle and scope grants over the existing `coganchor node` control channel without exposing any network endpoint on `hmz daemon`.
+
+#### Scenario: Starting and stopping a remote flow worker through controller RPCs
+- **GIVEN** a daemon session with an open `callbacks` handle and a reachable target node supporting `--cap flow`
+- **WHEN** the daemon calls `flows.start` and subsequently calls `flows.stop` with the returned `flow` handle
+- **THEN** `coganchor controller` relays `flow.start` and `flow.stop` over the pooled node control channel, terminates the flow worker process group on stop, and emits `flows.exited`
+
+#### Scenario: Stopping an unknown flow handle returns 404
+- **GIVEN** an active controller session
+- **WHEN** the client calls `flows.stop` with a handle not owned by the session
+- **THEN** `coganchor controller` returns JSON-RPC error `404`
+
+### Requirement: REQ-COGANCHOR-013 Bounded flow.callback relay over control channel
+
+WHEN a supervised flow worker sends a control callback message over `HMZ_FLOW_CALLBACK`, the node and controller SHALL relay it as `flow.callback` / `flows.callback` over the existing control channel while rejecting any message exceeding the strict `65536`-byte payload limit with error `413`.
+
+#### Scenario: Bounded control callback relayed to daemon session
+- **GIVEN** a running flow worker authenticated with its ephemeral callback token on socket `s`
+- **WHEN** the worker sends a JSON control request of `4096` bytes over `s`
+- **THEN** the node invokes `flow.callback` on its control channel, `coganchor controller` relays it to the owning daemon session as `flows.callback`, and the daemon's response line is written back to the worker
+
+#### Scenario: Oversized flow.callback payload rejected at the node boundary
+- **GIVEN** a running flow worker connected to its callback socket `s`
+- **WHEN** the worker writes a callback line exceeding `65536` bytes
+- **THEN** the node rejects the message with error `413`, closes the callback connection, and forwards zero bytes of the oversized payload onto the control channel
+
+### Requirement: REQ-COGANCHOR-014 Scoped NodeFlow-to-NodeWork data edge routing
+
+WHEN `flows.grant_scope` grants a running flow worker access to a target `Env` on `NodeWork`, `coganchor controller` SHALL establish a scoped node-to-node TLS 1.3 PSK data edge (`NodeFlow <-> NodeWork`, direct TCP, WebRTC, or Relay) so all `env.exec`, `env.read`, `env.write`, and bulk file/stream transfers traverse only that gRPC (`coganchor.v1`) and S3 data edge.
+
+#### Scenario: Granting a target Env establishes direct NodeFlow-to-NodeWork data edge
+- **GIVEN** a running flow on `NodeFlow` and an open target `Env` scope on `NodeWork`
+- **WHEN** the daemon calls `flows.grant_scope` linking the flow handle to the `NodeWork` scope
+- **THEN** `coganchor controller` brokers a TLS 1.3 PSK data edge between `NodeFlow` and `NodeWork`, calls `flow.grant_scope` on `NodeFlow`, and routes subsequent `env.exec`, `env.read`, and `env.write` operations directly over that `coganchor.v1` gRPC and S3 edge
+
+#### Scenario: Revoking or stopping a flow terminates its data-edge scope access
+- **GIVEN** a flow granted access to a `NodeWork` scope over a `NodeFlow <-> NodeWork` data edge
+- **WHEN** `flows.stop` is called for that flow
+- **THEN** `NodeFlow` revokes the granted scope so further `env.exec`, `env.read`, or `env.write` requests for that grant fail immediately without touching `NodeWork`
+
 ## Invariants
 
 ### Invariant: INV-COGANCHOR-001 Discovery record schema validity
 - **Category:** `format`
 - **Verification:** `contract`
 
-The coganchor binary SHALL write every controller, cog, and anchor record strictly conforming to `protocol/coganchor/schemas/*-record.schema.json`.
+The coganchor binary SHALL write every controller, cog, anchor, and node record strictly conforming to `protocol/coganchor/schemas/*-record.schema.json`.
 
 ### Invariant: INV-COGANCHOR-002 Protobuf wire compatibility
 - **Category:** `integrity`
 - **Verification:** `contract`
 
 The coganchor crate SHALL compile against the exact `protocol/coganchor/node.proto` contract with byte-for-byte parity.
+
+### Invariant: INV-COGANCHOR-003 Canonical channel pooling per machine and user
+- **Category:** `idempotency`
+- **Verification:** `pbt`
+
+The `coganchor controller` SHALL maintain at most one active pooled control channel per `(machine_id, uid)` pair and return an identical `machine_id` for all scopes across routes resolving to that pair.
+
+### Invariant: INV-COGANCHOR-004 Single unified node socket and channel per machine and user
+- **Category:** `idempotency`
+- **Verification:** `pbt`
+
+The `coganchor controller` and `coganchor attach node` SHALL converge every combination of `work` and `harness` requests for a given `(machine_id, uid)` onto at most one shared `node.sock` listener and at most one active pooled control channel.
+
+### Invariant: INV-COGANCHOR-005 Control channel bounded payload and zero direct daemon path
+- **Category:** `security`
+- **Verification:** `contract`
+
+The `coganchor controller` and `coganchor node` SHALL carry only bounded control messages (at most `65536` bytes per `flow.callback`) over the control channel and SHALL NEVER require or establish a direct network or RPC connection from any execution machine to `hmz daemon`.
+
+### Invariant: INV-COGANCHOR-006 Data-plane isolation across NodeFlow-to-NodeWork edges
+- **Category:** `boundary`
+- **Verification:** `pbt`
+
+The `coganchor node` SHALL route all `env.exec`, `env.read`, `env.write`, and bulk file or stream transfers exclusively over controller-authorized `NodeFlow <-> NodeWork` TLS 1.3 PSK gRPC (`coganchor.v1`) and S3 data edges, never detouring through the control channel or `hmz daemon`.

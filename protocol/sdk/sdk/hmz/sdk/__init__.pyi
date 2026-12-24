@@ -14,6 +14,7 @@ The `@type_check_only` classes are returned types: not importable, and only the 
 stated here are part of the API.
 """
 
+import builtins
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -42,6 +43,7 @@ __all__ = [
     "Flowverses",
     "HarnessDrivers",
     "Hmz",
+    "Machines",
     "NousBook",
     "Refused",
     "Run",
@@ -74,6 +76,8 @@ class Hmz:
     def verses(self) -> Flowverses: ...
     @property
     def accounts(self) -> Accounts: ...
+    @property
+    def machines(self) -> Machines: ...
     @property
     def runtimes(self) -> Runtimes: ...
     @property
@@ -146,6 +150,7 @@ class Hmz:
         *,
         agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec] = (),
         envs: Mapping[str, str] | Iterable[EnvSpec] = (),
+        flow_env: str | None = None,
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -173,6 +178,7 @@ class Hmz:
         *,
         agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec] = (),
         envs: Mapping[str, str] | Iterable[EnvSpec] = (),
+        flow_env: str | None = None,
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -787,27 +793,30 @@ class Accounts:
             Refused: No such account (`code` 404).
         """
 
-class Runtimes:
-    """Saved runtimes, as this machine's daemon holds them.
+class Machines:
+    """Saved execution machines, as this machine's daemon holds them (`machines.*`).
 
     A `driver` is the id of an env driver the daemon finds -- `ssh`, `docker`, `swarm`,
-    `apple-container`, `slurm`, or one installed as a package -- and every runtime is the
+    `apple-container`, `slurm`, or one installed as a package -- and every machine is the
     same record whatever its driver: its `config`, which that driver's `Config` checks, and
-    its `workdir` and `fallback`. What a driver finds and every runtime reached are the
-    daemon's machine's. Every member calls the daemon, started where none runs, and raises
-    `OSError` where it cannot be reached.
+    its `workdir`, `fallback`, and `auto`. What a driver finds and every machine reached are
+    the daemon's machine's. Every member calls the daemon, started where none runs, and
+    raises `OSError` where it cannot be reached.
     """
 
     def kinds(self) -> list[str]:
         """Every driver an environment can be put on, as `-e` spells it, `local` first."""
 
-    def drivers(self) -> list[RuntimeDriver]:
-        """Every driver a runtime may be saved for, all but `local`, with its `Config`'s schema."""
+    def drivers(self) -> list[MachineDriver]:
+        """Every driver a machine may be saved for, all but `local`, with its `Config`'s schema."""
 
-    def all(self, driver: str = "") -> list[Runtime]:
-        """Every saved runtime, or every one of `driver`, by driver then name."""
+    def list(self, driver: str = "") -> builtins.list[MachineRecord]:
+        """Every saved machine, or every one of `driver`, by driver then name."""
 
-    def find(self, driver: str, name: str) -> Runtime | None: ...
+    def all(self, driver: str = "") -> builtins.list[MachineRecord]:
+        """Alias of `list(driver)`."""
+
+    def find(self, driver: str, name: str) -> MachineRecord | None: ...
     def new(
         self,
         driver: str,
@@ -816,36 +825,47 @@ class Runtimes:
         *,
         workdir: str = "",
         fallback: Sequence[str] = (),
-    ) -> Runtime:
-        """Build a runtime without saving it; a field of `config` left out is its default.
+        auto: bool = False,
+    ) -> MachineRecord:
+        """Build a machine without saving it; a field of `config` left out is its default.
 
-        Values are checked by the driver's `Config`, through the daemon, when the runtime is
+        Values are checked by the driver's `Config`, through the daemon, when the machine is
         saved or checked.
 
         Raises:
-            ValueError: A driver no runtime may be saved for, or a field its schema has not.
+            ValueError: A driver no machine may be saved for, or a field its schema has not.
         """
 
-    def add(self, runtime: Runtime) -> Runtime:
-        """Have the daemon save a new runtime; return it as saved.
+    def set(self, machine: MachineRecord, *, replace: bool = True) -> MachineRecord:
+        """Have the daemon save the machine (`machines.set`); return it as saved.
 
         Raises:
-            Refused: An invalid runtime (`code` 400, the `Config`'s message); the name is
+            Refused: An invalid machine (`code` 400, the `Config`'s message); the name is
+                taken when `replace=False` (409).
+        """
+
+    def add(self, machine: MachineRecord) -> MachineRecord:
+        """Have the daemon save a new machine (`replace=False`); return it as saved.
+
+        Raises:
+            Refused: An invalid machine (`code` 400, the `Config`'s message); the name is
                 taken (409).
         """
 
-    def write(self, runtime: Runtime) -> Runtime:
-        """Have the daemon save the runtime, replacing any of its name; return it as saved.
+    def write(self, machine: MachineRecord) -> MachineRecord:
+        """Have the daemon save the machine, replacing any of its name; return it as saved.
 
         Raises:
-            Refused: An invalid runtime (`code` 400, the `Config`'s message).
+            Refused: An invalid machine (`code` 400, the `Config`'s message).
         """
 
     def remove(self, driver: str, name: str) -> bool:
-        """Have the daemon delete the runtime; return whether it existed."""
+        """Have the daemon delete the machine; return whether it existed."""
 
-    def discover(self, driver: str, source: str | None = None) -> list[Discovered]:
-        """The runtimes `driver` finds set up on the daemon's machine, as it would save them.
+    def discover(
+        self, driver: str, source: str | None = None
+    ) -> builtins.list[Discovered]:
+        """The machines `driver` finds set up on the daemon's machine, as it would save them.
 
         `source` is where it looks, as it reads it (for `ssh`, an ssh config file), else its
         default. Save one with `add(new(driver, found.name, found.config))`.
@@ -854,13 +874,16 @@ class Runtimes:
             OSError: The driver cannot be found or started, or failed looking.
         """
 
-    def check(self, runtime: Runtime, seconds: float = 30.0) -> Checked:
-        """Have the daemon reach the runtime as given, saved or not, by its driver's check.
+    def check(self, machine: MachineRecord, seconds: float = 30.0) -> Checked:
+        """Have the daemon reach the machine as given, saved or not, by its driver's check.
 
         Waits at most `seconds` for the answer, never prompts for a password and raises
-        only `OSError`: a runtime that does not answer, or is invalid, is reported
+        only `OSError`: a machine that does not answer, or is invalid, is reported
         unreached, with why.
         """
+
+class Runtimes(Machines):
+    """Backward-compatible alias for `Machines` delegating to the `machines.*` daemon family."""
 
 class NousBook:
     """The nous this machine's daemon has written.
@@ -1392,6 +1415,7 @@ class Line(NamedTuple):
     resume: bool = False
     as_json: bool = False
     backup: tuple[str, ...] | None = None
+    flow_env: str | None = None
 
 @type_check_only
 @dataclass(frozen=True)
@@ -1838,8 +1862,8 @@ class Timeline:
 
 @type_check_only
 @dataclass(frozen=True)
-class Runtime:
-    """A runtime as the daemon lists it: the same record whatever its driver.
+class MachineRecord:
+    """A machine as the daemon lists it: the same record whatever its driver.
 
     `config` is its settings as its driver's `Config` reads them, but its name, every field
     as JSON holds it; `made` is its config's `made` -- `"typed"`, or `"imported"` by a
@@ -1851,13 +1875,19 @@ class Runtime:
     config: dict[str, Any]
     workdir: str = ""
     fallback: tuple[str, ...] = ()
+    auto: bool = False
     @property
     def made(self) -> str: ...
 
 @type_check_only
 @dataclass(frozen=True)
-class RuntimeDriver:
-    """An env driver a runtime may be saved for.
+class Runtime(MachineRecord):
+    """Backward-compatible alias for `MachineRecord`."""
+
+@type_check_only
+@dataclass(frozen=True)
+class MachineDriver:
+    """An env driver a machine may be saved for.
 
     `schema` is the JSON Schema of its `Config`, field hints (`label`, `order`, `secret`,
     `file`, `textarea`, `advanced`) in it, or None where its host could not say; `said` is
@@ -1871,6 +1901,11 @@ class RuntimeDriver:
     schema: dict[str, Any] | None
     discovers: bool
     said: dict[str, Any]
+
+@type_check_only
+@dataclass(frozen=True)
+class RuntimeDriver(MachineDriver):
+    """Backward-compatible alias for `MachineDriver`."""
 
 @type_check_only
 @dataclass(frozen=True)

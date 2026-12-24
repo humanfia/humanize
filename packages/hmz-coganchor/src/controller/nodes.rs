@@ -59,6 +59,9 @@ pub async fn line(target: &Target, args: Vec<OsString>) -> Result<Vec<OsString>,
 /// its socket, and lent to every turn and session that needs it.
 pub struct Pool {
     machines: Mutex<HashMap<String, Arc<Pooled>>>,
+    /// Canonical `(kind, machine_id, uid)` index so distinct target routes resolving to the
+    /// same machine and OS user share a single pooled control channel.
+    canonical: Mutex<HashMap<(String, String, u64), Arc<Pooled>>>,
     /// How long a channel nothing holds is kept before it is ended.
     keep: Duration,
 }
@@ -196,12 +199,14 @@ impl Pool {
     pub fn new(keep: Duration) -> Pool {
         Pool {
             machines: Mutex::default(),
+            canonical: Mutex::default(),
             keep,
         }
     }
 
-    /// The channel to the shared node of `kind` on `target`, opened (and the node started) if
-    /// need be and configured with `ice_servers`.
+    /// The channel to the shared unified node on `target` (converging `work`, `harness`, and
+    /// `flow` scopes onto one pooled control channel per `(machine_id, uid)`), opened and
+    /// configured with `ice_servers`.
     pub async fn attach(
         &self,
         kind: Kind,
@@ -209,9 +214,14 @@ impl Pool {
         ice_servers: &[Value],
     ) -> Result<Held, Fault> {
         let spelled = machine(target);
-        let key = format!("{} {spelled}", kind.name());
-        self.lent(key, spelled, kind, ice_servers, || async {
-            let args = ["attach", kind.name()].map(OsString::from).to_vec();
+        // Converge work, harness, and flow onto the single unified `node` channel per
+        // `(machine_id, uid)` (`REQ-COGANCHOR-010`, `INV-COGANCHOR-004`).
+        let _ = kind;
+        let key = format!("node {spelled}");
+        self.lent(key, spelled, Kind::Node, ice_servers, || async {
+            let args = ["attach", "node", "--cap", "work,harness,flow"]
+                .map(OsString::from)
+                .to_vec();
             Ok(Reach::Started {
                 argv: line(target, args).await?,
                 cwd: None,
@@ -219,6 +229,15 @@ impl Pool {
             })
         })
         .await
+    }
+
+    /// The channel to the unified node on `target` with explicit `--cap` capabilities.
+    pub async fn attach_node(
+        &self,
+        target: &Target,
+        ice_servers: &[Value],
+    ) -> Result<Held, Fault> {
+        self.attach(Kind::Node, target, ice_servers).await
     }
 
     /// The channel to the anchor listening at the `tcp://` target `target` under the secret
@@ -260,7 +279,7 @@ impl Pool {
             machines.retain(|_, pooled| {
                 Arc::strong_count(pooled) > 1 || locked(&pooled.channel).is_some()
             });
-            Arc::clone(machines.entry(key).or_default())
+            Arc::clone(machines.entry(key.clone()).or_default())
         };
         let _opening = pooled.opening.lock().await;
         if let Some(channel) = locked(&pooled.channel).as_ref()
@@ -270,11 +289,55 @@ impl Pool {
         }
         let local = spelled == "local";
         let node = Node::open(spelled, local, reach().await?).await?;
+        let canon_key = identity_of(&node.hello).map(|(mid, uid)| (kind.name().to_owned(), mid, uid));
+        // Deduplicate by canonical (kind, machine_id, uid) before configuring: if another route
+        // already holds a live pooled channel to the same machine and OS user, merge onto it.
+        if let Some(ref canon_key) = canon_key
+            && let Some((existing_pooled, held)) = self.find_canonical(canon_key)
+        {
+            locked(&self.machines).insert(key, existing_pooled);
+            node.end();
+            return Ok(held);
+        }
         let mut said = Map::new();
         said.insert("ice_servers".into(), json!(ice_servers));
-        if let Err(fault) = node.configure(Some(kind.name()), said).await {
+        let configured = if kind == Kind::Node {
+            said.insert("capabilities".into(), json!(["work", "harness", "flow"]));
+            node.configure(None, said).await
+        } else {
+            node.configure(Some(kind.name()), said).await
+        };
+        if let Err(fault) = configured {
             node.end();
             return Err(fault);
+        }
+        if let Some(canon_key) = canon_key {
+            let mut canonical = locked(&self.canonical);
+            canonical.retain(|_, entry| {
+                locked(&entry.channel)
+                    .as_ref()
+                    .is_some_and(|ch| !ch.node.is_ended())
+            });
+            if let Some(existing_pooled) = canonical.get(&canon_key)
+                && let Some(existing_channel) = locked(&existing_pooled.channel).as_ref()
+                && !existing_channel.node.is_ended()
+            {
+                let held = existing_channel.lend();
+                let existing_pooled = Arc::clone(existing_pooled);
+                drop(canonical);
+                locked(&self.machines).insert(key, existing_pooled);
+                node.end();
+                return Ok(held);
+            }
+            let channel = Arc::new(Channel {
+                node,
+                lent: Mutex::new((0, 0)),
+                keep: Some(self.keep),
+                pooled: Some(Arc::downgrade(&pooled)),
+            });
+            *locked(&pooled.channel) = Some(Arc::clone(&channel));
+            canonical.insert(canon_key, Arc::clone(&pooled));
+            return Ok(channel.lend());
         }
         let channel = Arc::new(Channel {
             node,
@@ -284,6 +347,22 @@ impl Pool {
         });
         *locked(&pooled.channel) = Some(Arc::clone(&channel));
         Ok(channel.lend())
+    }
+
+    /// Look up an existing live pooled channel by canonical `(kind, machine_id, uid)`.
+    fn find_canonical(&self, canon_key: &(String, String, u64)) -> Option<(Arc<Pooled>, Held)> {
+        let mut canonical = locked(&self.canonical);
+        canonical.retain(|_, entry| {
+            locked(&entry.channel)
+                .as_ref()
+                .is_some_and(|ch| !ch.node.is_ended())
+        });
+        let existing_pooled = canonical.get(canon_key)?;
+        let existing_channel = locked(&existing_pooled.channel).as_ref()?.clone();
+        if existing_channel.node.is_ended() {
+            return None;
+        }
+        Some((Arc::clone(existing_pooled), existing_channel.lend()))
     }
 
     /// A channel of its own to the shared node of `kind` on `target`, of no pool's: ended once
@@ -311,8 +390,13 @@ impl Pool {
     /// How many channels are open to the shared node of `kind` the target `target` reaches by
     /// its road (`tcp://` targets are no such): one or none.
     pub fn open(&self, kind: Kind, target: &Target) -> usize {
+        let name = if kind == Kind::Anchor || kind == Kind::Cog || kind == Kind::Node {
+            "node"
+        } else {
+            kind.name()
+        };
         let pooled = locked(&self.machines)
-            .get(&format!("{} {}", kind.name(), machine(target)))
+            .get(&format!("{name} {}", machine(target)))
             .cloned();
         pooled.map_or(0, |pooled| {
             usize::from(
@@ -322,6 +406,16 @@ impl Pool {
             )
         })
     }
+}
+
+/// Extract canonical `(machine_id, uid)` from a node's `node.hello` response.
+fn identity_of(hello: &Value) -> Option<(String, u64)> {
+    let mid = hello.get("machine_id")?.as_str()?.trim();
+    if mid.is_empty() {
+        return None;
+    }
+    let uid = hello.get("uid")?.as_u64()?;
+    Some((mid.to_owned(), uid))
 }
 
 /// The machine and user `target` reaches, as spelled: `local` for every directory of this
@@ -460,7 +554,7 @@ pub async fn check(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     let scoped =
         Scoped::checking(anchor, controller.next("check"), exports, p.get("fence")).await?;
     let mut said = Map::new();
-    for key in ["hostname", "platform", "pid", "fence"] {
+    for key in ["hostname", "platform", "pid", "fence", "machine_id", "uid"] {
         said.insert(key.into(), hello.get(key).cloned().unwrap_or(Value::Null));
     }
     said.insert("exports".into(), scoped.exports.clone());
@@ -468,8 +562,8 @@ pub async fn check(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     Ok(Value::Object(said))
 }
 
-/// `anchors.open {target, exports, token?}` -> `{anchor}`: a scope of the session's own on
-/// the target's anchor.
+/// `anchors.open {target, exports, token?}` -> `{anchor, machine_id, uid}`: a scope of the
+/// session's own on the target's anchor.
 pub async fn open(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&["target", "exports", "token"])?;
     let target = parsed(p)?;
@@ -486,6 +580,12 @@ pub async fn open(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     let controller = &session.controller;
     let ice = controller.ice_servers().to_vec();
     let anchor = anchor(&controller.pool, &target, token, &ice).await?;
+    let machine_id = anchor
+        .hello
+        .get("machine_id")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let uid = anchor.hello.get("uid").cloned().unwrap_or(Value::Null);
     let named = controller.next("anchor");
     let scoped = Scoped::open(anchor, named.clone(), exports).await?;
     locked(&session.anchors).insert(named.clone(), Arc::new(Anchor { scoped }));
@@ -493,7 +593,11 @@ pub async fn open(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         // The session ended while the scope was being opened: so does the scope.
         locked(&session.anchors).remove(&named);
     }
-    Ok(json!({"anchor": named}))
+    Ok(json!({
+        "anchor": named,
+        "machine_id": machine_id,
+        "uid": uid,
+    }))
 }
 
 /// `anchors.close {anchor}`: the handle, its commands and tunnels, and its scope on the anchor

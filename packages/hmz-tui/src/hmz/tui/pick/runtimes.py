@@ -734,7 +734,7 @@ async def _checked(daemon: str, one: Runtime, *, saved: bool = False) -> _Had | 
         params |= _fields_of(one)
     try:
         said = await asyncio.to_thread(
-            _rpc, daemon, "runtimes.check", params | _where(daemon)
+            _rpc, daemon, "machines.check", params | _where(daemon)
         )
     except _UNREACHED as why:
         return t(
@@ -746,12 +746,15 @@ async def _checked(daemon: str, one: Runtime, *, saved: bool = False) -> _Had | 
 
 
 def _fields_of(one: Runtime) -> dict[str, Any]:
-    """What a runtime says besides its driver and its name, as `runtimes.set` takes it."""
-    return {
+    """What a runtime says besides its driver and its name, as `machines.set` takes it."""
+    fields: dict[str, Any] = {
         "config": dict(one.config),
         "workdir": one.workdir,
         "fallback": list(one.fallback),
     }
+    if getattr(one, "auto", False):
+        fields["auto"] = True
+    return fields
 
 
 def _sets_runtime(daemon: str, one: Runtime, *, replace: bool) -> None:
@@ -763,7 +766,7 @@ def _sets_runtime(daemon: str, one: Runtime, *, replace: bool) -> None:
     """
     _rpc(
         daemon,
-        "runtimes.set",
+        "machines.set",
         {
             "driver": one.driver,
             "name": one.name,
@@ -797,30 +800,31 @@ def _runtime_of(said: Mapping[str, Any]) -> Runtime | None:
 
 
 def _machines_of(daemon: str) -> list[Runtime]:
-    """Every runtime a daemon has, as `runtimes.list` answers them.
+    """Every machine a daemon has, as `machines.list` answers them.
 
     Raises:
       LookupError, OSError, RuntimeError, ValueError: If it was not reached, saying why.
     """
-    listed = _rpc(daemon, "runtimes.list")
+    listed = _rpc(daemon, "machines.list")
+    items = listed["machines"] if "machines" in listed else listed.get("runtimes")
     return [
         one
-        for each in listed.get("runtimes") or ()
+        for each in items or ()
         if (one := _runtime_of(each)) is not None
     ]
 
 
 def _drivers_of(daemon: str) -> dict[str, dict[str, Any]]:
-    """Every env driver a runtime may be written for on a daemon, by its id.
+    """Every env driver a machine may be written for on a daemon, by its id.
 
-    As `runtimes.drivers` describes each: its name and what it is, where it was found, the
-    JSON Schema of its `Config`, whether it discovers runtimes or reaches one nobody saved,
+    As `machines.drivers` describes each: its name and what it is, where it was found, the
+    JSON Schema of its `Config`, whether it discovers machines or reaches one nobody saved,
     and why its host could not be asked where it could not.
 
     Raises:
       LookupError, OSError, RuntimeError, ValueError: If it was not reached, saying why.
     """
-    listed = _rpc(daemon, "runtimes.drivers", _where(daemon))
+    listed = _rpc(daemon, "machines.drivers", _where(daemon))
     found: dict[str, dict[str, Any]] = {}
     for one in listed.get("env_drivers") or ():
         if isinstance(one, Mapping):
@@ -1497,7 +1501,7 @@ class Discovering(Form[Found]):
         source = self._source()
         listed = _rpc(
             self._daemon,
-            "runtimes.discover",
+            "machines.discover",
             {
                 "driver": self._driver,
                 **({"source": source} if source else {}),

@@ -1919,6 +1919,8 @@
   "Where it works": "Where it works",
   "Where an environment works that names no directory.": "Where an environment works that names no directory.",
   "Tried in this order where this one cannot hold an environment.": "Tried in this order where this one cannot hold an environment.",
+  "Auto-select": "Auto-select",
+  "Allow automatic selection when no machine is named.": "Allow automatic selection when no machine is named.",
   "A field is not what it takes.": "A field is not what it takes.",
   "Where it looks": "Where it looks",
   "Where it looks by default": "Where it looks by default",

@@ -106,13 +106,26 @@ impl Daemon {
     /// Runs the node, `host` making what it serves once it is alone: the starter's part (lock,
     /// detach, and wait to hear that the node listens) and then, apart, the node's.
     pub fn run(self, host: impl FnOnce() -> Result<Hosted, String>) -> i32 {
-        match self.start(host) {
+        self.run_with_capabilities(None, host)
+    }
+
+    /// Runs a unified node writing `capabilities` into its discovery record (`node.json`).
+    pub fn run_with_capabilities(
+        self,
+        capabilities: Option<Vec<String>>,
+        host: impl FnOnce() -> Result<Hosted, String>,
+    ) -> i32 {
+        match self.start(capabilities, host) {
             Ok(status) => status,
             Err(why) => exit::failed(why),
         }
     }
 
-    fn start(self, host: impl FnOnce() -> Result<Hosted, String>) -> Result<i32, String> {
+    fn start(
+        self,
+        capabilities: Option<Vec<String>>,
+        host: impl FnOnce() -> Result<Hosted, String>,
+    ) -> Result<i32, String> {
         let record = crate::detach::absolute(&self.record);
         let lock = crate::detach::locked(&record)?;
         let (said, telling) = crate::detach::pipe(false).map_err(|e| e.to_string())?;
@@ -144,7 +157,7 @@ impl Daemon {
                     _ => unsafe { libc::_exit(0) },
                 }
                 let daemon = Daemon { record, ..self };
-                let status = match daemon.serve(host, lock, telling) {
+                let status = match daemon.serve(capabilities, host, lock, telling) {
                     Ok(status) => status,
                     Err(why) => exit::failed(why),
                 };
@@ -162,16 +175,19 @@ impl Daemon {
     /// stopped.
     fn serve(
         self,
+        capabilities: Option<Vec<String>>,
         host: impl FnOnce() -> Result<Hosted, String>,
         lock: Flock<File>,
         telling: OwnedFd,
     ) -> Result<i32, String> {
         let digest = crate::transport::ship::own()
             .map_err(|e| format!("cannot tell which build this is: {e}"))?;
+        // Ensure the node's canonical machine_id is persisted/cached before serving channels.
+        let _ = crate::node::control::machine_id();
         let hosted = host()?;
         let runtime = crate::node::control::runtime(true)
             .map_err(|e| format!("cannot start the runtime: {e}"))?;
-        let status = runtime.block_on(self.listen(&hosted, &digest, lock, telling))?;
+        let status = runtime.block_on(self.listen(&hosted, &digest, capabilities.as_deref(), lock, telling))?;
         // Whatever blocking calls are still out are given up rather than waited on.
         runtime.shutdown_background();
         Ok(status)
@@ -181,6 +197,7 @@ impl Daemon {
         &self,
         hosted: &Hosted,
         digest: &str,
+        capabilities: Option<&[String]>,
         lock: Flock<File>,
         telling: OwnedFd,
     ) -> Result<i32, String> {
@@ -193,7 +210,7 @@ impl Daemon {
         let mut interrupt = caught(SignalKind::interrupt())?;
         // Caught and never read: ignored, without children inheriting it ignored.
         let _hangup = caught(SignalKind::hangup())?;
-        write_record(&self.record, &self.socket, digest)?;
+        write_record(&self.record, &self.socket, digest, capabilities)?;
         let listener = crate::detach::bound(&self.socket)?;
         let ours = Bound::of(&self.socket);
         let listener = tokio::net::UnixListener::from_std(listener)
@@ -381,9 +398,14 @@ fn detach_streams(log: &Path) {
 }
 
 /// Writes the node's record by atomic replacement, mode 0600.
-fn write_record(path: &Path, socket: &Path, digest: &str) -> Result<(), String> {
+fn write_record(
+    path: &Path,
+    socket: &Path,
+    digest: &str,
+    capabilities: Option<&[String]>,
+) -> Result<(), String> {
     let pid = std::process::id();
-    let said = serde_json::json!({
+    let mut said = serde_json::json!({
         "pid": pid,
         "started": crate::detach::now(),
         "socket": socket.to_string_lossy(),
@@ -391,6 +413,11 @@ fn write_record(path: &Path, socket: &Path, digest: &str) -> Result<(), String> 
         "protocol": PROTOCOL,
         "digest": digest,
     });
+    if let Some(caps) = capabilities
+        && let Some(obj) = said.as_object_mut()
+    {
+        obj.insert("capabilities".to_owned(), serde_json::json!(caps));
+    }
     let mut name = path.as_os_str().to_owned();
     name.push(format!(".{pid}.tmp"));
     let staged = PathBuf::from(name);

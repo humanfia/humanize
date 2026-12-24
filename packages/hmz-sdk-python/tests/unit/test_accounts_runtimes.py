@@ -13,6 +13,7 @@ from hmz.sdk.client import Client
 from hmz.sdk.families.accounts import Accounts as AccountCalls
 from hmz.sdk.families.flows import Flows as FlowCalls
 from hmz.sdk.families.flows import Model
+from hmz.sdk.families.machines import Machines as MachineCalls
 from hmz.sdk.families.runtimes import Runtime
 from hmz.sdk.families.runtimes import Runtimes as RuntimeCalls
 
@@ -149,6 +150,22 @@ def said() -> dict[str, Any]:
         "accounts.remove": ACCOUNTS,
         "accounts.models": ACCOUNTS,
         "flows.backends": BACKENDS,
+        "machines.list": RUNTIMES,
+        "machines.drivers": DESCRIBED,
+        "machines.set": RUNTIMES,
+        "machines.remove": RUNTIMES,
+        "machines.discover": {
+            "found": [{"name": "box", "config": {"alias": "box"}, "saved": True}]
+        },
+        "machines.check": {
+            "reached": True,
+            "said": "",
+            "cpus": 4,
+            "memory": 8,
+            "gpus": [],
+            "short": [],
+            "usable": None,
+        },
         "runtimes.list": RUNTIMES,
         "runtimes.drivers": DESCRIBED,
         "runtimes.set": RUNTIMES,
@@ -184,6 +201,7 @@ def calls(said: dict[str, Any]) -> Iterator[mock.Mock]:
     client.__enter__.return_value = client
     client.accounts = AccountCalls(session)
     client.flows = FlowCalls(session)
+    client.machines = MachineCalls(session)
     client.runtimes = RuntimeCalls(session)
     with mock.patch.object(Client, "local", return_value=client):
         yield session
@@ -376,7 +394,7 @@ def test_runtimes_are_listed_built_and_saved(calls: mock.Mock) -> None:
     made = runtimes.new("ssh", "box", {"host": "h", "port": 22}, workdir="/srv")
     assert made == BOX
     assert runtimes.add(made) == BOX
-    assert _asked(calls, "runtimes.set") == {
+    assert _asked(calls, "machines.set") == {
         "driver": "ssh",
         "name": "box",
         "config": {"host": "h", "port": 22},
@@ -384,7 +402,7 @@ def test_runtimes_are_listed_built_and_saved(calls: mock.Mock) -> None:
     }
     calls.call.reset_mock()
     assert runtimes.write(made) == BOX
-    assert _asked(calls, "runtimes.set")["replace"] is True
+    assert _asked(calls, "machines.set")["replace"] is True
 
 
 def test_the_drivers_are_the_daemons(calls: mock.Mock) -> None:
@@ -404,7 +422,7 @@ def test_a_runtime_of_no_driver_or_field_is_not_built(calls: mock.Mock) -> None:
 def test_a_driver_whose_schema_is_unknown_takes_any_field(
     calls: mock.Mock, said: dict[str, Any]
 ) -> None:
-    said["runtimes.drivers"] = {
+    said["machines.drivers"] = {
         "env_drivers": [{**DESCRIBED["env_drivers"][0], "id": "toy", "schema": None}]
     }
 
@@ -417,7 +435,7 @@ def test_removing_a_runtime_says_whether_there_was_one(
     calls: mock.Mock, said: dict[str, Any]
 ) -> None:
     assert Runtimes().remove("ssh", "box") is True
-    said["runtimes.remove"] = Refused("none", code=404)
+    said["machines.remove"] = Refused("none", code=404)
     assert Runtimes().remove("ssh", "gone") is False
 
 
@@ -428,15 +446,15 @@ def test_what_a_driver_finds_is_the_daemons(
 
     (found,) = runtimes.discover("ssh", "/etc/ssh_config")
     assert (found.name, found.config, found.saved) == ("box", {"alias": "box"}, True)
-    assert _asked(calls, "runtimes.discover") == {
+    assert _asked(calls, "machines.discover") == {
         "driver": "ssh",
         "source": "/etc/ssh_config",
     }
 
-    said["runtimes.discover"] = Refused("unreadable", code=503)
+    said["machines.discover"] = Refused("unreadable", code=503)
     with pytest.raises(OSError, match="unreadable"):
         runtimes.discover("ssh")
-    said["runtimes.discover"] = Refused("bad", code=400)
+    said["machines.discover"] = Refused("bad", code=400)
     with pytest.raises(Refused):
         runtimes.discover("ssh")
 
@@ -449,7 +467,7 @@ def test_a_runtime_is_checked_as_given_and_never_raises(
     checked = runtimes.check(BOX, seconds=5)
     assert (checked.reached, checked.cpus, checked.usable) == (True, 4.0, None)
     calls.call.assert_any_call(
-        "runtimes.check",
+        "machines.check",
         {
             "driver": "ssh",
             "name": "box",
@@ -460,9 +478,9 @@ def test_a_runtime_is_checked_as_given_and_never_raises(
         seconds=5,
     )
 
-    said["runtimes.check"] = TimeoutError()
+    said["machines.check"] = TimeoutError()
     assert runtimes.check(BOX, seconds=5).said == "it did not answer within 5s"
-    said["runtimes.check"] = Refused("bad port", code=400)
+    said["machines.check"] = Refused("bad port", code=400)
     assert runtimes.check(BOX) == type(checked)(reached=False, said="bad port")
 
 

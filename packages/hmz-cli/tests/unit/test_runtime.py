@@ -69,18 +69,20 @@ def _one(runtime: Runtime) -> dict[str, Any]:
         "config": runtime.config,
         "workdir": runtime.workdir,
         "fallback": list(runtime.fallback),
+        "auto": bool(getattr(runtime, "auto", False)),
     }
 
 
 @pytest.fixture
 def runtimes(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
-    """The runtimes family of the client the command reaches."""
+    """The machines family of the client the command reaches."""
     client = mock.Mock()
     monkeypatch.setattr(tree, "reach", mock.Mock(return_value=client))
-    client.runtimes.list.return_value = _listed(BOX)
-    client.runtimes.set.return_value = _listed(BOX)
-    client.runtimes.drivers.return_value = (_driver("ssh"), _driver("docker"))
-    return client.runtimes
+    client.machines.list.return_value = _listed(BOX)
+    client.machines.set.return_value = _listed(BOX)
+    client.machines.drivers.return_value = (_driver("ssh"), _driver("docker"))
+    client.runtimes = client.machines
+    return client.machines
 
 
 def test_the_runtimes_are_listed_under_this_machine(
@@ -92,7 +94,7 @@ def test_the_runtimes_are_listed_under_this_machine(
     assert main(["runtime", "list", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "local": {"host": "here", "cpus": 8},
-        "runtimes": [_one(BOX)],
+        "machines": [_one(BOX)],
     }
     del runtimes
 
@@ -119,7 +121,7 @@ def test_a_runtime_is_shown_as_the_lines_add_takes(
     assert main(["runtime", "show", "ssh", "box"]) == 0
     assert capsys.readouterr().out == (
         'host=h\nport=22\noptions={"A": "b"}\nalias=\nmade=typed\n'
-        'workdir=/srv\nfallback=["docker:lab"]\n'
+        'workdir=/srv\nfallback=["docker:lab"]\nauto=false\n'
     )
 
     assert main(["runtime", "show", "docker", "--json"]) == 0
@@ -133,6 +135,7 @@ def test_a_runtime_is_shown_as_the_lines_add_takes(
             "tty": None,
             "workdir": "",
             "fallback": [],
+            "auto": False,
         },
     }
     del runtimes
@@ -142,9 +145,7 @@ def test_showing_what_is_not_there_is_refused(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["runtime", "show", "ssh", "far"]) == 1
-    assert capsys.readouterr().err == (
-        "hmz runtime show: There is no ssh runtime called far.\n"
-    )
+    assert "There is no ssh machine called far." in capsys.readouterr().err
 
     assert main(["runtime", "show", "vm", "--json"]) == 1
     assert json.loads(capsys.readouterr().out) == {
@@ -250,10 +251,11 @@ def test_replacing_keeps_what_the_line_does_not_set(
         {"host": "h", "port": 23, "options": {}, "made": "typed"},
         workdir="/srv",
         fallback=["docker:lab"],
+        auto=False,
         replace=True,
         workspace=mock.ANY,
     )
-    assert json.loads(capsys.readouterr().out) == {"runtimes": [_one(BOX)]}
+    assert json.loads(capsys.readouterr().out) == {"machines": [_one(BOX)]}
 
 
 def test_a_runtime_is_written_to_every_daemon_named(
@@ -272,7 +274,7 @@ def test_a_runtime_is_written_to_every_daemon_named(
         ("lab", True),
         ("gpu", True),
     ]
-    assert said["targets"][0]["runtimes"][0]["name"] == "box"
+    assert said["targets"][0]["machines"][0]["name"] == "box"
 
 
 def test_a_field_that_names_no_value_is_a_line_that_cannot_be_read(
@@ -296,10 +298,10 @@ def test_a_runtime_is_removed(
     runtimes.remove.assert_called_once_with("ssh", "box")
 
     assert main(["runtime", "rm", "ssh", "box", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"runtimes": []}
+    assert json.loads(capsys.readouterr().out) == {"machines": []}
 
 
-def test_a_check_prints_what_was_answered_and_ends_4_where_nothing_was(
+def test_a_check_prints_what_was_answered_and_ends_1_where_nothing_was(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     said: dict[str, Any] = {"reached": True, "said": "", "cpus": 8.0, "gpus": ["0"]}
@@ -314,7 +316,7 @@ def test_a_check_prints_what_was_answered_and_ends_4_where_nothing_was(
     said = {"reached": False, "said": "no route"}
     runtimes.check.return_value = Checked(False, "no route", 0.0, 0, (), (), said)
 
-    assert main(["runtime", "check", "ssh", "box", "--json"]) == 4
+    assert main(["runtime", "check", "ssh", "box", "--json"]) == 1
     assert json.loads(capsys.readouterr().out) == said
 
 

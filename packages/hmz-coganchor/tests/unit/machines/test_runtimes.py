@@ -68,7 +68,7 @@ def test_a_runtime_written_down_is_read_back() -> None:
 
     assert find(SSH, "gpu") == made
     assert saved(SSH, "gpu")
-    assert written()["runtimes"]["ssh"]["gpu"] == {
+    assert written()["machines"]["ssh"]["gpu"] == {
         "host": "h",
         "made": TYPED,
         "workdir": "/w",
@@ -169,7 +169,7 @@ def test_where_a_harness_ran_as_an_earlier_release_wrote_it_is_read_past(
     assert found == ssh("gpu", host="h", workdir="/w")
     assert found is not None
     write(found)
-    assert written()["runtimes"]["ssh"]["gpu"] == {
+    assert written()["machines"]["ssh"]["gpu"] == {
         "host": "h",
         "workdir": "/w",
         "fallback": [],
@@ -384,7 +384,7 @@ def test_any_driver_found_is_imported_under_the_name_it_gave() -> None:
     (made,) = imports("toy", [{"name": "t1", "key": "v"}])
 
     assert made == new("toy", "t1", key="v")
-    assert written()["runtimes"]["toy"]["t1"] == {"key": "v", "fallback": []}
+    assert written()["machines"]["toy"]["t1"] == {"key": "v", "fallback": []}
 
 
 def test_an_import_never_writes_over_one_that_says_not_how_it_was_made() -> None:
