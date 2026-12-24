@@ -24,6 +24,8 @@ unit: harnessdriver
 
 filesystem:
   read:
+    - ${HOME}/.minimax-code/install.json  # local managed mcode prefix; never through links
+    - ${HOME}/.minimax-code/.mcode-active/  # check the registration directory itself
     - "{driver:root}/hmz.toml"  # [driver] object, and the stamp a driver is reloaded by
     - "{driver:root}/**"  # the driver's modules, imported
     - "{driver:site}/**"  # what it depends on, imported, and the .pth files there
@@ -75,6 +77,7 @@ filesystem:
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
     - "{harness:runtime}"  # used by hmz's built-in claude, codex, cursor-agent, devin, grok, kimi and omp drivers: whether each store of the CLI's own program its driver names is there (claude ~/.local/share/claude/versions, codex ~/.codex/packages, cursor-agent ~/.local/share/cursor-agent/versions, devin its data directory's cli/_versions and cli/current, grok ~/.grok/bin and downloads, kimi ~/.kimi-code/bin, omp ~/.omp/natives), each under the home its variable moves it to as well; never read past that
   write:
+    - ${HOME}/.minimax-code/.mcode-active/*.json  # the managed CLI's PID records
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: what each writes for its CLI to load, among what is given its agent's CLI in the machine directory -- devin's isolated --config file per fenced agent, dsh's runtime patch and the skills beside it, and pi's extension registering the flow's callbacks
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**  # the same, where the machine directory is there
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/given/**  # the same, in the machine directory of an SDK's private daemon
@@ -88,6 +91,8 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   create:
+    - ${HOME}/.minimax-code/.mcode-active/  # registration state only, not the installation
+    - ${HOME}/.minimax-code/.mcode-active/*.json
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/given/**
@@ -106,6 +111,7 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   delete:
+    - ${HOME}/.minimax-code/.mcode-active/*.json
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same, pi's and dsh's removed with their session and devin's with its agent
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/given/**
