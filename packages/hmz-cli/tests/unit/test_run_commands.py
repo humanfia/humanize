@@ -82,6 +82,41 @@ def test_starting_says_what_the_line_gave_and_returns_at_once(
     attached.next.assert_not_called()
 
 
+def test_starting_preserves_repeated_agent_flags_and_commas_in_order(
+    client: mock.MagicMock,
+    attached: mock.MagicMock,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    attached.start.return_value = mock.Mock(run=3, slot="", workspace="/w")
+    _told(attached, {"type": "live", "seq": 0})
+
+    assert (
+        main(
+            [
+                "run",
+                "start",
+                "chase",
+                "go",
+                "-w",
+                "/w",
+                "-a",
+                "lead=claude/opus,chasers=claude/sonnet",
+                "-a",
+                "chasers=codex/gpt-5",
+                "-a",
+                "chasers=kimi/k2",
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    _, said = attached.start.call_args
+    assert said["agents"] == {
+        "lead": "claude/opus",
+        "chasers": ["claude/sonnet", "codex/gpt-5", "kimi/k2"],
+    }
+
+
 def test_a_start_in_no_folder_names_no_workspace(
     client: mock.MagicMock,
     attached: mock.MagicMock,
@@ -108,7 +143,7 @@ def test_a_start_in_no_folder_names_no_workspace(
     "wrong",
     [
         ["-a", "claude/m"],
-        ["-a", "worker=claude/m", "-a", "worker=codex/m"],
+        ["-e", "repo=local", "-e", "repo=local/other"],
         ["-p", "budget.nope=1"],
         ["-p", "rounds"],
     ],

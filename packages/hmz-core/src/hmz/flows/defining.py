@@ -31,7 +31,7 @@ import pydantic
 from .engine import registered
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Mapping
+    from collections.abc import Callable, Coroutine, Mapping, Sequence
 
     from .agents import Agent, AgentCollection, Budget, Usage
     from .envs import Env, EnvCollection, EnvPool, EnvPoolCollection
@@ -205,7 +205,7 @@ class Flow(Protocol):
         self,
         task: str,
         *,
-        agents: Mapping[str, Agent],
+        agents: Mapping[str, Agent | Sequence[Agent]],
         envs: Mapping[str, Env],
         params: FlowParams,
         budget: Budget | None = None,

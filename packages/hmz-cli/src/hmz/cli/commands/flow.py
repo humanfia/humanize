@@ -48,15 +48,21 @@ def _named(flow: str) -> str:
     return whole(flow) if flow.startswith(("./", "../")) else flow
 
 
-def _roles(given: Sequence[str] | None, flag: str) -> dict[str, str] | None:
+def _roles(
+    given: Sequence[str] | None, flag: str, *, allow_duplicates: bool = False
+) -> dict[str, Any] | None:
     """What each role is given by every `-a`, or every `-e`: by role, as written after `=`.
 
+    When `allow_duplicates` is true, repeated occurrences of the same role are preserved
+    in order as a list of specs (while a single occurrence stays a string).
+
     Raises:
-      Unread: For an item that is not `<role>=<value>`, and for a role given twice.
+      Unread: For an item that is not `<role>=<value>`, and for a role given twice when
+        `allow_duplicates` is false.
     """
     if not given:
         return None
-    said: dict[str, str] = {}
+    said: dict[str, Any] = {}
     for value in given:
         for item in _ITEMS.split(value):
             role, written, rest = item.strip().partition("=")
@@ -70,10 +76,18 @@ def _roles(given: Sequence[str] | None, flag: str) -> dict[str, str] | None:
                     )
                 )
             if role in said:
-                raise Unread(
-                    t("{flag}: the role {role} is given twice", flag=flag, role=role)
-                )
-            said[role] = rest
+                if not allow_duplicates:
+                    raise Unread(
+                        t(
+                            "{flag}: the role {role} is given twice",
+                            flag=flag,
+                            role=role,
+                        )
+                    )
+                held = said[role]
+                said[role] = [*held, rest] if isinstance(held, list) else [held, rest]
+            else:
+                said[role] = rest
     return said
 
 
@@ -100,7 +114,7 @@ def _set_up(call: Call) -> dict[str, Any]:
             )
         backup = []
     return {
-        "agents": _roles(call.agents, "-a"),
+        "agents": _roles(call.agents, "-a", allow_duplicates=True),
         "envs": _roles(call.envs, "-e"),
         "params": read or None,
         "budget": None if budget is None else json.loads(budget.model_dump_json()),
@@ -163,15 +177,24 @@ def _options(remembered: Mapping[str, Any]) -> list[str]:
     def pairs(flag: str, held: object) -> list[str]:
         if not isinstance(held, dict):
             return []
-        return [
-            f"{flag} "
-            + shlex.quote(
-                f"{key}={value if isinstance(value, str) else json.dumps(value)}"
-            )
-            for key, value in held.items()  # pyright: ignore[reportUnknownVariableType]
+        out: list[str] = []
+        for key, value in held.items():  # pyright: ignore[reportUnknownVariableType]
             # One kept as nothing is one left out: no line writes a param that is none.
-            if value is not None
-        ]
+            if value is None:
+                continue
+            if flag == "-a" and isinstance(value, list):
+                out.extend(
+                    f"{flag} {shlex.quote(f'{key}={one}')}"
+                    for one in value  # pyright: ignore[reportUnknownVariableType]
+                )
+            else:
+                out.append(
+                    f"{flag} "
+                    + shlex.quote(
+                        f"{key}={value if isinstance(value, str) else json.dumps(value)}"
+                    )
+                )
+        return out
 
     said = [
         *pairs("-a", remembered.get("agents")),

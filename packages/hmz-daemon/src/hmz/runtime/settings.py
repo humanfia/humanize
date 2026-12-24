@@ -268,23 +268,33 @@ class Settings:
 
         self._write(change)
 
-    def agents(self, flow: str) -> dict[str, Runs]:
+    def agents(self, flow: str) -> dict[str, Any]:
         """What each agent role of one flow was last given here.
 
         Args:
           flow: The flow they were driving.
 
         Returns:
-          One agent per role, in the order they were written down, and nothing at all for a
-          flow this workspace has not run -- or one whose entry this did not write, which
-          reads as nothing remembered rather than as half of something.
+          One agent (or list of agents for a sequence role) per role, in the order they were
+          written down, and nothing at all for a flow this workspace has not run -- or one
+          whose entry this did not write, which reads as nothing remembered rather than as
+          half of something.
         """
-        said: dict[str, Runs] = {}
+        said: dict[str, Any] = {}
         for role, raw in self._kept(flow, "agents").items():
-            runs = read_back(raw)
-            if runs is None:
-                return {}
-            said[role] = runs
+            if isinstance(raw, list):
+                items: list[Runs] = []
+                for one in cast("list[object]", raw):
+                    runs = read_back(one)
+                    if runs is None:
+                        return {}
+                    items.append(runs)
+                said[role] = items
+            else:
+                runs = read_back(raw)
+                if runs is None:
+                    return {}
+                said[role] = runs
         return said
 
     @property
@@ -483,7 +493,7 @@ class Settings:
     def remember(
         self,
         flow: str,
-        agents: Mapping[str, Runs],
+        agents: Mapping[str, Runs | Sequence[Runs]],
         envs: Mapping[str, str] | None = None,
         params: dict[str, Any] | None = None,
         budget: dict[str, Any] | None = None,
@@ -524,7 +534,15 @@ class Settings:
             mine = self._mine(held)
             mine["flow"] = flow
             kept: dict[str, Any] = {
-                "agents": {role: written(runs) for role, runs in agents.items()}
+                "agents": {
+                    role: (
+                        [written(one) for one in cast("Sequence[Runs]", runs)]
+                        if isinstance(runs, (list, tuple))
+                        and not isinstance(runs, Runs)
+                        else written(cast("Runs", runs))
+                    )
+                    for role, runs in agents.items()
+                }
             }
             for under, given in (
                 ("envs", envs),

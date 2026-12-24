@@ -37,6 +37,8 @@ class AgentRole:
       harness: The only harness that may fill it, "" for any.
       clis: The CLIs installed on the daemon's machine that could fill it, in the order
         offered.
+      multiple: Whether the role accepts a sequence of agents (`list[Agent]`,
+        `tuple[Agent, ...]`, `Sequence[Agent]`).
     """
 
     name: str
@@ -44,6 +46,7 @@ class AgentRole:
     auto: bool = False
     harness: str = ""
     clis: tuple[str, ...] = ()
+    multiple: bool = False
 
 
 @dataclass(frozen=True)
@@ -130,6 +133,7 @@ class Declaration:
                     bool(one.get("auto")),
                     str(one.get("harness") or ""),
                     tuple(str(cli) for cli in one.get("clis") or ()),
+                    bool(one.get("multiple", False)),
                 )
                 for one in agents
             ),

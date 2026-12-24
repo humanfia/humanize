@@ -375,12 +375,57 @@ def test_a_line_that_says_nothing_leaves_everything_to_the_daemon(
     assert json.loads(capsys.readouterr().out) == {"flow": "x"}
 
 
+def test_flow_check_and_setup_preserve_repeated_agent_roles_in_order(
+    flows: mock.Mock, specs: Said, capsys: pytest.CaptureFixture[str]
+) -> None:
+    flows.check.return_value = Said(
+        flow="chase",
+        ref="chase:chase",
+        declared=_declared(),
+        names={"chasers[0]": "a", "chasers[1]": "b"},
+        budget={"cost": 5},
+        backup=(),
+        unreadable="",
+        answer={"flow": "chase"},
+    )
+    assert (
+        main(
+            [
+                "flow",
+                "check",
+                "chase",
+                "-w",
+                "/w",
+                "-a",
+                "lead=claude/opus,chasers=claude/sonnet",
+                "-a",
+                "chasers=codex/gpt-5",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    flows.check.assert_called_once_with(
+        "/w",
+        "chase",
+        resume=None,
+        agents={"lead": "claude/opus", "chasers": ["claude/sonnet", "codex/gpt-5"]},
+        envs=None,
+        params={"rounds": "4"},
+        budget={"cost": 5.0},
+        profile_flow=None,
+        profile_environment=None,
+        backup=None,
+    )
+
+
 @pytest.mark.parametrize(
     ("options", "wrong"),
     [
         (["-a", "coder"], "-a coder: expected `ROLE=VALUE`"),
         (["-e", "=local"], "-e =local: expected `ROLE=VALUE`"),
-        (["-a", "a=x/m", "-a", "a=y/n"], "-a: the role a is given twice"),
+        (["-e", "a=local/x", "-e", "a=local/y"], "-e: the role a is given twice"),
         (
             ["--backup", "none", "--backup", "origin"],
             "`--backup none` cannot be given with another backup target",

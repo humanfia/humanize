@@ -98,9 +98,10 @@ limit    = "duration" / "cost" / "output_tokens"
   *.hmz/flows* and *@user/*_ID_ for the user's flows. *:*_KEY_ selects an entry
   point declared as *[entries.*_KEY_*]* in *hmz.toml*. *hmz run* never installs
   a flow.
-- _role_ is a Python identifier, given at most once across *-a* and at most
-  once across *-e*. A rest with no */* names a configured agent alias
-  (*hmz-agent*(1)).
+- _role_ is a Python identifier, given at most once across *-e*, and across
+  *-a* at most once for scalar roles or repeated in order for sequence roles
+  (`list[Agent]`, `tuple[Agent, ...]`, `Sequence[Agent]`). A rest with no */*
+  names a configured agent alias (*hmz-agent*(1)).
 - _driver_ is the *id* of an env driver (*local*, *ssh*, *docker*, *swarm*,
   *apple-container*, *slurm*, or an installed driver package).
 - *budget.duration* takes seconds, unit-suffixed numbers (*w d h m s*), ISO

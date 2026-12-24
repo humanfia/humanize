@@ -113,22 +113,33 @@ def _live(attached: Attached) -> list[dict[str, Any]]:
     raise Refused(t("This host cannot be reached."), code=503)
 
 
-def _roles(items: Sequence[str] | None) -> dict[str, str] | None:
+def _roles(
+    items: Sequence[str] | None, *, allow_duplicates: bool = False
+) -> dict[str, Any] | None:
     """What each role is given, by role, of every `-a` or `-e` of a line.
 
+    When `allow_duplicates` is true, repeated occurrences of the same role are preserved
+    in order as a list of specs (while a single occurrence stays a string); scalar role
+    duplicates are then refused against the flow declaration.
+
     Raises:
-      ValueError: For an item that is not `<role>=<spec>`, and a role given twice.
+      ValueError: For an item that is not `<role>=<spec>`, and a role given twice when
+        `allow_duplicates` is false.
     """
     if not items:
         return None
-    given: dict[str, str] = {}
+    given: dict[str, Any] = {}
     for item in (one.strip() for value in items for one in _ITEMS.split(value)):
         role, written, spec = item.partition("=")
         if not (role and written and spec):
             raise ValueError(t("`{item}` is not written as `ROLE=SPEC`.", item=item))
         if role in given:
-            raise ValueError(t("`{role}` is given twice.", role=role))
-        given[role] = spec
+            if not allow_duplicates:
+                raise ValueError(t("`{role}` is given twice.", role=role))
+            held = given[role]
+            given[role] = [*held, spec] if isinstance(held, list) else [held, spec]
+        else:
+            given[role] = spec
     return given
 
 
@@ -136,7 +147,7 @@ def _start(call: Call) -> int | None:
     from hmz.model.budget import parse_budget, parse_params
 
     try:
-        agents, envs = _roles(call.agents), _roles(call.envs)
+        agents, envs = _roles(call.agents, allow_duplicates=True), _roles(call.envs)
         params = parse_params(call.params or [])
         budget = parse_budget(call.params or [])
     except ValueError as why:
