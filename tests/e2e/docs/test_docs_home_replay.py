@@ -155,7 +155,7 @@ def _prices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vars(prices)["_idle"].wait(60)
     monkeypatch.setattr(prices, "_listing", None)
     monkeypatch.setattr(prices, "_read_from", None)
-    monkeypatch.setattr(prices, "_tried", 0.0)
+    monkeypatch.setattr(prices, "_tried", {})
 
 
 def _ran(world: World) -> str:

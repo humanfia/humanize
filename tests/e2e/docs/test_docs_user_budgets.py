@@ -86,11 +86,11 @@ def priced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vars(prices)["_idle"].wait(60)
     monkeypatch.setattr(prices, "_listing", None)
     monkeypatch.setattr(prices, "_read_from", None)
-    monkeypatch.setattr(prices, "_tried", 0.0)
+    monkeypatch.setattr(prices, "_tried", {})
 
 
-#: What the agent says of the task, round after round. No tool is said to be used: the
-#: stand-in counts a tool's tokens twice over, and the bill is in the picture.
+#: What the agent says of the task, round after round.
+#: Text-only replies keep the cost of each round predictable.
 _ROUNDS = [
     "Added a discount code to checkout: charge() takes a code, and WELCOME10 takes 10% off.",
     "Covered the discount code with tests: an unknown code changes nothing. 3 passed.",

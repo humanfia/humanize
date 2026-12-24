@@ -93,8 +93,8 @@ _HEAD_WIDE = 190
 _HEAD_AT = 3
 
 #: What the reviewer asks for, round after round, and what the actor says it did about it,
-#: each as long as the other so that each turn costs the same. No tool is said to be used:
-#: the stand-in counts a tool's tokens twice over, and the bill is the picture.
+#: each as long as the other so that each turn costs the same.
+#: Text-only replies keep the cost of each round predictable.
 _NOTES = (
     "Cover one more case of the coupon with a test, keep pytest passing, "
     "and say how many pass now."

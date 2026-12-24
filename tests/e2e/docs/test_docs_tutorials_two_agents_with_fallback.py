@@ -147,7 +147,7 @@ def out(obj):
 
 
 if "--version" in argv:
-    print("codex-cli 0.166.0")
+    print("codex-cli 0.177.4")
     sys.exit(0)
 if argv[:2] == ["debug", "models"]:
     levels = [{"effort": one} for one in ("low", "medium", "high", "xhigh")]

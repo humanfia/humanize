@@ -25,6 +25,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import psutil
+
 from hmz import where
 from hmz.runtime.epic import JOURNAL
 from tests.support.doubles_web import PATIENCE
@@ -432,11 +434,14 @@ def holds(serving: subprocess.Popen[str], directory: Path) -> None:
     """Waits until a daemon just started holds its directory: asked before, it starts another.
 
     Args:
-      serving: The `hmz daemon serve` started.
+      serving: The `hmz serve` supervising the controller.
       directory: The daemon's own directory: `hmz/` of its `XDG_RUNTIME_DIR`.
     """
     ending = time.monotonic() + 30
-    while where.held(directory).get("pid") != serving.pid:
+    supervisor = psutil.Process(serving.pid)
+    while where.held(directory).get("pid") not in {
+        child.pid for child in supervisor.children()
+    }:
         assert serving.poll() is None, "the daemon there ended"
         assert time.monotonic() < ending, "the daemon there holds no directory"
         time.sleep(0.1)
@@ -461,7 +466,6 @@ def another(under: Path) -> Generator[Another]:
             sys.executable,
             "-m",
             "hmz",
-            "daemon",
             "serve",
             "--listen",
             "tcp://127.0.0.1:0",

@@ -90,11 +90,11 @@ def _prices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vars(prices)["_idle"].wait(60)
     monkeypatch.setattr(prices, "_listing", None)
     monkeypatch.setattr(prices, "_read_from", None)
-    monkeypatch.setattr(prices, "_tried", 0.0)
+    monkeypatch.setattr(prices, "_tried", {})
 
 
-#: What the agent says of the task, round after round, each after a while. No tool is said
-#: to be used: the stand-in counts a tool's tokens twice over, and the bill is in the picture.
+#: What the agent says of the task, round after round, each after a while.
+#: Text-only replies keep the cost of each round predictable.
 _ROUNDS = {
     "text": [
         "Added a discount code to checkout: charge() takes a code, and WELCOME10 takes 10% off.",
@@ -199,15 +199,28 @@ async def test_an_epic_is_budgeted_left_and_found_again(world: World) -> None:
         await _settled(pilot, 1.0)
         shots.tui(app, f"{_PAGE}-back")
 
-        # -- picked up where its budget ended it ------------------------------------
-        await pilot.press(*"/resume", "enter")
-        await shows(pilot, "ctrl+c twice to stop")
-        await _settled(pilot, 3.0)
-        shots.tui(app, f"{_PAGE}-resumed")
-        await pilot.press(*"/stop", "enter")
+    # The cost cap covers the whole line. Resume with a larger total.
+    before = world.call("runs.list", workspace=str(world.workspace))["runs"]
+    shots.cli(
+        [
+            "hmz",
+            "run",
+            "-f",
+            _FLOW,
+            "-a",
+            f"agent={AGENT}",
+            "-p",
+            "budget.cost=30",
+            "--resume",
+            _TASK,
+        ],
+        f"{_PAGE}-resumed",
+        columns=100,
+    )
+    after = world.call("runs.list", workspace=str(world.workspace))["runs"]
+    assert len(after) == len(before) + 1
+    async with world.tui() as (app, pilot):
         await shows(pilot, "ctrl+c Exit")
-        await _settled(pilot, 1.0)
-
         # -- and read back ----------------------------------------------------------
         await pilot.press(*"/epics", "enter")
         await shows(pilot, "Every epic in this folder")
