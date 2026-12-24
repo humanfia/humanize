@@ -370,6 +370,12 @@ def scripted(said):
                    "content": tool.get("result", "")}]
         out({"type": "user", "message": {"role": "user", "content": result}})
         record("user", result)
+    if marker := line.get("wait_for_file"):
+        deadline = time.monotonic() + 120
+        while not pathlib.Path(marker).is_file():
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"scene did not create {marker}")
+            time.sleep(0.1)
     time.sleep(line.get("after", 0))
     if "fail" in line:
         out({"type": "result", "subtype": "error_during_execution", "is_error": True,
@@ -796,6 +802,8 @@ class World:
             a tool call, and in a trace as a span `takes` seconds long;
           - `writes`: files it writes in the project, `{"shop/checkout.py": "<the whole
             file>"}`, so that the environment's Changes show a real diff;
+          - `wait_for_file`: the absolute path of a file the scene creates when the
+            agent can continue, before the delay in `after`;
           - `after`: seconds it thinks before answering, so that a scene can take a picture
             of a turn under way;
           - `fail`: the words its turn fails with, in place of an answer;
