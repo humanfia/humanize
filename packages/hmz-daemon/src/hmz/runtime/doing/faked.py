@@ -18,7 +18,7 @@ from hmz.runtime.doing.flows import Flows
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
     from pathlib import Path
 
     from hmz.flows import Budget, FlowParams
@@ -114,7 +114,8 @@ class Faked(Holding):
         self,
         flow: str | os.PathLike[str],
         *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
+        agents: Mapping[str, str | AgentDriver | Sequence[str | AgentDriver]]
+        | Iterable[AgentSpec] = (),
         envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
@@ -151,7 +152,8 @@ class Faked(Holding):
         flow: str | os.PathLike[str],
         task: str,
         *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
+        agents: Mapping[str, str | AgentDriver | Sequence[str | AgentDriver]]
+        | Iterable[AgentSpec] = (),
         envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,

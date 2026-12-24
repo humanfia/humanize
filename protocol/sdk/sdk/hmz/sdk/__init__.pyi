@@ -144,7 +144,7 @@ class Hmz:
         self,
         flow: str | os.PathLike[str] | Flow | ModuleType,
         *,
-        agents: Mapping[str, str] | Iterable[AgentSpec] = (),
+        agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec] = (),
         envs: Mapping[str, str] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
@@ -171,7 +171,7 @@ class Hmz:
         flow: str | os.PathLike[str] | Flow | ModuleType,
         task: str,
         *,
-        agents: Mapping[str, str] | Iterable[AgentSpec] = (),
+        agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec] = (),
         envs: Mapping[str, str] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
@@ -1525,6 +1525,7 @@ class AgentRole:
     permission: Permission
     skills: tuple[str, ...]
     grant: Any
+    multiple: bool = False
 
 @type_check_only
 class Declared:
@@ -1563,6 +1564,7 @@ class DeclaredAgent:
     permission: dict[str, Any]
     skills: tuple[str, ...]
     clis: tuple[str, ...]
+    multiple: bool = False
 
 @type_check_only
 class DeclaredEnv:

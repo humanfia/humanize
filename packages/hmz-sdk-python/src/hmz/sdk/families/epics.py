@@ -88,7 +88,7 @@ class Frontend:
         flow: str,
         task: str | None = None,
         *,
-        agents: Mapping[str, str] | None = None,
+        agents: Mapping[str, str | Sequence[str]] | None = None,
         envs: Mapping[str, str] | None = None,
         params: Mapping[str, Any] | None = None,
         budget: Mapping[str, Any] | None = None,
@@ -129,7 +129,12 @@ class Frontend:
             "epic.start",
             flow=flow,
             task=task,
-            agents=None if agents is None else dict(agents),
+            agents=None
+            if agents is None
+            else {
+                role: value if isinstance(value, str) else list(value)
+                for role, value in agents.items()
+            },
             envs=None if envs is None else dict(envs),
             params=None if params is None else dict(params),
             budget=None if budget is None else dict(budget),

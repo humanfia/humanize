@@ -116,14 +116,19 @@ def flag_items(
 
 
 def role_items(
-    values: Sequence[str], flag: str, refused: type[SpecError]
+    values: Sequence[str],
+    flag: str,
+    refused: type[SpecError],
+    *,
+    allow_duplicates: bool = False,
 ) -> list[tuple[str, str]]:
     """Every item of every occurrence of a flag that gives roles, with its role.
 
     `-a` and `-e` each give a role what it runs or where it works, as
     `<role>=<what it is given>`: the role is what comes before the first `=`, spaces aside,
     where no `[` comes before that `=` -- one after a `[` is what is given's own, as
-    cursor-agent's `g[context=1m]` -- and is given once across every occurrence of the flag.
+    cursor-agent's `g[context=1m]` -- and is given once across every occurrence of the flag
+    unless `allow_duplicates` is true.
     Only that much is read here, which needs nothing of the machine; what each role is given,
     and an item that gives no role, are its reader's to read.
 
@@ -131,20 +136,22 @@ def role_items(
       values: What each occurrence of the flag was given.
       flag: The flag, as a refusal names it.
       refused: What an empty item, or a role given twice, is refused as.
+      allow_duplicates: Whether the same role may appear more than once.
 
     Returns:
       Each item's role, "" for one that gives none, and the item, in the order they were
       written.
 
     Raises:
-      SpecError: `refused`, for an empty item and for a role given twice.
+      SpecError: `refused`, for an empty item and for a role given twice when
+        `allow_duplicates` is false.
     """
     read: list[tuple[str, str]] = []
     roles: set[str] = set()
     for item in flag_items(values, flag, refused):
         written, given, _ = item.partition("=")
         role = written.strip() if given and "[" not in written else ""
-        if role in roles:
+        if not allow_duplicates and role in roles:
             raise refused(f"{flag}: the role {role!r} is given twice")
         if role:
             roles.add(role)

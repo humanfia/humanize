@@ -44,7 +44,7 @@ log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     import pydantic
 
@@ -206,7 +206,8 @@ class Runner:
         self,
         flow: str | os.PathLike[str] | FlowImpl,
         *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
+        agents: Mapping[str, str | AgentDriver | Sequence[str | AgentDriver]]
+        | Iterable[AgentSpec] = (),
         envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
@@ -312,16 +313,17 @@ class Runner:
         # Humanize's own is told how strictly the run holds its cost limits before anything
         # asks how well a turn of it can be counted: a driver whose turns can be accounted
         # configures them for it.
-        self._agents = agent_drivers(agents_given)
-        for driver in self._agents.values():
+        self._agents: dict[str, Any] = agent_drivers(agents_given)
+        for _, _, driver in _iter_agents(self._agents):
             if isinstance(driver, FlowHarness):
                 driver.strictness = self._strict.level
-        #: The spec each role a driver of Humanize's own fills was given: what every turn of
-        #: its agent is routed from, and what the price list is held against. A driver of any
-        #: other kind says what it spends in dollars itself.
+        #: The spec each role (or indexed slot `role[i]` for sequence roles) a driver of
+        #: Humanize's own fills was given: what every turn of its agent is routed from, and
+        #: what the price list is held against. A driver of any other kind says what it
+        #: spends in dollars itself.
         self._roots: dict[str, AgentSpec] = {
-            role: given.spec if isinstance(given, FlowHarness) else given
-            for role, given in agents_given.items()
+            label: given.spec if isinstance(given, FlowHarness) else given
+            for label, _, given in _iter_agents(agents_given)
             if isinstance(given, AgentSpec | FlowHarness)
         }
         #: Where each pool role's environments are brought up, as `-e` gave it: one is
@@ -360,8 +362,13 @@ class Runner:
     # ------------------------------------------------------------------ what is checked
 
     def _agents_of(
-        self, given: Mapping[str, str | AgentDriver] | Iterable[AgentSpec]
-    ) -> tuple[dict[str, AgentSpec | AgentDriver], dict[str, str]]:
+        self,
+        given: Mapping[str, str | AgentDriver | Sequence[str | AgentDriver]]
+        | Iterable[AgentSpec],
+    ) -> tuple[
+        dict[str, AgentSpec | AgentDriver | list[AgentSpec | AgentDriver]],
+        dict[str, str | list[str]],
+    ]:
         """What each agent role was given, checked, and the spec each was written as.
 
         Raises:
@@ -373,8 +380,8 @@ class Runner:
         from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES
 
         named = self._named
-        drivers: dict[str, AgentSpec | AgentDriver] = {}
-        specs: dict[str, str] = {}
+        drivers: dict[str, AgentSpec | AgentDriver | list[AgentSpec | AgentDriver]] = {}
+        specs: dict[str, str | list[str]] = {}
         for name, given_as in _by_role(given):
             role = self._declared.agent(name)
             if role is None:
@@ -387,59 +394,93 @@ class Runner:
                     f"{named}: {name!r} is assigned automatically by the "
                     "runtime and cannot be set with -a"
                 )
-            if name in drivers:
-                raise Refused(f"{named}: duplicate agent role {name!r}")
-            # A role named by a virtual nous is read in this run's nous book, whichever book its
-            # spec was read in: where the nous starts is the run's to say, as its walks are.
-            written = (
-                given_as.nous
-                if isinstance(given_as, AgentSpec) and given_as.nous
-                else given_as
-            )
-            try:
-                said = (
-                    parse_agents([f"{name}={written}"], rules=self._rules)[0]
-                    if isinstance(written, str)
-                    else written
-                    if isinstance(written, AgentSpec)
-                    else cast("AgentDriver", written)
-                )
-            except SpecError as why:
-                raise Refused(str(why)) from why
-            if isinstance(said, FlowHarness):
-                self._starts(name, said)
-            if isinstance(said, AgentSpec):
-                harness, capabilities = said.harness, HARNESS_CAPABILITIES[said.harness]
+            multiple = bool(getattr(role, "multiple", False))
+            if isinstance(given_as, (list, tuple)):
+                seq_given = cast("Sequence[object]", given_as)
+                if not multiple:
+                    if len(seq_given) > 1:
+                        raise Refused(f"{named}: duplicate agent role {name!r}")
+                    raise Refused(
+                        f"{named}: {name!r} expects a single agent, not a list"
+                    )
+                raw_items: list[object] = list(seq_given)
             else:
-                harness, capabilities = said.harness, said.capabilities
-            if role.harness is not None and harness != role.harness:
-                raise Refused(
-                    f"{named}: {name!r} requires {role.harness}, but got {harness}"
+                if not multiple and name in drivers:
+                    raise Refused(f"{named}: duplicate agent role {name!r}")
+                raw_items = [given_as]
+            if multiple and not raw_items:
+                if not role.required:
+                    drivers.setdefault(name, [])
+                    specs.setdefault(name, [])
+                continue
+            for item in raw_items:
+                # A role named by a virtual nous is read in this run's nous book, whichever
+                # book its spec was read in: where the nous starts is the run's to say, as
+                # its walks are.
+                written = (
+                    item.nous if isinstance(item, AgentSpec) and item.nous else item
                 )
-            if lacking := role.capabilities - capabilities:
-                raise Refused(
-                    f"{named}: {name!r} needs "
-                    f"{', '.join(sorted(one.__name__ for one in lacking))}, "
-                    f"which {harness} does not support"
-                )
-            if (unserved := role.unserved(harness)) is not None:
-                raise Refused(f"{named}: {name!r} {unserved}")
-            if isinstance(said, AgentSpec):
-                saved(said, f"{named}: {name!r}")
-            drivers[name] = said
-            if isinstance(said, AgentSpec):
-                # The concrete nous, which is what the epic's record states, also of a role named by
-                # a virtual one.
-                specs[name] = str(dataclasses.replace(said, nous="")).partition("=")[2]
-            else:
-                account = f"@{said.provider}" if said.provider else ""
-                specs[name] = (
-                    f"{said.harness}{account}/{said.model}:{said.effort or 'auto'}"
-                )
+                try:
+                    said = (
+                        parse_agents([f"{name}={written}"], rules=self._rules)[0]
+                        if isinstance(written, str)
+                        else written
+                        if isinstance(written, AgentSpec)
+                        else cast("AgentDriver", written)
+                    )
+                except SpecError as why:
+                    raise Refused(str(why)) from why
+                if isinstance(said, FlowHarness):
+                    self._starts(name, said)
+                if isinstance(said, AgentSpec):
+                    harness, capabilities = (
+                        said.harness,
+                        HARNESS_CAPABILITIES[said.harness],
+                    )
+                else:
+                    harness, capabilities = said.harness, said.capabilities
+                if role.harness is not None and harness != role.harness:
+                    raise Refused(
+                        f"{named}: {name!r} requires {role.harness}, but got {harness}"
+                    )
+                if lacking := role.capabilities - capabilities:
+                    raise Refused(
+                        f"{named}: {name!r} needs "
+                        f"{', '.join(sorted(one.__name__ for one in lacking))}, "
+                        f"which {harness} does not support"
+                    )
+                if (unserved := role.unserved(harness)) is not None:
+                    raise Refused(f"{named}: {name!r} {unserved}")
+                if isinstance(said, AgentSpec):
+                    saved(said, f"{named}: {name!r}")
+                if isinstance(said, AgentSpec):
+                    # The concrete nous, which is what the epic's record states, also of a
+                    # role named by a virtual one.
+                    spelled_spec = str(dataclasses.replace(said, nous="")).partition(
+                        "="
+                    )[2]
+                else:
+                    account = f"@{said.provider}" if said.provider else ""
+                    spelled_spec = (
+                        f"{said.harness}{account}/{said.model}:{said.effort or 'auto'}"
+                    )
+                if multiple:
+                    cast(
+                        "list[AgentSpec | AgentDriver]", drivers.setdefault(name, [])
+                    ).append(said)
+                    cast("list[str]", specs.setdefault(name, [])).append(spelled_spec)
+                else:
+                    drivers[name] = said
+                    specs[name] = spelled_spec
         if missing := [
             one.name
             for one in self._declared.agents
-            if one.required and not one.auto and one.name not in drivers
+            if one.required
+            and not one.auto
+            and (
+                one.name not in drivers
+                or (bool(getattr(one, "multiple", False)) and not drivers[one.name])
+            )
         ]:
             raise Refused(
                 f"{named} needs an agent for {_roles(missing)}; specify each "
@@ -721,8 +762,8 @@ class Runner:
         return self._declared
 
     @property
-    def agents(self) -> dict[str, AgentDriver]:
-        """The driver each agent role was given, by role."""
+    def agents(self) -> dict[str, Any]:
+        """The driver (or list of drivers for sequence roles) each agent role was given, by role."""
         return dict(self._agents)
 
     @property
@@ -950,8 +991,8 @@ class Runner:
         routes = self._routes()
         said: dict[str, list[tuple[str, Prediction, str]]] = {}
         for role, root in self._roots.items():
-            driver = self._agents[role]
-            declared = self._declared.agent(role)
+            driver = _agent_for(self._agents, role)
+            declared = self._declared.agent(role.partition("[")[0])
             if not isinstance(driver, FlowHarness) or declared is None:
                 continue
             given = root.nous or spec(root.cli, root.model, root.provider, root.effort)
@@ -987,8 +1028,8 @@ class Runner:
 
         dirs, elsewhere, fenceless = self._dirs()
         said: list[str] = []
-        for role, driver in self._agents.items():
-            declared = self._declared.agent(role)
+        for role, base, driver in _iter_agents(self._agents):
+            declared = self._declared.agent(base)
             if not isinstance(driver, FlowHarness) or declared is None:
                 continue
             why = driver.unheld(
@@ -1171,7 +1212,7 @@ class Runner:
         routes: list[_Route] = []
         for role, root in self._roots.items():
             given = root.nous or spec(root.cli, root.model, root.provider, root.effort)
-            driver = self._agents[role]
+            driver = _agent_for(self._agents, role)
             try:
                 reached = nous.reachable(given, self._rules)
             except ValueError as why:
@@ -1216,7 +1257,7 @@ class Runner:
             listener(agent, session, event)
 
         self._watched = True
-        for driver in self._agents.values():
+        for _, _, driver in _iter_agents(self._agents):
             watch = getattr(driver, "watch", None)
             if callable(watch):
                 watch(heard)
@@ -1288,7 +1329,7 @@ class Runner:
             local = self._local or await asyncio.to_thread(local_env, self._workspace)
             # Priced, for its whole life, by the list as it read it as it started: a refresh
             # landing while it goes changes nothing in it.
-            for driver in self._agents.values():
+            for _, _, driver in _iter_agents(self._agents):
                 if isinstance(driver, FlowHarness):
                     driver.prices = self._listing
         except BaseException as why:
@@ -1398,8 +1439,8 @@ class Runner:
             "ai": ai,
             "ref": impl.ref,
             "agents": [
-                drove(role, spec, self._agents[role].name)
-                for role, spec in self._specs.items()
+                drove(label, spec, driver.name)
+                for label, spec, driver in _spec_drivers(self._specs, self._agents)
             ],
             "envs": [f"{role}={spec}" for role, spec in self._places.items()],
             "used": [f"{role}={spec}" for role, spec in self._used.items()],
@@ -1536,7 +1577,13 @@ class Runner:
 
     async def _closed(self, local: EnvDriver | None) -> None:
         """Closes every driver the run was given, and the workspace's, however it ended."""
-        await closed((*self._agents.values(), *self._envs.values(), local))
+        await closed(
+            (
+                *(d for _, _, d in _iter_agents(self._agents)),
+                *self._envs.values(),
+                local,
+            )
+        )
 
     def run(self, task: str, *, outworlder: OutworlderDriver | None = None) -> Any:
         """Runs the flow to its return, on a loop of its own in this thread.
@@ -1808,8 +1855,8 @@ def _about() -> dict[str, object]:
     now = time.monotonic()
     agents: list[dict[str, object]] = []
     for runner in tuple(_GOING):
-        for role, driver in runner.agents.items():
-            declared = runner.declaration.agent(role)
+        for role, base, driver in _iter_agents(runner.agents):
+            declared = runner.declaration.agent(base)
             # The preset, the network and how many rules narrow or widen it -- never the
             # rules' paths, which may name somebody's files.
             may = (
@@ -1883,17 +1930,52 @@ def saved(said: AgentSpec, who: str) -> None:
         )
 
 
+def _iter_agents[T](
+    agents: Mapping[str, T | Sequence[T]],
+) -> Iterator[tuple[str, str, T]]:
+    """Yields `(label, base_role, item)` for scalar and sequence agent role entries."""
+    for role, one in agents.items():
+        if isinstance(one, (list, tuple)):
+            for idx, item in enumerate(cast("Sequence[T]", one)):
+                yield f"{role}[{idx}]", role, item
+        else:
+            yield role, role, cast("T", one)
+
+
+def _agent_for(agents: Mapping[str, Any], label: str) -> Any:
+    """Looks up one driver by its display label (`role` or `role[idx]`)."""
+    if label in agents:
+        return agents[label]
+    base, _, rest = label.partition("[")
+    return agents[base][int(rest[:-1])]
+
+
+def _spec_drivers(
+    specs: Mapping[str, str | list[str]], agents: Mapping[str, Any]
+) -> Iterator[tuple[str, str, AgentDriver]]:
+    """Pairs each role's (or indexed slot's) spec string with its driver."""
+    for role, spec in specs.items():
+        held = agents[role]
+        if isinstance(spec, list):
+            for idx, (one_spec, one_driver) in enumerate(
+                zip(spec, cast("Sequence[AgentDriver]", held), strict=True)
+            ):
+                yield f"{role}[{idx}]", one_spec, one_driver
+        else:
+            yield role, spec, cast("AgentDriver", held)
+
+
 def agent_drivers(
-    given: Mapping[str, AgentSpec | AgentDriver],
+    given: Mapping[str, AgentSpec | AgentDriver | Sequence[AgentSpec | AgentDriver]],
     name: str = "",
     *,
     memory: bool = False,
     fence_backend: str = "",
-) -> dict[str, AgentDriver]:
-    """A driver per agent role, made for each role given a spec.
+) -> dict[str, Any]:
+    """A driver (or list of drivers) per agent role, made for each role given a spec.
 
     Args:
-      given: What each role was given: a spec, or a driver already made.
+      given: What each role was given: a spec, a driver already made, or a sequence of them.
       name: What an agent made here is called, for a chat carried on as the agent its epic
         wrote down, or "" for a codename apiece.
       memory: Whether an agent made here keeps its CLI's own memory across sessions, which a
@@ -1902,7 +1984,7 @@ def agent_drivers(
         `bwrap`, in place of what this machine's settings choose; "" for that.
 
     Returns:
-      A driver per role, which has started nothing.
+      A driver (or list of drivers) per role, which has started nothing.
 
     Raises:
       Refused: For a spec its CLI cannot be configured at.
@@ -1911,12 +1993,19 @@ def agent_drivers(
     from hmz.runtime.flowing.harnesses import open_agent
     from hmz.runtime.flowing.specs import AgentSpec
 
+    def _one(said: AgentSpec | AgentDriver) -> AgentDriver:
+        return (
+            open_agent(said, name, memory=memory, fence_backend=fence_backend)
+            if isinstance(said, AgentSpec)
+            else said
+        )
+
     try:
         return {
             role: (
-                open_agent(said, name, memory=memory, fence_backend=fence_backend)
-                if isinstance(said, AgentSpec)
-                else said
+                [_one(item) for item in cast("Sequence[AgentSpec | AgentDriver]", said)]
+                if isinstance(said, (list, tuple))
+                else _one(cast("AgentSpec | AgentDriver", said))
             )
             for role, said in given.items()
         }

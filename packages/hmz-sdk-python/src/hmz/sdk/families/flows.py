@@ -89,6 +89,8 @@ class AgentRole:
     skills: tuple[str, ...]
     clis: tuple[str, ...]
     """The harnesses installed on the daemon's machine that can fill it."""
+    multiple: bool = False
+    """Whether the role accepts a sequence of agents."""
 
 
 @dataclass(frozen=True)
@@ -236,6 +238,7 @@ def _declared(said: Mapping[str, Any]) -> Declared:
                 dict(one.get("permission") or {}),
                 tuple(one.get("skills") or ()),
                 tuple(one.get("clis") or ()),
+                bool(one.get("multiple", False)),
             )
             for one in said["agents"]
         ),
@@ -264,6 +267,17 @@ def _declared(said: Mapping[str, Any]) -> Declared:
         remembered=dict(said["remembered"]),
         answer=dict(said),
     )
+
+
+def _agent_payload(
+    agents: Mapping[str, str | Sequence[str]] | None,
+) -> dict[str, str | list[str]] | None:
+    if agents is None:
+        return None
+    return {
+        role: value if isinstance(value, str) else list(value)
+        for role, value in agents.items()
+    }
 
 
 class Flows(Family):
@@ -343,7 +357,7 @@ class Flows(Family):
         workspace: str,
         flow: str,
         *,
-        agents: Mapping[str, str] | None = None,
+        agents: Mapping[str, str | Sequence[str]] | None = None,
         envs: Mapping[str, str] | None = None,
         params: Mapping[str, Any] | None = None,
         budget: Mapping[str, Any] | None = None,
@@ -357,7 +371,8 @@ class Flows(Family):
         Args:
           workspace: The workspace.
           flow: The flow, as `list` names it.
-          agents: What each agent role runs, by role, as `-a` writes one after `<role>=`.
+          agents: What each agent role runs, by role, as `-a` writes one after `<role>=`
+            (or a sequence of specs for a `multiple=True` role).
           envs: What each environment role is, likewise with `-e`.
           params: The flow's params, None for its defaults.
           budget: What an epic of it may spend, as a `Budget` is as JSON: at least one limit.
@@ -379,7 +394,7 @@ class Flows(Family):
                 idem=idem,
                 workspace=workspace,
                 flow=flow,
-                agents=None if agents is None else dict(agents),
+                agents=_agent_payload(agents),
                 envs=None if envs is None else dict(envs),
                 params=None if params is None else dict(params),
                 budget=None if budget is None else dict(budget),
@@ -394,7 +409,7 @@ class Flows(Family):
         workspace: str,
         flow: str,
         *,
-        agents: Mapping[str, str] | None = None,
+        agents: Mapping[str, str | Sequence[str]] | None = None,
         envs: Mapping[str, str] | None = None,
         params: Mapping[str, Any] | None = None,
         budget: Mapping[str, Any] | None = None,
@@ -424,7 +439,7 @@ class Flows(Family):
             "flows.check",
             workspace=workspace,
             flow=flow,
-            agents=None if agents is None else dict(agents),
+            agents=_agent_payload(agents),
             envs=None if envs is None else dict(envs),
             params=None if params is None else dict(params),
             budget=None if budget is None else dict(budget),

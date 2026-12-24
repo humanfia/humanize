@@ -192,7 +192,6 @@ def test_a_line_with_no_agent_or_environment_reaches_no_daemon(tmp_path: Path) -
             ["-f", "x", "-e", "x=local/a,x=local/b", "t"],
             "-e: the role 'x' is given twice",
         ),
-        (["-f", "x", "-a", "x=claude/a", "-a", "x=codex/b", "t"], "given twice"),
     ],
 )
 def test_a_line_that_is_not_one_exits_saying_why_before_any_daemon(

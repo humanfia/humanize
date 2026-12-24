@@ -201,3 +201,21 @@ def test_a_default_made_by_a_factory_is_made_empty_of_its_kind() -> None:
     model = params_model(_Made.model_json_schema(schema_generator=_Authored))
 
     assert model().model_dump(mode="json") == _Made().model_dump(mode="json")
+
+
+def test_agent_role_multiple_defaults_false_and_reads_from_answer() -> None:
+    said = Declaration.read(
+        {
+            "name": "chase",
+            "agents": [
+                {"name": "lead", "required": True, "auto": False},
+                {"name": "chasers", "required": True, "auto": False, "multiple": True},
+            ],
+        }
+    )
+
+    assert said.agents == (
+        AgentRole("lead", multiple=False),
+        AgentRole("chasers", multiple=True),
+    )
+    assert AgentRole("plain").multiple is False

@@ -75,6 +75,49 @@ hmz run -f @local/careful -a coder=claude/claude-haiku-4-5 \
 
 *Each role takes its turn as the agent given for it.*
 
+## Sequence roles (multiple agents per role)
+
+A role can accept a variable number of agents by annotating it as `list[X]`, `tuple[X, ...]`, or `Sequence[X]` where `X` is `Agent` or a subclass carrying mixins (not `Outworlder`):
+
+```python
+from collections.abc import Sequence
+
+from hmz.flows import Agent, AgentCollection, GoalCommandAgentMixin, flow
+
+
+class Chaser(Agent, GoalCommandAgentMixin): ...
+
+
+class Agents(AgentCollection):
+    lead: Agent
+    chasers: list[Chaser]
+    reviewers: tuple[Agent, ...] = ()
+    backups: list[Agent] | None = None
+    watchers: Sequence[Agent] = ()
+
+
+@flow
+async def chase(task: str, agents: Agents) -> list[str]:
+    results = []
+    for chaser in agents.chasers:
+        results.append(await chaser.run(f"/goal {task}", session=await chaser.spawn()))
+    return results
+```
+
+- The flow receives the container type it annotated: `list` for `list[X]`, and `tuple` for `tuple[X, ...]` or `Sequence[X]`.
+- Every agent in the sequence is validated against the role's declared harness, mixins, permission, skills, and tools, and gets a distinct trace identity (`chasers[0]`, `chasers[1]`, ...).
+- Optional sequence roles can be written with `list[X] | None = None`, `tuple[X, ...] = ()`, `list[X] = []`, or `NotRequired[list[X]]`.
+- From the command line, repeat `-a` (or comma-separate entries with the same role name) to supply multiple agents in order; scalar roles still refuse duplicate bindings:
+
+```sh
+hmz run -f @local/chase -a lead=claude/claude-opus-4-1 \
+    -a chasers=claude/claude-sonnet-4-5 -a chasers=codex/gpt-5 \
+    -p budget.cost=5 "Find and fix regressions"
+```
+
+- Bare `list`/`tuple`, fixed-length or heterogeneous tuples (`tuple[Agent, Agent]`), and `list[Outworlder]` are rejected with `FlowDefinitionError`.
+- In tests, `run_fake` populates an unassigned required sequence role with a 1-element sequence of scripted fake agents, and accepts explicit lists/tuples of `FakeAgentDriver`s.
+
 ## Ask for a capability
 
 Add a mixin to a role type for anything the flow does beyond `spawn`, `run`, `fork`, `derive` and the universal hooks.

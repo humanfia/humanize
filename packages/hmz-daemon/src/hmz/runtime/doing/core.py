@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
 
     from hmz.coganchor.backends import Profile
     from hmz.flows import Budget, FlowParams
@@ -246,7 +246,8 @@ class Holding(Hmz):
         self,
         flow: str | os.PathLike[str],
         *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
+        agents: Mapping[str, str | AgentDriver | Sequence[str | AgentDriver]]
+        | Iterable[AgentSpec] = (),
         envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
@@ -301,7 +302,8 @@ class Holding(Hmz):
         flow: str | os.PathLike[str],
         task: str,
         *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
+        agents: Mapping[str, str | AgentDriver | Sequence[str | AgentDriver]]
+        | Iterable[AgentSpec] = (),
         envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,

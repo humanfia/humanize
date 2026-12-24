@@ -471,10 +471,19 @@ def _epic_of(shown: _Run | None, kind: str = "flow") -> str:
     return epic.name if epic is not None else ""
 
 
-def _spoken(given: Mapping[str, Any]) -> dict[str, str]:
+def _spoken(given: Mapping[str, Any]) -> dict[str, Any]:
     """What each role was given, as the words `-a` or `-e` would spell it."""
     return {
-        role: said if isinstance(said, str) else str(getattr(said, "spec", said))
+        role: (
+            [
+                one if isinstance(one, str) else str(getattr(one, "spec", one))
+                for one in cast("Sequence[Any]", said)
+            ]
+            if isinstance(said, (list, tuple))
+            else said
+            if isinstance(said, str)
+            else str(getattr(said, "spec", said))
+        )
         for role, said in given.items()
     }
 

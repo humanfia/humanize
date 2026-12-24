@@ -343,7 +343,7 @@ class Flow(Protocol):
         self,
         task: str,
         *,
-        agents: Mapping[str, Agent],
+        agents: Mapping[str, Agent | Sequence[Agent]],
         envs: Mapping[str, Env],
         params: FlowParams,
         budget: Budget | None = None,
@@ -521,18 +521,24 @@ class FlowState(Protocol):
 
 # Agents
 
-class AgentCollection(Mapping[str, Agent]):
+class AgentCollection(Mapping[str, Agent | Sequence[Agent]]):
     """The agent roles of a flow, as annotated attributes of a subclass.
 
-    Each annotation is the role's type; base classes' annotations count too. A role
-    annotated `T | None = None` or `NotRequired[...]` may be left out; every other role
-    must be given, except `Outworlder` roles, which hmz fills. An instance maps each
-    role given or filled to its agent and exposes it as an attribute; a role left out
-    is absent and reads `None`. It cannot be changed.
+    Each annotation is the role's type, or a homogeneous sequence of it (`list[T]`,
+    `tuple[T, ...]`, or `Sequence[T]`, where `T` is `Agent` or a subclass other than
+    `Outworlder`); base classes' annotations count too. A role annotated `T | None = None`,
+    `NotRequired[...]`, or a sequence role with an empty sequence default (`()` or `[]`)
+    may be left out; every other role must be given, except `Outworlder` roles, which hmz
+    fills. An instance maps each role given or filled to its agent (or sequence of agents)
+    and exposes it as an attribute; a role left out is absent and reads its class default
+    (`None`, `()`, or `[]`). It cannot be changed.
     """
 
     def __init__(
-        self, roles: Mapping[str, Agent] | None = None, /, **named: Agent
+        self,
+        roles: Mapping[str, Agent | Sequence[Agent]] | None = None,
+        /,
+        **named: Agent | Sequence[Agent],
     ) -> None: ...
     def __getitem__(self, key: str) -> Any: ...
     def __iter__(self) -> Iterator[str]: ...
