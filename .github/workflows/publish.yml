@@ -155,6 +155,86 @@ jobs:
           path: ${{ runner.temp }}/coganchor/
           if-no-files-found: error
 
+  # hmz-connector, the unified standalone transport connector (stdio, tcp, p2p), built for the 4
+  # Unix platforms and published as GitHub Release tarballs (no longer published to PyPI).
+  connector:
+    name: hmz-connector (${{ matrix.platform }})
+    needs: [plan, suite]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - platform: linux-aarch64
+            runner: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+          - platform: darwin-x86_64
+            runner: macos-latest
+            target: x86_64-apple-darwin
+          - platform: darwin-aarch64
+            runner: macos-latest
+            target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: runner.os == 'Linux'
+        with:
+          enable-cache: false
+
+      - name: Install the toolchain
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup target add "$TARGET"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends perl make
+            uv venv "$RUNNER_TEMP/zig"
+            uv pip install --python "$RUNNER_TEMP/zig" cargo-zigbuild==0.24.1 ziglang==0.16.0
+            echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Build
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          version="$VERSION"
+          perl -0pi -e 's/^version = "0\.0\.0"$/version = "'"$version"'"/m' packages/hmz-connector/Cargo.toml
+          perl -0pi -e 's/(\nname = "hmz-connector"\nversion = )"0\.0\.0"/$1"'"$version"'"/' Cargo.lock
+          grep -qx "version = \"$version\"" packages/hmz-connector/Cargo.toml
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            cargo zigbuild --locked --release -p hmz-connector --target "$TARGET"
+            grep -Eq 'static(ally|-pie) linked' < <(file "target/$TARGET/release/hmz-connector")
+          else
+            cargo build --locked --release -p hmz-connector --target "$TARGET"
+          fi
+          mkdir -p "$RUNNER_TEMP/connector-dist"
+          tar -C "target/$TARGET/release" -czf \
+            "$RUNNER_TEMP/connector-dist/hmz-connector-$version-$PLATFORM.tar.gz" \
+            hmz-connector
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/connector-dist/hmz-connector-*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: connector-${{ matrix.platform }}
+          path: ${{ runner.temp }}/connector-dist/
+          if-no-files-found: error
+
   build:
     needs: [plan, coganchor]
     runs-on: ubuntu-latest
@@ -194,7 +274,7 @@ jobs:
       - name: Stage the daemon's OpenRPC document
         run: cp protocol/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/openrpc.json
 
-      # Stamp lockstep versions across all 11 Python packages and pin first-party subpackage
+      # Stamp lockstep versions across all 8 Python packages and pin first-party subpackage
       # dependencies to `==<PEP440>`, then build every wheel and sdist.
       - name: Build the wheels and the sdists
         env:
@@ -209,9 +289,6 @@ jobs:
               "hmz-core",
               "hmz-coganchor",
               "hmz-daemon",
-              "hmz-connector-stdio",
-              "hmz-connector-tcp",
-              "hmz-connector-p2p",
               "hmz-cli",
               "hmz-tui",
               "hmz-sdk",
@@ -239,7 +316,7 @@ jobs:
                   lines.append(line)
               toml.write_text("".join(lines))
           PY
-          for pkg in hmz hmz-core hmz-coganchor hmz-daemon hmz-connector-stdio hmz-connector-tcp hmz-connector-p2p hmz-cli hmz-tui hmz-sdk hmz-web; do
+          for pkg in hmz hmz-core hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
             uv build --package "$pkg" --no-sources --out-dir dist
           done
 
@@ -463,7 +540,7 @@ jobs:
   # version, and the sha256 of these and of the wheel and the sdist, which the jobs that publish
   # hold what they upload to.
   assemble:
-    needs: [plan, build, desktop, desktop-windows]
+    needs: [plan, build, connector, desktop, desktop-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -476,30 +553,38 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: connector-*
+          merge-multiple: true
+          path: release/
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           name: dist
           path: dist/
 
-      # Exactly the files a release of this version is: the wheel and the sdist; the disk image
-      # and the installer; and the updates, all of them or none (none where the updater's key is
-      # not held). The Windows update goes beside the macOS one in `latest.json`, which offers
-      # only this version, from this release's own files.
+      # Exactly the files a release of this version is: the 8 Python packages' wheels and sdists;
+      # the 4 standalone `hmz-connector` tarballs; the disk image and the installer; and the
+      # updates, all of them or none (none where the updater's key is not held). The Windows
+      # update goes beside the macOS one in `latest.json`, which offers only this version, from
+      # this release's own files.
       - name: The release's files
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           PEP440: ${{ needs.plan.outputs.pep440 }}
         run: |
           tag="v$VERSION" setup="humanize-$VERSION-windows-x64-setup.exe"
-          files="humanize-$VERSION-macos-universal.dmg $setup"
+          connectors="hmz-connector-$VERSION-linux-x86_64.tar.gz hmz-connector-$VERSION-linux-aarch64.tar.gz hmz-connector-$VERSION-darwin-x86_64.tar.gz hmz-connector-$VERSION-darwin-aarch64.tar.gz"
+          files="humanize-$VERSION-macos-universal.dmg $setup $connectors"
           updates="humanize-$VERSION-macos-universal.app.tar.gz $setup.sig latest.json"
           names() { find "$1" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | xargs; }
           held="$(names release)" built="$(names dist)"
           expected="$(
-            for pkg in hmz hmz_core hmz_coganchor hmz_daemon hmz_connector_stdio hmz_connector_tcp hmz_connector_p2p hmz_cli hmz_tui hmz_sdk hmz_web; do
+            for pkg in hmz hmz_core hmz_coganchor hmz_daemon hmz_cli hmz_tui hmz_sdk hmz_web; do
               printf '%s\n' "$pkg-$PEP440-py3-none-any.whl" "$pkg-$PEP440.tar.gz"
             done | sort | xargs
           )"
           if [[ "$built" != "$expected" ]]; then
-            echo "::error::The Python distributions are not exactly the 11 packages at $PEP440: $built"
+            echo "::error::The Python distributions are not exactly the 8 packages at $PEP440: $built"
             exit 1
           fi
           if [[ "$held" != "$(tr ' ' '\n' <<< "$files" | sort | xargs)" \
@@ -578,7 +663,7 @@ jobs:
           fi
           (cd dist && sha256sum --check --strict ../assembled/dist.sha256)
           held="$(
-            for pkg in hmz hmz-core hmz-coganchor hmz-daemon hmz-connector-stdio hmz-connector-tcp hmz-connector-p2p hmz-cli hmz-tui hmz-sdk hmz-web; do
+            for pkg in hmz hmz-core hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
               .github/scripts/release-line.sh pypi "$VERSION" "$pkg"
             done | sed '/^$/d' | sort
           )"
@@ -602,7 +687,7 @@ jobs:
           want="$(sort assembled/dist.sha256)"
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
             held="$(
-              for pkg in hmz hmz-core hmz-coganchor hmz-daemon hmz-connector-stdio hmz-connector-tcp hmz-connector-p2p hmz-cli hmz-tui hmz-sdk hmz-web; do
+              for pkg in hmz hmz-core hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
                 .github/scripts/release-line.sh pypi "$VERSION" "$pkg"
               done | sed '/^$/d' | sort
             )"

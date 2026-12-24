@@ -582,16 +582,13 @@ COMMANDS = {
 
 def _overview() -> int:
     """Prints concise help and installed plugin overview for bare `hmz`."""
-    import importlib.metadata
+    from hmz.reach import connector as connector_bin
 
     from .commands.help import top
 
     print(top(colour=None), end="")
-    connectors = sorted(
-        ep.name for ep in importlib.metadata.entry_points(group="hmz.connectors")
-    )
-    if connectors:
-        print(f"\nInstalled connectors: {', '.join(connectors)}")
+    if connector_bin.found() is not None:
+        print("\nInstalled connectors: p2p, stdio, tcp")
     return 0
 
 

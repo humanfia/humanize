@@ -285,8 +285,8 @@ const CHECKED: &str = " && { hmz connector stdio --help >/dev/null 2>&1 || \
 /// Installs `hmz` of a version, or of the release uv picks where none is given, fetching uv
 /// first where there is none.
 fn installing(version: Option<&str>) -> String {
-    let hmz = version.map_or("hmz[stdio]".to_owned(), |version| {
-        format!("hmz[stdio]=={version}")
+    let hmz = version.map_or("hmz".to_owned(), |version| {
+        format!("hmz=={version}")
     });
     let checked = if version.is_some() { "" } else { CHECKED };
     format!(
@@ -638,9 +638,9 @@ mod tests {
     fn the_scripts_say_what_they_mean_to_sh() {
         // Each read back by sh as it was written.
         let (pinned, latest) = (installing(Some("1.2.3")), installing(None));
-        assert!(pinned.ends_with(" 'hmz[stdio]==1.2.3'"), "{pinned}");
+        assert!(pinned.ends_with(" 'hmz==1.2.3'"), "{pinned}");
         assert!(
-            latest.ends_with(&format!(" 'hmz[stdio]'{CHECKED}")) && !latest.contains("=="),
+            latest.ends_with(&format!(" 'hmz'{CHECKED}")) && !latest.contains("=="),
             "{latest}"
         );
         for script in [PROBE, THERE, &pinned, &latest, IN_WSL, LOCALLY] {

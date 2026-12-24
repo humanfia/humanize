@@ -1,36 +1,47 @@
-"""``hmz connector`` -- run or list transport connectors via ``hmz.connectors`` entry points."""
+"""``hmz connector`` -- delegate transport connectors to the standalone ``hmz-connector`` binary."""
 
 from __future__ import annotations
 
 import argparse
-import importlib.metadata
 import json
+import os
+import subprocess
 import sys
 from typing import Final
 
-from .tree import DONE, UNREAD, missing_plugin
+from hmz.reach import connector as connector_bin
 
-__all__ = ["KNOWN_CONNECTORS", "connector"]
+from .tree import DONE, MISSING, UNREAD
 
-#: Known built-in connector kinds mapped to (package, extra).
-KNOWN_CONNECTORS: Final[dict[str, tuple[str, str]]] = {
-    "stdio": ("hmz-connector-stdio", "stdio"),
-    "tcp": ("hmz-connector-tcp", "tcp"),
-    "p2p": ("hmz-connector-p2p", "p2p"),
-}
+__all__ = ["KNOWN_CONNECTORS", "connector", "missing_connector"]
+
+#: Transport subcommands supported by the standalone `hmz-connector` binary.
+KNOWN_CONNECTORS: Final[tuple[str, ...]] = ("stdio", "tcp", "p2p")
 
 
-def _discovered() -> dict[str, importlib.metadata.EntryPoint]:
-    return {
-        ep.name: ep for ep in importlib.metadata.entry_points(group="hmz.connectors")
-    }
+def missing_connector(command: str, *, as_json: bool = False) -> int:
+    """Reports a missing `hmz-connector` binary and returns exit code 4."""
+    msg = (
+        f"hmz-connector is not installed; {connector_bin.RELEASE_HINT}"
+    )
+    if as_json:
+        print(
+            json.dumps(
+                {"error": {"code": 501, "message": msg}},
+                ensure_ascii=False,
+            )
+        )
+    else:
+        prefix = f"hmz {command}" if command else "hmz"
+        print(f"{prefix}: {msg}", file=sys.stderr)
+    return MISSING
 
 
 def _list(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="hmz connector list",
         allow_abbrev=False,
-        description="List installed transport connectors.",
+        description="List available transport connectors.",
     )
     parser.add_argument(
         "--json", action="store_true", help="print JSON instead of text"
@@ -42,21 +53,22 @@ def _list(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
-    eps = _discovered()
-    all_kinds = sorted(set(KNOWN_CONNECTORS) | set(eps))
+    binary = connector_bin.found()
+    installed = binary is not None
+    binary_str = str(binary) if binary is not None else None
     items = [
         {
             "kind": kind,
-            "installed": kind in eps,
-            "entry_point": eps[kind].value if kind in eps else None,
+            "installed": installed,
+            "binary": binary_str,
         }
-        for kind in all_kinds
+        for kind in sorted(KNOWN_CONNECTORS)
     ]
     if args.json:
         print(json.dumps({"connectors": items}, ensure_ascii=False))
         return DONE
     for item in items:
-        status = "installed" if item["installed"] else "not installed"
+        status = f"installed ({binary_str})" if item["installed"] else "not installed"
         print(f"{item['kind']:<8s} {status}")
     return DONE
 
@@ -66,7 +78,7 @@ def _help_text() -> str:
         "usage: hmz connector <command> [args...]\n\n"
         "Run or inspect transport connectors bridging a controller.\n\n"
         "commands:\n"
-        "  list     list installed transport connectors\n"
+        "  list     list available transport connectors\n"
         "  stdio    bridge stdio to a controller socket or route\n"
         "  tcp      expose a local controller over TLS/TCP\n"
         "  p2p      expose a local controller over peer-to-peer transport\n"
@@ -74,7 +86,7 @@ def _help_text() -> str:
 
 
 def connector(argv: list[str]) -> int:
-    """Runs ``hmz connector <kind> ...``."""
+    """Runs ``hmz connector <kind> ...`` via the standalone ``hmz-connector`` binary."""
     if not argv or argv[0] in ("-h", "--help"):
         print(_help_text(), end="")
         return DONE
@@ -83,36 +95,25 @@ def connector(argv: list[str]) -> int:
     if kind == "list":
         return _list(rest)
 
-    eps = _discovered()
-    ep = eps.get(kind)
-    if ep is None:
-        if kind in KNOWN_CONNECTORS:
-            package, extra = KNOWN_CONNECTORS[kind]
-            return missing_plugin(
-                f"connector {kind}",
-                package,
-                extra,
-                as_json="--json" in rest,
-            )
+    if kind not in KNOWN_CONNECTORS:
         print(
             f"hmz connector: unknown connector {kind!r} (expected one of: "
-            f"{', '.join(sorted({'list', *KNOWN_CONNECTORS, *eps}))})",
+            f"{', '.join(sorted({'list', *KNOWN_CONNECTORS}))})",
             file=sys.stderr,
         )
         return UNREAD
 
-    try:
-        entry = ep.load()
-    except ModuleNotFoundError as missing:
-        if kind in KNOWN_CONNECTORS:
-            package, extra = KNOWN_CONNECTORS[kind]
-            return missing_plugin(
-                f"connector {kind}",
-                package,
-                extra,
-                as_json="--json" in rest,
-            )
-        print(f"hmz connector {kind}: {missing}", file=sys.stderr)
-        return UNREAD
+    binary = connector_bin.found()
+    if binary is None:
+        return missing_connector(f"connector {kind}", as_json="--json" in rest)
 
-    return int(entry(rest))
+    env = dict(os.environ)
+    env.setdefault("HMZ_PYTHON", sys.executable)
+    try:
+        ran = subprocess.run([str(binary), kind, *rest], env=env, check=False)
+    except KeyboardInterrupt:
+        return 130
+    except OSError as why:
+        print(f"hmz connector {kind}: failed to run {binary}: {why}", file=sys.stderr)
+        return 1
+    return int(ran.returncode)

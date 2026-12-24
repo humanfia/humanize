@@ -1,4 +1,4 @@
-# The root of the repository, as a uv workspace: the 11 Python packages live flat under
+# The root of the repository, as a uv workspace: the 8 Python packages live flat under
 # `packages/`, each with its own pyproject.toml, and this file holds what every check of the
 # repository shares -- the tools the development environment has, and how each of them reads the
 # tree. Not a package itself: `uv sync` here installs the members, and `uv.lock` beside this file
@@ -9,9 +9,6 @@ members = [
     "packages/hmz-core",
     "packages/hmz-coganchor",
     "packages/hmz-daemon",
-    "packages/hmz-connector-stdio",
-    "packages/hmz-connector-tcp",
-    "packages/hmz-connector-p2p",
     "packages/hmz-cli",
     "packages/hmz-tui",
     "packages/hmz-sdk-python",
@@ -23,9 +20,6 @@ hmz = { workspace = true }
 hmz-core = { workspace = true }
 hmz-coganchor = { workspace = true }
 hmz-daemon = { workspace = true }
-hmz-connector-stdio = { workspace = true }
-hmz-connector-tcp = { workspace = true }
-hmz-connector-p2p = { workspace = true }
 hmz-cli = { workspace = true }
 hmz-tui = { workspace = true }
 hmz-sdk = { workspace = true }
@@ -74,11 +68,6 @@ testpaths = [
     "packages/hmz-coganchor/tests/integration",
     "packages/hmz-daemon/tests/unit",
     "packages/hmz-daemon/tests/integration",
-    "packages/hmz-connector-stdio/tests/unit",
-    "packages/hmz-connector-tcp/tests/unit",
-    "packages/hmz-connector-tcp/tests/integration",
-    "packages/hmz-connector-p2p/tests/unit",
-    "packages/hmz-connector-p2p/tests/integration",
     "packages/hmz-cli/tests/unit",
     "packages/hmz-cli/tests/integration",
     "packages/hmz-tui/tests/unit",
@@ -116,9 +105,6 @@ src = [
     "packages/hmz-core/src",
     "packages/hmz-coganchor/src",
     "packages/hmz-daemon/src",
-    "packages/hmz-connector-stdio/src",
-    "packages/hmz-connector-tcp/src",
-    "packages/hmz-connector-p2p/src",
     "packages/hmz-cli/src",
     "packages/hmz-tui/src",
     "packages/hmz-sdk-python/src",
@@ -224,11 +210,8 @@ ignore = [
 "packages/hmz-daemon/src/hmz/daemon/api/__init__.py" = ["E501"]
 # What a command line writes, it prints.
 "packages/hmz-cli/src/hmz/cli/**" = ["T201"]
-# And so does the daemon process `hmz ctl run` hands its line to, and the standalone connectors.
+# And so does the daemon process `hmz ctl run` hands its line to.
 "packages/hmz-daemon/src/hmz/daemon/serving.py" = ["T201"]
-"packages/hmz-connector-stdio/src/hmz/connector_stdio/__init__.py" = ["T201"]
-"packages/hmz-connector-tcp/src/hmz/connector_tcp/__init__.py" = ["T201"]
-"packages/hmz-connector-p2p/src/hmz/connector_p2p/__init__.py" = ["T201"]
 # And so does a flow: what it prints is what its run shows whoever is watching. The stand-in
 # loops are written the way anybody's flow is, against what the flow API hands every one of
 # them: the params and context a flow is called with whether or not it reads them, and a
@@ -266,12 +249,6 @@ include = [
     "packages/hmz-coganchor/tests/integration",
     "packages/hmz-daemon/src",
     "packages/hmz-daemon/tests",
-    "packages/hmz-connector-stdio/src",
-    "packages/hmz-connector-stdio/tests",
-    "packages/hmz-connector-tcp/src",
-    "packages/hmz-connector-tcp/tests",
-    "packages/hmz-connector-p2p/src",
-    "packages/hmz-connector-p2p/tests",
     "packages/hmz-cli/src",
     "packages/hmz-cli/tests",
     "packages/hmz-tui/src",
@@ -295,9 +272,6 @@ extraPaths = [
     "packages/hmz-core/src",
     "packages/hmz-coganchor/src",
     "packages/hmz-daemon/src",
-    "packages/hmz-connector-stdio/src",
-    "packages/hmz-connector-tcp/src",
-    "packages/hmz-connector-p2p/src",
     "packages/hmz-cli/src",
     "packages/hmz-tui/src",
     "packages/hmz-sdk-python/src",
@@ -319,9 +293,6 @@ extraPaths = [
     "packages/hmz-core/src",
     "packages/hmz-coganchor/src",
     "packages/hmz-daemon/src",
-    "packages/hmz-connector-stdio/src",
-    "packages/hmz-connector-tcp/src",
-    "packages/hmz-connector-p2p/src",
     "packages/hmz-cli/src",
     "packages/hmz-tui/src",
     "packages/hmz-sdk-python/src",
@@ -351,24 +322,6 @@ extraPaths = [
     "packages/hmz-coganchor/src",
     "packages/hmz-daemon/src",
 ]
-reportPrivateUsage = "error"
-reportUnusedFunction = "none"
-
-[[tool.pyright.executionEnvironments]]
-root = "packages/hmz-connector-stdio/tests"
-extraPaths = [".", "packages/hmz-core/src", "packages/hmz-connector-stdio/src"]
-reportPrivateUsage = "error"
-reportUnusedFunction = "none"
-
-[[tool.pyright.executionEnvironments]]
-root = "packages/hmz-connector-tcp/tests"
-extraPaths = [".", "packages/hmz-core/src", "packages/hmz-connector-tcp/src"]
-reportPrivateUsage = "error"
-reportUnusedFunction = "none"
-
-[[tool.pyright.executionEnvironments]]
-root = "packages/hmz-connector-p2p/tests"
-extraPaths = [".", "packages/hmz-core/src", "packages/hmz-connector-p2p/src"]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"
 

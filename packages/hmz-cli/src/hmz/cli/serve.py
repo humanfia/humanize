@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import importlib.metadata
 import importlib.util
+import os
 import signal
 import subprocess
 import sys
@@ -14,7 +14,9 @@ import time
 from dataclasses import dataclass
 from typing import cast
 
-from .connector import KNOWN_CONNECTORS
+from hmz.reach import connector as connector_bin
+
+from .connector import missing_connector
 from .tree import DONE, REFUSED, missing_plugin
 
 __all__ = ["serve"]
@@ -69,11 +71,6 @@ def _controller_running() -> bool:
     except OSError:
         return False
     return True
-
-
-def _has_connector(kind: str) -> bool:
-    eps = {ep.name for ep in importlib.metadata.entry_points(group="hmz.connectors")}
-    return kind in eps
 
 
 def _terminate_children(children: list[_Child]) -> None:
@@ -151,23 +148,21 @@ def serve(argv: list[str]) -> int:
         if spec not in explicit_specs:
             config_specs.append(spec)
 
-    # Explicit --listen specs require their connector plugin to be installed.
+    binary = connector_bin.found()
+
+    # Explicit --listen specs require the standalone `hmz-connector` binary.
     for spec in explicit_specs:
-        kind = _connector_kind(spec)
-        if not _has_connector(kind):
-            pkg, extra = KNOWN_CONNECTORS[kind]
-            return missing_plugin(f"serve --listen {spec}", pkg, extra)
+        if binary is None:
+            return missing_connector(f"serve --listen {spec}")
 
     active_specs: list[str] = list(explicit_specs)
     for spec in config_specs:
-        kind = _connector_kind(spec)
-        if _has_connector(kind):
+        if binary is not None:
             active_specs.append(spec)
         elif not args.quiet:
-            pkg, extra = KNOWN_CONNECTORS[kind]
             print(
-                f"hmz serve: skipping configured listener {spec!r}: {pkg} is not installed "
-                f"(install with: uv tool install 'hmz[{extra}]')",
+                f"hmz serve: skipping configured listener {spec!r}: "
+                f"`hmz-connector` binary is not installed ({connector_bin.RELEASE_HINT})",
                 file=sys.stderr,
             )
 
@@ -182,12 +177,13 @@ def serve(argv: list[str]) -> int:
             )
         )
 
-    for spec in active_specs:
-        kind = _connector_kind(spec)
-        cmd = [sys.executable, "-m", "hmz", "connector", kind]
-        if kind == "tcp":
-            cmd.append(spec.removeprefix("tcp://"))
-        children.append(_Child(name=f"connector-{kind}", argv=cmd))
+    if binary is not None:
+        for spec in active_specs:
+            kind = _connector_kind(spec)
+            cmd = [str(binary), kind]
+            if kind == "tcp":
+                cmd.append(spec.removeprefix("tcp://"))
+            children.append(_Child(name=f"connector-{kind}", argv=cmd))
 
     stopping = False
 
@@ -201,6 +197,9 @@ def serve(argv: list[str]) -> int:
         signal.signal(signal.SIGINT, _stop)
         signal.signal(signal.SIGTERM, _stop)
 
+    child_env = dict(os.environ)
+    child_env.setdefault("HMZ_PYTHON", sys.executable)
+
     try:
         while not stopping:
             now = time.monotonic()
@@ -212,6 +211,7 @@ def serve(argv: list[str]) -> int:
                             child.proc = subprocess.Popen(
                                 child.argv,
                                 stdout=subprocess.PIPE if is_connector else None,
+                                env=child_env,
                             )
                             if is_connector:
                                 threading.Thread(

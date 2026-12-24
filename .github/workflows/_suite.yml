@@ -110,19 +110,6 @@ jobs:
               - packages/hmz-coganchor/src/hmz/**
               - packages/hmz-coganchor/tests/unit/**
               - tests/support/coganchor/**
-            unit-hmz-connector-p2p:
-              - *unit
-              - packages/hmz-connector-p2p/src/hmz/**
-              - packages/hmz-connector-p2p/tests/unit/**
-            unit-hmz-connector-stdio:
-              - *unit
-              - packages/hmz-core/src/hmz/reach/**
-              - packages/hmz-connector-stdio/src/hmz/**
-              - packages/hmz-connector-stdio/tests/unit/**
-            unit-hmz-connector-tcp:
-              - *unit
-              - packages/hmz-connector-tcp/src/hmz/**
-              - packages/hmz-connector-tcp/tests/unit/**
             unit-hmz-core:
               - *unit
               - packages/hmz-core/src/hmz/**
@@ -167,20 +154,11 @@ jobs:
               - *shared
               - packages/hmz-core/src/hmz/{reach,rpc,trust}/**
               - packages/hmz-coganchor/**
+              - packages/hmz-net/**
               - Cargo.toml
               - Cargo.lock
               - protocol/coganchor/openrpc.json
               - tests/support/doubles_anchor.py
-            pkg-hmz-connector-p2p:
-              - *shared
-              - packages/hmz-core/src/hmz/{reach,rpc,trust}/**
-              - packages/hmz-connector-p2p/src/hmz/**
-              - packages/hmz-connector-p2p/tests/integration/**
-            pkg-hmz-connector-tcp:
-              - *shared
-              - packages/hmz-core/src/hmz/{reach,rpc,trust}/**
-              - packages/hmz-connector-tcp/src/hmz/**
-              - packages/hmz-connector-tcp/tests/integration/**
             pkg-hmz-core:
               - *shared
               - packages/hmz-core/src/hmz/**
@@ -192,7 +170,8 @@ jobs:
               - packages/hmz-daemon/src/hmz/**
               - packages/hmz-daemon/tests/integration/**
               - packages/hmz-core/src/hmz/{migration,reach,rpc,trust}/**
-              - packages/hmz-connector-stdio/src/hmz/**
+              - packages/hmz-connector/**
+              - packages/hmz-net/**
               - packages/hmz-coganchor/**
               - Cargo.toml
               - Cargo.lock
@@ -216,11 +195,10 @@ jobs:
             integration-daemon:
               - *shared
               - *kernel
-              # The standalone connectors that `hmz serve` supervises beside `hmz ctl`.
+              # The standalone Rust connector that `hmz serve` supervises beside `hmz ctl`.
               - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-connector-stdio/src/hmz/connector_stdio/**
-              - packages/hmz-connector-tcp/src/hmz/connector_tcp/**
-              - packages/hmz-connector-p2p/src/hmz/connector_p2p/**
+              - packages/hmz-connector/**
+              - packages/hmz-net/**
               - packages/hmz-daemon/src/hmz/daemon/**
               - packages/hmz-core/src/hmz/{migration,reach,rpc,trust}/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
@@ -278,14 +256,15 @@ jobs:
               - protocol/harnessdriver/**
               - tests/integration/stubtest_allowlist_*.txt
               - packages/hmz-coganchor/src/**
+              - packages/hmz-connector/src/**
+              - packages/hmz-net/src/**
               - packages/hmz-desktop/src-tauri/src/**
               - tools/cli_reference.py
               # test_core_protocol_versions.py holds every copy of a protocol's version to what
               # the script writes from its owner (packages/hmz*/src/hmz/** and packages/hmz-coganchor/src/** above).
               - tools/protocol_versions.py
               - protocol/daemon/asyncapi.yaml
-              - protocol/connector-tcp/asyncapi.yaml
-              - protocol/connector-p2p/asyncapi.yaml
+              - protocol/connector/asyncapi.yaml
               - protocol/web/openapi.yaml
               - protocol/coganchor/openrpc.json
               - protocol/coganchor/control.openrpc.json
@@ -332,9 +311,8 @@ jobs:
               - packages/hmz-cli/src/hmz/cli/**
               - packages/hmz-daemon/src/hmz/daemon/**
               - packages/hmz-core/src/hmz/{reach,rpc,trust}/**
-              - packages/hmz-connector-stdio/src/hmz/connector_stdio/**
-              - packages/hmz-connector-tcp/src/hmz/connector_tcp/**
-              - packages/hmz-connector-p2p/src/hmz/{connector_p2p,p2p}/**
+              - packages/hmz-connector/**
+              - packages/hmz-net/**
               # hmz.rpc serves rpc.discover and checks every call against it.
               - protocol/daemon/openrpc.json
               - tests/integration/*_reach*.py
@@ -358,6 +336,8 @@ jobs:
               - pnpm-lock.yaml
             coganchor:
               - packages/hmz-coganchor/**
+              - packages/hmz-connector/**
+              - packages/hmz-net/**
               # The Cargo workspace it is built in.
               - Cargo.toml
               - Cargo.lock
@@ -431,11 +411,9 @@ jobs:
                 core: {ubuntu: 55, macos: 100}
                 pkg-hmz-core: {ubuntu: 5, macos: 8}
                 pkg-hmz-cli: {ubuntu: 5, macos: 8}
-                pkg-hmz-connector-p2p: {ubuntu: 3, macos: 5}
-                pkg-hmz-connector-tcp: {ubuntu: 3, macos: 5}
             macos:
               - [pkg-hmz-daemon, agents, pkg-hmz-coganchor, anchor, daemon]
-              - [tui, unit, core, pkg-hmz-core, pkg-hmz-cli, pkg-hmz-connector-p2p, pkg-hmz-connector-tcp, reach, web]
+              - [tui, unit, core, pkg-hmz-core, pkg-hmz-cli, reach, web]
         run: |
           set -euo pipefail
           case "$MODE" in
@@ -594,7 +572,7 @@ jobs:
       - name: Build the wheels and the sdists
         if: ${{ !cancelled() }}
         run: |
-          for pkg in hmz hmz-core hmz-coganchor hmz-daemon hmz-connector-stdio hmz-connector-tcp hmz-connector-p2p hmz-cli hmz-tui hmz-sdk hmz-web; do
+          for pkg in hmz hmz-core hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
             uv build --package "$pkg" --no-sources --out-dir dist
           done
 
@@ -637,8 +615,10 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: coganchor-built
         with:
-          path: target/debug/coganchor
-          key: coganchor-debug-${{ runner.os == 'Linux' && 'static-' || '' }}${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**') }}
+          path: |
+            target/debug/coganchor
+            target/debug/hmz-connector
+          key: coganchor-debug-${{ runner.os == 'Linux' && 'static-' || '' }}${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-net/Cargo.toml', 'packages/hmz-net/src/**', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.coganchor-built.outputs.cache-hit != 'true'
@@ -689,8 +669,10 @@ jobs:
         id: coganchor-built
         if: ${{ matrix.suites != 'unit' }}
         with:
-          path: target/debug/coganchor
-          key: coganchor-debug-${{ runner.os == 'Linux' && 'static-' || '' }}${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**') }}
+          path: |
+            target/debug/coganchor
+            target/debug/hmz-connector
+          key: coganchor-debug-${{ runner.os == 'Linux' && 'static-' || '' }}${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-net/Cargo.toml', 'packages/hmz-net/src/**', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ matrix.suites != 'unit' && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -930,20 +912,20 @@ jobs:
           python-version: "3.13"
 
       - name: cargo build, as the test shards build
-        run: cargo build --locked -p coganchor
+        run: cargo build --locked -p coganchor -p hmz-connector
 
       - name: cargo fmt --check
-        run: cargo fmt --check -p coganchor
+        run: cargo fmt --check -p hmz-net -p coganchor -p hmz-connector
 
       - name: cargo clippy
-        run: cargo clippy --locked -p coganchor --all-targets -- -D warnings
+        run: cargo clippy --locked -p hmz-net -p coganchor -p hmz-connector --all-targets -- -D warnings
 
       # The Landlock fence tests that check a fence's pseudo-terminals, Linux's alone, require
       # here a fence with none of its own: the runner's AppArmor holds user namespaces back.
       - name: cargo test
         env:
           HMZ_LANDLOCK_TERMINALS: withheld
-        run: cargo test --locked -p coganchor
+        run: cargo test --locked -p hmz-net -p coganchor -p hmz-connector
 
       # Those tests again where an ordinary user may make namespaces, requiring a devpts of the
       # fence's own: a sysctl that did not take fails them.

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib.metadata
 import importlib.util
 import json
 import shutil
@@ -23,9 +22,6 @@ def _check_packages() -> dict[str, Any]:
         "daemon": importlib.util.find_spec("hmz.daemon.serving") is not None,
         "tui": importlib.util.find_spec("hmz.tui") is not None,
         "web": importlib.util.find_spec("hmz.web") is not None,
-        "connector-stdio": importlib.util.find_spec("hmz.connector_stdio") is not None,
-        "connector-tcp": importlib.util.find_spec("hmz.connector_tcp") is not None,
-        "connector-p2p": importlib.util.find_spec("hmz.connector_p2p") is not None,
     }
     present = [name for name, ok in optional.items() if ok]
     return {
@@ -38,16 +34,22 @@ def _check_packages() -> dict[str, Any]:
 
 
 def _check_connectors() -> dict[str, Any]:
-    eps = sorted(
-        ep.name for ep in importlib.metadata.entry_points(group="hmz.connectors")
-    )
+    from hmz.reach import connector as connector_bin
+
+    binary = connector_bin.found()
+    if binary is not None:
+        return {
+            "name": "connectors",
+            "status": "ok",
+            "detail": f"hmz-connector found at {binary} (stdio, tcp, p2p)",
+            "path": str(binary),
+            "connectors": ["p2p", "stdio", "tcp"],
+        }
     return {
         "name": "connectors",
-        "status": "ok" if eps else "warn",
-        "detail": (
-            f"registered: {', '.join(eps)}" if eps else "no connectors registered"
-        ),
-        "connectors": eps,
+        "status": "warn",
+        "detail": "hmz-connector binary not found on PATH",
+        "connectors": [],
     }
 
 

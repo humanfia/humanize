@@ -600,9 +600,6 @@ _CHECKED = (
     "exit 1; }; }"
 )
 
-#: The p2p carrier, handed off to by name: it ships with hmz-connector-p2p.
-_P2P = "hmz.p2p"
-
 #: How long, in seconds, `ssh` may take to connect for the probe and the install, which ask
 #: nobody anything, since nobody is at a terminal to answer.
 _CONNECTING = 20.0
@@ -950,17 +947,6 @@ class Client:
         self.close()
 
 
-def _ice() -> list[dict[str, Any]]:
-    """The STUN and TURN servers the settings file names, which a `p2p` route meets through."""
-    from hmz import settings
-
-    servers: object = settings.read().get("ice_servers")
-    listed = cast("list[object]", servers) if isinstance(servers, list) else []
-    return [
-        dict(cast("dict[str, Any]", one)) for one in listed if isinstance(one, dict)
-    ]
-
-
 def _secured(
     route: Route, secret: str, name: str, opened: Callable[[Pipe], None]
 ) -> tuple[Pipe, float]:
@@ -995,22 +981,31 @@ def _secured(
 
     key = Secret.read(secret)
     if route.kind == "p2p":
-        import importlib
+        import json
 
-        try:
-            p2p = importlib.import_module(_P2P)
-        except ModuleNotFoundError as missing:
-            if missing.name != _P2P and not (missing.name or "").startswith(f"{_P2P}."):
-                raise
+        from hmz.reach import connector as connector_bin
+        from hmz.reach.pipes import ProcessPipe
+
+        binary = connector_bin.found()
+        if binary is None:
             msg = (
-                "hmz-connector-p2p is not installed; "
-                "install with: uv tool install 'hmz[p2p]'"
+                "`hmz-connector` binary is not installed; "
+                f"{connector_bin.RELEASE_HINT}"
             )
-            raise ValueError(msg) from None
-
-        pipe = p2p.dial(key, _ice(), OPENING)
-    else:
-        pipe = dial(route, timeout=OPENING)
+            raise ValueError(msg)
+        proc = subprocess.Popen(
+            [str(binary), "stdio", "--route", "p2p"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert proc.stdin is not None  # noqa: S101
+        proc.stdin.write((json.dumps({"secret": key.text}) + "\n").encode("utf-8"))
+        proc.stdin.flush()
+        pipe = ProcessPipe(proc, trusted=False)
+        opened(pipe)
+        return pipe, until
+    pipe = dial(route, timeout=OPENING)
     opened(pipe)
     # Its 30 seconds include the handshake.
     late = threading.Event()
@@ -1268,7 +1263,7 @@ class _Remote:
         there = found.get("hmz", "")
         pinned = self._version != "0.0.0"
         wanted = f"hmz {self._version}" if pinned else "hmz"
-        named = f"hmz[stdio]=={self._version}" if pinned else "hmz[stdio]"
+        named = f"hmz=={self._version}" if pinned else "hmz"
         if not there:
             self._asked()
         elif not pinned or there == self._version:
