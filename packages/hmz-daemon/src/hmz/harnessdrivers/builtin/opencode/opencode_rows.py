@@ -1,13 +1,9 @@
 """The session store opencode and mimocode share, read as sessions.
 
-Two of the CLIs Humanize drives keep everything they record in one SQLite database
-rather than a file per session, and they keep it in the same three tables, because
-one is a fork of the other: `session` is the conversation, `message` is a turn of
-it, and `part` is what a turn was made of, each holding its own JSON in a text
-column. `part` is identical between them; `message` differs by a column neither
-reader reads; and `session` differs by a handful the fork dropped, which is why
-every column past the two that identify a conversation is read only where it is
-there.
+OpenCode 1 and MiMo Code use `session`, `message` and `part`. OpenCode 2 uses
+`session_v2`, `session_message` and `session_part`: the prompt is on the user
+message itself, and messages and their parts have explicit sequence numbers.
+Only assistant messages are model calls; the idle records between turns are not.
 
 Read-only and as a snapshot. The database belongs to whatever process is running,
 which may be writing to it while this reads; opened `mode=ro` so nothing here can
@@ -34,6 +30,7 @@ from __future__ import annotations
 import json
 import pathlib
 import sqlite3
+from contextlib import closing
 from typing import Any, cast
 
 from hmz.harnessdrivers.engine import (
@@ -43,6 +40,7 @@ from hmz.harnessdrivers.engine import (
     mapping,
     reached,
     summarize,
+    text_of,
     title_of,
     truncate,
     wanted,
@@ -81,31 +79,21 @@ def collect(
     Returns:
         One session per conversation, with sub-sessions linked to their parent.
     """
-    path = home / database
-    if not reached(path):
-        # Only a regular file reached through no link: the home is one an agent's fence may
-        # write, and a link left there is no store of the CLI's.
-        return []
     try:
-        # `mode=ro` rather than a copy: the database is opencode's own and may be
-        # being written to, and nothing here may be what alters it.
-        connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+        with closing(open_readonly(home / database)) as connection:
+            connection.execute("begin")
+            v2, rows = session_rows(connection)
+            collected = [
+                _session(
+                    connection, row, window, backend=backend, database=database, v2=v2
+                )
+                for row in rows
+                if _kept(row, workspace, sessions, backend=backend)
+            ]
     except sqlite3.Error:
         # A database half-written, or one this build of SQLite will not open, is
         # a backend with nothing to say rather than a trace that stops.
         return []
-    connection.row_factory = sqlite3.Row
-    try:
-        rows = _rows(connection)
-        collected = [
-            _session(connection, row, window, backend=backend, database=database)
-            for row in rows
-            if _kept(row, workspace, sessions, backend=backend)
-        ]
-    except sqlite3.Error:
-        return []
-    finally:
-        connection.close()
     held = {session.key for session in collected}
     for session in collected:
         if session.parent not in held:
@@ -113,14 +101,37 @@ def collect(
     return collected
 
 
-def _rows(connection: sqlite3.Connection) -> list[sqlite3.Row]:
-    """Every session the database holds, oldest first.
+def open_readonly(path: pathlib.Path) -> sqlite3.Connection:
+    """Read the live WAL if present; never create sidecars for a closed store."""
+    if not reached(path):
+        raise sqlite3.OperationalError("No regular session database")
+    uri = f"{path.as_uri()}?mode=ro"
+    # SQLite can create both files even with mode=ro. Only open a live store
+    # with locking when both are already there and reached through no link.
+    if not all(reached(path.with_name(path.name + ext)) for ext in ("-wal", "-shm")):
+        uri += "&immutable=1"
+    connection = sqlite3.connect(uri, uri=True)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
+def session_rows(connection: sqlite3.Connection) -> tuple[bool, list[sqlite3.Row]]:
+    """Whether this is a v2 store, and every session it holds, oldest first.
 
     Every column rather than the ones wanted by name: the fork dropped a handful
     of them, and a query naming one of those is a backend that reads back as
     having no sessions at all rather than one missing a field.
     """
-    return list(connection.execute("select * from session order by time_created"))
+    v2 = connection.execute(
+        "select 1 from sqlite_master where type = 'table' and name = 'session_v2'"
+    ).fetchone()
+    if v2:
+        return True, list(
+            connection.execute("select * from session_v2 order by time_created")
+        )
+    return False, list(
+        connection.execute("select * from session order by time_created")
+    )
 
 
 def _kept(
@@ -146,18 +157,20 @@ def _session(
     *,
     backend: str,
     database: str,
+    v2: bool,
 ) -> Session:
     """One conversation, as the rows that make it up."""
     ident = str(row["id"])
-    actions = _actions(connection, ident, window)
+    actions = _actions(connection, ident, window, v2=v2)
     held = row.keys()
     info: dict[str, Any] = {"database": database, "cwd": _held(row, "directory")}
     for name in ("version", "agent"):
         if name in held and row[name] is not None:
             info[name] = row[name]
     model = mapping(_json(_held(row, "model")))
-    if model.get("modelID"):
-        info["model"] = model["modelID"]
+    name = model.get("id" if v2 else "modelID")
+    if name:
+        info["model"] = name
         info["provider"] = model.get("providerID")
     else:
         # The fork keeps no model on the conversation, so what it ran at is what
@@ -202,30 +215,38 @@ def _opened(actions: list[Action]) -> dict[str, Any]:
 
 
 def _actions(
-    connection: sqlite3.Connection, ident: str, window: tuple[float, float]
+    connection: sqlite3.Connection, ident: str, window: tuple[float, float], *, v2: bool
 ) -> list[Action]:
     """Every slice of one conversation, in the order its rows were written."""
     parts: dict[str, list[sqlite3.Row]] = {}
-    for part in connection.execute(
-        "select message_id, time_created, data from part "
-        "where session_id = ? order by time_created",
-        (ident,),
-    ):
+    part_query = (
+        "select message_id, time_created, time_updated, type, data from session_part "
+        "where session_id = ? order by message_id, ordinal"
+        if v2
+        else "select message_id, time_created, data from part "
+        "where session_id = ? order by time_created"
+    )
+    for part in connection.execute(part_query, (ident,)):
         parts.setdefault(str(part["message_id"]), []).append(part)
 
     actions: list[Action] = []
-    for message in connection.execute(
-        "select id, time_created, time_updated, data from message "
-        "where session_id = ? order by time_created",
-        (ident,),
-    ):
+    message_query = (
+        "select id, time_created, time_updated, type, data from session_message "
+        "where session_id = ? and type in ('user', 'assistant') order by seq"
+        if v2
+        else "select id, time_created, time_updated, data from message "
+        "where session_id = ? order by time_created"
+    )
+    for message in connection.execute(message_query, (ident,)):
         at = _when(message["time_created"])
         if at is None or not window[0] <= at <= window[1]:
             continue
         held = mapping(_json(message["data"]))
         ended = _when(message["time_updated"]) or at
-        if held.get("role") == "user":
-            prompt = _said(parts.get(str(message["id"]), []))
+        role = message["type"] if v2 else held.get("role")
+        blocks = parts.get(str(message["id"]), [])
+        if role == "user":
+            prompt = text_of(held.get("text")) if v2 else _said(blocks)
             actions.append(
                 Action(
                     f"turn: {summarize(prompt)}",
@@ -236,7 +257,7 @@ def _actions(
                 )
             )
             continue
-        actions.extend(_answered(held, parts.get(str(message["id"]), []), at, ended))
+        actions.extend(_answered(held, blocks, at, ended))
     return actions
 
 
@@ -244,14 +265,15 @@ def _answered(
     message: dict[str, Any], parts: list[sqlite3.Row], at: float, ended: float
 ) -> list[Action]:
     """One assistant turn: the call it was billed for, and what it emitted."""
+    model = mapping(message.get("model"))
     think = Action(
         "think",
         "llm",
         at,
         ended,
         {
-            "model": message.get("modelID"),
-            "provider": message.get("providerID"),
+            "model": message.get("modelID") or model.get("id"),
+            "provider": message.get("providerID") or model.get("providerID"),
             # What the message itself says it cost, which is what opencode bills
             # a turn by -- read once here rather than once per `step-finish`, so
             # that a turn is counted once however many steps it took.
@@ -261,10 +283,11 @@ def _answered(
     actions: list[Action] = [think]
     for part in parts:
         held = mapping(_json(part["data"]))
-        kind = held.get("type")
+        kind = _held(part, "type") or held.get("type")
         if kind in _BRACKETS:
             continue
         started = _when(part["time_created"]) or at
+        done = _when(_held(part, "time_updated")) or ended
         if kind == "reasoning":
             body = str(held.get("text") or "")
             if body:
@@ -279,21 +302,21 @@ def _answered(
                 Action(
                     f"say: {summarize(body)}",
                     "message",
-                    *_between(held, started, ended),
+                    *_between(held, started, done),
                     {"text": truncate(body)},
                 )
             )
             continue
         if kind == "tool":
-            actions.append(_called(held, started, ended))
+            actions.append(_called(held, started, done))
     return actions
 
 
 def _called(held: dict[str, Any], started: float, ended: float) -> Action:
     """One tool call, which opencode records whole rather than in two rows."""
     state = mapping(held.get("state"))
-    named = str(held.get("tool") or "tool")
-    begun, done = _between(state, started, ended)
+    named = str(held.get("tool") or held.get("name") or "tool")
+    begun, done = _between(state if "time" in state else held, started, ended)
     args: dict[str, Any] = {
         "tool": named,
         "input": truncate(state.get("input")),
@@ -301,6 +324,8 @@ def _called(held: dict[str, Any], started: float, ended: float) -> Action:
     }
     if state.get("output") is not None:
         args["output"] = truncate(str(state.get("output")))
+    elif state.get("content") is not None:
+        args["output"] = truncate(text_of(state["content"]))
     if state.get("error"):
         args["error"] = truncate(state.get("error"))
     # Written in one row, so a call with no ending is one that had not finished
@@ -313,8 +338,8 @@ def _called(held: dict[str, Any], started: float, ended: float) -> Action:
 def _between(held: dict[str, Any], started: float, ended: float) -> tuple[float, float]:
     """When a part ran, as it states it, or the message's own bounds where it does not."""
     times = mapping(held.get("time"))
-    begun = _when(times.get("start")) or started
-    done = _when(times.get("end")) or max(begun, ended)
+    begun = _when(times.get("start")) or _when(times.get("ran")) or started
+    done = _when(times.get("end")) or _when(times.get("completed")) or max(begun, ended)
     return begun, max(begun, done)
 
 
