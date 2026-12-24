@@ -83,6 +83,7 @@ def test_a_turn_says_what_it_did_and_what_it_spent(
 def test_each_turn_is_a_run_resuming_the_session_it_opened(
     backend: tuple[Standins, AgentBase, str],
 ) -> None:
+    """REQ-HRNDRV-005 REQ-HRNDRV-007: the v1 CLI and MiMo keep their dialect."""
     stands, agent, _ = backend
     session = agent.new()
 
@@ -125,15 +126,15 @@ def test_a_run_that_says_nothing_or_exits_non_zero_is_a_failed_turn(
     assert "something broke" in str(failed.value.stderr)
 
 
-def test_incompatible_opencode_names_a_working_install(
+def test_a_failed_run_is_not_replayed_in_another_dialect(
     backend: tuple[Standins, AgentBase, str],
 ) -> None:
-    """REQ-HRNDRV-001: a failed command turn and the profile's installation guidance."""
+    """REQ-HRNDRV-005: a failed run has already received its prompt."""
     stands, agent, _ = backend
     stands.install(
         agent.backend,
         r"""
-note()
+note(sys.stdin.read())
 print("ERROR\n  Unrecognized flag: --dir in command opencode run", file=sys.stderr)
 sys.exit(1)
 """,
@@ -142,15 +143,118 @@ sys.exit(1)
     with pytest.raises(Failed) as caught:
         session("hello")
     assert "--dir" in str(caught.value)
-    if agent.backend == "opencode":
-        assert isinstance(caught.value, Unrecoverable)
-        assert "OpenCode 1.x" in str(caught.value)
-        assert "npm i -g opencode-ai@1" in str(caught.value)
-    else:
-        assert "opencode-ai" not in str(caught.value)
-    assert len(stands.calls()) == 1
+    assert "opencode-ai@1" not in str(caught.value)
+    assert stands.said() == ["hello"]
     with pytest.raises(RuntimeError):
         _ = session.id
+
+
+@pytest.fixture
+def current(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
+    held = standins(tmp_path, monkeypatch, "OPENCODE_CONFIG_CONTENT")
+    held.bin.joinpath("opencode.version").write_text("opencode v2.6.7")
+    held.install(
+        "opencode",
+        r"""
+if argv[:2] == ["session", "export"]:
+    assert "--standalone" in argv and not sys.stdin.read()
+    if (pathlib.Path(sys.argv[0]).parent / "missing").exists():
+        sys.exit("Session not found")
+    out({"info": {"id": "ses_stand_in"}})
+    sys.exit(0)
+if "--fork" in argv:
+    flags["--session"] = "ses_branch"
+"""
+        + OPENCODE,
+    )
+    return held
+
+
+def test_current_opencode_turns(current: Standins, tmp_path: Path) -> None:
+    """REQ-HRNDRV-005 REQ-HRNDRV-007: first turn, resume and fork on the v2 CLI."""
+    work = tmp_path / "my workspace"
+    work.mkdir()
+    session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="high")).new(
+        work
+    )
+    prompt = "-- not a flag\nsecond line"
+    result = list(session.stream(prompt))[-1]
+    assert result.text == prompt
+    assert dict(result.tokens) == {"vendor/m": 12}
+    assert session("resume") == "resume"
+    fork = session.fork()
+    assert fork("fork") == "fork"
+    assert session.id == "ses_stand_in" and fork.id == "ses_branch"
+    first, resumed, branch = current.calls()
+    assert current.said() == [prompt, "resume", "fork"]
+    assert first.flag("--session") is None
+    assert resumed.flag("--session") == branch.flag("--session") == session.id
+    assert "--fork" in branch.argv
+    for call in current.calls():
+        assert call.cwd == str(work)
+        assert call.flag("--model") == "vendor/m#high"
+        assert "--standalone" in call.argv
+        assert not {"--dir", "--variant", "--pure"}.intersection(call.argv)
+
+
+def test_v2_missing_session_is_not_created(current: Standins) -> None:
+    """REQ-HRNDRV-007: v2 run --session creates missing IDs, so check before input."""
+    session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="")).new()
+    assert session("first") == "first"
+    (current.bin / "missing").touch()
+    with pytest.raises(Unrecoverable, match="ses_stand_in"):
+        session("not sent")
+    assert current.said() == ["first"]
+
+
+def test_v2_no_silent_pure_downgrade(current: Standins) -> None:
+    """REQ-HRNDRV-005: don't load plugins after an explicit request not to."""
+    session = OpencodeAgent(
+        OpencodeAgentConfig(model="vendor/m", effort="", pure=True)
+    ).new()
+    with pytest.raises(Unrecoverable, match="pure"):
+        session("not sent")
+    assert not current.calls()
+
+
+def test_v2_restricted_turn(current: Standins, monkeypatch: pytest.MonkeyPatch) -> None:
+    """REQ-HRNDRV-006: v2 reads config permissions, not the v1 environment table."""
+
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del sandbox
+        assert not fence.open
+        return argv
+
+    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
+    monkeypatch.setenv(
+        "OPENCODE_CONFIG_CONTENT",
+        '{"provider":{}, "permission":{"skill":"deny"}} // keep',
+    )
+    config = OpencodeAgentConfig(
+        model="vendor/m", effort="", fence=Fence(read=("/",)), web_search=False
+    )
+    session = OpencodeAgent(config).new()
+    assert session("hi") == "hi"
+    (call,) = current.calls()
+    assert "--standalone" in call.argv
+    assert call.flag("--model") == "vendor/m"
+    content = json.loads(call.env["OPENCODE_CONFIG_CONTENT"] or "{}")
+    assert content["provider"] == {}
+    for tool in ("edit", "webfetch", "websearch", "codesearch", "skill"):
+        assert content["permission"][tool] == "deny"
+
+
+def test_v2_cannot_discard_invalid_permissions(
+    current: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-006: reject a restriction that cannot be merged before submission."""
+    monkeypatch.setenv("OPENCODE_CONFIG_CONTENT", '{"permission": ["deny"]}')
+    session = OpencodeAgent(
+        OpencodeAgentConfig(model="vendor/m", effort="", web_search=False)
+    ).new()
+    with pytest.raises(Unrecoverable, match="permission"):
+        session("not sent")
+    assert not current.calls()
 
 
 def test_what_the_agent_may_do_is_said_in_the_cli_s_own_variable(

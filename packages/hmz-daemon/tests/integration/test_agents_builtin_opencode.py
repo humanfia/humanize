@@ -12,6 +12,7 @@ import pytest
 
 from hmz.coganchor import controller, fence
 from hmz.coganchor.agents import driver
+from hmz.harnessdrivers.builtin.opencode import opencode_agent
 from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
@@ -45,6 +46,14 @@ def _alone(
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
     standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    run = opencode_agent.run
+
+    def legacy(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if argv[-1] == "--version":
+            return subprocess.CompletedProcess(argv, 0, "1.19.6\n", "")
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(opencode_agent, "run", legacy)
 
 
 @pytest.fixture(autouse=True)

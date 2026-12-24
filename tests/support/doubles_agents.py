@@ -49,6 +49,10 @@ LOG = pathlib.Path({log!r})
 WATCHED = {watched!r}
 argv = sys.argv[1:]
 flags = dict(zip(argv, argv[1:]))
+if {name!r} == "opencode" and argv == ["--version"]:
+    version = pathlib.Path(sys.argv[0]).with_name("opencode.version")
+    print(version.read_text() if version.exists() else "1.19.6")
+    sys.exit(0)
 if argv[-3:] == ["auth", "status", "--json"]:
     # What Claude Code's `auth status` says: a sign-in to a plan that includes its use, unless
     # an `auth.json` beside the stand-in says otherwise. Not a call a test counts.
