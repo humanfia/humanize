@@ -1,0 +1,229 @@
+//! Unit & integration tests for route parsing, board polling, and P2P racing over in-memory media.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use hmz_connector::p2p::board::{self, Board};
+use hmz_connector::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
+use hmz_connector::p2p::racing::{Serving, dial};
+use hmz_connector::route::{Route, parse_host_port};
+use hmz_net::Secret;
+use hmz_net::psk;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{Mutex, Notify};
+
+#[test]
+fn route_parsing_matches_contract() {
+    assert_eq!(Route::parse("unix:").unwrap(), Route::Unix { path: None });
+    assert_eq!(
+        Route::parse("unix:/tmp/a.sock").unwrap(),
+        Route::Unix {
+            path: Some("/tmp/a.sock".into())
+        }
+    );
+    assert!(Route::parse("unix:relative.sock").is_err());
+    assert_eq!(
+        Route::parse("tcp://127.0.0.1:7443").unwrap(),
+        Route::Tcp {
+            host: "127.0.0.1".into(),
+            port: 7443
+        }
+    );
+    assert!(Route::parse("tcp://127.0.0.1:0").is_err());
+    assert_eq!(Route::parse("p2p").unwrap(), Route::P2p);
+    assert_eq!(Route::parse("wsl").unwrap(), Route::Wsl { distro: None });
+    assert_eq!(
+        Route::parse("wsl:Ubuntu").unwrap(),
+        Route::Wsl {
+            distro: Some("Ubuntu".into())
+        }
+    );
+    assert_eq!(
+        parse_host_port("127.0.0.1:0", true).unwrap(),
+        ("127.0.0.1".into(), 0)
+    );
+    assert_eq!(
+        parse_host_port("[::1]:7443", true).unwrap(),
+        ("::1".into(), 7443)
+    );
+    assert!(parse_host_port("tcp://127.0.0.1:7443", true).is_err());
+}
+
+struct MemoryBoard {
+    slots: Mutex<HashMap<Vec<u8>, Vec<u8>>>,
+}
+
+impl MemoryBoard {
+    fn new() -> Self {
+        Self {
+            slots: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+#[async_trait]
+impl Board for MemoryBoard {
+    fn name(&self) -> &'static str {
+        "mem-board"
+    }
+
+    async fn write(&self, _seed: &SeedFn, slot: &[u8], blob: &[u8]) -> anyhow::Result<()> {
+        self.slots.lock().await.insert(slot.to_vec(), blob.to_vec());
+        Ok(())
+    }
+
+    async fn read(&self, _seed: &SeedFn, slot: &[u8]) -> anyhow::Result<Option<Vec<u8>>> {
+        Ok(self.slots.lock().await.get(slot).cloned())
+    }
+}
+
+#[tokio::test]
+async fn board_serve_and_ask_round_trip() {
+    let board = Arc::new(MemoryBoard::new());
+    let room = [7u8; 20];
+    let seed: SeedFn = Arc::new(|_| [0u8; 32]);
+    let answer: AnswerFn = Arc::new(|offer: Vec<u8>| {
+        Box::pin(async move {
+            let mut reply = b"ans:".to_vec();
+            reply.extend_from_slice(&offer);
+            Some(reply)
+        })
+    });
+    let server = tokio::spawn(board::serve(
+        Arc::clone(&board),
+        room,
+        answer,
+        Arc::clone(&seed),
+        Duration::from_millis(20),
+    ));
+
+    let opens: OpensFn = Arc::new(|b: &[u8]| b.starts_with(b"ans:"));
+    let reply = board::ask(
+        board.as_ref(),
+        room,
+        b"offer-1".to_vec(),
+        seed,
+        opens,
+        Duration::from_millis(20),
+    )
+    .await
+    .unwrap();
+    assert_eq!(reply, b"ans:offer-1");
+    server.abort();
+}
+
+struct MemoryMedium {
+    slots: Mutex<HashMap<Vec<u8>, Vec<u8>>>,
+    notify: Notify,
+}
+
+impl MemoryMedium {
+    fn new() -> Self {
+        Self {
+            slots: Mutex::new(HashMap::new()),
+            notify: Notify::new(),
+        }
+    }
+}
+
+#[async_trait]
+impl Medium for MemoryMedium {
+    fn name(&self) -> &'static str {
+        "mem-medium"
+    }
+
+    async fn serve(&self, room: [u8; 20], answer: AnswerFn, _seed: SeedFn) {
+        let mut last: Option<Vec<u8>> = None;
+        loop {
+            let maybe = self.slots.lock().await.get(room.as_slice()).cloned();
+            if let Some(offer) = maybe
+                && last.as_ref() != Some(&offer)
+            {
+                last = Some(offer.clone());
+                if let Some(reply) = answer(offer.clone()).await {
+                    let id = hmz_connector::p2p::signals::offer_id(&offer);
+                    self.slots.lock().await.insert(id.to_vec(), reply);
+                    self.notify.notify_waiters();
+                }
+            }
+            tokio::select! {
+                _ = self.notify.notified() => {}
+                _ = tokio::time::sleep(Duration::from_millis(25)) => {}
+            }
+        }
+    }
+
+    async fn ask(
+        &self,
+        room: [u8; 20],
+        offer: Vec<u8>,
+        _seed: SeedFn,
+        opens: OpensFn,
+    ) -> anyhow::Result<Vec<u8>> {
+        let id = hmz_connector::p2p::signals::offer_id(&offer);
+        self.slots.lock().await.insert(room.to_vec(), offer);
+        self.notify.notify_waiters();
+        loop {
+            if let Some(reply) = self.slots.lock().await.get(id.as_slice()).cloned()
+                && opens(&reply)
+            {
+                return Ok(reply);
+            }
+            tokio::select! {
+                _ = self.notify.notified() => {}
+                _ = tokio::time::sleep(Duration::from_millis(25)) => {}
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn p2p_racing_dial_and_serving_end_to_end_tls_psk() {
+    let secret = Secret::generate();
+    let medium: Arc<dyn Medium> = Arc::new(MemoryMedium::new());
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    let server_secret = secret.clone();
+    let mut serving = Serving::new(
+        vec![],
+        Arc::new(move |stream| {
+            let s = server_secret.clone();
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let (mut tls, dev) = psk::answer(stream, move |id| {
+                    s.is(id).then(|| ("peer-1".to_owned(), s.clone()))
+                })
+                .await
+                .unwrap();
+                assert_eq!(dev, "peer-1");
+                let mut buf = [0u8; 5];
+                tls.read_exact(&mut buf).await.unwrap();
+                assert_eq!(&buf, b"hello");
+                tls.write_all(b"world").await.unwrap();
+                tls.flush().await.unwrap();
+                let _ = tx.send(()).await;
+            });
+        }),
+        Some(vec![Arc::clone(&medium)]),
+    );
+    serving.sync(std::slice::from_ref(&secret));
+
+    let channel = dial(
+        secret.clone(),
+        vec![],
+        Some(vec![medium]),
+        Duration::from_secs(15),
+    )
+    .await
+    .unwrap();
+    let mut client_tls = psk::dial(channel, &secret).await.unwrap();
+    client_tls.write_all(b"hello").await.unwrap();
+    client_tls.flush().await.unwrap();
+    let mut reply = [0u8; 5];
+    client_tls.read_exact(&mut reply).await.unwrap();
+    assert_eq!(&reply, b"world");
+    rx.recv().await.unwrap();
+    serving.stop_all();
+}

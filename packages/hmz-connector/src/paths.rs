@@ -1,0 +1,100 @@
+//! Humanize directory resolution (`CONFIG`, `DATA`, `MDIR`) and Unix socket peer UID verification.
+
+use std::env;
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use tokio::net::UnixStream;
+
+pub const DAEMON_SOCK: &str = "daemon.sock";
+pub const INGRESS_SOCK: &str = "ingress.sock";
+pub const DAEMON_RECORD: &str = "daemon.json";
+pub const DAEMON_LOG: &str = "daemon.log";
+
+fn env_non_empty(name: &str) -> Option<PathBuf> {
+    env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+fn home_dir() -> PathBuf {
+    env_non_empty("HOME").unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// Configuration directory: `$HUMANIZE_HOME`, else `$XDG_CONFIG_HOME/hmz`, else `~/.config/hmz`.
+pub fn config_dir() -> PathBuf {
+    if let Some(home) = env_non_empty("HUMANIZE_HOME") {
+        return home;
+    }
+    if let Some(xdg) = env_non_empty("XDG_CONFIG_HOME") {
+        return xdg.join("hmz");
+    }
+    home_dir().join(".config").join("hmz")
+}
+
+/// Data directory: `$HUMANIZE_HOME`, else `$XDG_DATA_HOME/hmz`, else `~/.local/share/hmz`.
+pub fn data_dir() -> PathBuf {
+    if let Some(home) = env_non_empty("HUMANIZE_HOME") {
+        return home;
+    }
+    if let Some(xdg) = env_non_empty("XDG_DATA_HOME") {
+        return xdg.join("hmz");
+    }
+    home_dir().join(".local").join("share").join("hmz")
+}
+
+/// Machine runtime directory: `$XDG_RUNTIME_DIR/hmz` when absolute and owned by the current user,
+/// otherwise `<TMPDIR|TEMP|TMP|/tmp>/hmz-<uid>`.
+pub fn machine_dir() -> PathBuf {
+    let uid = nix::unistd::geteuid().as_raw();
+    if let Some(xdg) = env_non_empty("XDG_RUNTIME_DIR")
+        && xdg.is_absolute()
+        && let Ok(meta) = std::fs::metadata(&xdg)
+        && meta.is_dir()
+        && meta.uid() == uid
+    {
+        return xdg.join("hmz");
+    }
+    let tmp = env_non_empty("TMPDIR")
+        .or_else(|| env_non_empty("TEMP"))
+        .or_else(|| env_non_empty("TMP"))
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
+    tmp.join(format!("hmz-{uid}"))
+}
+
+pub fn secrets_path() -> PathBuf {
+    data_dir().join("secrets.json")
+}
+
+pub fn settings_path() -> PathBuf {
+    config_dir().join("settings.toml")
+}
+
+pub fn daemon_socket_path() -> PathBuf {
+    machine_dir().join(DAEMON_SOCK)
+}
+
+pub fn ingress_socket_path() -> PathBuf {
+    machine_dir().join(INGRESS_SOCK)
+}
+
+/// Verifies that the connected Unix socket's peer UID matches our effective UID.
+pub fn verify_peer_uid(stream: &UnixStream, label: &str) -> io::Result<()> {
+    let expected = nix::unistd::geteuid().as_raw();
+    let cred = stream.peer_cred()?;
+    if cred.uid() != expected {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{label} belongs to uid {}, not {}", cred.uid(), expected),
+        ));
+    }
+    Ok(())
+}
+
+/// Connects to a Unix domain socket and verifies its peer UID before returning.
+pub async fn connect_verified_unix(path: &Path) -> io::Result<UnixStream> {
+    let stream = UnixStream::connect(path).await?;
+    verify_peer_uid(&stream, &path.display().to_string())?;
+    Ok(stream)
+}

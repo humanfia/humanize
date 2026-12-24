@@ -1,0 +1,10 @@
+//! Unified Humanize transport connector (`stdio`, `tcp`, `p2p`).
+
+pub mod ingress;
+pub mod p2p;
+pub mod paths;
+pub mod route;
+pub mod secrets;
+pub mod settings;
+pub mod stdio;
+pub mod tcp;
