@@ -51,11 +51,10 @@ Each section answers one kind of question. A page that answers two is two pages.
 - **Every picture is two files**, side by side: `<name>.svg` for the light page and
   `<name>.dark.svg` for the dark one, the same size and the same frames. A page names the
   light file; the site shows the one that fits the theme the reader chose.
-- **A picture of an interface is never drawn by hand or committed to Git.** It is captured from
-  the real interface by a scene under `tests/e2e/docs/`, which writes both files to
-  `docs/public/shots/` (gitignored) from one run: the page as it draws light and as it draws dark,
-  a terminal in a light profile and in a dark one. `docs.yml` runs all scenes on `macos-15` (with
-  per-shard caching) and validates them automatically when building and deploying the site.
+- **A picture of an interface is never drawn by hand.** It is captured from the real
+  interface by a scene under `tests/e2e/docs/`, which writes both SVG files to
+  `docs/public/shots/` from one run: the page as it draws light and as it draws dark, a
+  terminal in a light profile and in a dark one. Commit both with the scene that made them.
 - **A concept diagram is a hand-written SVG** in `docs/public/diagrams/`, drawn light with
   the diagrams' palette. Its dark twin is written from it, colour by colour: run
   `pnpm diagrams` in `docs/` after you edit one, and commit both. A colour outside the
@@ -82,9 +81,8 @@ uv run pytest tests/e2e/docs/test_docs_<page>.py
 ```
 
 The scenes stage their world under `/private/tmp` and draw in a Mac's fonts, so they run on a
-Mac. In CI, `docs.yml` captures all scenes automatically on `macos-15` across cached shards
-whenever docs or UI sources change on `main` (or via manual `workflow_dispatch`, with an optional
-`refresh_shots` flag to bypass the cache) and deploys the site without manual review.
+Mac. Commit the generated light and dark SVGs under `docs/public/shots/` with the scenes that
+made them.
 
 Name a picture `<page>-<what>`, lower case with dashes, such as `chat-new`. A still is held to
 200 kB and a reel to 500 kB, the most the commit hook lets a file be, each of its two files by
