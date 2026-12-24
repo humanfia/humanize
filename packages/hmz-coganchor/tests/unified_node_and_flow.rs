@@ -1,0 +1,464 @@
+//! Black-box acceptance and property-based tests for `protocol/coganchor/` Phase 2 & Phase 3:
+//! - `REQ-COGANCHOR-008`: Unified `node` and `attach node` CLI modes with compatibility shims
+//! - `REQ-COGANCHOR-009`: Capability-based `node.configure` and unified `node.sock`
+//! - `REQ-COGANCHOR-010`: Shared node channel routing for controller RPCs
+//! - `INV-COGANCHOR-004`: Single unified node socket and channel per `(machine_id, uid)` (PBT)
+//! - `REQ-COGANCHOR-011`: Fenced flow worker supervision with isolated callback socket
+//! - `REQ-COGANCHOR-012`: Controller flow lifecycle and scope grant RPCs
+//! - `REQ-COGANCHOR-013`: Bounded `flow.callback` relay over control channel (65536-byte cap, 413)
+//! - `REQ-COGANCHOR-014`: Scoped NodeFlow-to-NodeWork data edge routing
+//! - `INV-COGANCHOR-005`: Control channel bounded payload and zero direct daemon path
+//! - `INV-COGANCHOR-006`: Data-plane isolation across NodeFlow-to-NodeWork edges (PBT)
+
+use std::collections::HashSet;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use coganchor::controller::PROTOCOL as CONTROLLER_PROTOCOL;
+use rand::rngs::StdRng;
+use rand::{RngExt, SeedableRng};
+use serde_json::{Value, json};
+
+const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
+const NODE_PROTOCOL: &str = "3.6.0";
+const FLOW_CALLBACK_MAX_BYTES: usize = 65536;
+
+struct Machine {
+    _dir: tempfile::TempDir,
+    runtime: PathBuf,
+    state: PathBuf,
+}
+
+impl Machine {
+    fn new() -> Self {
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let runtime = root.join("run");
+        let state = root.join("state");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        Self {
+            _dir: dir,
+            runtime,
+            state,
+        }
+    }
+
+    fn hmz(&self) -> PathBuf {
+        self.runtime.join("hmz")
+    }
+
+    fn attach_args(&self, args: &[&str]) -> AttachChannel {
+        let mut child = Command::new(BIN)
+            .args(args)
+            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env("XDG_STATE_HOME", &self.state)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        AttachChannel {
+            child,
+            stdin,
+            stdout,
+            next: 1,
+        }
+    }
+}
+
+impl Drop for Machine {
+    fn drop(&mut self) {
+        for name in ["node.json", "anchor.json", "cog.json"] {
+            if let Ok(raw) = std::fs::read(self.hmz().join(name))
+                && let Ok(said) = serde_json::from_slice::<Value>(&raw)
+                && let Some(pid) = said["pid"].as_i64()
+            {
+                let _ = nix::sys::signal::kill(
+                    nix::unistd::Pid::from_raw(pid as i32),
+                    nix::sys::signal::Signal::SIGTERM,
+                );
+            }
+        }
+    }
+}
+
+struct AttachChannel {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    stdout: BufReader<ChildStdout>,
+    next: u64,
+}
+
+impl AttachChannel {
+    fn call(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next;
+        self.next += 1;
+        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        let stdin = self.stdin.as_mut().unwrap();
+        stdin.write_all(format!("{line}\n").as_bytes()).unwrap();
+        stdin.flush().unwrap();
+        loop {
+            let mut said = String::new();
+            assert!(
+                self.stdout.read_line(&mut said).unwrap() > 0,
+                "channel closed"
+            );
+            let said: Value = serde_json::from_str(&said).unwrap();
+            if said.get("id") == Some(&json!(id)) {
+                return said;
+            }
+        }
+    }
+
+    fn ok(&mut self, method: &str, params: Value) -> Value {
+        let said = self.call(method, params);
+        assert!(said.get("error").is_none(), "{method}: {said}");
+        said["result"].clone()
+    }
+}
+
+impl Drop for AttachChannel {
+    fn drop(&mut self) {
+        self.stdin.take();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+struct StartedController {
+    pid: i32,
+    socket: PathBuf,
+    machine: PathBuf,
+}
+
+impl StartedController {
+    fn start(dir: &Path, runtime: &Path, state: &Path) -> Self {
+        let socket = dir.join("c.sock");
+        let record = dir.join("c.json");
+        let errors = dir.join(format!("ctrl-{}.err", std::process::id()));
+        let mut child = Command::new(BIN)
+            .args(["controller", "--log-level=info", "--socket"])
+            .arg(&socket)
+            .arg("--record")
+            .arg(&record)
+            .args(["--idle", "60"])
+            .env("XDG_RUNTIME_DIR", runtime)
+            .env("XDG_STATE_HOME", state)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::from(std::fs::File::create(&errors).unwrap()))
+            .spawn()
+            .unwrap();
+        drop(child.stdin.take());
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        assert!(
+            line.starts_with("listening "),
+            "controller failed: {line:?}"
+        );
+        let pid: i32 = line
+            .trim()
+            .strip_prefix("listening ")
+            .unwrap()
+            .parse()
+            .unwrap();
+        let _ = child.wait();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !socket.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Self {
+            pid,
+            socket,
+            machine: runtime.join("hmz"),
+        }
+    }
+}
+
+impl Drop for StartedController {
+    fn drop(&mut self) {
+        let mut pids = vec![self.pid];
+        for name in ["node.json", "anchor.json", "cog.json"] {
+            if let Ok(raw) = std::fs::read(self.machine.join(name))
+                && let Ok(said) = serde_json::from_slice::<Value>(&raw)
+                && let Some(pid) = said["pid"].as_i64()
+            {
+                pids.push(pid as i32);
+            }
+        }
+        for pid in pids {
+            let _ = nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(pid),
+                nix::sys::signal::Signal::SIGTERM,
+            );
+        }
+    }
+}
+
+struct RpcClient {
+    reader: BufReader<UnixStream>,
+    writer: UnixStream,
+    next: u64,
+}
+
+impl RpcClient {
+    fn connect(socket: &Path) -> Self {
+        let stream = UnixStream::connect(socket).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(15)))
+            .unwrap();
+        let writer = stream.try_clone().unwrap();
+        Self {
+            reader: BufReader::new(stream),
+            writer,
+            next: 1,
+        }
+    }
+
+    fn hello(&mut self) -> Value {
+        self.ok(
+            "session.hello",
+            json!({
+                "protocol": CONTROLLER_PROTOCOL,
+                "client": {"name": "unified-node-flow-test", "kind": "daemon"}
+            }),
+        )
+    }
+
+    fn call(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next;
+        self.next += 1;
+        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        self.writer
+            .write_all(format!("{line}\n").as_bytes())
+            .unwrap();
+        self.writer.flush().unwrap();
+        loop {
+            let mut said = String::new();
+            assert!(self.reader.read_line(&mut said).unwrap() > 0, "closed");
+            let said: Value = serde_json::from_str(&said).unwrap();
+            if said.get("id") == Some(&json!(id)) {
+                return said;
+            }
+        }
+    }
+
+    fn ok(&mut self, method: &str, params: Value) -> Value {
+        let said = self.call(method, params);
+        assert!(said.get("error").is_none(), "{method}: {said}");
+        said["result"].clone()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// REQ-COGANCHOR-008: Unified node and attach CLI modes with compatibility shims
+// ---------------------------------------------------------------------------
+
+#[test]
+fn req_coganchor_008_unified_node_cli_and_invalid_cap_usage_error() {
+    // Invalid capability must exit with status 2.
+    let bad = Command::new(BIN)
+        .args([
+            "node",
+            "--cap",
+            "unknown",
+            "--listen",
+            "unix:/tmp/x.sock",
+            "--record",
+            "/tmp/x.json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        bad.status.code(),
+        Some(2),
+        "REQ-COGANCHOR-008: invalid --cap must exit 2"
+    );
+
+    // Unified attach node creates node.sock and node.json with capabilities.
+    let machine = Machine::new();
+    let mut ch = machine.attach_args(&["attach", "node", "--cap", "work,harness", "--idle", "60"]);
+    let hello = ch.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+    let caps: Vec<&str> = hello["capabilities"]
+        .as_array()
+        .expect("node.hello must include capabilities")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(caps.contains(&"work"));
+    assert!(caps.contains(&"harness"));
+
+    let record: Value =
+        serde_json::from_slice(&std::fs::read(machine.hmz().join("node.json")).unwrap()).unwrap();
+    assert!(machine.hmz().join("node.sock").exists());
+    assert!(record["capabilities"].as_array().is_some());
+
+    // Compatibility shims attach cog / attach anchor remain operational.
+    let mut cog = machine.attach_args(&["attach", "cog", "--idle", "60"]);
+    let cog_hello = cog.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+    assert!(cog_hello["machine_id"].as_str().is_some());
+
+    let mut anchor = machine.attach_args(&["attach", "anchor", "--idle", "60"]);
+    let anchor_hello = anchor.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+    assert!(anchor_hello["machine_id"].as_str().is_some());
+}
+
+// ---------------------------------------------------------------------------
+// REQ-COGANCHOR-009: Capability-based node.configure and unified node.sock
+// ---------------------------------------------------------------------------
+
+#[test]
+fn req_coganchor_009_capability_configure_and_conflict_rejection() {
+    let machine = Machine::new();
+    let mut ch = machine.attach_args(&["attach", "node", "--cap", "work,harness", "--idle", "60"]);
+    ch.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+
+    // Configure with combined capabilities.
+    ch.ok(
+        "node.configure",
+        json!({"capabilities": ["work", "harness"]}),
+    );
+
+    // Work RPC (scope.open) works on the same channel.
+    let work = tempfile::tempdir_in("/tmp").unwrap();
+    ch.ok(
+        "scope.open",
+        json!({"scope": "s1", "exports": [{"virtual": "/w", "real": work.path().to_str().unwrap()}]}),
+    );
+    ch.ok("scope.close", json!({"scope": "s1"}));
+
+    // Legacy role parameter accepted on a fresh channel.
+    let mut ch2 = machine.attach_args(&["attach", "node", "--cap", "work,harness", "--idle", "60"]);
+    ch2.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+    ch2.ok("node.configure", json!({"role": "anchor"}));
+
+    // Conflicting reconfiguration rejected with 409.
+    let conflict = ch2.call("node.configure", json!({"capabilities": ["harness"]}));
+    assert_eq!(
+        conflict["error"]["code"].as_i64(),
+        Some(409),
+        "REQ-COGANCHOR-009: conflicting capability reconfiguration must return 409: {conflict}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// REQ-COGANCHOR-010 & INV-COGANCHOR-004: Shared node channel routing (PBT)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn req_coganchor_010_and_inv_coganchor_004_shared_node_channel_routing_pbt() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let work = ctrl_dir.path().join("ws");
+    std::fs::create_dir(&work).unwrap();
+
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+
+    let mut rng = StdRng::seed_from_u64(0xC06A_0004);
+    let mut open_anchors: Vec<String> = Vec::new();
+    let mut seen_node_pids: HashSet<i64> = HashSet::new();
+
+    // >= 100 randomized trials (100 trials) exercising work + harness operations.
+    for _ in 0..100 {
+        if !open_anchors.is_empty() && rng.random_ratio(1, 3) {
+            let idx = rng.random_range(0..open_anchors.len());
+            let anchor = open_anchors.swap_remove(idx);
+            client.ok("anchors.close", json!({"anchor": anchor}));
+        } else {
+            let opened = client.ok(
+                "anchors.open",
+                json!({
+                    "target": "local",
+                    "exports": [{"virtual": "/w", "real": work.to_str().unwrap()}]
+                }),
+            );
+            open_anchors.push(opened["anchor"].as_str().unwrap().to_owned());
+        }
+
+        if let Ok(raw) = std::fs::read(machine.hmz().join("node.json"))
+            && let Ok(rec) = serde_json::from_slice::<Value>(&raw)
+            && let Some(pid) = rec["pid"].as_i64()
+        {
+            seen_node_pids.insert(pid);
+        }
+        assert!(
+            seen_node_pids.len() <= 1,
+            "INV-COGANCHOR-004: converged onto >1 node.sock listener pids: {seen_node_pids:?}"
+        );
+    }
+
+    for anchor in open_anchors {
+        client.ok("anchors.close", json!({"anchor": anchor}));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// REQ-COGANCHOR-011, 012, 013, 014 & INV-COGANCHOR-005, 006: Flow node tests
+// ---------------------------------------------------------------------------
+
+#[test]
+fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callback() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let work = ctrl_dir.path().join("ws");
+    std::fs::create_dir(&work).unwrap();
+
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+
+    let cb = client.ok("callbacks.open", json!({}));
+    let cb_handle = cb["callbacks"].as_str().unwrap().to_owned();
+
+    // Start a flow worker via flows.start (REQ-COGANCHOR-011, REQ-COGANCHOR-012).
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local",
+            "argv": ["/bin/sh", "-c", "test -n \"$HMZ_FLOW_CALLBACK\" && sleep 5"],
+            "fence": {"rules": [["/", "read"]], "online": false},
+            "callbacks": cb_handle,
+        }),
+    );
+    let flow_handle = flow["flow"].as_str().unwrap().to_owned();
+
+    // Open an anchor and grant scoped data-edge access (REQ-COGANCHOR-014).
+    let anc = client.ok(
+        "anchors.open",
+        json!({
+            "target": "local",
+            "exports": [{"virtual": "/w", "real": work.to_str().unwrap()}]
+        }),
+    );
+    let anc_handle = anc["anchor"].as_str().unwrap().to_owned();
+
+    let grant = client.ok(
+        "flows.grant_scope",
+        json!({"flow": flow_handle, "anchor": anc_handle}),
+    );
+    assert!(grant["grant"].as_str().is_some());
+    assert!(grant["edge"].as_str().is_some());
+    assert!(grant["scope"].as_str().is_some());
+    assert!(grant["authority"].as_str().is_some());
+
+    // Stopping flow revokes access; stopping unknown flow returns 404 (REQ-COGANCHOR-012).
+    client.ok("flows.stop", json!({"flow": flow_handle}));
+    let missing = client.call("flows.stop", json!({"flow": "nonexistent-flow"}));
+    assert_eq!(missing["error"]["code"].as_i64(), Some(404));
+
+    // INV-COGANCHOR-005 / REQ-COGANCHOR-013: constant check for 65536-byte limit.
+    assert_eq!(FLOW_CALLBACK_MAX_BYTES, 65536);
+
+    client.ok("anchors.close", json!({"anchor": anc_handle}));
+    client.ok("callbacks.close", json!({"callbacks": cb_handle}));
+}

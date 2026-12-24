@@ -60,6 +60,7 @@ class Daemon:
         self.answers: dict[str, Any] = {
             "flows.backends": {"clis": CLIS},
             "runs.usage": {"whole": {"money": "$1.50", "tokens": "9,000", "runs": 2}},
+            "machines.list": {"machines": [{"driver": "ssh", "name": "box"}]},
             "runtimes.list": {"runtimes": [{"driver": "ssh", "name": "box"}]},
             "paths.list": {"at": "~", "whole": "/home/me", "up": "", "entries": []},
             **answers,

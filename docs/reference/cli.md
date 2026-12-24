@@ -51,7 +51,8 @@ python -m hmz ...
 |  | `skill` | Install, list and remove the hmz skill for using the CLI. |
 |  | `backup` | Back epics up to git repositories, and download them again. |
 |  | `config` | Read and write the settings this controller keeps. |
-|  | `runtime` | List, write, check and remove the runtimes environments are put on. |
+|  | `machine` | List, write, check and remove saved execution machines. |
+|  | `runtime` | Deprecated compatibility alias for `hmz machine`. |
 |  | `account` | List, add and remove the accounts agents run as. |
 |  | `agent` | List, scan and write agents (nous): models, tries and fallbacks. |
 |  | `secret` | List, create, rotate and revoke the secrets that admit clients. |
@@ -4400,6 +4401,273 @@ Prints the help text, or the completion script.
 | `shell` | `string` | With `completions`, the shell the script is for. |
 | `script` | `string` | With `completions`, the completion script. |
 
+## hmz machine
+
+Manage saved execution machines across env drivers. `-e` names them as `&lt;driver>@&lt;name>`.
+
+```text
+hmz machine list
+hmz machine drivers
+hmz machine show DRIVER [NAME]
+hmz machine add DRIVER NAME [FIELD=VALUE...] [options]
+hmz machine rm DRIVER NAME
+hmz machine check DRIVER NAME
+hmz machine discover DRIVER [options]
+hmz machine import DRIVER [NAME...] [options]
+```
+
+### hmz machine list
+
+List saved machines and this machine.
+
+```text
+hmz machine list
+```
+
+| Example | What it does |
+| --- | --- |
+| `hmz machine list` | List saved machines. |
+| `hmz machine list --json` | Print local machine and saved machines as JSON. |
+
+Local machine first, then one line per saved machine.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `local` | `object` | Daemon machine host, cpus, and memory. |
+| `machines` | `list` | Every saved machine after this command. |
+| `machines[].driver` | `string` | Env driver id. |
+| `machines[].name` | `string` | Saved machine name. |
+| `machines[].config` | `object` | Driver config fields. |
+| `machines[].workdir` | `string` | Default working directory, or empty. |
+| `machines[].fallback` | `list` | Fallback machines as `&lt;driver>:&lt;name>`. |
+| `machines[].auto` | `boolean` | Whether auto-selection may pick this machine. |
+
+### hmz machine drivers
+
+Every env driver except `local`, with its config JSON Schema.
+
+```text
+hmz machine drivers
+```
+
+| Example | What it does |
+| --- | --- |
+| `hmz machine drivers` | List available env drivers. |
+| `hmz machine drivers --json` | Print driver schemas as JSON. |
+
+One line per driver: id, source, description, and discovers.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `env_drivers` | `list` | Available env drivers. |
+| `env_drivers[].id` | `string` | Driver id. |
+| `env_drivers[].source` | `string` | Builtin, user, or flowverse. |
+| `env_drivers[].schema` | `object\|null` | Driver config JSON Schema. |
+| `env_drivers[].discovers` | `boolean` | Whether discover is supported. |
+
+### hmz machine show
+
+Prints fields as `field=value` lines. Omit NAME for driver defaults.
+
+```text
+hmz machine show DRIVER [NAME]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
+| `NAME` | Machine to show; omit for driver defaults. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz machine show ssh gpu-box` | Show ssh machine `gpu-box`. |
+| `hmz machine show docker` | Show default fields for docker. |
+
+One `field=value` line per field.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `driver` | `string` | Env driver id. |
+| `name` | `string\|null` | Machine name or null. |
+| `fields` | `object` | Machine fields with defaults. |
+
+### hmz machine add
+
+Save a machine with typed fields, `workdir=...`, `fallback=...`, and `auto=true\|false`.
+
+```text
+hmz machine add DRIVER NAME [FIELD=VALUE...] [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
+| `NAME` | Saved machine name, as `hmz machine list` prints it. |
+| `FIELD=VALUE` | Typed config field, `workdir=...`, `fallback=...`, or `auto=true\|false`. |
+| `--replace` | Update an existing machine, keeping unspecified fields. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz machine add ssh gpu-box host=gpu-box auto=true` | Add ssh machine `gpu-box` with auto-selection enabled. |
+| `hmz machine add ssh gpu-box --replace workdir=/srv/repo` | Update `gpu-box` workdir while keeping other fields. |
+
+The word `Saved`.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `machines` | `list` | Every saved machine after this command. |
+| `machines[].driver` | `string` | Env driver id. |
+| `machines[].name` | `string` | Saved machine name. |
+| `machines[].config` | `object` | Driver config fields. |
+| `machines[].workdir` | `string` | Default working directory, or empty. |
+| `machines[].fallback` | `list` | Fallback machines as `&lt;driver>:&lt;name>`. |
+| `machines[].auto` | `boolean` | Whether auto-selection may pick this machine. |
+| `targets` | `list` | With `-t`/`--target` given more than once, one entry per target in the order named, in place of the fields above. |
+| `targets[].target` | `string` | The target, as `-t`/`--target` named it. |
+| `targets[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `targets[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A target controller refused the request and its reason was printed. |
+| `3` | A target controller could not be reached. |
+
+### hmz machine rm
+
+Remove a saved machine.
+
+```text
+hmz machine rm DRIVER NAME
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
+| `NAME` | Saved machine name, as `hmz machine list` prints it. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz machine rm ssh gpu-box` | Remove ssh machine `gpu-box`. |
+
+The word `Removed`.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `machines` | `list` | Every saved machine after this command. |
+| `machines[].driver` | `string` | Env driver id. |
+| `machines[].name` | `string` | Saved machine name. |
+| `machines[].config` | `object` | Driver config fields. |
+| `machines[].workdir` | `string` | Default working directory, or empty. |
+| `machines[].fallback` | `list` | Fallback machines as `&lt;driver>:&lt;name>`. |
+| `machines[].auto` | `boolean` | Whether auto-selection may pick this machine. |
+
+### hmz machine check
+
+Verify reachability and readiness through the machine's driver.
+
+```text
+hmz machine check DRIVER NAME
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
+| `NAME` | Saved machine name, as `hmz machine list` prints it. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz machine check ssh gpu-box` | Check ssh machine `gpu-box`. |
+| `hmz machine check docker lab --json` | Check docker machine as JSON. |
+
+One line per field of the check result.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `reached` | `boolean` | Whether the machine answered. |
+| `said` | `string` | Driver check message. |
+| `home` | `string` | Remote login home directory. |
+| `cpus` | `number` | CPU count. |
+| `memory` | `integer` | Memory in bytes. |
+| `gpus` | `list` | GPU device ids. |
+| `usable` | `list\|null` | Usable GPUs or null. |
+| `gpu_memory` | `integer` | Smallest GPU memory in bytes. |
+| `runtimes` | `list` | Available OCI runtimes. |
+| `version` | `string` | Driver-reported version. |
+| `short` | `list` | Missing declared capabilities. |
+| `nodes` | `list` | Cluster node hostnames. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | Machine check failed or unreachable. |
+
+### hmz machine discover
+
+Ask the driver for machines already configured on the daemon host.
+
+```text
+hmz machine discover DRIVER [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
+| `--source PATH` | Path on the daemon machine (for ssh, an alternate SSH config). |
+
+| Example | What it does |
+| --- | --- |
+| `hmz machine discover ssh` | Discover SSH config hosts. |
+| `hmz machine discover ssh --source ~/lab/ssh_config` | Discover hosts from an alternate SSH config. |
+
+One line per discovered machine.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `found` | `list` | Discovered machines. |
+| `found[].name` | `string` | Machine name. |
+| `found[].config` | `object` | Discovered config. |
+| `found[].saved` | `boolean` | Whether already saved. |
+
+### hmz machine import
+
+Import discovered machines.
+
+```text
+hmz machine import DRIVER [NAME...] [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
+| `NAME` | Machines to import by name or alias; omit for all. |
+| `--source PATH` | Path on the daemon machine (for ssh, an alternate SSH config). |
+| `--update` | Refresh previously imported machines, keeping workdir, fallback, and auto. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz machine import ssh gpu-box` | Import `gpu-box` from SSH config. |
+| `hmz machine import ssh --update` | Refresh imported SSH machines. |
+
+The word `Imported`.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `machines` | `list` | Every saved machine after this command. |
+| `machines[].driver` | `string` | Env driver id. |
+| `machines[].name` | `string` | Saved machine name. |
+| `machines[].config` | `object` | Driver config fields. |
+| `machines[].workdir` | `string` | Default working directory, or empty. |
+| `machines[].fallback` | `list` | Fallback machines as `&lt;driver>:&lt;name>`. |
+| `machines[].auto` | `boolean` | Whether auto-selection may pick this machine. |
+| `targets` | `list` | With `-t`/`--target` given more than once, one entry per target in the order named, in place of the fields above. |
+| `targets[].target` | `string` | The target, as `-t`/`--target` named it. |
+| `targets[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
+| `targets[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | A target controller refused the request and its reason was printed. |
+| `3` | A target controller could not be reached. |
+
 ## hmz notice
 
 The daemon makes a notice when an epic or a chat is done, fails, is stopped, asks you a question, or waits for what to say next. Each notice has a number greater than every earlier one. These commands list the notices kept and follow new ones as they arrive.
@@ -4658,7 +4926,8 @@ hmz run start FLOW [TASK] [options]
 | `FLOW` | The flow to run: an installed flow's name, a path or a ref. |
 | `TASK` | What the epic is to do. |
 | `-a, --agents ROLE=SPEC` | What an agent role runs, as `&lt;harness>[@&lt;account>]/&lt;model>[:&lt;effort>]` or a nous name. May be given more than once. |
-| `-e, --envs ROLE=SPEC` | Where an environment role is, as `&lt;driver>[@&lt;runtime>][/&lt;directory>]`. May be given more than once. |
+| `-e, --envs ROLE=SPEC` | Environment role binding (including LocalEnv override): DRIVER[@MACHINE][/WORKDIR] or DRIVER@[ADDRESS]/WORKDIR. May be given more than once. |
+| `--flow-env SPEC` | Flow execution environment: DRIVER[@MACHINE][/WORKDIR] or DRIVER@[ADDRESS]/WORKDIR. |
 | `-p, --params KEY=VALUE` | A param of the flow, or a limit of the budget as `budget.cost=5`, `budget.duration=30m` or `budget.output_tokens=200k`. May be given more than once. |
 | `--resume` | Pick up the epic `hmz run --resume` would: the newest of its line in the workspace. |
 | `--resume-from EPIC` | Pick up this epic, named as `hmz run list` prints it. |
@@ -5329,7 +5598,7 @@ A table of flows, costliest first, a table of the days something ran, then the t
 
 ## hmz runtime
 
-A runtime is a machine an environment runs on, other than the daemon's own, of any env driver. `-e` of `hmz run` and `hmz chat` names it as `&lt;driver>@&lt;name>`.
+Deprecated compatibility alias for `hmz machine`. Forwards every subcommand to `hmz machine` with a stderr warning.
 
 ```text
 hmz runtime list
@@ -5344,7 +5613,7 @@ hmz runtime import DRIVER [NAME...] [options]
 
 ### hmz runtime list
 
-List the runtimes, and this machine.
+List saved machines and this machine.
 
 ```text
 hmz runtime list
@@ -5352,24 +5621,25 @@ hmz runtime list
 
 | Example | What it does |
 | --- | --- |
-| `hmz runtime list` | List the runtimes. |
-| `hmz runtime list --json \| jq '.runtimes[].config'` | Print the config of every runtime. |
+| `hmz runtime list` | List saved machines. |
+| `hmz runtime list --json` | Print local machine and saved machines as JSON. |
 
-A first line for the daemon's own machine (`local` and its host name), then one line per runtime: driver, name, and how it was made.
+Local machine first, then one line per saved machine.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `local` | `object` | The daemon's own machine, where work runs that names no runtime: host, system, machine, cpus, and memory in bytes. |
-| `runtimes` | `list` | Every runtime written down after this command, in the daemon's order. |
-| `runtimes[].driver` | `string` | The env driver the runtime is of, by id. |
-| `runtimes[].name` | `string` | The name the runtime is written down under. |
-| `runtimes[].config` | `object` | Its settings as its driver's Config reads them; `made` among them for a driver that keeps how it was made. |
-| `runtimes[].workdir` | `string` | Where an environment naming it with no directory works, or empty. |
-| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;driver>:&lt;name>`. |
+| `local` | `object` | Daemon machine host, cpus, and memory. |
+| `machines` | `list` | Every saved machine after this command. |
+| `machines[].driver` | `string` | Env driver id. |
+| `machines[].name` | `string` | Saved machine name. |
+| `machines[].config` | `object` | Driver config fields. |
+| `machines[].workdir` | `string` | Default working directory, or empty. |
+| `machines[].fallback` | `list` | Fallback machines as `&lt;driver>:&lt;name>`. |
+| `machines[].auto` | `boolean` | Whether auto-selection may pick this machine. |
 
 ### hmz runtime drivers
 
-Every env driver the daemon finds but `local`, built in or installed, with the JSON Schema of the config a runtime of it takes.
+Every env driver except `local`, with its config JSON Schema.
 
 ```text
 hmz runtime drivers
@@ -5377,22 +5647,22 @@ hmz runtime drivers
 
 | Example | What it does |
 | --- | --- |
-| `hmz runtime drivers` | List the drivers. |
-| `hmz runtime drivers --json \| jq '.env_drivers[] \| select(.id == "docker") \| .schema'` | Print the schema of a docker runtime's config. |
+| `hmz runtime drivers` | List available env drivers. |
+| `hmz runtime drivers --json` | Print driver schemas as JSON. |
 
-One line per driver: its id, where it was found, what it is, and `discovers` where it finds runtimes set up already.
+One line per driver: id, source, description, and discovers.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `env_drivers` | `list` | Every driver, by id. |
-| `env_drivers[].id` | `string` | What `-e` names it by. |
-| `env_drivers[].source` | `string` | Where it was found: builtin, user or flowverse. |
-| `env_drivers[].schema` | `object\|null` | The JSON Schema of its Config, with form hints; null where its host could not say, as `error` says. |
-| `env_drivers[].discovers` | `boolean` | Whether `hmz runtime discover` finds runtimes of it. |
+| `env_drivers` | `list` | Available env drivers. |
+| `env_drivers[].id` | `string` | Driver id. |
+| `env_drivers[].source` | `string` | Builtin, user, or flowverse. |
+| `env_drivers[].schema` | `object\|null` | Driver config JSON Schema. |
+| `env_drivers[].discovers` | `boolean` | Whether discover is supported. |
 
 ### hmz runtime show
 
-Prints one runtime's fields as lines `field=value`, the form `add` takes. Without NAME, prints the fields a runtime of the driver takes, with their defaults.
+Prints fields as `field=value` lines. Omit NAME for driver defaults.
 
 ```text
 hmz runtime show DRIVER [NAME]
@@ -5400,25 +5670,25 @@ hmz runtime show DRIVER [NAME]
 
 | Argument or option | What it is |
 | --- | --- |
-| `DRIVER` | The env driver the runtime is of, by id, as `hmz runtime drivers` lists them. |
-| `NAME` | The runtime to print; left out, the fields a new runtime of the driver takes. |
+| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
+| `NAME` | Machine to show; omit for driver defaults. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz runtime show ssh gpu-box` | Print the fields of the ssh runtime `gpu-box`. |
-| `hmz runtime show docker` | Print every field a docker runtime takes, with its default. |
+| `hmz runtime show ssh gpu-box` | Show ssh machine `gpu-box`. |
+| `hmz runtime show docker` | Show default fields for docker. |
 
-One line per field, `field=value`; a list or a mapping is written as JSON.
+One `field=value` line per field.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `driver` | `string` | The env driver, by id. |
-| `name` | `string\|null` | The runtime's name, or null where only a driver was named. |
-| `fields` | `object` | Every field of the runtime by name -- its config's, then workdir and fallback -- those it does not set at their defaults. |
+| `driver` | `string` | Env driver id. |
+| `name` | `string\|null` | Machine name or null. |
+| `fields` | `object` | Machine fields with defaults. |
 
 ### hmz runtime add
 
-Writes a runtime down, its fields checked by its driver's config. A name already written is refused unless `--replace` is given, which keeps the fields this line does not set.
+Save a machine with typed fields, `workdir=...`, `fallback=...`, and `auto=true\|false`.
 
 ```text
 hmz runtime add DRIVER NAME [FIELD=VALUE...] [options]
@@ -5426,28 +5696,27 @@ hmz runtime add DRIVER NAME [FIELD=VALUE...] [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `DRIVER` | The env driver the runtime is of, by id, as `hmz runtime drivers` lists them. |
-| `NAME` | The name the runtime is written down under, as `hmz runtime list` prints it. |
-| `FIELD=VALUE` | One field of the runtime, as `hmz runtime show DRIVER` lists them; repeat for each list item, and write `FIELD=KEY=VALUE` for each pair of a mapping. |
-| `--replace` | Change the runtime already written under this driver and name, keeping the fields this line does not set. |
+| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
+| `NAME` | Saved machine name, as `hmz machine list` prints it. |
+| `FIELD=VALUE` | Typed config field, `workdir=...`, `fallback=...`, or `auto=true\|false`. |
+| `--replace` | Update an existing machine, keeping unspecified fields. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz runtime add ssh gpu-box host=10.0.0.7 user=me port=2222` | Add the ssh host 10.0.0.7 as the runtime `gpu-box`, logging in as `me` on port 2222. |
-| `hmz runtime add docker lab endpoint=ssh:gpu-box image=ubuntu:24.04 gpus=0 gpus=1` | Add a docker runtime `lab` on the daemon reached through the ssh runtime `gpu-box`, with a default image and GPUs 0 and 1. |
-| `hmz runtime add ssh gpu-box --replace options=Compression=yes workdir=/srv/repo` | Change `gpu-box` to pass ssh `Compression=yes` and work in /srv/repo, keeping its other fields. |
-| `hmz runtime add slurm cluster partition=gpu account=lab time=04:00:00 fallback=docker:lab` | Add a Slurm runtime `cluster` on partition `gpu` that falls back to the docker runtime `lab`. |
+| `hmz runtime add ssh gpu-box host=gpu-box auto=true` | Add ssh machine `gpu-box` with auto-selection enabled. |
+| `hmz runtime add ssh gpu-box --replace workdir=/srv/repo` | Update `gpu-box` workdir while keeping other fields. |
 
-The one word `Saved`.
+The word `Saved`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `runtimes` | `list` | Every runtime written down after this command, in the daemon's order. |
-| `runtimes[].driver` | `string` | The env driver the runtime is of, by id. |
-| `runtimes[].name` | `string` | The name the runtime is written down under. |
-| `runtimes[].config` | `object` | Its settings as its driver's Config reads them; `made` among them for a driver that keeps how it was made. |
-| `runtimes[].workdir` | `string` | Where an environment naming it with no directory works, or empty. |
-| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;driver>:&lt;name>`. |
+| `machines` | `list` | Every saved machine after this command. |
+| `machines[].driver` | `string` | Env driver id. |
+| `machines[].name` | `string` | Saved machine name. |
+| `machines[].config` | `object` | Driver config fields. |
+| `machines[].workdir` | `string` | Default working directory, or empty. |
+| `machines[].fallback` | `list` | Fallback machines as `&lt;driver>:&lt;name>`. |
+| `machines[].auto` | `boolean` | Whether auto-selection may pick this machine. |
 | `targets` | `list` | With `-t`/`--target` given more than once, one entry per target in the order named, in place of the fields above. |
 | `targets[].target` | `string` | The target, as `-t`/`--target` named it. |
 | `targets[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
@@ -5460,7 +5729,7 @@ The one word `Saved`.
 
 ### hmz runtime rm
 
-Remove one runtime.
+Remove a saved machine.
 
 ```text
 hmz runtime rm DRIVER NAME
@@ -5468,27 +5737,28 @@ hmz runtime rm DRIVER NAME
 
 | Argument or option | What it is |
 | --- | --- |
-| `DRIVER` | The env driver the runtime is of, by id, as `hmz runtime drivers` lists them. |
-| `NAME` | The name the runtime is written down under, as `hmz runtime list` prints it. |
+| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
+| `NAME` | Saved machine name, as `hmz machine list` prints it. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz runtime rm ssh gpu-box` | Remove the ssh runtime `gpu-box`. |
+| `hmz runtime rm ssh gpu-box` | Remove ssh machine `gpu-box`. |
 
-The one word `Removed`.
+The word `Removed`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `runtimes` | `list` | Every runtime written down after this command, in the daemon's order. |
-| `runtimes[].driver` | `string` | The env driver the runtime is of, by id. |
-| `runtimes[].name` | `string` | The name the runtime is written down under. |
-| `runtimes[].config` | `object` | Its settings as its driver's Config reads them; `made` among them for a driver that keeps how it was made. |
-| `runtimes[].workdir` | `string` | Where an environment naming it with no directory works, or empty. |
-| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;driver>:&lt;name>`. |
+| `machines` | `list` | Every saved machine after this command. |
+| `machines[].driver` | `string` | Env driver id. |
+| `machines[].name` | `string` | Saved machine name. |
+| `machines[].config` | `object` | Driver config fields. |
+| `machines[].workdir` | `string` | Default working directory, or empty. |
+| `machines[].fallback` | `list` | Fallback machines as `&lt;driver>:&lt;name>`. |
+| `machines[].auto` | `boolean` | Whether auto-selection may pick this machine. |
 
 ### hmz runtime check
 
-Has the runtime's driver check it, as an environment put on it would be reached, and prints what it has: CPUs, memory, GPUs, version, and what it is short of.
+Verify reachability and readiness through the machine's driver.
 
 ```text
 hmz runtime check DRIVER NAME
@@ -5496,38 +5766,38 @@ hmz runtime check DRIVER NAME
 
 | Argument or option | What it is |
 | --- | --- |
-| `DRIVER` | The env driver the runtime is of, by id, as `hmz runtime drivers` lists them. |
-| `NAME` | The name the runtime is written down under, as `hmz runtime list` prints it. |
+| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
+| `NAME` | Saved machine name, as `hmz machine list` prints it. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz runtime check ssh gpu-box` | Check that the ssh runtime `gpu-box` answers, and print what it has. |
-| `hmz runtime check docker lab --json \| jq .gpus` | Print the GPUs the docker runtime `lab` reports. |
+| `hmz runtime check ssh gpu-box` | Check ssh machine `gpu-box`. |
+| `hmz runtime check docker lab --json` | Check docker machine as JSON. |
 
-One line per field of the answer: the field's name, then its value.
+One line per field of the check result.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `reached` | `boolean` | Whether the runtime answered: usable, or able to say what it has. |
-| `said` | `string` | The line its driver's check said: why it is not usable, or what it found. |
-| `home` | `string` | The home directory of the login, where the driver says. |
-| `cpus` | `number` | How many CPUs it has. |
-| `memory` | `integer` | Its memory in bytes. |
-| `gpus` | `list` | Its GPUs, by device id. |
-| `usable` | `list\|null` | The GPUs that answer, where the driver could ask; null where it could not. |
-| `gpu_memory` | `integer` | The memory of its smallest GPU in bytes, or 0 where unknown. |
-| `runtimes` | `list` | What a machine may run under, as a docker daemon's OCI runtimes, the default first. |
-| `version` | `string` | The version of what answered, as its driver says it. |
-| `short` | `list` | What the runtime was written down as handing out that it has not got. |
-| `nodes` | `list` | The host names of a swarm's or a Slurm partition's nodes that can be given work. |
+| `reached` | `boolean` | Whether the machine answered. |
+| `said` | `string` | Driver check message. |
+| `home` | `string` | Remote login home directory. |
+| `cpus` | `number` | CPU count. |
+| `memory` | `integer` | Memory in bytes. |
+| `gpus` | `list` | GPU device ids. |
+| `usable` | `list\|null` | Usable GPUs or null. |
+| `gpu_memory` | `integer` | Smallest GPU memory in bytes. |
+| `runtimes` | `list` | Available OCI runtimes. |
+| `version` | `string` | Driver-reported version. |
+| `short` | `list` | Missing declared capabilities. |
+| `nodes` | `list` | Cluster node hostnames. |
 
 | Status | Meaning |
 | --- | --- |
-| `4` | The runtime did not answer; its reason is in `said`. |
+| `1` | Machine check failed or unreachable. |
 
 ### hmz runtime discover
 
-Asks the driver for the runtimes it finds on the daemon's machine -- for ssh, the hosts of the SSH config -- each as it would be saved.
+Ask the driver for machines already configured on the daemon host.
 
 ```text
 hmz runtime discover DRIVER [options]
@@ -5535,26 +5805,26 @@ hmz runtime discover DRIVER [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `DRIVER` | The env driver the runtime is of, by id, as `hmz runtime drivers` lists them. |
-| `--source PATH` | Where the driver looks, on the daemon's machine: for ssh, an ssh config file in place of ~/.ssh/config. |
+| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
+| `--source PATH` | Path on the daemon machine (for ssh, an alternate SSH config). |
 
 | Example | What it does |
 | --- | --- |
-| `hmz runtime discover ssh` | List the hosts of the SSH config. |
-| `hmz runtime discover ssh --source ~/lab/ssh_config --json \| jq -r '.found[] \| select(.saved \| not) \| .name'` | Print the hosts of another SSH config not yet saved. |
+| `hmz runtime discover ssh` | Discover SSH config hosts. |
+| `hmz runtime discover ssh --source ~/lab/ssh_config` | Discover hosts from an alternate SSH config. |
 
-One line per runtime found: its name, what it was found with, and `Saved` where a runtime of its name is written down.
+One line per discovered machine.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `found` | `list` | Every runtime found, in its order. |
-| `found[].name` | `string` | What it would be saved as. |
-| `found[].config` | `object` | Its config, as `add` would write it. |
-| `found[].saved` | `boolean` | Whether a runtime of that name is already written down. |
+| `found` | `list` | Discovered machines. |
+| `found[].name` | `string` | Machine name. |
+| `found[].config` | `object` | Discovered config. |
+| `found[].saved` | `boolean` | Whether already saved. |
 
 ### hmz runtime import
 
-Save the runtimes a driver finds as runtimes.
+Import discovered machines.
 
 ```text
 hmz runtime import DRIVER [NAME...] [options]
@@ -5562,26 +5832,27 @@ hmz runtime import DRIVER [NAME...] [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `DRIVER` | The env driver the runtime is of, by id, as `hmz runtime drivers` lists them. |
-| `NAME` | The runtimes to import, each by its name or, for ssh, its Host, as `hmz runtime discover` prints them; none for all. |
-| `--source PATH` | Where the driver looks, on the daemon's machine: for ssh, an ssh config file in place of ~/.ssh/config. |
-| `--update` | Write a runtime imported before again, as the driver finds it now; one typed in is left alone. |
+| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
+| `NAME` | Machines to import by name or alias; omit for all. |
+| `--source PATH` | Path on the daemon machine (for ssh, an alternate SSH config). |
+| `--update` | Refresh previously imported machines, keeping workdir, fallback, and auto. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz runtime import ssh gpu-box build-box` | Import the hosts `gpu-box` and `build-box` of the SSH config as ssh runtimes. |
-| `hmz runtime import ssh gpu-box --update` | Bring the runtime imported from `gpu-box` up to date with the SSH config. |
+| `hmz runtime import ssh gpu-box` | Import `gpu-box` from SSH config. |
+| `hmz runtime import ssh --update` | Refresh imported SSH machines. |
 
-The one word `Imported`.
+The word `Imported`.
 
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
-| `runtimes` | `list` | Every runtime written down after this command, in the daemon's order. |
-| `runtimes[].driver` | `string` | The env driver the runtime is of, by id. |
-| `runtimes[].name` | `string` | The name the runtime is written down under. |
-| `runtimes[].config` | `object` | Its settings as its driver's Config reads them; `made` among them for a driver that keeps how it was made. |
-| `runtimes[].workdir` | `string` | Where an environment naming it with no directory works, or empty. |
-| `runtimes[].fallback` | `list` | The runtimes it falls back to, in order, each `&lt;driver>:&lt;name>`. |
+| `machines` | `list` | Every saved machine after this command. |
+| `machines[].driver` | `string` | Env driver id. |
+| `machines[].name` | `string` | Saved machine name. |
+| `machines[].config` | `object` | Driver config fields. |
+| `machines[].workdir` | `string` | Default working directory, or empty. |
+| `machines[].fallback` | `list` | Fallback machines as `&lt;driver>:&lt;name>`. |
+| `machines[].auto` | `boolean` | Whether auto-selection may pick this machine. |
 | `targets` | `list` | With `-t`/`--target` given more than once, one entry per target in the order named, in place of the fields above. |
 | `targets[].target` | `string` | The target, as `-t`/`--target` named it. |
 | `targets[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |

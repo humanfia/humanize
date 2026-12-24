@@ -1,15 +1,17 @@
 ---
-title: "Runtimes: servers, containers and clusters"
-description: Save a server, a Docker daemon, a swarm, Apple containers or a Slurm cluster under a name, check it, and put an agent's work on it.
+title: "Machines: servers, containers and clusters"
+description: Save a server, a Docker daemon, a swarm, Apple containers or a Slurm cluster as a Machine, check it, and run environments or flows on it.
 ---
 
-# Runtimes: servers, containers and clusters
+# Machines: servers, containers and clusters
 
-A runtime is a saved machine, container daemon, or cluster. Name a saved runtime to run a chat or a flow's environment on it. Your own machine is always available without saving a runtime.
+A **Machine** is a saved compute target: an SSH host, container daemon, or cluster. Name a saved machine to run a chat, a flow's environment role (`Env`), or the flow itself (`--flow-env`) on it. Your own machine is always available without saving one.
+
+> **Compatibility note:** `hmz machine` is the primary command group for managing saved machines. `hmz runtime` remains available as a deprecated compatibility alias (writing a deprecation warning to `stderr`).
 
 ![The Runtimes page of Settings in Humanize Desktop: this machine, two SSH hosts and a Docker daemon, each checked](/shots/user-runtimes-list.svg)
 
-## Runtime types
+## Machine types
 
 | Kind | Driver | What an environment on it gets |
 | --- | --- | --- |
@@ -20,7 +22,7 @@ A runtime is a saved machine, container daemon, or cluster. Name a saved runtime
 | Apple container | `apple-container` | A small Linux VM managed by Apple's `container` tool on this Mac, deleted after the run. |
 | Slurm cluster | `slurm` | A one-task, one-node job submitted with `sbatch` and cancelled with `scancel` after the run. |
 
-Humanize stores runtimes under `runtimes` in `~/.config/hmz/settings.toml`. Changes take effect immediately.
+Humanize stores saved machines in `~/.config/hmz/settings.toml` (supporting `[machines.<driver>.<name>]` as well as legacy `[runtimes.<driver>.<name>]` entries). Each saved machine defaults to `auto = false`; set `auto = true` (or pass `auto=true` to `hmz machine add`) to opt a machine into automatic selection when a flow role or `flow_env` does not pin a specific machine. Changes take effect immediately.
 
 ## In the app
 
@@ -108,49 +110,50 @@ In the form, enter a comma-separated list in `Falls back to`, such as `ssh:build
 
 ## From the command line
 
-Pass the runtime name after `@` in `-e`. Use `ROLE=DRIVER[@RUNTIME][/WORKDIR]` with `hmz run` and `DRIVER[@RUNTIME][/DIRECTORY]` with `hmz chat`. The first command below assigns the `box` role of a flow to `gpu-box`; the second starts a chat on it.
+Pass the machine name after `@` using the unified spec grammar `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`. Use `-e ROLE=SPEC` for environment roles (including overriding a flow's `LocalEnv` role), `--flow-env SPEC` to place the flow's own execution environment, and `-e SPEC` with `hmz chat`.
 
 ```sh
-hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box --flow-env ssh@gpu-box/srv/work -p budget.output_tokens=20000 "Add a discount code to checkout"
 hmz chat start -e ssh@gpu-box/~/shop "Add a discount code to checkout"
 ```
 
 | Spelling | Where the work goes |
 | --- | --- |
-| `ssh@gpu-box` | The saved SSH runtime `gpu-box`, in its saved **Workdir** |
-| `ssh@gpu-box/~/shop` | The same runtime, in `~/shop` under the login's home |
-| `ssh@[alex@10.0.0.12:2222]/srv/shop` | An unsaved host, in brackets |
-| `docker@sandbox/srv/shop` | The saved Docker runtime `sandbox` |
+| `ssh@gpu-box` | The saved SSH machine `gpu-box`, in its saved **Workdir** |
+| `ssh@gpu-box/~/shop` | The same machine, in `~/shop` under the login's home |
+| `ssh@[alex@10.0.0.12:2222]/srv/shop` | An unsaved ad-hoc host address, in brackets |
+| `docker@sandbox/srv/shop` | The saved Docker machine `sandbox` |
 | `docker/srv/shop` | This machine's default Docker daemon, unsaved |
 | `swarm/srv/shop`, `apple-container/Users/alex/shop`, `slurm/lustre/shop` | This machine's swarm, this Mac's Apple containers, or this machine's Slurm cluster |
 
-You can omit the directory only when the runtime has a saved **Workdir**. In the app and terminal, you assign a flow's environment roles when you [start an epic](epics.md). See [Environments and runtimes](../reference/environments.md) for the full syntax.
+You can omit the directory only when the machine has a saved **Workdir**. In the app and terminal, you assign a flow's environment roles when you [start an epic](epics.md). See [Environments and runtimes](../reference/environments.md) for the full syntax.
 
-### Manage runtimes
+### Manage machines
 
-`hmz runtime` does what the Runtimes page does. Every command takes `--json` and `--daemon NAME`; run any of them with `--help` for its fields and examples.
+`hmz machine` manages saved machines (with `hmz runtime` kept as a deprecated compatibility alias). Every command takes `--json` and `-t`/`--target NAME`; run any of them with `--help` for its fields and examples.
 
 ```sh
-hmz runtime drivers
-hmz runtime discover ssh
-hmz runtime import ssh gpu-box
-hmz runtime add docker sandbox endpoint=ssh:gpu-box image=ubuntu:24.04
-hmz runtime show docker sandbox
-hmz runtime check ssh gpu-box
-hmz runtime add ssh gpu-box --replace workdir=~/shop
-hmz runtime rm docker sandbox
+hmz machine drivers
+hmz machine discover ssh
+hmz machine import ssh gpu-box
+hmz machine add ssh gpu-box host=gpu-box auto=true
+hmz machine add docker sandbox endpoint=ssh:gpu-box image=ubuntu:24.04
+hmz machine show docker sandbox
+hmz machine check ssh gpu-box
+hmz machine add ssh gpu-box --replace workdir=~/shop
+hmz machine rm docker sandbox
 ```
 
 | Command | What it does |
 | --- | --- |
-| `hmz runtime list` | Lists this machine and every saved runtime. |
-| `hmz runtime drivers` | Lists the env drivers a runtime can be saved for, built in or installed, with the schema of each one's fields. |
-| `hmz runtime show DRIVER [NAME]` | Prints a runtime's fields as `field=value`, or, without `NAME`, every field the driver takes with its default. |
-| `hmz runtime add DRIVER NAME [FIELD=VALUE...]` | Adds a runtime of any driver. The driver checks its fields and refuses one it does not take, saying why. With `--replace`, changes a saved one and keeps the fields you do not set. |
-| `hmz runtime check DRIVER NAME` | Has the runtime's driver check it and prints what it has. Exits with status 4 if it did not answer. |
-| `hmz runtime discover DRIVER [--source PATH]` | Lists the runtimes a driver finds set up already, such as the hosts of your SSH config. |
-| `hmz runtime import DRIVER [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
-| `hmz runtime rm DRIVER NAME` | Removes a runtime. |
+| `hmz machine list` | Lists this machine and every saved machine. |
+| `hmz machine drivers` | Lists the env drivers a machine can be saved for, built in or installed, with the schema of each one's fields. |
+| `hmz machine show DRIVER [NAME]` | Prints a machine's fields as `field=value`, or, without `NAME`, every field the driver takes with its default. |
+| `hmz machine add DRIVER NAME [FIELD=VALUE...]` | Adds a machine of any driver. Pass `auto=true` or `auto=false` to opt in or out of auto-selection. With `--replace`, changes a saved one and keeps the fields you do not set. |
+| `hmz machine check DRIVER NAME` | Has the machine's driver check it and prints what it has. Exits with status 1 if it did not answer. |
+| `hmz machine discover DRIVER [--source PATH]` | Lists the machines a driver finds set up already, such as the hosts of your SSH config. |
+| `hmz machine import DRIVER [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
+| `hmz machine rm DRIVER NAME` | Removes a machine. |
 
 Each value is read by the type the driver's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](../reference/cli.md#hmz-runtime).
 
@@ -191,9 +194,10 @@ The run output shows which runtime took the work:
 
 ## Where the agent's CLI runs
 
-The project stays on the runtime, and the agent's commands normally run there too. Where the
-agent's CLI process, its harness, runs is the flow's choice for each session, not a setting of
-the runtime. See [Where the harness runs](../builder/turns.md#where-the-harness-runs).
+The project stays on the target `Env`'s machine, and the agent's commands normally run there too. Where the
+agent's CLI process, its harness, runs is the flow's choice for each session via `harness_env: Env | None`
+(`None` for Auto, the turn's target `Env` to force running on the target, or another `Env` to force running
+there), not a setting of the machine. See [Where the harness runs](../builder/turns.md#where-the-harness-runs).
 
 Unless the flow chooses, and in every chat:
 

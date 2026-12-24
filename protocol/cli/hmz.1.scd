@@ -40,8 +40,9 @@ _COMMAND_ is one of:
 - *Interactive frontends*: *tui*, *web*
 - *Control plane and connectors*: *ctl*, *connector*
 - *Domain resources* (*packages/hmz-cli*): *run*, *chat*, *workspace*, *env*,
-  *notice*, *ai*, *flow*, *driver*, *skill*, *backup*, *config*, *runtime*,
-  *account*, *agent*, *secret*, *remote*
+  *notice*, *ai*, *flow*, *driver*, *skill*, *backup*, *config*, *machine*,
+  *runtime* (deprecated compatibility alias for *machine*), *account*, *agent*,
+  *secret*, *remote*
 
 Each command has its own page *hmz-*_COMMAND_(1).
 

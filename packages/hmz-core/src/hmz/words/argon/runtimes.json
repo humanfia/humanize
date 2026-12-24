@@ -614,6 +614,416 @@
    "wants": "one word in a row of `hmz runtime drivers`: the driver finds runtimes set up already",
    "where": "a word in a table row",
    "text": "discovers"
+  },
+  {
+   "wants": "Ask the driver for machines already configured on the daemon host.",
+   "where": "CLI help or error text",
+   "text": "Ask the driver for machines already configured on the daemon host."
+  },
+  {
+   "wants": "CPU count",
+   "where": "CLI help or error text",
+   "text": "CPU count"
+  },
+  {
+   "wants": "Deprecated compatibility alias for `hmz machine`. Forwards every subcommand to `hmz machine` with a stderr warning.",
+   "where": "CLI help or error text",
+   "text": "Deprecated compatibility alias for `hmz machine`. Forwards every subcommand to `hmz machine` with a stderr warning."
+  },
+  {
+   "wants": "Every env driver except `local`, with its config JSON Schema.",
+   "where": "CLI help or error text",
+   "text": "Every env driver except `local`, with its config JSON Schema."
+  },
+  {
+   "wants": "GPU device ids",
+   "where": "CLI help or error text",
+   "text": "GPU device ids"
+  },
+  {
+   "wants": "Local machine first, then one line per saved machine.",
+   "where": "CLI help or error text",
+   "text": "Local machine first, then one line per saved machine."
+  },
+  {
+   "wants": "Manage saved execution machines across env drivers. `-e` names them as `<driver>@<name>`.",
+   "where": "CLI help or error text",
+   "text": "Manage saved execution machines across env drivers. `-e` names them as `<driver>@<name>`."
+  },
+  {
+   "wants": "One `field=value` line per field.",
+   "where": "CLI help or error text",
+   "text": "One `field=value` line per field."
+  },
+  {
+   "wants": "One line per discovered machine.",
+   "where": "CLI help or error text",
+   "text": "One line per discovered machine."
+  },
+  {
+   "wants": "One line per driver: id, source, description, and discovers.",
+   "where": "CLI help or error text",
+   "text": "One line per driver: id, source, description, and discovers."
+  },
+  {
+   "wants": "One line per field of the check result.",
+   "where": "CLI help or error text",
+   "text": "One line per field of the check result."
+  },
+  {
+   "wants": "Prints fields as `field=value` lines. Omit NAME for driver defaults.",
+   "where": "CLI help or error text",
+   "text": "Prints fields as `field=value` lines. Omit NAME for driver defaults."
+  },
+  {
+   "wants": "Save a machine with typed fields, `workdir=...`, `fallback=...`, and `auto=true|false`.",
+   "where": "CLI help or error text",
+   "text": "Save a machine with typed fields, `workdir=...`, `fallback=...`, and `auto=true|false`."
+  },
+  {
+   "wants": "The word `Imported`.",
+   "where": "CLI help or error text",
+   "text": "The word `Imported`."
+  },
+  {
+   "wants": "The word `Removed`.",
+   "where": "CLI help or error text",
+   "text": "The word `Removed`."
+  },
+  {
+   "wants": "The word `Saved`.",
+   "where": "CLI help or error text",
+   "text": "The word `Saved`."
+  },
+  {
+   "wants": "There is no {driver} machine called {name}.",
+   "where": "CLI help or error text",
+   "text": "There is no {driver} machine called {name}."
+  },
+  {
+   "wants": "Verify reachability and readiness through the machine's driver.",
+   "where": "CLI help or error text",
+   "text": "Verify reachability and readiness through the machine's driver."
+  },
+  {
+   "wants": "add a machine, or update one with `--replace`",
+   "where": "CLI help or error text",
+   "text": "add a machine, or update one with `--replace`"
+  },
+  {
+   "wants": "add ssh machine `gpu-box` with auto-selection enabled",
+   "where": "CLI help or error text",
+   "text": "add ssh machine `gpu-box` with auto-selection enabled"
+  },
+  {
+   "wants": "auto must be true or false, got {value}.",
+   "where": "CLI help or error text",
+   "text": "auto must be true or false, got {value}."
+  },
+  {
+   "wants": "available OCI runtimes",
+   "where": "CLI help or error text",
+   "text": "available OCI runtimes"
+  },
+  {
+   "wants": "available env drivers",
+   "where": "CLI help or error text",
+   "text": "available env drivers"
+  },
+  {
+   "wants": "builtin, user, or flowverse",
+   "where": "CLI help or error text",
+   "text": "builtin, user, or flowverse"
+  },
+  {
+   "wants": "check docker machine as JSON",
+   "where": "CLI help or error text",
+   "text": "check docker machine as JSON"
+  },
+  {
+   "wants": "check reachability and capacity of a machine",
+   "where": "CLI help or error text",
+   "text": "check reachability and capacity of a machine"
+  },
+  {
+   "wants": "check ssh machine `gpu-box`",
+   "where": "CLI help or error text",
+   "text": "check ssh machine `gpu-box`"
+  },
+  {
+   "wants": "cluster node hostnames",
+   "where": "CLI help or error text",
+   "text": "cluster node hostnames"
+  },
+  {
+   "wants": "daemon machine host, cpus, and memory",
+   "where": "CLI help or error text",
+   "text": "daemon machine host, cpus, and memory"
+  },
+  {
+   "wants": "default working directory, or empty",
+   "where": "CLI help or error text",
+   "text": "default working directory, or empty"
+  },
+  {
+   "wants": "deprecated compatibility alias for `hmz machine`",
+   "where": "CLI help or error text",
+   "text": "deprecated compatibility alias for `hmz machine`"
+  },
+  {
+   "wants": "discover SSH config hosts",
+   "where": "CLI help or error text",
+   "text": "discover SSH config hosts"
+  },
+  {
+   "wants": "discover hosts from an alternate SSH config",
+   "where": "CLI help or error text",
+   "text": "discover hosts from an alternate SSH config"
+  },
+  {
+   "wants": "discover machines configured on the daemon host",
+   "where": "CLI help or error text",
+   "text": "discover machines configured on the daemon host"
+  },
+  {
+   "wants": "discovered config",
+   "where": "CLI help or error text",
+   "text": "discovered config"
+  },
+  {
+   "wants": "discovered machines",
+   "where": "CLI help or error text",
+   "text": "discovered machines"
+  },
+  {
+   "wants": "driver check message",
+   "where": "CLI help or error text",
+   "text": "driver check message"
+  },
+  {
+   "wants": "driver config JSON Schema",
+   "where": "CLI help or error text",
+   "text": "driver config JSON Schema"
+  },
+  {
+   "wants": "driver config fields",
+   "where": "CLI help or error text",
+   "text": "driver config fields"
+  },
+  {
+   "wants": "driver id",
+   "where": "CLI help or error text",
+   "text": "driver id"
+  },
+  {
+   "wants": "driver-reported version",
+   "where": "CLI help or error text",
+   "text": "driver-reported version"
+  },
+  {
+   "wants": "env driver id",
+   "where": "CLI help or error text",
+   "text": "env driver id"
+  },
+  {
+   "wants": "env driver id, as `hmz machine drivers` lists them",
+   "where": "CLI help or error text",
+   "text": "env driver id, as `hmz machine drivers` lists them"
+  },
+  {
+   "wants": "every saved machine after this command",
+   "where": "CLI help or error text",
+   "text": "every saved machine after this command"
+  },
+  {
+   "wants": "fallback machines as `<driver>:<name>`",
+   "where": "CLI help or error text",
+   "text": "fallback machines as `<driver>:<name>`"
+  },
+  {
+   "wants": "import `gpu-box` from SSH config",
+   "where": "CLI help or error text",
+   "text": "import `gpu-box` from SSH config"
+  },
+  {
+   "wants": "import discovered machines",
+   "where": "CLI help or error text",
+   "text": "import discovered machines"
+  },
+  {
+   "wants": "list available env drivers",
+   "where": "CLI help or error text",
+   "text": "list available env drivers"
+  },
+  {
+   "wants": "list env drivers a machine may be saved for",
+   "where": "CLI help or error text",
+   "text": "list env drivers a machine may be saved for"
+  },
+  {
+   "wants": "list saved machines",
+   "where": "CLI help or error text",
+   "text": "list saved machines"
+  },
+  {
+   "wants": "list saved machines and this machine",
+   "where": "CLI help or error text",
+   "text": "list saved machines and this machine"
+  },
+  {
+   "wants": "list, write, check and remove saved execution machines",
+   "where": "CLI help or error text",
+   "text": "list, write, check and remove saved execution machines"
+  },
+  {
+   "wants": "machine check failed or unreachable",
+   "where": "CLI help or error text",
+   "text": "machine check failed or unreachable"
+  },
+  {
+   "wants": "machine fields with defaults",
+   "where": "CLI help or error text",
+   "text": "machine fields with defaults"
+  },
+  {
+   "wants": "machine name",
+   "where": "CLI help or error text",
+   "text": "machine name"
+  },
+  {
+   "wants": "machine name or null",
+   "where": "CLI help or error text",
+   "text": "machine name or null"
+  },
+  {
+   "wants": "machine to show; omit for driver defaults",
+   "where": "CLI help or error text",
+   "text": "machine to show; omit for driver defaults"
+  },
+  {
+   "wants": "machines to import by name or alias; omit for all",
+   "where": "CLI help or error text",
+   "text": "machines to import by name or alias; omit for all"
+  },
+  {
+   "wants": "memory in bytes",
+   "where": "CLI help or error text",
+   "text": "memory in bytes"
+  },
+  {
+   "wants": "missing declared capabilities",
+   "where": "CLI help or error text",
+   "text": "missing declared capabilities"
+  },
+  {
+   "wants": "path on the daemon machine (for ssh, an alternate SSH config)",
+   "where": "CLI help or error text",
+   "text": "path on the daemon machine (for ssh, an alternate SSH config)"
+  },
+  {
+   "wants": "print a machine's fields or driver defaults",
+   "where": "CLI help or error text",
+   "text": "print a machine's fields or driver defaults"
+  },
+  {
+   "wants": "print driver schemas as JSON",
+   "where": "CLI help or error text",
+   "text": "print driver schemas as JSON"
+  },
+  {
+   "wants": "print local machine and saved machines as JSON",
+   "where": "CLI help or error text",
+   "text": "print local machine and saved machines as JSON"
+  },
+  {
+   "wants": "refresh imported SSH machines",
+   "where": "CLI help or error text",
+   "text": "refresh imported SSH machines"
+  },
+  {
+   "wants": "refresh previously imported machines, keeping workdir, fallback, and auto",
+   "where": "CLI help or error text",
+   "text": "refresh previously imported machines, keeping workdir, fallback, and auto"
+  },
+  {
+   "wants": "remote login home directory",
+   "where": "CLI help or error text",
+   "text": "remote login home directory"
+  },
+  {
+   "wants": "remove a saved machine",
+   "where": "CLI help or error text",
+   "text": "remove a saved machine"
+  },
+  {
+   "wants": "remove ssh machine `gpu-box`",
+   "where": "CLI help or error text",
+   "text": "remove ssh machine `gpu-box`"
+  },
+  {
+   "wants": "saved machine name",
+   "where": "CLI help or error text",
+   "text": "saved machine name"
+  },
+  {
+   "wants": "saved machine name, as `hmz machine list` prints it",
+   "where": "CLI help or error text",
+   "text": "saved machine name, as `hmz machine list` prints it"
+  },
+  {
+   "wants": "show default fields for docker",
+   "where": "CLI help or error text",
+   "text": "show default fields for docker"
+  },
+  {
+   "wants": "show ssh machine `gpu-box`",
+   "where": "CLI help or error text",
+   "text": "show ssh machine `gpu-box`"
+  },
+  {
+   "wants": "smallest GPU memory in bytes",
+   "where": "CLI help or error text",
+   "text": "smallest GPU memory in bytes"
+  },
+  {
+   "wants": "typed config field, `workdir=...`, `fallback=...`, or `auto=true|false`",
+   "where": "CLI help or error text",
+   "text": "typed config field, `workdir=...`, `fallback=...`, or `auto=true|false`"
+  },
+  {
+   "wants": "update `gpu-box` workdir while keeping other fields",
+   "where": "CLI help or error text",
+   "text": "update `gpu-box` workdir while keeping other fields"
+  },
+  {
+   "wants": "update an existing machine, keeping unspecified fields",
+   "where": "CLI help or error text",
+   "text": "update an existing machine, keeping unspecified fields"
+  },
+  {
+   "wants": "usable GPUs or null",
+   "where": "CLI help or error text",
+   "text": "usable GPUs or null"
+  },
+  {
+   "wants": "whether already saved",
+   "where": "CLI help or error text",
+   "text": "whether already saved"
+  },
+  {
+   "wants": "whether auto-selection may pick this machine",
+   "where": "CLI help or error text",
+   "text": "whether auto-selection may pick this machine"
+  },
+  {
+   "wants": "whether discover is supported",
+   "where": "CLI help or error text",
+   "text": "whether discover is supported"
+  },
+  {
+   "wants": "whether the machine answered",
+   "where": "CLI help or error text",
+   "text": "whether the machine answered"
   }
  ]
 }

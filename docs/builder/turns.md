@@ -66,7 +66,7 @@ function = "__init__:finish"
 | `prompt` | What to tell the agent. |
 | `session=` | The session the turn is taken in. Required. |
 | `env=` | Where this turn alone works, instead of the default environment. Still accepted; prefer `with`. |
-| `harness_runtime=` | Where the agent's CLI runs when the turn works on another machine: an `Env`, a `Machine`, or `None` to let Humanize choose. See [Where the harness runs](#where-the-harness-runs). |
+| `harness_env=` | Where the agent's CLI runs (`Env \| None`): `None` for Auto, the turn's target `Env` to force running on the target, or another `Env` to force running there. See [Where the harness runs](#where-the-harness-runs). |
 | `output_schema=` | A pydantic model to get back instead of text. See [Typed answers](shapes.md). |
 | `budget=` | A `Budget` for this turn alone. |
 | `effort=` | [Switch effort for one turn](#switch-effort-for-one-turn) without changing the agent's default. |
@@ -103,17 +103,17 @@ await coder.run("Say what you changed.", session=session)  # back in the workspa
 
 ## Where the harness runs
 
-The harness is the agent's CLI process. When a turn works in an environment on this machine, the harness is on this machine too. When the environment is on another machine, such as an SSH host or a container, pass `harness_runtime=` to `run` to choose where the harness runs:
+The harness is the agent's CLI process. When a turn works in an environment on this machine, the harness is on this machine too. When the environment is on another machine, such as an SSH host or a container, pass `harness_env: Env | None` (`harness_env=`) to `run` to choose where the harness runs:
 
-| `harness_runtime=` | The harness | Limits |
-| --- | --- | --- |
-| `None`, the default | The CLI installed in the turn's environment, where it is installed and the turn can be held there; otherwise Humanize's own, on this machine. | A missing CLI does not fail the turn. Humanize's own harness on this machine works in a mirror, which needs Linux here: on a Mac, such a turn fails. |
-| An `Env` on the turn's machine | The CLI installed in that environment, running there, with no mirror. | Needs the CLI installed and signed in there. Raises `HarnessNotInstalled` where it is not installed, `HarnessSandboxed` where that machine cannot fence the role's permission, `HarnessUnrecoverable` where the machine cannot be asked or does not answer within five minutes, and `UnsupportedOperation` with an `on_pre_tool_use` or `on_permission_request` hook attached, or for a session carried on from a [resumable epic](resumable.md). |
-| A `Machine`, such as `envs["box"].machine` | Humanize carries its own harness to that machine and runs it there. It works in a mirror of the environment when the environment is on another machine. | On a machine other than this one: that machine's own sign-in, and no fence, so `HarnessSandboxed` if the role's permission fences anything. |
+| `harness_env=` | Mode | The harness | Limits |
+| --- | --- | --- | --- |
+| `None`, the default | **Auto** | The CLI installed in the turn's target `Env`, where it is installed and the turn can be held there; otherwise Humanize's own, on this machine (or an eligible harness environment). | A missing CLI does not fail the turn. Humanize's own harness on this machine works in a mirror, which needs Linux here: on a Mac, such a turn fails. |
+| The turn's target `Env` (e.g. `env=box, harness_env=box`) | **Forced target** | The CLI installed in that `Env`, running directly there, with no mirror. | Needs the CLI installed and signed in there. Raises `HarnessNotInstalled` where it is not installed, `HarnessSandboxed` where that machine cannot fence the role's permission, `HarnessUnrecoverable` where the machine cannot be asked or does not answer within five minutes, and `UnsupportedOperation` with an `on_pre_tool_use` or `on_permission_request` hook attached, or for a session carried on from a [resumable epic](resumable.md). |
+| Another `Env` (e.g. `env=box, harness_env=envs["workspace"]`) | **Forced other** | Humanize runs the harness in the chosen `Env`, reaching the turn's target `Env` over the node edge (in a mirror when the two are on different machines). | On a machine other than this one: that machine's own sign-in, and no fence, so `HarnessSandboxed` if the role's permission fences anything. |
 
-A turn can be held in its environment when that machine can fence the role's permission, no `on_pre_tool_use` or `on_permission_request` hook is attached, and the session is not carried on from a resumable epic. Reflective tools of both modes work wherever the harness runs; see [Tools the agent can call](tools.md).
+A turn can be held in its target `Env` when that machine can fence the role's permission, no `on_pre_tool_use` or `on_permission_request` hook is attached, and the session is not carried on from a resumable epic. Reflective tools of both modes work wherever the harness runs; see [Tools the agent can call](tools.md).
 
-`env.machine` is the machine an environment is on, without its directory. `envs["workspace"].machine` is this machine, where the harness gets every feature: the fence, hooks and resumable sessions. One hook is the exception: on `claude` and `qwen`, `on_pre_tool_use` needs an environment with no anchor, whose driver's [target](env-drivers.md#sandbox) is `local`, such as a `LocalEnv` or a `local/PATH` environment. In an anchored environment, a turn with that hook attached fails wherever its harness runs: `UnsupportedOperation` for the CLI installed there, and `HarnessUnrecoverable` before the CLI starts for Humanize's own.
+Passing `envs["workspace"]` (a `LocalEnv` on this machine) gives the harness every local feature: the fence, hooks and resumable sessions. One hook is the exception: on `claude` and `qwen`, `on_pre_tool_use` needs an environment with no anchor, whose driver's [target](env-drivers.md#sandbox) is `local`, such as a `LocalEnv` or a `local/PATH` environment. In an anchored environment, a turn with that hook attached fails wherever its harness runs: `UnsupportedOperation` for the CLI installed there, and `HarnessUnrecoverable` before the CLI starts for Humanize's own.
 
 ::: code-group
 
@@ -143,12 +143,12 @@ class Envs(EnvCollection):
 async def review(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
-    """A coder works in the box, with Humanize's harness on this machine."""
+    """A coder works in the box, with Humanize's harness forced onto the local workspace Env."""
     coder, box = agents["coder"], envs["box"]
     session = await coder.spawn()
-    # hmz's harness on this machine, working in a mirror of the box
+    # Force the harness onto envs["workspace"], working in a mirror of box
     return await coder.run(
-        task, session=session, env=box, harness_runtime=envs["workspace"].machine
+        task, session=session, env=box, harness_env=envs["workspace"]
     )
 ```
 
@@ -167,9 +167,9 @@ function = "__init__:review"
 - A session's first turn decides where its harness runs. A later turn that asks for another place raises `UnsupportedOperation`.
 - What fails, such as `HarnessNotInstalled` or `HarnessSandboxed`, fails at the turn, not before the epic starts. Catch it like any other [turn error](#handle-turn-errors).
 - A mirror needs Linux on the harness's machine.
-- A `litellm` agent takes no `harness_runtime`: leave it `None`; any other value raises `UnsupportedOperation`. The person (`Outworlder`) has none, and raises `UnsupportedOperation` for one too.
-- Qwen Code, MiniMax Code, Oh My Pi, Grok Build and MiMo Code keep their own memory out of a turn only when the harness runs on this machine, so with `None` they run here, and an `Env` or a `Machine` elsewhere raises `UnsupportedOperation`. See [Memory across sessions](../user/security.md#memory-across-sessions).
-- Chats always use the default.
+- A `litellm` agent takes no `harness_env`: leave it `None`; any other value raises `UnsupportedOperation`. The person (`Outworlder`) has none, and raises `UnsupportedOperation` for one too.
+- Qwen Code, MiniMax Code, Oh My Pi, Grok Build and MiMo Code keep their own memory out of a turn only when the harness runs on this machine, so with `None` they run here, and an `Env` elsewhere raises `UnsupportedOperation`. See [Memory across sessions](../user/security.md#memory-across-sessions).
+- Chats always use the default (`None`, Auto).
 
 ## Read the turn's answer
 
@@ -292,7 +292,7 @@ Import turn exceptions from `hmz.flows`.
 | `CapabilityNotGranted` | The prompt starts with `/goal` or `/loop` and the role lacks the mixin. See [Goals](goals.md). |
 | `BudgetExceeded` | A budget over the turn is spent, before or during the turn. A flow's budget, once spent, stays spent. |
 | `FlowCancelled` | The epic, or the flow that called this one, has already ended. `spawn` and `steer` raise it too. |
-| `UnsupportedOperation` | The harness cannot do this, such as carry the session to another machine, run where `harness_runtime` asks, or take a named `effort` (other than `""` or `"auto"`) on an `Outworlder` or generic `acp` role. |
+| `UnsupportedOperation` | The harness cannot do this, such as carry the session to another machine, run where `harness_env` asks, or take a named `effort` (other than `""` or `"auto"`) on an `Outworlder` or generic `acp` role. |
 | `ValueError`, `TypeError` | `effort` is not on the harness's ladder (`ValueError`), or `effort` is neither `None` nor a `str` (`TypeError`). |
 | `OutputSchemaError` | The answer does not fit `output_schema`. |
 | `HarnessNotInstalled`, `HarnessMissing`, `HarnessSandboxed` | The CLI is missing, cannot start or cannot enforce the role's permission. `HarnessMissing` also covers a nous with no model that can serve the requested effort. |

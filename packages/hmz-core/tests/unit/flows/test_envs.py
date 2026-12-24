@@ -117,7 +117,10 @@ def test_a_driver_environment_is_bound_to_none_until_a_flow_says_which() -> None
 
 
 def test_every_own_driver_has_its_own_environment_type() -> None:
-    assert [env.driver for env in OWN_ENVS] == list(EnvDriverKind)
+    assert [env.driver for env in OWN_ENVS] == [
+        "",
+        *(one for one in EnvDriverKind if one is not EnvDriverKind.LOCAL),
+    ]
     for env in OWN_ENVS:
         mro = set(_mro(env))
         assert DriverEnv in mro
@@ -150,7 +153,7 @@ def test_a_flows_own_driver_type_sets_its_id() -> None:
         driver = "toy"
 
     assert Box.driver == "toy"
-    assert LocalEnv.driver == "local"
+    assert LocalEnv.driver == ""
 
 
 @pytest.mark.parametrize(

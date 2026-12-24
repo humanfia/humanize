@@ -38,6 +38,7 @@ __all__ = [
     "SSH",
     "SWARM",
     "TYPED",
+    "Machine",
     "Runtime",
     "SSHHost",
     "check_fallback",
@@ -79,9 +80,10 @@ SPELLING = 2
 TYPED = "typed"
 IMPORTED = "imported"
 
-#: What a runtime's entry holds that is Humanize's and not its driver's: the workdir an `-e`
-#: naming it with none works in, and the runtimes it falls back to.
-HUMANIZE = ("workdir", "fallback")
+#: What a machine's entry holds that is Humanize's and not its driver's: the workdir an `-e`
+#: naming it with none works in, the machines it falls back to, and whether it opts in to
+#: automatic selection.
+HUMANIZE = ("workdir", "fallback", "auto")
 
 #: Where a harness ran was once a runtime's to say, as `harness` or, earlier, `affinity`: now a
 #: flow's, so either is read past where an older Humanize left it, and never written again.
@@ -349,6 +351,7 @@ class Runtime:
     config: Mapping[str, Any] = field(default_factory=dict[str, Any], hash=False)
     workdir: str = ""
     fallback: tuple[str, ...] = ()
+    auto: bool = False
 
     def __post_init__(self) -> None:
         if not ENV_DRIVER_ID.match(self.driver):
@@ -358,6 +361,8 @@ class Runtime:
         named(self.name)
         check_workdir(self.workdir)
         check_fallback(self.driver, self.name, self.fallback)
+        if type(self.auto) is not bool:
+            raise ValueError(f"{self.name}: auto cannot be {self.auto!r}")
         for key in self.config:
             if key in ("driver", "name", *HUMANIZE):
                 raise ValueError(f"{self.name}: {key} is no field of its config")
@@ -382,39 +387,45 @@ class Runtime:
         return {**self.config, "name": self.name}
 
     def held(self) -> dict[str, Any]:
-        """It as an answer says it: `driver`, `name`, `config`, `workdir` and `fallback`."""
+        """It as an answer says it: `driver`, `name`, `config`, `workdir`, `fallback` and `auto`."""
         return {
             "driver": self.driver,
             "name": self.name,
             "config": dict(self.config),
             "workdir": self.workdir,
             "fallback": list(self.fallback),
+            "auto": self.auto,
         }
 
     def entry(self) -> dict[str, Any]:
-        """It as the settings file keeps it under `runtimes.<driver>.<name>`.
+        """It as the settings file keeps it under `machines.<driver>.<name>`.
 
-        Its config's fields, then its workdir where it has one, then its fallback list -- the
-        one table every driver's runtimes are kept as.
+        Its config's fields, then its workdir where it has one, then its fallback list, then
+        `auto = true` where opted in -- the one table every driver's machines are kept as.
         """
         return {
             **self.config,
             **({"workdir": self.workdir} if self.workdir else {}),
             "fallback": list(self.fallback),
+            **({"auto": True} if self.auto else {}),
         }
 
 
+Machine = Runtime
+
+
 def new(driver: str, name: str, **fields: Any) -> Runtime:
-    """One runtime, as an entry of the settings file holds it, checked as far as Humanize can.
+    """One machine, as an entry of the settings file holds it, checked as far as Humanize can.
 
     What only its driver can check -- each field of its config -- is not checked here.
 
     Args:
       driver: The driver's id.
       name: What it is called.
-      **fields: The entry's fields: `workdir` a string and `fallback` a list of strings,
-        Humanize's own; every other one its config's. `harness` and `affinity`, which an
-        older Humanize wrote for its own drivers, are read past for those.
+      **fields: The entry's fields: `workdir` a string, `fallback` a list of strings, and
+        `auto` a boolean (default False), Humanize's own; every other one its config's.
+        `harness` and `affinity`, which an older Humanize wrote for its own drivers, are read
+        past for those.
 
     Raises:
       ValueError: For an id no driver may have, `local`, a name no runtime may have, a
@@ -426,6 +437,7 @@ def new(driver: str, name: str, **fields: Any) -> Runtime:
     workdir = fields.pop("workdir", "")
     if not isinstance(workdir, str):
         raise ValueError(f"{name}: workdir cannot be {workdir!r}")  # noqa: TRY004
+    auto = fields.pop("auto", False) is True
     if driver in DRIVERS:
         for one in _HARNESS:
             fields.pop(one, None)
@@ -435,4 +447,5 @@ def new(driver: str, name: str, **fields: Any) -> Runtime:
         config=fields,
         workdir=workdir,
         fallback=tuple(str(one) for one in cast("Iterable[Any]", fallback)),
+        auto=auto,
     )

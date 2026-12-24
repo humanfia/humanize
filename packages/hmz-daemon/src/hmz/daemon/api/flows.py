@@ -475,6 +475,9 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
             f"{flow} is fetched from another machine; check it once fetched."
         )
     agents, envs = _specs(said, "agents"), _specs(said, "envs")
+    flow_env = said.get("flow_env")
+    if flow_env is not None and not isinstance(flow_env, str):
+        raise _refused("flow_env must be a string.")
     resume: bool | str = said.get("resume") or False
     backup = _targets(said.get("backup"))
     try:
@@ -483,6 +486,7 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
                 flow,
                 agents=agents,
                 envs=envs,
+                flow_env=flow_env,
                 params=said.get("params"),
                 budget=said.get("budget"),
                 profile_flow=said.get("profile_flow", False),

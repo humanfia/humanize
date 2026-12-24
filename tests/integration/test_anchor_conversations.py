@@ -60,7 +60,7 @@ async def remembers(task, *, agents, envs, params, ctx):
             "the word is papaya",
             session=session,
             env=envs["there"],
-            harness_runtime=envs["workspace"].machine,
+            harness_env=envs["workspace"],
         )
         ctx.state["boundary"] = session
         return said
@@ -69,7 +69,7 @@ async def remembers(task, *, agents, envs, params, ctx):
         f"{params.step}: what was the word?",
         session=again,
         env=envs["there"],
-        harness_runtime=envs["workspace"].machine,
+        harness_env=envs["workspace"],
     )
 """
 

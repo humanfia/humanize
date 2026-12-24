@@ -156,7 +156,9 @@ def carried(
                     "replace": True,
                 },
             )
-            for one in runtimes["runtimes"]
+            for one in (
+                runtimes["machines"] if "machines" in runtimes else runtimes["runtimes"]
+            )
             # One a daemon of an earlier release answered, its fields beside its name, is
             # none to write over another's: its config would be sent as nothing.
             if isinstance(one.get("config"), dict)

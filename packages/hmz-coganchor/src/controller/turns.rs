@@ -379,7 +379,7 @@ async fn begun(
     let node = Arc::clone(cog.node());
     // A pid names a process of this machine only where this machine's cog forked it: the cog
     // of another machine says one of that machine's, which is said to nobody here.
-    let here = node.local;
+    let here = again.as_ref().is_none_or(|a| a.harness.scheme == "local");
     let (orders, queued) = mpsc::unbounded_channel();
     tokio::spawn(hand_on(Arc::clone(&node), queued));
     let ended = Arc::new(AtomicBool::new(false));

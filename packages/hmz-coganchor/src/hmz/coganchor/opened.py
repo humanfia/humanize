@@ -117,17 +117,29 @@ class Running:
 class Opened:
     """An anchor open on a target, and the session to the controller that holds it."""
 
-    def __init__(self, controller: Controller, target: str, anchor: str) -> None:
+    def __init__(
+        self,
+        controller: Controller,
+        target: str,
+        anchor: str,
+        *,
+        machine_id: str | None = None,
+        uid: int | None = None,
+    ) -> None:
         """Holds an anchor already opened.
 
         Args:
           controller: The session it was opened on, which closing this closes.
           target: The target it is open on, as a setting spells it.
           anchor: What the controller calls it.
+          machine_id: Canonical machine instance identifier reported by `anchors.open`.
+          uid: Numeric OS user ID reported by `anchors.open`.
         """
         self._controller: Controller | None = controller
         self.target = target
         self.anchor = anchor
+        self.machine_id = machine_id
+        self.uid = uid
 
     @classmethod
     def open(
@@ -158,7 +170,7 @@ class Opened:
             raise ConnectionError(error.message) from error
         try:
             with _translated():
-                anchor = held.anchors_open(
+                said = held.anchors_open_info(
                     target,
                     [{"virtual": virtual, "real": real} for virtual, real in exports],
                     token=token,
@@ -166,7 +178,16 @@ class Opened:
         except BaseException:
             held.close()
             raise
-        return cls(held, target, anchor)
+        anchor = str(said["anchor"])
+        machine_id = said.get("machine_id")
+        uid = said.get("uid")
+        return cls(
+            held,
+            target,
+            anchor,
+            machine_id=machine_id if isinstance(machine_id, str) else None,
+            uid=uid if isinstance(uid, int) and not isinstance(uid, bool) else None,
+        )
 
     @classmethod
     def at(cls, config: AnchorConfig) -> tuple[Self, str]:

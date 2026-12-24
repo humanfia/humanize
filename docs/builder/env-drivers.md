@@ -5,8 +5,9 @@ description: Write the kind of machine environments are brought up on, as a pack
 
 # Env drivers
 
-An env driver is the kind of machine an environment is brought up on: what
-`-e <role>=<driver>@<runtime>/<path>` names before the `@`. This machine, an ssh host, a
+An env driver is the kind of `Machine` an environment (`Env`) is brought up on: what
+`-e <role>=<driver>[@<machine>][/<workdir>]` or `--flow-env <driver>[@<machine>][/<workdir>]`
+(and ad-hoc `<driver>@[<address>][/<workdir>]`) names before the `@`. This machine, an ssh host, a
 container on a docker daemon and a job on a Slurm cluster are each one, and so is a sandbox
 platform of your own. A driver is shipped the way a flow is, as a directory or an archive with
 an `hmz.toml` at its root, and is written in Python against `hmz.envdrivers`.
@@ -112,15 +113,19 @@ predicts `start` for that role.
 
 ### Config
 
-A runtime is one set of settings of a driver, kept under `runtimes.<driver>.<runtime>` in the
-settings file and read as the driver's `Config` subclass. Give each field a default where a
-runtime may leave it out. A key the model does not declare is refused, so a misspelt setting is
-said rather than ignored. `Config.name` is the runtime's name, filled in by hmz.
+A saved `Machine` is one set of settings of a driver, kept under `machines.<driver>.<machine>`
+(with legacy `runtimes.<driver>.<name>` compatibility) in `settings.toml` and read as the
+driver's `Config` subclass. Give each field a default where a machine may leave it out. A key
+the model does not declare is refused, so a misspelt setting is said rather than ignored.
+`Config.name` is the machine's name, filled in by hmz.
 
-The model's JSON Schema is the form the terminal interface and the web page draw for a runtime:
-the daemon's `runtimes.drivers` (and `hmz runtime drivers`) hands it out for every driver.
-`hmz runtime add <id> <runtime> FIELD=VALUE...` and `runtimes.set` write a runtime once the
-`Config` has read it, refusing it in the `Config`'s own words otherwise.
+The model's JSON Schema is the form the terminal interface and the web page draw for a machine:
+the daemon's `machines.drivers` (`hmz machine drivers`, with `hmz runtime drivers` as a
+deprecated alias) hands it out for every driver.
+`hmz machine add <id> <name> FIELD=VALUE...` and `machines.set` write a machine once the
+`Config` has read it, refusing it in the `Config`'s own words otherwise. Saved machines also
+support hmz-managed `auto = true|false` (default `false`) to opt into automatic selection,
+alongside `fallback` and `workdir`.
 `hints(...)`, as a field's `json_schema_extra`, says how to draw it:
 
 | Hint | Draws the field |

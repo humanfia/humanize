@@ -41,7 +41,7 @@ pub type Callee = Arc<
         + Sync,
 >;
 
-/// The key a notification is routed by: the command, tunnel, turn or edge it names.
+/// The key a notification is routed by: the command, tunnel, turn, flow or edge it names.
 fn key_of(method: &str, params: &Value) -> Option<String> {
     let named = |key: &str| params.get(key).and_then(Value::as_str);
     match method {
@@ -49,6 +49,9 @@ fn key_of(method: &str, params: &Value) -> Option<String> {
         "tunnel.data" => named("tunnel").map(|tunnel| format!("tunnel:{tunnel}")),
         "turn.output" | "turn.fenced" | "turn.exited" => {
             named("turn").map(|turn| format!("turn:{turn}"))
+        }
+        "flow.output" | "flow.fenced" | "flow.exited" => {
+            named("flow").map(|flow| format!("flow:{flow}"))
         }
         "node.status" => named("edge").map(|edge| format!("status:{edge}")),
         "link.signal" => named("edge").map(|edge| format!("signal:{edge}")),
@@ -80,7 +83,9 @@ pub struct Node {
     routes: Arc<Mutex<Routes>>,
     /// The role the controller configured it with, which every later `node.configure` says.
     role: Mutex<Option<String>>,
-    /// What answers the node's `turn.callback`, by the turn it names.
+    /// The capabilities the controller configured a unified node with.
+    capabilities: Mutex<Option<Vec<String>>>,
+    /// What answers the node's `turn.callback` and `flow.callback`, by key.
     callee: Arc<Mutex<HashMap<String, Callee>>>,
 }
 
@@ -166,6 +171,7 @@ impl Node {
             child: Mutex::new(child),
             routes,
             role: Mutex::new(None),
+            capabilities: Mutex::new(None),
             callee,
         };
         let hello = node
@@ -190,12 +196,26 @@ impl Node {
         }
     }
 
-    /// `node.configure`: `role` the first time, the role first given every time after.
+    /// `node.configure`: `role` and/or `capabilities` the first time, preserved on every later call.
     pub async fn configure(
         &self,
         role: Option<&str>,
         mut params: Map<String, Value>,
     ) -> Result<(), Fault> {
+        let caps = {
+            let mut held_caps = locked(&self.capabilities);
+            if let Some(Value::Array(arr)) = params.get("capabilities") {
+                let parsed: Vec<String> = arr
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect();
+                if held_caps.is_none() && !parsed.is_empty() {
+                    *held_caps = Some(parsed);
+                }
+            }
+            held_caps.clone()
+        };
         let role = {
             let mut held = locked(&self.role);
             if let (None, Some(role)) = (held.as_ref(), role) {
@@ -203,8 +223,16 @@ impl Node {
             }
             held.clone()
         };
-        let role = role.ok_or_else(|| Fault::internal("a node configured with no role"))?;
-        params.insert("role".into(), Value::from(role));
+        if let Some(caps) = caps {
+            params.insert("capabilities".into(), json!(caps));
+        }
+        if let Some(role) = role {
+            params.insert("role".into(), Value::from(role));
+        } else if !params.contains_key("capabilities") {
+            return Err(Fault::internal(
+                "a node configured with no role or capabilities",
+            ));
+        }
         self.call("node.configure", Value::Object(params))
             .await
             .map(drop)
@@ -354,6 +382,40 @@ async fn route(
                     }
                     None => {}
                 }
+            }
+            Incoming::Call(call) if call.method == "flow.callback" => {
+                let line = call
+                    .params
+                    .get("line")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if line.len() > crate::node::flow::FLOW_CALLBACK_MAX_BYTES {
+                    call.answer(Err(crate::net::lines::error(
+                        413,
+                        "flow.callback payload exceeds 65536 bytes.",
+                    )));
+                    continue;
+                }
+                let flow = call.params.get("flow").and_then(Value::as_str);
+                let Some(answering) =
+                    flow.and_then(|flow| locked(&callee).get(&format!("flow:{flow}")).cloned())
+                else {
+                    call.answer(Err(crate::net::lines::error(
+                        404,
+                        "This flow takes no callbacks.",
+                    )));
+                    continue;
+                };
+                let asked = call.params.clone();
+                tokio::spawn(async move {
+                    let answer = answering(asked).await.map_err(|fault| match fault.data {
+                        Some(data) => {
+                            crate::net::lines::error_with(fault.code, fault.message, data)
+                        }
+                        None => crate::net::lines::error(fault.code, fault.message),
+                    });
+                    call.answer(answer);
+                });
             }
             Incoming::Call(call) if call.method == "turn.callback" => {
                 let turn = call.params.get("turn").and_then(Value::as_str);

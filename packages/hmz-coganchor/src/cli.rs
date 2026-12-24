@@ -26,6 +26,8 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 #[allow(clippy::large_enum_variant)] // parsed once, at start-up
 pub enum Mode {
+    /// Unified shared node serving any combination of `work`, `harness`, and `flow` capabilities.
+    Node(NodeArgs),
     /// Beside the agent, on its harness machine: run each turn's program with its work landing
     /// on the target.
     Cog(CogMode),
@@ -269,13 +271,76 @@ pub struct AnchorArgs {
     pub log_level: Option<String>,
 }
 
+/// `coganchor node`: unified shared node serving `work`, `harness`, and/or `flow` capabilities.
+#[derive(Clone, Debug, Args)]
+pub struct NodeArgs {
+    /// Comma-separated capabilities from `work`, `harness`, `flow`.
+    #[arg(long = "cap", value_name = "CAPS")]
+    pub cap: String,
+    /// Apart from whatever starts it: serve a control channel on every connection to the
+    /// Unix-domain socket PATH, to this user alone, until idle.
+    #[arg(long, value_name = "unix:PATH")]
+    pub listen: String,
+    /// The JSON record of the node; `<PATH>.lock` is its lock.
+    #[arg(long, value_name = "PATH")]
+    pub record: PathBuf,
+    /// How long the node stays with no control channel before it ends.
+    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
+    pub idle: f64,
+    /// A directory to serve when `work` capability is enabled, VIRTUAL[:REAL]; repeatable.
+    #[arg(long = "export", value_name = "VIRTUAL[:REAL]")]
+    pub exports: Vec<String>,
+    /// One of debug, info, warning, error (default: warning).
+    #[arg(long, value_parser = crate::log::LEVELS)]
+    pub log_level: Option<String>,
+}
+
 /// What `coganchor attach` reaches.
 #[derive(Debug, Subcommand)]
 pub enum Attach {
+    /// This user's unified shared node on this machine, listening on `node.sock`.
+    Node(AttachNodeArgs),
     /// This user's anchor on this machine, listening on `anchor.sock` in the machine directory.
     Anchor(AttachArgs),
     /// This user's cog on this machine, listening on `cog.sock` in the machine directory.
     Cog(AttachArgs),
+}
+
+/// `coganchor attach node`.
+#[derive(Clone, Debug, Args)]
+pub struct AttachNodeArgs {
+    /// Comma-separated capabilities from `work`, `harness`, `flow`.
+    #[arg(long = "cap", default_value = "work,harness", value_name = "CAPS")]
+    pub cap: String,
+    /// How long a node started here stays with no control channel before it ends.
+    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
+    pub idle: f64,
+    /// One of debug, info, warning, error (default: warning).
+    #[arg(long, value_parser = crate::log::LEVELS)]
+    pub log_level: Option<String>,
+}
+
+/// Parse and validate a comma-separated capability list (`work`, `harness`, `flow`).
+pub fn parse_capabilities(spec: &str) -> Result<Vec<String>, String> {
+    let mut caps = Vec::new();
+    for raw in spec.split(',') {
+        let cap = raw.trim();
+        if cap.is_empty() {
+            return Err(format!("invalid --cap value {spec:?}: empty capability"));
+        }
+        if !matches!(cap, "work" | "harness" | "flow") {
+            return Err(format!(
+                "unknown capability {cap:?}; expected one of work, harness, flow"
+            ));
+        }
+        if !caps.iter().any(|existing| existing == cap) {
+            caps.push(cap.to_owned());
+        }
+    }
+    if caps.is_empty() {
+        return Err("at least one capability must be specified with --cap".to_owned());
+    }
+    Ok(caps)
 }
 
 /// `coganchor attach anchor` and `coganchor attach cog`.

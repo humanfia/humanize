@@ -41,6 +41,7 @@ class Daemon:
             "flows.backends": {"clis": CLIS},
             "chat.list": {"chats": []},
             "chat.harness.list": {"sessions": []},
+            "machines.list": {"machines": []},
             "runtimes.list": {"runtimes": []},
             "workspaces.list": {
                 "workspaces": [

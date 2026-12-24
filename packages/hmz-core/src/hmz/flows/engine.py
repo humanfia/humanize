@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     from .agents import AgentCollection, Outworlder
     from .defining import Flow, FlowParams
-    from .envs import Env, EnvCollection, EnvPoolCollection
+    from .envs import Env, EnvCollection, EnvPoolCollection, LocalEnv
 
 
 class Engine(Protocol):
@@ -43,6 +43,7 @@ class Engine(Protocol):
         caller_globals: Mapping[str, Any],
         caller_locals: Mapping[str, Any],
         pools: type[EnvPoolCollection] | None,
+        env: type[LocalEnv] | None = None,
     ) -> Flow:
         """The flow `fn` is, declared as the rest says: what `flow` answers."""
         ...

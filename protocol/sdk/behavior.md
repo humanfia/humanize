@@ -39,6 +39,53 @@ The `hmz-sdk` distribution SHALL import and connect to remote daemons when insta
 - **WHEN** a program executes `import hmz.sdk`
 - **THEN** the import succeeds with zero `ImportError` exceptions
 
+### Requirement: REQ-SDK-004 Machines client family exposure
+
+The `hmz.sdk` package SHALL export `Machines` in `__all__` and expose `Hmz.machines` returning a cached `Machines` instance for the workspace.
+
+#### Scenario: Accessing Machines via Hmz and module export
+- **GIVEN** an initialized `Hmz` instance
+- **WHEN** a caller imports `Machines` from `hmz.sdk` and reads `hmz_client.machines` twice
+- **THEN** `Machines` is present in `hmz.sdk.__all__` and both accesses return the exact same `Machines` object
+
+#### Scenario: Verifying Machines stub parity with mypy.stubtest
+- **GIVEN** the updated `hmz.sdk` package and `protocol/sdk/sdk/hmz/sdk/__init__.pyi`
+- **WHEN** `mypy.stubtest hmz.sdk` runs against `protocol/sdk/sdk`
+- **THEN** `stubtest` exits with status `0` with zero missing or mismatched `Machines` signatures
+
+### Requirement: REQ-SDK-005 Machines RPC method coverage
+
+WHEN a caller invokes `list`, `drivers`, `set`, `remove`, `check`, or `discover` on `Machines`, the `hmz.sdk` client SHALL invoke the corresponding `machines.*` JSON-RPC method declared in `protocol/daemon/openrpc.json`.
+
+#### Scenario: Saving and listing a machine with auto flag
+- **GIVEN** an authenticated `hmz.sdk` client connected to a daemon
+- **WHEN** the caller saves a machine record with `auto=True` via `machines.set(...)` and calls `machines.list()`
+- **THEN** the SDK sends `machines.set` with `auto: true` and `machines.list` returns the saved `MachineRecord` with `auto is True`
+
+#### Scenario: Checking and removing a machine
+- **GIVEN** a saved machine record on the daemon
+- **WHEN** the caller calls `machines.check(machine)` and then `machines.remove(driver, name)`
+- **THEN** the SDK invokes `machines.check` returning a `Checked` result and `machines.remove` returning `True`
+
+#### Scenario: Discovering machines and listing drivers
+- **GIVEN** an authenticated `hmz.sdk` client connected to a daemon
+- **WHEN** the caller invokes `machines.drivers()` and `machines.discover(driver)`
+- **THEN** the SDK sends `machines.drivers` and `machines.discover` with the exact named parameters declared in `protocol/daemon/openrpc.json`
+
+### Requirement: REQ-SDK-006 Backward-compatible runtimes alias
+
+The `hmz.sdk` package SHALL preserve `Runtimes` and `Hmz.runtimes` as backward-compatible aliases that interoperate with saved machines managed through `Machines`.
+
+#### Scenario: Reading a machine saved via Machines through Runtimes
+- **GIVEN** a machine saved through `hmz_client.machines.set(...)`
+- **WHEN** a caller queries `hmz_client.runtimes.all()` or `hmz_client.runtimes.find(driver, name)`
+- **THEN** the `runtimes` alias returns the same saved record without raising an error
+
+#### Scenario: Removing a record through the runtimes alias
+- **GIVEN** a machine saved through `hmz_client.machines.set(...)`
+- **WHEN** a caller invokes `hmz_client.runtimes.remove(driver, name)`
+- **THEN** the machine is deleted and `hmz_client.machines.find(driver, name)` returns `None`
+
 ## Invariants
 
 ### Invariant: INV-SDK-001 Default-deny outbound effects
@@ -46,3 +93,9 @@ The `hmz-sdk` distribution SHALL import and connect to remote daemons when insta
 - **Verification:** `contract`
 
 The `hmz.sdk` client SHALL restrict all filesystem, network, environment, subprocess, and observability interactions to resources declared in `protocol/sdk/effects.yaml`.
+
+### Invariant: INV-SDK-002 Machines and runtimes alias parity
+- **Category:** `idempotency`
+- **Verification:** `contract`
+
+The `hmz.sdk` client SHALL ensure `Hmz.machines` and `Hmz.runtimes` observe and mutate the same underlying daemon machine registry for every valid driver and machine configuration.

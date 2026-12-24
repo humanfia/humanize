@@ -161,7 +161,7 @@ async def test_opening_answers_the_host_as_it_is_and_never_takes_it_down() -> No
     runtime = SSHConfig(name="gpu", host="gpu.lan", user="me", port=2222)
 
     box = await driver.open(
-        runtime, OpenRequest(name="hmz-gpu-box-1", runtime="gpu", workdir="~/w")
+        runtime, OpenRequest(name="hmz-gpu-box-1", machine="gpu", workdir="~/w")
     )
 
     assert (box.handle, box.target, box.workdir) == (
@@ -329,7 +329,7 @@ async def test_ssh_config_path_validates_and_reaches_sandbox() -> None:
         path=("~/.local/bin", "/opt/modules/node/bin", "~"),
     )
     box = await ssh.SSHDriver().open(
-        cfg, OpenRequest(name="r1", runtime="hpc", workdir="/srv/work")
+        cfg, OpenRequest(name="r1", machine="hpc", workdir="/srv/work")
     )
     assert box.path == ("~/.local/bin", "/opt/modules/node/bin", "~")
 

@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Mapping, Sequence
 
     from .agents import Agent, AgentCollection, Budget, Usage
-    from .envs import Env, EnvCollection, EnvPool, EnvPoolCollection
+    from .envs import Env, EnvCollection, EnvPool, EnvPoolCollection, LocalEnv
 
 __all__ = [
     "Artifacts",
@@ -197,6 +197,11 @@ class Flow(Protocol):
         ...
 
     @property
+    def expected_flow_env(self) -> type[LocalEnv] | None:
+        """The execution environment type declared via `@flow(env=...)`, or None."""
+        ...
+
+    @property
     def resumable(self) -> bool:
         """Whether a run of it can be picked up where it left off."""
         ...
@@ -210,6 +215,7 @@ class Flow(Protocol):
         params: FlowParams,
         budget: Budget | None = None,
         pools: Mapping[str, EnvPool[Any]] | None = None,
+        flow_env: Env | None = None,
     ) -> Any:
         """Runs it, from inside another flow, and answers with what it returned.
 
@@ -228,6 +234,8 @@ class Flow(Protocol):
             the caller's. None for the caller's alone.
           pools: One pool per pool role, for a flow that declares pools: a pool the caller
             was handed, whose caps on what is held at once it keeps.
+          flow_env: An optional handed environment to run the subflow in; None inherits
+            the caller's execution environment.
 
         Returns:
           What the flow returned.
@@ -321,6 +329,7 @@ def flow(
     hidden: bool = False,
     resumable: bool = False,
     pools: type[EnvPoolCollection] | None = None,
+    env: type[LocalEnv] | None = None,
 ) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Flow]: ...
 
 
@@ -336,6 +345,7 @@ def flow(
     hidden: bool = False,
     resumable: bool = False,
     pools: type[EnvPoolCollection] | None = None,
+    env: type[LocalEnv] | None = None,
 ) -> Any:
     """Makes an async function a flow, saying what it needs.
 
@@ -368,6 +378,8 @@ def flow(
         it a `FlowState`.
       pools: The pools it acquires environments from as it goes, as an `EnvPoolCollection`
         subclass, or None for none -- and then it is called with no `pools`.
+      env: Optional `LocalEnv` subclass declaring the flow's execution environment hard
+        requirements and soft defaults.
 
     Returns:
       The flow, written bare; otherwise the decorator, which answers with it.
@@ -385,6 +397,7 @@ def flow(
             envs=envs,
             params=params,
             pools=pools,
+            env=env,
             name=name,
             description=description,
             hidden=hidden,

@@ -87,6 +87,7 @@ _READS: Final = frozenset(
         "flows.backends",
         "harnessdrivers.list",
         "paths.list",
+        "machines.list",
         "runs.usage",
         "runtimes.list",
         "settings.get",
@@ -662,7 +663,7 @@ async def place_picked(
     Raises:
       OSError: Where the daemon could not be asked, saying why.
     """
-    said = await asyncio.to_thread(asks, "runtimes.list")
+    said = await asyncio.to_thread(asks, "machines.list")
     why: str | None = None
     if fresh:
         under = False
@@ -673,8 +674,11 @@ async def place_picked(
         why = "" if under else t("This folder is not a git repository")
     driver = current.env.partition("/")[0]
     now = WORKTREE if current.worktree else driver or LOCAL
+    listed_items: Any = (
+        said["machines"] if "machines" in said else said.get("runtimes") or []
+    )
     values = envs_offered(
-        cast("list[dict[str, Any]]", said.get("runtimes") or []), folder, worktree=why
+        cast("list[dict[str, Any]]", listed_items), folder, worktree=why
     )
     took = await picked(app, t("Environment"), values, now, at)
     if took is None:

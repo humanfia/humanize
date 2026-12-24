@@ -22,7 +22,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
-use super::{PROTOCOL, nodes, proxy, turns};
+use super::{PROTOCOL, flows, nodes, proxy, turns};
 use crate::proto::RemoteError;
 
 /// The longest line read or written, before its line feed: 32 MiB.
@@ -225,6 +225,7 @@ async fn run(stream: UnixStream, controller: Arc<Controller>) {
         inflight: Mutex::new(HashSet::new()),
         writes,
         turns: Mutex::new(HashMap::new()),
+        flows: Mutex::new(HashMap::new()),
         procs: Mutex::new(HashSet::new()),
         anchors: Mutex::new(HashMap::new()),
         execs: Mutex::new(HashMap::new()),
@@ -525,6 +526,7 @@ pub struct Session {
     inflight: Mutex<HashSet<String>>,
     writes: mpsc::UnboundedSender<(Id<'static>, Params)>,
     pub turns: Mutex<HashMap<String, Arc<turns::Turn>>>,
+    pub flows: Mutex<HashMap<String, Arc<flows::RunningFlow>>>,
     /// The process groups of `procs.run`s still running.
     pub procs: Mutex<HashSet<i32>>,
     pub anchors: Mutex<HashMap<String, Arc<proxy::Anchor>>>,
@@ -553,10 +555,13 @@ const IN_ORDER: [&str; 11] = [
 ];
 
 /// Every other call.
-const APART: [&str; 23] = [
+const APART: [&str; 26] = [
     "targets.check",
     "fence.able",
     "turns.start",
+    "flows.start",
+    "flows.stop",
+    "flows.grant_scope",
     "procs.run",
     "anchors.open",
     "anchors.close",
@@ -802,6 +807,9 @@ impl Session {
             "anchors.close" => nodes::close(self, p).await,
             "fence.able" => turns::able(p).await,
             "turns.start" => turns::start(self, p).await,
+            "flows.start" => flows::start(self, p).await,
+            "flows.stop" => flows::stop(self, p).await,
+            "flows.grant_scope" => flows::grant_scope(self, p).await,
             "procs.run" => turns::run(self, p).await,
             "exec.start" => proxy::exec(self, p).await,
             "tunnel.open" => proxy::tunnel(self, p).await,
@@ -851,6 +859,10 @@ impl Session {
         let turns: Vec<_> = locked(&self.turns).drain().map(|(_, t)| t).collect();
         for turn in turns {
             turn.stop(now);
+        }
+        let running_flows: Vec<_> = locked(&self.flows).drain().map(|(_, f)| f).collect();
+        for flow in running_flows {
+            flow.stop();
         }
         for group in locked(&self.procs).drain() {
             let _ = nix::sys::signal::killpg(

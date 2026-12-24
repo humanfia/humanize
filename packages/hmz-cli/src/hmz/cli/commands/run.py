@@ -145,9 +145,18 @@ def _roles(
 
 def _start(call: Call) -> int | None:
     from hmz.model.budget import parse_budget, parse_params
+    from hmz.sdk.lines import validate_env_spec
 
     try:
         agents, envs = _roles(call.agents, allow_duplicates=True), _roles(call.envs)
+        if envs:
+            for spec in envs.values():
+                validate_env_spec(str(spec), "-e")
+        flow_env = (
+            validate_env_spec(call.flow_env, "--flow-env")
+            if call.flow_env is not None
+            else None
+        )
         params = parse_params(call.params or [])
         budget = parse_budget(call.params or [])
     except ValueError as why:
@@ -168,6 +177,9 @@ def _start(call: Call) -> int | None:
         if sets:
             attached.afk(on=True)
         try:
+            extra_start: dict[str, Any] = (
+                {"flow_env": flow_env} if flow_env is not None else {}
+            )
             started = attached.start(
                 call.flow,
                 call.task,
@@ -180,6 +192,7 @@ def _start(call: Call) -> int | None:
                 resume=call.resume_from or call.resume or None,
                 backup=[] if call.no_backup else call.backup,
                 remember=call.remember or None,
+                **extra_start,
             )
         except BaseException:
             if sets:
@@ -614,10 +627,16 @@ COMMANDS = (
                     ),
                     Arg(
                         ("-e", "--envs"),
-                        "where an environment role is, as `<driver>[@<runtime>]"
-                        "[/<directory>]`",
+                        "environment role binding (including LocalEnv override): "
+                        "DRIVER[@MACHINE][/WORKDIR] or DRIVER@[ADDRESS]/WORKDIR",
                         metavar="ROLE=SPEC",
                         many=True,
+                    ),
+                    Arg(
+                        ("--flow-env",),
+                        "flow execution environment: DRIVER[@MACHINE][/WORKDIR] or "
+                        "DRIVER@[ADDRESS]/WORKDIR",
+                        metavar="SPEC",
                     ),
                     Arg(
                         ("-p", "--params"),

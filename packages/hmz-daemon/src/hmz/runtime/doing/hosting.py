@@ -1526,6 +1526,7 @@ class Host:
         task = str(said.get("task") or "")
         agents: Mapping[str, Any] = said.get("agents") or {}
         envs: Mapping[str, Any] = said.get("envs") or {}
+        flow_env: str | None = said.get("flow_env")
         params = said.get("params")
         resume = said.get("resume") or False
         backup = said.get("backup")
@@ -1563,6 +1564,7 @@ class Host:
                 ai=self._slot.startswith("ai:"),
                 agents=agents,
                 envs=envs,
+                flow_env=flow_env,
                 params=params,
                 budget=said.get("budget"),
                 profile_flow=bool(said.get("profile_flow")),

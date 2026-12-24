@@ -25,16 +25,18 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import hashlib
 import json
 import logging
 import math
 import secrets
+import shlex
 import threading
 import time
 import weakref
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
 
 from hmz import telemetry
 from hmz.model import Refused
@@ -71,7 +73,17 @@ if TYPE_CHECKING:
     from .epic import Epic
     from .epic.spend import Spent
 
-__all__ = ["STRICT", "Runner", "StrictCostCaps", "strictness"]
+__all__ = [
+    "STRICT",
+    "MachineCapabilities",
+    "RemoteFlowBootstrap",
+    "Runner",
+    "StrictCostCaps",
+    "bootstrap_remote_flow_worker",
+    "resolve_placement",
+    "strictness",
+    "worker_env_digest",
+]
 
 #: The setting that holds every finite cost limit strictly: a run whose cost cap could not
 #: hold what it spends is refused rather than warned of (:meth:`Runner.unreadable`).
@@ -209,6 +221,7 @@ class Runner:
         agents: Mapping[str, str | AgentDriver | Sequence[str | AgentDriver]]
         | Iterable[AgentSpec] = (),
         envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
+        flow_env: str | EnvSpec | None = None,
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -230,6 +243,7 @@ class Runner:
           envs: What each environment role is: an `-e` spec after `<role>=` or a driver, by
             role, or the specs a line read. A `LocalEnv` role is never given; it is the
             workspace.
+          flow_env: Explicit execution environment spec for the flow, or None.
           params: The flow's params, as its model or as a mapping of values -- strings from
             `-p` among them -- or None for its defaults.
           budget: What the run may spend, which every flow is held to: a chat, which spends
@@ -281,6 +295,7 @@ class Runner:
         #: read in, and what every turn of every agent of the run is walked through for as
         #: long as it runs -- so that a nous written meanwhile is the next run's.
         self._rules = nous.book()
+        self._flow_env_spec: Spec | None = self._flow_env_of(flow_env)
         agents_given, self._specs = self._agents_of(agents)
         envs_given, self._places = self._envs_of(envs)
         try:
@@ -360,6 +375,37 @@ class Runner:
         self._unheld: str | None = None
 
     # ------------------------------------------------------------------ what is checked
+
+    def _flow_env_of(self, given: Any) -> EnvSpec | None:
+        """Parse and validate an optional explicit `flow_env` override.
+
+        Raises:
+          Refused: For a malformed `flow_env` spec or an incompatible declared driver.
+        """
+        from hmz.model import SpecError
+        from hmz.runtime.flowing.specs import EnvSpec, parse_envs
+
+        if given is None or given == "":
+            return None
+        if isinstance(given, EnvSpec):
+            spec = given
+        elif isinstance(given, str):
+            try:
+                spec = parse_envs([f"flow_env={given}"])[0]
+            except SpecError as why:
+                raise Refused(str(why)) from why
+        else:
+            raise Refused("flow_env must be a string.")
+
+        role = getattr(self._declared, "flow_env", None)
+        if role is not None:
+            declared_driver = getattr(role, "driver", None)
+            if declared_driver is not None and spec.driver != declared_driver:
+                raise Refused(
+                    f"{self._named}: flow_env is typed as {declared_driver}'s own, "
+                    f"and cannot be given a {spec.driver} environment"
+                )
+        return spec
 
     def _agents_of(
         self,
@@ -750,6 +796,11 @@ class Runner:
     def flow(self) -> str:
         """The flow, as it was named."""
         return self._named
+
+    @property
+    def flow_env_spec(self) -> EnvSpec | None:
+        """The parsed explicit `flow_env` override, or None if not specified."""
+        return self._flow_env_spec
 
     @property
     def impl(self) -> FlowImpl:
@@ -2191,3 +2242,420 @@ def _budget(said: Mapping[str, Any]) -> Budget:
         return Budget.model_validate(dict(said))
     except pydantic.ValidationError as why:
         raise Refused(f"the budget is invalid: {why}") from why
+
+
+# ------------------------------------------------------------------ 3-layer placement
+
+
+#: Environment mixin classes mapped to their driver capability name.
+_MIXIN_CAPS: tuple[tuple[str, str], ...] = (
+    ("CPUEnvMixin", "cpu"),
+    ("MemoryEnvMixin", "memory"),
+    ("GPUEnvMixin", "gpu"),
+    ("ImageEnvMixin", "image"),
+)
+
+#: Environment variable fragments forbidden in remote flow worker environments (INV-DAEMON-006).
+_FORBIDDEN_WORKER_ENV_TOKENS: tuple[str, ...] = (
+    "daemon.sock",
+    "ingress.sock",
+    "HMZ_" + "DAEMON",
+    "DAEMON_SOCK",
+)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class MachineCapabilities:
+    """Measured or declared capabilities of a candidate machine for Layer 1 validation."""
+
+    cpus: float = 0.0
+    memory: int = 0
+    gpu_count: int = 0
+    gpu_memory: int = 0
+    env_mixins: frozenset[str] = frozenset({"cpu", "memory"})
+
+
+def _required_mixins(role: Any) -> tuple[str, ...]:
+    """Return required driver mixin capability names declared on a role."""
+    declared: Iterable[Any] = getattr(role, "capabilities", ()) or ()
+    names = {
+        one if isinstance(one, str) else getattr(one, "__name__", str(one))
+        for one in declared
+    }
+    return tuple(
+        cap for cls_name, cap in _MIXIN_CAPS if cls_name in names or cap in names
+    )
+
+
+def _check_layer1(
+    role: Any,
+    driver: str,
+    candidate_label: str,
+    caps: MachineCapabilities | None,
+) -> None:
+    """Enforce Layer 1 hard requirements (driver, mixins, resources) against a candidate.
+
+    Raises:
+      CapabilityMissing: If driver binding or required mixin capability is absent.
+      ResourceUnmet: If candidate machine lacks declared CPU, memory, or GPU resources.
+    """
+    from hmz.flows import CapabilityMissing, ResourceUnmet
+
+    role_name = str(getattr(role, "name", "flow_env"))
+    declared_driver = getattr(role, "driver", None)
+    if declared_driver is not None and str(declared_driver) != str(driver):
+        raise CapabilityMissing(
+            f"{role_name}: requires driver {declared_driver!r}, got {driver!r} ({candidate_label})"
+        )
+
+    if caps is None:
+        return
+
+    for mixin_cap in _required_mixins(role):
+        if mixin_cap not in caps.env_mixins:
+            raise CapabilityMissing(
+                f"{role_name}: machine {candidate_label} lacks required capability {mixin_cap!r}"
+            )
+
+    req_cpus = int(getattr(role, "cpus", 1) or 0)
+    req_memory = int(getattr(role, "memory", 0) or 0)
+    req_gpus = int(getattr(role, "gpu_count", 0) or 0)
+    req_gpu_mem = int(getattr(role, "gpu_memory", 0) or 0)
+
+    if req_cpus > 1 and caps.cpus < req_cpus:
+        raise ResourceUnmet(
+            f"{role_name}: machine {candidate_label} has {caps.cpus} CPUs, needs {req_cpus}"
+        )
+    if req_memory > 0 and caps.memory < req_memory:
+        raise ResourceUnmet(
+            f"{role_name}: machine {candidate_label} has {caps.memory} bytes memory, "
+            f"needs {req_memory}"
+        )
+    if req_gpus > 0 and caps.gpu_count < req_gpus:
+        raise ResourceUnmet(
+            f"{role_name}: machine {candidate_label} has {caps.gpu_count} GPUs, needs {req_gpus}"
+        )
+    if req_gpu_mem > 0 and caps.gpu_memory < req_gpu_mem:
+        raise ResourceUnmet(
+            f"{role_name}: machine {candidate_label} has {caps.gpu_memory} bytes GPU memory, "
+            f"needs {req_gpu_mem}"
+        )
+
+
+def _matches_soft_default(machine: Any, soft_default: str | None) -> bool:
+    """Whether a candidate machine matches an optional flow soft default hint."""
+    if not soft_default:
+        return False
+    key = f"{machine.driver}:{machine.name}"
+    at_key = f"{machine.driver}@{machine.name}"
+    return soft_default in (
+        machine.name,
+        machine.driver,
+        key,
+        at_key,
+    ) or soft_default.startswith(f"{at_key}/")
+
+
+def _parse_explicit_spec(
+    role_name: str,
+    explicit: str | EnvSpec,
+    machines: Sequence[Any],
+) -> EnvSpec:
+    """Parse an explicit env spec, supporting in-memory machine lists for placement."""
+    from hmz.flows import EnvDriverKind
+    from hmz.model import EnvSpecError, SpecError
+    from hmz.runtime.flowing.specs import EnvSpec, parse_envs
+
+    if isinstance(explicit, EnvSpec):
+        return explicit
+
+    try:
+        return parse_envs([f"{role_name}={explicit}"])[0]
+    except SpecError as why:
+        # Support explicit specs referencing saved machines provided directly to resolve_placement
+        if "@" in explicit:
+            driver_part, _, rest = explicit.partition("@")
+            if "/" in rest:
+                provider_part, _, path_part = rest.partition("/")
+                workdir_str = f"/{path_part}"
+            else:
+                provider_part = rest
+                workdir_str = ""
+            matched = next(
+                (
+                    m
+                    for m in machines
+                    if m.driver == driver_part and m.name == provider_part
+                ),
+                None,
+            )
+            if matched is not None:
+                effective_workdir = workdir_str or matched.workdir or "/"
+                return EnvSpec(
+                    role=role_name,
+                    driver=EnvDriverKind(matched.driver),
+                    provider=matched.name,
+                    workdir=PurePosixPath(effective_workdir),
+                )
+        raise EnvSpecError(str(why)) from why
+
+
+def resolve_placement(
+    *,
+    role: Any,
+    explicit: str | EnvSpec | None,
+    machines: Sequence[Any] | None = None,
+    capabilities: Mapping[str, MachineCapabilities] | None = None,
+) -> EnvSpec:
+    """Resolve an environment or `flow_env` binding under the 3-layer placement rules.
+
+    - Layer 1 (Hard Requirements): Driver, mixin capabilities, and CPU/memory/GPU minimums
+      are always enforced; violations raise `CapabilityMissing` or `ResourceUnmet`.
+    - Layer 2 (Flow Defaults + Opt-In Auto-Selection): When `explicit` is None, considers
+      ONLY machines whose `auto` field is explicitly `True` (INV-DAEMON-005), preferring
+      machines matching `role.default` (soft default) if eligible.
+    - Layer 3 (Explicit Override): When `explicit` is provided, takes precedence over Layer 2
+      (including non-opt-in `auto: false` machines) while strictly enforcing Layer 1 with
+      zero fallback to auto-selection.
+    """
+    from hmz.coganchor.machines import store as machine_store
+    from hmz.flows import CapabilityMissing, EnvDriverKind, ResourceUnmet
+    from hmz.runtime.flowing.specs import EnvSpec
+
+    role_name = str(getattr(role, "name", "flow_env"))
+    all_machines = list(machine_store.runtimes() if machines is None else machines)
+    cap_map = capabilities or {}
+
+    # Layer 3: Explicit override takes precedence, strictly validated against Layer 1
+    if explicit is not None and explicit != "":
+        spec = _parse_explicit_spec(role_name, explicit, all_machines)
+        key = f"{spec.driver}:{spec.provider}" if spec.provider else str(spec.driver)
+        _check_layer1(role, str(spec.driver), key, cap_map.get(key))
+        return spec
+
+    # Layer 2: Strictly filter to opt-in machines (`auto is True` only — INV-DAEMON-005)
+    opt_in = [m for m in all_machines if getattr(m, "auto", False) is True]
+    soft_default = getattr(role, "default", None)
+    ordered = sorted(
+        opt_in,
+        key=lambda m: (
+            0 if _matches_soft_default(m, soft_default) else 1,
+            m.driver,
+            m.name,
+        ),
+    )
+
+    last_cap_error: CapabilityMissing | None = None
+    last_res_error: ResourceUnmet | None = None
+    for candidate in ordered:
+        key = f"{candidate.driver}:{candidate.name}"
+        try:
+            _check_layer1(role, candidate.driver, key, cap_map.get(key))
+        except CapabilityMissing as err:
+            last_cap_error = err
+            continue
+        except ResourceUnmet as err:
+            last_res_error = err
+            continue
+        return EnvSpec(
+            role=role_name,
+            driver=EnvDriverKind(candidate.driver),
+            provider=candidate.name,
+            workdir=PurePosixPath(candidate.workdir or "/"),
+        )
+
+    if last_res_error is not None:
+        raise last_res_error
+    if last_cap_error is not None:
+        raise last_cap_error
+    raise ResourceUnmet(
+        f"{role_name}: no opt-in machine (auto=true) satisfies placement requirements"
+    )
+
+
+# ------------------------------------------------------------------ remote flow_env bootstrap
+
+
+class _FlowController(Protocol):
+    """Minimal controller protocol used for remote flow worker bootstrap."""
+
+    def call(
+        self,
+        method: str,
+        params: dict[str, Any],
+        *,
+        timeout: float | None = None,
+    ) -> dict[str, Any]: ...
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class RemoteFlowBootstrap:
+    """Result of bootstrapping and starting a remote `flow_env` worker."""
+
+    digest: str
+    venv_path: str
+    reused_cache: bool
+    flow_handle: str
+    sub: str
+    machine_id: str
+    uid: int
+    grants: tuple[dict[str, Any], ...] = ()
+
+
+def worker_env_digest(
+    python_version: str,
+    hmz_core_version: str,
+    flow_dependencies: Sequence[str] = (),
+) -> str:
+    """Compute a deterministic digest for python/hmz-core/flow dependency lock."""
+    canonical = json.dumps(
+        [
+            python_version.strip(),
+            hmz_core_version.strip(),
+            sorted({dep.strip() for dep in flow_dependencies if dep.strip()}),
+        ],
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
+
+
+def _sanitized_worker_env(env: Mapping[str, str] | None) -> dict[str, str]:
+    """Strip any direct daemon socket/address variables to uphold INV-DAEMON-006."""
+    if not env:
+        return {}
+    cleaned: dict[str, str] = {}
+    for key, value in env.items():
+        if any(
+            token in key or token in value for token in _FORBIDDEN_WORKER_ENV_TOKENS
+        ):
+            continue
+        cleaned[key] = value
+    return cleaned
+
+
+def bootstrap_remote_flow_worker(
+    *,
+    controller: _FlowController,
+    target: str,
+    workdir: str,
+    callbacks: str,
+    python_version: str,
+    hmz_core_version: str,
+    flow_dependencies: Sequence[str],
+    flow_ref: str,
+    work_anchors: Sequence[str] = (),
+    fence: Mapping[str, Any] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> RemoteFlowBootstrap:
+    """Provision/reuse a remote flow worker venv and launch it via `coganchor controller`.
+
+    - Computes deterministic digest for `(python_version, hmz_core_version, flow_dependencies)`.
+    - Provisions/reuses `~/.cache/hmz/flow-workers/<digest>/` via `uv` or `python3 -m venv`.
+    - Launches the worker strictly via `flows.start` (`coganchor node --cap flow`) with `callbacks`.
+    - Authorizes `NodeFlow <-> NodeWork` data edges via `flows.grant_scope`.
+    - On failure, stops any started flow worker and raises `Refused` cleanly.
+    """
+    digest = worker_env_digest(python_version, hmz_core_version, flow_dependencies)
+    venv_display = f"~/.cache/hmz/flow-workers/{digest}"
+    venv_remote = f"$HOME/.cache/hmz/flow-workers/{digest}"
+    ready_marker = f"{venv_remote}/.hmz-ready"
+    python_bin = f"{venv_remote}/bin/python"
+
+    # 1. Check whether a valid cached venv already exists
+    try:
+        probe = controller.call(
+            "procs.run",
+            {
+                "target": target,
+                "argv": [
+                    "/bin/sh",
+                    "-lc",
+                    f'test -x "{python_bin}" && test -f "{ready_marker}"',
+                ],
+            },
+        )
+    except Exception as why:
+        raise Refused(f"remote flow_env bootstrap probe failed: {why}") from why
+
+    reused_cache = int(probe.get("status", 1)) == 0
+
+    # 2. Provision isolated venv and install hmz-core + flow dependencies if not cached
+    if not reused_cache:
+        deps = sorted({d.strip() for d in flow_dependencies if d.strip()})
+        packages = [f"hmz-core=={hmz_core_version}", *deps]
+        pkg_args = " ".join(shlex.quote(pkg) for pkg in packages)
+        provision_script = (
+            f'set -eu; mkdir -p "$HOME/.cache/hmz/flow-workers"; '
+            f"if command -v uv >/dev/null 2>&1; then "
+            f'uv venv --python {shlex.quote(python_version)} "{venv_remote}" && '
+            f'uv pip install --python "{python_bin}" {pkg_args}; '
+            f"else "
+            f'python3 -m venv "{venv_remote}" && '
+            f'"{python_bin}" -m pip install --no-input {pkg_args}; '
+            f'fi && touch "{ready_marker}"'
+        )
+        try:
+            installed = controller.call(
+                "procs.run",
+                {
+                    "target": target,
+                    "argv": ["/bin/sh", "-lc", provision_script],
+                },
+            )
+        except Exception as why:
+            raise Refused(f"remote flow_env bootstrap failed: {why}") from why
+
+        if int(installed.get("status", 1)) != 0:
+            raw_detail = (
+                installed.get("stderr") or installed.get("stdout") or "unknown error"
+            )
+            detail = str(raw_detail).strip()
+            raise Refused(f"remote flow_env bootstrap failed: {detail}")
+
+    # 3. Launch remote flow worker exclusively via coganchor controller `flows.start`
+    worker_argv = [
+        python_bin,
+        "-m",
+        "hmz.flows.worker",
+        "--flow",
+        flow_ref,
+    ]
+    start_params: dict[str, Any] = {
+        "target": target,
+        "argv": worker_argv,
+        "cwd": workdir,
+        "env": _sanitized_worker_env(env),
+        "fence": dict(fence) if fence is not None else {"cwd": workdir},
+        "callbacks": callbacks,
+    }
+    try:
+        started = controller.call("flows.start", start_params)
+    except Exception as why:
+        raise Refused(f"remote flow_env worker launch failed: {why}") from why
+
+    flow_handle = str(started["flow"])
+
+    # 4. Authorize target work_env data edges via `flows.grant_scope`
+    grants: list[dict[str, Any]] = []
+    try:
+        for anchor in work_anchors:
+            grant = controller.call(
+                "flows.grant_scope",
+                {"flow": flow_handle, "anchor": anchor},
+            )
+            grants.append(grant)
+    except Exception as why:
+        with contextlib.suppress(Exception):
+            controller.call("flows.stop", {"flow": flow_handle})
+        raise Refused(f"remote flow_env scope grant failed: {why}") from why
+
+    return RemoteFlowBootstrap(
+        digest=digest,
+        venv_path=venv_display,
+        reused_cache=reused_cache,
+        flow_handle=flow_handle,
+        sub=str(started.get("sub") or ""),
+        machine_id=str(started.get("machine_id") or ""),
+        uid=int(started.get("uid") or 0),
+        grants=tuple(grants),
+    )

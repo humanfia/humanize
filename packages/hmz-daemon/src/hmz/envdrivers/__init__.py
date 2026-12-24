@@ -58,7 +58,14 @@ from collections.abc import (
 )
 from typing import Literal, Protocol, TypeAlias, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    field_validator,
+)
 from pydantic.json_schema import (
     SkipJsonSchema,  # noqa: TC002 -- pydantic reads it at run time
 )
@@ -200,16 +207,18 @@ class OpenRequest(BaseModel):
     Attributes:
       name: The machine's own name, unique to this role of this run: what `open` is
         idempotent by -- asked again under one name, it answers with the same machine.
-      runtime: The runtime it is brought up from, as :attr:`Config.name` says it.
+      machine: The machine it is brought up from, as :attr:`Config.name` says it (also
+        accepts the legacy `runtime` input alias during construction and validation,
+        serializing as `machine`).
       role: The flow's role it is for, or "" for the run's own workspace.
       workdir: The directory on the machine the environment works in, as the user wrote it
-        after the runtime: absolute, or `~/…` for under the home of whoever the machine
+        after the machine: absolute, or `~/…` for under the home of whoever the machine
         runs commands as.
       cpu_count: CPUs the role asks for.
       memory: Bytes of memory it asks for.
       gpu_count: GPUs it asks for.
       gpu_memory: Bytes of memory each of those GPUs must have.
-      image: The image the role asks the machine be started from, or "" for the runtime's
+      image: The image the role asks the machine be started from, or "" for the machine's
         own; meaningful to a driver that starts machines from images alone.
       needs: What the machine must allow besides amounts, each a word of :data:`NEEDS`.
       labels: What to mark the machine with, where the driver can mark it, besides what it
@@ -218,10 +227,10 @@ class OpenRequest(BaseModel):
         nobody listening. Called on the thread the driver is called on.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, populate_by_name=True)
 
     name: str
-    runtime: str
+    machine: str = Field(validation_alias=AliasChoices("machine", "runtime"))
     role: str = ""
     workdir: str = ""
     cpu_count: int = Field(default=0, ge=0)
@@ -252,10 +261,7 @@ class Sandbox(BaseModel):
         it sets; one it leaves unset -- a CPU count where the machine was given no limit --
         is what the machine is found to have once it is reached.
       managed: Whether Humanize brought the machine up and so takes it down on close; False
-        for one the runtime names, which close leaves running.
-      placement_harness: Where a session working in the environment runs its harness: `env`
-        for the one installed on the machine, `machine` for Humanize's own carried there,
-        `auto` for whichever the flow and the machine allow.
+        for one the machine names, which close leaves running.
       mirrored: Whether an agent anchored to a machine the driver did not bring up still
         works in a mirror of its own, kept here with the environment and removed with it, as
         one anchored to a machine it brought up always does -- rather than at the path the
@@ -273,7 +279,6 @@ class Sandbox(BaseModel):
     workdir: str
     resources: Resources = Resources()
     managed: bool = True
-    placement_harness: Literal["auto", "env", "machine"] = "auto"
     mirrored: bool = False
     path: tuple[str, ...] = ()
 

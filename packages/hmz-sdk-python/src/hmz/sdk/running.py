@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from hmz.sdk.flows import Flowverses as SdkFlowverses
     from hmz.sdk.harnessdrivers import HarnessDrivers
     from hmz.sdk.lines import Line
+    from hmz.sdk.machines import Machines
     from hmz.sdk.nous import NousBook
     from hmz.sdk.runtimes import Runtimes
     from hmz.sdk.settings import Settings
@@ -483,6 +484,7 @@ def checked(
     *,
     agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec],
     envs: Mapping[str, str] | Iterable[EnvSpec],
+    flow_env: str | None = None,
     params: Any,
     budget: Any,
     profile_flow: bool,
@@ -511,6 +513,8 @@ def checked(
         "resume": resume if isinstance(resume, bool) else str(resume),
         "backup": None if backup is None else list(backup),
     }
+    if flow_env is not None:
+        started["flow_env"] = flow_env
     runner = Runner(where.workspace(workspace), started, {})
     if isinstance(resume, str) and resume and not {"/", os.sep} & set(resume):
         # An epic by its name, as the SDK names every epic: picked up from where it is
@@ -553,6 +557,7 @@ class Hmz:
         self._settings: Settings | None = None
         self._nous: NousBook | None = None
         self._accounts: Accounts | None = None
+        self._machines: Machines | None = None
         self._runtimes: Runtimes | None = None
         self._daemons: Daemons | None = None
 
@@ -637,6 +642,15 @@ class Hmz:
 
             self._accounts = Accounts()
         return self._accounts
+
+    @property
+    def machines(self) -> Machines:
+        """The saved execution machines envs are put on, as this machine's daemon holds them."""
+        if self._machines is None:
+            from hmz.sdk.machines import Machines
+
+            self._machines = Machines()
+        return self._machines
 
     @property
     def runtimes(self) -> Runtimes:
@@ -738,6 +752,7 @@ class Hmz:
         *,
         agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec] = (),
         envs: Mapping[str, str] | Iterable[EnvSpec] = (),
+        flow_env: str | None = None,
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -753,6 +768,8 @@ class Hmz:
           agents: What each agent role runs, by role -- an `-a` spec after `<role>=` --
             or the specs a line read.
           envs: What each environment role is, likewise with `-e`.
+          flow_env: Flow execution environment spec (`DRIVER[@MACHINE][/WORKDIR]` or
+            `DRIVER@[ADDRESS]/WORKDIR`), or None for default local execution.
           params: The flow's params, or None for its defaults.
           budget: What the epic may spend, which every flow must be given.
           profile_flow: Whether to sample the flow's own Python while it runs.
@@ -776,6 +793,7 @@ class Hmz:
             located(flow),
             agents=agents,
             envs=envs,
+            flow_env=flow_env,
             params=params,
             budget=budget,
             profile_flow=profile_flow,
@@ -791,6 +809,7 @@ class Hmz:
         *,
         agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec] = (),
         envs: Mapping[str, str] | Iterable[EnvSpec] = (),
+        flow_env: str | None = None,
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -807,6 +826,7 @@ class Hmz:
           task: What it is to do.
           agents: What each agent role runs; see :meth:`runner`.
           envs: What each environment role is; see :meth:`runner`.
+          flow_env: Flow execution environment spec; see :meth:`runner`.
           params: The flow's params, or None for its defaults.
           budget: What the epic may spend, which every flow must be given.
           profile_flow: Whether to sample the flow's own Python while it runs.
@@ -826,6 +846,7 @@ class Hmz:
                 flow,
                 agents=agents,
                 envs=envs,
+                flow_env=flow_env,
                 params=params,
                 budget=budget,
                 profile_flow=profile_flow,
@@ -857,6 +878,7 @@ class Hmz:
             line.task,
             agents=line.agents,
             envs=line.envs,
+            flow_env=line.flow_env,
             params=line.params,
             budget=line.budget,
             profile_flow=line.profile_flow,

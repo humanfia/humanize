@@ -73,17 +73,23 @@ the docs. Change the owner's line, run the tool, and
 
 ### coganchor
 
-The daemon side (the daemon, its flow runners, a flow's runtime) reaches cogs and anchors
+The daemon side (the daemon, its flow runners, a flow's runtime) reaches unified nodes
 through one program only: `coganchor controller`, which `hmz.coganchor.controller` starts on
 demand and finds again by the record beside its socket. It is held apart from whatever started
 it, as each flow runner is, so that it outlives a daemon its flow runners outlive, and it ends
 once no client and no node has needed it for ten minutes.
 
+A unified node runs as `coganchor node --cap work,harness,flow`, advertising any combination of
+three capabilities on a single persistent per-machine, per-user daemon:
+- `work`: workspace / anchor operations (files, commands, terminals, git, fenced execution).
+- `harness`: running coding agent CLI turns (supervised mirrors, fences, credentials, callbacks).
+- `flow`: remote flow execution (`flow_env` / `--flow-env`), running flow Python code on that node.
+
 | Link | Between | Carried over | Speaks |
 | --- | --- | --- | --- |
-| client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `callbacks.*`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`); the controller calls `callbacks.call` of a client back |
-| control | the controller and each node it reaches | the standard input and output of `coganchor attach cog` or `coganchor attach anchor`, spliced to the shared cog's or anchor's socket, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | JSON-RPC 2.0, one message a line (`node.*`, `link.*`, `scope.*`, `turn.*`, `state.*`) |
-| edge | two nodes: a cog and an anchor, two anchors, two cogs | direct TCP under TLS 1.3 with a pre-shared key, else a WebRTC data channel whose offer and answer the controller relays, else a relay node splicing two carriers, the TLS still end to end | HTTP/2: gRPC (`coganchor.v1`) for metadata, commands and tunnels; S3 for file content |
+| client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `callbacks.*`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`, `flows.*`); the controller calls `callbacks.call` of a client back |
+| control (bounded) | the controller and each node it reaches | the standard input and output of `coganchor attach` spliced to the shared node socket, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | Bounded JSON-RPC 2.0 control channel only, one message a line (`node.*`, `link.*`, `scope.*`, `turn.*`, `state.*`, `flow.*`) — strictly small control-plane messages, never bulk file payloads |
+| data edge | two nodes (any pair of `work`, `harness`, `flow` nodes) | direct TCP under TLS 1.3 with a pre-shared key, else a WebRTC data channel whose offer and answer the controller relays, else a relay node splicing two carriers, the TLS still end to end | HTTP/2: gRPC (`coganchor.v1`) for metadata, commands and tunnels; S3 for bulk file content and artifact transfer |
 
 A node is `coganchor cog` or `coganchor anchor`, shipped to its machine once per build (named by
 its digest under `~/.cache/hmz`, or a container's `/tmp/hmz`) and reached by the controller,

@@ -156,6 +156,7 @@ def test_a_runner_is_made_in_this_workspace(making: Making, tmp_path: Path) -> N
         "workspace": tmp_path,
         "backup": None,
         "attempt": "",
+        "flow_env": None,
     }
 
 
@@ -175,6 +176,7 @@ def test_a_runner_of_no_workspace_named_runs_wherever_humanize_is(
         "workspace": None,
         "backup": None,
         "attempt": "",
+        "flow_env": None,
     }
 
 

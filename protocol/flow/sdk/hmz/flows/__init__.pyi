@@ -293,6 +293,7 @@ def flow(
     hidden: bool = False,
     resumable: bool = False,
     pools: type[EnvPoolCollection] | None = None,
+    env: type[LocalEnv] | None = None,
 ) -> Callable[[Callable[..., Coroutine[Any, Any, Any]]], Flow]: ...
 
 class FlowFn[A: AgentCollection, E: EnvCollection, P: FlowParams](Protocol):
@@ -338,6 +339,8 @@ class Flow(Protocol):
     @property
     def expected_pools(self) -> type[EnvPoolCollection] | None: ...
     @property
+    def expected_flow_env(self) -> type[LocalEnv] | None: ...
+    @property
     def resumable(self) -> bool: ...
     async def __call__(
         self,
@@ -348,6 +351,7 @@ class Flow(Protocol):
         params: FlowParams,
         budget: Budget | None = None,
         pools: Mapping[str, EnvPool[Any]] | None = None,
+        flow_env: Env | None = None,
     ) -> Any:
         """Run the flow as a nested call of the calling flow and return its value.
 
@@ -570,6 +574,7 @@ class Agent(Protocol):
     permission: ClassVar[Permission] = ...
     skills: ClassVar[tuple[str, ...]] = ()
     tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
+    default_agent: ClassVar[str | None] = None
     _permission: ClassVar[Permission] = ...
     _skills: ClassVar[tuple[str, ...]] = ()
     @property
@@ -621,7 +626,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
-        harness_runtime: Env | Machine | None = None,
+        harness_env: Env | None = None,
         budget: Budget | None = None,
         effort: str | None = None,
     ) -> str:
@@ -643,13 +648,17 @@ class Agent(Protocol):
         whose cached model list rules out the effective rung.
         A session takes one turn at a time. Sessions of one agent may run concurrently.
 
-        `harness_runtime` places the harness: an `Env` runs the harness installed on
-        that environment's machine (which must be the turn's); a `Machine` runs hmz's
-        own harness there; `None` runs the installed one where the turn can be held
-        there (permission fenceable, no unservable hook, no reflective tools, no kept
-        conversation, a harness that keeps its own memory out there) and hmz's own on
-        this machine otherwise. The first turn fixes the session's placement; a later
-        turn in another workdir on the same machine forks the conversation there.
+        `harness_env` places the harness: `None` is Auto (runs in target `work_env`
+        when the harness CLI is installed and fenceable and hook-compatible there, else
+        falls back to the default local harness env); `harness_env=work_env` forces
+        execution in `work_env` without falling back; `harness_env=other_env` forces
+        execution in `other_env`, propagating `other_env`'s `env_vars` without writing
+        mirror files into `other_env.workdir`. Same-machine execution
+        (`harness_env.machine == work_env.machine`) runs directly without a workspace
+        mirror, while cross-machine execution (`harness_env.machine != work_env.machine`)
+        mirrors the workspace automatically. The first turn fixes the session's
+        placement; a later turn in another workdir on the same machine forks the
+        conversation there.
 
         On the first turn a `SESSION_START` context is prepended; a
         `USER_PROMPT_SUBMIT` context is appended; queued steers are appended; a `STOP`
@@ -663,22 +672,21 @@ class Agent(Protocol):
             BudgetExceeded: The subclass for a limit spent before or during the turn.
             CostUnknown: Under strict cost caps, the turn, or one before it under the
                 same finite cost limit, spent what cannot be counted.
-            TypeError: `env` or `harness_runtime` was not handed out in this epic, or
-                `effort` is neither `None` nor a `str`.
+            TypeError: `env` or `harness_env` was not handed out in this epic, is not an
+                `Env`, or `effort` is neither `None` nor a `str`.
             ValueError: `effort` is not on the harness's ladder.
             SessionError: `session` is not this agent's (or a derived one's), is busy,
                 closed or interrupted, is a fork whose parent moved on, `env`'s workdir
                 is not a directory, or a `USER_PROMPT_SUBMIT` hook blocked.
-            UnsupportedOperation: `env` or `harness_runtime` on an agent whose harness
+            UnsupportedOperation: `env` or `harness_env` on an agent whose harness
                 driver says `environment = false`, as `litellm`'s; a named `effort`
                 (other than `""` or `"auto"`) on an `Outworlder` or `acp` agent; a
-                `harness_runtime` off the turn's machine; a later turn on another
-                machine, another placement, or another workdir on a harness that cannot
-                fork there; a reflective tool on a harness off this machine; a harness
-                off this machine that keeps its own memory out only on it; or what the
-                harness has no means to do.
+                later turn on another machine, another placement, or another workdir on
+                a harness that cannot fork there; a reflective tool on a harness off
+                this machine; a harness off this machine that keeps its own memory out
+                only on it; or what the harness has no means to do.
             HarnessMissing: No eligible model for a named effort request.
-            HarnessNotInstalled: A native harness absent from the env machine.
+            HarnessNotInstalled: A harness CLI absent from the chosen `harness_env` machine.
             HarnessSandboxed: The session cannot be held to its permission.
             OutputSchemaError: No candidate validates as `output_schema`.
             HarnessError: The subclass the harness's failure maps to.
@@ -697,7 +705,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
-        harness_runtime: Env | Machine | None = None,
+        harness_env: Env | None = None,
         output_schema: type[T],
         budget: Budget | None = None,
         effort: str | None = None,
@@ -995,7 +1003,7 @@ class DevinAgent(HarnessAgent, Protocol):
     driver: ClassVar[str] = "devin"
 
 class LiteLLMAgent(HarnessAgent, ForkAgentMixin, Protocol):
-    """Takes no `env` or `harness_runtime`, and no `cli`-mode tools.
+    """Takes no `env` or `harness_env`, and no `cli`-mode tools.
 
     Its `mcp`-mode tools are offered as functions the model's chat completions may call: a
     completion calling any has each one run, and the model is sent their answers and asked
@@ -1625,11 +1633,11 @@ class EnvCollection(Mapping[str, Env]):
     def __len__(self) -> int: ...
 
 class Machine(Protocol):
-    """An env machine, opaque: equal and hash-equal exactly where one machine.
+    """An env machine, opaque: equal and hash-equal by canonical `(machine_id, uid)` identity.
 
-    Usable only as a turn's `harness_runtime`. An environment derived from another has
-    its machine; each container is a machine of its own; the epic's workspace
-    environment's is this machine.
+    Distinct routes to the same host or container under the same `uid` compare equal
+    and yield equal hashes. An environment derived from another has its machine; each
+    container is a machine of its own; the epic's workspace environment's is this machine.
     """
 
     def __eq__(self, other: object, /) -> bool: ...
@@ -1643,6 +1651,7 @@ class Env(Protocol):
     `contextvars` across tasks, and restore the previous default when left.
     """
 
+    default_env: ClassVar[str | None] = None
     @property
     def available(self) -> bool:
         """Whether the machine was reachable and the workdir existed when last checked."""
@@ -2123,12 +2132,14 @@ class DriverEnvPool[E: DriverEnv](EnvPool[E], Protocol):
     driver: ClassVar[str] = ""
 
 class LocalEnv(DriverEnv, Protocol):
-    """Filled by hmz with the epic's workspace environment, never on the command line.
+    """The flow's own execution environment.
 
-    A caller may pass a callee nothing (the epic's) or an environment on this machine.
+    Filled by hmz with the flow's execution environment (`flow_env`), which may be
+    bound locally or to a remote machine, and may declare hard requirement mixins
+    and soft default preferences.
     """
 
-    driver: ClassVar[str] = "local"
+    driver: ClassVar[str] = ""
 
 class SshEnv(DriverEnv, Protocol):
     driver: ClassVar[str] = "ssh"

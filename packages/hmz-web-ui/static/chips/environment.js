@@ -184,8 +184,8 @@ export function environmentChip({ now, home, pick, failed = () => {}, worktree =
   /** The runtimes saved on the daemon's machine, as last read. */
   let runtimes = []
   const read = () =>
-    Promise.all([call('runtimes.list'), learn()]).then(([saved]) => saved).then(
-      (saved) => (runtimes = saved.runtimes || []),
+    Promise.all([call('machines.list'), learn()]).then(([saved]) => saved).then(
+      (saved) => (runtimes = saved.machines || saved.runtimes || []),
       () => {},
     )
 

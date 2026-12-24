@@ -156,7 +156,9 @@
             "platform",
             "pid",
             "exports",
-            "fence"
+            "fence",
+            "machine_id",
+            "uid"
           ],
           "properties": {
             "hostname": {
@@ -176,6 +178,16 @@
             },
             "fence": {
               "$ref": "#/components/schemas/Able"
+            },
+            "machine_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Canonical runtime machine instance identifier reported by the target node's node.hello."
+            },
+            "uid": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Numeric OS user ID reported by the target node's node.hello."
             },
             "readonly": {
               "type": "object",
@@ -995,11 +1007,23 @@
         "schema": {
           "type": "object",
           "required": [
-            "anchor"
+            "anchor",
+            "machine_id",
+            "uid"
           ],
           "properties": {
             "anchor": {
               "$ref": "#/components/schemas/Handle"
+            },
+            "machine_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Canonical runtime machine instance identifier of the pooled node serving the opened scope."
+            },
+            "uid": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Numeric OS user ID of the pooled node serving the opened scope."
             }
           },
           "additionalProperties": true
@@ -2642,6 +2666,253 @@
         }
       ],
       "description": "Asks the shared cog of the turn's harness machine and that of `to_harness`, each over the channel the controller keeps to it (over one of the call's own to the second where the two are one cog), for the state directories of a turn of the turn's own options, runs no program, and over the edge between the two channels copies the state the first serves in a scope of the call's own (`coganchor(1)`, `--native`) to the second, then withdraws that scope. Answered `{files}`, the number of files copied; a turn that ran without a cog's options is `{files: 0}`. A turn that still runs is 409 `The turn <turn> still runs.`"
+    },
+    {
+      "name": "flows.start",
+      "summary": "Start a fenced flow worker on a target node with `--cap flow`.",
+      "description": "Routes `flow.start` over the pooled unified `node` control channel for `(machine_id, uid)` of `target` without exposing any network endpoint on `hmz daemon`. Returns `{flow, sub, machine_id, uid, pid?, backend?}`. Output comes as `flows.output`, fence info as `flows.fenced`, and exit as `flows.exited`.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "target",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Target"
+          }
+        },
+        {
+          "name": "argv",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Argv"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        },
+        {
+          "name": "env",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Env"
+          }
+        },
+        {
+          "name": "fence",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        },
+        {
+          "name": "callbacks",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "token",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "started",
+        "schema": {
+          "type": "object",
+          "required": [
+            "flow",
+            "sub",
+            "machine_id",
+            "uid"
+          ],
+          "properties": {
+            "flow": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "sub": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "machine_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uid": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "landlock",
+                "bwrap",
+                "seatbelt",
+                "open"
+              ]
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/BadRequest"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
+    },
+    {
+      "name": "flows.stop",
+      "summary": "Stop a running flow worker, terminating its process group and revoking its callback socket and granted data-edge scopes.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "flow",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        }
+      ],
+      "result": {
+        "name": "stopped",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ]
+    },
+    {
+      "name": "flows.grant_scope",
+      "summary": "Grant a running flow worker scoped data-plane access to an open Env (anchor handle) on NodeWork.",
+      "description": "Brokers a direct node-to-node TLS 1.3 PSK data edge (`NodeFlow <-> NodeWork`, direct TCP, WebRTC, or Relay) and calls `flow.grant_scope` on `NodeFlow`, returning `{grant, edge, scope, authority}` so `env.exec`, `env.read`, `env.write`, and bulk transfers flow directly over `coganchor.v1` gRPC and S3.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "flow",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "anchor",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        }
+      ],
+      "result": {
+        "name": "granted",
+        "schema": {
+          "type": "object",
+          "required": [
+            "grant",
+            "edge",
+            "scope",
+            "authority"
+          ],
+          "properties": {
+            "grant": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "edge": {
+              "type": "string",
+              "minLength": 1
+            },
+            "scope": {
+              "type": "string",
+              "minLength": 1
+            },
+            "authority": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
     }
   ],
   "x-notifications": [
@@ -2709,6 +2980,86 @@
     {
       "name": "turns.exited",
       "summary": "A turn's program ended, with exit_code or signal; the last notification of the turn.",
+      "params": [
+        {
+          "name": "sub",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "exit_code",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "flows.output",
+      "summary": "Bytes a flow worker wrote.",
+      "params": [
+        {
+          "name": "sub",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "stream",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Stream"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        }
+      ]
+    },
+    {
+      "name": "flows.fenced",
+      "summary": "What fenced a flow worker process.",
+      "params": [
+        {
+          "name": "sub",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "backend",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "landlock",
+              "bwrap",
+              "seatbelt",
+              "open"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "flows.exited",
+      "summary": "A flow worker ended, with exit_code or signal; the last notification of the flow.",
       "params": [
         {
           "name": "sub",
@@ -3350,6 +3701,55 @@
           "additionalProperties": true
         }
       }
+    },
+    {
+      "name": "flows.callback",
+      "summary": "Of the daemon session that opened `callbacks`: one bounded control line from a flow worker (max 65536 bytes).",
+      "description": "Relayed from `flow.callback` on the node control channel. Enforces a strict maximum payload size of 65536 bytes per message and returns error code 413 on oversize payloads.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "callbacks",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "flow",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "line",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        }
+      ],
+      "result": {
+        "name": "answered",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "string",
+              "pattern": "^[^\\n]*$",
+              "maxLength": 65536
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ]
     }
   ]
 }

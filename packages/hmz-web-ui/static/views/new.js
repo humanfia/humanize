@@ -214,13 +214,13 @@ export function mount(root, { query }) {
         fill(box.said, goneNote(workspace))
         return
       }
-      const [found, installed, saved, settings] = await Promise.all([call('flows.list', { workspace }), readBackends(workspace), call('runtimes.list'), call('settings.get').catch(() => null)])
+      const [found, installed, saved, settings] = await Promise.all([call('flows.list', { workspace }), readBackends(workspace), call('machines.list'), call('settings.get').catch(() => null)])
       if (mine !== loading) return
       flows = found.flows
       flowsRead = true
       flow.again()
       backends = installed
-      runtimes = saved.runtimes
+      runtimes = saved.machines || saved.runtimes || []
       // Unread, nothing is picked and the epic goes where the defaults say.
       backup = settings ? settings.backup : { targets: [], defaults: [] }
       // None is picked until the user picks one: only the epic picked up, or a flow the address

@@ -98,6 +98,12 @@ for tool in {" ".join(sorted(set(ENV_TOOLS.values())))}; do
   else printf '%s=0\n' "$tool"
   fi
 done
+printf 'uid=%s\n' "$(id -u 2>/dev/null)"
+if [ -r /etc/machine-id ]; then
+  printf 'machine_id=%s\n' "$(tr -d '\r\n' </etc/machine-id)"
+elif [ -r /var/lib/dbus/machine-id ]; then
+  printf 'machine_id=%s\n' "$(tr -d '\r\n' </var/lib/dbus/machine-id)"
+fi
 exit 0
 """
 
@@ -112,6 +118,8 @@ class _Facts:
     #: Whether each program it was asked about is on its PATH, by name; one it did not say
     #: anything about is not in it.
     tools: Mapping[str, bool] = MappingProxyType({})
+    machine_id: str | None = None
+    uid: int | None = None
 
 
 def facts_of(said: str) -> _Facts:
@@ -140,6 +148,8 @@ def facts_of(said: str) -> _Facts:
     else:
         memory = int(values["memory"]) if values.get("memory", "").isdigit() else 0
     count, least = gpus_of(gpus, values.get("cuda"))
+    mid = values.get("machine_id") or None
+    uid = int(values["uid"]) if values.get("uid", "").isdigit() else None
     return _Facts(
         PurePosixPath(home),
         PurePosixPath(posixpath.normpath(str(state))),
@@ -151,6 +161,8 @@ def facts_of(said: str) -> _Facts:
                 if values.get(tool) in ("0", "1")
             }
         ),
+        machine_id=mid,
+        uid=uid,
     )
 
 
@@ -945,7 +957,12 @@ class SSHMachine(Machine):
         else:
             anchor = AnchorConfig(target=target, remote_path=str(workdir))
         return Placement(
-            EnvDriverKind.SSH, self.provider, workdir, AnchoredConfig(anchor=anchor)
+            EnvDriverKind.SSH,
+            self.provider,
+            workdir,
+            AnchoredConfig(anchor=anchor),
+            machine_id=facts.machine_id if facts is not None else None,
+            uid=facts.uid if facts is not None else None,
         )
 
     # --- what it takes asking

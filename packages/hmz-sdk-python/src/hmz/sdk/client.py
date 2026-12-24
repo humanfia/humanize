@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from .families.harnessdrivers import HarnessDrivers
     from .families.harnesses import Harnesses
     from .families.hosts import Hosts
+    from .families.machines import Machines
     from .families.notices import Notices
     from .families.nous import Nous
     from .families.paths import Paths
@@ -308,6 +309,13 @@ class Client(Session):
         from .families.harnessdrivers import HarnessDrivers
 
         return HarnessDrivers(self)
+
+    @functools.cached_property
+    def machines(self) -> Machines:
+        """Machines (`machines.*`)."""
+        from .families.machines import Machines
+
+        return Machines(self)
 
     @functools.cached_property
     def runtimes(self) -> Runtimes:

@@ -90,6 +90,7 @@ class Frontend:
         *,
         agents: Mapping[str, str | Sequence[str]] | None = None,
         envs: Mapping[str, str] | None = None,
+        flow_env: str | None = None,
         params: Mapping[str, Any] | None = None,
         budget: Mapping[str, Any] | None = None,
         profile_flow: bool | None = None,
@@ -108,6 +109,8 @@ class Frontend:
           task: What it is to do.
           agents: What each agent role runs: an `-a` spec after `<role>=`, by role.
           envs: What each environment role is: an `-e` spec after `<role>=`, by role.
+          flow_env: Flow execution environment spec (`DRIVER[@MACHINE][/WORKDIR]` or
+            `DRIVER@[ADDRESS]/WORKDIR`), or None for default local execution.
           params: The flow's params, None for its defaults; a text value is read as `-p`
             reads one.
           budget: What the epic may spend, as a `Budget` is as JSON.
@@ -136,6 +139,7 @@ class Frontend:
                 for role, value in agents.items()
             },
             envs=None if envs is None else dict(envs),
+            flow_env=flow_env,
             params=None if params is None else dict(params),
             budget=None if budget is None else dict(budget),
             profile_flow=profile_flow,

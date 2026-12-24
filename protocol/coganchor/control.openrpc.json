@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "coganchor node control channel",
-    "version": "3.5.0",
+    "version": "3.6.0",
     "description": "The control channel between the `coganchor controller` (client) and one cog, anchor or relay (server). `info.version` is the node protocol. Carriers: the standard input and output of `coganchor anchor --control stdio`, `coganchor attach anchor` or `coganchor attach cog` (trusted; lines carried directly; `attach anchor` and `attach cog` carry them unread to and from a connection to the Unix-domain socket of `coganchor anchor --listen unix:...` or `coganchor cog --listen unix:...`, the user's shared anchor or cog of the machine, a connection to the cog's beginning with the channel's `node.hello` call), or a TCP connection to `coganchor anchor --control tcp:...` carried inside TLS 1.3 PSK under the anchor's secret, the controller as TLS client. An anchor serving many channels (`--control tcp:` or `--listen unix:`) keeps each channel's role, scopes, edges, commands and tunnels apart from every other's; the shared cog keeps each channel's edges, state and turns apart from every other's, and runs the turns of every channel at once. One channel carries many turns and sessions at once, a controller keeping one channel to each shared node: every call and notification names the turn, scope, command, tunnel or edge it is of, and ending one ends nothing else of the channel's. A scope (`scope.open`) is the exports one turn or session of the controller's is served from on an anchor's channel: the channel's calls that name it as `scope`, and the requests on the channel's edges that name it as their authority. A side that stops reading or writing closes the channel both ways; a node ends every edge, program and tunnel of a channel when it ends. Framing: every byte of the stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 with no white space between tokens, followed by a line feed. A reader accepts lines of up to 33554432 bytes; a longer line, a batch, or a line that is not JSON closes the connection. `params` is always an object (by-name). A call's `id` is a string or an integer not in use by another unanswered call of that side; every call is answered exactly once, in any order. A side ignores a notification it does not know and members of results and notifications it does not know. Bytes are carried as base64 (RFC 4648). A path is a JSON string in which a byte 0xXX that is not valid UTF-8 is the lone surrogate \\udcXX. Errors carry `code`, `message` (one sentence) and, where stated, `data`. Server-to-client notifications, which OpenRPC has no object for, are listed under the root extension `x-notifications`; a client-to-server notification is a method with `x-notification: true` and no result. Node-to-controller notifications are under `x-notifications`, and the one call a node makes of the controller, `turn.callback` (a cog's), under the root extension `x-calls`; the controller sends calls and `link.signal`, and answers every call the node makes. An unknown call is -32601 `There is no method <method>.` The `fs.*`, `exec.*` and `tunnel.*` methods are those of the controller's openrpc.json without `anchor` and with `scope`, the open scope of this channel they are of (an unknown one 404 `There is no scope <scope>.`), served from its exports with effects as node.proto states; an operating-system failure is 409 with `data.errno`. Edges between nodes: an edge is one byte stream named by an edge name and keyed by its edge secret, carried by TCP, a Unix-domain socket, a WebRTC data channel, or a hop through a relay. Every edge carries TLS 1.3 PSK under its edge secret, its client side the TLS client; a handshake not complete within 30 seconds, or a PSK identity other than the edge's, is closed. A direct edge then carries the HTTP/2 connection of node.proto, which any number of turns share: every request on it names as its authority (`http://<scope>`) the scope it is of, and is served from that scope of the server side's channel alone -- an anchor's exports opened by `scope.open`, a cog's state offered by `state.offer` -- a request naming no open scope being answered gRPC `UNAVAILABLE`, or HTTP 503 by S3; a hop carries, unread, the bytes of the edge spliced through it. A WebRTC carrier has one ordered, reliable data channel labelled `hmz` opened by the offerer (the `link.dial` side), whose binary messages of at most 16384 bytes carry the stream; a text message closes it, and a data channel not open 30 seconds after the answer is closed.",
     "license": {
       "name": "Apache-2.0"
@@ -46,18 +46,30 @@
     },
     {
       "name": "node.configure",
-      "summary": "Set the node's role, edge secrets and ICE servers.",
-      "description": "The second call; any other call before `node.hello` and `node.configure` is -32600 `The controller says node.hello and node.configure first.` MAY be called again at any time: `role` MUST be the first one given, else 409 `A node keeps its role.`; `edge_secrets` is merged, a null value forgetting that edge's secret. A cog's role is `cog` alone.",
+      "summary": "Set the node's capabilities or role, edge secrets and ICE servers.",
+      "description": "The second call; any other call before `node.hello` and `node.configure` is -32600 `The controller says node.hello and node.configure first.` Accepts `capabilities` (non-empty array of unique strings from `[\"work\", \"harness\", \"flow\"]`) and/or legacy `role` (`\"cog\"` maps to `[\"harness\"]`, `\"anchor\"` maps to `[\"work\"]`). MAY be called again at any time: `capabilities` and `role` MUST remain compatible with the initial configuration, else 409 `A node keeps its role.`; `edge_secrets` is merged, a null value forgetting that edge's secret. On a unified node (`<machine>/node.sock`), one control channel serves `work` (`scope.open`, `fs.*`, `exec.*`, `tunnel.*`), `harness` (`turn.*`, `state.*`), and `flow` (`flow.*`) concurrently.",
       "params": [
         {
           "name": "role",
-          "required": true,
+          "required": false,
           "schema": {
             "enum": [
               "cog",
               "anchor",
               "relay"
             ]
+          }
+        },
+        {
+          "name": "capabilities",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            }
           }
         },
         {
@@ -2263,6 +2275,214 @@
         }
       ],
       "description": "Writes `data` to the connection, then shuts its writing half where `eof`. An unknown `tunnel` is 404 `There is no tunnel <tunnel>.`"
+    },
+    {
+      "name": "flow.start",
+      "summary": "On a node with `--cap flow`, launch and supervise a fenced flow worker process.",
+      "description": "Launches `argv` inside `fence` as flow `flow`, allocating a mode `0700` per-flow directory with Unix-domain socket `s` and an ephemeral 128-bit token exported via `HMZ_FLOW_CALLBACK=<token>:<socket>`. Emits `flow.output`, `flow.fenced`, and `flow.exited` notifications.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "flow",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "argv",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Argv"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        },
+        {
+          "name": "env",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Env"
+          }
+        },
+        {
+          "name": "fence",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "started",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "pid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "landlock",
+                "bwrap",
+                "seatbelt",
+                "open"
+              ]
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/BadRequest"
+        }
+      ]
+    },
+    {
+      "name": "flow.stop",
+      "summary": "Terminate a running flow worker, unlink its per-flow socket, and revoke all granted data-edge scopes.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "flow",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ]
+    },
+    {
+      "name": "flow.grant_scope",
+      "summary": "Bind a controller-brokered NodeFlow-to-NodeWork data edge and scope to a running flow worker.",
+      "description": "Binds `edge`, `scope`, and `exports` to `flow` so subsequent `env.exec`, `env.read`, `env.write`, and bulk file/stream transfers route directly over the `coganchor.v1` gRPC + S3 TLS 1.3 PSK data edge to `NodeWork`.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "flow",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "grant",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "edge",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
+        {
+          "name": "exports",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Served"
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "granted",
+        "schema": {
+          "type": "object",
+          "required": [
+            "grant",
+            "edge",
+            "scope",
+            "authority"
+          ],
+          "properties": {
+            "grant": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "edge": {
+              "$ref": "#/components/schemas/Edge"
+            },
+            "scope": {
+              "$ref": "#/components/schemas/Scope"
+            },
+            "authority": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ]
     }
   ],
   "x-notifications": [
@@ -2493,6 +2713,86 @@
           "required": true,
           "schema": {
             "$ref": "#/components/schemas/Signal"
+          }
+        }
+      ]
+    },
+    {
+      "name": "flow.output",
+      "summary": "Bytes a flow worker wrote, in the order written.",
+      "params": [
+        {
+          "name": "flow",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "stream",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Stream"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Data"
+          }
+        }
+      ]
+    },
+    {
+      "name": "flow.fenced",
+      "summary": "What fenced the flow worker process.",
+      "params": [
+        {
+          "name": "flow",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "backend",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "landlock",
+              "bwrap",
+              "seatbelt",
+              "open"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "flow.exited",
+      "summary": "The flow worker ended, with `exit_code` or `signal`; sent last, after all its output.",
+      "params": [
+        {
+          "name": "flow",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "exit_code",
+          "required": false,
+          "schema": {
+            "type": "integer"
+          }
+        },
+        {
+          "name": "signal",
+          "required": false,
+          "schema": {
+            "type": "integer"
           }
         }
       ]
@@ -2784,7 +3084,9 @@
           "pid",
           "role",
           "exports",
-          "fence"
+          "fence",
+          "machine_id",
+          "uid"
         ],
         "properties": {
           "version": {
@@ -2809,6 +3111,14 @@
               "relay"
             ]
           },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "uniqueItems": true,
+            "description": "Enabled node capabilities (`work`, `harness`, `flow`)."
+          },
           "exports": {
             "type": "array",
             "items": {
@@ -2817,6 +3127,16 @@
           },
           "fence": {
             "$ref": "#/components/schemas/Able"
+          },
+          "machine_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Canonical runtime machine instance identifier combining a persisted node instance UUID with the OS namespace/user fingerprint."
+          },
+          "uid": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Numeric OS user ID of the running node process."
           },
           "digest": {
             "type": "string",
@@ -2841,6 +3161,15 @@
         "type": "string",
         "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
         "description": "A scope's name, its channel's own while it is open."
+      },
+      "Capability": {
+        "type": "string",
+        "enum": [
+          "work",
+          "harness",
+          "flow"
+        ],
+        "description": "A capability enabled on a unified coganchor node."
       }
     },
     "errors": {
@@ -2949,6 +3278,48 @@
           "additionalProperties": true
         }
       }
+    },
+    {
+      "name": "flow.callback",
+      "summary": "Of the controller, by a node with `--cap flow`: one bounded control line from a flow worker (max 65536 bytes).",
+      "description": "Called by the node for each JSON control line sent by an authenticated flow worker over `HMZ_FLOW_CALLBACK`. Strictly bounded to 65536 bytes per line; lines exceeding 65536 bytes are rejected with error code 413 before forwarding.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "flow",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "line",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        }
+      ],
+      "result": {
+        "name": "answered",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "string",
+              "pattern": "^[^\\n]*$",
+              "maxLength": 65536
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ]
     }
   ]
 }

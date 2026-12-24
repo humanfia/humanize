@@ -714,7 +714,7 @@ async def test_a_container_a_stalled_daemon_makes_after_all_is_removed_only_if_i
         monkeypatch, "run", labels={PID: str(os.getpid() + 1_000_000)} if theirs else {}
     )
     # The driver itself, in this process: what bounds it here is what it is bound by.
-    asked = OpenRequest(name="hmz-work", runtime="", role="work", workdir=str(work))
+    asked = OpenRequest(name="hmz-work", machine="", role="work", workdir=str(work))
     began = time.monotonic()
     with pytest.raises(
         EnvConnectionError,
@@ -750,7 +750,7 @@ async def test_a_daemon_that_does_not_take_a_container_down_does_not_hold_up_clo
 
     # The driver itself, in this process: what bounds it here is what it is bound by.
     driver = DockerDriver()
-    asked = OpenRequest(name="hmz-work", runtime="", role="work", workdir=str(work))
+    asked = OpenRequest(name="hmz-work", machine="", role="work", workdir=str(work))
     box = await driver.open(DockerConfig(), asked)
     far.stall(monkeypatch, "rm")
     began = time.monotonic()

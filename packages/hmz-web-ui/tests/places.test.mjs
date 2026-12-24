@@ -15,6 +15,7 @@ let runtimes = []
 const served = daemon({
   methods: {
     'workspaces.list': () => listed,
+    'machines.list': () => ({ machines: runtimes }),
     'runtimes.list': () => ({ runtimes }),
     'paths.list': ({ at }) => ({ at: at || '~', whole: at || '/home/me', up: '', entries: [], more: 0 }),
     'paths.complete': () => ({ paths: [] }),
@@ -383,7 +384,7 @@ test('Environment is where a chat works: this computer, a new worktree, or a run
     assert.equal(button.textContent, 'This computer')
     assert.equal(button.getAttribute('aria-label'), 'Environment: This computer')
     assert.equal(button.dataset.env, 'local')
-    await until(() => served.calls.some((one) => one.method === 'runtimes.list'))
+    await until(() => served.calls.some((one) => one.method === 'machines.list'))
     await new Promise((done) => setTimeout(done, 20))
     button.box = { left: 20, top: 800, width: 120, height: 24 }
     button.click()

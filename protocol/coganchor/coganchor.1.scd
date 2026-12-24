@@ -6,6 +6,8 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 # SYNOPSIS
 
+*coganchor* [*--no-ssh-reuse*] *node* *--cap* _work,harness[,flow]_ *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
+
 *coganchor* [*--no-ssh-reuse*] *cog* *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--log-level* _level_]
 
 *coganchor* [*--no-ssh-reuse*] *cog* *--plain* [*--fence* _json_] [*--sandbox* _backend_] [*--map* _from_*=*_to_]... [*--redirect* _from_*=*_to_]... [*--stage* _dir_] [*--seat* _fd_] [*--log-level* _level_] [*--*] _program_ [_arg_...]
@@ -13,6 +15,8 @@ coganchor - run agents beside their work and serve that work from the machine it
 *coganchor* [*--no-ssh-reuse*] *anchor* *--control* stdio|tcp:[_host_:]_port_ [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
 
 *coganchor* [*--no-ssh-reuse*] *anchor* *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
+
+*coganchor* [*--no-ssh-reuse*] *attach* *node* [*--cap* _work,harness[,flow]_] [*--idle* _seconds_] [*--log-level* _level_]
 
 *coganchor* [*--no-ssh-reuse*] *attach* *anchor*|*cog* [*--idle* _seconds_] [*--log-level* _level_]
 
@@ -24,10 +28,13 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 # DESCRIPTION
 
-*coganchor* has exactly the modes *cog*, *anchor*, *controller*, *attach*
+*coganchor* has the modes *node*, *cog*, *anchor*, *controller*, *attach*
 and *internal*. No mode, or an unknown one, is a usage error. The help lists
-*cog*, *anchor*, *controller* and *attach*. *internal* is reserved for *coganchor*
-starting itself and is not an interface.
+*node*, *cog*, *anchor*, *controller* and *attach*. *internal* is reserved for *coganchor*
+starting itself and is not an interface. *cog*, *anchor*, *attach cog*, and
+*attach anchor* are retained as compatibility shims mapping to *node --cap harness*,
+*node --cap work*, *attach node --cap harness*, and *attach node --cap work*
+respectively.
 
 Every mode first drops the empty and relative entries of the process's *PATH*;
 a *PATH* that is unset or left with none becomes the system's standard search
@@ -94,6 +101,21 @@ why and goes on.
 	SIGINT it ends every channel and exits 0; it ignores SIGHUP. The control
 	channel is _control.openrpc.json_; the wire between nodes is
 	_node.proto_.
+
+*attach node*
+	Run on a machine, by the controller down that machine's road: makes
+	standard input and output a control channel to the user's unified shared
+	node of the machine, the one listening on _node.sock_ in the machine
+	directory (see FILES), started where none of this build listens as
+	*coganchor node --cap* _caps_ *--listen unix:*_machine_*/node.sock*
+	*--record* _machine_*/node.json* *--idle* _seconds_. Serves *work*,
+	*harness*, and optionally *flow* capabilities concurrently over one
+	shared control channel per *(machine_id, uid)*. Under *--cap flow*, the
+	node launches and supervises fenced flow worker processes with per-flow
+	local Unix-domain sockets and ephemeral 128-bit tokens exported via
+	*HMZ_FLOW_CALLBACK*=<token>:<socket>, strictly isolated inside each
+	flow's fence directory (_machine_*/tmp/*_<flow-dir>_*/s*). It exits 1
+	where no node comes to listen within 30 seconds or one cannot be started.
 
 *attach anchor*
 	Run on a machine, by the controller down that machine's road: makes
@@ -288,6 +310,25 @@ channel.
 	exports from its control channel; one given none serves in each scope
 	what *scope.open* gives it. Each _real_ is a directory held open while
 	it is served; one that cannot be opened is a usage error.
+
+## node, attach node
+
+*--cap* _capabilities_
+	Comma-separated non-empty list of unique capabilities from *work*,
+	*harness*, and *flow*. Invalid or empty capability names exit with status
+	*2*.
+
+*--listen* unix:_path_
+	As under *anchor*. Requires *--record*.
+
+*--record* _path_
+	The record file; see FILES (*schemas/node-record.schema.json*).
+
+*--idle* _seconds_
+	Positive number; default 600.
+
+*--export* _virtual_[:_real_]
+	Repeatable, when *work* capability is enabled; as under *anchor*.
 
 ## attach anchor, attach cog
 
@@ -645,6 +686,12 @@ No option and no secret is read from an environment variable. The variables
 	*s* in its directory (see *--callbacks*), or, under *--native*, of its
 	relay's on the target.
 
+*HMZ_FLOW_CALLBACK*
+	Set on a supervised flow worker process started under *--cap flow* to
+	_token_*:*_socket_: the flow's ephemeral 128-bit callback token and the
+	absolute path of the per-flow isolated Unix-domain socket
+	_machine_*/tmp/*_<flow-dir>_*/s* inside the flow's fence directory.
+
 # FILES
 
 _record_
@@ -668,8 +715,17 @@ _record_ of *cog --listen*
 	As that of *anchor --listen*. JSON Schema:
 	_schemas/cog-record.schema.json_.
 
+_record_ of *node --listen*
+	As that of *anchor --listen*, plus *capabilities* (array of enabled
+	capabilities from *work*, *harness*, *flow*). JSON Schema:
+	_schemas/node-record.schema.json_.
+
 _record_ with its extension replaced by *.log*
-	The log of *anchor --listen* or *cog --listen*, mode 0600, appended to.
+	The log of *node --listen*, *anchor --listen* or *cog --listen*, mode 0600, appended to.
+
+_machine_*/node.sock*, _machine_*/node.json*, _machine_*/node.json.lock*, _machine_*/node.log*
+	The socket, record, lock and log of the user's unified shared node of the
+	machine, as *attach node* starts it.
 
 _machine_*/anchor.sock*, _machine_*/anchor.json*, _machine_*/anchor.json.lock*, _machine_*/anchor.log*
 	The socket, record, lock and log of the user's shared anchor of the

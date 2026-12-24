@@ -151,7 +151,6 @@ if TYPE_CHECKING:
         HookFn,
         HookParams,
         HookResult,
-        Machine,
         NotificationHookResult,
         OutworlderRunHookResult,
         PermissionRequestHookResult,
@@ -526,6 +525,7 @@ class AgentView:
     """
 
     #: What the flow API's protocol declares; a view's own is its `grant`.
+    default_agent: ClassVar[str | None] = None
     permission: ClassVar[Permission] = Permission()
     skills: ClassVar[tuple[str, ...]] = ()
     tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
@@ -690,40 +690,34 @@ class AgentView:
         self,
         session: SessionView,
         placement: Placement,
-        harness_runtime: Env | Machine | None,
+        harness_env: Env | None,
     ) -> Placement:
-        """`placement`, carrying where `harness_runtime` asks the session's harness to run.
+        """`placement`, carrying where `harness_env` asks the session's harness to run.
 
         Raises:
-          TypeError: If `harness_runtime` is an environment or machine no run handed out.
-          UnsupportedOperation: If it is the harness installed on a machine the turn does
-            not work on, another machine than this one for a turn working on this one, or
-            not where the session's first turn asked for its harness.
+          TypeError: If `harness_env` is not an environment this run handed out.
+          UnsupportedOperation: If it is not where the session's first turn asked for its
+            harness.
         """
-        if harness_runtime is None:
+        if harness_env is None:
             return placement
-        turn = _machine_of(placement)
-        if type(harness_runtime) is EnvView:
-            if _machine_of(harness_runtime._driver.placement()) != turn:
-                raise UnsupportedOperation(
-                    f"{self._role}: the harness installed in {harness_runtime._role} is on "
-                    "another machine than the turn works on"
-                )
-            harnessing = Harnessing("env")
-        elif type(harness_runtime) is MachineView:
-            there = harness_runtime._key
-            if there is not None and placement.machine is None:
-                raise UnsupportedOperation(
-                    f"{self._role}: a turn working on this machine runs its harness here, "
-                    f"not on {harness_runtime!r}"
-                )
-            harnessing = Harnessing(
-                "machine", None if there is None else harness_runtime._placement
-            )
-        else:
+        if type(harness_env) is not EnvView:
             raise TypeError(
-                f"{harness_runtime!r} is not an environment or machine this run handed out"
+                f"{harness_env!r} is not an environment this run handed out"
             )
+        from types import MappingProxyType
+
+        given = self._node.run.variables.get(id(harness_env._driver))
+        env_vars: Mapping[str, str | None] = (
+            MappingProxyType(dict(given[1]))
+            if given and given[1]
+            else MappingProxyType({})
+        )
+        harnessing = Harnessing(
+            "env",
+            on=harness_env._driver.placement(),
+            env_vars=env_vars,
+        )
         placement = dataclasses.replace(placement, harness=harnessing)
         settled = session._harness
         if settled is not None and settled != _harness_of(placement):
@@ -844,7 +838,7 @@ class AgentView:
         *,
         session: Session,
         env: Env | None = None,
-        harness_runtime: Env | Machine | None = None,
+        harness_env: Env | None = None,
         budget: Budget | None = None,
         effort: str | None = None,
     ) -> str: ...
@@ -856,7 +850,7 @@ class AgentView:
         *,
         session: Session,
         env: Env | None = None,
-        harness_runtime: Env | Machine | None = None,
+        harness_env: Env | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
         effort: str | None = None,
@@ -868,7 +862,7 @@ class AgentView:
         *,
         session: Session,
         env: Env | None = None,
-        harness_runtime: Env | Machine | None = None,
+        harness_env: Env | None = None,
         output_schema: type[pydantic.BaseModel] | None = None,
         budget: Budget | None = None,
         effort: str | None = None,
@@ -895,11 +889,11 @@ class AgentView:
         node.run.accounted(node.ref)
         asked, hard = node.limits(budget)
         if nowhere(self._driver.harness):
-            if harness_runtime is not None:
+            if harness_env is not None:
                 raise UnsupportedOperation(
                     f"{self._role}: {self._driver.harness} is a model called directly, "
                     "with no harness "
-                    "to run anywhere; run it with harness_runtime=None"
+                    "to run anywhere; run it with harness_env=None"
                 )
             if env is not None:
                 raise UnsupportedOperation(
@@ -938,7 +932,7 @@ class AgentView:
                             source._handle,
                             forking=parent is not None,
                         )
-            placement = self._harnessed(taken, self._placement(env), harness_runtime)
+            placement = self._harnessed(taken, self._placement(env), harness_env)
             handle = await self._placed(taken, placement)
             # Again, now it is placed: what turns that ended meanwhile spent is spent -- or
             # could not be said, which no turn goes on past. Each deadline stands as it was
@@ -1717,44 +1711,31 @@ def _scratch_grant(role: str, grant: Grant, as_: type[Env]) -> Grant:
     return Grant.of(asked)
 
 
-def _machine_of(placement: Placement) -> tuple[EnvDriverKind, str, Hashable] | None:
-    """Which machine `placement` is on: None for this one, else what tells it from others.
+def _machine_of(placement: Placement) -> tuple[Any, ...] | None:
+    """Which machine `placement` is on: canonical `(machine_id, uid)` when known, else fallback."""
+    from .spi import machine_key
 
-    An anchored machine is its anchor's target -- the host, the container, the job -- which
-    every workdir derived on it shares and no other machine does. A machine reached some
-    other way is its settings.
-    """
-    machine = placement.machine
-    if machine is None:
-        return None
-    target = getattr(getattr(machine, "anchor", None), "target", None)
-    return (
-        placement.driver,
-        placement.provider,
-        machine if target is None else target,
-    )
+    return machine_key(placement)
 
 
 def _harness_of(placement: Placement) -> tuple[bool, Hashable] | None:
     """Where `placement` asks its harness to run, or None where it asks nothing.
 
-    Whether it is the harness installed there, and the machine it runs on by
-    :func:`_machine_of`: what two turns of one session must agree on.
+    The machine the harness runs on by :func:`_machine_of`: what two turns of one session
+    must agree on.
     """
     harness = placement.harness
     if harness.kind == "auto":
         return None
-    if harness.kind == "env":
-        return (True, _machine_of(placement))
-    return (False, None if harness.on is None else _machine_of(harness.on))
+    target = placement if harness.on is None else harness.on
+    return (True, _machine_of(target))
 
 
 class MachineView:
     """The machine an environment is on, as a flow is handed it.
 
     Answers to :class:`hmz.flows.Machine`: equal to another exactly when the two are one
-    machine, by :func:`_machine_of`. Holds the placement of the environment it was read
-    from, which is how a harness carried there is told to reach it.
+    machine, by :func:`_machine_of` (canonical `(machine_id, uid)` when available).
     """
 
     __slots__ = ("_key", "_placement")
@@ -1768,6 +1749,8 @@ class MachineView:
         key = self._key
         if key is None:
             return "<machine here>"
+        if key[0] == "id":
+            return f"<machine {key[1]}:{key[2]}>"
         driver, provider, where = key
         if isinstance(where, str):
             return f"<machine {where}>"
@@ -1806,6 +1789,7 @@ class EnvView:
     """
 
     #: What the flow API's resource mixins declare; a view's machine is its driver's.
+    default_env: ClassVar[str | None] = None
     _cpu_count: ClassVar[int] = 1
     _memory: ClassVar[int] = 0
     _gpu_count: ClassVar[int] = 1
@@ -2374,6 +2358,7 @@ class OutworlderView:
     on to under other names: that is the one person the driver is away or here as.
     """
 
+    default_agent: ClassVar[str | None] = None
     permission: ClassVar[Permission] = Permission()
     skills: ClassVar[tuple[str, ...]] = ()
     tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
@@ -2508,7 +2493,7 @@ class OutworlderView:
         *,
         session: Session,
         env: Env | None = None,
-        harness_runtime: Env | Machine | None = None,
+        harness_env: Env | None = None,
         budget: Budget | None = None,
         effort: str | None = None,
         context: Sequence[Any] = (),
@@ -2521,7 +2506,7 @@ class OutworlderView:
         *,
         session: Session,
         env: Env | None = None,
-        harness_runtime: Env | Machine | None = None,
+        harness_env: Env | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
         effort: str | None = None,
@@ -2534,13 +2519,13 @@ class OutworlderView:
         *,
         session: Session,
         env: Env | None = None,
-        harness_runtime: Env | Machine | None = None,
+        harness_env: Env | None = None,
         output_schema: type[pydantic.BaseModel] | None = None,
         budget: Budget | None = None,
         effort: str | None = None,
         context: Sequence[Any] = (),
     ) -> str | pydantic.BaseModel:
-        if harness_runtime is not None:
+        if harness_env is not None:
             # Taken only so that this answers to `Agent`; `Outworlder.run` names none.
             raise UnsupportedOperation(
                 f"{self._role or 'outworlder'}: whoever is outside the run has no harness "

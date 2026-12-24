@@ -74,6 +74,12 @@ UNTYPED = {
     "hosts.list": (
         "listed by `hmz ctl runners`, the controller management CLI outside `hmz.cli.tree`"
     ),
+    "runtimes.list": "deprecated compatibility alias for `machines.list`",
+    "runtimes.set": "deprecated compatibility alias for `machines.set`",
+    "runtimes.remove": "deprecated compatibility alias for `machines.remove`",
+    "runtimes.drivers": "deprecated compatibility alias for `machines.drivers`",
+    "runtimes.discover": "deprecated compatibility alias for `machines.discover`",
+    "runtimes.check": "deprecated compatibility alias for `machines.check`",
     "hosts.running": (
         "queried by `hmz ctl runners`, the controller management CLI outside `hmz.cli.tree`"
     ),

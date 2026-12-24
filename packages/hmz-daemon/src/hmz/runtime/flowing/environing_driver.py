@@ -179,8 +179,8 @@ class DriverMachine(SSHMachine):
         role_name = role.name if role is not None else named
         self.request = OpenRequest(
             name=_named(driver.id, runtime, role_name),
-            # A machine nobody saved is of no runtime, whatever `-e` wrote in brackets.
-            runtime="" if address else runtime,
+            # A machine nobody saved is of no runtime/machine, whatever `-e` wrote in brackets.
+            machine="" if address else runtime,
             role=role_name,
             workdir=str(workdir),
             cpu_count=role.cpu_count if role is not None else 0,
@@ -371,7 +371,8 @@ class DriverMachine(SSHMachine):
         from hmz.coganchor.machines import AnchoredConfig
 
         there = self._there(workdir)
-        said = super().placement(there).machine
+        base = super().placement(there)
+        said = base.machine
         on = said.anchor.workspace if isinstance(said, AnchoredConfig) else None
         if (
             (box.managed or box.mirrored)
@@ -405,6 +406,8 @@ class DriverMachine(SSHMachine):
             there,
             said,
             unfenced=self.host.unfenced(self.config),
+            machine_id=base.machine_id,
+            uid=base.uid,
         )
 
     def _there(self, path: PurePosixPath) -> PurePosixPath:

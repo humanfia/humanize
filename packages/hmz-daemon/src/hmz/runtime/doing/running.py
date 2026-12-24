@@ -125,6 +125,11 @@ class Run:
         return self._runner.backup
 
     @property
+    def flow_env(self) -> Any:
+        """The explicit `flow_env` spec for this run, or None."""
+        return getattr(self._runner, "flow_env_spec", None)
+
+    @property
     def usage(self) -> Usage:
         """What every session of the run has spent so far."""
         from hmz.flows import Usage

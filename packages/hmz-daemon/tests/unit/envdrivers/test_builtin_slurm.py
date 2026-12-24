@@ -109,7 +109,7 @@ def cluster(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> type[_Slurm]:
 
 
 def _req(**said: Any) -> OpenRequest:
-    return OpenRequest(name="hmz-c-worker-1", runtime="c", workdir="/srv/x", **said)
+    return OpenRequest(name="hmz-c-worker-1", machine="c", workdir="/srv/x", **said)
 
 
 # ---------------------------------------------------------------------------- the runtime
@@ -239,7 +239,7 @@ async def test_the_clusters_defaults_ask_for_nothing_but_the_role(
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     box = await SlurmDriver().open(
-        ClusterConfig(), OpenRequest(name="n", runtime="", workdir="~/x")
+        ClusterConfig(), OpenRequest(name="n", machine="", workdir="~/x")
     )
 
     (made,) = cluster.made

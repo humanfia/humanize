@@ -59,7 +59,7 @@ if TYPE_CHECKING:
     from hmz.model.reflective import ReflectiveTool
 
     from .asking import Block
-    from .envs import Env, Machine
+    from .envs import Env
     from .faces import Face
     from .hooks import (
         AskUserHookParams,
@@ -502,17 +502,17 @@ class Agent(Protocol):
     :class:`~hmz.flows.SessionError` for a session of another agent or one that is
     over, and the :class:`~hmz.flows.HarnessError` a failed turn came to.
 
-    `harness_runtime` is where the session's harness runs. An environment is the harness
-    installed on its machine, which must be the machine the turn works on; a
-    :class:`~hmz.flows.Machine` is hmz's own harness carried there, working in a mirror of
-    the turn's workdir where that is another machine -- and `envs.x.machine` of an
-    environment on the machine hmz runs on is the harness here. None is the harness
-    installed where the turn works, where it is there and can hold the turn, and else hmz's
-    own here. It is settled by a session's first turn: a later turn whose choice comes to
-    another machine, or to an installed harness where it was carried or the other way
-    round, raises :class:`~hmz.flows.UnsupportedOperation`, as does a machine other than
-    this one for a turn working on this one, an installed harness of another machine, and
-    any choice for litellm. An environment or machine this run did not hand out raises
+    `harness_env` is where the session's harness runs. `None` is Auto (runs in the target
+    `work_env` when the harness CLI is installed and fenceable and hook-compatible there,
+    else falls back to the default local harness env); `harness_env=work_env` forces
+    execution in `work_env` without falling back; `harness_env=other_env` forces execution
+    in `other_env`, propagating `other_env`'s `env_vars` without writing mirror files into
+    `other_env.workdir`. Same-machine execution (`harness_env.machine == work_env.machine`)
+    runs directly without a workspace mirror, while cross-machine execution
+    (`harness_env.machine != work_env.machine`) mirrors the workspace automatically. It is
+    settled by a session's first turn: a later turn asking for a harness on another machine
+    raises :class:`~hmz.flows.UnsupportedOperation`, as does any non-`None` `harness_env`
+    for `litellm`. A value that is not an environment this run handed out raises
     `TypeError`.
 
     The `on_*` methods hang a hook on one moment of every session of this agent, replacing
@@ -533,6 +533,7 @@ class Agent(Protocol):
     permission: ClassVar[Permission] = Permission()
     skills: ClassVar[tuple[str, ...]] = ()
     tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
+    default_agent: ClassVar[str | None] = None
     #: The names the first two above had before; still read, and refused where both are set
     #: to different things.
     _permission: ClassVar[Permission] = Permission()
@@ -629,7 +630,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
-        harness_runtime: Env | Machine | None = None,
+        harness_env: Env | None = None,
         budget: Budget | None = None,
         effort: str | None = None,
     ) -> str: ...
@@ -641,7 +642,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
-        harness_runtime: Env | Machine | None = None,
+        harness_env: Env | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
         effort: str | None = None,

@@ -23,31 +23,29 @@ if TYPE_CHECKING:
 ONE = cast("Any", object())
 
 
-@pytest.mark.parametrize(
-    ("method", "args", "name", "forwarded"),
-    [
-        ("all", (), "runtimes", ("",)),
-        ("all", ("ssh",), "runtimes", ("ssh",)),
-        ("find", ("ssh", "gpu"), "find", ("ssh", "gpu")),
-        ("saved", ("ssh", "gpu"), "saved", ("ssh", "gpu")),
-        ("add", (ONE,), "add", (ONE,)),
-        ("write", (ONE,), "write", (ONE,)),
-        ("remove", ("ssh", "gpu"), "remove", ("ssh", "gpu")),
-    ],
-)
-def test_each_question_about_the_store_is_asked_of_it(
-    method: str,
-    args: tuple[Any, ...],
-    name: str,
-    forwarded: tuple[Any, ...],
-    stand: Stands,
-) -> None:
-    asked = stand(store, name)
+def test_each_question_about_the_store_is_asked_of_it() -> None:
+    store_ops = Runtimes()
+    added = machines.new("ssh", "gpu", alias="gpu")
 
-    said = getattr(Runtimes(), method)(*args)
+    assert store_ops.all() == []
+    assert store_ops.all("ssh") == []
+    assert store_ops.find("ssh", "gpu") is None
+    assert store_ops.saved("ssh", "gpu") is False
 
-    assert said is asked.returns
-    assert asked.calls == [(forwarded, {})]
+    assert store_ops.add(added) == added
+    assert store_ops.saved("ssh", "gpu") is True
+    assert store_ops.find("ssh", "gpu") == added
+    assert store_ops.all() == [added]
+    assert store_ops.all("ssh") == [added]
+
+    updated = machines.new("ssh", "gpu", alias="gpu-2")
+    assert store_ops.write(updated) == updated
+    assert store_ops.find("ssh", "gpu") == updated
+
+    assert store_ops.remove("ssh", "gpu") is True
+    assert store_ops.remove("ssh", "gpu") is False
+    assert store_ops.saved("ssh", "gpu") is False
+    assert store_ops.all() == []
 
 
 # ------------------------------------------------------------------ a driver, as it is called
@@ -226,12 +224,12 @@ def test_a_driver_that_cannot_load_is_described_saying_why(
 
 
 def test_what_a_driver_finds_is_said_by_name_and_whether_saved(
-    host: Host, stand: Stands
+    host: Host,
 ) -> None:
     host.found = [
         {"name": "a", "alias": "a", "made": "imported", "workdir": "", "fallback": []}
     ]
-    stand(store, "find")
+    Runtimes().write(machines.new("ssh", "a", alias="a"))
 
     said = Runtimes().discover("ssh", "/cfg")
 

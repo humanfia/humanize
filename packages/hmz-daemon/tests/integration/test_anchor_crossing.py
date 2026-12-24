@@ -67,7 +67,7 @@ def _supervised(project: Path) -> Placement:
         PurePosixPath(project / "workspace"),
         machine=AnchoredConfig(anchor=anchor),
         # Its harness here, the machine's own CLI not asked for.
-        harness=Harnessing("machine"),
+        harness=Harnessing("auto"),
     )
 
 

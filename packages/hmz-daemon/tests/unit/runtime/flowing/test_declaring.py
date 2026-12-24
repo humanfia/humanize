@@ -552,7 +552,7 @@ def test_a_role_typed_as_a_drivers_own_is_bound_to_it() -> None:
     )
     assert host.driver is EnvDriverKind.SSH
     assert {ShellEnvMixin, FilesEnvMixin, ScratchDirEnvMixin} <= host.capabilities
-    assert (here.driver, here.auto) == (EnvDriverKind.LOCAL, True)
+    assert (here.driver, here.auto) == (None, True)
     assert common.driver is None
     assert common.capabilities == {ShellEnvMixin, FilesEnvMixin, GitEnvMixin}
 

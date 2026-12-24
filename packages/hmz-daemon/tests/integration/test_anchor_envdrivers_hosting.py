@@ -127,7 +127,7 @@ def _module(found: Driver) -> Any:
 
 
 def _request(name: str = "box", cpus: int = 0) -> OpenRequest:
-    return OpenRequest(name=name, runtime="r", workdir="/w", cpu_count=cpus)
+    return OpenRequest(name=name, machine="r", workdir="/w", cpu_count=cpus)
 
 
 async def test_a_driver_is_imported_after_hmz_and_says_what_it_can(
@@ -156,7 +156,7 @@ def test_every_call_is_carried_out_on_the_one_loop_however_it_is_asked(
     host: hosting.Host,
 ) -> None:
     told: list[str] = []
-    req = OpenRequest(name="box", runtime="r", workdir="/w", progress=told.append)
+    req = OpenRequest(name="box", machine="r", workdir="/w", progress=told.append)
 
     def opened() -> Any:
         return asyncio.run(host.open({"name": "r"}, req))

@@ -384,7 +384,7 @@ class Machines(Pages):
             await asyncio.to_thread(
                 _rpc,
                 self._target,
-                "runtimes.remove",
+                "machines.remove",
                 {"driver": one.driver, "name": one.name},
                 writes=True,
             )

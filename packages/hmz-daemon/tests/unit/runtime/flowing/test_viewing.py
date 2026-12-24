@@ -1295,28 +1295,26 @@ async def harnessed(
         case "auto":
             await coder.run("x", session=session, env=repo)
         case "native":
-            await coder.run("x", session=session, env=box, harness_runtime=box)
+            await coder.run("x", session=session, env=box, harness_env=box)
         case "here":
-            await coder.run("x", session=session, env=box, harness_runtime=repo.machine)
+            await coder.run("x", session=session, env=box, harness_env=repo)
         case "there":
-            await coder.run("x", session=session, env=box, harness_runtime=box.machine)
+            await coder.run("x", session=session, env=repo, harness_env=box)
         case "kept":
-            await coder.run("x", session=session, env=box, harness_runtime=box.machine)
-            await coder.run("y", session=session, env=box, harness_runtime=box.machine)
+            await coder.run("x", session=session, env=box, harness_env=repo)
+            await coder.run("y", session=session, env=box, harness_env=repo)
             await coder.run("z", session=session, env=box)
-        case "native elsewhere":
-            await coder.run("x", session=session, env=repo, harness_runtime=box)
-        case "here to there":
-            await coder.run("x", session=session, env=repo, harness_runtime=box.machine)
         case "switched":
-            await coder.run("x", session=session, env=box, harness_runtime=box)
-            await coder.run("y", session=session, env=box, harness_runtime=box.machine)
+            await coder.run("x", session=session, env=box, harness_env=box)
+            await coder.run("y", session=session, env=box, harness_env=repo)
         case "forked":
-            await coder.run("x", session=session, env=box, harness_runtime=box)
+            await coder.run("x", session=session, env=box, harness_env=box)
             fork = await coder.fork(session)
-            await coder.run("y", session=fork, env=box, harness_runtime=box.machine)
+            await coder.run("y", session=fork, env=box, harness_env=repo)
         case "foreign":
-            await coder.run("x", session=session, harness_runtime=cast("Any", "box"))
+            await coder.run("x", session=session, harness_env=cast("Any", "box"))
+        case "machine":
+            await coder.run("x", session=session, harness_env=box.machine)
         case _:
             pass
 
@@ -1337,12 +1335,29 @@ async def _placements(case: str) -> list[Placement]:
     ("case", "harness"),
     [
         ("auto", Harnessing()),
-        ("native", Harnessing("env")),
-        ("here", Harnessing("machine")),
+        (
+            "native",
+            Harnessing(
+                "env",
+                Placement(
+                    EnvDriverKind.DOCKER,
+                    "d",
+                    PurePosixPath("/box"),
+                    cast("Any", Anchored(Anchor("docker://a"))),
+                ),
+            ),
+        ),
+        (
+            "here",
+            Harnessing(
+                "env",
+                Placement(EnvDriverKind.LOCAL, "", PurePosixPath("/repo")),
+            ),
+        ),
         (
             "there",
             Harnessing(
-                "machine",
+                "env",
                 Placement(
                     EnvDriverKind.DOCKER,
                     "d",
@@ -1365,14 +1380,12 @@ async def test_later_turns_asking_where_the_first_did_or_nothing_go_on() -> None
     placements = await _placements("kept")
 
     # The second turn asks where the first did, which is no move at all.
-    assert [placement.harness.kind for placement in placements] == ["machine", "auto"]
+    assert [placement.harness.kind for placement in placements] == ["env", "auto"]
 
 
 @pytest.mark.parametrize(
     ("case", "match"),
     [
-        ("native elsewhere", "another machine than the turn works on"),
-        ("here to there", "a turn working on this machine"),
         ("switched", "settled by its first turn"),
         ("forked", "settled by its first turn"),
     ],
@@ -1384,9 +1397,10 @@ async def test_a_harness_where_the_turn_cannot_have_it_is_refused(
         await _placements(case)
 
 
-async def test_a_harness_runtime_no_run_handed_out_is_a_type_error() -> None:
-    with pytest.raises(TypeError, match="not an environment or machine"):
-        await _placements("foreign")
+@pytest.mark.parametrize("case", ["foreign", "machine"])
+async def test_a_harness_env_no_run_handed_out_is_a_type_error(case: str) -> None:
+    with pytest.raises(TypeError, match="not an environment"):
+        await _placements(case)
 
 
 @flow(agents=Model, envs=Repo, params=Prompt)
@@ -1394,13 +1408,11 @@ async def model_harnessed(
     task: str, *, agents: Model, envs: Repo, params: Prompt, ctx: FlowContext
 ) -> str:
     model = agents["model"]
-    return await model.run(
-        "x", session=await model.spawn(), harness_runtime=envs["repo"].machine
-    )
+    return await model.run("x", session=await model.spawn(), harness_env=envs["repo"])
 
 
 async def test_a_model_called_directly_runs_no_harness_anywhere() -> None:
-    with pytest.raises(UnsupportedOperation, match="harness_runtime=None"):
+    with pytest.raises(UnsupportedOperation, match="harness_env=None"):
         await run_fake(model_harnessed)
 
 
@@ -1409,7 +1421,7 @@ async def test_whoever_is_outside_the_run_runs_no_harness_anywhere() -> None:
     session = await view.spawn()
 
     with pytest.raises(UnsupportedOperation, match="no harness"):
-        await view.run("x", session=session, harness_runtime=_env()[0].machine)
+        await view.run("x", session=session, harness_env=_env()[0])
 
 
 # ------------------------------------------------------------------- strict cost caps

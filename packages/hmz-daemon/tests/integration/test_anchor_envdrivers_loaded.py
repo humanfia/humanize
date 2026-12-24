@@ -420,7 +420,7 @@ async def test_an_open_given_up_cancels_the_drivers_own_coroutine(
     opening = asyncio.ensure_future(
         host.open(
             {"name": "t", "hang": True, "log": str(log)},
-            OpenRequest(name="t", runtime="t", workdir=str(workspace)),
+            OpenRequest(name="t", machine="t", workdir=str(workspace)),
         )
     )
     await _said(log, "open t 0")

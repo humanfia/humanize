@@ -1080,7 +1080,7 @@ def _carried(pages: Sequence[str]) -> list[tuple[str, dict[str, Any]]]:
         pages,
         settings=asked("settings.get", "general", "backup"),
         nous=asked("nous.list", "nous"),
-        runtimes=asked("runtimes.list", "runtimes"),
+        runtimes=asked("machines.list", "runtimes"),
     )
 
 

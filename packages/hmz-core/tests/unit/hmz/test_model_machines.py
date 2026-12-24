@@ -50,6 +50,7 @@ def test_a_runtime_of_any_driver_keeps_its_config_as_written() -> None:
         "config": {"template": "base", "made": TYPED},
         "workdir": "/w",
         "fallback": ["docker:box"],
+        "auto": False,
     }
 
 

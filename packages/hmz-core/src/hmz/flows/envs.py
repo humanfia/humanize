@@ -120,8 +120,8 @@ class SequenceNotStr[T](Protocol):
 class Machine(Protocol):
     """A machine an environment is on, without its workdir.
 
-    What a flow names where an agent's harness runs, as `harness_runtime` on
-    :meth:`~hmz.flows.Agent.run`. Two are equal exactly when they are one machine: every
+    Two are equal and hash-equal by canonical `(machine_id, uid)` identity, so distinct
+    routes to the same host or container under the same `uid` compare equal. Every
     environment derived on a machine is on the same one, and each container is a machine of
     its own. The machine of an environment on the machine hmz runs on is that machine.
     """
@@ -133,6 +133,8 @@ class Machine(Protocol):
 
 class Env(Protocol):
     """A working directory on a machine, as a flow is handed one."""
+
+    default_env: ClassVar[str | None] = None
 
     @property
     def available(self) -> bool:
@@ -950,14 +952,14 @@ class DriverEnvPool[E: DriverEnv](EnvPool[E], Protocol):
 
 
 class LocalEnv(DriverEnv, Protocol):
-    """An environment the runtime fills itself: the workspace the run was started in.
+    """The flow's own execution environment.
 
-    A role typed as this, or as a subclass of it with mixins, needs no `-e`, and naming one
-    with `-e` is an error. A flow calling another passes its own, or leaves it out and the
-    callee gets the run's. It is granted everything every machine serves.
+    Filled by hmz with the flow's execution environment (`flow_env`), which may be bound
+    locally or to a remote machine, and may declare hard requirement mixins and soft default
+    preferences.
     """
 
-    driver: ClassVar[str] = "local"
+    driver: ClassVar[str] = ""
 
 
 class SshEnv(DriverEnv, Protocol):

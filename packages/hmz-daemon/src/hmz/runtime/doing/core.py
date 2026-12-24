@@ -115,6 +115,11 @@ class Hmz:
         return self._runtimes
 
     @property
+    def machines(self) -> Runtimes:
+        """Canonical alias for :attr:`runtimes`."""
+        return self.runtimes
+
+    @property
     def nous(self) -> NousBook:
         """Every nous: what an agent thinks with, and where its turns go when it cannot."""
         if self._nous is None:
@@ -249,6 +254,7 @@ class Holding(Hmz):
         agents: Mapping[str, str | AgentDriver | Sequence[str | AgentDriver]]
         | Iterable[AgentSpec] = (),
         envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
+        flow_env: str | EnvSpec | None = None,
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -264,6 +270,7 @@ class Holding(Hmz):
           agents: What each agent role runs, by role -- an `-a` spec after `<role>=`, or a
             driver -- or the specs a line read.
           envs: What each environment role is, likewise with `-e`.
+          flow_env: Explicit execution environment spec for the flow, or None.
           params: The flow's params, or None for its defaults.
           budget: What the run may spend.
           profile_flow: Whether to sample the flow's own Python while it runs.
@@ -287,6 +294,7 @@ class Holding(Hmz):
             flow,
             agents=agents,
             envs=envs,
+            flow_env=flow_env,
             params=params,
             budget=budget,
             profile_flow=profile_flow,
@@ -305,6 +313,7 @@ class Holding(Hmz):
         agents: Mapping[str, str | AgentDriver | Sequence[str | AgentDriver]]
         | Iterable[AgentSpec] = (),
         envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
+        flow_env: str | EnvSpec | None = None,
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -322,6 +331,7 @@ class Holding(Hmz):
           task: What it is to do.
           agents: What each agent role runs; see :meth:`runner`.
           envs: What each environment role is; see :meth:`runner`.
+          flow_env: Explicit execution environment spec for the flow, or None.
           params: The flow's params, or None for its defaults.
           budget: What the run may spend.
           profile_flow: Whether to sample the flow's own Python while it runs.
@@ -347,6 +357,7 @@ class Holding(Hmz):
                 flow,
                 agents=agents,
                 envs=envs,
+                flow_env=flow_env,
                 params=params,
                 budget=budget,
                 profile_flow=profile_flow,
