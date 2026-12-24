@@ -61,15 +61,9 @@ with "The job was not acquired by Runner of
 type hosted even after multiple attempts" (in our runs, after 15 minutes or more): rerun the failed
 jobs. For the newest run on `main`, `_alert.yml` does that once by itself, as below.
 
-On `humanfia/humanize`'s `main`, setting the Actions repository variable
-`HUMANIZE_MACOS_VM` to `true` sends the macOS test shards and both Coganchor jobs
-to the `humanize-macos` runner. The organisation restricts
-its runner group to this repository's `_suite.yml` on `main`.
-The desktop disk image still needs Finder on a hosted Mac. Releases, other branches
-and pull requests keep their hosted runners.
-
-If the VM is offline, jobs wait for it. Delete the variable or set it to `false`
-and start a new workflow run to use GitHub-hosted Macs again.
+All macOS jobs in `_suite.yml` and `publish.yml` run unconditionally on the
+self-hosted `hmz-macos` runner. If the runner is offline, those jobs wait
+for it.
 
 A red nightly is fixed forward, by a pull request of its own on `main`. A release needs no
 earlier full run: its own run is the full matrix of the commit it releases on `release/X.Y`

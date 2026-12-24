@@ -1618,7 +1618,10 @@ async def run_fake(
     flow: Flow | str,
     task: str = "",
     *,
-    agents: Mapping[str, AgentDriver | OutworlderDriver | Reply] | None = None,
+    agents: Mapping[
+        str, AgentDriver | OutworlderDriver | Reply | Sequence[AgentDriver | Reply]
+    ]
+    | None = None,
     envs: Mapping[str, EnvDriver | Mapping[str, bytes | str]] | None = None,
     params: FlowParams | Mapping[str, Any] | None = None,
     budget: Budget | None = None,
@@ -1718,7 +1721,10 @@ def _fake_source(name: str) -> EnvSource:
 async def filled(
     flow: Flow | str,
     *,
-    agents: Mapping[str, AgentDriver | OutworlderDriver | Reply] | None,
+    agents: Mapping[
+        str, AgentDriver | OutworlderDriver | Reply | Sequence[AgentDriver | Reply]
+    ]
+    | None,
     envs: Mapping[str, EnvDriver | Mapping[str, bytes | str]] | None,
     outworlder: OutworlderDriver | None,
     caller: dict[str, Any],
@@ -1758,6 +1764,25 @@ async def filled(
                 outworlder = said if hasattr(said, "away_for") else FakeOutworlder(said)
             continue
         if said is None and not role.required:
+            continue
+        if role.multiple:
+            if said is None:
+                drivers[role.name] = [
+                    FakeAgentDriver(role.harness or HarnessKind.CLAUDE)
+                ]
+            elif isinstance(said, (list, tuple)):
+                drivers[role.name] = [
+                    one
+                    if hasattr(one, "open") and hasattr(one, "capabilities")
+                    else FakeAgentDriver(role.harness or HarnessKind.CLAUDE, reply=one)
+                    for one in cast("Sequence[Any]", said)
+                ]
+            else:
+                drivers[role.name] = [
+                    said
+                    if hasattr(said, "open") and hasattr(said, "capabilities")
+                    else FakeAgentDriver(role.harness or HarnessKind.CLAUDE, reply=said)
+                ]
             continue
         drivers[role.name] = (
             said

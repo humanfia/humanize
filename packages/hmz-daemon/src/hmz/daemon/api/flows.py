@@ -208,6 +208,7 @@ def _declared(hmz: Any, name: str) -> dict[str, Any]:
                 "skills": list(role.skills),
                 # The CLIs installed here that could fill it, in the order offered.
                 "clis": [cli for cli in installed if hmz.serves(cli, role)],
+                "multiple": bool(getattr(role, "multiple", False)),
             }
             for role in flow.agents
         ],
@@ -292,9 +293,14 @@ def remembers(hmz: Any, said: Mapping[str, Any]) -> Callable[[], None]:
     given: object = said.get("agents") or {}
     if not isinstance(given, dict):
         raise _refused("agents is an object of agents as -a spells them.")
-    agents: dict[str, Any] = {}
-    for role, spec in cast("dict[str, object]", given).items():
-        runs = read_back(spec) if isinstance(spec, str) else None
+    try:
+        roles = hmz.flows.declared(flow).agents
+    except Exception as why:
+        raise RpcError(Code.NOT_FOUND, f"{flow} cannot be set up: {why}") from why
+    by_name = {one.name: one for one in roles}
+
+    def _one_agent(role_name: str, raw: object) -> Any:
+        runs = read_back(raw) if isinstance(raw, str) else None
         if runs is not None and "/" not in runs.spec:
             # A name is an agent only where a virtual nous is written under it.
             try:
@@ -302,16 +308,34 @@ def remembers(hmz: Any, said: Mapping[str, Any]) -> Callable[[], None]:
             except ValueError:
                 runs = None
         if runs is None:
-            raise _refused(f"{role} is not given an agent as -a spells one: {spec}.")
-        agents[str(role)] = runs
-    try:
-        roles = hmz.flows.declared(flow).agents
-    except Exception as why:
-        raise RpcError(Code.NOT_FOUND, f"{flow} cannot be set up: {why}") from why
+            raise _refused(
+                f"{role_name} is not given an agent as -a spells one: {raw}."
+            )
+        return runs
+
+    agents: dict[str, Any] = {}
+    for role, spec in cast("dict[str, object]", given).items():
+        role_name = str(role)
+        declared_role = by_name.get(role_name)
+        if isinstance(spec, list):
+            if declared_role is not None and not getattr(
+                declared_role, "multiple", False
+            ):
+                raise _refused(f"{role_name} accepts a single agent, not a list.")
+            agents[role_name] = [
+                _one_agent(role_name, one) for one in cast("list[object]", spec)
+            ]
+        else:
+            agents[role_name] = _one_agent(role_name, spec)
     if missing := [
         one.name
         for one in roles
-        if one.required and not one.auto and one.name not in agents
+        if one.required
+        and not one.auto
+        and (
+            one.name not in agents
+            or (isinstance(agents[one.name], list) and not agents[one.name])
+        )
     ]:
         raise _refused(f"{flow} needs an agent for {', '.join(missing)}.")
     budget: object = said.get("budget")
@@ -486,7 +510,7 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         "flow": flow,
         "ref": runner.impl.ref,
         "declared": declared(hmz, flow),
-        "names": {role: one.name for role, one in runner.agents.items()},
+        "names": _names(runner.agents),
         "budget": json.loads(runner.budget.model_dump_json()),
         "backup": list(runner.backup),
         "unreadable": unreadable,
@@ -628,16 +652,38 @@ def _refused(why: str) -> RpcError:
     return RpcError(Code.REFUSED, why)
 
 
-def _specs(said: Mapping[str, Any], name: str) -> dict[str, str]:
+def _names(agents: Mapping[str, Any]) -> dict[str, str]:
+    """Each agent role (or indexed slot `role[i]` for sequence roles) to its agent's name."""
+    said: dict[str, str] = {}
+    for role, one in agents.items():
+        if isinstance(one, (list, tuple)):
+            for idx, item in enumerate(cast("Sequence[Any]", one)):
+                said[f"{role}[{idx}]"] = str(item.name)
+        else:
+            said[role] = str(one.name)
+    return said
+
+
+def _specs(said: Mapping[str, Any], name: str) -> dict[str, Any]:
     """What each role is given, as `-a` or `-e` spells it after `<role>=`.
 
     Raises:
-      RpcError: 400, for one that is not text.
+      RpcError: 400, for one that is not text (or a list of text for `agents`).
     """
     given = cast("dict[str, object]", said.get(name) or {})
+    if name == "agents":
+        for one in given.values():
+            if isinstance(one, str):
+                continue
+            if isinstance(one, list) and all(
+                isinstance(item, str) for item in cast("list[object]", one)
+            ):
+                continue
+            raise _refused(f"{name} is each role's spec, as text.")
+        return dict(given)
     if not all(isinstance(one, str) for one in given.values()):
         raise _refused(f"{name} is each role's spec, as text.")
-    return cast("dict[str, str]", given)
+    return dict(given)
 
 
 def _texts(said: Mapping[str, Any], name: str) -> list[str]:

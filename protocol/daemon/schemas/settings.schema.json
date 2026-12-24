@@ -471,10 +471,20 @@
       "additionalProperties": true,
       "properties": {
         "agents": {
-          "description": "By agent role, an agent spec. One unreadable spec makes the whole map absent.",
+          "description": "By agent role, an agent spec or a list of agent specs for a sequence role. One unreadable spec makes the whole map absent.",
           "type": "object",
           "additionalProperties": {
-            "$ref": "#/$defs/agentSpec"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/agentSpec"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/agentSpec"
+                }
+              }
+            ]
           }
         },
         "envs": {

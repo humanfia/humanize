@@ -22,7 +22,8 @@ class RoleCollection[T](Mapping[str, T]):
         Envs({"repo": env})
 
     A role left out reads as its class default where it declares one -- `None` for a role
-    annotated `X | None = None` -- and is not a key.
+    annotated `X | None = None`, or an empty sequence for a sequence role with default
+    `()` -- and is not a key.
     """
 
     #: The names a role may not have, as they are the mapping's own.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence  # noqa: TC003 -- resolved at runtime by declaring
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Annotated, Any, NotRequired, Required
 
@@ -161,7 +162,7 @@ class NotAnAgent(AgentCollection):
 
 
 class NotAClass(AgentCollection):
-    one: list[Agent]
+    one: dict[str, Agent]
 
 
 class Both(ClaudeCodeAgent, CodexAgent): ...
@@ -863,3 +864,89 @@ class BadPools(EnvPoolCollection):
 def test_a_pool_for_one_driver_cannot_hold_anothers_environments() -> None:
     with pytest.raises(FlowDefinitionError, match="pool for slurm cannot hand out"):
         pool_roles(BadPools, HERE, {})
+
+
+class SeqCoder(Agent, GoalCommandAgentMixin): ...
+
+
+class SequenceTeam(AgentCollection):
+    lead: Agent
+    chasers: list[SeqCoder]
+    reviewers: tuple[Agent, ...]
+    watchers: Sequence[Agent]
+    extras: list[Agent] | None = None
+    backups: tuple[SeqCoder, ...] = ()
+    opt_list: NotRequired[list[Agent]]  # pyright: ignore[reportInvalidTypeForm]
+
+
+def test_agent_roles_unwraps_sequence_annotations_and_preserves_container() -> None:
+    roles = {role.name: role for role in agent_roles(SequenceTeam, HERE, {})}
+    assert roles["lead"].multiple is False
+    assert roles["lead"].container is None
+
+    assert roles["chasers"].multiple is True
+    assert roles["chasers"].container is list
+    assert roles["chasers"].declared is SeqCoder
+    assert roles["chasers"].required is True
+
+    assert roles["reviewers"].multiple is True
+    assert roles["reviewers"].container is tuple
+    assert roles["reviewers"].declared is Agent
+    assert roles["reviewers"].required is True
+
+    assert roles["watchers"].multiple is True
+    assert roles["watchers"].container is tuple
+    assert roles["watchers"].declared is Agent
+    assert roles["watchers"].required is True
+
+    assert roles["extras"].multiple is True
+    assert roles["extras"].container is list
+    assert roles["extras"].required is False
+
+    assert roles["backups"].multiple is True
+    assert roles["backups"].container is tuple
+    assert roles["backups"].required is False
+
+    assert roles["opt_list"].multiple is True
+    assert roles["opt_list"].container is list
+    assert roles["opt_list"].required is False
+
+
+class OutworlderList(AgentCollection):
+    people: list[Outworlder]
+
+
+class BareList(AgentCollection):
+    chasers: list  # pyright: ignore[reportMissingTypeArgument]
+
+
+class BareTuple(AgentCollection):
+    chasers: tuple  # pyright: ignore[reportMissingTypeArgument]
+
+
+class FixedTuple(AgentCollection):
+    pair: tuple[Agent, Agent]
+
+
+class HeteroTuple(AgentCollection):
+    pair: tuple[Agent, SeqCoder]
+
+
+class NonAgentList(AgentCollection):
+    things: list[str]
+
+
+@pytest.mark.parametrize(
+    ("cls", "says"),
+    [
+        (OutworlderList, "Outworlder"),
+        (BareList, "parameterized"),
+        (BareTuple, "parameterized"),
+        (FixedTuple, "variable-length"),
+        (HeteroTuple, "variable-length"),
+        (NonAgentList, "not an Agent"),
+    ],
+)
+def test_agent_roles_refuses_invalid_sequence_annotations(cls: type, says: str) -> None:
+    with pytest.raises(FlowDefinitionError, match=says):
+        agent_roles(cls, HERE, {})

@@ -101,7 +101,7 @@ from .viewing import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Coroutine, Reversible
+    from collections.abc import Awaitable, Callable, Coroutine, Reversible, Sequence
 
     from hmz.flows import (
         AgentCollection,
@@ -465,6 +465,26 @@ class FlowImpl:
         for role in roles:
             name = role.name
             given = agents.get(name)
+            if role.multiple:
+                if given is None:
+                    if role.required:
+                        raise MissingRole(
+                            f"{self.ref}: no agent was given for {name!r}"
+                        )
+                    continue
+                if not isinstance(given, (list, tuple)):
+                    raise RequirementError(
+                        f"{self.ref}: {name!r} expects a sequence of agents, not {given!r}"
+                    )
+                if not given and role.required:
+                    raise MissingRole(f"{self.ref}: no agent was given for {name!r}")
+                items = [
+                    _agent(role, item, node, self, label=f"{name}[{idx}]")
+                    for idx, item in enumerate(cast("Sequence[Any]", given))
+                ]
+                container = role.container or list
+                views[name] = container(items)
+                continue
             if type(given) is AgentView and not role.auto and role.harness is None:
                 grant = given._grant
                 if grant is role.grant or role._seen.get(grant, _UNSEEN) is None:
@@ -591,11 +611,20 @@ class FlowImpl:
         journal = run.journal
         assert journal is not None  # noqa: S101 -- asked by the caller
         agent_order, env_order = self._order
-        roles = [
-            f"{name}={run.spec_of(views[name])}"
-            for name in agent_order
-            if name in views
-        ]
+        roles: list[str] = []
+        for name in agent_order:
+            if name not in views:
+                continue
+            held = views[name]
+            if isinstance(held, (list, tuple)):
+                roles.extend(
+                    f"{name}[{idx}]={run.spec_of(one)}"
+                    for idx, one in enumerate(
+                        cast("Sequence[AgentView | OutworlderView]", held)
+                    )
+                )
+            else:
+                roles.append(f"{name}={run.spec_of(held)}")
         roles.extend(
             f"{name}={env_views[name].chain}" for name in env_order if name in env_views
         )
@@ -642,13 +671,19 @@ def _json_or_text(value: object) -> object:
 
 
 def _agent(
-    role: AgentRole, given: object, node: Call, flow: FlowImpl
+    role: AgentRole,
+    given: object,
+    node: Call,
+    flow: FlowImpl,
+    *,
+    label: str | None = None,
 ) -> AgentView | OutworlderView:
     """The view of what a caller passed for an agent role, narrowed to what it declares.
 
     Raises:
       RequirementError: The leaf for what the agent given lacks.
     """
+    shown = role.name if label is None else label
     kind = type(given)
     if kind is AgentView:
         view: AgentView = given  # pyright: ignore[reportAssignmentType]
@@ -670,14 +705,14 @@ def _agent(
                 refusal = seen[grant] = _agent_refusal(role, grant)
             if refusal is not None:
                 raise refusal[0](f"{flow.ref}: {role.name!r} {refusal[1]}")
-        return AgentView(driver, role.grant, node, role.name)
+        return AgentView(driver, role.grant, node, shown, declared_role=role.name)
     if kind is OutworlderView:
         person: OutworlderView = given  # pyright: ignore[reportAssignmentType]
         if not role.auto and (role.capabilities or role.harness is not None):
             raise CapabilityMissing(
                 f"{flow.ref}: {role.name!r} asks for what no outworlder can do"
             )
-        return OutworlderView(person._source, node, role.name, person._asker)
+        return OutworlderView(person._source, node, shown, person._asker)
     raise RequirementError(
         f"{flow.ref}: {role.name!r} was given {given!r}, which is not an agent the run "
         "handed out"
@@ -2324,7 +2359,7 @@ async def run_flow(
     flow: Flow,
     task: str,
     *,
-    agents: Mapping[str, AgentDriver],
+    agents: Mapping[str, AgentDriver | Sequence[AgentDriver]],
     envs: Mapping[str, EnvDriver],
     params: FlowParams | Mapping[str, Any],
     budget: Budget,
@@ -2412,11 +2447,29 @@ async def run_flow(
         run.recorder.began(lambda: top.usage)
     if budget.duration is not None:
         top.deadline = top.since + budget.duration.total_seconds()
-    views: dict[str, AgentView] = {}
+    views: dict[str, Any] = {}
     for role in roles:
-        driver = agents.get(role.name)
-        if driver is not None:
-            views[role.name] = AgentView(driver, role.grant, top, role.name)
+        given = agents.get(role.name)
+        if given is None:
+            continue
+        if role.multiple:
+            seq = cast("Sequence[AgentDriver]", given)
+            items = [
+                AgentView(
+                    driver,
+                    role.grant,
+                    top,
+                    f"{role.name}[{idx}]",
+                    declared_role=role.name,
+                )
+                for idx, driver in enumerate(seq)
+            ]
+            container = role.container or list
+            views[role.name] = container(items)
+        else:
+            views[role.name] = AgentView(
+                cast("AgentDriver", given), role.grant, top, role.name
+            )
     env_views: dict[str, EnvView] = {}
     for role in eroles:
         driver = envs.get(role.name)
@@ -2552,7 +2605,7 @@ async def _closed(run: Run) -> None:
 def fits(
     flow: FlowImpl,
     *,
-    agents: Mapping[str, AgentDriver],
+    agents: Mapping[str, AgentDriver | Sequence[AgentDriver]],
     envs: Mapping[str, EnvDriver],
     params: FlowParams | Mapping[str, Any],
     pools: Mapping[str, object] | None = None,
@@ -2561,7 +2614,8 @@ def fits(
 
     Args:
       flow: The flow.
-      agents: A driver per agent role, less the `Outworlder` roles the runtime fills.
+      agents: A driver (or sequence of drivers for `multiple=True` roles) per agent role,
+        less the `Outworlder` roles the runtime fills.
       envs: A driver per environment role, less the `LocalEnv` roles the runtime fills.
       params: The params, or a mapping of them to validate.
       pools: What opens an environment for each pool role, by role.
@@ -2578,9 +2632,24 @@ def fits(
     _given(flow, eroles, envs, "environment")
     _given(flow, flow.describe().pools, pools or {}, "pool")
     for role in roles:
-        driver = agents.get(role.name)
-        if driver is not None:
-            _serves(flow, role, driver)
+        given = agents.get(role.name)
+        if given is None:
+            continue
+        if role.multiple:
+            if not isinstance(given, (list, tuple)):
+                raise RequirementError(
+                    f"{flow.ref}: {role.name!r} expects a sequence of agents, not {given!r}"
+                )
+            if not given and role.required:
+                raise MissingRole(f"{flow.ref}: no agent was given for {role.name!r}")
+            for driver in given:
+                _serves(flow, role, driver)
+        else:
+            if isinstance(given, (list, tuple)):
+                raise RequirementError(
+                    f"{flow.ref}: {role.name!r} expects a single agent, not a sequence"
+                )
+            _serves(flow, role, cast("AgentDriver", given))
     for role in eroles:
         driver = envs.get(role.name)
         if driver is not None:

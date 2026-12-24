@@ -555,3 +555,98 @@ def test_params_are_read_through_the_flows_own_class(client: mock.Mock) -> None:
         idem=None,
         seconds=None,
     )
+
+
+def test_flows_parses_multiple_flag_and_accepts_sequence_agents(
+    client: mock.Mock,
+) -> None:
+    declared: dict[str, Any] = {
+        **DECLARED,
+        "agents": [
+            *DECLARED["agents"],
+            {
+                "name": "chasers",
+                "required": True,
+                "auto": False,
+                "harness": "",
+                "permission": {
+                    "preset": "workspace-write",
+                    "network": True,
+                    "granular": [],
+                },
+                "skills": [],
+                "clis": ["claude", "codex"],
+                "multiple": True,
+            },
+        ],
+    }
+    client.call.return_value = declared
+
+    got = Flows(client).get("tells", "/w")
+    assert got.agents[0].multiple is False
+    assert got.agents[1].multiple is True
+    assert got.agents[1] == AgentRole(
+        "chasers",
+        True,
+        False,
+        "",
+        {"preset": "workspace-write", "network": True, "granular": []},
+        (),
+        ("claude", "codex"),
+        multiple=True,
+    )
+
+    client.call.reset_mock()
+    client.call.return_value = declared
+    Flows(client).setup(
+        "/w",
+        "tells",
+        agents={"teller": "claude/opus", "chasers": ("claude/sonnet", "codex/gpt-5")},
+        budget={"cost": 5},
+    )
+    client.call.assert_called_once_with(
+        "flows.setup",
+        {
+            "workspace": "/w",
+            "flow": "tells",
+            "agents": {
+                "teller": "claude/opus",
+                "chasers": ["claude/sonnet", "codex/gpt-5"],
+            },
+            "budget": {"cost": 5},
+        },
+        idem=None,
+        seconds=None,
+    )
+
+    client.call.reset_mock()
+    client.call.return_value = {
+        "flow": "tells",
+        "ref": "tells:tells",
+        "declared": declared,
+        "names": {"teller": "a", "chasers[0]": "b", "chasers[1]": "c"},
+        "budget": {"cost": 5},
+        "backup": [],
+        "unreadable": "",
+    }
+    checked = Flows(client).check(
+        "/w",
+        "tells",
+        agents={"teller": "claude/opus", "chasers": ["claude/sonnet", "codex/gpt-5"]},
+        budget={"cost": 5},
+    )
+    assert checked.names == {"teller": "a", "chasers[0]": "b", "chasers[1]": "c"}
+    client.call.assert_called_once_with(
+        "flows.check",
+        {
+            "workspace": "/w",
+            "flow": "tells",
+            "agents": {
+                "teller": "claude/opus",
+                "chasers": ["claude/sonnet", "codex/gpt-5"],
+            },
+            "budget": {"cost": 5},
+        },
+        idem=None,
+        seconds=None,
+    )

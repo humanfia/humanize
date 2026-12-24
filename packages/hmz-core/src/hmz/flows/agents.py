@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import functools
 import itertools
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
@@ -54,7 +54,7 @@ from .collecting import RoleCollection
 from .engine import registered
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Iterable, Iterator
 
     from hmz.model.reflective import ReflectiveTool
 
@@ -763,18 +763,23 @@ class Outworlder(Agent, Protocol):
         ...
 
 
-class AgentCollection(RoleCollection[Agent]):
+class AgentCollection(RoleCollection[Agent | Sequence[Agent]]):
     """The agents a flow declares, one attribute per role.
 
-    Subclassed to declare roles, each typed as `Agent` or a subclass carrying mixins::
+    Subclassed to declare roles, each typed as `Agent` or a subclass carrying mixins, or as a
+    homogeneous sequence of agents (`list[X]`, `tuple[X, ...]`, or `Sequence[X]`)::
 
         class Agents(AgentCollection):
             coder: Coder
+            chasers: list[Agent]
+            reviewers: tuple[Coder, ...] = ()
             reviewer: Agent | None = None
 
     A role annotated `X | None = None` may be left out by whoever runs the flow, and reads
-    as `None` then; `NotRequired[X]` says the same, as collections declared it before.
-    A flow reads its agents as attributes (`agents.coder`) or by key (`agents["coder"]`).
+    as `None` then; `NotRequired[X]` says the same, as collections declared it before. A
+    sequence role with an empty sequence default (`()` or `[]`), or annotated `| None = None`
+    or `NotRequired[...]`, may likewise be left out. A flow reads its agents as attributes
+    (`agents.coder`, `agents.chasers`) or by key (`agents["coder"]`, `agents["chasers"]`).
     """
 
 

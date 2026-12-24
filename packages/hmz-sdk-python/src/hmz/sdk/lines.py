@@ -174,7 +174,7 @@ def read(argv: list[str], workspace: str | os.PathLike[str] | None) -> Line:
     try:
         params, budget = parse_params(args.params), parse_budget(args.params)
         # What needs nothing of the machine to refuse is refused before any daemon is asked.
-        role_items(args.agents, "-a", AgentSpecError)
+        role_items(args.agents, "-a", AgentSpecError, allow_duplicates=True)
         role_items(args.envs, "-e", EnvSpecError)
     except SpecError as bad:
         parser.error(str(bad))

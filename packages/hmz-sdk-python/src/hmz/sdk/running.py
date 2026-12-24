@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import ModuleType
@@ -212,36 +212,58 @@ class Runner:
 
 
 def _spoken(
-    given: Mapping[str, str] | Iterable[AgentSpec | EnvSpec],
+    given: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec | EnvSpec],
     kind: str,
     flow: str,
-) -> dict[str, str]:
-    """What each role is given as the daemon takes it: a spec string.
+) -> dict[str, Any]:
+    """What each role is given as the daemon takes it: a spec string (or list for multi-agent).
 
     Raises:
-      Refused: For a role given twice.
-      TypeError: For anything other than a spec string or `AgentSpec`/`EnvSpec`.
+      Refused: For a duplicate environment role.
+      TypeError: For anything other than a spec string (or sequence of them for agents) or
+        `AgentSpec`/`EnvSpec`.
     """
     from hmz.model.kinds import AgentSpec, EnvSpec
+
+    def _one(role: str, value: object) -> str:
+        if isinstance(value, str):
+            return value
+        if isinstance(value, (AgentSpec, EnvSpec)):
+            return str(value).partition("=")[2]
+        raise TypeError(
+            f"{flow}: {kind} role {role!r} must be a spec string, "
+            f"not {type(value).__name__}"
+        )
 
     pairs: list[tuple[str, Any]] = (
         list(cast("Mapping[str, Any]", given).items())
         if isinstance(given, Mapping)
         else [(one.role, one) for one in given]
     )
-    said: dict[str, str] = {}
+    said: dict[str, Any] = {}
     for role, one in pairs:
+        if (
+            kind == "agent"
+            and isinstance(one, Sequence)
+            and not isinstance(one, (str, bytes))
+        ):
+            items = [_one(role, item) for item in cast("Sequence[object]", one)]
+            if role in said:
+                held = said[role]
+                said[role] = (
+                    [*held, *items] if isinstance(held, list) else [held, *items]
+                )
+            else:
+                said[role] = items
+            continue
+        spelled = _one(role, one)
         if role in said:
-            raise Refused(f"{flow}: duplicate {kind} role {role!r}")
-        if isinstance(one, str):
-            said[role] = one
-        elif isinstance(one, (AgentSpec, EnvSpec)):
-            said[role] = str(one).partition("=")[2]
+            if kind != "agent":
+                raise Refused(f"{flow}: duplicate {kind} role {role!r}")
+            held = said[role]
+            said[role] = [*held, spelled] if isinstance(held, list) else [held, spelled]
         else:
-            raise TypeError(
-                f"{flow}: {kind} role {role!r} must be a spec string, "
-                f"not {type(one).__name__}"
-            )
+            said[role] = spelled
     return said
 
 
@@ -459,7 +481,7 @@ def checked(
     workspace: str,
     flow: str | os.PathLike[str],
     *,
-    agents: Mapping[str, str] | Iterable[AgentSpec],
+    agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec],
     envs: Mapping[str, str] | Iterable[EnvSpec],
     params: Any,
     budget: Any,
@@ -714,7 +736,7 @@ class Hmz:
         self,
         flow: str | os.PathLike[str] | Flow | ModuleType,
         *,
-        agents: Mapping[str, str] | Iterable[AgentSpec] = (),
+        agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec] = (),
         envs: Mapping[str, str] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
@@ -767,7 +789,7 @@ class Hmz:
         flow: str | os.PathLike[str] | Flow | ModuleType,
         task: str,
         *,
-        agents: Mapping[str, str] | Iterable[AgentSpec] = (),
+        agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec] = (),
         envs: Mapping[str, str] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,

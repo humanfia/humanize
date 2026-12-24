@@ -532,16 +532,23 @@ class AgentView:
     _permission: ClassVar[Permission] = Permission()
     _skills: ClassVar[tuple[str, ...]] = ()
 
-    __slots__ = ("_driver", "_grant", "_line", "_node", "_role")
+    __slots__ = ("_declared_role", "_driver", "_grant", "_line", "_node", "_role")
 
     def __init__(
-        self, driver: AgentDriver, grant: Grant, node: Call, role: str
+        self,
+        driver: AgentDriver,
+        grant: Grant,
+        node: Call,
+        role: str,
+        *,
+        declared_role: str | None = None,
     ) -> None:
         """A view of a driver for one role of one flow call."""
         self._driver = driver
         self._grant = grant
         self._node = node
         self._role = role
+        self._declared_role = role if declared_role is None else declared_role
         self._line: _Line | None = None
 
     def __repr__(self) -> str:
@@ -620,6 +627,7 @@ class AgentView:
         view._grant = narrowed
         view._node = self._node
         view._role = self._role
+        view._declared_role = self._declared_role
         view._line = self._lined()
         return view
 
@@ -1063,7 +1071,9 @@ class AgentView:
             return ()
         node = self._node
         impl = node.impl
-        found = None if impl is None else node.run.skills.get((impl, self._role))
+        found = (
+            None if impl is None else node.run.skills.get((impl, self._declared_role))
+        )
         if found is None:
             return ()
         return tuple(skill for said in names for skill in found.get(said, ()))
@@ -1403,6 +1413,16 @@ class Conversations:
     def carried(self, said: dict[str, Any]) -> SessionView:
         role = str(said["role"])
         agent = self._agents.get(role)
+        if type(agent) is not AgentView and role.endswith("]") and "[" in role:
+            base, _, rest = role.partition("[")
+            idx_text = rest[:-1]
+            seq: Any = self._agents.get(base)
+            if (
+                idx_text.isdigit()
+                and isinstance(seq, (list, tuple))
+                and 0 <= (idx := int(idx_text)) < len(cast("Sequence[Any]", seq))
+            ):
+                agent = cast("Sequence[Any]", seq)[idx]
         if type(agent) is not AgentView:
             raise SessionError(
                 f"{role}: no agent of this flow call carries the session on"

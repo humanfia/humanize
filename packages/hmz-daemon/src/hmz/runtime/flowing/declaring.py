@@ -15,6 +15,7 @@ a function.
 
 from __future__ import annotations
 
+import collections.abc
 import inspect
 import re
 import sys
@@ -168,6 +169,10 @@ class AgentRole:
       clis: The `cli`-mode tools of those it declares, which its sessions put on the
         agent's PATH.
       grant: What a view of an agent filling it is granted.
+      multiple: Whether the role accepts a sequence of agents (`list[X]`, `tuple[X, ...]`,
+        or `Sequence[X]`).
+      container: The concrete sequence type handed to the flow (`list` or `tuple`), or
+        None for a scalar role.
     """
 
     name: str
@@ -181,6 +186,8 @@ class AgentRole:
     tools: tuple[ReflectiveTool, ...]
     clis: tuple[ReflectiveTool, ...]
     grant: Grant
+    multiple: bool = False
+    container: type[list[Any] | tuple[Any, ...]] | None = None
     #: What a grant offered for this role came to, by the grant: None where it meets the
     #: role, else the refusal -- so that a caller passing the same kind of agent a
     #: thousand times is checked once.
@@ -465,7 +472,12 @@ class Signature:
             else:
                 made[name] = cast("type", kinds[kind])(given[kind])
         for role, kind in self.roles.items():
-            made[role] = given[kind].get(role)
+            if role in given[kind]:
+                made[role] = given[kind][role]
+            elif role not in made:
+                # Leave omitted optional roles with non-None defaults (such as `= ()`) to
+                # Python's parameter default; those with `= None` receive `None` either way.
+                continue
         if self.loose:
             if "params" not in self.collections:
                 made.setdefault("params", params)
@@ -544,7 +556,15 @@ def signature_of(
             )
         said = _annotation(fn, one, globals_, locals_, eager=eager)
         kind, held, optional = _classified(said, one)
-        if optional and one.default is not None:
+        default_val: Any = one.default
+        if optional and not (
+            default_val is None
+            or (
+                _is_sequence_annotation(held)
+                and isinstance(default_val, (list, tuple))
+                and len(cast("list[Any] | tuple[Any, ...]", default_val)) == 0
+            )
+        ):
             raise FlowDefinitionError(
                 f"{called}: `{one.name}` may be left out, and so takes the default None"
             )
@@ -552,7 +572,7 @@ def signature_of(
             kind = one.name
             held = None
         if kind is None:
-            if one.default is inspect.Parameter.empty:
+            if default_val is inspect.Parameter.empty:
                 raise FlowDefinitionError(
                     f"{called}: `{one.name}` has no default, and is neither a role nor "
                     "what a flow is called with"
@@ -708,6 +728,15 @@ def _classified(said: object, one: inspect.Parameter) -> tuple[str | None, Any, 
         isinstance(said, type) and EnvPool in said.__mro__
     ):
         return "pool", said, optional
+    if _is_sequence_annotation(said):
+        default_val: Any = one.default
+        if (
+            not optional
+            and isinstance(default_val, (list, tuple))
+            and len(cast("list[Any] | tuple[Any, ...]", default_val)) == 0
+        ):
+            optional = True
+        return "agent", said, optional
     if not isinstance(said, type):
         return None, None, False
     held: type[object] = said
@@ -751,6 +780,77 @@ def _derives(cls: object, base: type) -> bool:
 # ------------------------------------------------------------------------- at first use
 
 
+#: Sequence origins allowed on an `AgentCollection` role annotation.
+_SEQUENCE_ORIGINS: tuple[Any, ...] = (list, tuple, collections.abc.Sequence)
+
+#: Number of type arguments in a variable-length tuple annotation (`tuple[T, ...]`).
+_VARIADIC_TUPLE_ARGS = 2
+
+#: Sentinel for an attribute with no class default on a collection.
+_NO_DEFAULT: Any = object()
+
+
+def _is_sequence_annotation(said: object) -> bool:
+    """Whether `said` is a sequence type or alias (`list[...]`, `tuple[...]`, `Sequence[...]`)."""
+    origin = typing.get_origin(said)
+    return said in _SEQUENCE_ORIGINS or origin in _SEQUENCE_ORIGINS
+
+
+def _unwrap_agent_sequence(
+    declared: Any, where: str
+) -> tuple[type, type[list[Any] | tuple[Any, ...]] | None]:
+    """Unwraps `list[X]`, `tuple[X, ...]`, or `Sequence[X]` for an agent role.
+
+    Returns:
+      `(element_type, container)` where `container` is `list`, `tuple`, or `None` for a
+      scalar role.
+
+    Raises:
+      FlowDefinitionError: For a bare sequence type, a fixed-length or heterogeneous tuple,
+        a non-Agent element type, or a sequence of `Outworlder`.
+    """
+    origin = typing.get_origin(declared)
+    if declared in _SEQUENCE_ORIGINS or (
+        origin in _SEQUENCE_ORIGINS and not typing.get_args(declared)
+    ):
+        raise FlowDefinitionError(
+            f"{where}: {declared!r} must be parameterized with an Agent type, "
+            "such as list[Agent] or tuple[Agent, ...]"
+        )
+    if origin not in _SEQUENCE_ORIGINS:
+        if not isinstance(declared, type):
+            raise FlowDefinitionError(
+                f"{where}: {declared!r} is not a class; a role is typed as one agent "
+                "or sequence of agents"
+            )
+        return declared, None
+    args = typing.get_args(declared)
+    if origin is tuple:
+        if len(args) != _VARIADIC_TUPLE_ARGS or args[1] is not Ellipsis:
+            raise FlowDefinitionError(
+                f"{where}: {declared!r} is not a homogeneous variable-length tuple; "
+                "use tuple[Agent, ...] or list[Agent]"
+            )
+        item = args[0]
+        container: type[list[Any] | tuple[Any, ...]] = tuple
+    else:
+        if len(args) != 1:
+            raise FlowDefinitionError(
+                f"{where}: {declared!r} must be parameterized with one Agent type"
+            )
+        item = args[0]
+        container = list if origin is list else tuple
+    while typing.get_origin(item) in _ANNOTATED:
+        item = item.__origin__
+    if not isinstance(item, type) or Agent not in item.__mro__:
+        raise FlowDefinitionError(f"{where}: {item!r} is not an Agent")
+    if Outworlder in item.__mro__:
+        raise FlowDefinitionError(
+            f"{where}: an Outworlder role cannot be a sequence ({declared!r})"
+        )
+    return item, container
+
+
 def agent_roles(
     collection: type, globals_: Mapping[str, Any], locals_: Mapping[str, Any]
 ) -> tuple[AgentRole, ...]:
@@ -758,14 +858,16 @@ def agent_roles(
 
     Raises:
       FlowDefinitionError: For a key whose annotation cannot be resolved or is not an
-        `Agent`, or a type declaring what no agent can be.
+        `Agent` (or homogeneous sequence of `Agent`), or a type declaring what no agent can be.
     """
     roles: list[AgentRole] = []
-    for name, declared, required in _keys(collection, globals_, locals_):
+    for name, raw, required in _keys(
+        collection, globals_, locals_, allow_sequence=True
+    ):
+        where = f"{collection.__qualname__}.{name}"
+        declared, container = _unwrap_agent_sequence(raw, where)
         if Agent not in declared.__mro__:
-            raise FlowDefinitionError(
-                f"{collection.__qualname__}.{name}: {declared!r} is not an Agent"
-            )
+            raise FlowDefinitionError(f"{where}: {declared!r} is not an Agent")
         auto, harness, capabilities, permission, skills, tools, clis, grant = (
             _agent_type(declared)
         )
@@ -782,6 +884,8 @@ def agent_roles(
                 tools=tools,
                 clis=clis,
                 grant=grant,
+                multiple=container is not None,
+                container=container,
             )
         )
     return tuple(roles)
@@ -1060,14 +1164,19 @@ def _pool_caps(declared: object, where: str) -> tuple[int | None, ...]:
 
 
 def _keys(
-    collection: type, globals_: Mapping[str, Any], locals_: Mapping[str, Any]
-) -> list[tuple[str, type, bool]]:
+    collection: type,
+    globals_: Mapping[str, Any],
+    locals_: Mapping[str, Any],
+    *,
+    allow_sequence: bool = False,
+) -> list[tuple[str, Any, bool]]:
     """Each role of a collection, the type it holds, and whether it is required.
 
     Read from the annotations of the collection and every collection it derives from, short
-    of the flow API's own: a role annotated `NotRequired[X]`, or `X | None` with the default
-    `None`, is not required. Under `from __future__ import annotations` either is a string
-    the class could not look inside, and is only found by resolving it.
+    of the flow API's own: a role annotated `NotRequired[X]`, `X | None` with the default
+    `None`, or (when `allow_sequence` is true) a sequence role with an empty sequence default
+    (`()` or `[]`), is not required. Under `from __future__ import annotations` either is a
+    string the class could not look inside, and is only found by resolving it.
 
     Raises:
       FlowDefinitionError: For a role that is not one class, and one named as what the
@@ -1081,7 +1190,7 @@ def _keys(
             continue
         for name, said in _own_annotations(cast("type", one)).items():
             annotations[name] = (one, said)
-    keys: list[tuple[str, type, bool]] = []
+    keys: list[tuple[str, Any, bool]] = []
     for name, (owner, said) in annotations.items():
         required = True
         declared: Any = said
@@ -1126,6 +1235,15 @@ def _keys(
         if typing.get_origin(declared) is EnvPool:
             # A pool typed as `EnvPool[E]` itself rather than a class deriving from one:
             # what `pool_roles` reads `E` off.
+            keys.append((name, declared, required))
+            continue
+        if allow_sequence and _is_sequence_annotation(declared):
+            default = getattr(collection, name, _NO_DEFAULT)
+            if (
+                isinstance(default, (list, tuple))
+                and len(cast("list[Any] | tuple[Any, ...]", default)) == 0
+            ):
+                required = False
             keys.append((name, declared, required))
             continue
         if not isinstance(declared, type):

@@ -125,7 +125,14 @@ def remembered(settings: Any, flow: str) -> dict[str, Any]:
     from hmz.runtime.kept import written
 
     return {
-        "agents": {role: written(runs) for role, runs in settings.agents(flow).items()},
+        "agents": {
+            role: (
+                [written(one) for one in cast("list[Any]", runs)]
+                if isinstance(runs, list)
+                else written(runs)
+            )
+            for role, runs in settings.agents(flow).items()
+        },
         "envs": settings.envs(flow),
         "params": settings.params(flow),
         "budget": settings.budget(flow),

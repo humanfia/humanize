@@ -360,7 +360,6 @@ def test_parse_agents_reads_a_virtual_nous_at_where_it_starts(
         (["claude/opus"], "expected <role>="),
         (["=claude/opus"], "expected <role>="),
         (["a=claude"], "no model"),
-        (["a=claude/x", "a=codex/y"], "given twice"),
         # An `=` after a `[` is the model's own, not a role's.
         (["cursor-agent/g[context=1m]"], "expected <role>="),
         (
@@ -373,3 +372,14 @@ def test_parse_agents_refuses(read: list[str], values: list[str], says: str) -> 
     del read
     with pytest.raises(AgentSpecError, match=says):
         parse_agents(values)
+
+
+def test_parse_agents_preserves_repeated_roles_in_order(read: list[str]) -> None:
+    del read
+    specs = parse_agents(["chasers=claude/x", "chasers=codex/y"])
+    assert [(s.role, s.harness, s.model) for s in specs] == [
+        ("chasers", HarnessKind.CLAUDE, "x"),
+        ("chasers", HarnessKind.CODEX, "y"),
+    ]
+    with pytest.raises(AgentSpecError, match="given twice"):
+        parse_agents(["a=claude/x", "a=codex/y"], allow_duplicates=False)

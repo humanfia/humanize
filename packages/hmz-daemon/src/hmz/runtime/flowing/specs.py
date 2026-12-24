@@ -68,7 +68,10 @@ def _driver(said: str, written: str, there: Mapping[str, Kind]) -> EnvDriverKind
 
 
 def parse_agents(
-    values: Sequence[str], *, rules: Mapping[str, Nous] | None = None
+    values: Sequence[str],
+    *,
+    rules: Mapping[str, Nous] | None = None,
+    allow_duplicates: bool = True,
 ) -> list[AgentSpec]:
     """Reads every `-a`.
 
@@ -76,20 +79,24 @@ def parse_agents(
       values: What each `-a` was given.
       rules: The reading of the nous book (`hmz.coganchor.nous.book`) a virtual nous is read
         in, which is the one its run walks it through; or None for the book as it now stands.
+      allow_duplicates: Whether repeated bindings for the same role are preserved (for
+        `multiple=True` roles; scalar duplicates are refused against the flow declaration).
 
     Returns:
       One spec per agent, in the order they were written.
 
     Raises:
       AgentSpecError: For an item that is not an agent, names no harness, or has no role,
-        and for a role given twice.
+        and for a role given twice when `allow_duplicates` is false.
     """
     from hmz.coganchor import backends, nous
 
     from .spi import harness_of
 
     specs: list[AgentSpec] = []
-    for role, item in role_items(values, "-a", AgentSpecError):
+    for role, item in role_items(
+        values, "-a", AgentSpecError, allow_duplicates=allow_duplicates
+    ):
         said = item.strip()
         if not role:
             raise AgentSpecError(
