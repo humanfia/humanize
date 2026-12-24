@@ -761,7 +761,7 @@ fn compile_flow_fence(
             "",
             &hosts,
             &[],
-            &[flow_dir_str.clone()],
+            std::slice::from_ref(&flow_dir_str),
         )
         .map_err(|why| refuse(409, format!("invalid flow fence: {why}")))?
     };
