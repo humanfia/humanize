@@ -62,7 +62,7 @@ type hosted even after multiple attempts" (in our runs, after 15 minutes or more
 jobs. For the newest run on `main`, `_alert.yml` does that once by itself, as below.
 
 All macOS jobs in `_suite.yml` and `publish.yml` run unconditionally on the
-self-hosted `humanize-macos` runner. If the runner is offline, those jobs wait
+self-hosted `hmz-macos` runner. If the runner is offline, those jobs wait
 for it.
 
 A red nightly is fixed forward, by a pull request of its own on `main`. A release needs no

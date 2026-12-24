@@ -487,8 +487,8 @@ jobs:
              | if $lost != [] then error("in no shard of `shards`: \($lost | join(", "))") else . end
              | ($suites - ($macos | flatten)) as $lost
              | if $lost != [] then error("in no shard of `macos`: \($lost | join(", "))") else . end
-             | (if $full then ["ubuntu-latest", "humanize-macos"] else ["ubuntu-latest"] end) as $systems
-             | ([$systems[] as $os | (if $os == "humanize-macos" then $macos else $shards end)[]
+             | (if $full then ["ubuntu-latest", "hmz-macos"] else ["ubuntu-latest"] end) as $systems
+             | ([$systems[] as $os | (if $os == "hmz-macos" then $macos else $shards end)[]
                  | map(select(. as $s | $suites | index($s))) | select(. != [])
                  | {os: $os, suites: join(" ")}]) as $tests
              | "tests=\($tests | tojson)",
@@ -1014,7 +1014,7 @@ jobs:
   desktop:
     needs: plan
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'desktop') }}
-    runs-on: humanize-macos
+    runs-on: hmz-macos
     timeout-minutes: 30
     defaults:
       run:
