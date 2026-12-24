@@ -177,11 +177,10 @@ class DriverMachine(SSHMachine):
         self.config = dict(config)
         self.address = address
         role_name = role.name if role is not None else named
-        machine_key = "machine" if "machine" in OpenRequest.model_fields else "runtime"
         self.request = OpenRequest(
             name=_named(driver.id, runtime, role_name),
             # A machine nobody saved is of no runtime/machine, whatever `-e` wrote in brackets.
-            **{machine_key: "" if address else runtime},  # type: ignore[arg-type]
+            machine="" if address else runtime,
             role=role_name,
             workdir=str(workdir),
             cpu_count=role.cpu_count if role is not None else 0,

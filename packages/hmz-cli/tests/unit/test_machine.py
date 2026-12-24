@@ -159,7 +159,16 @@ def test_req_cli_008_env_commands_preserved_without_conflict() -> None:
     assert "runtime" in cmds
     machine_subs = {sub.name for sub in cmds["machine"].commands}
     env_subs = {sub.name for sub in cmds["env"].commands}
-    assert {"list", "drivers", "show", "add", "rm", "check", "discover", "import"} <= machine_subs
+    assert {
+        "list",
+        "drivers",
+        "show",
+        "add",
+        "rm",
+        "check",
+        "discover",
+        "import",
+    } <= machine_subs
     assert {"list", "rm"} <= env_subs
 
 

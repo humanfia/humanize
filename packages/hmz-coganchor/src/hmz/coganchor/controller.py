@@ -643,7 +643,9 @@ class Controller:
         handle = str(said["callbacks"])
         with self._lock:
             if peer.closed:
-                raise Closed("the session closed as its flow callbacks handle was opened")
+                raise Closed(
+                    "the session closed as its flow callbacks handle was opened"
+                )
             self._flow_answering[peer, handle] = answering
         return peer, handle
 

@@ -31,7 +31,11 @@ def _mock_streaming_runtime(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     running = mock.Mock()
     running.epic = None
     held = mock.Mock()
-    held.read.side_effect = lambda argv: read_run_line(argv, None)
+
+    def _read(argv: list[str]) -> object:
+        return read_run_line(argv, None)
+
+    held.read.side_effect = _read
     held.run.return_value = running
     monkeypatch.setattr(hmz.sdk, "Hmz", mock.Mock(return_value=held), raising=False)
     monkeypatch.setattr(hmz.migration, "notice", mock.Mock())
@@ -102,9 +106,7 @@ def test_req_cli_009_flow_env_start_subcommand(
     assert kwargs["flow_env"] == "ssh@gpu-box/srv/work"
 
     attached.start.reset_mock()
-    assert (
-        main(["run", "start", "demo", "run task", "--flow-env", "://bad-spec"]) == 2
-    )
+    assert main(["run", "start", "demo", "run task", "--flow-env", "://bad-spec"]) == 2
     assert capsys.readouterr().err
     attached.start.assert_not_called()
 

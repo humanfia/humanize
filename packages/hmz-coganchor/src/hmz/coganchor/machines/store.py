@@ -207,9 +207,7 @@ def runtimes(driver: str = "") -> list[Runtime]:
     """
     table = settings.machines_in()
     kinds = sorted(
-        kind
-        for kind in table
-        if ENV_DRIVER_ID.match(kind) and kind != _LOCAL
+        kind for kind in table if ENV_DRIVER_ID.match(kind) and kind != _LOCAL
     )
     found: list[Runtime] = []
     for kind in kinds:

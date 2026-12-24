@@ -127,7 +127,7 @@ def test_open_is_idempotent_by_name_and_close_takes_it_down() -> None:
     config = _Box(name="mine", host="h")
     said: list[str] = []
     req = OpenRequest(
-        name="run-1-box", runtime="mine", role="box", workdir="/w", progress=said.append
+        name="run-1-box", machine="mine", role="box", workdir="/w", progress=said.append
     )
 
     async def go() -> tuple[Sandbox, Sandbox]:
@@ -147,7 +147,7 @@ def test_open_is_idempotent_by_name_and_close_takes_it_down() -> None:
 
 
 def test_a_driver_raises_resource_unmet_for_too_much() -> None:
-    req = OpenRequest(name="n", runtime="mine", role="big", cpu_count=8)
+    req = OpenRequest(name="n", machine="mine", role="big", cpu_count=8)
 
     with pytest.raises(ResourceUnmet, match="'big' asks more"):
         asyncio.run(_Driver().open(_Box(name="mine", host="h"), req))
@@ -210,7 +210,7 @@ def test_hints_hold_only_what_is_given() -> None:
 def test_a_request_crosses_as_json_without_its_callback() -> None:
     req = OpenRequest(
         name="n",
-        runtime="r",
+        machine="r",
         role="box",
         workdir="~/w",
         cpu_count=2,
@@ -233,12 +233,12 @@ def test_a_request_crosses_as_json_without_its_callback() -> None:
 def test_a_request_needs_only_what_is_known() -> None:
     assert {"ptrace"} == NEEDS
     with pytest.raises(pydantic.ValidationError):
-        OpenRequest(name="n", runtime="r", needs=frozenset({"root"}))  # pyright: ignore[reportArgumentType]
+        OpenRequest(name="n", machine="r", needs=frozenset({"root"}))  # pyright: ignore[reportArgumentType]
 
 
 def test_amounts_are_never_negative() -> None:
     with pytest.raises(pydantic.ValidationError):
-        OpenRequest(name="n", runtime="r", memory=-1)
+        OpenRequest(name="n", machine="r", memory=-1)
     with pytest.raises(pydantic.ValidationError):
         Resources(gpu_count=-1)
 
@@ -263,7 +263,6 @@ def test_a_sandbox_crosses_as_json(target: str) -> None:
             cpu_count=2, memory=1 << 30, gpu_count=1, gpu_memory=1 << 34
         ),
         managed=False,
-        placement_harness="env",
     )
 
     assert Sandbox.model_validate_json(sandbox.model_dump_json()) == sandbox

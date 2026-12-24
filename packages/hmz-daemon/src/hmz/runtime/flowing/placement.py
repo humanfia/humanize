@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from hmz.flows import (
     CapabilityMissing,
@@ -62,7 +62,7 @@ class MachineCandidate:
     memory: int = 0
     gpu_count: int = 0
     gpu_memory: int = 0
-    capabilities: frozenset[type] = field(default_factory=frozenset)
+    capabilities: frozenset[type[Any]] = field(default_factory=frozenset[type[Any]])
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +73,7 @@ class AgentCandidate:
     harness: HarnessKind
     auto: bool = False
     is_default: bool = False
-    capabilities: frozenset[type] = field(default_factory=frozenset)
+    capabilities: frozenset[type[Any]] = field(default_factory=frozenset[type[Any]])
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,7 +95,9 @@ def parse_flow_env_spec(spec: str) -> EnvSpec:
 
     cleaned = spec.strip()
     if not cleaned or "=" in cleaned.split("/", 1)[0].split("@", 1)[0]:
-        raise EnvSpecError(f"flow_env {spec!r}: expected <driver>[@<machine>][/<workdir>]")
+        raise EnvSpecError(
+            f"flow_env {spec!r}: expected <driver>[@<machine>][/<workdir>]"
+        )
     parsed = parse_envs([f"flow_env={cleaned}"])
     return parsed[0]
 
@@ -215,7 +217,10 @@ def resolve_env_placement(
     # Layer 2a: prefer flow soft default if it matches an opt-in candidate meeting Layer 1.
     if role.default_env:
         for candidate in opt_in:
-            if candidate.spec == role.default_env and _env_meets(role, candidate) is None:
+            if (
+                candidate.spec == role.default_env
+                and _env_meets(role, candidate) is None
+            ):
                 return PlacementDecision(
                     selected=candidate,
                     layer=2,
@@ -270,7 +275,10 @@ def resolve_agent_placement(
 
     if role.default_agent:
         for candidate in opt_in:
-            if candidate.spec == role.default_agent and _agent_meets(role, candidate) is None:
+            if (
+                candidate.spec == role.default_agent
+                and _agent_meets(role, candidate) is None
+            ):
                 return PlacementDecision(
                     selected=candidate,
                     layer=2,

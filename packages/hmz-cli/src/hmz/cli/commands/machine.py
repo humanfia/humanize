@@ -449,9 +449,19 @@ COMMANDS = (
                 output=(
                     Field("env_drivers", "list", "available env drivers"),
                     Field("env_drivers[].id", "string", "driver id"),
-                    Field("env_drivers[].source", "string", "builtin, user, or flowverse"),
-                    Field("env_drivers[].schema", "object|null", "driver config JSON Schema"),
-                    Field("env_drivers[].discovers", "boolean", "whether discover is supported"),
+                    Field(
+                        "env_drivers[].source", "string", "builtin, user, or flowverse"
+                    ),
+                    Field(
+                        "env_drivers[].schema",
+                        "object|null",
+                        "driver config JSON Schema",
+                    ),
+                    Field(
+                        "env_drivers[].discovers",
+                        "boolean",
+                        "whether discover is supported",
+                    ),
                 ),
                 methods=("machines.drivers",),
                 see=("machine show", "machine add", "machine discover"),
@@ -463,11 +473,19 @@ COMMANDS = (
                 says="Prints fields as `field=value` lines. Omit NAME for driver defaults.",
                 args=(
                     _DRIVER,
-                    Arg(("name",), "machine to show; omit for driver defaults", default=""),
+                    Arg(
+                        ("name",),
+                        "machine to show; omit for driver defaults",
+                        default="",
+                    ),
                 ),
                 examples=(
-                    Example("hmz machine show ssh gpu-box", "show ssh machine `gpu-box`"),
-                    Example("hmz machine show docker", "show default fields for docker"),
+                    Example(
+                        "hmz machine show ssh gpu-box", "show ssh machine `gpu-box`"
+                    ),
+                    Example(
+                        "hmz machine show docker", "show default fields for docker"
+                    ),
                 ),
                 prints="One `field=value` line per field.",
                 output=(
@@ -521,7 +539,9 @@ COMMANDS = (
                 "remove a saved machine",
                 args=(_DRIVER, _NAME),
                 examples=(
-                    Example("hmz machine rm ssh gpu-box", "remove ssh machine `gpu-box`"),
+                    Example(
+                        "hmz machine rm ssh gpu-box", "remove ssh machine `gpu-box`"
+                    ),
                 ),
                 prints="The word `Removed`.",
                 output=_MACHINES,
@@ -535,8 +555,13 @@ COMMANDS = (
                 says="Verify reachability and readiness through the machine's driver.",
                 args=(_DRIVER, _NAME),
                 examples=(
-                    Example("hmz machine check ssh gpu-box", "check ssh machine `gpu-box`"),
-                    Example("hmz machine check docker lab --json", "check docker machine as JSON"),
+                    Example(
+                        "hmz machine check ssh gpu-box", "check ssh machine `gpu-box`"
+                    ),
+                    Example(
+                        "hmz machine check docker lab --json",
+                        "check docker machine as JSON",
+                    ),
                 ),
                 prints="One line per field of the check result.",
                 output=(
@@ -599,8 +624,14 @@ COMMANDS = (
                     ),
                 ),
                 examples=(
-                    Example("hmz machine import ssh gpu-box", "import `gpu-box` from SSH config"),
-                    Example("hmz machine import ssh --update", "refresh imported SSH machines"),
+                    Example(
+                        "hmz machine import ssh gpu-box",
+                        "import `gpu-box` from SSH config",
+                    ),
+                    Example(
+                        "hmz machine import ssh --update",
+                        "refresh imported SSH machines",
+                    ),
                 ),
                 prints="The word `Imported`.",
                 output=_MACHINES,

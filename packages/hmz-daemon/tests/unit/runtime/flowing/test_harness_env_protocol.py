@@ -66,12 +66,6 @@ class _TwoEnvs(EnvCollection):
     other: _ShellEnv
 
 
-class _ThreeEnvs(EnvCollection):
-    local: _ShellEnv
-    work: _ShellEnv
-    other: _ShellEnv
-
-
 class _Case(FlowParams):
     case: str = ""
 
@@ -213,13 +207,31 @@ def fake_coganchor(monkeypatch: pytest.MonkeyPatch) -> type[_FakeCogCLI]:
         del cli
         return _FakeCogCLI, make
 
+    def _empty_dict(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {}
+
+    def _profile(cli: str) -> _FakeProfile:
+        return _FakeProfile(name=cli)
+
+    def _empty_tuple(*_args: Any, **_kwargs: Any) -> tuple[str, ...]:
+        return ()
+
+    def _program(cmd: str) -> str:
+        return f"/usr/bin/{cmd}"
+
+    def _installing(cli: str) -> str:
+        return f"install {cli}"
+
+    def _noop(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
     monkeypatch.setattr(coganchor_agents, "driver", driver)
-    monkeypatch.setattr(coganchor_base, "identifying", lambda *_, **__: {})
-    monkeypatch.setattr(backends, "named", lambda cli: _FakeProfile(name=cli))
-    monkeypatch.setattr(backends, "reachable", lambda *_, **__: ())
-    monkeypatch.setattr(backends, "program", lambda cmd: f"/usr/bin/{cmd}")
-    monkeypatch.setattr(backends, "installing", lambda cli: f"install {cli}")
-    monkeypatch.setattr(crossing, "refuse", lambda *_, **__: None)
+    monkeypatch.setattr(coganchor_base, "identifying", _empty_dict)
+    monkeypatch.setattr(backends, "named", _profile)
+    monkeypatch.setattr(backends, "reachable", _empty_tuple)
+    monkeypatch.setattr(backends, "program", _program)
+    monkeypatch.setattr(backends, "installing", _installing)
+    monkeypatch.setattr(crossing, "refuse", _noop)
     return _FakeCogCLI
 
 
@@ -230,7 +242,9 @@ def _claude_spec() -> AgentSpec:
 # --------------------------------------------------------------------------- REQ-FLOW-003
 
 
-async def test_req_flow_003_agent_run_accepts_harness_env_and_rejects_removed_or_invalid() -> None:
+async def test_req_flow_003_agent_run_accepts_harness_env_and_rejects_removed_or_invalid() -> (
+    None
+):
     """REQ-FLOW-003: Agent.run accepts harness_env and rejects harness_runtime or non-Env."""
     sig = inspect.signature(AgentView.run)
     assert "harness_env" in sig.parameters
@@ -243,21 +257,18 @@ async def test_req_flow_003_agent_run_accepts_harness_env_and_rejects_removed_or
         coder = agents["coder"]
         session = await coder.spawn()
         work, other = envs["work"], envs["other"]
+        run_fn: Any = coder.run
         match params.case:
             case "valid":
                 await coder.run("hi", session=session, env=work, harness_env=other)
             case "removed_kw":
-                await cast("Any", coder.run)(
-                    "hi", session=session, env=work, harness_runtime=other
-                )
+                await run_fn("hi", session=session, env=work, harness_runtime=other)
             case "machine_rejected":
-                await cast("Any", coder.run)(
-                    "hi", session=session, env=work, harness_env=other.machine
-                )
+                await run_fn("hi", session=session, env=work, harness_env=other.machine)
             case "foreign_str":
-                await cast("Any", coder.run)(
-                    "hi", session=session, env=work, harness_env="other"
-                )
+                await run_fn("hi", session=session, env=work, harness_env="other")
+            case _:
+                pass
 
     work = _RemoteEnv("ssh://work", workdir="/work", provider="work")
     other = _RemoteEnv("ssh://other", workdir="/other", provider="other")
@@ -298,16 +309,22 @@ async def test_req_flow_004_auto_placement_selects_target_when_eligible_else_loc
         harness=Harnessing(),
     )
 
+    def _ok_turn(*_args: Any, **_kwargs: Any) -> _AskedProcess:
+        return _AskedProcess(returncode=0)
+
+    def _missing_turn(*_args: Any, **_kwargs: Any) -> _AskedProcess:
+        return _AskedProcess(returncode=69)
+
+    def _check_fence(*_args: Any, **_kwargs: Any) -> dict[str, dict[str, bool]]:
+        return {"fence": {"landlock": True, "net": True}}
+
+    def _always_true(*_args: Any, **_kwargs: Any) -> bool:
+        return True
+
     # Case 1: CLI installed + fenceable + no gating hooks -> runs natively in target work_env.
-    monkeypatch.setattr(
-        controller.shared(), "start_turn", lambda *_, **__: _AskedProcess(returncode=0)
-    )
-    monkeypatch.setattr(
-        "hmz.coganchor.check", lambda *_, **__: {"fence": {"landlock": True, "net": True}}
-    )
-    monkeypatch.setattr(
-        "hmz.coganchor.paths.hello_fences", lambda *_, **__: True
-    )
+    monkeypatch.setattr(controller.shared(), "start_turn", _ok_turn)
+    monkeypatch.setattr("hmz.coganchor.check", _check_fence)
+    monkeypatch.setattr("hmz.coganchor.paths.hello_fences", _always_true)
     session_ok = await open_agent(_claude_spec()).open(
         placement, permission=Permission(), skills=(), hooks=HookTable()
     )
@@ -316,9 +333,7 @@ async def test_req_flow_004_auto_placement_selects_target_when_eligible_else_loc
     assert cli_ok.config.machine.anchor.shadow is None
 
     # Case 2: CLI missing on target -> falls back to default local harness env (not native).
-    monkeypatch.setattr(
-        controller.shared(), "start_turn", lambda *_, **__: _AskedProcess(returncode=69)
-    )
+    monkeypatch.setattr(controller.shared(), "start_turn", _missing_turn)
     session_missing = await open_agent(_claude_spec()).open(
         placement, permission=Permission(), skills=(), hooks=HookTable()
     )
@@ -327,9 +342,7 @@ async def test_req_flow_004_auto_placement_selects_target_when_eligible_else_loc
     assert cli_missing.config.machine.anchor.harness == "local"
 
     # Case 3: Incompatible gating hook hung -> falls back to default local harness env.
-    monkeypatch.setattr(
-        controller.shared(), "start_turn", lambda *_, **__: _AskedProcess(returncode=0)
-    )
+    monkeypatch.setattr(controller.shared(), "start_turn", _ok_turn)
     hooks = HookTable()
 
     async def gate(handle: Any, fields: dict[str, Any]) -> Any:
@@ -366,17 +379,23 @@ async def test_req_flow_005_forced_work_env_runs_directly_or_raises_harness_not_
         harness=Harnessing("env", on=work_placement),
     )
 
-    monkeypatch.setattr(
-        "hmz.coganchor.check", lambda *_, **__: {"fence": {"landlock": True, "net": True}}
-    )
-    monkeypatch.setattr(
-        "hmz.coganchor.paths.hello_fences", lambda *_, **__: True
-    )
+    def _check_fence(*_args: Any, **_kwargs: Any) -> dict[str, dict[str, bool]]:
+        return {"fence": {"landlock": True, "net": True}}
+
+    def _always_true(*_args: Any, **_kwargs: Any) -> bool:
+        return True
+
+    def _ok_turn(*_args: Any, **_kwargs: Any) -> _AskedProcess:
+        return _AskedProcess(returncode=0)
+
+    def _missing_turn(*_args: Any, **_kwargs: Any) -> _AskedProcess:
+        return _AskedProcess(returncode=69)
+
+    monkeypatch.setattr("hmz.coganchor.check", _check_fence)
+    monkeypatch.setattr("hmz.coganchor.paths.hello_fences", _always_true)
 
     # Installed -> runs directly in work_env without fallback.
-    monkeypatch.setattr(
-        controller.shared(), "start_turn", lambda *_, **__: _AskedProcess(returncode=0)
-    )
+    monkeypatch.setattr(controller.shared(), "start_turn", _ok_turn)
     session = await open_agent(_claude_spec()).open(
         forced_placement, permission=Permission(), skills=(), hooks=HookTable()
     )
@@ -385,9 +404,7 @@ async def test_req_flow_005_forced_work_env_runs_directly_or_raises_harness_not_
     assert cli.config.machine.anchor.shadow is None
 
     # Missing -> raises HarnessNotInstalled without falling back to local.
-    monkeypatch.setattr(
-        controller.shared(), "start_turn", lambda *_, **__: _AskedProcess(returncode=69)
-    )
+    monkeypatch.setattr(controller.shared(), "start_turn", _missing_turn)
     with pytest.raises(HarnessNotInstalled):
         await open_agent(_claude_spec()).open(
             forced_placement, permission=Permission(), skills=(), hooks=HookTable()
@@ -462,15 +479,19 @@ async def test_req_flow_007_mirroring_derived_from_machine_identity(
     fake_coganchor: type[_FakeCogCLI], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """REQ-FLOW-007: same-machine runs without mirror; cross-machine mirrors automatically."""
-    monkeypatch.setattr(
-        controller.shared(), "start_turn", lambda *_, **__: _AskedProcess(returncode=0)
-    )
-    monkeypatch.setattr(
-        "hmz.coganchor.check", lambda *_, **__: {"fence": {"landlock": True, "net": True}}
-    )
-    monkeypatch.setattr(
-        "hmz.coganchor.paths.hello_fences", lambda *_, **__: True
-    )
+
+    def _ok_turn(*_args: Any, **_kwargs: Any) -> _AskedProcess:
+        return _AskedProcess(returncode=0)
+
+    def _check_fence(*_args: Any, **_kwargs: Any) -> dict[str, dict[str, bool]]:
+        return {"fence": {"landlock": True, "net": True}}
+
+    def _always_true(*_args: Any, **_kwargs: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(controller.shared(), "start_turn", _ok_turn)
+    monkeypatch.setattr("hmz.coganchor.check", _check_fence)
+    monkeypatch.setattr("hmz.coganchor.paths.hello_fences", _always_true)
 
     @flow(agents=_Agents, envs=_TwoEnvs)
     async def run_turn(
@@ -553,7 +574,9 @@ def test_req_flow_008_canonical_machine_identity_deduplication() -> None:
         EnvDriverKind.SSH,
         "alias-a",
         PurePosixPath("/work1"),
-        machine=AnchoredConfig(anchor=AnchorConfig(target="ssh://alias-a", workspace="/work1")),
+        machine=AnchoredConfig(
+            anchor=AnchorConfig(target="ssh://alias-a", workspace="/work1")
+        ),
         machine_id="abc123def456",
         uid=1000,
     )
@@ -561,7 +584,9 @@ def test_req_flow_008_canonical_machine_identity_deduplication() -> None:
         EnvDriverKind.DOCKER,
         "ctr-a",
         PurePosixPath("/work2"),
-        machine=AnchoredConfig(anchor=AnchorConfig(target="docker://ctr-a", workspace="/work2")),
+        machine=AnchoredConfig(
+            anchor=AnchorConfig(target="docker://ctr-a", workspace="/work2")
+        ),
         machine_id="abc123def456",
         uid=1000,
     )
@@ -569,7 +594,9 @@ def test_req_flow_008_canonical_machine_identity_deduplication() -> None:
         EnvDriverKind.SSH,
         "alias-a",
         PurePosixPath("/work1"),
-        machine=AnchoredConfig(anchor=AnchorConfig(target="ssh://alias-a", workspace="/work1")),
+        machine=AnchoredConfig(
+            anchor=AnchorConfig(target="ssh://alias-a", workspace="/work1")
+        ),
         machine_id="abc123def456",
         uid=0,
     )
@@ -577,7 +604,9 @@ def test_req_flow_008_canonical_machine_identity_deduplication() -> None:
         EnvDriverKind.SSH,
         "alias-b",
         PurePosixPath("/work1"),
-        machine=AnchoredConfig(anchor=AnchorConfig(target="ssh://alias-b", workspace="/work1")),
+        machine=AnchoredConfig(
+            anchor=AnchorConfig(target="ssh://alias-b", workspace="/work1")
+        ),
         machine_id="zzz999",
         uid=1000,
     )
@@ -599,7 +628,12 @@ def test_inv_flow_003_machine_identity_equivalence_relation_pbt() -> None:
     rng = random.Random(20261224)  # noqa: S311 -- deterministic PBT seed
     machine_ids = ["m-alpha", "m-beta", "m-gamma", "m-delta"]
     uids = [0, 500, 1000, 1001]
-    drivers = [EnvDriverKind.LOCAL, EnvDriverKind.SSH, EnvDriverKind.DOCKER, EnvDriverKind.SLURM]
+    drivers = [
+        EnvDriverKind.LOCAL,
+        EnvDriverKind.SSH,
+        EnvDriverKind.DOCKER,
+        EnvDriverKind.SLURM,
+    ]
 
     def make_machine() -> tuple[MachineView, tuple[str, int]]:
         mid = rng.choice(machine_ids)

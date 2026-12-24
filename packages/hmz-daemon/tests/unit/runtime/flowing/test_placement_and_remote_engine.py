@@ -207,7 +207,9 @@ def test_placement_agent_3_layers() -> None:
         resolve_agent_placement(claude_role, [claude_non_opt])
 
     # Layer 3 explicit override selects non-opt-in agent if Layer 1 passes.
-    dec3 = resolve_agent_placement(claude_role, [codex_default], explicit=claude_non_opt)
+    dec3 = resolve_agent_placement(
+        claude_role, [codex_default], explicit=claude_non_opt
+    )
     assert dec3.layer == 3
     assert dec3.selected is claude_non_opt
 
@@ -235,7 +237,9 @@ def test_placement_opt_in_auto_invariant_pbt() -> None:
             for i in range(rng.randint(0, 6))
         ]
         eligible_opt_in = [
-            c for c in candidates if c.auto is True and c.cpu_count >= 8 and c.gpu_count >= 2
+            c
+            for c in candidates
+            if c.auto is True and c.cpu_count >= 8 and c.gpu_count >= 2
         ]
         if eligible_opt_in:
             decision = resolve_env_placement(role, candidates)
@@ -300,7 +304,9 @@ def test_parse_callback_env() -> None:
             parse_callback_env(bad)
 
 
-async def test_remote_engine_bounded_callback_and_data_edge_isolation(tmp_path: Path) -> None:
+async def test_remote_engine_bounded_callback_and_data_edge_isolation(
+    tmp_path: Path,
+) -> None:
     sock_path = tmp_path / "s"
     received: list[dict[str, Any]] = []
 
@@ -319,7 +325,9 @@ async def test_remote_engine_bounded_callback_and_data_edge_isolation(tmp_path: 
     server = await asyncio.start_unix_server(handle_client, path=str(sock_path))
     try:
         edge = _FakeDataEdge()
-        client = CallbackClient(CallbackSpec(token="tok-128bit", socket_path=str(sock_path)))
+        client = CallbackClient(
+            CallbackSpec(token="tok-128bit", socket_path=str(sock_path))
+        )
         default_env = DataEdgeEnv(grant="grant-1", workdir="/srv/work", transport=edge)
         engine = RemoteEngine(callback=client, data_edge=edge, default_env=default_env)
 
@@ -332,7 +340,9 @@ async def test_remote_engine_bounded_callback_and_data_edge_isolation(tmp_path: 
 
         # Oversized control callback (> 65536 bytes) is strictly rejected before hitting socket.
         with pytest.raises(CallbackPayloadTooLargeError):
-            await engine.send_callback("flow.state.set", {"blob": "x" * (MAX_CALLBACK_BYTES + 1)})
+            await engine.send_callback(
+                "flow.state.set", {"blob": "x" * (MAX_CALLBACK_BYTES + 1)}
+            )
         assert len(received) == 1  # untouched
 
         # Bulk env.write / env.read / env.exec (> 65536 bytes) traverse ONLY DataEdgeTransport.

@@ -1129,9 +1129,7 @@ async def test_work_on_this_machine_is_refused_a_harness_on_another(
             placement, permission=Permission(), skills=(), hooks=HookTable()
         )
 
-    assert "harness cannot run where harness_env (ssh@[gpu]) says" in str(
-        refused.value
-    )
+    assert "harness cannot run where harness_env (ssh@[gpu]) says" in str(refused.value)
 
 
 async def test_a_harness_that_starts_no_program_is_refused_anywhere_asked(

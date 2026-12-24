@@ -174,12 +174,12 @@ number. A second *SIGINT* forces the epic and exits within 5 seconds.
 
 *-e*, *--envs* _ROLE_=_SPEC_[,...]
 	Environment binding for a role, including binding or overriding a flow's
-	`LocalEnv` role as well as any other declared environment role. Repeatable.
+	*LocalEnv* role as well as any other declared environment role. Repeatable.
 
 *--flow-env* _SPEC_
 	Bind the flow's execution environment using the unified
-	`DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR` spec grammar,
-	forwarded as `flow_env` to `epic.start` and `flows.check`.
+	*DRIVER[@MACHINE][/WORKDIR]* or *DRIVER@[ADDRESS]/WORKDIR* spec grammar,
+	forwarded as *flow_env* to *epic.start* and *flows.check*.
 
 *-p*, *--params* _KEY_=_VALUE_[,...]
 	Flow parameter or *budget.* limit. Repeatable.

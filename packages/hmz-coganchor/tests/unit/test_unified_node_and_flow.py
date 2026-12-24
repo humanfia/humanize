@@ -81,7 +81,9 @@ class _FakePeer:
     def tell(self, method: str, **params: Any) -> None:
         self.serve(SimpleNamespace(method=method, params=params))
 
-    def invoke(self, method: str, params: dict[str, Any], call_id: int = 1) -> _FakeCall:
+    def invoke(
+        self, method: str, params: dict[str, Any], call_id: int = 1
+    ) -> _FakeCall:
         call = _FakeCall(method, params, call_id=call_id)
         self.serve(call)
         return call
@@ -173,7 +175,9 @@ def test_req_coganchor_013_and_inv_coganchor_005_bounded_flow_callback() -> None
         received.append((flow, line))
         return '{"ok":true}'
 
-    ctrl, peers = _opened(lambda m, _p: {"callbacks": "cb-flow"} if m == "callbacks.open" else {})
+    ctrl, peers = _opened(
+        lambda m, _p: {"callbacks": "cb-flow"} if m == "callbacks.open" else {}
+    )
     _, cb = ctrl.open_flow_callbacks(on_flow_callback)
 
     # Bounded 4096-byte payload succeeds and relays response line.
@@ -278,7 +282,9 @@ def test_inv_coganchor_006_pbt_bounded_control_and_scoped_data_edge_isolation() 
             assert call.result == {"line": f"ack:{size}"}
         else:
             assert call.error is not None, f"trial {trial}: size={size} must fail"
-            assert call.error.code == 413, f"trial {trial}: size={size} must fail with 413"
+            assert call.error.code == 413, (
+                f"trial {trial}: size={size} must fail with 413"
+            )
 
         # 2) Test randomized NodeFlow <-> NodeWork grant_scope isolation.
         flow_id = f"fl-{rng.randint(0, 7)}"

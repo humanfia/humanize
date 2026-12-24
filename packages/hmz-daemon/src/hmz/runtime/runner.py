@@ -376,7 +376,7 @@ class Runner:
 
     # ------------------------------------------------------------------ what is checked
 
-    def _flow_env_of(self, given: str | EnvSpec | None) -> EnvSpec | None:
+    def _flow_env_of(self, given: Any) -> EnvSpec | None:
         """Parse and validate an optional explicit `flow_env` override.
 
         Raises:
@@ -2277,12 +2277,14 @@ class MachineCapabilities:
 
 def _required_mixins(role: Any) -> tuple[str, ...]:
     """Return required driver mixin capability names declared on a role."""
-    declared = getattr(role, "capabilities", frozenset()) or frozenset()
+    declared: Iterable[Any] = getattr(role, "capabilities", ()) or ()
     names = {
         one if isinstance(one, str) else getattr(one, "__name__", str(one))
         for one in declared
     }
-    return tuple(cap for cls_name, cap in _MIXIN_CAPS if cls_name in names or cap in names)
+    return tuple(
+        cap for cls_name, cap in _MIXIN_CAPS if cls_name in names or cap in names
+    )
 
 
 def _check_layer1(
@@ -2346,9 +2348,12 @@ def _matches_soft_default(machine: Any, soft_default: str | None) -> bool:
         return False
     key = f"{machine.driver}:{machine.name}"
     at_key = f"{machine.driver}@{machine.name}"
-    return soft_default in (machine.name, machine.driver, key, at_key) or soft_default.startswith(
-        f"{at_key}/"
-    )
+    return soft_default in (
+        machine.name,
+        machine.driver,
+        key,
+        at_key,
+    ) or soft_default.startswith(f"{at_key}/")
 
 
 def _parse_explicit_spec(
@@ -2377,7 +2382,11 @@ def _parse_explicit_spec(
                 provider_part = rest
                 workdir_str = ""
             matched = next(
-                (m for m in machines if m.driver == driver_part and m.name == provider_part),
+                (
+                    m
+                    for m in machines
+                    if m.driver == driver_part and m.name == provider_part
+                ),
                 None,
             )
             if matched is not None:
@@ -2429,7 +2438,11 @@ def resolve_placement(
     soft_default = getattr(role, "default", None)
     ordered = sorted(
         opt_in,
-        key=lambda m: (0 if _matches_soft_default(m, soft_default) else 1, m.driver, m.name),
+        key=lambda m: (
+            0 if _matches_soft_default(m, soft_default) else 1,
+            m.driver,
+            m.name,
+        ),
     )
 
     last_cap_error: CapabilityMissing | None = None
@@ -2573,10 +2586,10 @@ def bootstrap_remote_flow_worker(
         pkg_args = " ".join(shlex.quote(pkg) for pkg in packages)
         provision_script = (
             f'set -eu; mkdir -p "$HOME/.cache/hmz/flow-workers"; '
-            f'if command -v uv >/dev/null 2>&1; then '
+            f"if command -v uv >/dev/null 2>&1; then "
             f'uv venv --python {shlex.quote(python_version)} "{venv_remote}" && '
             f'uv pip install --python "{python_bin}" {pkg_args}; '
-            f'else '
+            f"else "
             f'python3 -m venv "{venv_remote}" && '
             f'"{python_bin}" -m pip install --no-input {pkg_args}; '
             f'fi && touch "{ready_marker}"'

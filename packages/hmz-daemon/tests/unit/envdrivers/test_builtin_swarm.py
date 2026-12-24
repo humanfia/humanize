@@ -289,7 +289,7 @@ def _same(via: str) -> str:
 
 
 def _asked(**more: Any) -> OpenRequest:
-    return OpenRequest(name="box-1", runtime="c", workdir="/srv/x", **more)
+    return OpenRequest(name="box-1", machine="c", workdir="/srv/x", **more)
 
 
 async def test_a_task_is_created_with_its_share_and_reached_where_it_landed(

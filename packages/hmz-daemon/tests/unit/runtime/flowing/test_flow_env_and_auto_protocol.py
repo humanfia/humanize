@@ -75,7 +75,9 @@ class _RemoteFakeEnv(FakeEnvDriver):
 # --------------------------------------------------------------------------- REQ-FLOW-009
 
 
-async def test_req_flow_009_local_env_resolves_to_remote_flow_env_or_local_workspace() -> None:
+async def test_req_flow_009_local_env_resolves_to_remote_flow_env_or_local_workspace() -> (
+    None
+):
     """REQ-FLOW-009: LocalEnv represents the flow's execution env, not hardcoded local host."""
     assert LocalEnv.driver == ""
 
@@ -86,7 +88,9 @@ async def test_req_flow_009_local_env_resolves_to_remote_flow_env_or_local_works
         here: _Here
 
     @flow(envs=_Envs)
-    async def inspect_here(task: str, *, envs: _Envs, ctx: FlowContext) -> tuple[str, str, bool]:
+    async def inspect_here(
+        task: str, *, envs: _Envs, ctx: FlowContext
+    ) -> tuple[str, str, bool]:
         del task, ctx
         cur = current_env()
         here = envs["here"]
@@ -104,7 +108,9 @@ async def test_req_flow_009_local_env_resolves_to_remote_flow_env_or_local_works
     assert same_machine is True
 
     # Scenario 2: Local workspace without remote override -> resolves to local workspace.
-    local = FakeEnvDriver(workdir="/tmp/local-ws", driver=EnvDriverKind.LOCAL, provider="")
+    local = FakeEnvDriver(
+        workdir="/tmp/local-ws", driver=EnvDriverKind.LOCAL, provider=""
+    )
     here_dir_l, cur_dir_l, same_machine_l = await run_fake(inspect_here, local=local)
     assert here_dir_l == "/tmp/local-ws"
     assert cur_dir_l == "/tmp/local-ws"
@@ -179,7 +185,9 @@ def test_req_flow_010_flow_env_hard_requirements_and_soft_defaults() -> None:
 # --------------------------------------------------------------------------- REQ-FLOW-011
 
 
-async def test_req_flow_011_subflow_flow_env_inheritance_override_and_validation() -> None:
+async def test_req_flow_011_subflow_flow_env_inheritance_override_and_validation() -> (
+    None
+):
     """REQ-FLOW-011: Subflow inherits caller flow_env, accepts override, validates & rejects bad."""
     body_ran = False
 
@@ -328,7 +336,9 @@ async def test_inv_flow_005_flow_env_hard_requirement_soundness_pbt() -> None:
         have_cpu = rng.choice([1, 2, 4, 8, 16])
         have_mem = rng.choice([2 << 30, 8 << 30, 32 << 30, 64 << 30])
         have_gpu = rng.choice([0, 1, 2, 4])
-        have_gpu_mem = rng.choice([0, 16 << 30, 40 << 30, 80 << 30]) if have_gpu > 0 else 0
+        have_gpu_mem = (
+            rng.choice([0, 16 << 30, 40 << 30, 80 << 30]) if have_gpu > 0 else 0
+        )
         have_driver = rng.choice([EnvDriverKind.LOCAL, EnvDriverKind.SSH])
 
         bases: list[type] = [LocalEnv, CPUEnvMixin, MemoryEnvMixin]

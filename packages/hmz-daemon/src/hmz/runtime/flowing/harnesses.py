@@ -1293,9 +1293,13 @@ class FlowHarness:
             raise HarnessSandboxed(why)
         was = None if parent is None else parent.agent.config.machine
         stays = self._stays(config)
-        if stays and asked.kind == "env" and (
-            same_machine
-            or (on is not None and isinstance(on.machine, AnchoredConfig))
+        if (
+            stays
+            and asked.kind == "env"
+            and (
+                same_machine
+                or (on is not None and isinstance(on.machine, AnchoredConfig))
+            )
         ):
             # Refused before anything is asked of that machine or built for it.
             why_stays = (

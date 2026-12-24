@@ -54,7 +54,7 @@ def test_a_runtime_of_it_has_no_settings() -> None:
 async def test_it_opens_this_machine_in_the_directory_asked_leaving_resources_unsaid() -> (
     None
 ):
-    asked = OpenRequest(name="hmz-env-1", runtime="", workdir="~/repo", cpu_count=64)
+    asked = OpenRequest(name="hmz-env-1", machine="", workdir="~/repo", cpu_count=64)
 
     box = await LocalDriver().open(LocalConfig(), asked)
 
@@ -67,7 +67,7 @@ async def test_it_opens_this_machine_in_the_directory_asked_leaving_resources_un
 
 async def test_closing_and_checking_it_ask_nothing_of_anyone() -> None:
     driver = LocalDriver()
-    box = await driver.open(LocalConfig(), OpenRequest(name="n", runtime=""))
+    box = await driver.open(LocalConfig(), OpenRequest(name="n", machine=""))
 
     await driver.close(box)
     await driver.close(box)

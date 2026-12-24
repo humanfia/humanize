@@ -18,7 +18,7 @@ from .families.machines import (
 from .families.machines import Machines as MachinesFamily
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Generator, Mapping, Sequence
 
     from .client import Client
 
@@ -39,7 +39,7 @@ def _local() -> Client:
 
 
 @contextmanager
-def _session() -> Iterator[Any]:
+def _session() -> Generator[Any]:
     """Yields a daemon client or raw RPC session for one call."""
     with _local() as client:
         yield client
@@ -187,14 +187,18 @@ class Machines:
         """Have the daemon reach a machine and say what it has."""
         try:
             with _session() as client:
-                said = _family(client).check(
-                    machine.driver,
-                    machine.name,
-                    machine.config,
-                    workdir=machine.workdir,
-                    fallback=machine.fallback,
-                    wait=seconds,
-                ).said
+                said = (
+                    _family(client)
+                    .check(
+                        machine.driver,
+                        machine.name,
+                        machine.config,
+                        workdir=machine.workdir,
+                        fallback=machine.fallback,
+                        wait=seconds,
+                    )
+                    .said
+                )
         except TimeoutError:
             return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
         except Refused as why:

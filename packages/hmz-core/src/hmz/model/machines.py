@@ -361,8 +361,8 @@ class Runtime:
         named(self.name)
         check_workdir(self.workdir)
         check_fallback(self.driver, self.name, self.fallback)
-        if not isinstance(self.auto, bool):
-            raise ValueError(f"{self.name}: auto cannot be {self.auto!r}")  # noqa: TRY004
+        if type(self.auto) is not bool:
+            raise ValueError(f"{self.name}: auto cannot be {self.auto!r}")
         for key in self.config:
             if key in ("driver", "name", *HUMANIZE):
                 raise ValueError(f"{self.name}: {key} is no field of its config")

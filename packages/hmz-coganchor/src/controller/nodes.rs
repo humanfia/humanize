@@ -318,12 +318,15 @@ impl Pool {
                     .as_ref()
                     .is_some_and(|ch| !ch.node.is_ended())
             });
-            if let Some(existing_pooled) = canonical.get(&canon_key)
-                && let Some(existing_channel) = locked(&existing_pooled.channel).as_ref()
-                && !existing_channel.node.is_ended()
-            {
-                let held = existing_channel.lend();
-                let existing_pooled = Arc::clone(existing_pooled);
+            let existing = canonical.get(&canon_key).and_then(|existing_pooled| {
+                let guard = locked(&existing_pooled.channel);
+                let existing_channel = guard.as_ref()?;
+                if existing_channel.node.is_ended() {
+                    return None;
+                }
+                Some((existing_channel.lend(), Arc::clone(existing_pooled)))
+            });
+            if let Some((held, existing_pooled)) = existing {
                 drop(canonical);
                 locked(&self.machines).insert(key, existing_pooled);
                 node.end();

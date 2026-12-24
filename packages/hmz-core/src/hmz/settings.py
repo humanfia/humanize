@@ -158,7 +158,9 @@ def machines_in(
             for name, entry in cast("dict[Any, Any]", table).items():
                 if not isinstance(entry, dict):
                     continue
-                normalized = {str(k): v for k, v in cast("dict[Any, Any]", entry).items()}
+                normalized = {
+                    str(k): v for k, v in cast("dict[Any, Any]", entry).items()
+                }
                 normalized["auto"] = normalized.get("auto") is True
                 by_name[str(name)] = normalized
     return merged

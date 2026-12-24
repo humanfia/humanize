@@ -214,7 +214,10 @@ class Held:
         ):
             # An agent and a directory the call chooses, which the host confines by no reach.
             scope = "never"
-        if method in ("machines.check", "runtimes.check") and params.get("config") is not None:
+        if (
+            method in ("machines.check", "runtimes.check")
+            and params.get("config") is not None
+        ):
             # A machine reached as it is described runs what it says -- an ssh option, a
             # docker image -- which only a write could have saved for it to be reached by.
             writes = True

@@ -1314,7 +1314,7 @@ async def harnessed(
         case "foreign":
             await coder.run("x", session=session, harness_env=cast("Any", "box"))
         case "machine":
-            await coder.run("x", session=session, harness_env=cast("Any", box.machine))
+            await coder.run("x", session=session, harness_env=box.machine)
         case _:
             pass
 
@@ -1408,9 +1408,7 @@ async def model_harnessed(
     task: str, *, agents: Model, envs: Repo, params: Prompt, ctx: FlowContext
 ) -> str:
     model = agents["model"]
-    return await model.run(
-        "x", session=await model.spawn(), harness_env=envs["repo"]
-    )
+    return await model.run("x", session=await model.spawn(), harness_env=envs["repo"])
 
 
 async def test_a_model_called_directly_runs_no_harness_anywhere() -> None:

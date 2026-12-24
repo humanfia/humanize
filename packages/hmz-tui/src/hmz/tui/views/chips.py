@@ -674,7 +674,9 @@ async def place_picked(
         why = "" if under else t("This folder is not a git repository")
     driver = current.env.partition("/")[0]
     now = WORKTREE if current.worktree else driver or LOCAL
-    listed_items = said["machines"] if "machines" in said else said.get("runtimes") or []
+    listed_items: Any = (
+        said["machines"] if "machines" in said else said.get("runtimes") or []
+    )
     values = envs_offered(
         cast("list[dict[str, Any]]", listed_items), folder, worktree=why
     )

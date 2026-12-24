@@ -525,6 +525,7 @@ class AgentView:
     """
 
     #: What the flow API's protocol declares; a view's own is its `grant`.
+    default_agent: ClassVar[str | None] = None
     permission: ClassVar[Permission] = Permission()
     skills: ClassVar[tuple[str, ...]] = ()
     tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
@@ -708,7 +709,9 @@ class AgentView:
 
         given = self._node.run.variables.get(id(harness_env._driver))
         env_vars: Mapping[str, str | None] = (
-            MappingProxyType(dict(given[1])) if given and given[1] else MappingProxyType({})
+            MappingProxyType(dict(given[1]))
+            if given and given[1]
+            else MappingProxyType({})
         )
         harnessing = Harnessing(
             "env",
@@ -1786,6 +1789,7 @@ class EnvView:
     """
 
     #: What the flow API's resource mixins declare; a view's machine is its driver's.
+    default_env: ClassVar[str | None] = None
     _cpu_count: ClassVar[int] = 1
     _memory: ClassVar[int] = 0
     _gpu_count: ClassVar[int] = 1
@@ -2354,6 +2358,7 @@ class OutworlderView:
     on to under other names: that is the one person the driver is away or here as.
     """
 
+    default_agent: ClassVar[str | None] = None
     permission: ClassVar[Permission] = Permission()
     skills: ClassVar[tuple[str, ...]] = ()
     tools: ClassVar[tuple[ReflectiveTool, ...]] = ()

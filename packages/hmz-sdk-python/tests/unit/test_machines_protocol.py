@@ -50,7 +50,9 @@ def test_req_sdk_005_machines_rpc_methods(monkeypatch: pytest.MonkeyPatch) -> No
                         "name": "SSH",
                         "description": "SSH host",
                         "source": "builtin",
-                        "schema": {"properties": {"host": {"type": "string", "default": ""}}},
+                        "schema": {
+                            "properties": {"host": {"type": "string", "default": ""}}
+                        },
                         "discovers": True,
                     }
                 ]
@@ -67,7 +69,9 @@ def test_req_sdk_005_machines_rpc_methods(monkeypatch: pytest.MonkeyPatch) -> No
             stored[:] = [
                 one
                 for one in stored
-                if not (one["driver"] == entry["driver"] and one["name"] == entry["name"])
+                if not (
+                    one["driver"] == entry["driver"] and one["name"] == entry["name"]
+                )
             ]
             stored.append(entry)
             return {"local": {"host": "here"}, "machines": list(stored)}
@@ -89,12 +93,16 @@ def test_req_sdk_005_machines_rpc_methods(monkeypatch: pytest.MonkeyPatch) -> No
                 "nodes": [],
             }
         if method == "machines.discover":
-            return {"found": [{"name": "box", "config": {"host": "box"}, "saved": False}]}
+            return {
+                "found": [{"name": "box", "config": {"host": "box"}, "saved": False}]
+            }
         if method == "machines.remove":
             stored[:] = [
                 one
                 for one in stored
-                if not (one["driver"] == params["driver"] and one["name"] == params["name"])
+                if not (
+                    one["driver"] == params["driver"] and one["name"] == params["name"]
+                )
             ]
             return {"local": {"host": "here"}, "machines": list(stored)}
         raise AssertionError(f"Unexpected RPC method: {method}")
@@ -169,7 +177,9 @@ def test_req_sdk_006_and_inv_sdk_002_runtimes_alias_parity(
                         "name": "SSH",
                         "description": "",
                         "source": "builtin",
-                        "schema": {"properties": {"host": {"type": "string", "default": ""}}},
+                        "schema": {
+                            "properties": {"host": {"type": "string", "default": ""}}
+                        },
                         "discovers": False,
                     }
                 ]
@@ -186,7 +196,9 @@ def test_req_sdk_006_and_inv_sdk_002_runtimes_alias_parity(
             stored[:] = [
                 one
                 for one in stored
-                if not (one["driver"] == entry["driver"] and one["name"] == entry["name"])
+                if not (
+                    one["driver"] == entry["driver"] and one["name"] == entry["name"]
+                )
             ]
             stored.append(entry)
             return {"local": {}, "machines": list(stored), "runtimes": list(stored)}
@@ -196,7 +208,9 @@ def test_req_sdk_006_and_inv_sdk_002_runtimes_alias_parity(
             stored[:] = [
                 one
                 for one in stored
-                if not (one["driver"] == params["driver"] and one["name"] == params["name"])
+                if not (
+                    one["driver"] == params["driver"] and one["name"] == params["name"]
+                )
             ]
             return {"local": {}, "machines": list(stored), "runtimes": list(stored)}
         raise AssertionError(f"Unexpected RPC method: {method}")

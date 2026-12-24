@@ -386,9 +386,7 @@ def checked_definition(
             f"{called}: params={params!r} is not a FlowParams subclass"
         )
     if env is not None and not (isinstance(env, type) and LocalEnv in env.__mro__):
-        raise FlowDefinitionError(
-            f"{called}: env={env!r} is not a LocalEnv subclass"
-        )
+        raise FlowDefinitionError(f"{called}: env={env!r} is not a LocalEnv subclass")
     try:
         signed: Signature | None = signature_of(
             fn,
@@ -959,7 +957,7 @@ def env_roles(
 
 
 def flow_env_role(
-    declared: type[LocalEnv],
+    declared: Any,
     eroles: tuple[EnvRole, ...] = (),
     *,
     where: str = "",

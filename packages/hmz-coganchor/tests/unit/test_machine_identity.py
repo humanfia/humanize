@@ -58,7 +58,9 @@ def _opened(**by_method: Any) -> controller.Controller:
     return controller.Controller(dial, kind="daemon", name="test")
 
 
-def test_req_coganchor_006_targets_check_and_anchors_open_info_surface_identity() -> None:
+def test_req_coganchor_006_targets_check_and_anchors_open_info_surface_identity() -> (
+    None
+):
     """REQ-COGANCHOR-006: Python Controller surfaces machine_id and uid."""
     held = _opened(
         targets_check={
@@ -102,7 +104,11 @@ def test_req_coganchor_006_opened_anchor_exposes_machine_id_and_uid(
             "uid": 1042,
         }
     )
-    monkeypatch.setattr(controller, "connect", lambda _kind: held)
+
+    def _connect(_kind: object) -> object:
+        return held
+
+    monkeypatch.setattr(controller, "connect", _connect)
 
     with Opened.open("local", [("/w", "/tmp")]) as anchor:
         assert anchor.anchor == "a9"

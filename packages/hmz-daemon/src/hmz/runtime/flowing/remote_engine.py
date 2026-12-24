@@ -19,7 +19,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any, Protocol, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, Self, cast
 
 from hmz.flows import (
     Env,
@@ -100,7 +100,9 @@ class CallbackClient:
     def spec(self) -> CallbackSpec:
         return self._spec
 
-    def encode_request(self, method: str, params: Mapping[str, Any] | None = None) -> bytes:
+    def encode_request(
+        self, method: str, params: Mapping[str, Any] | None = None
+    ) -> bytes:
         """Serialize a control callback request and enforce the 65536-byte payload limit."""
         self._next_id += 1
         envelope = {
@@ -142,9 +144,14 @@ class CallbackClient:
             raise FlowRuntimeError(f"callback {method!r}: empty reply from node socket")
         reply = json.loads(raw_reply.decode("utf-8"))
         if "error" in reply and reply["error"] is not None:
-            err = reply["error"]
-            code = err.get("code") if isinstance(err, dict) else None
-            msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+            err: Any = reply["error"]
+            if isinstance(err, dict):
+                err_map = cast("dict[str, Any]", err)
+                code: Any = err_map.get("code")
+                msg = str(err_map.get("message", err_map))
+            else:
+                code = None
+                msg = str(err)
             if code == _HTTP_PAYLOAD_TOO_LARGE:
                 raise CallbackPayloadTooLargeError(msg)
             raise FlowRuntimeError(f"callback {method!r} failed ({code}): {msg}")
@@ -174,6 +181,8 @@ class DataEdgeEnv:
     ``exec``, ``read``, and ``write`` NEVER traverse ``HMZ_FLOW_CALLBACK``; they go directly
     to the local ``NodeFlow`` data-edge transport bound to ``grant``.
     """
+
+    default_env: ClassVar[str | None] = None
 
     def __init__(
         self,
@@ -350,7 +359,7 @@ class RemoteEngine:
     def current_env(self) -> Env:
         if self._default_env is None:
             raise FlowRuntimeError("no default flow_env bound on RemoteEngine")
-        return self._default_env  # type: ignore[return-value]
+        return cast("Env", self._default_env)
 
     def new_outworlder(self) -> Outworlder:
         return new_outworlder()

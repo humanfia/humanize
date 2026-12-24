@@ -50,7 +50,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         return Err(Fault::params("flows.start needs argv as a non-empty array."));
     }
     let cwd = p.opt_text("cwd")?;
-    let env = p.opt_object("env")?.cloned();
+    let env = p.opt_object("env")?;
     let fence = p
         .opt_object("fence")?
         .ok_or_else(|| Fault::params("flows.start needs fence as an object."))?

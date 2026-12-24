@@ -84,7 +84,9 @@ def _call(client: Peer, method: str, **params: Any) -> Any:
 def _refused(client: Peer, code: int, method: str, **params: Any) -> RpcError:
     with pytest.raises(RpcError) as exc:
         _call(client, method, **params)
-    assert exc.value.code == code, f"expected {code}, got {exc.value.code}: {exc.value.message}"
+    assert exc.value.code == code, (
+        f"expected {code}, got {exc.value.code}: {exc.value.message}"
+    )
     return exc.value
 
 
@@ -439,7 +441,9 @@ def test_req_daemon_012_layer2_flow_defaults_and_opt_in_auto_selection() -> None
 
 
 # REQ-DAEMON-013
-def test_req_daemon_013_layer3_explicit_override_precedence_and_layer1_enforcement() -> None:
+def test_req_daemon_013_layer3_explicit_override_precedence_and_layer1_enforcement() -> (
+    None
+):
     """REQ-DAEMON-013: Explicit override selects valid auto=False and refuses invalid ones."""
     gpu_role = _EnvRole(
         name="flow_env",
@@ -522,9 +526,9 @@ def test_req_daemon_014_remote_flow_worker_bootstrap_cache_and_failure() -> None
         work_anchors=["anchor-work-1"],
     )
     assert isinstance(result, RemoteFlowBootstrap)
-    assert result.digest == d1[: len(result.digest)] or result.digest == worker_env_digest(
-        "3.12", "0.5.0", ["pydantic>=2"]
-    )
+    assert result.digest == d1[
+        : len(result.digest)
+    ] or result.digest == worker_env_digest("3.12", "0.5.0", ["pydantic>=2"])
     assert f"~/.cache/hmz/flow-workers/{result.digest}" in result.venv_path
     assert result.reused_cache is False
     assert result.flow_handle == "flow-1"
@@ -679,7 +683,10 @@ def test_inv_daemon_006_control_plane_isolation_of_remote_flow_workers() -> None
     # Zero direct daemon socket, URL, or port passed to the remote worker
     for forbidden in ("daemon.sock", "HMZ_DAEMON", "DAEMON_SOCK", "ingress.sock"):
         assert forbidden not in worker_argv
-        assert all(forbidden not in k and forbidden not in str(v) for k, v in worker_env.items())
+        assert all(
+            forbidden not in k and forbidden not in str(v)
+            for k, v in worker_env.items()
+        )
 
     # Callbacks exclusively routed via coganchor controller callbacks handle
     assert start_params["callbacks"] == "cb-isolated-1"

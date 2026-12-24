@@ -807,11 +807,7 @@ def _machines_of(daemon: str) -> list[Runtime]:
     """
     listed = _rpc(daemon, "machines.list")
     items = listed["machines"] if "machines" in listed else listed.get("runtimes")
-    return [
-        one
-        for each in items or ()
-        if (one := _runtime_of(each)) is not None
-    ]
+    return [one for each in items or () if (one := _runtime_of(each)) is not None]
 
 
 def _drivers_of(daemon: str) -> dict[str, dict[str, Any]]:

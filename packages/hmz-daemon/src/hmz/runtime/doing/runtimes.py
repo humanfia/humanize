@@ -158,9 +158,7 @@ class Runtimes:
 
         table = settings.machines_in()
         kinds = sorted(
-            kind
-            for kind in table
-            if ENV_DRIVER_ID.match(kind) and kind != "local"
+            kind for kind in table if ENV_DRIVER_ID.match(kind) and kind != "local"
         )
         found: list[Runtime] = []
         for kind in kinds:
@@ -234,8 +232,8 @@ class Runtimes:
         """
         from hmz.flows import EnvError
 
-        if not isinstance(auto, bool):
-            raise ValueError(f"{name}: auto cannot be {auto!r}")  # noqa: TRY004
+        if type(auto) is not bool:
+            raise ValueError(f"{name}: auto cannot be {auto!r}")
         given = dict(config or {})
         if taken := sorted({"driver", "name", *machines.HUMANIZE} & set(given)):
             raise ValueError(f"say {', '.join(taken)} beside the config, not in it")

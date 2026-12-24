@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import random
 import string
+from typing import Any
 
 import pydantic
 import pytest
@@ -39,12 +40,17 @@ def test_req_envdrv_003_open_request_machine_field_and_runtime_alias() -> None:
     assert from_dict.machine == "gpu-box"
     from_json = OpenRequest.model_validate_json(json.dumps(legacy_payload))
     assert from_json.machine == "gpu-box"
-    from_kw = OpenRequest(name="run-3-box", runtime="gpu-box", role="box", workdir="/work")
+    open_req_cls: Any = OpenRequest
+    from_kw = open_req_cls(
+        name="run-3-box", runtime="gpu-box", role="box", workdir="/work"
+    )
     assert from_kw.machine == "gpu-box"
 
     # Scenario 3: Rejecting OpenRequest missing both machine and runtime
     with pytest.raises(pydantic.ValidationError):
-        OpenRequest.model_validate({"name": "run-4-box", "role": "box", "workdir": "/work"})
+        OpenRequest.model_validate(
+            {"name": "run-4-box", "role": "box", "workdir": "/work"}
+        )
 
 
 # REQ-ENVDRV-004
@@ -84,9 +90,7 @@ def test_inv_envdrv_002_open_request_alias_normalization_and_roundtrip_pbt() -> 
         gpu_memory = rng.randint(0, 80 * 1024**3)
         image = rng.choice(["", "ubuntu:24.04", f"repo/img:{trial}"])
         needs = ["ptrace"] if rng.random() < 0.3 else []
-        labels = {
-            f"k{i}": f"v{rng.randint(0, 99)}" for i in range(rng.randint(0, 3))
-        }
+        labels = {f"k{i}": f"v{rng.randint(0, 99)}" for i in range(rng.randint(0, 3))}
 
         common = {
             "name": name,
