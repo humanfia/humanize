@@ -65,7 +65,7 @@ PROFILE = Profile(
         "api.deepseek.com",
         "api.mistral.ai",
     ),
-    installs="npm i -g opencode-ai@1",
+    installs="npm i -g opencode-ai",
     # Two reaching-out tools it names -- the one that fetches a page and the one that
     # searches for pages -- and its permission table is where each is allowed or denied.
     searches=True,

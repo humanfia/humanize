@@ -97,6 +97,23 @@ def test_a_model_listed_twice_is_one_model() -> None:
     ]
 
 
+def test_current_opencode_lists_models_without_a_shared_service() -> None:
+    """REQ-HRNDRV-005 REQ-HRNDRV-006: use v2's private server for its catalogue."""
+    asked: list[list[str]] = []
+
+    def run(argv: list[str]) -> str:
+        asked.append(argv)
+        if "--verbose" in argv:
+            raise ValueError("Unrecognized flag: --verbose in command opencode models")
+        if argv == ["--version"]:
+            return "opencode v2.6.7"
+        return "openai/gpt\n"
+
+    [found] = read_models(PROFILE, run)
+    assert found.name == "openai/gpt"
+    assert asked[-1] == ["models", "--standalone"]
+
+
 def test_a_cli_refusing_verbose_is_asked_plainly() -> None:
     asked: list[list[str]] = []
 

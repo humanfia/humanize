@@ -149,6 +149,19 @@ sys.exit(1)
         _ = session.id
 
 
+def test_absent_legacy_session_stops_before_input(
+    backend: tuple[Standins, AgentBase, str],
+) -> None:
+    """REQ-HRNDRV-007: a missing v1 or MiMo session is not a fresh conversation."""
+    stands, agent, _ = backend
+    session = agent.new()
+    assert session("first") == "first"
+    (stands.bin / "missing").touch()
+    with pytest.raises(Unrecoverable, match="ses_stand_in"):
+        session("not sent")
+    assert stands.said() == ["first"]
+
+
 @pytest.fixture
 def current(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     held = standins(tmp_path, monkeypatch, "OPENCODE_CONFIG_CONTENT")
@@ -156,6 +169,14 @@ def current(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     held.install(
         "opencode",
         r"""
+if argv[:2] == ["debug", "config"]:
+    assert "--standalone" in argv and not sys.stdin.read()
+    layers = [{"type": "document", "info": json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])}]
+    if pathlib.Path(sys.argv[0]).with_name("override").exists():
+        layers.insert(0, {"type":"document", "info": {"policies": [
+            {"action":"tool.use","resource":"webfetch:*","effect":"allow"}]}})
+    out(layers)
+    sys.exit(0)
 if argv[:2] == ["session", "export"]:
     assert "--standalone" in argv and not sys.stdin.read()
     if (pathlib.Path(sys.argv[0]).parent / "missing").exists():
@@ -184,7 +205,8 @@ def test_current_opencode_turns(current: Standins, tmp_path: Path) -> None:
     assert session("resume") == "resume"
     fork = session.fork()
     assert fork("fork") == "fork"
-    assert session.id == "ses_stand_in" and fork.id == "ses_branch"
+    assert session.id == "ses_stand_in"
+    assert fork.id == "ses_branch"
     first, resumed, branch = current.calls()
     assert current.said() == [prompt, "resume", "fork"]
     assert first.flag("--session") is None
@@ -228,7 +250,7 @@ def test_v2_restricted_turn(current: Standins, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     monkeypatch.setenv(
         "OPENCODE_CONFIG_CONTENT",
-        '{"provider":{}, "permission":{"skill":"deny"}} // keep',
+        '{"provider":{}, "permission":{"skill":"deny","bash":"deny"}} // keep',
     )
     config = OpencodeAgentConfig(
         model="vendor/m", effort="", fence=Fence(read=("/",)), web_search=False
@@ -240,8 +262,25 @@ def test_v2_restricted_turn(current: Standins, monkeypatch: pytest.MonkeyPatch) 
     assert call.flag("--model") == "vendor/m"
     content = json.loads(call.env["OPENCODE_CONFIG_CONTENT"] or "{}")
     assert content["provider"] == {}
-    for tool in ("edit", "webfetch", "websearch", "codesearch", "skill"):
+    for tool in ("edit", "webfetch", "websearch", "codesearch", "skill", "bash"):
         assert content["permission"][tool] == "deny"
+    for tool in ("edit", "webfetch", "websearch", "codesearch"):
+        assert {
+            "action": "tool.use",
+            "resource": f"{tool}:*",
+            "effect": "deny",
+        } in content["policies"]
+
+
+def test_v2_rejects_a_conflicting_policy(current: Standins) -> None:
+    """REQ-HRNDRV-006: an earlier policy must not silently undo a web restriction."""
+    (current.bin / "override").touch()
+    session = OpencodeAgent(
+        OpencodeAgentConfig(model="vendor/m", effort="", web_search=False)
+    ).new()
+    with pytest.raises(Unrecoverable, match="polic"):
+        session("not sent")
+    assert not current.calls()
 
 
 def test_v2_cannot_discard_invalid_permissions(

@@ -51,6 +51,9 @@ def _alone(
     def legacy(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if argv[-1] == "--version":
             return subprocess.CompletedProcess(argv, 0, "1.19.6\n", "")
+        if argv[-2:-1] == ["export"]:
+            result = json.dumps({"info": {"id": argv[-1]}})
+            return subprocess.CompletedProcess(argv, 0, result, "")
         return run(argv, **kwargs)
 
     monkeypatch.setattr(opencode_agent, "run", legacy)

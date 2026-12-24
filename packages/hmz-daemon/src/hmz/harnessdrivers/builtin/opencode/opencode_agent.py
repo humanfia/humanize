@@ -10,7 +10,7 @@ mimocode is the same program under another name, and is driven by these classes,
 its own driver (:mod:`hmz.harnessdrivers.builtin.mimo`): what differs is what the command is
 called and which of its own variables it takes.
 
-In a chat, a `/` command and an `@` file are what a run can carry, and each is a flag of
+On OpenCode 1 and MiMo, a `/` command and an `@` file are what a chat run can carry, each a flag of
 ``opencode run`` rather than words for it to read: a run sends its message to the server as
 plain text, and it is the interactive prompt that turns `/review` into a command and `@a.py`
 into a file. So `/<name> args` is ``--command <name>`` with the arguments as the message, the
@@ -21,6 +21,8 @@ ones ``opencode debug config`` and ``opencode debug skill`` list: the commands i
 with, its command files among them, and its skills. Its MCP servers' prompts are commands too,
 but only a running server lists them, so a run cannot be asked for them beforehand. `!` is not
 reachable at all: its shell mode is the interactive prompt's, and a run has no flag for it.
+OpenCode 2 can attach files but has no command flag. Its private server is started in the
+turn's workspace and fence, never connected to the user's background service.
 """
 
 from __future__ import annotations
@@ -46,15 +48,13 @@ from hmz.harnessdrivers.engine import (
     Unrecoverable,
     Unserved,
     Usage,
-    backends,
+    mapping,
     run,
     runs_elsewhere,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
-
-    from pydantic import BaseModel
 
     from hmz.harnessdrivers.engine import Fence
 
@@ -103,6 +103,15 @@ _GRANTED = {
 _GATEWAYED = "OPENCODE_GATEWAY_URL"
 _GATEWAY = "gateway"
 _GATEWAY_MODEL = "OPENCODE_GATEWAY_MODEL"
+
+
+def standalone(version: str) -> bool:
+    """Whether this OpenCode CLI uses the private-server run protocol."""
+    found = re.search(r"(?m)^(?:opencode )?v?([12])\.\d+\.\d+", version)
+    if not found:
+        msg = "Cannot determine the installed OpenCode version"
+        raise ValueError(msg)
+    return found[1] == "2"
 
 
 def _tabled(config: AgentConfig) -> bool:
@@ -358,6 +367,23 @@ class OpencodeSession(CommandSessionBase):
         #: asking for it while a turn runs is not to wait for the turn.
         self._natives: list[NativeCommand] | None = None
         self._listing = threading.Lock()
+        self._standalone: bool | None = None
+
+    def _current(self) -> bool:
+        """Identify the CLI on the harness machine before giving it any input.
+
+        MiMo has its own release numbers and still implements the original run protocol.
+        A failed run is never a version probe: its prompt may already have been acted on.
+        """
+        if type(self).command != "opencode":
+            return False
+        if self._standalone is None:
+            version = self._query(["--version"])
+            try:
+                self._standalone = standalone(version or "")
+            except ValueError as error:
+                raise Unrecoverable(1, [self.command], "", str(error)) from error
+        return self._standalone
 
     def natives(self) -> list[NativeCommand]:
         """What a chat's line may open with here: a command of the CLI's, or `@`.
@@ -386,6 +412,12 @@ class OpencodeSession(CommandSessionBase):
           The catalog -- where the CLI cannot be asked, its built-ins and `@` alone -- and
           whether both listings answered.
         """
+        if self._current():
+            return [
+                NativeCommand(
+                    "@", "", "A file or directory, attached to the turn", "call"
+                )
+            ], True
         named = dict(type(self).builtins)
         configured = self._debug("config")
         if isinstance(configured, dict):
@@ -432,8 +464,21 @@ class OpencodeSession(CommandSessionBase):
           ValueError: If `strict` and the turn could not be started as it is set up: its
             config variable no object to add to, say.
         """
+        args = ["debug", what]
+        if self._standalone:
+            args.append("--standalone")
+        output = self._query(args, strict=strict)
+        if output is None:
+            return None
         try:
-            argv, environ, home = self._spawning([type(self).command, "debug", what])
+            return json.loads(output)
+        except ValueError:
+            return None
+
+    def _query(self, args: list[str], *, strict: bool = True) -> str | None:
+        """A bounded, prompt-free CLI question under the turn's account and fence."""
+        try:
+            argv, environ, home = self._spawning([type(self).command, *args])
         except OSError:
             return None
         except ValueError:
@@ -458,12 +503,7 @@ class OpencodeSession(CommandSessionBase):
         finally:
             if home is not None:
                 home.drop()
-        if done.returncode != 0:
-            return None
-        try:
-            return json.loads(done.stdout)
-        except ValueError:
-            return None
+        return str(done.stdout) if done.returncode == 0 else None
 
     def _native(self, argv: list[str], prompt: str) -> tuple[list[str], str]:
         """A chat's line as the flags a run carries it by, and the message left to send.
@@ -478,6 +518,10 @@ class OpencodeSession(CommandSessionBase):
           that is there attached.
         """
         word, *rest = prompt.split(maxsplit=1) or [""]
+        if self._standalone and word in {f"/{name}" for name, _ in self.builtins}:
+            raise Unrecoverable(
+                1, [self.command], "", "OpenCode 2 run does not support --command"
+            )
         if word.startswith("/") and word[1:] in {
             one.name for one in self.natives() if one.sigil == "/"
         }:
@@ -495,70 +539,90 @@ class OpencodeSession(CommandSessionBase):
                     break
         return [*argv, *attached], prompt
 
-    def _stream(
-        self, prompt: str, *, schema: type[BaseModel] | None = None
-    ) -> Iterator[Event]:
-        """Explain a v2 CLI rejecting the v1 run protocol, without retrying the prompt."""
+    def _existing(self, session: str) -> None:
+        """V2 creates missing IDs and MiMo exits zero. Check before sending input."""
+        result = self._query(
+            ["session", "export", "--standalone", "--sanitize", session]
+            if self._standalone
+            else ["export", session]
+        )
         try:
-            yield from super()._stream(prompt, schema=schema)
-        except Failed as failed:
-            # v2 also changed permission handling. Dropping --dir and trying again
-            # would not preserve the grant, even with the right working directory.
-            if type(self).command != "opencode" or not isinstance(failed.stderr, str):
-                raise
-            if "Unrecognized flag: --dir in command opencode run" not in failed.stderr:
-                raise
-            raise Unrecoverable(
-                failed.returncode,
-                failed.cmd,
-                failed.output,
-                f"Humanize requires OpenCode 1.x; OpenCode 2.x removed run --dir. "
-                f"Install with `{backends.installing('opencode')}` and check "
-                f"`opencode --version` on the machine running the agent. {failed.stderr}",
-            ) from failed
+            info: dict[str, Any] = json.loads(result or "{}")
+            if info["info"]["id"] == session:
+                return
+        except (ValueError, KeyError, TypeError):
+            pass
+        raise Unrecoverable(
+            1,
+            [self.command],
+            "",
+            f"{self.command} could not verify session {session}; not starting a new conversation",
+        )
+
+    def _verify_policies(self) -> None:
+        """Earlier config documents can override even an inline tool-use denial."""
+        required = set(self._denied())
+        if not required:
+            return
+        documents = self._debug("config", strict=True)
+        if isinstance(documents, list):
+            for document in cast("list[object]", documents):
+                # First document wins; within it, the last matching rule wins.
+                rules = mapping(mapping(document).get("info")).get("policies", [])
+                if not isinstance(rules, list):
+                    break
+                for rule in reversed(cast("list[object]", rules)):
+                    policy = mapping(rule)
+                    if policy.get("action") != "tool.use":
+                        continue
+                    tool, _, scope = str(policy.get("resource", "")).partition(":")
+                    if policy.get("effect") == "deny":
+                        if scope == "*":
+                            required.discard(tool)
+                        if not required:
+                            return
+                    elif tool in required or "*" in tool or "?" in tool:
+                        raise Unrecoverable(
+                            1, [self.command], "", "Conflicting OpenCode tool policy"
+                        )
+        raise Unrecoverable(
+            1, [self.command], "", "Cannot verify OpenCode tool policies"
+        )
 
     def _turn(self, prompt: str) -> tuple[list[str], str | None]:
-        """Builds the ``opencode run`` one turn is, and hands it the prompt on stdin.
+        """Build one run with the prompt on stdin, never interpreted as CLI flags.
 
-        On stdin rather than as an argument: a prompt is a paragraph and may open with a dash,
-        neither of which belongs on a command line.
-
-        Two of these flags are not a bare ``opencode run``'s and are nobody's to turn off.
-        ``--format json`` is what makes the turn a protocol rather than a formatted page, and
-        ``--dir`` is what puts it in the directory the flow opened this session at rather than
-        wherever the process happens to be standing -- a driver without either is a driver with
-        nothing to read and nowhere to read it from. Everything after the model and the variant
-        is the agent's own to say, and says by default what the CLI would have done unasked.
-
-        Args:
-          prompt: The input prompt for this turn.
-
-        Returns:
-          The command and the prompt to write to it.
+        The process (or its anchor) already starts in the session workspace. Version
+        2 uses that directory directly, and takes its variant as part of the model.
         """
         config = self._agent.config
         self._said, self._failed, self._spent, self._shown = "", None, 0, set()
         self._costing = Usage()
-        argv = [
-            type(self).command,
-            "run",
-            "--format",
-            "json",
-            "--dir",
-            self._workspace(),
-            "--model",
-            f"{_GATEWAY}/{bare}" if (bare := self._gatewayed()) else config.model,
-            # The variant is this backend's effort, and an agent at none leaves it unsaid: a
-            # provider with no variants takes the flag and ignores it, but one that has them
-            # would read "" as a variant it does not serve.
-            *(["--variant", self.effort] if self.effort else []),
-        ]
+        model = f"{_GATEWAY}/{bare}" if (bare := self._gatewayed()) else config.model
+        argv = [type(self).command, "run", "--format", "json"]
+        if self._current():
+            if getattr(config, "pure", False):
+                raise Unrecoverable(
+                    1, [self.command], "", "OpenCode 2 run does not support --pure"
+                )
+            self._verify_policies()
+            argv += [
+                "--standalone",
+                "--model",
+                f"{model}#{self.effort}" if self.effort else model,
+            ]
+        else:
+            argv += ["--dir", self._workspace(), "--model", model]
+            if self.effort:
+                argv += ["--variant", self.effort]
         if named := str(getattr(config, "cli_agent", "")):
             argv += ["--agent", named]
         if getattr(config, "thinking", False):
             argv.append("--thinking")
         if getattr(config, "pure", False):
             argv.append("--pure")
+        if session := self._id or self._forked_from:
+            self._existing(session)
         if self._id is not None:
             argv += ["--session", self._id]
         elif self._forked_from is not None:
@@ -639,10 +703,35 @@ class OpencodeSession(CommandSessionBase):
         if bare := self._gatewayed():
             environment[_GATEWAY_MODEL] = bare
         lodged = self._lodging()
-        if self._offers(lodged):
-            environment[type(self).configures] = self._offering(environment, lodged)
-        if not _tabled(config):
-            return environment
+        allowed = (
+            self._permissions() if not self._standalone and _tabled(config) else {}
+        )
+        # OpenCode 2 ignores OPENCODE_PERMISSION, including explicit denies. The
+        # private server reads these rules from the inline config instead.
+        inline = self._denied() if self._standalone else {}
+        if inline or self._offers(lodged):
+            environment[type(self).configures] = self._offering(
+                environment, lodged, inline
+            )
+        if allowed:
+            environment[type(self).permits] = json.dumps(allowed)
+        return environment
+
+    def _denied(self) -> dict[str, str]:
+        """Only narrow v2 permissions. The OS fence enforces path-specific grants.
+
+        V2 paths are not relative to the Git root as in v1. Replaying v1 allow
+        patterns here could overwrite a user's denial or block a writable workspace.
+        """
+        if not _tabled(self._agent.config):
+            return {}
+        return {
+            key: "deny" for key, value in self._permissions().items() if value == "deny"
+        }
+
+    def _permissions(self) -> dict[str, str | dict[str, str]]:
+        """The same grant for both CLI dialects."""
+        config = self._agent.config
         # The grant is read off the fence the flow drew, not off the one widened by what the
         # CLI itself needs: its own state is written whatever the grant, and is not a write
         # the agent was granted.
@@ -662,9 +751,7 @@ class OpencodeSession(CommandSessionBase):
             allowed |= dict.fromkeys(type(self).reaches, reaching)
         if (widened := self._agent.fenced()) is not None:
             allowed |= self._fenced(widened, granted)
-        if not allowed:
-            return environment
-        return {**environment, type(self).permits: json.dumps(allowed)}
+        return allowed
 
     def _lodging(self) -> list[str]:
         """Where the flow's skills this session carries are, for a CLI started on this machine.
@@ -705,7 +792,12 @@ class OpencodeSession(CommandSessionBase):
         """
         return config
 
-    def _offering(self, environment: Mapping[str, str], lodged: list[str]) -> str:
+    def _offering(
+        self,
+        environment: Mapping[str, str],
+        lodged: list[str],
+        permissions: dict[str, str],
+    ) -> str:
         """The config this turn runs under, with the flow's callbacks and skills added to it.
 
         Added to whatever that variable already says rather than in place of it: a gateway
@@ -717,6 +809,7 @@ class OpencodeSession(CommandSessionBase):
         Args:
           environment: What this turn sets on top of this process's own.
           lodged: Where the flow's skills this session carries are (:meth:`_lodging`).
+          permissions: The grant on CLIs taking it from config, empty otherwise.
 
         Returns:
           The config, as the JSON the variable holds.
@@ -742,6 +835,29 @@ class OpencodeSession(CommandSessionBase):
                 # Named by its kind alone: what it holds may be a key.
                 raise TypeError(type(said).__name__)  # noqa: TRY301 -- refused as below
             config = cast("dict[str, Any]", said)
+            if permissions:
+                prior = config.get("permission", {})
+                if isinstance(prior, str):
+                    prior = {"*": prior}
+                if not isinstance(prior, dict):
+                    raise Unrecoverable(
+                        1,
+                        [self.command],
+                        "",
+                        f"{named} has an invalid permission table",
+                    )
+                config["permission"] = {**cast("dict[str, Any]", prior), **permissions}
+                # An agent or a resumed session may override ordinary permission
+                # rules. A tool policy still vetoes those calls, even with --auto.
+                policies = config.setdefault("policies", [])
+                if not isinstance(policies, list):
+                    raise Unrecoverable(
+                        1, [self.command], "", "Invalid OpenCode policies"
+                    )
+                cast("list[object]", policies).extend(
+                    {"action": "tool.use", "resource": f"{tool}:*", "effect": "deny"}
+                    for tool in permissions
+                )
             if self._agent.toolbox.offered():
                 server = {
                     "type": "local",
