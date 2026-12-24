@@ -1,0 +1,112 @@
+# Behavior Specification: connector
+
+## Purpose
+
+Provide the unified standalone transport connector (`hmz-connector`) that bridges `stdio` sessions to a local or remote `hmz ctl` daemon and exposes `hmz ctl` over TLS 1.3 External PSK authenticated `tcp` and WebRTC `p2p` transports, forwarding remote streams to `ingress.sock` with the mandatory identity-downgrade preamble.
+
+## Out of Scope
+
+- `OOS-001`: Accepting plaintext TCP connections, TLS versions earlier than TLS 1.3, or unauthenticated WebRTC data channel bytes on `ingress.sock`.
+- `OOS-002`: Connecting `tcp` or `p2p` listeners directly to `daemon.sock`, bypassing the `ingress.sock` downgrade preamble, or writing `secrets.json`.
+- `OOS-003`: Writing diagnostic logs or non-protocol bytes to `stdout` in `stdio` mode, or communicating with endpoints outside `protocol/connector/effects.yaml`.
+
+## Requirements
+
+### Requirement: REQ-CON-001 Bidirectional stdio NDJSON forwarding
+
+WHEN `hmz-connector stdio` connects to a target daemon route, the connector SHALL write `{"hmz":"stdio/1"}\n` to `stdout` and forward NDJSON bytes bidirectionally between `stdin`/`stdout` and the target transport until either side closes.
+
+#### Scenario: Forwarding a JSON-RPC request and response over local unix route
+- **GIVEN** a daemon socket is listening at `unix:<path>` owned by the current user
+- **WHEN** `hmz-connector stdio --route unix:<path>` receives an NDJSON line on `stdin`
+- **THEN** `stdout` first emits `{"hmz":"stdio/1"}\n`, the connector forwards the line to the socket, relays the daemon's response verbatim to `stdout`, and exits with status `0` on EOF
+
+#### Scenario: Untrusted route secret line consumed before forwarding
+- **GIVEN** a TCP connector is listening with a valid secret in `secrets.json`
+- **WHEN** `hmz-connector stdio --route tcp://<host>:<port>` receives `{"secret":"<SECRET>"}\n` followed by an NDJSON line on `stdin`
+- **THEN** the connector completes TLS 1.3 External PSK using `<SECRET>`, emits `{"hmz":"stdio/1"}\n`, and forwards only the subsequent NDJSON line without forwarding the secret line
+
+### Requirement: REQ-CON-002 Stdio refusal and error exit codes
+
+IF the target daemon cannot be reached, the peer UID mismatches, or an untrusted route secret is missing, malformed, or refused, THEN `hmz-connector stdio` SHALL write a diagnostic message to `stderr`, write zero bytes to `stdout`, and exit with status `1`.
+
+#### Scenario: Missing or malformed secret on untrusted route
+- **GIVEN** `hmz-connector stdio --route tcp://127.0.0.1:7443` is invoked
+- **WHEN** `stdin` provides a non-JSON or empty secret line
+- **THEN** `stdout` receives zero bytes, `stderr` receives an error message, and the process exits with status `1`
+
+#### Scenario: Usage error exits with status 2
+- **GIVEN** `hmz-connector` is invoked with an invalid route or unknown flag
+- **WHEN** arguments are parsed
+- **THEN** `stderr` receives a usage error and the process exits with status `2`
+
+### Requirement: REQ-CON-003 TCP TLS 1.3 PSK authentication and ingress forwarding
+
+WHEN a remote client connects to `hmz-connector tcp <ADDR:PORT>`, the connector SHALL authenticate the connection using TLS 1.3 External PSK verified against `secrets.json` before opening `ingress.sock`, emitting the downgrade preamble, and relaying NDJSON frames bidirectionally.
+
+#### Scenario: Authenticated TCP client session forwarded
+- **GIVEN** `secrets.json` contains a valid named secret `device-a`
+- **WHEN** a client completes a TLS 1.3 External PSK handshake with `device-a`
+- **THEN** the connector connects to `ingress.sock`, writes `{"trusted":false,"device":"device-a"}\n` first, and relays NDJSON frames bidirectionally
+
+#### Scenario: Invalid PSK rejected before touching ingress
+- **GIVEN** `secrets.json` does not match the client's presented PSK
+- **WHEN** the client attempts a TLS handshake
+- **THEN** the connector aborts the handshake and opens zero connections to `ingress.sock`
+
+### Requirement: REQ-CON-004 Secret-gated TCP listener lifecycle and SIGHUP handling
+
+WHILE `secrets.json` holds at least one valid secret, `hmz-connector tcp` SHALL bind `<ADDR:PORT>`, announce `tcp://<addr>:<port>\n` on `stdout`, ignore `SIGHUP`, and reload `secrets.json` afresh for each handshake without dropping active sessions.
+
+#### Scenario: Listener opens only when a secret exists and closes when revoked
+- **GIVEN** `hmz-connector tcp 127.0.0.1:0` starts with an empty `secrets.json`
+- **WHEN** a valid secret is written to `secrets.json`
+- **THEN** the connector binds an ephemeral port, announces `tcp://127.0.0.1:<port>\n` on `stdout`, and closes the listener if all secrets are later removed
+
+#### Scenario: Live secret addition without dropping active sessions
+- **GIVEN** `hmz-connector tcp` is serving an active session and receives `SIGHUP` after a new secret is added to `secrets.json`
+- **WHEN** a new client connects with the newly added secret
+- **THEN** the new handshake succeeds while the existing session remains connected
+
+### Requirement: REQ-CON-005 Authenticated WebRTC P2P data channel bridge
+
+WHEN a remote peer establishes an ordered, reliable `hmz` WebRTC data channel via any of the five signaling media and completes TLS 1.3 External PSK authentication against `secrets.json`, `hmz-connector p2p` SHALL send the downgrade preamble to `ingress.sock` and relay NDJSON frames bidirectionally.
+
+#### Scenario: Valid P2P peer session
+- **GIVEN** `secrets.json` contains a valid named secret `peer-1`
+- **WHEN** `peer-1` exchanges sealed SDP signals, opens the `hmz` data channel, and succeeds in TLS 1.3 External PSK authentication
+- **THEN** the connector writes `{"trusted":false,"device":"peer-1"}\n` to `ingress.sock` and relays frames until either side closes
+
+#### Scenario: Unauthenticated P2P peer rejected
+- **GIVEN** a peer opens the `hmz` data channel with an unknown or invalid PSK
+- **WHEN** TLS 1.3 External PSK authentication fails
+- **THEN** the connector closes the data channel and writes zero bytes to `ingress.sock`
+
+### Requirement: REQ-CON-006 Clean shutdown on termination signals
+
+WHEN `hmz-connector tcp` or `hmz-connector p2p` receives `SIGINT` or `SIGTERM`, the connector SHALL stop accepting new peers, close active carriers, and exit with status `0`.
+
+#### Scenario: Graceful termination on SIGTERM
+- **GIVEN** `hmz-connector tcp` or `hmz-connector p2p` is running in the foreground
+- **WHEN** `SIGTERM` is delivered to the process
+- **THEN** the connector closes its listeners and active carriers and exits with status `0`
+
+## Invariants
+
+### Invariant: INV-CON-001 Stdout framing integrity
+- **Category:** `integrity`
+- **Verification:** `contract`
+
+WHERE `stdio` mode is active, the connector SHALL write zero non-protocol bytes to `stdout` for the entire lifetime of the process.
+
+### Invariant: INV-CON-002 Preamble before payload
+- **Category:** `security`
+- **Verification:** `contract`
+
+WHERE `tcp` or `p2p` mode is active, the connector SHALL emit the `protocol/connector/asyncapi.yaml` downgrade preamble as the first line on `ingress.sock` before forwarding any bytes from a remote peer.
+
+### Invariant: INV-CON-003 Signal sealing and secret derivation integrity
+- **Category:** `security`
+- **Verification:** `pbt`
+
+The connector SHALL seal SDP signals with ChaCha20-Poly1305 under the derived signal key and associated data so that unsealing succeeds exclusively with the matching key and associated data and rejects any tampered ciphertext or mismatched associated data.

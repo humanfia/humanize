@@ -1,22 +1,26 @@
 asyncapi: 3.0.0
 info:
-  title: Humanize P2P connector
+  title: Humanize unified transport connector
   version: 1.0.0
   description: |
-    Transport specification for the standalone WebRTC P2P connector (`hmz connector p2p`).
-    `connector-p2p` watches `secrets.json` (read-only) for active secrets and `settings.toml` for
-    `ice_servers`. While at least one secret exists, it watches encrypted signaling rooms across
-    five decentralized media (MQTT, Mainline DHT, IPFS/IPNS, WebTorrent, Nostr), answers WebRTC
-    offers, terminates TLS 1.3 External PSK (L1) itself over the `hmz` binary data channel against
-    read-only `secrets.json` to authenticate each remote peer to `<secret_name>`, then connects to
-    `hmz ctl`'s local mode-0600 `ingress.sock`, writes the first-line JSON downgrade preamble
-    `{"trusted": false, "device": "<secret_name>"}`, and splices NDJSON session lines
-    bidirectionally until either side closes.
+    Transport specification for the standalone Rust connector (`hmz-connector`), combining the
+    `stdio`, `tcp`, and `p2p` transport connectors in one executable.
 
-    `connector-p2p` never writes `secrets.json`, never starts `hmz ctl`, and survives `hmz ctl`
-    restarts: if `ingress.sock` does not accept when a peer connects, `connector-p2p` closes that
-    peer's WebRTC carrier and continues watching rooms. Carriers are never half-closed: when either
-    the WebRTC data channel or `ingress.sock` ends, both directions close.
+    - `stdio`: bridges standard input/output to local `daemon.sock` (or remote `unix:`, `tcp://`,
+      `ssh://`, `wsl`, `p2p` routes), emitting `{"hmz":"stdio/1"}\n` once ready.
+    - `tcp`: listens on TCP while `secrets.json` holds at least one secret, terminates TLS 1.3
+      External PSK against read-only `secrets.json`, connects to `hmz ctl`'s local mode-0600
+      `ingress.sock`, writes the downgrade preamble `{"trusted":false,"device":"<secret_name>"}`,
+      and splices NDJSON session lines bidirectionally.
+    - `p2p`: watches `secrets.json` (read-only) and `settings.toml` (`ice_servers`), watches
+      encrypted signaling rooms across five decentralized media (MQTT, Mainline DHT, IPFS/IPNS,
+      WebTorrent, Nostr), answers WebRTC offers over the `hmz` binary data channel, terminates
+      TLS 1.3 External PSK against read-only `secrets.json`, connects to `ingress.sock`, writes
+      the downgrade preamble, and splices NDJSON session lines bidirectionally.
+
+    Neither `tcp` nor `p2p` ever writes `secrets.json` or starts `hmz ctl`, and both survive
+    `hmz ctl` restarts. Carriers are never half-closed: when either side ends, both directions
+    close.
   license:
     name: Apache-2.0
   externalDocs:
@@ -26,16 +30,29 @@ info:
 defaultContentType: application/json
 
 servers:
+  tcp:
+    host: '{host}:{port}'
+    protocol: tcp
+    description: |
+      Route `tcp://<host>:<port>`; listener argument `<addr>:<port>` (port 0 = any free port),
+      bound only while `secrets.json` holds at least one secret. Untrusted: terminates TLS 1.3
+      External PSK (`tlsPsk`) before forwarding lines to `ingress.sock`.
+    variables:
+      host:
+        description: Host name or bind address.
+      port:
+        description: Port, 1-65535 (or 0 to bind any ephemeral port).
+    security:
+      - $ref: '#/components/securitySchemes/tlsPsk'
   p2p:
     host: p2p
     protocol: webrtc
     description: |
-      Route and listener spec `p2p`, which `connector-p2p` serves, never the daemon itself, while
-      `secrets.json` holds at least one secret. One WebRTC connection (RFC 8831), client offering,
-      with one data channel labelled `hmz`, ordered and reliable, binary messages of at most 16384
-      bytes carrying the byte stream (a text message closes it). Untrusted: `connector-p2p`
-      terminates TLS 1.3 External PSK (`tlsPsk`) itself inside the data channel before forwarding
-      lines to `ingress.sock`.
+      Route and listener spec `p2p`, served while `secrets.json` holds at least one secret. One
+      WebRTC connection (RFC 8831), client offering, with one data channel labelled `hmz`, ordered
+      and reliable, binary messages of at most 16384 bytes carrying the byte stream (a text message
+      closes it). Untrusted: terminates TLS 1.3 External PSK (`tlsPsk`) inside the data channel
+      before forwarding lines to `ingress.sock`.
 
       Each SDP description carries every ICE candidate. A signal is the UTF-8 JSON
       `{"v": 1, "type": "offer"|"answer", "sdp": <sdp>}`, sealed as 12 random nonce bytes followed
@@ -43,8 +60,8 @@ servers:
       20 bytes (offer) or the offer id (answer); the offer id is the first 16 bytes of SHA-256 of
       the sealed offer. A blob that does not open as expected is dropped. The client puts its offer
       in the room of the current hour on every medium at once and keeps the first answer;
-      `connector-p2p` watches the rooms of the previous, current and next hour of each secret and
-      answers each distinct offer once, on the medium it came by.
+      `hmz-connector p2p` watches the rooms of the previous, current and next hour of each secret
+      and answers each distinct offer once, on the medium it came by.
 
       Media:
       - `mqtt` (broker.emqx.io:8883, broker.hivemq.com:8883, test.mosquitto.org:8886,
@@ -61,9 +78,8 @@ servers:
         `e` the offer event, signed with the key of seed `nostr`)
 
       Built-in STUN: stun.l.google.com:19302, stun1.l.google.com:19302, stun.cloudflare.com:3478,
-      global.stun.twilio.com:3478, plus the setting `ice_servers`; hmz runs no signalling, STUN or
-      TURN server. `connector-p2p` closes a connection whose `hmz` data channel has not opened 30 s
-      after its answer.
+      global.stun.twilio.com:3478, plus the setting `ice_servers`. Connections whose `hmz` data
+      channel has not opened 30 s after the answer are closed.
     security:
       - $ref: '#/components/securitySchemes/tlsPsk'
   ingress:
@@ -72,8 +88,8 @@ servers:
     protocol: unix
     description: |
       Outbound connection to `hmz ctl`'s local mode-0600 `ingress.sock` (peer UID verified before
-      sending any bytes). `connector-p2p` writes the downgrade preamble
-      `{"trusted": false, "device": "<secret_name>"}` as the first line, then splices NDJSON
+      sending any bytes). Writes the downgrade preamble
+      `{"trusted":false,"device":"<secret_name>"}` as the first line, then splices NDJSON
       session lines directly.
     variables:
       mdir:
@@ -84,9 +100,10 @@ channels:
     address: null
     description: |
       NDJSON JSON-RPC 2.0 lines (RFC 8259, UTF-8, LF-delimited, max 33554432 bytes per line)
-      spliced bidirectionally between the WebRTC TLS-PSK peer and `ingress.sock` after the
-      downgrade preamble.
+      spliced bidirectionally between the authenticated peer and `ingress.sock` (or `daemon.sock`
+      for `stdio`).
     servers:
+      - $ref: '#/servers/tcp'
       - $ref: '#/servers/p2p'
       - $ref: '#/servers/ingress'
     messages:
@@ -95,8 +112,8 @@ channels:
   ingress:
     address: null
     description: |
-      First-line JSON downgrade preamble written by `connector-p2p` to `ingress.sock` immediately
-      after authenticating the remote peer via TLS 1.3 External PSK.
+      First-line JSON downgrade preamble written to `ingress.sock` immediately after
+      authenticating a remote peer via TLS 1.3 External PSK.
     servers:
       - $ref: '#/servers/ingress'
     messages:
@@ -108,14 +125,14 @@ operations:
     action: receive
     channel:
       $ref: '#/channels/session'
-    summary: Receive an NDJSON line from the WebRTC TLS-PSK client and forward it to `ingress.sock`.
+    summary: Receive an NDJSON line from the TLS-PSK client and forward it to `ingress.sock`.
     messages:
       - $ref: '#/channels/session/messages/line'
   sendDaemonLine:
     action: send
     channel:
       $ref: '#/channels/session'
-    summary: Forward an NDJSON line from `ingress.sock` to the WebRTC TLS-PSK client.
+    summary: Forward an NDJSON line from `ingress.sock` to the TLS-PSK client.
     messages:
       - $ref: '#/channels/session/messages/line'
   sendIngressPreamble:
@@ -134,20 +151,17 @@ components:
         TLS 1.3 only, external PSK (RFC 8446 4.2.11, hash SHA-256), key exchange `psk_dhe_ke`
         only, cipher suites TLS_AES_128_GCM_SHA256 and TLS_CHACHA20_POLY1305_SHA256 only, no
         certificate on either side, ALPN `hmz` only; the remote client is the TLS client and
-        `connector-p2p` is the TLS server. A named secret is a name
+        `hmz-connector` is the TLS server. A named secret is a name
         (`^[a-z0-9][a-z0-9-]{0,31}$`, not `local`) and 20 random bytes; its text is their
         lowercase base32, 8 groups of 4 joined by `-` (read ignoring spaces, `-` and case). From
         secret s, with HKDF-SHA256 (IKM s, no salt) and HMAC-SHA256 keyed s: PSK =
         HKDF(info `hmz psk`, 32); identity = hex of HMAC(`hmz id`)[0:16], sent as 32 ASCII bytes;
         signal key = HKDF(`hmz signal`, 32); seed of a purpose = HKDF(`hmz <purpose>`, 32); room of
-        hour h (Unix seconds / 3600, floored) = HMAC(`hmz room <h>`)[0:20]. `connector-p2p` reads
+        hour h (Unix seconds / 3600, floored) = HMAC(`hmz room <h>`)[0:20]. `hmz-connector` reads
         `secrets.json` (`protocol/daemon/schemas/secrets.schema.json`) afresh (read-only) for every
         handshake, takes no early data and sends no session ticket so no session resumes, and
         admits the peer as `device` = the matched secret's name. Handshakes not completed within
-        30 seconds or failing PSK verification close the connection. A client refused by this
-        handshake sends no line and reports `<name> did not accept this secret.`. Rotating or
-        revoking a secret via `secrets.rotate` / `secrets.revoke` causes `hmz ctl` to close all
-        downgraded sessions for that `device`, which closes the spliced WebRTC carrier.
+        30 seconds or failing PSK verification close the connection.
 
   messages:
     IngressPreamble:

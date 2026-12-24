@@ -25,7 +25,8 @@ the terminal interface (use *hmz tui* for that) and starts no controller.
 *hmz --version* writes *hmz* _VERSION_ and a line feed to standard output.
 
 *hmz* dispatches _COMMAND_ to the package that registers it through the
-*hmz.commands* entry-point group (and connectors through *hmz.connectors*).
+*hmz.commands* entry-point group (and delegates *connector* subcommands to the
+standalone *hmz-connector* binary).
 Any unknown command is a usage error (exit 2); no legacy command aliases are
 accepted. Where a known optional command's package or extra is not installed
 (for example *tui*, *web*, or a network connector), *hmz* writes an actionable
