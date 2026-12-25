@@ -1,14 +1,12 @@
 """Calling an env driver: the driver, imported into this process, and the loop it runs on.
 
-A driver is imported into the process that opens its environments -- the daemon's, a run's, a
-worker's -- the first time that process asks something of it (:mod:`.loaded`), with what it
-depends on installed first, and made there. There is one :class:`Host` of a driver per
-process, and so one driver made of it: what it holds -- the machines it is opening, a lock per
-name -- is held for every ask of it by this process. A process forked from one holding a host
-makes its own when it asks.
+A driver is imported into its process the first time something is asked of it (:mod:`.loaded`),
+with what it depends on installed first, and made there. There is one :class:`Host` of a driver
+per process, and so one driver made of it: what it holds -- the machines it is opening, a lock
+per name -- is held for every ask of it by this process. A process forked from one holding a
+host makes its own when it asks.
 
-Its methods are coroutines, and are called from wherever the process asks: a loop of the
-daemon's, one a thread opening a machine runs (`asyncio.run`), one a runtime is checked on.
+Its methods are coroutines, and are called from wherever the process asks.
 What a driver holds of the loop it is called on -- an :class:`asyncio.Lock` it made, a
 subprocess it started -- is that loop's alone, so every call of one driver is carried out on
 one loop of the host's own, run on a thread of its own, started with the first ask: the
@@ -16,8 +14,8 @@ caller awaits the call's outcome on its own loop. So a driver's methods are call
 concurrently, as :class:`~hmz.envdrivers.EnvDriver` says they may be, and always from the same
 loop.
 
-Cancelling an ask cancels the driver's own coroutine on that loop; one `open` the caller gave
-up whose machine came up regardless is closed. A line of progress the driver reports while it
+Cancelling an ask cancels the driver's own coroutine on that loop and waits for it to stop; a
+machine that came up regardless is closed first. A line of progress the driver reports while it
 opens a machine is handed to the callback the ask gave, on the host's thread. What the driver
 raises of the flow API's errors (:class:`~hmz.flows.EnvError`,
 :class:`~hmz.flows.ResourceUnmet`) is raised to the caller as it is; anything else as an
@@ -34,7 +32,7 @@ import inspect
 import logging
 import os
 import threading
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pydantic
 
@@ -50,13 +48,16 @@ from hmz.envdrivers import (
     Sandbox,
 )
 from hmz.envdrivers.bridge import BRIDGED, target
-from hmz.flows import EnvError, EnvUnavailable, ResourceUnmet
+from hmz.flows import EnvError, EnvUnavailable
 
+from .failing import failed, worded
+from .keeping import Kept, to_its_end
 from .loaded import made
 from .sites import prepared, site
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Mapping
+    from pathlib import Path
 
     from hmz.envdrivers import EnvDriver
 
@@ -66,25 +67,36 @@ __all__ = ["Host", "hosted", "stop_all"]
 
 _log = logging.getLogger(__name__)
 
+#: How many of a driver's calls may block a thread at once: an `open` waiting in a queue does
+#: for as long as the queue takes, and none may keep a `check` waiting for a thread.
+_THREADS = 256
 
-def _failed(error: BaseException) -> BaseException:
-    """What a caller is raised for an exception out of the driver."""
-    if isinstance(error, (EnvError, ResourceUnmet)):
-        return error
-    said = f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
-    return EnvError(said)
+
+class _Package(Protocol):
+    """What a host knows of a driver before it is found."""
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def root(self) -> Path: ...
 
 
 class Host:
-    """One driver, made in this process, and the loop every call of it is carried out on.
+    """One driver, made in this process, and the loop every call of it is carried out on."""
 
-    Attributes:
-      driver: The driver, as it was found.
-    """
+    def __init__(
+        self, driver: _Package, finds: Callable[[], Driver] | None = None
+    ) -> None:
+        """Initializes a host whose driver is made the first time it is asked something.
 
-    def __init__(self, driver: Driver) -> None:
-        """Initializes a host whose driver is made the first time it is asked something."""
-        self.driver = driver
+        Args:
+          driver: The driver as it was found, or with `finds`, its id and root alone.
+          finds: Finds the driver, each time it is to be made; it is made once.
+        """
+        self._id, self._root = driver.id, driver.root
+        self._finds = finds or (lambda: cast("Driver", driver))
+        self._kept = Kept()
         self._lock = threading.Lock()
         self._made: EnvDriver[Any] | None = None
         self._site = ""
@@ -110,13 +122,17 @@ class Host:
         """
         with self._lock:
             if self._made is None:
-                driver = self.driver
                 try:
+                    driver = self._finds()
                     site = prepared(driver)
                     self._made = made(driver)
-                except (OSError, ValueError) as why:
+                except BaseException as why:
+                    # What is said of loading it is one of these already, and needs no type.
+                    text = (
+                        why if isinstance(why, (OSError, ValueError)) else worded(why)
+                    )
                     raise EnvUnavailable(
-                        f"the env driver {driver.id} cannot be loaded: {why}"
+                        f"the env driver {self._id} cannot be loaded: {text}"
                     ) from why
                 self._site = str(site) if site is not None else ""
             loop = self._loop
@@ -125,10 +141,15 @@ class Host:
                 threading.Thread(
                     target=self._runs,
                     args=(loop,),
-                    name=f"hmz-envdriver-{self.driver.id}",
+                    name=f"hmz-envdriver-{self._id}",
                     daemon=True,
                 ).start()
             return self._made, loop
+
+    @property
+    def is_made(self) -> bool:
+        """Whether the driver is loaded and made already."""
+        return self._made is not None
 
     def unfenced(self, config: Mapping[str, Any]) -> bool | None:
         """Whether the driver declares that no machine of a runtime can fence what runs there.
@@ -151,7 +172,7 @@ class Host:
             said = cast("CanDeclareUnfenced[Any]", driver).unfenced(
                 _config(driver, config)
             )
-        except Exception:  # noqa: BLE001 -- a declaration that fails declares nothing
+        except (Exception, SystemExit):  # noqa: BLE001 -- one that fails declares nothing
             return None
         if inspect.iscoroutine(said):
             said.close()
@@ -160,7 +181,7 @@ class Host:
                 _log.warning(
                     "the env driver %s declares unfenced as a coroutine, which is read as "
                     "declaring nothing: make it a plain method",
-                    self.driver.id,
+                    self._id,
                 )
             return None
         return said if isinstance(said, bool) else None
@@ -179,10 +200,11 @@ class Host:
         try:
             if self._made is None:
                 try:
-                    self._made = made(self.driver, prepare=False)
-                except (OSError, ValueError):
+                    driver = self._finds()
+                    at = site(driver)
+                    self._made = made(driver, prepare=False)
+                except BaseException:  # noqa: BLE001 -- whatever importing it raises
                     return None
-                at = site(self.driver)
                 self._site = str(at) if at is not None else ""
             return self._made
         finally:
@@ -197,6 +219,7 @@ class Host:
         """
         self._lock = threading.Lock()
         self._made, self._loop = None, None
+        self._kept = Kept()
         self._carrying = set()
         self._pending = {}
 
@@ -222,6 +245,7 @@ class Host:
         is answered that the driver was let go of.
         """
         asyncio.set_event_loop(loop)
+        loop.set_default_executor(concurrent.futures.ThreadPoolExecutor(_THREADS))
         try:
             loop.run_forever()
         finally:
@@ -242,9 +266,7 @@ class Host:
 
     def _let_go(self) -> EnvUnavailable:
         """What a call the driver was let go of under answers."""
-        return EnvUnavailable(
-            f"the env driver {self.driver.id} was let go of under the call"
-        )
+        return EnvUnavailable(f"the env driver {self._id} was let go of under the call")
 
     # --- asking
 
@@ -252,14 +274,15 @@ class Host:
         self,
         asking: Callable[[EnvDriver[Any]], Coroutine[Any, Any, T]],
         *,
-        opening: bool = False,
+        given_up: Callable[[], Coroutine[Any, Any, None]] | None = None,
     ) -> T:
         """Carries out one call of the driver on the host's loop, and answers its outcome.
 
+        One that is cancelled is over before this is, unless it is cancelled again.
+
         Args:
           asking: What to call of the driver, given it.
-          opening: Whether it opens a machine, which is closed if it comes up after the call
-            was given up.
+          given_up: Undoes, on the host's loop, what a call that was cancelled did.
 
         Raises:
           EnvError: The flow API's error the driver raised, an `EnvError` saying what else it
@@ -284,15 +307,22 @@ class Host:
                     outcome,
                     error=self._let_go()
                     if self._loop is not loop
-                    else EnvError(f"the env driver {self.driver.id} gave the call up"),
+                    else EnvError(f"the env driver {self._id} gave the call up"),
                 )
             elif (why := task.exception()) is not None:
-                _settled(outcome, error=_failed(why))
+                _settled(outcome, error=failed(why))
             else:
                 _settled(outcome, result=task.result())
 
+        async def carried() -> T:
+            try:
+                return await asking(driver)
+            except (SystemExit, KeyboardInterrupt) as why:
+                # Either would end the loop, and every call of the driver with it.
+                raise failed(why) from why
+
         def start() -> None:
-            task = loop.create_task(asking(driver))
+            task = loop.create_task(carried())
             started.append(task)
             self._carrying.add(task)
             task.add_done_callback(landed)
@@ -305,39 +335,49 @@ class Host:
             return await asyncio.wrap_future(outcome)
         except asyncio.CancelledError:
 
-            def given_up() -> None:
-                if started:
-                    started[0].cancel()
+            async def stopping() -> None:
+                started[0].cancel()
+                await asyncio.wait(started)
+                if given_up is not None:
+                    await given_up()
 
-            with contextlib.suppress(RuntimeError):
-                loop.call_soon_threadsafe(given_up)
-            if opening:
-                outcome.add_done_callback(self._closed_late)
+            await self._on_loop(loop, stopping())
             raise
 
-    def _closed_late(self, answered: concurrent.futures.Future[Any]) -> None:
-        """Closes a machine whose `open` answered after it was given up."""
-        if answered.cancelled() or answered.exception() is not None:
-            return
-        box = answered.result()
-        if not isinstance(box, Sandbox) or not box.managed:
+    async def _on_loop(
+        self, loop: asyncio.AbstractEventLoop | None, does: Coroutine[Any, Any, None]
+    ) -> None:
+        """Does something on the host's loop, to its end even where whoever waits is cancelled.
+
+        Nothing where that loop is gone, and the calls carried out on it with it.
+        """
+        over = None
+        with contextlib.suppress(RuntimeError):  # The loop is closed.
+            over = loop and asyncio.run_coroutine_threadsafe(does, loop)
+        if loop is None or over is None:
+            does.close()
             return
         with self._lock:
-            driver, loop = self._made, self._loop
-        if driver is None or loop is None or loop.is_closed():
-            return
+            held = self._pending.setdefault(loop, set())
+            held.add(over)
+        over.add_done_callback(held.discard)
+        if loop.is_closed():
+            _settled(over)
+        with contextlib.suppress(EnvUnavailable):
+            await asyncio.shield(asyncio.wrap_future(over))
 
-        async def closing() -> None:
-            with contextlib.suppress(Exception):
-                await driver.close(box)
+    async def gives_back(self, handle: str) -> None:
+        """Takes a sandbox `open` answered down, unless another `open` answered it too."""
+        await self._on_loop(self._loop, self._kept.gives_back(handle))
 
-        with contextlib.suppress(RuntimeError):
-            asyncio.run_coroutine_threadsafe(closing(), loop)
+    async def closes_all(self) -> None:
+        """Takes down every managed sandbox `open` answered that was not closed since."""
+        await self._on_loop(self._loop, self._kept.closes_all())
 
     async def can(self) -> frozenset[str]:
         """What the driver does besides opening, closing and checking.
 
-        Each of `sweep`, `discover`, `exec` and `address` that it does.
+        Each of `sweep`, `discover`, `exec`, `address` and `unfenced` that it does.
         """
         driver, _ = await asyncio.to_thread(self._held)
         return frozenset(
@@ -347,6 +387,7 @@ class Host:
                 ("discover", CanDiscover),
                 ("exec", CanExec),
                 ("address", CanAddress),
+                ("unfenced", CanDeclareUnfenced),
             )
             if isinstance(driver, kind)
         )
@@ -354,7 +395,7 @@ class Host:
     async def schema(self) -> dict[str, Any]:
         """The JSON Schema of the driver's `Config`: the form a runtime is edited in."""
         driver, _ = await asyncio.to_thread(self._held)
-        return driver.config.model_json_schema()
+        return await asyncio.to_thread(driver.config.model_json_schema)
 
     async def validate(self, config: Mapping[str, Any]) -> dict[str, Any]:
         """A runtime's settings as the driver's `Config` reads them, reaching nothing.
@@ -369,7 +410,9 @@ class Host:
           EnvUnavailable: If they are not what the `Config` takes, saying why in its words.
         """
         driver, _ = await asyncio.to_thread(self._held)
-        return _config(driver, config).model_dump(mode="json", by_alias=True)
+        # On a thread, a validator being the driver's own code, which may take its time.
+        read = await asyncio.to_thread(_config, driver, config)
+        return read.model_dump(mode="json", by_alias=True)
 
     async def open(
         self,
@@ -385,12 +428,27 @@ class Host:
           config: The runtime's settings, its name under `name`.
           req: What the role asks; its `progress` is told each line the driver reports.
         """
+        up: list[str] = []
+
+        async def given_up() -> None:
+            while up:
+                await self._kept.gives_back(up.pop())
 
         async def opening(driver: EnvDriver[Any]) -> Sandbox:
             read = _config(driver, config)
             box = cast("object", await driver.open(read, req))
             if not isinstance(box, Sandbox):
                 raise EnvError(f"open answered {type(box).__name__}, not a Sandbox")
+            self._kept.keeps(driver, box)
+            up.append(box.handle)
+            try:
+                return spelled(driver, read, box)
+            except Exception:
+                # Nobody is told of it, so nobody else will close it.
+                await to_its_end(given_up())
+                raise
+
+        def spelled(driver: EnvDriver[Any], read: Config, box: Sandbox) -> Sandbox:
             if box.target == BRIDGED:
                 if not isinstance(driver, CanExec):
                     raise EnvError(
@@ -398,9 +456,7 @@ class Host:
                     )
                 box = box.model_copy(
                     update={
-                        "target": target(
-                            self.driver.root, self._site, read.name, box.handle
-                        )
+                        "target": target(self._root, self._site, read.name, box.handle)
                     }
                 )
             # Read again from what the driver set alone, as JSON holds it: a field of
@@ -409,13 +465,13 @@ class Host:
                 box.model_dump(mode="json", exclude_unset=True)
             )
 
-        return await self._call(opening, opening=True)
+        return await self._call(opening, given_up=given_up)
 
     async def close(self, box: Sandbox) -> None:
         """Takes a machine `open` brought up down."""
 
         async def closing(driver: EnvDriver[Any]) -> None:
-            await driver.close(box)
+            await self._kept.closes(driver, box)
 
         await self._call(closing)
 
@@ -456,7 +512,7 @@ class Host:
             found = (
                 await finding.discover(source) if source else await finding.discover()
             )
-            return [one.model_dump(mode="json") for one in found]
+            return [one.model_dump(mode="json", by_alias=True) for one in found]
 
         return await self._call(discovering)
 
@@ -479,7 +535,7 @@ class Host:
             said = cast("object", await driver.address(address))
             if not isinstance(said, Config):
                 raise EnvError(f"address answered {type(said).__name__}, not a Config")
-            return said.model_dump(mode="json")
+            return said.model_dump(mode="json", by_alias=True)
 
         return await self._call(addressing)
 

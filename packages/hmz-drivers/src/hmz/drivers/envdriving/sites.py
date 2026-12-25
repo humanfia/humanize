@@ -17,6 +17,7 @@ driver asks only this of it.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import json
@@ -24,16 +25,21 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 from typing import TYPE_CHECKING
+
+import psutil
 
 from hmz.drivers._internal.places import cache
 
 from .finding import DIRECTORIES, Driver
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
+    from hmz.drivers._internal.peer import Cancelled
     from hmz.drivers.manifest import EnvDriver, HarnessDriver
 
 __all__ = ["prepared", "site"]
@@ -41,6 +47,9 @@ __all__ = ["prepared", "site"]
 #: How long installing what a driver depends on is given: wheels of a few hundred
 #: megabytes, over a slow link, and never forever.
 _PATIENCE = 900.0
+
+#: How often an install that can be given up looks whether it was.
+_LOOKS = 0.05
 
 
 def site(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
@@ -67,17 +76,20 @@ def site(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
     return cache() / DIRECTORIES[said.type] / said.id / digest[:16] / "site"
 
 
-def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
+def prepared(
+    driver: Driver | EnvDriver | HarnessDriver, given_up: Cancelled | None = None
+) -> Path | None:
     """What a driver depends on, installed where it is not yet.
 
     Args:
       driver: The env driver, or a harness driver's manifest.
+      given_up: Ends the installing once it is set, leaving nothing of it running.
 
     Returns:
       Its :func:`site`, there, or None for one that depends on nothing.
 
     Raises:
-      OSError: If `uv` is not there, or cannot install them.
+      OSError: If `uv` is not there, or cannot install them, or it was given up.
     """
     said = driver.manifest if isinstance(driver, Driver) else driver
     at = site(said)
@@ -94,7 +106,7 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
     beside = held.parent / f".{held.name}.{uuid.uuid4().hex}"
     try:
         try:
-            done = subprocess.run(
+            done = _run(
                 [
                     uv,
                     "pip",
@@ -106,12 +118,8 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
                     str(beside / at.name),
                     *said.dependencies,
                 ],
-                cwd=held.parent,  # Never read project configuration from the working directory.
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=_PATIENCE,
+                held.parent,
+                given_up,
             )
         except subprocess.TimeoutExpired:
             raise OSError(
@@ -133,3 +141,56 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
     finally:
         shutil.rmtree(beside, ignore_errors=True)
     return at
+
+
+def _run(
+    argv: Sequence[str], cwd: Path, given_up: Cancelled | None
+) -> subprocess.CompletedProcess[str]:
+    """Runs an install to its end, or ends it and every process it started.
+
+    Raises:
+      OSError: If it was given up, or cannot be started.
+      subprocess.TimeoutExpired: If it took too long.
+    """
+    gives_up_at = time.monotonic() + _PATIENCE
+    looks = _PATIENCE if given_up is None else _LOOKS
+    with subprocess.Popen(
+        argv,
+        cwd=cwd,  # Never read project configuration from the working directory.
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as process:
+        try:
+            while True:
+                try:
+                    out, err = process.communicate(timeout=looks)
+                except subprocess.TimeoutExpired:
+                    if given_up:
+                        raise OSError("installing it was given up") from None
+                    if time.monotonic() >= gives_up_at:
+                        raise
+                else:
+                    return subprocess.CompletedProcess(
+                        argv, process.returncode, out, err
+                    )
+        except BaseException:
+            _ends(process.pid)
+            raise
+
+
+def _ends(pid: int) -> None:
+    """Kills a process and all below it, waiting until they are gone."""
+    kin: list[psutil.Process] = []
+    with contextlib.suppress(psutil.Error):
+        kin.append(psutil.Process(pid))
+    # Grows as it goes: one that is stopped starts no more, so none is missed.
+    for one in kin:
+        with contextlib.suppress(psutil.Error):
+            one.suspend()
+            kin += one.children()
+    for one in kin:
+        with contextlib.suppress(psutil.Error):
+            one.kill()
+    psutil.wait_procs(kin, timeout=_LOOKS * 100)

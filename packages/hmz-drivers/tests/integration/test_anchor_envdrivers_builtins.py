@@ -1,0 +1,613 @@
+"""Humanize's own env drivers, each served by a process of its own, over the wire.
+
+What each reaches is a stand-in that runs commands here: a docker daemon that keeps its
+containers as files (:data:`DAEMON`), a swarm, a cluster, an ssh host and Apple's `container`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import tomllib
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from hmz.drivers.envdriving import finding
+from tests.support import doubles_anchor as doubles
+from tests.support.envdriver_process import Owner, request, until
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+BUILTINS = ("apple-container", "docker", "local", "slurm", "ssh", "swarm")
+
+#: Goes before the `docker` of :func:`doubles.fakes`, whose containers it lists: `ps`, and
+#: `inspect` of several. While a test holds the daemon, `run --detach` makes no container.
+DAEMON = """#!{python}
+import json, os, pathlib, sys, time
+kept = pathlib.Path(os.environ["FAKE_CONTAINERS"])
+args = sys.argv[1:]
+while args and args[0] in ("--host", "-H"):
+    args = args[2:]
+made = {{}}
+for one in kept.glob("*.json"):
+    try:
+        said = json.loads(one.read_text())
+    except (OSError, ValueError):
+        continue
+    made[said["Id"]] = said
+if args[0] == "ps":
+    given = zip(args, args[1:])
+    wanted = [one.removeprefix("label=") for flag, one in given if flag == "--filter"]
+    for id_, one in made.items():
+        labels = one["Config"]["Labels"]
+        if all(
+            key in labels and (not equals or labels[key] == value)
+            for key, equals, value in (each.partition("=") for each in wanted)
+        ):
+            print(id_)
+    sys.exit(0)
+if args[0] == "inspect" and args[1] != "--type":
+    print(json.dumps([made[one] for one in args[1:] if one in made]))
+    sys.exit(0)
+if args[:2] == ["run", "--detach"]:
+    pathlib.Path(os.environ["FAKE_HELD"] + ".seen").touch()
+    while os.path.exists(os.environ["FAKE_HELD"]):
+        time.sleep(0.01)
+os.execv({real!r}, ["docker", *sys.argv[1:]])
+"""
+
+
+class Daemon:
+    """A docker daemon of eight CPUs, and the containers it runs."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.fakes = doubles.fakes(tmp_path, monkeypatch)
+        self.hold = tmp_path / "held"
+        first = tmp_path / "daemon-bin"
+        first.mkdir()
+        # Under a name of its own, `docker` being what the stand-in answers as.
+        (first / "docker").write_text(
+            DAEMON.format(python=sys.executable, real=str(self.fakes.bin / "docker"))
+        )
+        (first / "docker").chmod(0o755)
+        monkeypatch.setenv("PATH", f"{first}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setenv("FAKE_CONTAINERS", str(self.fakes.kept))
+        monkeypatch.setenv("FAKE_HELD", str(self.hold))
+        said = {"ServerVersion": "27.0", "NCPU": 8, "MemTotal": 16 << 30}
+        self.fakes.answer("info", json.dumps(said))
+
+    def runs(self, name: str, labels: dict[str, str]) -> None:
+        """Has it run a container already."""
+        said = {
+            "Id": f"cid-{name}",
+            "Name": f"/{name}",
+            "Config": {"Labels": labels},
+            "State": {"Status": "running"},
+        }
+        (self.fakes.kept / f"{name}.json").write_text(json.dumps(said))
+
+    def names(self) -> list[str]:
+        return self.fakes.containers()
+
+    def labels(self, name: str) -> dict[str, str]:
+        said = json.loads((self.fakes.kept / f"{name}.json").read_text())
+        return said["Config"]["Labels"]
+
+
+@pytest.fixture
+def daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Daemon:
+    return Daemon(tmp_path, monkeypatch)
+
+
+type Starts = Callable[..., Owner]
+
+
+@pytest.fixture
+def starts(tmp_path: Path) -> Iterator[Starts]:
+    """Starts the process of one of Humanize's own drivers, and says its hello."""
+    owners: list[Owner] = []
+
+    def start(id_: str, **said: Any) -> Owner:
+        owner = Owner(tmp_path / f"stderr-{len(owners)}", **said)
+        owners.append(owner)
+        owner.hello(_root(id_), id_, _object(id_))
+        return owner
+
+    yield start
+    for owner in owners:
+        owner.kill()
+
+
+def _root(id_: str) -> Path:
+    (root,) = [
+        one.parent
+        for one in finding.builtin().glob("*/hmz.toml")
+        if tomllib.loads(one.read_text())["id"] == id_
+    ]
+    return root
+
+
+def _object(id_: str) -> str:
+    return tomllib.loads((_root(id_) / "hmz.toml").read_text())["driver"]["object"]
+
+
+@pytest.fixture
+def living() -> Iterator[int]:
+    """The pid of a process that lives through the test."""
+    process = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    yield process.pid
+    process.kill()
+    process.wait()
+
+
+@pytest.fixture
+def dead() -> int:
+    """The pid of a process that is gone."""
+    process = subprocess.Popen(["true"])
+    process.wait()
+    return process.pid
+
+
+def _work(tmp_path: Path) -> str:
+    at = tmp_path / "work"
+    at.mkdir(exist_ok=True)
+    return str(at)
+
+
+# ------------------------------------------------------------------------- each of them
+
+
+@pytest.mark.parametrize(
+    ("id_", "fields", "can"),
+    [
+        ("apple-container", {"image", "cpus", "memory"}, ["sweep"]),
+        ("docker", {"endpoint", "container", "gpus"}, ["sweep"]),
+        ("local", set[str](), []),
+        ("slurm", {"partition", "max_wait", "via"}, ["sweep"]),
+        ("ssh", {"host", "port", "identity_file"}, ["discover", "address"]),
+        ("swarm", {"endpoint", "nodes", "gpu_resource"}, ["sweep"]),
+    ],
+)
+def test_each_is_served(
+    starts: Starts, id_: str, fields: set[str], can: list[str]
+) -> None:
+    """REQ-ENVDRV-005, REQ-ENVDRV-008, REQ-ENVDRV-019."""
+    with starts(id_) as owner:
+        said = owner.call("driver.info")
+        assert owner.call("driver.prepare") == {}
+        defaults = {"name": "m"} if id_ != "ssh" else {"name": "m", "host": "far"}
+        assert owner.call("env.validate", config=defaults) == {}
+        refused = owner.refused("env.validate", config={**defaults, "colour": "red"})
+        assert owner.call("env.unfenced", config=defaults) == {"unfenced": None}
+
+    assert said["id"] == id_
+    assert said["capabilities"] == can
+    form = said["config_schema"]["properties"]
+    assert fields <= form.keys()
+    assert form["name"]["readOnly"] is True
+    assert all("label" in form[one] and "order" in form[one] for one in fields)
+    assert refused.kind == "EnvUnavailable"
+    assert "colour" in refused.message
+
+
+def test_this_machine_is_opened_as_itself(starts: Starts) -> None:
+    here = {"name": ""}
+    with starts("local") as owner:
+        assert owner.call("env.check", config=here)["ok"] is True
+        box = owner.call(
+            "env.open", config=here, request=request(machine="", workdir="~/x")
+        )
+        assert (box["target"], box["workdir"], box["managed"]) == (
+            "local",
+            "~/x",
+            False,
+        )
+        # What it has is not said, which is not that it has nothing.
+        assert "resources" not in box
+        assert owner.call("env.close", sandbox=box) == {}
+
+
+def test_an_ssh_host_is_reached_found_and_addressed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, starts: Starts
+) -> None:
+    fakes = doubles.fakes(tmp_path, monkeypatch)
+    config = tmp_path / "config"
+    config.write_text("Host near far\n  User me\nHost *\n  Port 22\n")
+    with starts("ssh") as owner:
+        there = owner.call("env.address", address="me@far:2222")
+        assert (there["name"], there["host"], there["port"]) == ("", "far", 2222)
+        assert (
+            owner.refused("env.address", address="-oProxy=x").kind == "EnvUnavailable"
+        )
+
+        box = owner.call("env.open", config=there, request=request(machine=""))
+        assert box["target"].startswith("ssh://me@far:2222")
+        assert box["managed"] is False
+        said = owner.call("env.check", config=there)
+        assert said["ok"] is True
+        assert said["details"]["home"] == str(fakes.home)
+        assert said["resources"]["cpu_count"] > 0
+
+        found = owner.call("env.discover", source=str(config))["machines"]
+        assert [one["name"] for one in found] == ["near", "far"]
+        # What is found is a machine's settings as they are.
+        assert owner.call("env.validate", config=found[0]) == {}
+
+        fakes.fail(monkeypatch, "ssh", "no route")
+    with starts("ssh") as owner:
+        said = owner.call("env.check", config=there)
+        assert (said["ok"], said["message"]) == (False, "no route")
+
+
+# ------------------------------------------------------------------------------- docker
+
+
+def test_a_container_is_its_owners(
+    tmp_path: Path, daemon: Daemon, starts: Starts, living: int, dead: int
+) -> None:
+    """REQ-ENVDRV-014, REQ-ENVDRV-015, REQ-ENVDRV-021."""
+    machine = {"name": "m"}
+    asked = request(workdir=_work(tmp_path), cpu_count=2)
+    first = starts("docker", pid=living)
+    box = first.call("env.open", config=machine, request=asked)
+
+    (name,) = daemon.names()
+    marks = daemon.labels(name)
+    assert marks["humanize.pid"] == str(living) != str(first.process.pid)
+    assert marks["humanize"] == str(os.getuid())
+    assert marks["humanize.host"] == socket.gethostname()
+    assert box["target"].startswith(f"docker://{name}")
+    assert box["resources"] == {"cpu_count": 2, "gpu_count": 0, "gpu_memory": 0}
+
+    # Its process crashed, and its owner lives: it is swept by nobody.
+    first.kill()
+    with starts("docker") as other:
+        assert other.call("env.sweep", config=machine) == {}
+        assert daemon.names() == [name]
+        # And another process of the driver takes it down for its owner.
+        assert other.call("env.close", sandbox=box) == {}
+        assert daemon.names() == []
+
+        daemon.runs("left", {**marks, "humanize.pid": str(dead)})
+        assert other.call("env.sweep", config={"name": "other"}) == {}
+        assert daemon.names() == ["left"]
+        assert other.call("env.sweep", config=machine) == {}
+        assert daemon.names() == []
+
+
+def test_a_sweep_takes_down_what_a_dead_run_left_and_nothing_else(
+    daemon: Daemon, starts: Starts, dead: int, living: int
+) -> None:
+    """INV-ENVDRV-004, REQ-ENVDRV-015: 160 containers of random labels."""
+    seed = random.randrange(1 << 32)  # noqa: S311
+    rng = random.Random(seed)  # noqa: S311
+    me, here = str(os.getuid()), socket.gethostname()
+    with starts("docker") as owner:
+        for _ in range(8):
+            stay: list[str] = []
+            for at in range(20):
+                user = rng.choice((me, me, me, str(os.getuid() + 1), "", "me"))
+                host = rng.choice((here, here, here, f"{here}2", ""))
+                pid = rng.choice((dead, dead, living, os.getpid(), 1, "", "x", -1, 0))
+                provider = rng.choice(("m", "m", "m", "n"))
+                marks = {
+                    "humanize": user,
+                    "humanize.host": host,
+                    "humanize.pid": str(pid),
+                    "humanize.provider": provider,
+                }
+                for missing in rng.sample(sorted(marks), rng.choice((0, 0, 0, 1))):
+                    del marks[missing]
+                name = f"box-{at}"
+                daemon.runs(name, marks)
+                left = {
+                    "humanize": me,
+                    "humanize.host": here,
+                    "humanize.pid": str(dead),
+                    "humanize.provider": "m",
+                }
+                if marks != left:
+                    stay.append(name)
+            owner.call("env.sweep", config={"name": "m"})
+            assert daemon.names() == sorted(stay), f"seed {seed}"
+
+
+def test_the_last_gpu_goes_to_one_of_two_runs(
+    tmp_path: Path, daemon: Daemon, starts: Starts, living: int
+) -> None:
+    """REQ-ENVDRV-016, REQ-ENVDRV-010."""
+    machine = {"name": "m", "gpus": ["0"]}
+    pids = (os.getpid(), living)
+    owners = [starts("docker", pid=pid) for pid in pids]
+    for owner in owners:
+        owner.call("driver.info")
+    asked = [
+        owner.asks(
+            "env.open",
+            config=machine,
+            request=request(f"run-{at}", workdir=_work(tmp_path), gpu_count=1),
+        )
+        for at, owner in enumerate(owners)
+    ]
+    for one in asked:
+        assert one.answered.wait(60)
+
+    (name,) = daemon.names()
+    ((at, won),) = [each for each in enumerate(asked) if "result" in each[1].said]
+    assert won.answer()["resources"]["gpu_count"] == 1
+    refused = asked[1 - at].refusal()
+    assert (refused.code, refused.kind) == (409, "ResourceUnmet")
+    assert name in refused.message
+    assert str(pids[at]) in refused.message
+    assert daemon.labels(name)["humanize.gpus"] == "0"
+    for owner in owners:
+        owner.ended()
+    assert daemon.names() == []
+
+
+@pytest.mark.parametrize("ends", ["cancel", "end of input"])
+def test_a_container_given_up_as_it_starts_is_taken_down(
+    tmp_path: Path, daemon: Daemon, starts: Starts, ends: str
+) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
+    machine = {"name": "m"}
+    asked = request(workdir=_work(tmp_path))
+    with starts("docker") as owner:
+        daemon.hold.touch()
+        opening = owner.asks("env.open", config=machine, request=asked)
+        until(lambda: Path(f"{daemon.hold}.seen").exists())
+        if ends == "cancel":
+            opening.cancel()
+            # The daemon is making it still, so it is no time to say it is gone.
+            assert not opening.answered.wait(0.3)
+            daemon.hold.unlink()
+            assert opening.refusal().kind == "Cancelled"
+            assert daemon.names() == []
+            box = owner.call("env.open", config=machine, request=asked)
+            assert box.get("managed", True) is True
+            assert len(daemon.names()) == 1
+        else:
+            owner.ends_input()
+            daemon.hold.unlink()
+            assert owner.process.wait(30) == 0
+    assert daemon.names() == []
+
+
+def test_one_name_is_one_container_however_many_ask(
+    tmp_path: Path, daemon: Daemon, starts: Starts
+) -> None:
+    """REQ-ENVDRV-020."""
+    with starts("docker") as owner:
+        asked = [
+            owner.asks(
+                "env.open",
+                config={"name": "m"},
+                request=request(workdir=_work(tmp_path)),
+            )
+            for _ in range(4)
+        ]
+        boxes = [one.answer() for one in asked]
+        assert len(daemon.names()) == 1
+        assert all(one == boxes[0] for one in boxes)
+        others = owner.asks(
+            "env.open",
+            config={"name": "m"},
+            request=request("two", workdir=_work(tmp_path)),
+        )
+        assert others.answer()["handle"] != boxes[0]["handle"]
+        assert len(daemon.names()) == 2
+    # The input ended, and with it what was opened.
+    assert daemon.names() == []
+
+
+#: An owner: it has a sandbox opened, writes its driver's pid and waits to be killed.
+OWNING = """
+import json, os, subprocess, sys
+root, object_, workdir, says = sys.argv[1:]
+driver = subprocess.Popen(
+    [sys.executable, "-Pm", "hmz.drivers"],
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True,
+)
+def call(id_, method, **params):
+    said = {"jsonrpc": "2.0", "id": id_, "method": method, "params": params}
+    driver.stdin.write(json.dumps(said).encode() + b"\\n")
+    driver.stdin.flush()
+    return json.loads(driver.stdout.readline())
+call(1, "driver.hello", protocol="1",
+     owner={"pid": os.getpid(), "started": "2026-01-01T00:00:00Z"},
+     plugin={"id": "docker", "root": root, "format": "0", "object": object_})
+call(2, "env.open", config={"name": "m"},
+     request={"name": "a", "machine": "m", "role": "", "workdir": workdir})
+with open(says + ".new", "w") as said:
+    said.write(str(driver.pid))
+os.rename(says + ".new", says)
+driver.wait()
+"""
+
+
+@pytest.mark.parametrize("sent", ["SIGKILL", "SIGINT"])
+def test_the_container_of_an_owner_that_is_killed_goes_with_it(
+    tmp_path: Path, daemon: Daemon, sent: str
+) -> None:
+    """REQ-ENVDRV-020, REQ-ENVDRV-007."""
+    says = tmp_path / "driver-pid"
+    words = [str(_root("docker")), _object("docker"), _work(tmp_path), str(says)]
+    owner = subprocess.Popen(
+        [sys.executable, "-c", OWNING, *words], start_new_session=True
+    )
+    try:
+        until(says.exists)
+        driver = int(says.read_text())
+        assert len(daemon.names()) == 1
+        # As a terminal does it: the whole group, which the driver's process is not of.
+        os.killpg(owner.pid, signal.Signals[sent])
+        owner.wait(30)
+        until(lambda: daemon.names() == [])
+        until(lambda: not Path(f"/proc/{driver}").exists())
+    finally:
+        if owner.poll() is None:
+            os.killpg(owner.pid, signal.SIGKILL)
+            owner.wait()
+
+
+def test_a_docker_machine_is_checked_and_its_settings_held_to(
+    daemon: Daemon, starts: Starts
+) -> None:
+    """REQ-ENVDRV-019."""
+    with starts("docker") as owner:
+        said = owner.call("env.check", config={"name": "m", "cpus": 99})
+        assert said["details"]["version"] == "27.0"
+        assert said["resources"]["cpu_count"] == 8
+        assert said["details"]["short"] == ["it is to hand out 99 CPUs and has 8"]
+        twice = {"name": "m", "gpus": ["0", "0"]}
+        refused = owner.refused("env.validate", config=twice)
+        assert refused.kind == "EnvUnavailable"
+        assert "duplicate GPU specified" in refused.message
+    assert not Path(f"{daemon.hold}.seen").exists()
+
+
+# ------------------------------------------------------- a swarm, a cluster and a Mac
+
+
+@pytest.mark.parametrize("ends", ["cancel", "end of input"])
+def test_a_service_given_up_while_its_task_prepares_is_removed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    starts: Starts,
+    living: int,
+    ends: str,
+) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-014, REQ-ENVDRV-020."""
+    swarm = doubles.swarm(tmp_path, monkeypatch)
+    assert swarm.swarm is not None
+    machine = {"name": "m"}
+    asked = request(workdir=_work(tmp_path))
+    with starts("swarm", pid=living) as owner:
+        swarm.hold()
+        opening = owner.asks("env.open", config=machine, request=asked)
+        until(lambda: swarm.services() != [])
+        (service,) = swarm.services()
+        spec = json.loads((swarm.swarm / f"{service}.json").read_text())["Spec"]
+        assert spec["Labels"]["humanize.pid"] == str(living)
+        assert "ok" in owner.call("env.check", config=machine)
+        assert not opening.answered.is_set()
+        if ends == "cancel":
+            opening.cancel()
+            assert opening.refusal().kind == "Cancelled"
+            assert swarm.services() == []
+            swarm.release()
+            box = owner.call("env.open", config=machine, request=asked)
+            assert len(swarm.services()) == 1
+            assert owner.call("env.close", sandbox=box) == {}
+        else:
+            owner.ends_input()
+            assert owner.process.wait(30) == 0
+    assert swarm.services() == []
+
+
+@pytest.mark.parametrize("ends", ["cancel", "end of input"])
+def test_a_job_given_up_in_its_queue_is_cancelled(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    starts: Starts,
+    living: int,
+    ends: str,
+) -> None:
+    """REQ-ENVDRV-005, REQ-ENVDRV-012, REQ-ENVDRV-014, REQ-ENVDRV-020."""
+    fakes = doubles.slurm(tmp_path, monkeypatch)
+    pending = tmp_path / "fake-slurm" / "pending"
+    pending.touch()
+    machine = {"name": "m"}
+    asked = request(workdir=_work(tmp_path))
+
+    def jobs() -> list[str]:
+        said = subprocess.run(
+            [str(fakes.bin / "squeue")], capture_output=True, text=True, check=True
+        )
+        return said.stdout.splitlines()
+
+    with starts("slurm", pid=living) as owner:
+        opening = owner.asks("env.open", config=machine, request=asked)
+        until(lambda: len(opening.progress) > 0)
+        assert "waiting for a node" in opening.progress[0]
+        (job,) = jobs()
+        assert f"humanize.pid={living}&" in job
+        assert owner.call("env.check", config=machine)["ok"] is True
+        assert not opening.answered.is_set()
+        if ends == "cancel":
+            opening.cancel()
+            assert opening.refusal().kind == "Cancelled"
+            until(lambda: jobs() == [], 10)
+            pending.unlink()
+            box = owner.call("env.open", config=machine, request=asked)
+            assert box["target"].startswith("slurm://")
+            assert owner.call("env.close", sandbox=box) == {}
+        else:
+            owner.ends_input()
+            assert owner.process.wait(30) == 0
+    until(lambda: jobs() == [], 10)
+
+
+def test_an_apple_container_is_its_owners_and_goes_with_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, starts: Starts, living: int
+) -> None:
+    """REQ-ENVDRV-014, REQ-ENVDRV-016, REQ-ENVDRV-020."""
+    fakes = doubles.fakes(tmp_path, monkeypatch)
+    status = {"status": "running", "host": {"cpus": 4}, "server": {"version": "1.0"}}
+    fakes.answer("system status", json.dumps(status))
+    fakes.answer("list", "[]")
+    machine = {"name": "m"}
+    with starts("apple-container", pid=living) as owner:
+        assert owner.call("env.check", config=machine)["message"] == "1.0"
+        box = owner.call(
+            "env.open",
+            config=machine,
+            request=request(workdir=_work(tmp_path), cpu_count=2),
+        )
+        assert box["target"].startswith("apple-container://humanize-m-box-")
+        (ran,) = [one for one in fakes.calls("container") if "--detach" in one]
+        assert f"humanize.pid={living}" in ran
+        # Held against another run while it asks what is left: one after the other.
+        short = owner.refused(
+            "env.open",
+            config=machine,
+            request=request("two", workdir=_work(tmp_path), gpu_count=1),
+        )
+        assert short.kind == "ResourceUnmet"
+        assert not [one for one in fakes.calls("container") if one[0] == "delete"]
+    (deleted,) = [one for one in fakes.calls("container") if one[0] == "delete"]
+    assert deleted[-1] == f"cid-{box['handle']}"
+
+
+def test_processes_of_one_machine_wait_for_each_other(
+    tmp_path: Path, daemon: Daemon, starts: Starts
+) -> None:
+    """REQ-ENVDRV-016."""
+    machine = {"name": "m", "max_containers": 1}
+    owners = [starts("docker") for _ in range(2)]
+    daemon.hold.touch()
+    first = owners[0].asks(
+        "env.open", config=machine, request=request("a", workdir=_work(tmp_path))
+    )
+    until(lambda: Path(f"{daemon.hold}.seen").exists())
+    second = owners[1].asks(
+        "env.open", config=machine, request=request("b", workdir=_work(tmp_path))
+    )
+    # The first is not marked yet, so what is left is not to be read yet either.
+    threading.Event().wait(0.3)
+    assert not second.answered.is_set()
+    daemon.hold.unlink()
+
+    assert first.answer()["target"].startswith("docker://humanize-m-box-")
+    assert second.refusal().kind == "ResourceUnmet"
+    for owner in owners:
+        owner.ended()

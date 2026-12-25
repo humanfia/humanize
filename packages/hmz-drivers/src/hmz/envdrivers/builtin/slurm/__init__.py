@@ -289,17 +289,9 @@ class SlurmDriver:
                         python=config.python,
                         via=config.via,
                         sbatch_args=config.run_args,
-                        labels={
-                            **sharing.labels(
-                                provider,
-                                req.role,
-                                share,
-                                {**req.labels, NAME: req.name},
-                            ),
-                            # The process this host opens machines for, which outlives a
-                            # host of it that died and was started again.
-                            sharing.PID: _opener(),
-                        },
+                        labels=sharing.labels(
+                            provider, req.role, share, {**req.labels, NAME: req.name}
+                        ),
                         placing=float(config.max_wait) if config.max_wait else None,
                     ).create()
                 except ValueError as error:
@@ -539,11 +531,6 @@ async def _placed(
             )
         await asyncio.sleep(pause)
         pause = min(pause * 2, POLL_MOST)
-
-
-def _opener() -> str:
-    """The process machines are opened for: this one, which the driver is imported into."""
-    return str(os.getpid())
 
 
 def _cancelled(job: str) -> None:

@@ -148,6 +148,8 @@ jobs:
               - tests/support/daemon/**
               - tests/support/doubles_agents.py
               - tests/support/doubles_anchor.py
+              - tests/support/envdriver_process.py
+              - protocol/envdriver/openrpc.json
               - tests/e2e/harnessdrivers/**
               - docs/builder/harness-drivers.md
             integration-core:

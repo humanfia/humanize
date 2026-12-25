@@ -18,7 +18,7 @@ runtime (:mod:`hmz.envdrivers.sharing`): what its running containers already hol
 their labels, what the role asks is checked against what is left, and the container that takes
 it is running -- labelled with what it took -- before the next run is let ask. A run that died
 without taking its containers down leaves them labelled with its host and its process -- the
-hmz process this driver is imported into -- and the next run to ask the runtime takes down any whose
+one that had this driver's started -- and the next run to ask the runtime takes down any whose
 process is gone (:meth:`DockerDriver.sweep`, and again before it counts what is held). A daemon
 that stops answering is given up on rather than waited for, as a daemon that cannot be
 reached; a container it goes on to make after all is looked for by its name, and taken down
@@ -66,6 +66,7 @@ from hmz.envdrivers import (
     hints,
     sharing,
 )
+from hmz.envdrivers._owner import owner
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping, Sequence
@@ -609,10 +610,10 @@ def _removed(endpoint: Endpoint, name: str, *, mine: bool) -> None:
 def _opener() -> str:
     """The process a container is labelled as brought up by: the one that opened it.
 
-    The process of Humanize's this driver is imported into -- the daemon, a run -- which
-    works in the container for as long as it lives.
+    The process of Humanize's that had this one started -- the daemon, a run -- which works in
+    the container for as long as it lives.
     """
-    return str(os.getpid())
+    return str(owner())
 
 
 def _held(endpoint: Endpoint, where: str, provider: str) -> list[sharing.Allocation]:
@@ -649,6 +650,8 @@ class DockerDriver:
         self._open: dict[str, Sandbox] = {}
         #: The containers this process brought up, by handle: what takes each down.
         self._made: dict[str, Docker] = {}
+        #: Held while a container is opened, by the name it is asked for under.
+        self._opening: dict[str, asyncio.Lock] = {}
 
     async def open(self, config: DockerConfig, req: OpenRequest) -> Sandbox:
         """Starts a container of its own for a role, or finds the running one named.
@@ -659,9 +662,11 @@ class DockerDriver:
             names is not running, or the workdir is under a home on a daemon elsewhere.
           EnvConnectionError: If the daemon cannot be asked, or does not answer in time.
         """
-        known = self._open.get(req.name)
-        if known is not None:
-            return known
+        async with self._opening.setdefault(req.name, asyncio.Lock()):
+            known = self._open.get(req.name)
+            return known or await self._opened(config, req)
+
+    async def _opened(self, config: DockerConfig, req: OpenRequest) -> Sandbox:
         where = _spelled(config)
         endpoint = _endpoint(config)
         workdir = _workdir(req.workdir, endpoint)
@@ -730,9 +735,10 @@ class DockerDriver:
 
     async def close(self, sandbox: Sandbox) -> None:
         """Takes a container it started down, leaving the workdir; leaves a named one be."""
-        self._open = {
-            key: one for key, one in self._open.items() if one.handle != sandbox.handle
-        }
+        for name, one in list(self._open.items()):
+            if one.handle == sandbox.handle:
+                del self._open[name]
+                self._opening.pop(name, None)
         if not sandbox.managed:
             return
         docker = self._made.pop(sandbox.handle, None)
@@ -836,10 +842,7 @@ def _brought_up(
         gpus=share.gpus,
         runtime=config.runtime or None,
         run_args=(*(TRACING if "ptrace" in req.needs else ()), *config.run_args),
-        labels={
-            **sharing.labels(provider, req.role, share, req.labels),
-            sharing.PID: _opener(),
-        },
+        labels=sharing.labels(provider, req.role, share, req.labels),
     ).create()
     try:
         with _unanswered(endpoint, name):
