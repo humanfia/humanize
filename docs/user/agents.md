@@ -37,6 +37,8 @@ Cursor became Grok Build in late 2026. `cursor-agent` runs either Cursor's own C
 
 `kimi` needs Kimi Code 2.7.0 or later (tested with 2.9.1). With an older version, the first turn fails with a message that gives the command to upgrade.
 
+Humanize detects OpenCode 1.x and 2.x on the machine running the agent. With OpenCode 2, each turn uses a private server in the session's workspace, under the same permissions as the CLI. OpenCode 2 supports file attachments but not `run --command` or `--pure`. MiMo Code uses its own CLI options independently of the installed OpenCode version.
+
 `litellm` is a bare model with no shell or files, not a coding agent. See [Gateways, LiteLLM and custom CLIs](gateways.md) to use it or to add any other CLI that speaks the Agent Client Protocol.
 
 After installing an agent, sign in once in its own CLI or add an account in Humanize. See [Accounts](accounts.md).

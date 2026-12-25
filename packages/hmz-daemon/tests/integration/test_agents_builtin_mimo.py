@@ -122,8 +122,17 @@ def test_a_turn_is_mimo_run_with_the_prompt_on_stdin(
 
 
 def test_the_next_turn_resumes_the_session_it_was_given(
-    spawner: Spawner, tmp_path: Path
+    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """REQ-HRNDRV-007: verify the selected session before resuming it."""
+
+    def export(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert argv[-2:] == ["export", "ses-9"]
+        return subprocess.CompletedProcess(argv, 0, '{"info":{"id":"ses-9"}}', "")
+
+    monkeypatch.setattr(
+        "hmz.harnessdrivers.builtin.opencode.opencode_agent.run", export
+    )
     spawner.answering(_turn(session_id="ses-9"))
     session = _mimo().new(tmp_path)
     session("one")
@@ -154,12 +163,14 @@ def test_a_fence_is_its_own_table_and_its_own_flag(
 def test_a_fence_that_writes_nothing_withholds_the_edit_and_keeps_the_shell(
     spawner: Spawner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """REQ-HRNDRV-006: MiMo gates its notebook editor independently."""
     monkeypatch.setattr(fence, "enforceable", fenceable)
     _mimo(fence=Fence(read=("/",), online=False)).new(tmp_path)("go")
     proc = spawner.last
     assert proc.args[-1] == "--dangerously-skip-permissions"
     assert _permitted(proc.environ) == {
         "edit": "deny",
+        "notebook_edit": "deny",
         "bash": "allow",
         "webfetch": "deny",
         "websearch": "deny",

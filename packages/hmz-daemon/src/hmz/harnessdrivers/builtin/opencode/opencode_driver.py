@@ -20,6 +20,7 @@ from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
     OpencodeSession,
+    standalone,
 )
 from hmz.harnessdrivers.builtin.opencode.opencode_listed import listed
 from hmz.harnessdrivers.builtin.opencode.opencode_profile import PROFILE
@@ -68,7 +69,10 @@ def read_models(profile: Profile, run: Callable[..., str]) -> list[Model]:
         said = run(["models", "--verbose"])
     except ValueError:
         # A build with no `--verbose` refuses it; asked plainly, it lists names alone.
-        said = run(["models"])
+        args = ["models"]
+        if profile.name == "opencode" and standalone(run(["--version"])):
+            args.append("--standalone")
+        said = run(args)
     found: dict[str, Model] = {}
     named = ""
     decoder = json.JSONDecoder()
