@@ -1,0 +1,420 @@
+use std::fs::{self, File};
+use std::os::fd::AsRawFd;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+
+use async_trait::async_trait;
+use hmz_wire::{Call, Peer, PeerConfig, Serve};
+use serde_json::json;
+use tokio::sync::mpsc;
+
+use super::*;
+use crate::api::DaemonApp;
+use crate::session::{Carried, Reach, Sessions};
+
+struct Daemon {
+    root: tempfile::TempDir,
+    app: Arc<DaemonApp>,
+}
+
+/// What came down a link, by method.
+type Asked = mpsc::UnboundedReceiver<(String, Value)>;
+
+/// The far end of a link: answers `{}` to every call, and keeps it.
+struct Far(mpsc::UnboundedSender<(String, Value)>);
+
+impl Serve for Far {
+    fn serve(&self, call: Call) {
+        let _ = self.0.send((call.method.clone(), json!(call.params)));
+        call.answer(json!({"ok": true}));
+    }
+}
+
+impl Daemon {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let app = DaemonApp::new(Places::under(root.path()));
+        fs::create_dir_all(app.places.machine.join("hosts")).unwrap();
+        Self { root, app }
+    }
+
+    fn hosts(&self) -> &Arc<Hosts> {
+        &self.app.hosts
+    }
+
+    fn session(&self, reach: Option<Reach>) -> (Arc<Session>, Peer, Asked) {
+        let (near, far) = tokio::io::duplex(1 << 20);
+        let carried = Carried {
+            reach,
+            ..Carried::local()
+        };
+        let session = Sessions::admit(&self.app, tokio::io::split(near), carried, || true);
+        let (says, asked) = mpsc::unbounded_channel();
+        let (from, to) = tokio::io::split(far);
+        let far = Peer::new(from, to, PeerConfig::SESSION, Arc::new(Far(says)));
+        (session.unwrap(), far, asked)
+    }
+
+    /// Dials as a runner of a slot, and is taken on.
+    fn dials(&self, slot: &str, version: &str) -> (Peer, Asked) {
+        let (session, far, asked) = self.session(None);
+        let said = json!({
+            "workspace": "/work", "slot": slot, "pid": 1, "started": "", "protocol": "4.16.0",
+            "version": version,
+        });
+        self.hosts().hello(&session, &said).unwrap();
+        (far, asked)
+    }
+
+    fn record(&self, slot: &str, said: &Value) -> (PathBuf, File) {
+        let record = self.app.places.host_record("/work", slot);
+        fs::write(&record, said.to_string()).unwrap();
+        let lock = File::create(format!("{}.lock", record.display())).unwrap();
+        (record, lock)
+    }
+}
+
+/// Holds the lock a runner holds while it runs.
+fn runs(lock: &File) {
+    // SAFETY: the descriptor is this file's, open for as long as the call.
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
+}
+
+fn left(state: &str, status: Value) -> Value {
+    let now = std::time::SystemTime::now().duration_since(std::time::SystemTime::UNIX_EPOCH);
+    json!({
+        "pid": 0, "started": now.unwrap().as_secs_f64(), "workspace": "/work", "slot": "",
+        "state": state, "status": status,
+    })
+}
+
+/// Keeps what it is asked to settle, `held` being what must have gone by then.
+#[derive(Default)]
+struct Settled {
+    all: Mutex<Vec<(String, String, Option<i64>)>>,
+    held: Mutex<Option<std::process::Child>>,
+}
+
+#[async_trait]
+impl Settling for Settled {
+    async fn settles(
+        &self,
+        workspace: &str,
+        slot: &str,
+        status: Option<i64>,
+    ) -> anyhow::Result<()> {
+        if let Some(mut held) = lock(&self.held).take() {
+            held.wait()?;
+        }
+        let said = (workspace.to_owned(), slot.to_owned(), status);
+        lock(&self.all).push(said);
+        Ok(())
+    }
+}
+
+/// REQ-DAEMON-026: a runner that ended well leaves nothing to settle; one that did not has its
+/// runs settled, and only then its record removed.
+#[tokio::test]
+async fn req_daemon_026_what_a_runner_left_is_settled() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    // With nobody to settle them, what is to be settled is still said.
+    let (record, _) = daemon.record("", &left("running", Value::Null));
+    hosts.settles(&record).await;
+    assert!(record.exists());
+
+    let settled = Arc::new(Settled::default());
+    hosts.settled_by(settled.clone());
+    for (said, status) in [
+        (left("ended", json!(0)), None),
+        (json!({"pid": 0, "earlier": true}), None),
+        (left("ended", json!(1)), Some(Some(1))),
+        (left("running", Value::Null), Some(None)),
+    ] {
+        let (record, _) = daemon.record("", &said);
+        hosts.settles(&record).await;
+        assert!(!record.exists(), "{said}");
+        let took = lock(&settled.all).pop();
+        assert_eq!(took.map(|one| one.2), status, "{said}");
+    }
+
+    let (record, lock_of) = daemon.record("", &left("running", Value::Null));
+    runs(&lock_of);
+    hosts.settles(&record).await;
+    assert!(record.exists(), "one that runs is let be");
+    drop(lock_of);
+    fs::remove_file(format!("{}.lock", record.display())).unwrap();
+    hosts.settles(&record).await;
+    assert!(!record.exists());
+    assert!(lock(&settled.all).is_empty());
+}
+
+/// A process group whose leader has ended, and the one program left in it.
+fn leaderless() -> (u32, std::process::Child) {
+    let mut leader = std::process::Command::new("true")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let left = std::process::Command::new("sleep")
+        .arg("600")
+        .process_group(leader.id() as i32)
+        .spawn()
+        .unwrap();
+    leader.wait().unwrap();
+    (leader.id(), left)
+}
+
+/// REQ-DAEMON-026: what a dead runner started is killed before its runs are settled.
+#[tokio::test(flavor = "multi_thread")]
+async fn req_daemon_026_what_a_dead_runner_started_is_killed() {
+    let daemon = Daemon::new();
+    let (pid, left_behind) = leaderless();
+    let mut said = left("running", Value::Null);
+    said["pid"] = json!(pid);
+    let settled = Arc::new(Settled::default());
+    *lock(&settled.held) = Some(left_behind);
+    daemon.hosts().settled_by(settled.clone());
+    let (record, _) = daemon.record("", &said);
+    // Its wait in `settles` is over only where it was killed.
+    let settles = daemon.hosts().settles(&record);
+    let within = tokio::time::timeout(Duration::from_secs(10), settles);
+    within.await.unwrap();
+    assert_eq!(lock(&settled.all).len(), 1);
+}
+
+/// REQ-DAEMON-026: only what is left of the runner's group is killed, not another program's that
+/// was given its number since.
+#[tokio::test]
+async fn req_daemon_026_a_number_given_again_is_left_alone() {
+    let daemon = Daemon::new();
+    let mut other = std::process::Command::new("sh")
+        .args(["-c", "sleep 600 & wait"])
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let mut said = left("running", Value::Null);
+    said["pid"] = json!(other.id());
+    let (record, _) = daemon.record("", &said);
+    daemon.hosts().settles(&record).await;
+    assert_eq!(other.try_wait().unwrap(), None);
+    super::starting::signal(other.id() as i32, libc::SIGKILL);
+    other.wait().unwrap();
+
+    // One that ran before the machine last started left nothing, whoever leads that group.
+    let (pid, mut other) = leaderless();
+    for started in [json!(1.0), Value::Null] {
+        said["pid"] = json!(pid);
+        said["started"] = started;
+        let (record, _) = daemon.record("", &said);
+        daemon.hosts().settles(&record).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(other.try_wait().unwrap(), None);
+    }
+    other.kill().unwrap();
+    other.wait().unwrap();
+}
+
+/// REQ-DAEMON-025: a slot an earlier build's process holds is not taken over.
+#[tokio::test]
+async fn req_daemon_025_an_earlier_build_keeps_its_slot() {
+    let daemon = Daemon::new();
+    let (_, lock_of) = daemon.record("", &json!({"pid": 4242}));
+    runs(&lock_of);
+    let why = daemon.hosts().opened("/work", "").await.err().unwrap();
+    let held = "these runs are held by an earlier Humanize (pid 4242); stop it with that version";
+    assert_eq!((why.code, why.message.as_str()), (409, held));
+}
+
+/// REQ-DAEMON-026: a folderless workspace is removed with its last host, unless something of it
+/// is recorded; a folder that is somebody's never is.
+#[tokio::test]
+async fn req_daemon_026_a_folderless_workspace_is_swept() {
+    let daemon = Daemon::new();
+    let places = &daemon.app.places;
+    let made = |kept: Option<PathBuf>| {
+        let at = places.nofolder().unwrap();
+        if let Some(kept) = kept {
+            let epic = crate::epic::under(&kept, Path::new(&at)).join("one");
+            fs::create_dir_all(epic).unwrap();
+        }
+        daemon.hosts().sweeps(&at);
+        Path::new(&at).exists()
+    };
+    assert!(!made(None));
+    assert!(made(Some(places.epics_dir())));
+    assert!(made(Some(places.chats_dir())));
+    let theirs = daemon.root.path().join("theirs");
+    fs::create_dir(&theirs).unwrap();
+    daemon.hosts().sweeps(theirs.to_str().unwrap());
+    assert!(theirs.exists());
+}
+
+/// Conversations that say what they are told, and fail as they begin where `fails`.
+struct Talks {
+    said: Mutex<Vec<String>>,
+    fails: bool,
+}
+
+#[async_trait]
+impl Conversations for Talks {
+    async fn before(&self, _: &str, slot: &str) -> Result<Vec<(String, String)>, RpcError> {
+        lock(&self.said).push(format!("before {slot}"));
+        if slot == "ai:00" {
+            return Err(RpcError::not_found("none such"));
+        }
+        Ok(Vec::new())
+    }
+    async fn after(&self, hosted: &Arc<Hosted>) -> anyhow::Result<()> {
+        lock(&self.said).push(format!("after {}", hosted.slot));
+        anyhow::ensure!(!self.fails, "no agent");
+        Ok(())
+    }
+    async fn again(&self, hosted: &Arc<Hosted>) -> anyhow::Result<()> {
+        lock(&self.said).push(format!("again {}", hosted.slot));
+        Ok(())
+    }
+    fn went(&self, slot: &str) {
+        lock(&self.said).push(format!("went {slot}"));
+    }
+}
+
+impl Talks {
+    fn new(fails: bool) -> Arc<Self> {
+        let said = Mutex::default();
+        Arc::new(Self { said, fails })
+    }
+
+    fn said(&self) -> Vec<String> {
+        std::mem::take(&mut *lock(&self.said))
+    }
+}
+
+impl Daemon {
+    /// Opens an Ai-chan slot whose runner is on its way, and has it dial.
+    async fn talks(&self, version: &str) -> (Result<Arc<Hosted>, RpcError>, Peer, Asked) {
+        let (_, lock_of) = self.record("ai:0a", &left("running", Value::Null));
+        runs(&lock_of);
+        let hosts = self.hosts().clone();
+        let opening = tokio::spawn(async move { hosts.opened("/work", "ai:0a").await });
+        let record = self.app.places.host_record("/work", "ai:0a");
+        while !lock(&self.hosts().state).waiting.contains_key(&record) {
+            tokio::task::yield_now().await;
+        }
+        let (far, asked) = self.dials("ai:0a", version);
+        (opening.await.unwrap(), far, asked)
+    }
+}
+
+/// REQ-DAEMON-025: Ai-chan's hosts are started with what keeps her conversations, which follows
+/// each while it is up.
+#[tokio::test]
+async fn req_daemon_025_hosts_of_ai_chan() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let refused = |said: Result<Arc<Hosted>, RpcError>| {
+        let why = said.err().unwrap();
+        (why.code, why.message)
+    };
+    let none = "There is no Ai-chan conversation ai:0a.".to_owned();
+    assert_eq!(refused(hosts.opened("/work", "ai:0a").await), (404, none));
+
+    let talks = Talks::new(false);
+    hosts.converses(talks.clone());
+    let none = (404, "none such".to_owned());
+    assert_eq!(refused(hosts.opened("/work", "ai:00").await), none);
+    assert_eq!(talks.said(), ["before ai:00", "went ai:00"]);
+
+    let (hosted, far, _asked) = daemon.talks("9999.0").await;
+    let hosted = hosted.unwrap();
+    assert_eq!(talks.said(), ["before ai:0a", "after ai:0a"]);
+    far.close();
+    assert!(hosts.outwaited(&hosted).await);
+    assert_eq!(talks.said(), ["went ai:0a"]);
+
+    // It is started again once it has gone, and an older one is taken up as it is.
+    let (hosted, far, _asked) = daemon.talks("0.0.0.dev1").await;
+    assert!(hosted.unwrap().older);
+    assert_eq!(talks.said(), ["before ai:0a", "again ai:0a"]);
+    far.close();
+
+    // One left running by an earlier daemon dials by itself.
+    let (_far, _asked) = daemon.dials("ai:0b", "9999.0");
+    while !talks.said().contains(&"again ai:0b".to_owned()) {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// REQ-DAEMON-025: a conversation that cannot begin closes the host started for it.
+#[tokio::test]
+async fn req_daemon_025_a_conversation_that_cannot_begin() {
+    let daemon = Daemon::new();
+    daemon.hosts().converses(Talks::new(true));
+    let (hosted, _far, mut asked) = daemon.talks("9999.0").await;
+    let why = hosted.err().unwrap();
+    let said = "Ai-chan could not start: no agent";
+    assert_eq!((why.code, why.message.as_str()), (409, said));
+    assert_eq!(asked.recv().await.unwrap().0, "close");
+}
+
+/// REQ-DAEMON-019: what an epic-scoped Ai-chan follows ends once another epic than hers starts.
+#[tokio::test]
+async fn req_daemon_019_another_epic_ends_a_scoped_subscription() {
+    let daemon = Daemon::new();
+    let (_runner, _asked) = daemon.dials("", "9999.0");
+    let hosted = daemon.hosts().get("/work", "").unwrap();
+    let reach = Reach {
+        id: 1,
+        scope: "epic".to_owned(),
+        workspace: Some("/work".to_owned()),
+        epic: Some("hers".to_owned()),
+    };
+    let (session, _far, mut told) = daemon.session(Some(reach));
+    let sub = Subscription::new(daemon.hosts(), session, hosted, false);
+    let run = |epic: &str| json!({"type": "run", "state": "running", "run": 1, "epic": epic});
+    sub.opened();
+    for epic in ["hers", "", "another", "hers"] {
+        sub.told(run(epic));
+    }
+    for said in [
+        run("hers"),
+        run(""),
+        json!({"type": "gone", "why": "out of Ai-chan's scope"}),
+    ] {
+        let (method, params) = told.recv().await.unwrap();
+        assert_eq!(method, "epic.event");
+        assert_eq!(params["message"], said);
+    }
+    assert!(sub.is_gone());
+    assert!(told.try_recv().is_err());
+}
+
+/// REQ-DAEMON-019: a start is let go of with the subscription that reserved it, but not while it
+/// is handed to its host.
+#[tokio::test]
+async fn req_daemon_019_a_reservation_goes_with_its_subscription() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let (_runner, _asked) = daemon.dials("", "9999.0");
+    let (record, _) = daemon.record("", &json!({"data": daemon.app.places.data}));
+    let hosted = hosts.get("/work", "").unwrap();
+    assert_eq!(hosted.record, record);
+    let (session, _far, _told) = daemon.session(None);
+    let subscribes = || Subscription::new(hosts, session.clone(), hosted.clone(), false);
+
+    let (one, two) = (subscribes(), subscribes());
+    hosts.reserves("attempt-1", &one).await.unwrap();
+    assert!(hosts.attempted("/work", "attempt-1"));
+    let why = hosts.handing("/work", "attempt-1", &two).err().unwrap();
+    assert_eq!(why.message, "attempt-1 is no start this frontend reserved.");
+    let handing = hosts.handing("/work", "attempt-1", &one).unwrap();
+    one.end("let go");
+    assert!(hosts.attempted("/work", "attempt-1"));
+    drop(handing);
+    assert!(!hosts.attempted("/work", "attempt-1"));
+
+    hosts.reserves("attempt-2", &two).await.unwrap();
+    two.dropped();
+    assert!(!hosts.attempted("/work", "attempt-2"));
+    let why = hosts.reserves("attempt-2", &two).await.err().unwrap();
+    assert_eq!(why.message, "This frontend has gone.");
+}

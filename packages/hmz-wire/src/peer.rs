@@ -223,6 +223,9 @@ struct State {
     serving: HashMap<String, CancellationToken>,
     waiting: VecDeque<(Vec<u8>, bool)>,
     size: usize,
+    /// How many bytes were ever queued, and how many of them were written.
+    queued: u64,
+    written: u64,
     /// Written out, then closed: nothing queued after this was set is sent.
     flushing: bool,
     why: Option<String>,
@@ -267,6 +270,12 @@ impl Peer {
     /// Waits for the session to close.
     pub async fn closed(&self) {
         self.0.closed.cancelled().await;
+    }
+
+    /// How many bytes this end was ever given to send, and how many of them went.
+    pub fn traffic(&self) -> (u64, u64) {
+        let state = self.0.lock();
+        (state.queued, state.written)
     }
 
     /// What the pipe said as it failed, where that is what closed the session.
@@ -410,6 +419,7 @@ impl Peer {
                 return;
             }
             state.size += line.len();
+            state.queued += line.len() as u64;
             state.waiting.push_back((line, told));
             let over = self.0.config.behind.is_some_and(|most| state.size > most);
             over.then(|| {
@@ -456,6 +466,7 @@ impl Peer {
                         self.closes(Some(why.to_string()));
                         break;
                     }
+                    self.0.lock().written += line.len() as u64;
                 }
                 (None, true) => {
                     self.closes(None);

@@ -1,12 +1,20 @@
 //! One epic subscription: a frontend this daemon attached to a host for one session.
 
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::Hosted;
+use super::figures::Figures;
+use super::{Hosted, Hosts};
 use crate::rpc::RpcError;
+use crate::seam::run::mono;
 use crate::session::{Session, lock};
+
+/// How often the figures of an epic are sent, at most.
+const FIGURING: Duration = Duration::from_secs(1);
+/// Why an epic-scoped Ai-chan's subscription ends once another epic starts on its host.
+const OUT_OF_SCOPE: &str = "out of Ai-chan's scope";
 
 type Ending = Box<dyn FnOnce() + Send>;
 
@@ -31,10 +39,18 @@ struct State {
     gone: bool,
     held: Vec<Value>,
     ending: Vec<Ending>,
+    /// Those of the epic told here, where its client asked for them.
+    figures: Option<Figures>,
 }
 
 impl Subscription {
-    pub fn new(session: Arc<Session>, hosted: Arc<Hosted>) -> Arc<Self> {
+    /// One of a session's, not attached yet, `figured` where its client asked for figures.
+    pub fn new(
+        hosts: &Hosts,
+        session: Arc<Session>,
+        hosted: Arc<Hosted>,
+        figured: bool,
+    ) -> Arc<Self> {
         let sub = session.numbered();
         let made = Arc::new(Self {
             tag: format!("{:x}/{sub}", Arc::as_ptr(&session) as usize),
@@ -42,7 +58,10 @@ impl Subscription {
             sub: sub.clone(),
             client: OnceLock::new(),
             attempt: Mutex::default(),
-            state: Mutex::default(),
+            state: Mutex::new(State {
+                figures: figured.then(|| hosts.figures()),
+                ..State::default()
+            }),
             session,
         });
         lock(&made.session.subs).insert(sub, made.clone());
@@ -71,21 +90,63 @@ impl Subscription {
     }
 
     /// Sends what the host told it so far, now that its client knows its `sub`.
-    pub fn opened(&self) {
+    pub fn opened(self: &Arc<Self>) {
         let mut state = lock(&self.state);
         state.open = true;
         for message in std::mem::take(&mut state.held) {
             self.sends(&mut state, message);
         }
+        let figured = state.figures.is_some() && !state.gone;
         self.settles(state);
+        if figured {
+            tokio::spawn(self.clone().figures());
+        }
+    }
+
+    /// Sends the figures of the epic as they change, for as long as this is open.
+    async fn figures(self: Arc<Self>) {
+        let mut last = None;
+        loop {
+            {
+                let mut state = lock(&self.state);
+                if state.gone {
+                    return;
+                }
+                let said = state.figures.as_mut().and_then(|one| one.said(mono()));
+                if let Some(said) = said.filter(|one| last.as_ref() != Some(one)) {
+                    last = Some(said.clone());
+                    self.sends(&mut state, said);
+                }
+            }
+            tokio::time::sleep(FIGURING).await;
+        }
+    }
+
+    /// Whether a message says another epic than the one it is held to has started.
+    fn strays(&self, message: &Value) -> bool {
+        let reach = self.session.reach.as_ref();
+        let epic = message["epic"].as_str().unwrap_or("");
+        message["type"] == "run"
+            && !epic.is_empty()
+            && reach.is_some_and(|one| one.scope == "epic" && one.epic.as_deref() != Some(epic))
     }
 
     /// Takes one message the host told this frontend.
     pub fn told(&self, message: Value) {
         let mut state = lock(&self.state);
+        if state.gone {
+            return;
+        }
+        if state.open && self.strays(&message) {
+            drop(state);
+            return self.end(OUT_OF_SCOPE);
+        }
+        if let Some(figures) = &mut state.figures {
+            figures.follows(&message, mono());
+        }
         if state.open {
             self.sends(&mut state, message);
-        } else if !state.gone {
+        } else {
             state.held.push(message);
         }
         self.settles(state);
@@ -152,6 +213,7 @@ impl Subscription {
             return;
         }
         state.held.clear();
+        state.figures = None;
         let ending = std::mem::take(&mut state.ending);
         drop(state);
         let mut subs = lock(&self.session.subs);
