@@ -143,7 +143,8 @@ hmz chat start -a claude/claude-haiku-4-5 '!git log --oneline'
 | Pi, Oh My Pi | Their commands, `/compact` | No | Yes, and `!!` runs a command without telling the model | No |
 | Kimi Code | `/compact` and its skills | No | No | No |
 | Qwen Code | Its commands | No | No | Yes |
-| OpenCode, MiMo Code | Their commands and skills | No | No | Yes |
+| OpenCode 1.x, MiMo Code | Their commands and skills | No | No | Yes |
+| OpenCode 2.x | No | No | No | Yes |
 
 Every other CLI, including LiteLLM, has no list of its own: Humanize passes each line to it as typed. "No" in the table means the same for that prefix.
 
