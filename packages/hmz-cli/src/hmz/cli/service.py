@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
 import re
@@ -11,31 +10,16 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from .tree import DONE, REFUSED, UNREAD, missing_plugin
+from hmz.cli._internal.reach import daemon as daemon_bin
 
-if TYPE_CHECKING:
-    from types import ModuleType
+from .ctl import missing_daemon
+from .tree import DONE, REFUSED, UNREAD
 
 __all__ = ["LABEL", "service"]
 
-#: The daemon's own process, handed off to by name: it ships with `hmz-daemon`.
-_SERVING = "hmz.daemon.serving"
-
 #: The launchd agent's label, and so its file's name.
 LABEL = "ai.humanfia.hmz.daemon"
-
-
-def _serving() -> ModuleType | None:
-    try:
-        return importlib.import_module(_SERVING)
-    except ModuleNotFoundError as missing:
-        from hmz.sdk.running import absent
-
-        if not absent(missing, _SERVING):
-            raise
-        return None
 
 
 def _hmz() -> Path:
@@ -282,10 +266,8 @@ def service(argv: list[str]) -> int:
 
     args = parser.parse_args(argv)
     if args.doing == "install":
-        if _serving() is None:
-            return missing_plugin(
-                "service install", "hmz-daemon", "daemon", as_json=args.json
-            )
+        if daemon_bin.found() is None:
+            return missing_daemon("service install", as_json=args.json)
         return _manage(install=True, as_json=args.json)
     if args.doing == "uninstall":
         return _manage(install=False, as_json=args.json)

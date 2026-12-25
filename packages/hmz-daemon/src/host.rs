@@ -104,25 +104,24 @@ impl HostManager {
     pub fn open_host(&self, places: &Places, workspace: &str, slot: &str) -> RpcResult {
         let mut hosts = self.hosts.lock().unwrap();
         let key = (workspace.to_owned(), slot.to_owned());
-        let entry = hosts
+        let _entry = hosts
             .entry(key)
             .or_insert_with(|| HostSlot::new(workspace.to_owned(), slot.to_owned()));
+        let started = utc_stamp();
+        let pid = std::process::id();
         let rec = json!({
             "workspace": workspace,
             "slot": slot,
-            "pid": std::process::id(),
-            "started": utc_stamp(),
+            "pid": pid,
+            "started": started,
+            "kind": "host",
             "protocol": crate::rpc::PROTOCOL_VERSION,
         });
         let record_path = places.host_record(workspace, slot);
         if let Ok(bytes) = serde_json::to_vec_pretty(&rec) {
             let _ = atomic_write(&record_path, &bytes, 0o600);
         }
-        Ok(json!({
-            "workspace": workspace,
-            "slot": slot,
-            "status": entry.status_json(),
-        }))
+        Ok(rec)
     }
 
     pub fn attach(&self, workspace: &str, slot: &str) -> Value {

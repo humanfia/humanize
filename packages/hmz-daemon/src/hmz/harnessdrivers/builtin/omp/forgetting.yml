@@ -1,5 +1,0 @@
-# What a turn of omp that keeps the CLI's own memory out is started with, as a `--config`
-# overlay: above the agent directory's config.yml and a project's .omp/config.yml alike, so
-# neither turns its memory back on.
-memory:
-  backend: "off"

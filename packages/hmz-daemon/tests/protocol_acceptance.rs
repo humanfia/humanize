@@ -97,7 +97,10 @@ impl IsolatedEnv {
         }
         let mut guard = DaemonGuard(child);
         guard.kill();
-        panic!("hmz-daemon did not bind {} within 5s", self.sock().display());
+        panic!(
+            "hmz-daemon did not bind {} within 5s",
+            self.sock().display()
+        );
     }
 }
 
@@ -197,7 +200,8 @@ fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
     let _daemon = env.spawn_foreground();
 
     // daemon.json conforms to daemon-record.schema.json
-    let rec: Value = serde_json::from_str(&std::fs::read_to_string(env.daemon_json()).unwrap()).unwrap();
+    let rec: Value =
+        serde_json::from_str(&std::fs::read_to_string(env.daemon_json()).unwrap()).unwrap();
     assert!(rec["pid"].as_i64().unwrap_or(0) > 0);
     assert_eq!(rec["protocol"].as_str(), Some("4.16.0"));
 
@@ -236,12 +240,18 @@ fn req_daemon_003_and_inv_daemon_003_idempotency_pbt() {
     assert!(client.hello().get("result").is_some());
 
     for i in 0..100u32 {
-        let key = format!("idem-pbt-{i:04}-{}", (i.wrapping_mul(2654435761u32).wrapping_add(17)) % 99991);
+        let key = format!(
+            "idem-pbt-{i:04}-{}",
+            (i.wrapping_mul(2654435761u32).wrapping_add(17)) % 99991
+        );
         let name = format!("dev{i}");
         let r1 = client.call("secrets.generate", json!({ "name": name, "idem": key }));
         assert!(r1.get("result").is_some(), "first generate failed: {r1}");
         let r2 = client.call("secrets.generate", json!({ "name": name, "idem": key }));
-        assert_eq!(r1["result"], r2["result"], "idempotent replay differed for {key}");
+        assert_eq!(
+            r1["result"], r2["result"],
+            "idempotent replay differed for {key}"
+        );
     }
 
     // Cross-method reuse -> 409
@@ -263,7 +273,10 @@ fn req_daemon_004_ingress_downgrade_preamble() {
     raw.send_raw(r#"{"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"protocol":"4.16.0","client":{"name":"x","kind":"cli"}}}"#);
     let mut buf = String::new();
     let n = raw.reader.read_line(&mut buf).unwrap_or(0);
-    assert_eq!(n, 0, "expected ingress socket close without preamble, got: {buf}");
+    assert_eq!(
+        n, 0,
+        "expected ingress socket close without preamble, got: {buf}"
+    );
 
     // Valid downgrade preamble -> session is non-trusted, `secrets.list` (scope: never) -> 403
     let mut degraded = RpcClient::connect(&env.ingress_sock());
@@ -323,10 +336,16 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
 
     // Legacy runtimes table auto-migrated away after write
     let toml_text = std::fs::read_to_string(env.settings_toml()).unwrap();
-    assert!(!toml_text.contains("[runtimes"), "legacy runtimes key remained in settings.toml");
+    assert!(
+        !toml_text.contains("[runtimes"),
+        "legacy runtimes key remained in settings.toml"
+    );
 
     // REQ-DAEMON-008: removing missing machine -> 404
-    let rm = client.call("machines.remove", json!({ "driver": "ssh", "name": "missing" }));
+    let rm = client.call(
+        "machines.remove",
+        json!({ "driver": "ssh", "name": "missing" }),
+    );
     assert_eq!(rm["error"]["code"].as_i64(), Some(404));
 
     // REQ-DAEMON-009: deprecated runtimes.list forwards to machines
@@ -397,13 +416,19 @@ fn req_daemon_005_010_to_014_016_placement_and_format1_plugins() {
         "hosts.open",
         json!({ "workspace": env.workspace.to_string_lossy() }),
     );
-    assert!(opened.get("result").is_some(), "hosts.open failed: {opened}");
+    assert!(
+        opened.get("result").is_some(),
+        "hosts.open failed: {opened}"
+    );
 
     let att = client.call(
         "epic.attach",
         json!({ "workspace": env.workspace.to_string_lossy() }),
     );
-    let sub = att["result"]["sub"].as_str().expect("sub missing").to_owned();
+    let sub = att["result"]["sub"]
+        .as_str()
+        .expect("sub missing")
+        .to_owned();
     let s1 = client.call("epic.start", json!({ "sub": sub, "task": "first" }));
     assert!(s1.get("result").is_some(), "first epic.start failed: {s1}");
     let s2 = client.call("epic.start", json!({ "sub": sub, "task": "second" }));

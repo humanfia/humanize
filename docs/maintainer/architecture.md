@@ -15,16 +15,18 @@ have the rest.
 | Path | Holds |
 | --- | --- |
 | `protocol/` | The contract: every interface Humanize offers, each in the standard spec of its kind, and every effect each unit has on the outside, in `effects.yaml`; nothing about how it is built. Code follows it; a file of `protocol/` changes only when a maintainer asked for it |
-| `packages/` | All 11 packages of the multi-language monorepo, flat under `packages/hmz-*`: 8 Python packages sharing the PEP 420 namespace `hmz` (`hmz`, `hmz-flowrt`, `hmz-coganchor`, `hmz-daemon`, `hmz-cli`, `hmz-tui`, `hmz-sdk-python` [PyPI `hmz-sdk`], `hmz-web` [which also holds the Web UI frontend and `@humanfia/hmz-web` vendor build]), the standalone Rust connector crate (`hmz-connector` [standalone `hmz-connector` binary published to GitHub Releases]), the JS SDK (`hmz-sdk-javascript` [`@humanfia/hmz-sdk`]), and the desktop app (`hmz-desktop`) |
-| `packages/hmz-coganchor/` | `coganchor`, one static Rust program plus its Python wheel wrapper: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; both shared, one per machine and user. The cog runs every turn of its machine at once, each held inside its own fence and answered its own credentials; a turn with no target is a plain one, and `procs.run` runs under a plain cog of its own, `coganchor cog --plain` ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the `hmz-coganchor` wheel at `packages/hmz-coganchor/src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
+| `packages/` | All 13 packages of the multi-language monorepo, flat under `packages/hmz-*`: 6 Python packages sharing the PEP 420 namespace `hmz` (`hmz`, `hmz-flowrt`, `hmz-cli`, `hmz-tui`, `hmz-sdk-python` [PyPI `hmz-sdk`], `hmz-web` [which also holds the Web UI frontend and `@humanfia/hmz-web` vendor build]), 5 standalone Rust crates (`hmz-daemon` [single static `hmz-daemon` binary], `hmz-coganchor` [`coganchor`], `hmz-connector` [`hmz-connector`], `hmz-envdrivers` [`hmz-envdriver-builtin`], `hmz-harnessdrivers` [`hmz-harnessdriver-builtin`]), the JS SDK (`hmz-sdk-javascript` [`@humanfia/hmz-sdk`]), and the desktop app (`hmz-desktop`) |
+| `packages/hmz-daemon/` | Pure Rust single-executable daemon (`hmz-daemon run | daemon | runner`): embeds `protocol/daemon/openrpc.json` at compile time, serves all 165 JSON-RPC methods over `daemon.sock`, `ingress.sock`, and `ai-<id>.sock`, supervises pure-protocol `format = "1"` plugins, and communicates with `coganchor controller` natively over Unix JSON-RPC 2.0 |
+| `packages/hmz-envdrivers/`, `packages/hmz-harnessdrivers/` | Standalone Rust pure-protocol built-in driver crates (`hmz-envdriver-builtin` for 6 env drivers; `hmz-harnessdriver-builtin` for 16 harness drivers), each shipping `format = "1"` `hmz.toml` manifests under `manifests/` and communicating over stdio NDJSON JSON-RPC 2.0 |
+| `packages/hmz-coganchor/` | Pure Rust `coganchor` binary (`coganchor controller`, `coganchor node`, `coganchor cog`, `coganchor anchor`), reached directly by `hmz-daemon` over `coganchor.sock` |
 | `packages/hmz-web/` | The web interface (`hmz web`): Python HTTP/WS bridge (`site.py`, `bridge.py`), its static frontend in `packages/hmz-web/src/hmz/web/static/` (also embedded by the desktop app), its JS tests in `packages/hmz-web/tests/`, and its third-party bundle build in `packages/hmz-web/vendor/` |
 | `packages/hmz-sdk-javascript/` | The standalone JavaScript/TypeScript RPC client `@humanfia/hmz-sdk`, with unit tests in `packages/hmz-sdk-javascript/tests/` |
 | `packages/hmz-desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on `packages/hmz-web/src/hmz/web/static/` beside the splash of `packages/hmz-desktop/ui/app`, and the pipes (`packages/hmz-desktop/src-tauri/`) that reach daemons by spawning `hmz connector stdio` |
 | `tests/` | The single root test directory ([where a test goes](tests.md)): `tests/support/` holds shared test infrastructure (`homes.py`, `standing.py`, `held.py`, `fakes.py`, `unit.py`, `integration.py`, `flows/`, doubles); `tests/integration/` holds cross-package integration tests and workspace-level governance tests; `tests/e2e/` holds end-to-end tests (real agents on real tasks, Playwright web tests in `tests/e2e/web/`, docs picture scenes in `tests/e2e/docs/`, example drivers in `tests/e2e/envdrivers/` and `tests/e2e/harnessdrivers/`), never run in CI. Single-package unit and integration tests live inside each `packages/<pkg>/tests/` |
-| `Cargo.toml` | The Cargo workspace of `packages/hmz-coganchor`, `packages/hmz-connector`, and `packages/hmz-desktop/src-tauri`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor` and `hmz-connector`, `desktop` for the app |
+| `Cargo.toml` | The Cargo workspace of `packages/hmz-daemon`, `packages/hmz-envdrivers`, `packages/hmz-harnessdrivers`, `packages/hmz-coganchor`, `packages/hmz-connector`, and `packages/hmz-desktop/src-tauri`: one `Cargo.lock`, one `target/`, and the profiles each is released with |
 | `docs/` | The documentation site |
 | `tools/` | The scripts maintainers run by hand: the CLI reference's writer and protocol version sync |
-| `pyproject.toml`, `uv.lock`, `conftest.py` | The uv workspace of the 8 Python packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree; and `conftest.py`, which loads `tests/support/{homes,unit,integration}.py` for `packages/*/tests/` and `tests/` |
+| `pyproject.toml`, `uv.lock`, `conftest.py` | The uv workspace of the 6 Python packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree; and `conftest.py`, which loads `tests/support/{homes,unit,integration}.py` for `packages/*/tests/` and `tests/` |
 | `package.json`, `pnpm-workspace.yaml` | The pnpm workspace of `packages/hmz-sdk-javascript`, `packages/hmz-web`, `packages/hmz-desktop` and `docs/`, on one `pnpm-lock.yaml` |
 
 Humanize ships no flow. Every flow lives in a repository of its own, listed in
@@ -43,32 +45,32 @@ texts), is not in it.
 
 | Path | States |
 | --- | --- |
-| `protocol/daemon/` | the Unix-socket-only daemon (`hmz ctl`): every method (`openrpc.json`), every notification and the local `ingress.sock` identity-downgrade preamble (`asyncapi.yaml`), `settings.toml` and the other files it keeps for other versions and tools (`schemas/*.schema.json`) |
+| `protocol/daemon/` | the Unix-socket-only Rust daemon (`hmz-daemon`): its CLI man page (`hmz-daemon.1.scd`), every method (`openrpc.json`), every notification and the local `ingress.sock` identity-downgrade preamble (`asyncapi.yaml`), `settings.toml` and the other files it keeps (`schemas/*.schema.json`) |
 | `protocol/coganchor/` | the `coganchor` program: its command lines (`coganchor.1.scd`), its controller's methods (`openrpc.json`), what its nodes say to each other (`node.proto`) |
 | `protocol/cli/` | one man page per command (`hmz.1.scd`, `hmz-<command>.1.scd`) and JSON schemas (`schemas/`) |
 | `protocol/web/` | every path `hmz web` serves (`openapi.yaml`) |
 | `protocol/connector/` | the unified standalone Rust transport connector (`hmz-connector`: `stdio`, `tcp`, `p2p`), bridging stdio to `daemon.sock` or dialing remote routes, terminating TLS 1.3 PSK over TCP and WebRTC + 5-media signaling against read-only `secrets.json`, and forwarding with the downgrade preamble to `ingress.sock` (`hmz-connector.1.scd`, `asyncapi.yaml`, `behavior.md`, `effects.yaml`) |
 | `protocol/tui/`, `protocol/desktop/` | the terminal interface and Humanize Desktop: their launch man pages (`hmz-tui.1.scd`, `hmz-desktop.1.scd`), behavioral contracts (`behavior.md`), and effects (`effects.yaml`); visual UI stays inside the black box |
-| `protocol/flow/` | the flow API `hmz.flows`, which a flow is written against, every public signature in `sdk/hmz/**/*.pyi`, and the `hmz.toml` of a ref to a flow, a flowverse or an env driver (`schemas/ref.schema.json`) |
+| `protocol/flow/` | the language-agnostic `format = "1"` Flow Worker protocol (`openrpc.json`, `asyncapi.yaml`, `schemas/flow.schema.json`, `schemas/ref.schema.json`) plus the optional Python authoring API `hmz.flows` (`sdk/hmz/**/*.pyi`) implemented by `hmz-flowrt` |
 | `protocol/sdk/` | the pure thin RPC Python SDK `hmz.sdk`, a client of the daemon that runs flows, every public signature in `sdk/hmz/**/*.pyi` (no `fakes` and no in-process `Private` daemon) |
 | `protocol/sdk-js/` | the JavaScript/TypeScript RPC client `@humanfia/hmz-sdk` (`sdk/index.d.ts`, `behavior.md`, `effects.yaml`) |
-| `protocol/envdriver/` | the env driver API `hmz.envdrivers`, which an env driver is written against, every public signature in `sdk/hmz/**/*.pyi`, and the `hmz.toml` of an env driver (`schemas/env-driver.schema.json`) |
-| `protocol/harnessdriver/` | the harness driver API `hmz.harnessdrivers`, which a harness driver is written against, every public signature in `sdk/hmz/**/*.pyi`, and the `hmz.toml` of a harness driver (`schemas/harness-driver.schema.json`) |
+| `protocol/envdriver/` | the language-agnostic `format = "1"` standalone env-driver protocol (`openrpc.json`, `asyncapi.yaml`, `schemas/env-driver.schema.json`) over stdio NDJSON JSON-RPC 2.0 |
+| `protocol/harnessdriver/` | the language-agnostic `format = "1"` standalone bidirectional harness-driver protocol (`openrpc.json`, `asyncapi.yaml`, `schemas/harness-driver.schema.json`) over stdio NDJSON JSON-RPC 2.0 |
 
 Each directory also holds its unit's `behavior.md` and `effects.yaml`.
 
 `protocol/daemon/openrpc.json` is the daemon's methods as the protocol states them, and the only
-copy in the repository: `hmz-daemon` reads it there in a checkout, and a release copies it into
-the `hmz-daemon` wheel as `hmz/daemon/_internal/rpc/openrpc.json`, so that an install's `rpc.discover` can return it.
+copy in the repository: `hmz-daemon` embeds it at compile time via `include_str!` so that
+`rpc.discover` and strict parameter validation work identically in checkouts and release binaries.
 `packages/hmz-coganchor/proto/node.proto` is `protocol/coganchor/node.proto`, copied where the crate's
 build reads it.
 
 Each protocol's version is said once, by what answers to it: the daemon's in
-`packages/hmz-daemon/src/hmz/daemon/_internal/rpc/hello.py`, the controller's in
+`packages/hmz-daemon/src/rpc/mod.rs`, the controller's in
 `packages/hmz-coganchor/src/controller/mod.rs`, the node channel's in
 `packages/hmz-coganchor/src/node/control.rs`. `tools/protocol_versions.py` writes it wherever
 else it is stated: the protocol documents, `@humanfia/hmz-sdk`, the standalone Python packages,
-Humanize's own controller client, and the docs. Change the owner's line, run the tool, and
+and the docs. Change the owner's line, run the tool, and
 `tests/integration/test_core_protocol_versions.py` holds every copy to it.
 
 ### coganchor

@@ -130,16 +130,24 @@ def test_ctl_run_status_stop_and_runners(
     assert main(["ctl", "--help"]) == 0
     assert "runners" in capsys.readouterr().out
 
-    # ctl run delegates to hmz.daemon.serving.serve when installed.
-    fake_serving = types.ModuleType("hmz.daemon.serving")
-    serve_mock = mock.Mock(return_value=0)
-    fake_serving.__dict__["serve"] = serve_mock
-    monkeypatch.setitem(sys.modules, "hmz.daemon.serving", fake_serving)
-    assert main(["ctl", "run"]) == 0
-    serve_mock.assert_called_once_with()
+    # ctl run execs the standalone hmz-daemon binary when installed.
+    import os
+    from pathlib import Path
 
-    # ctl run exits 4 when hmz.daemon.serving is absent.
-    monkeypatch.setitem(sys.modules, "hmz.daemon.serving", None)
+    from hmz.cli._internal.reach import daemon as daemon_bin
+
+    monkeypatch.setattr(daemon_bin, "found", lambda: Path("/usr/local/bin/hmz-daemon"))
+    execd: list[tuple[str, list[str]]] = []
+
+    def fake_execve(path: str, argv: list[str], _env: dict[str, str]) -> None:
+        execd.append((path, argv))
+
+    monkeypatch.setattr(os, "execve", fake_execve)
+    assert main(["ctl", "run"]) == 0
+    assert execd == [("/usr/local/bin/hmz-daemon", ["/usr/local/bin/hmz-daemon", "run"])]
+
+    # ctl run exits 4 when hmz-daemon is absent.
+    monkeypatch.setattr(daemon_bin, "found", lambda: None)
     assert main(["ctl", "run"]) == 4
     assert "hmz-daemon is not installed" in capsys.readouterr().err
 
@@ -191,7 +199,9 @@ def test_serve_missing_connector_for_explicit_listen_exits_4(
 def test_service_install_missing_daemon_exits_4(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setitem(sys.modules, "hmz.daemon.serving", None)
+    from hmz.cli._internal.reach import daemon as daemon_bin
+
+    monkeypatch.setattr(daemon_bin, "found", lambda: None)
     assert main(["service", "install", "--json"]) == 4
     payload = json.loads(capsys.readouterr().out)
     assert payload["error"]["code"] == 501

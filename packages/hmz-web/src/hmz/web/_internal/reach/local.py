@@ -544,6 +544,9 @@ def _spawns(said: Sequence[str], seconds: float) -> None:
     Raises:
       OSError: If it could not be started, or said why it could not come up.
     """
+    from hmz.web._internal.reach import daemon as daemon_bin
+
+    binary = daemon_bin.here()
     reading, telling = os.pipe()
     try:
         # Before the process: one buffered here and not yet flushed would be written after
@@ -556,7 +559,7 @@ def _spawns(said: Sequence[str], seconds: float) -> None:
         )
         try:
             process = subprocess.Popen(
-                [sys.executable, "-Pm", "hmz.daemon.detached", str(telling), *said],
+                [str(binary), *said, "--ready-fd", str(telling)],
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,

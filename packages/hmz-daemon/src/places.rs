@@ -51,7 +51,13 @@ impl Places {
     }
 
     pub fn ensure_dirs(&self) -> Result<()> {
-        for dir in [&self.config, &self.data, &self.state, &self.cache, &self.machine] {
+        for dir in [
+            &self.config,
+            &self.data,
+            &self.state,
+            &self.cache,
+            &self.machine,
+        ] {
             ensure_private_dir(dir)?;
         }
         ensure_private_dir(&self.machine.join("hosts"))?;
@@ -170,10 +176,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
         .parent()
         .ok_or_else(|| anyhow::anyhow!("path has no parent: {}", path.display()))?;
     fs::create_dir_all(parent)?;
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("file");
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp_name = format!(".{name}.{}.hmz-tmp", uuid::Uuid::new_v4().simple());
     let tmp_path = parent.join(tmp_name);
     let mut f = OpenOptions::new()

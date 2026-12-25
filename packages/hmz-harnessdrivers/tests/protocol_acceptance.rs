@@ -109,10 +109,16 @@ fn req_hrndrv_002_and_inv_hrndrv_001_manifest_validation() {
 /// REQ-HRNDRV-008: Bidirectional wire protocol describe, error codes, and session lifecycle across built-ins.
 #[test]
 fn req_hrndrv_008_wire_protocol_describe_and_errors() {
-    for id in ["claude", "codex", "opencode", "mimo", "mcode", "litellm", "acp"] {
+    for id in [
+        "claude", "codex", "opencode", "mimo", "mcode", "litellm", "acp",
+    ] {
         let mut proc = HarnessProc::spawn(id);
         let (_, desc) = proc.call("driver.describe", json!({}));
-        assert_eq!(desc["result"]["id"].as_str(), Some(id), "bad describe for {id}: {desc}");
+        assert_eq!(
+            desc["result"]["id"].as_str(),
+            Some(id),
+            "bad describe for {id}: {desc}"
+        );
         assert_eq!(desc["result"]["profile"]["name"].as_str(), Some(id));
 
         let (_, unk) = proc.call("unknown.method", json!({}));
@@ -172,7 +178,10 @@ fn req_hrndrv_005_006_007_opencode_family_contracts() {
             "session.resume",
             json!({ "session_id": sid, "external_id": "nonexistent-session-id" }),
         );
-        assert!(missing.get("error").is_some(), "expected missing session error: {missing}");
+        assert!(
+            missing.get("error").is_some(),
+            "expected missing session error: {missing}"
+        );
     }
 }
 

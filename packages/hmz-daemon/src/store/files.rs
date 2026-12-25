@@ -49,14 +49,10 @@ impl FileStore {
             .truncate(true)
             .open(&path)
             .map_err(|e| RpcError::internal(e.to_string()))?;
-        self.handles.lock().await.insert(
-            id.clone(),
-            FileHandle {
-                path,
-                dir,
-                size,
-            },
-        );
+        self.handles
+            .lock()
+            .await
+            .insert(id.clone(), FileHandle { path, dir, size });
         Ok(json!({ "handle": id }))
     }
 
@@ -106,13 +102,19 @@ impl FileStore {
 
     pub async fn close(&self, handle: &str) -> RpcResult {
         let Some(fh) = self.handles.lock().await.remove(handle) else {
-            return Err(RpcError::not_found(format!("Unknown file handle `{handle}`.")));
+            return Err(RpcError::not_found(format!(
+                "Unknown file handle `{handle}`."
+            )));
         };
         let _ = fs::remove_dir_all(&fh.dir);
         Ok(json!({ "closed": true }))
     }
 
     pub async fn take_path(&self, handle: &str) -> Option<PathBuf> {
-        self.handles.lock().await.get(handle).map(|h| h.path.clone())
+        self.handles
+            .lock()
+            .await
+            .get(handle)
+            .map(|h| h.path.clone())
     }
 }

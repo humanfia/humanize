@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import importlib.util
 import os
 import signal
 import subprocess
@@ -15,9 +14,11 @@ from dataclasses import dataclass
 from typing import cast
 
 from hmz.cli._internal.reach import connector as connector_bin
+from hmz.cli._internal.reach import daemon as daemon_bin
 
 from .connector import missing_connector
-from .tree import DONE, REFUSED, missing_plugin
+from .ctl import missing_daemon
+from .tree import DONE, REFUSED
 
 __all__ = ["serve"]
 
@@ -168,12 +169,13 @@ def serve(argv: list[str]) -> int:
 
     children: list[_Child] = []
     if not _controller_running():
-        if importlib.util.find_spec("hmz.daemon.serving") is None:
-            return missing_plugin("serve", "hmz-daemon")
+        daemon_path = daemon_bin.found()
+        if daemon_path is None:
+            return missing_daemon("serve")
         children.append(
             _Child(
                 name="ctl",
-                argv=[sys.executable, "-m", "hmz", "ctl", "run"],
+                argv=[str(daemon_path), "run"],
             )
         )
 

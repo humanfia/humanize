@@ -136,7 +136,10 @@ pub fn load_manifest(dir: &Path, expected_kind: &str) -> Result<PluginManifest, 
         .and_then(toml::Value::as_str)
         .unwrap_or("")
         .to_owned();
-    let url = tv.get("url").and_then(toml::Value::as_str).map(ToOwned::to_owned);
+    let url = tv
+        .get("url")
+        .and_then(toml::Value::as_str)
+        .map(ToOwned::to_owned);
     let driver = tv
         .get("driver")
         .cloned()
@@ -369,7 +372,10 @@ pub async fn invoke_stdio_plugin(
             let _ = child.kill().await;
             return Err(RpcError::new(
                 502,
-                format!("Plugin `{}` exited without answering `{method}`.", plugin.manifest.id),
+                format!(
+                    "Plugin `{}` exited without answering `{method}`.",
+                    plugin.manifest.id
+                ),
             ));
         }
         let msg: Value = serde_json::from_str(&line).map_err(|e| {

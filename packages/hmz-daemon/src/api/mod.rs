@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use crate::coganchor::CogAnchorClient;
 use crate::desk::DeskState;
 use crate::host::HostManager;
-use crate::places::Places;
 use crate::placement::parse_env_spec;
+use crate::places::Places;
 use crate::plugins::{
     builtin_manifest_roots, discover_plugins, install_plugin, invoke_stdio_plugin,
 };
@@ -150,17 +150,20 @@ impl DaemonApp {
             // === Hosts (6) + Runners (1) ===
             "hosts.list" => {
                 let hosts = self.hosts.hosts.lock().unwrap();
+                let pid = std::process::id();
+                let started = crate::store::secrets::utc_stamp();
                 let list: Vec<Value> = hosts
                     .values()
                     .map(|h| {
                         json!({
+                            "pid": pid,
                             "workspace": h.workspace,
+                            "started": started,
                             "slot": h.slot,
-                            "status": h.status_json(),
                         })
                     })
                     .collect();
-                Ok(json!({ "hosts": list }))
+                Ok(json!({ "held": list }))
             }
             "hosts.running" => {
                 let hosts = self.hosts.hosts.lock().unwrap();
@@ -171,11 +174,17 @@ impl DaemonApp {
                         json!({
                             "workspace": h.workspace,
                             "slot": h.slot,
-                            "status": h.status_json(),
+                            "state": h.state,
+                            "kind": h.epic_kind,
+                            "flow": h.flow.clone().unwrap_or_default(),
+                            "epic": h.epic.clone().unwrap_or_default(),
+                            "chat": h.chat.clone().unwrap_or_default(),
+                            "task": h.task.clone().unwrap_or_default(),
+                            "asking": [],
                         })
                     })
                     .collect();
-                Ok(json!({ "hosts": list }))
+                Ok(json!({ "running": list }))
             }
             "hosts.open" => {
                 let ws = params["workspace"].as_str().unwrap_or("");
@@ -192,7 +201,20 @@ impl DaemonApp {
                     Ok(crate::host::HostSlot::new(ws.to_owned(), slot.to_owned()).status_json())
                 }
             }
-            "hosts.detach" | "hosts.stop" => {
+            "hosts.detach" => {
+                let ws = params["workspace"].as_str().unwrap_or("");
+                let slot = params.get("slot").and_then(Value::as_str).unwrap_or("");
+                let mut hosts = self.hosts.hosts.lock().unwrap();
+                let let_go = if let Some(h) = hosts.get_mut(&(ws.to_owned(), slot.to_owned())) {
+                    let n = h.clients;
+                    h.clients = 0;
+                    n
+                } else {
+                    0
+                };
+                Ok(json!({ "let_go": let_go }))
+            }
+            "hosts.stop" => {
                 let ws = params["workspace"].as_str().unwrap_or("");
                 let slot = params.get("slot").and_then(Value::as_str).unwrap_or("");
                 self.hosts
@@ -271,8 +293,8 @@ impl DaemonApp {
                 }
                 Ok(json!({ "board": h.board }))
             }
-            "epic.say" | "epic.unsay" | "epic.answer" | "epic.face" | "epic.afk"
-            | "epic.claim" | "epic.release" | "epic.aside" | "epic.unaside" => {
+            "epic.say" | "epic.unsay" | "epic.answer" | "epic.face" | "epic.afk" | "epic.claim"
+            | "epic.release" | "epic.aside" | "epic.unaside" => {
                 let sub_id = params["sub"].as_str().unwrap_or("");
                 let _ = self.hosts.resolve_sub(sub_id)?;
                 Ok(json!({ "ok": true }))
@@ -324,7 +346,10 @@ impl DaemonApp {
                 self.desk.env_search(
                     &root,
                     params["query"].as_str().unwrap_or(""),
-                    params.get("regex").and_then(Value::as_bool).unwrap_or(false),
+                    params
+                        .get("regex")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
                     params.get("case").and_then(Value::as_bool).unwrap_or(false),
                     params.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize,
                 )
@@ -410,7 +435,10 @@ impl DaemonApp {
                     params["env"].as_str().unwrap_or("default"),
                 )?;
                 let path = params["path"].as_str().unwrap_or(".");
-                let staged = params.get("staged").and_then(Value::as_bool).unwrap_or(false);
+                let staged = params
+                    .get("staged")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let out = if staged {
                     DeskState::git_run(&root, &["diff", "--cached", "--", path])?
                 } else {
@@ -497,7 +525,10 @@ impl DaemonApp {
                     params["env"].as_str().unwrap_or("default"),
                 )?;
                 let msg = params["message"].as_str().unwrap_or("");
-                let amend = params.get("amend").and_then(Value::as_bool).unwrap_or(false);
+                let amend = params
+                    .get("amend")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 if amend {
                     DeskState::git_run(&root, &["commit", "--amend", "-m", msg])?;
                 } else {
@@ -510,8 +541,8 @@ impl DaemonApp {
                     params["sub"].as_str().unwrap_or(""),
                     params["env"].as_str().unwrap_or("default"),
                 )?;
-                let out = DeskState::git_run(&root, &["tag", "-l", "hmz-snap-*"])
-                    .unwrap_or_default();
+                let out =
+                    DeskState::git_run(&root, &["tag", "-l", "hmz-snap-*"]).unwrap_or_default();
                 let snaps: Vec<&str> = out.lines().filter(|l| !l.is_empty()).collect();
                 Ok(json!({ "snapshots": snaps }))
             }
@@ -615,7 +646,8 @@ impl DaemonApp {
                         found = Some(it.clone());
                     }
                 }
-                let rec = found.ok_or_else(|| RpcError::not_found(format!("No such conversation `{id}`.")))?;
+                let rec = found
+                    .ok_or_else(|| RpcError::not_found(format!("No such conversation `{id}`.")))?;
                 write_aichan_list(&self.places, &items)?;
                 Ok(rec)
             }
@@ -644,12 +676,16 @@ impl DaemonApp {
             "runs.get" => get_run(&self.places, params["name"].as_str().unwrap_or("")),
             "runs.trace" | "runs.traced" => Ok(json!({ "events": [] })),
             "runs.timeline" => Ok(json!({ "spans": [] })),
-            "runs.span" => Ok(json!({ "id": params["id"], "layout": params["layout"], "detail": {} })),
+            "runs.span" => {
+                Ok(json!({ "id": params["id"], "layout": params["layout"], "detail": {} }))
+            }
             "runs.artifacts" => list_artifacts(&self.places, params["name"].as_str().unwrap_or("")),
             "runs.artifact" => Err(RpcError::not_found("Artifact not found.")),
             "runs.bundle" => Ok(json!({ "handle": null, "size": 0 })),
             "runs.backup" | "runs.import" => Ok(json!({ "ok": true })),
-            "runs.usage" => Ok(json!({ "days": params.get("days").and_then(Value::as_u64).unwrap_or(30), "total_cost": 0.0, "entries": [] })),
+            "runs.usage" => Ok(
+                json!({ "days": params.get("days").and_then(Value::as_u64).unwrap_or(30), "total_cost": 0.0, "entries": [] }),
+            ),
             "runs.attempt" => Ok(json!({ "attempt": params["attempt"], "events": [] })),
             "backups.epics" => Ok(json!({ "epics": [] })),
             "backups.pull" => Ok(json!({ "ok": true })),
@@ -681,7 +717,11 @@ impl DaemonApp {
                     )
                     .await
             }
-            "files.close" => self.files.close(params["handle"].as_str().unwrap_or("")).await,
+            "files.close" => {
+                self.files
+                    .close(params["handle"].as_str().unwrap_or(""))
+                    .await
+            }
 
             // === Flows (8) ===
             "flows.list" => {
@@ -774,9 +814,13 @@ impl DaemonApp {
                         }
                     }
                 }
-                Ok(json!({ "agents": params.get("agents").cloned().unwrap_or_else(|| json!({})), "envs": parsed_envs }))
+                Ok(
+                    json!({ "agents": params.get("agents").cloned().unwrap_or_else(|| json!({})), "envs": parsed_envs }),
+                )
             }
-            "flows.params" => Ok(json!({ "params": params.get("params").cloned().unwrap_or_else(|| json!({})) })),
+            "flows.params" => {
+                Ok(json!({ "params": params.get("params").cloned().unwrap_or_else(|| json!({})) }))
+            }
             "flows.fork" => Ok(json!({ "ok": true, "flow": params["flow"] })),
 
             // === Workspaces (3) ===
@@ -811,7 +855,14 @@ impl DaemonApp {
 
             // === Flowverses (7) ===
             "flowverses.list" => {
-                let verses: Vec<Value> = self.hosts.flowverses.lock().unwrap().values().cloned().collect();
+                let verses: Vec<Value> = self
+                    .hosts
+                    .flowverses
+                    .lock()
+                    .unwrap()
+                    .values()
+                    .cloned()
+                    .collect();
                 Ok(json!({ "verses": verses, "installed": [], "updates": [], "skipped": [] }))
             }
             "flowverses.get" => {
@@ -832,7 +883,11 @@ impl DaemonApp {
                     .map(ToOwned::to_owned)
                     .unwrap_or_else(|| "verse".to_owned());
                 let v = json!({ "name": name, "url": url });
-                self.hosts.flowverses.lock().unwrap().insert(name, v.clone());
+                self.hosts
+                    .flowverses
+                    .lock()
+                    .unwrap()
+                    .insert(name, v.clone());
                 Ok(v)
             }
             "flowverses.fetch" | "flowverses.install" | "flowverses.uninstall" => {
@@ -935,9 +990,9 @@ impl DaemonApp {
                     "harness-drivers",
                     &builtin_manifest_roots("hmz-harnessdrivers"),
                 );
-                let p = found
-                    .get(id)
-                    .ok_or_else(|| RpcError::not_found(format!("No such harness driver `{id}`.")))?;
+                let p = found.get(id).ok_or_else(|| {
+                    RpcError::not_found(format!("No such harness driver `{id}`."))
+                })?;
                 Ok(json!({
                     "id": p.manifest.id,
                     "name": p.manifest.name,
@@ -968,8 +1023,14 @@ impl DaemonApp {
             // === Paths (2) ===
             "paths.list" => {
                 let at = params.get("at").and_then(Value::as_str).unwrap_or(".");
-                let show_files = params.get("files").and_then(Value::as_bool).unwrap_or(false);
-                let hidden = params.get("hidden").and_then(Value::as_bool).unwrap_or(false);
+                let show_files = params
+                    .get("files")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let hidden = params
+                    .get("hidden")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let dir = Path::new(at);
                 let rd = std::fs::read_dir(dir)
                     .map_err(|_| RpcError::not_found(format!("Directory `{at}` not found.")))?;
@@ -1078,11 +1139,7 @@ impl DaemonApp {
             "nous.scan" => Ok(self.nous_view(true)),
             "nous.set" => {
                 let name = params["name"].as_str().unwrap_or("").to_owned();
-                self.hosts
-                    .nous
-                    .lock()
-                    .unwrap()
-                    .insert(name, params.clone());
+                self.hosts.nous.lock().unwrap().insert(name, params.clone());
                 Ok(self.nous_view(false))
             }
             "nous.rename" => {
@@ -1136,17 +1193,11 @@ impl DaemonApp {
                 let legacy = method == "runtimes.set";
                 let driver = params["driver"].as_str().unwrap_or("").to_owned();
                 let name = params["name"].as_str().unwrap_or("").to_owned();
-                let config = params
-                    .get("config")
-                    .cloned()
-                    .unwrap_or_else(|| json!({}));
+                let config = params.get("config").cloned().unwrap_or_else(|| json!({}));
                 let workdir = params.get("workdir").cloned().unwrap_or(Value::Null);
                 let fallback = params.get("fallback").cloned().unwrap_or(Value::Null);
                 // `auto` MUST default to `false` when omitted (`REQ-DAEMON-006`, `INV-DAEMON-004`).
-                let auto = params
-                    .get("auto")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
+                let auto = params.get("auto").and_then(Value::as_bool).unwrap_or(false);
 
                 let mut record = json!({
                     "config": config,
@@ -1161,16 +1212,8 @@ impl DaemonApp {
                         }
                     }
                 }
-                let cfg_map = config
-                    .as_object()
-                    .cloned()
-                    .unwrap_or_default();
-                validate_machine_entry(
-                    &driver,
-                    &name,
-                    &cfg_map,
-                    fallback.as_str(),
-                )?;
+                let cfg_map = config.as_object().cloned().unwrap_or_default();
+                validate_machine_entry(&driver, &name, &cfg_map, fallback.as_str())?;
 
                 update_settings(&self.places.settings_toml(), |doc| {
                     // Transparently migrate legacy `[runtimes]` to `[machines]` on first write (`REQ-DAEMON-007`).
@@ -1284,7 +1327,11 @@ impl DaemonApp {
             }
             "notices.subscribe" => {
                 let sub = format!("nsub-{}", &uuid::Uuid::new_v4().to_string()[..8]);
-                self.hosts.notice_subs.lock().unwrap().insert(sub.clone(), 0);
+                self.hosts
+                    .notice_subs
+                    .lock()
+                    .unwrap()
+                    .insert(sub.clone(), 0);
                 Ok(json!({ "sub": sub, "notices": [] }))
             }
             "notices.unsubscribe" => {
@@ -1330,7 +1377,10 @@ impl DaemonApp {
             "chat.list" => list_chats(
                 &self.places,
                 params.get("workspace").and_then(Value::as_str),
-                params.get("archived").and_then(Value::as_bool).unwrap_or(false),
+                params
+                    .get("archived")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
                 params.get("q").and_then(Value::as_str),
                 params.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize,
                 params.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize,

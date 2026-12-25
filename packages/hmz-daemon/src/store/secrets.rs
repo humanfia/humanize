@@ -64,7 +64,9 @@ pub fn utc_stamp() -> String {
     let now = OffsetDateTime::now_utc();
     // Format YYYY-MM-DDTHH:MM:SSZ (exact 20 chars required by secrets.schema.json)
     let trunc = now.replace_nanosecond(0).unwrap_or(now);
-    trunc.format(&Rfc3339).unwrap_or_else(|_| "2026-01-01T00:00:00Z".to_owned())
+    trunc
+        .format(&Rfc3339)
+        .unwrap_or_else(|_| "2026-01-01T00:00:00Z".to_owned())
 }
 
 pub fn read_secrets(path: &Path) -> SecretsMap {

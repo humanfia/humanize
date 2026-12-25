@@ -129,7 +129,10 @@ pub fn catalog() -> &'static OpenRpcCatalog {
         if let Some(arr) = doc.get("methods").and_then(Value::as_array) {
             for m in arr {
                 let name = m["name"].as_str().unwrap_or_default().to_owned();
-                let writes = m.get("x-hmz-writes").and_then(Value::as_bool).unwrap_or(false);
+                let writes = m
+                    .get("x-hmz-writes")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let reach_scope = m
                     .get("x-hmz-reach")
                     .and_then(|r| r.get("scope"))

@@ -3,34 +3,35 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from .tree import DONE, REFUSED, UNREACHED, missing_plugin, table
+from hmz.cli._internal.reach import daemon as daemon_bin
 
-if TYPE_CHECKING:
-    from types import ModuleType
+from .tree import DONE, MISSING, REFUSED, UNREACHED, table
 
-__all__ = ["ctl"]
-
-#: The daemon's own process, handed off to by name: it ships with `hmz-daemon`.
-_SERVING = "hmz.daemon.serving"
+__all__ = ["ctl", "missing_daemon"]
 
 
-def _serving() -> ModuleType | None:
-    try:
-        return importlib.import_module(_SERVING)
-    except ModuleNotFoundError as missing:
-        from hmz.sdk.running import absent
-
-        if not absent(missing, _SERVING):
-            raise
-        return None
+def missing_daemon(command: str, *, as_json: bool = False) -> int:
+    """Reports a missing `hmz-daemon` binary and returns exit code 4."""
+    msg = f"hmz-daemon is not installed; {daemon_bin.RELEASE_HINT}"
+    if as_json:
+        print(
+            json.dumps(
+                {"error": {"code": 501, "message": msg}},
+                ensure_ascii=False,
+            )
+        )
+    else:
+        prefix = f"hmz {command}" if command else "hmz"
+        print(f"{prefix}: {msg}", file=sys.stderr)
+    return MISSING
 
 
 def _run(argv: list[str]) -> int:
@@ -44,10 +45,21 @@ def _run(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     parser.parse_args(argv)
 
-    serving = _serving()
-    if serving is None:
-        return missing_plugin("ctl run", "hmz-daemon", "daemon")
-    return int(serving.serve())
+    binary = daemon_bin.found()
+    if binary is None:
+        return missing_daemon("ctl run")
+    argv_exec = [str(binary), "run"]
+    try:
+        if os.name == "posix":
+            os.execve(str(binary), argv_exec, dict(os.environ))  # noqa: S606
+            return DONE
+        ran = subprocess.run(argv_exec, check=False)
+    except KeyboardInterrupt:
+        return 130
+    except OSError as why:
+        print(f"hmz ctl run: failed to run {binary}: {why}", file=sys.stderr)
+        return 1
+    return int(ran.returncode)
 
 
 def _probe_local() -> dict[str, Any]:

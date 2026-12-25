@@ -48,7 +48,7 @@ pub fn driver_describe(id: &str) -> Value {
         "devin" => ("Devin CLI", "devin", "devin", false, false),
         "dsh" => ("DSH", "dsh", "dsh", false, false),
         "grok" => ("Grok CLI", "grok", "grok", false, false),
-        "kimi" => ("Kimi CLI", "kimi", "kimi", false, false),
+        "kimi" => ("Kimi Code", "kimi", "kimi", false, false),
         "litellm" => ("LiteLLM Direct", "litellm", "api", true, false),
         "mcode" => ("MiniMax Code", "mcode", "mcode", true, true),
         "mimo" => ("MiMo Code", "mimo", "opencode", true, true),
@@ -226,15 +226,13 @@ fn check_mcode_active_safety(home_override: Option<&str>) -> Result<(), (i64, St
                 ),
             ));
         }
-        if let (Ok(canon_prefix), Ok(canon_marker)) = (fs::canonicalize(&prefix), fs::canonicalize(&marker))
+        if let (Ok(canon_prefix), Ok(canon_marker)) =
+            (fs::canonicalize(&prefix), fs::canonicalize(&marker))
             && !canon_marker.starts_with(&canon_prefix)
         {
             return Err((
                 403,
-                format!(
-                    "Refusing `.mcode-active` escaping `{}`.",
-                    prefix.display()
-                ),
+                format!("Refusing `.mcode-active` escaping `{}`.", prefix.display()),
             ));
         }
     }
@@ -243,10 +241,10 @@ fn check_mcode_active_safety(home_override: Option<&str>) -> Result<(), (i64, St
 
 /// Enforce `INV-HRNDRV-002` monotonic counting degradation (`exact` > `accounted` > `unknown`).
 fn handle_tally_parse(params: &Value) -> Result<Value, (i64, String)> {
-    let rows = params
-        .get("rows")
-        .and_then(Value::as_array)
-        .ok_or((-32602, "Missing required array parameter `rows`.".to_owned()))?;
+    let rows = params.get("rows").and_then(Value::as_array).ok_or((
+        -32602,
+        "Missing required array parameter `rows`.".to_owned(),
+    ))?;
 
     fn rank(c: &str) -> u8 {
         match c {
@@ -291,13 +289,19 @@ fn handle_session_open(
     let config = params
         .get("config")
         .filter(|v| v.is_object())
-        .ok_or((-32602, "Missing required object parameter `config`.".to_owned()))?
+        .ok_or((
+            -32602,
+            "Missing required object parameter `config`.".to_owned(),
+        ))?
         .clone();
     let cwd = require_str(params, "cwd")?.to_owned();
     let fence = params
         .get("fence")
         .filter(|v| v.is_object())
-        .ok_or((-32602, "Missing required object parameter `fence`.".to_owned()))?
+        .ok_or((
+            -32602,
+            "Missing required object parameter `fence`.".to_owned(),
+        ))?
         .clone();
 
     // REQ-HRNDRV-003, REQ-HRNDRV-004: refuse unsafe `.mcode-active` symlink on MiniMax Code
@@ -448,10 +452,10 @@ fn handle_turn_start(
 }
 
 fn require_str<'a>(params: &'a Value, key: &str) -> Result<&'a str, (i64, String)> {
-    params
-        .get(key)
-        .and_then(Value::as_str)
-        .ok_or((-32602, format!("Missing required string parameter `{key}`.")))
+    params.get(key).and_then(Value::as_str).ok_or((
+        -32602,
+        format!("Missing required string parameter `{key}`."),
+    ))
 }
 
 fn binary_on_path(name: &str) -> bool {

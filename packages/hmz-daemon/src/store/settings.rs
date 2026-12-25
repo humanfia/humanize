@@ -23,7 +23,8 @@ pub fn read_settings_json(path: &Path) -> Value {
 pub fn write_settings_json(path: &Path, doc: &Value) -> Result<(), RpcError> {
     let lock_path = path.with_extension("toml.lock");
     let _lock = FileLock::exclusive(&lock_path).map_err(|e| RpcError::internal(e.to_string()))?;
-    let tv = json_to_toml(doc).ok_or_else(|| RpcError::internal("Cannot serialize settings to TOML."))?;
+    let tv = json_to_toml(doc)
+        .ok_or_else(|| RpcError::internal("Cannot serialize settings to TOML."))?;
     let serialized = toml::to_string_pretty(&tv).map_err(|e| RpcError::internal(e.to_string()))?;
     atomic_write(path, serialized.as_bytes(), 0o600).map_err(|e| RpcError::internal(e.to_string()))
 }
@@ -40,9 +41,11 @@ where
         doc = json!({});
     }
     let res = f(&mut doc)?;
-    let tv = json_to_toml(&doc).ok_or_else(|| RpcError::internal("Cannot serialize settings to TOML."))?;
+    let tv = json_to_toml(&doc)
+        .ok_or_else(|| RpcError::internal("Cannot serialize settings to TOML."))?;
     let serialized = toml::to_string_pretty(&tv).map_err(|e| RpcError::internal(e.to_string()))?;
-    atomic_write(path, serialized.as_bytes(), 0o600).map_err(|e| RpcError::internal(e.to_string()))?;
+    atomic_write(path, serialized.as_bytes(), 0o600)
+        .map_err(|e| RpcError::internal(e.to_string()))?;
     Ok(res)
 }
 
@@ -59,7 +62,8 @@ pub fn effective_machines(doc: &Value) -> BTreeMap<String, BTreeMap<String, Valu
                         let mut norm = mval.clone();
                         if let Some(obj) = norm.as_object_mut() {
                             obj.insert("name".into(), json!(mname));
-                            let auto_val = obj.get("auto").and_then(Value::as_bool).unwrap_or(false);
+                            let auto_val =
+                                obj.get("auto").and_then(Value::as_bool).unwrap_or(false);
                             obj.insert("auto".into(), json!(auto_val));
                         }
                         drv_bucket.insert(mname.clone(), norm);
@@ -119,7 +123,9 @@ pub fn validate_machine_entry(
     fallback: Option<&str>,
 ) -> Result<(), RpcError> {
     if driver.is_empty() || name.is_empty() {
-        return Err(RpcError::bad_request("Driver and machine name must be non-empty."));
+        return Err(RpcError::bad_request(
+            "Driver and machine name must be non-empty.",
+        ));
     }
     if let Some(fb) = fallback
         && !fb.is_empty()

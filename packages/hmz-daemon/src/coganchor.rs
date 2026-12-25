@@ -69,7 +69,10 @@ impl CogAnchorClient {
         let stream = UnixStream::connect(&sock).await.map_err(|e| {
             RpcError::new(
                 503,
-                format!("Could not connect to coganchor controller at {}: {e}", sock.display()),
+                format!(
+                    "Could not connect to coganchor controller at {}: {e}",
+                    sock.display()
+                ),
             )
         })?;
         let (r, mut w) = stream.into_split();
@@ -126,7 +129,10 @@ impl CogAnchorClient {
                 .await
                 .map_err(|e| RpcError::new(502, e.to_string()))?;
             if n == 0 {
-                return Err(RpcError::new(502, "coganchor controller closed connection unexpectedly."));
+                return Err(RpcError::new(
+                    502,
+                    "coganchor controller closed connection unexpectedly.",
+                ));
             }
             let msg: Value = serde_json::from_str(&line)
                 .map_err(|e| RpcError::new(502, format!("Malformed coganchor reply: {e}")))?;
@@ -157,7 +163,9 @@ impl CogAnchorClient {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| RpcError::new(503, format!("Failed to start coganchor controller: {e}")))?;
+            .map_err(|e| {
+                RpcError::new(503, format!("Failed to start coganchor controller: {e}"))
+            })?;
         tokio::spawn(async move {
             let _ = child.wait().await;
         });

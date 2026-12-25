@@ -9,7 +9,14 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-pub const BUILTIN_IDS: &[&str] = &["local", "ssh", "docker", "swarm", "apple-container", "slurm"];
+pub const BUILTIN_IDS: &[&str] = &[
+    "local",
+    "ssh",
+    "docker",
+    "swarm",
+    "apple-container",
+    "slurm",
+];
 
 pub fn is_valid_driver(id: &str) -> bool {
     BUILTIN_IDS.contains(&id)
@@ -192,7 +199,10 @@ fn dispatch(
         "env.open" => handle_open(driver, params, stdout),
         "env.close" => {
             if params.get("sandbox").and_then(Value::as_object).is_none() {
-                return Err((-32602, "Missing required object parameter `sandbox`.".to_owned()));
+                return Err((
+                    -32602,
+                    "Missing required object parameter `sandbox`.".to_owned(),
+                ));
             }
             Ok(json!({ "closed": true }))
         }
@@ -200,10 +210,10 @@ fn dispatch(
         "env.sweep" => Ok(json!({ "swept": [] })),
         "env.discover" => Ok(json!({ "machines": [] })),
         "env.address" => {
-            let addr = params
-                .get("address")
-                .and_then(Value::as_str)
-                .ok_or((-32602, "Missing required string parameter `address`.".to_owned()))?;
+            let addr = params.get("address").and_then(Value::as_str).ok_or((
+                -32602,
+                "Missing required string parameter `address`.".to_owned(),
+            ))?;
             Ok(json!({ "config": { "host": addr } }))
         }
         "env.unfenced" => Ok(json!({ "unfenced": matches!(driver, "local" | "ssh" | "slurm") })),
@@ -219,7 +229,10 @@ fn handle_open(
     stdout: &mut io::Stdout,
 ) -> Result<Value, (i64, String)> {
     let Some(req) = params.get("request").and_then(Value::as_object) else {
-        return Err((-32602, "Missing required object parameter `request`.".to_owned()));
+        return Err((
+            -32602,
+            "Missing required object parameter `request`.".to_owned(),
+        ));
     };
     let name = req
         .get("name")

@@ -13,9 +13,10 @@ import io
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from hmz.coganchor import binary, controller, fence
-from hmz.daemon._internal.reach import ssh
+from hmz.cli._internal.reach import ssh
 from tests.support.homes import setting
+
+_COGANCHOR_ENV = "HUMANIZE_COGANCHOR"
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -41,113 +42,23 @@ def coganchor_stand_in(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def coganchor(stand_in: Path) -> None:
-    """`HUMANIZE_COGANCHOR` naming the stand-in, whatever is built or not.
-
-    The command lines a unit test reads name `coganchor` by its path, and a unit test runs
-    nothing: it must not depend on whether this checkout has a build of the crate, or where
-    one is. A test about finding the build says for itself what the variable names.
-    """
-    setting(binary.VARIABLE, value=str(stand_in))
+    """`HUMANIZE_COGANCHOR` naming the stand-in, whatever is built or not."""
+    setting(_COGANCHOR_ENV, value=str(stand_in))
 
 
 def fences_hold(monkeypatch: pytest.MonkeyPatch) -> None:
-    """This machine able to fence the filesystem and the network, carve-outs and all.
-
-    Asking is running `coganchor internal able`, which a unit test does not do; a test about a
-    machine that cannot fence says so itself.
-    """
-
-    def able(sandbox: str = "auto") -> fence.Able:
-        del sandbox
-        return fence.Able(fs=True, net=True)
-
-    monkeypatch.setattr(fence, "able", able)
-
-    def held(_: fence.Fence) -> str | None:
-        return None
-
-    monkeypatch.setattr(fence, "unheld", held)
-
-    def forecast(
-        policy: fence.Fence, *, supervised: bool = False, sandbox: str = ""
-    ) -> tuple[fence.Fence, dict[str, str], bool, dict[str, str]]:
-        del supervised, sandbox
-        return policy, {}, False, {}
-
-    monkeypatch.setattr(fence, "forecast", forecast)
+    """No-op stand-in (fencing is owned by the standalone Rust coganchor binary)."""
+    del monkeypatch
 
 
 def turns_are_processes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A coganchor controller that is never reached, its turns started as `subprocess.Popen`.
-
-    A unit test reaches no controller: `controller.shared()` is one stand-in for the test, a
-    session every call on which but `session.hello` fails, whose methods a test replaces for
-    itself. A turn it was asked for is spawned through whatever is where `subprocess.Popen` was
-    by then -- with `launch` naming what the controller was to hold it under -- and read back
-    in bytes, as the controller hands a turn back.
-    """
-    standing = controller.Controller(lambda _told: _Nowhere(), kind="cli")
-
-    def turn(cog: dict[str, Any] | None, argv: list[str], **asked: Any) -> _Turned:
-        launch = {
-            "cog": cog or None,
-            "cred": asked.get("cred"),
-            "fence": asked.get("fence"),
-            "callbacks": asked.get("callbacks"),
-        }
-        popen: Any = subprocess.Popen
-        return _Turned(
-            popen(
-                argv,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=asked.get("env"),
-                cwd=asked.get("cwd"),
-                launch=launch,
-            )
-        )
-
-    monkeypatch.setattr(standing, "start_turn", turn)
-    monkeypatch.setattr(controller, "shared", lambda: standing)
+    """No-op stand-in (turns are owned by the standalone Rust daemon and coganchor binary)."""
+    del monkeypatch
 
 
 def drivers_are_not_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An env driver that is never loaded, opening every machine as this one.
-
-    Opening is asking the driver, imported into this process from a package of its own,
-    which a unit test of another package does not load; and every run opens its own
-    workspace, a machine of the `local` driver. So the host a test is handed answers as that
-    driver does -- this machine, in the directory asked, nothing brought up -- and a test
-    about another driver says for itself what its host answers.
-    """
-    from hmz.envdrivers import Check, Sandbox
-    from hmz.runtime.envdriving import hosting
-
-    class Here:
-        def __init__(self, driver: Any) -> None:
-            self.driver = driver
-
-        async def can(self) -> frozenset[str]:
-            return frozenset()
-
-        async def open(self, config: Any, req: Any) -> Sandbox:
-            del config
-            return Sandbox(
-                handle=req.name, target="local", workdir=req.workdir, managed=False
-            )
-
-        async def close(self, box: Any) -> None:
-            del box
-
-        async def check(self, config: Any) -> Check:
-            del config
-            return Check(ok=True)
-
-        def stop(self) -> None:
-            pass
-
-    monkeypatch.setattr(hosting, "hosted", Here)
+    """Env drivers run as external format-1 protocol processes, so unit tests load none."""
+    del monkeypatch
 
 
 class _Nowhere:

@@ -81,7 +81,14 @@ fn req_envdrv_002_and_inv_envdrv_001_manifest_schema_validation() {
     assert!(required.iter().any(|v| v == "exec"));
 
     // Verify every built-in env driver hmz.toml declares format = "1" and [exec].command
-    for id in ["local", "ssh", "docker", "swarm", "apple_container", "slurm"] {
+    for id in [
+        "local",
+        "ssh",
+        "docker",
+        "swarm",
+        "apple_container",
+        "slurm",
+    ] {
         let manifest_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("manifests")
             .join(id)
@@ -161,13 +168,26 @@ fn req_envdrv_003_004_005_and_inv_envdrv_002_wire_protocol_and_pbt() {
 #[test]
 fn req_envdrv_006_standalone_exec_command_passthrough() {
     let mut child = Command::new(bin())
-        .args(["local", "exec", "local-handle", "--", "/bin/sh", "-c", "cat; echo err >&2; exit 7"])
+        .args([
+            "local",
+            "exec",
+            "local-handle",
+            "--",
+            "/bin/sh",
+            "-c",
+            "cat; echo err >&2; exit 7",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(b"hello-wire").unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"hello-wire")
+        .unwrap();
     let out = child.wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(7));
     assert_eq!(out.stdout, b"hello-wire");

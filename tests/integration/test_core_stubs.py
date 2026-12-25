@@ -29,24 +29,18 @@ ROOT = Path(__file__).resolve().parents[2]
 STUBS = (
     ROOT / "protocol" / "flow" / "sdk",
     ROOT / "protocol" / "sdk" / "sdk",
-    ROOT / "protocol" / "envdriver" / "sdk",
-    ROOT / "protocol" / "harnessdriver" / "sdk",
 )
 
 
-@pytest.mark.parametrize(
-    "package", ["hmz.flows", "hmz.sdk", "hmz.envdrivers", "hmz.harnessdrivers"]
-)
+@pytest.mark.parametrize("package", ["hmz.flows", "hmz.sdk"])
 def test_the_runtime_is_what_its_stub_states(package: str, tmp_path: Path) -> None:
-    """REQ-HRNDRV-001 for hmz.harnessdrivers and the equivalent checks for its peers."""
+    """REQ-FLOW-001 and REQ-SDK-003: runtime modules match protocol stubs."""
     # `hmz.sdk` and `hmz.flows` are checked against their own stub trees alone to guarantee
     # zero cross-package stub dependency between `hmz-sdk` and `hmz-flowrt` (REQ-SDK-003).
     trees = (
         (ROOT / "protocol" / "sdk" / "sdk",)
         if package == "hmz.sdk"
         else (ROOT / "protocol" / "flow" / "sdk",)
-        if package == "hmz.flows"
-        else STUBS
     )
     for tree in trees:
         shutil.copytree(tree / "hmz", tmp_path / "hmz", dirs_exist_ok=True)

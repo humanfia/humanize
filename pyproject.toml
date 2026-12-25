@@ -7,8 +7,6 @@
 members = [
     "packages/hmz",
     "packages/hmz-flowrt",
-    "packages/hmz-coganchor",
-    "packages/hmz-daemon",
     "packages/hmz-cli",
     "packages/hmz-tui",
     "packages/hmz-sdk-python",
@@ -18,8 +16,6 @@ members = [
 [tool.uv.sources]
 hmz = { workspace = true }
 hmz-flowrt = { workspace = true }
-hmz-coganchor = { workspace = true }
-hmz-daemon = { workspace = true }
 hmz-cli = { workspace = true }
 hmz-tui = { workspace = true }
 hmz-sdk = { workspace = true }
@@ -63,10 +59,6 @@ dev = [
 # name a file under it to run one. docs/maintainer/tests.md says when.
 testpaths = [
     "packages/hmz-flowrt/tests/unit",
-    "packages/hmz-coganchor/tests/unit",
-    "packages/hmz-coganchor/tests/integration",
-    "packages/hmz-daemon/tests/unit",
-    "packages/hmz-daemon/tests/integration",
     "packages/hmz-cli/tests/unit",
     "packages/hmz-cli/tests/integration",
     "packages/hmz-tui/tests/unit",
@@ -102,8 +94,6 @@ src = [
     ".",
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
-    "packages/hmz-coganchor/src",
-    "packages/hmz-daemon/src",
     "packages/hmz-cli/src",
     "packages/hmz-tui/src",
     "packages/hmz-sdk-python/src",
@@ -244,11 +234,6 @@ include = [
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
     "packages/hmz-flowrt/tests",
-    "packages/hmz-coganchor/src",
-    "packages/hmz-coganchor/tests/unit",
-    "packages/hmz-coganchor/tests/integration",
-    "packages/hmz-daemon/src",
-    "packages/hmz-daemon/tests",
     "packages/hmz-cli/src",
     "packages/hmz-cli/tests",
     "packages/hmz-tui/src",
@@ -270,8 +255,6 @@ pythonPlatform = "Linux"
 extraPaths = [
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
-    "packages/hmz-coganchor/src",
-    "packages/hmz-daemon/src",
     "packages/hmz-cli/src",
     "packages/hmz-tui/src",
     "packages/hmz-sdk-python/src",
@@ -291,8 +274,6 @@ extraPaths = [
     ".",
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
-    "packages/hmz-coganchor/src",
-    "packages/hmz-daemon/src",
     "packages/hmz-cli/src",
     "packages/hmz-tui/src",
     "packages/hmz-sdk-python/src",
@@ -305,23 +286,6 @@ reportUnusedFunction = "none"
 [[tool.pyright.executionEnvironments]]
 root = "packages/hmz-flowrt/tests"
 extraPaths = [".", "packages/hmz-flowrt/src"]
-reportPrivateUsage = "error"
-reportUnusedFunction = "none"
-
-[[tool.pyright.executionEnvironments]]
-root = "packages/hmz-coganchor/tests"
-extraPaths = [".", "packages/hmz-coganchor/src"]
-reportPrivateUsage = "error"
-reportUnusedFunction = "none"
-
-[[tool.pyright.executionEnvironments]]
-root = "packages/hmz-daemon/tests"
-extraPaths = [
-    ".",
-    "packages/hmz-flowrt/src",
-    "packages/hmz-coganchor/src",
-    "packages/hmz-daemon/src",
-]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"
 

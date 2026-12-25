@@ -15,7 +15,7 @@ see [Anatomy of a flow](../builder/flow.md#write-a-flow) and
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `format` | string | yes | Always `"0"`. A number, as in `format = 0`, is refused. |
+| `format` | string | yes | Always `"1"`. Legacy `"0"` manifests and numbers (e.g. `format = 1`) are refused. |
 | `type` | string | yes | `flow`, `flowverse`, `env-driver`, `harness-driver` or `ref`. Any other is refused. |
 
 Any other key the type does not define is ignored, so a file written for a later Humanize of
@@ -24,15 +24,18 @@ the same format still reads.
 ## `flow`
 
 ```toml
-format = "0"
+format = "1"
 type = "flow"
 id = "ralph_loop"
 name = "Ralph loop"
 description = "The task again and again, a fresh session every round."
 url = "git+https://github.com/humanfia/flows#ralph_loop"
 
+[exec]
+command = ["hmz-flowrt-worker", "--package", "."]
+
 [entries.ralph_loop]
-function = "__init__:ralph_loop"
+target = "__init__:ralph_loop"
 name = "Ralph loop"
 description = "The task again and again, a fresh session every round."
 ```
@@ -43,6 +46,7 @@ description = "The task again and again, a fresh session every round."
 | `name` | string | yes | What the flow is shown as. |
 | `description` | string | no | One line about the flow. Default `""`. |
 | `url` | string | no | Where the flow is published: a [git or archive URL](#urls), not a path. |
+| `exec` | table | yes | Standalone Flow Worker process command (`command`, optional `setup`, `env`). |
 | `entries` | table | yes | The entry points, at least one, each a table `[entries.<key>]`. |
 
 Each `[entries.<key>]`:
@@ -50,21 +54,19 @@ Each `[entries.<key>]`:
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `<key>` | table name | yes | What the entry point is called in `<id>:<key>`. Matches `[A-Za-z0-9_][A-Za-z0-9_.-]*`. |
-| `function` | string | yes | `<module>:<function>`. `<module>` is a dotted path from the flow's root, `__init__` for its own `__init__.py`; each part and `<function>` is a Python identifier that is not a keyword. |
-| `name` | string | no | Shown instead of the `@flow` function's own name. Default `""`. |
-| `description` | string | no | Shown instead of the function's docstring. Default `""`. |
+| `target` | string | no | Worker-specific target identifier passed to `flow.run` (for `hmz-flowrt-worker`, `<module>:<function>`). |
+| `name` | string | no | Shown instead of the entry's own name. Default `""`. |
+| `description` | string | no | Shown instead of the entry's docstring. Default `""`. |
 
 For a project flow use `@local/<id>:<key>`, or `@local/<id>` for a single entry point.
 Bare names search only user and installed flows. Naming a flow
-of several entry points by its `id` alone is refused with the keys it has. When a flow is
-loaded, the object `function` names must be a function decorated with `@flow`; anything else
-raises `FlowDefinitionError`. Nothing is imported to list flows: listing reads only the
-`hmz.toml` files.
+of several entry points by its `id` alone is refused with the keys it has. Nothing is executed
+to list flows: listing reads only the `hmz.toml` files.
 
 ## `flowverse`
 
 ```toml
-format = "0"
+format = "1"
 type = "flowverse"
 name = "Team flows"
 description = "The flows the team runs."
@@ -88,7 +90,7 @@ Under `flows`, an entry is a `flow` the flowverse holds or a `ref` of `of = "flo
 A ref stands for a flow, a flowverse, an env driver or a harness driver that is somewhere else.
 
 ```toml
-format = "0"
+format = "1"
 type = "ref"
 
 [ref]
@@ -129,7 +131,7 @@ nothing is fetched just to list them.
 ### A ref to a flowverse
 
 ```toml
-format = "0"
+format = "1"
 type = "ref"
 
 [ref]
@@ -164,21 +166,22 @@ Flowverses do not list harness drivers yet: inside one, it is skipped with the r
 ## `env-driver`
 
 An env driver opens the environments of one kind of machine: the `docker` of
-`-e docker@<runtime>/<path>`. Its code is imported into each process that opens its
-environments, after hmz on the module path. To write one, see [Env drivers](../builder/env-drivers.md).
+`-e docker@<runtime>/<path>`. It runs as a standalone external process speaking NDJSON
+JSON-RPC 2.0 over stdio (`protocol/envdriver/openrpc.json`).
 
 ```toml
-format = "0"
+format = "1"
 type = "env-driver"
 id = "e2b"
 name = "E2B"
 description = "Sandboxes in E2B's cloud."
 url = "git+https://github.com/alex/e2b-driver"
-dependencies = ["e2b>=1.5"]
-requires-python = ">=3.12"
+
+[exec]
+command = ["./bin/e2b-envdriver"]
+exec_command = ["./bin/e2b-envdriver", "exec"]
 
 [driver]
-object = "e2b_driver:E2BDriver"
 env-mixins = ["cpu", "memory", "image"]
 pool = "compute"
 here-default = false
@@ -190,21 +193,19 @@ here-default = false
 | `name` | string | yes | What the driver is shown as. |
 | `description` | string | no | One line about it. Default `""`. |
 | `url` | string | no | Where it is published: a [git or archive URL](#urls), not a path. |
-| `dependencies` | array of strings | no | [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs on. Default `[]`. |
-| `requires-python` | string | no | A [PEP 440](https://peps.python.org/pep-0440/) version specifier. A driver whose specifier excludes the Python Humanize runs on is skipped, and refused when installed. |
+| `exec` | table | yes | Standalone process command (`command`, optional `exec_command`, `setup`, `env`). |
 | `driver` | table | yes | What the driver is and can do, below. |
 
 `[driver]`:
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `object` | string | yes | `<module>:<object>`, the module a dotted path from the driver's root; each part a Python identifier that is not a keyword. The object implements `hmz.envdrivers.EnvDriver`. |
-| `env-mixins` | array of strings | no | The machine mixins of `hmz.flows` a role on it may be declared with, none twice: `cpu` (`CPUEnvMixin`), `memory` (`MemoryEnvMixin`), `gpu` (`GPUEnvMixin`), `image` (`ImageEnvMixin`). `ComputeEnvMixin` needs `cpu` and `memory`, `AcceleratedEnvMixin` those and `gpu`. A shell, files and git need none: every driver serves them. Default `[]`. |
-| `pool` | string | no | The pool roles it fills: `accelerated` for those of `AcceleratedEnvPoolMixin` and below, `compute` for those of `ComputeEnvPoolMixin` and below, `none` for none. Default `none`. |
+| `env-mixins` | array of strings | no | The machine mixins of `hmz.flows` a role on it may be declared with, none twice: `cpu`, `memory`, `gpu`, `image`. Default `[]`. |
+| `pool` | string | no | The pool roles it fills: `accelerated`, `compute`, `none`. Default `none`. |
 | `here-default` | boolean | no | Whether `-e <role>=<id>/<path>`, naming no runtime, is a machine on this one that no runtime has to be saved for, opened with the driver's defaults. Default `false`. |
-| `address` | string | no | A Python regular expression the whole of `<address>` in `-e <role>=<id>@[<address>]/<path>` must match, for a machine nobody saved a runtime for. The object must then implement `hmz.envdrivers.CanAddress`. Absent: brackets after the id are refused. |
+| `address` | string | no | A regular expression the whole of `<address>` in `-e <role>=<id>@[<address>]/<path>` must match, for a machine nobody saved a runtime for. Absent: brackets after the id are refused. |
 
-`hmz driver env list` reads metadata. Asking for runtime schemas can import active drivers.
+`hmz driver env list` reads metadata from `hmz.toml` alone without spawning driver processes.
 Project sources under `.hmz/envdrivers/` appear as skipped. Run
 `hmz driver env install ./.hmz/envdrivers/ID` to activate a copy.
 
@@ -214,41 +215,29 @@ Project sources under `.hmz/envdrivers/` appear as skipped. Run
 | --- | --- |
 | `user` | `~/.local/share/hmz/envdrivers/`. `hmz driver env install` puts one given by a path or a URL in `<id>/` here. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/`. `hmz driver env install @<verse>/<id>` puts one the flowverse lists in `<id>/` here. |
-| `builtin` | Shipped in the `hmz` package. |
+| `builtin` | Shipped by `hmz-envdriver-builtin` (`packages/hmz-envdrivers/manifests/`). |
 
 An id is answered by the first place in that order that holds one; the ones it hides are listed
 as shadowed. Within one place, the first entry of an id is taken and a later one skipped.
 
-### Dependencies
-
-For both driver types, install only trusted code. Installation skips `.venv`, `.git`
-and `__pycache__`. The copy must contain no symbolic links or local dependency
-references. The data directory itself may be a symlink. Reinstall after editing
-the source and restart processes that already loaded the old copy.
-
-`hmz driver env install` installs `dependencies` with `uv pip install --target` for the Python
-Humanize runs on, into `~/.cache/hmz/envdrivers/<id>/<digest>/site/`, where `<digest>` is of the
-requirements and that Python. They are installed before the driver is copied into place; if
-that fails, nothing is installed. `uv` must be on the daemon's `PATH`.
-
 ## `harness-driver`
 
-A harness driver drives one coding agent CLI: the `claude` of `-a <role>=claude/<model>`. Its
-code is imported into the process that drives the CLI. To write one, see
-[Harness drivers](../builder/harness-drivers.md).
+A harness driver drives one coding agent CLI: the `claude` of `-a <role>=claude/<model>`. It
+runs as a standalone external process speaking bidirectional NDJSON JSON-RPC 2.0 over stdio
+(`protocol/harnessdriver/openrpc.json`).
 
 ```toml
-format = "0"
+format = "1"
 type = "harness-driver"
 id = "my-cli"
 name = "My CLI"
 description = "My coding agent, on my models."
 url = "git+https://github.com/alex/my-cli-driver"
-dependencies = ["my-cli-sdk>=2"]
-requires-python = ">=3.13"
+
+[exec]
+command = ["./bin/my-cli-harnessdriver"]
 
 [driver]
-object = "my_cli_driver:MyCli"
 aliases = ["mine"]
 agent-mixins = ["fork", "steering"]
 reflective = ["cli", "mcp"]
@@ -261,25 +250,22 @@ environment = true
 | `name` | string | yes | What the harness is shown as: the product's own name. |
 | `description` | string | no | One line about it. Default `""`. |
 | `url` | string | no | Where it is published: a [git or archive URL](#urls), not a path. |
-| `dependencies` | array of strings | no | [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs on. Default `[]`. |
-| `requires-python` | string | no | A [PEP 440](https://peps.python.org/pep-0440/) version specifier. A driver whose specifier excludes the Python Humanize runs on is skipped, and refused when installed. |
+| `exec` | table | yes | Standalone process command (`command`, optional `setup`, `env`). |
 | `driver` | table | yes | What the driver is and serves, below. |
 
 `[driver]`:
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `object` | string | yes | `<module>:<object>`, the module a dotted path from the driver's root (Humanize's own: from Humanize's, `hmz.harnessdrivers.builtin.<pkg>.<pkg>_driver:<Name>Driver`, `<pkg>` the id with `-` written `_`); each part a Python identifier that is not a keyword. The object implements `hmz.harnessdrivers.HarnessDriver`, or is a class whose instance made with no arguments does; its profile's `name` is the `id` and its `aliases` hold every name of the driver's. |
 | `aliases` | array of strings | no | The other names `-a` may call it by, each matching `[a-z][a-z0-9-]*`, none twice and not the `id`. Default `[]`. |
-| `agent-mixins` | array of strings | no | The agent mixins of `hmz.flows` its agents serve, none twice: `fork-in-place`, `fork`, `blocking-pre-tool-use-hook`, `goal-command`, `loop-command`, `steering`, `permission-request-hook`, `subagent-start-hook`, `subagent-stop-hook`, `ask-user-hook` -- each mixin's class name in kebab case without `AgentMixin`. A `HarnessAgent` role bound to the driver may declare these alone. Default `[]`. |
+| `agent-mixins` | array of strings | no | The agent mixins of `hmz.flows` its agents serve, none twice. Default `[]`. |
 | `reflective` | array of strings | no | The modes of a `ReflectiveTool` it takes: `mcp`, `cli`. Default `["cli", "mcp"]`, and `["mcp"]` where `environment = false`, which may not name `cli`. |
 | `environment` | boolean | no | Whether its turns work in an environment. `false`: it starts no program, its turns are given no `env`, and its sessions are opened in the run's own workspace. Default `true`. |
 | `order` | integer | no | Where the harness is offered among the harnesses, lower first; harnesses of one order are offered by id. Humanize's own give theirs in tens below 1000. Default `1000`. |
 
-`hmz driver harness list` attempts to load active and shadowed drivers on the daemon's
-machine. The install and remove responses also include this list. Project sources under
-`.hmz/harnessdrivers/` are listed as skipped from their manifests alone. Run
-`hmz driver harness install ./.hmz/harnessdrivers/ID` to activate a copy.
+`hmz driver harness list` reads metadata from `hmz.toml` manifests alone without spawning any
+driver process (`INV-HRNDRV-001`). Project sources under `.hmz/harnessdrivers/` are listed as
+skipped until installed with `hmz driver harness install ./.hmz/harnessdrivers/ID`.
 
 ### Where harness drivers are found
 
@@ -287,7 +273,7 @@ machine. The install and remove responses also include this list. Project source
 | --- | --- |
 | `user` | `~/.local/share/hmz/harnessdrivers/`. `hmz driver harness install` puts one given by a path or a URL in `<id>/` here. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harnessdrivers/`. Flowverses do not list harness drivers yet. |
-| `builtin` | Shipped in the `hmz` package. |
+| `builtin` | Shipped by `hmz-harnessdriver-builtin` (`packages/hmz-harnessdrivers/manifests/`). |
 
 A name -- an `id` or an alias -- is answered by the first place in that order that holds one;
 the drivers it hides are listed as shadowed. Within one place, the first entry of an id is

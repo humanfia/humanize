@@ -16,9 +16,7 @@ use tokio::sync::Semaphore;
 
 use crate::api::DaemonApp;
 use crate::places::{FileLock, Places, atomic_write, ensure_private_dir};
-use crate::rpc::{
-    IngressPreamble, PROTOCOL_VERSION, RpcError, SessionIdentity, format_response,
-};
+use crate::rpc::{IngressPreamble, PROTOCOL_VERSION, RpcError, SessionIdentity, format_response};
 
 const MAX_INGRESS_CONNS: usize = 64;
 const INGRESS_PREAMBLE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -251,7 +249,10 @@ async fn handle_connection(app: Arc<DaemonApp>, stream: UnixStream, is_ingress: 
         if buf.len() > MAX_LINE_BYTES {
             let line = format!(
                 "{}\n",
-                format_response(Value::Null, Err(RpcError::new(413, "Request line too large.")))
+                format_response(
+                    Value::Null,
+                    Err(RpcError::new(413, "Request line too large."))
+                )
             );
             let _ = w.write_all(line.as_bytes()).await;
             let _ = w.flush().await;
@@ -264,7 +265,10 @@ async fn handle_connection(app: Arc<DaemonApp>, stream: UnixStream, is_ingress: 
         let req: Value = match serde_json::from_str(trimmed) {
             Ok(v) => v,
             Err(_) => {
-                let line = format!("{}\n", format_response(Value::Null, Err(RpcError::parse_error())));
+                let line = format!(
+                    "{}\n",
+                    format_response(Value::Null, Err(RpcError::parse_error()))
+                );
                 if w.write_all(line.as_bytes()).await.is_err() {
                     break;
                 }
@@ -280,7 +284,10 @@ async fn handle_connection(app: Arc<DaemonApp>, stream: UnixStream, is_ingress: 
             if let Some(req_id) = id {
                 let line = format!(
                     "{}\n",
-                    format_response(req_id, Err(RpcError::invalid_request("Invalid JSON-RPC 2.0 request.")))
+                    format_response(
+                        req_id,
+                        Err(RpcError::invalid_request("Invalid JSON-RPC 2.0 request."))
+                    )
                 );
                 if w.write_all(line.as_bytes()).await.is_err() {
                     break;
@@ -310,7 +317,7 @@ fn notify_ready_fd(fd: i32) {
     #[cfg(unix)]
     unsafe {
         let mut f = fs::File::from_raw_fd(fd);
-        let _ = writeln!(f, "READY");
+        let _ = writeln!(f, "listening");
         let _ = f.flush();
     }
 }

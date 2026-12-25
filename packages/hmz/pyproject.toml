@@ -24,18 +24,14 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "hmz-daemon",
-    "hmz-coganchor",
     "hmz-cli",
+    "hmz-flowrt",
 ]
 
 [project.optional-dependencies]
 tui = ["hmz-tui"]
 web = ["hmz-web"]
-dsh = ["hmz-daemon[dsh]"]
-kimi = ["hmz-daemon[kimi]"]
-litellm = ["hmz-daemon[litellm]"]
-all = ["hmz[tui,web,dsh,kimi,litellm]"]
+all = ["hmz[tui,web]"]
 
 [project.urls]
 Homepage = "https://github.com/humanfia/humanize"
