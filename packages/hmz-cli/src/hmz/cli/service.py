@@ -92,6 +92,7 @@ Description=hmz service
 {environment}
 ExecStart={start}
 Restart=always
+RestartSec=5
 
 [Install]
 WantedBy=default.target

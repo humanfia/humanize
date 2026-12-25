@@ -1,94 +1,78 @@
-"""Where `hmz-daemon` is: the standalone Rust binary providing the local Unix-socket daemon.
+"""Where `hmz-daemon` is: the program that is this machine's daemon.
 
-Discovery order matches :mod:`hmz.cli._internal.reach.connector`:
-1. The ``daemon`` setting in ``settings.toml``, when set and pointing to an existing file.
-2. ``hmz-daemon`` on ``PATH`` (``shutil.which("hmz-daemon")``).
-3. This checkout's Cargo ``target/{release,debug}/hmz-daemon`` when running from source.
+The package `hmz-daemon` installs it with the other programs of the environment it is in, which
+is where its `python3` is and need not be on `PATH`: `uv tool install hmz` puts `hmz` alone
+there. The first there is, of:
+
+1. the one installed with this client;
+2. the one on `PATH`;
+3. the one this checkout built, in its Cargo `target/`.
 """
 
 from __future__ import annotations
 
+import os
 import shutil
-import subprocess
+import sys
+import sysconfig
 from pathlib import Path
 
-__all__ = [
-    "BINARY",
-    "RELEASE_HINT",
-    "VARIABLE",
-    "chosen",
-    "found",
-    "here",
-    "version",
-]
+__all__ = ["BINARY", "HINT", "found", "here", "installed"]
 
+#: The program's name.
 BINARY = "hmz-daemon"
-VARIABLE = "daemon"
 
-RELEASE_HINT = (
-    "Download the standalone `hmz-daemon` binary for your platform from "
-    "https://github.com/Humanfia/humanize/releases and place it on PATH, "
-    'or set `daemon = "/path/to/hmz-daemon"` in settings.toml.'
+#: What to do where there is none.
+HINT = (
+    "install hmz again, with the extras it had: uv tool install --reinstall 'hmz[all]'"
 )
 
 
-def chosen() -> Path | None:
-    """The `hmz-daemon` the setting `daemon` names, where it names a file."""
-    from hmz.cli._internal import settings
-
-    said = settings.text(VARIABLE)
-    if not said:
-        return None
-    path = Path(said).expanduser()
-    return path if path.is_file() else None
-
-
-def _target() -> Path:
-    resolved = Path(__file__).resolve()
-    for parent in resolved.parents:
-        if (parent / "Cargo.toml").is_file() and (parent / "target").is_dir():
-            return parent / "target"
-    return resolved.parents[min(7, len(resolved.parents) - 1)] / "target"
-
-
-def found() -> Path | None:
-    """The `hmz-daemon` binary this machine runs, or None if not installed."""
-    if (path := chosen()) is not None:
-        return path
-    if (on_path := shutil.which(BINARY)) is not None:
-        return Path(on_path)
-    target = _target()
-    for profile in ("release", "debug"):
-        if (path := target / profile / BINARY).is_file():
+def installed() -> Path | None:
+    """The one installed in the environment this interpreter runs, or for this user alone."""
+    places = [sysconfig.get_path("scripts")]
+    if (
+        sys.prefix == sys.base_prefix
+    ):  # No virtual environment: what is this user's is seen.
+        user = sysconfig.get_preferred_scheme("user")
+        places.append(sysconfig.get_path("scripts", user))
+    if sys.executable:
+        places.insert(0, str(Path(sys.executable).parent))
+    for place in places:
+        path = Path(place) / BINARY
+        if path.is_file() and os.access(path, os.X_OK):
             return path
     return None
 
 
+def _target() -> Path | None:
+    """The checkout's Cargo workspace `target/`, or None for an installed client."""
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "Cargo.toml").is_file() and (parent / "target").is_dir():
+            return parent / "target"
+    return None
+
+
+def found() -> Path | None:
+    """The `hmz-daemon` this machine runs, or None where there is none."""
+    if (path := installed()) is not None:
+        return path
+    if (on_path := shutil.which(BINARY)) is not None:
+        return Path(on_path)
+    if (target := _target()) is not None:
+        for profile in ("release", "debug"):
+            if (path := target / profile / BINARY).is_file():
+                return path
+    return None
+
+
 def here() -> Path:
-    """The `hmz-daemon` binary this machine runs, raising FileNotFoundError if absent."""
+    """The `hmz-daemon` this machine runs.
+
+    Raises:
+      FileNotFoundError: Where there is none.
+    """
     path = found()
     if path is None:
-        raise FileNotFoundError(
-            f"{BINARY} binary was not found on PATH. {RELEASE_HINT}"
-        )
+        raise FileNotFoundError(f"{BINARY} is not installed; {HINT}")
     return path
-
-
-def version(path: Path | None = None) -> str | None:
-    """Returns `hmz-daemon --version` output, or None if unavailable."""
-    binary = path or found()
-    if binary is None:
-        return None
-    try:
-        ran = subprocess.run(
-            [str(binary), "--version"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if ran.returncode != 0:
-        return None
-    return (ran.stdout or ran.stderr).strip() or None
