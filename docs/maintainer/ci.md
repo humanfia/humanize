@@ -10,7 +10,7 @@ Two standalone workflows run the repository's checks, sharing one atomic task ex
 
 | Workflow | Runs on | Topology & scope |
 | --- | --- | --- |
-| `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | 3 stages on `ubuntu-latest` alone: `dispatch` (Conventional Commit PR title check + path filters + optional musl debug-bin cache warm) → single unified 1-to-1 `run` matrix (`static`, `docs`, matched `pkg/*`, matched `topic/*`) → **`merge-ready`** (the one check that gates a merge) |
+| `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | 3 stages on `ubuntu-latest` alone: `dispatch` (Conventional Commit PR title check + path filters + optional musl debug-bin cache warm) → single unified 1-to-1 `run` matrix (`static`, `docs`, matched `hmz-*`, matched `integration/*`) → **`merge-ready`** (the one check that gates a merge) |
 | `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 4 runtimes (`ubuntu-0`, `ubuntu-1` on `ubuntu-latest`, `macos-0` on self-hosted `hmz-macos`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
 | `publish.yml` | a maintainer's dispatch of a release, with its version, on `release/X.Y` | plans the release, calls `full-check.yml` (`post_issue: false`) on the commit released, and only then builds and publishes ([Releasing](releasing.md)) |
 
@@ -23,13 +23,13 @@ one flat `run` matrix containing every matched item 1-to-1:
 | --- | --- | --- |
 | `static` | every pre-commit hook, the specs of `protocol/` through their validators, and the 8 Python wheels and sdists checked with `twine` | always |
 | `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `packages/hmz/pyproject.toml`, or workspace pnpm files |
-| `pkg/hmz-flowrt`, `pkg/hmz-sdk-python`, `pkg/hmz-cli`, `pkg/hmz-tui` | each pure/lightweight Python package's unit (and package-integration, for `hmz-cli`) tests | that package or what its tests import |
-| `pkg/hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, `protocol/daemon/openrpc.json`, or workspace pnpm files |
-| `pkg/hmz-sdk-javascript` | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/` or `protocol/daemon/openrpc.json` |
-| `pkg/hmz-connector` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-connector` | `packages/hmz-connector/`, `Cargo.toml`/`Cargo.lock`, or `protocol/connector/**` |
-| `pkg/hmz-coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals), Python unit tests, and Python integration tests (Landlock without userns + AppArmor bubblewrap) | `packages/hmz-coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
-| `pkg/hmz-daemon` | `hmz-daemon` Python unit and package-integration tests | `packages/hmz-daemon/`, its runtime dependencies, or `.github/scripts/build-coganchor-debug.sh` |
-| `topic/core`, `topic/daemon`, `topic/tui`, `topic/web`, `topic/anchor`, `topic/agents`, `topic/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
+| `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui` | each pure/lightweight Python package's unit (and package-integration, for `hmz-cli`) tests | that package or what its tests import |
+| `hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, `protocol/daemon/openrpc.json`, or workspace pnpm files |
+| `hmz-sdk-javascript` | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/` or `protocol/daemon/openrpc.json` |
+| `hmz-connector` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-connector` | `packages/hmz-connector/`, `Cargo.toml`/`Cargo.lock`, or `protocol/connector/**` |
+| `hmz-coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals), Python unit tests, and Python integration tests (Landlock without userns + AppArmor bubblewrap) | `packages/hmz-coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
+| `hmz-daemon` | `hmz-daemon` Python unit and package-integration tests | `packages/hmz-daemon/`, its runtime dependencies, or `.github/scripts/build-coganchor-debug.sh` |
+| `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
 When any selected entry needs the static musl debug `coganchor` and `hmz-connector` binaries,
 `dispatch` checks their cache inline: Python/JS/docs PRs hit `main`'s cache in seconds, while
@@ -39,7 +39,7 @@ without compiling Rust in parallel.
 `pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`, `tests/support/homes.py`,
 `tests/support/integration.py`, or root `conftest.py` run every package and topic. A change to
 `pr-check.yml` runs every check only if `.env`, `.permissions`, `.on`, or `.jobs.run` changed;
-editing filters runs only `topic/core` (where `tests/integration/test_core_ci_filters.py` verifies
+editing filters runs only `integration/core` (where `tests/integration/test_core_ci_filters.py` verifies
 every filter against test imports). A change to `.github/scripts/ci-run-task.sh` or a pull request
 touching 3,000+ files runs all PR checks. `dispatch` fails if any suite lacks a filter or any
 filter lacks a suite.
@@ -61,8 +61,8 @@ runtimes (`ubuntu-latest`, self-hosted `hmz-macos`, and `windows-latest`):
 
 | Runtime | Runner | Assigned tasks |
 | --- | --- | --- |
-| `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `pkg/hmz-connector`, `pkg/hmz-coganchor` (incl. musl release), `pkg/hmz-web`, `pkg/hmz-sdk-javascript`, `pkg/hmz-flowrt`, `pkg/hmz-sdk-python`, `pkg/hmz-cli`, `pkg/hmz-tui`, `topic/core`, `topic/web`, `topic/reach`, `topic/agents`, `topic/anchor` |
-| `ubuntu-1` | `ubuntu-latest` | `pkg/hmz-daemon`, `topic/daemon`, `topic/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
+| `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
+| `ubuntu-1` | `ubuntu-latest` | `hmz-daemon`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
 | `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor` + `hmz-connector`), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
 | `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
 

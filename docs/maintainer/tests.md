@@ -32,7 +32,7 @@ directory. The directory decides when a test runs; there is no marker to write.
   the `dispatch` job of `.github/workflows/pr-check.yml` and an entry in `full-check.yml`'s
   `RUNTIMES` map. A new package integration directory under `packages/<pkg>/tests/integration/`
   needs a `pkg-<pkg>` filter in `pr-check.yml`. A new root topic needs an `integration-<topic>`
-  filter in `pr-check.yml` and a `topic/<topic>` task in `full-check.yml`.
+  filter in `pr-check.yml` and an `integration/<topic>` task in `full-check.yml`.
   `tests/integration/test_core_ci_filters.py` fails when any filter, inventory entry, `protocol/`
   read, or package dependency boundary is violated.
 - Every test runs with its own `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,

@@ -333,17 +333,17 @@ dispatch_task() {
   case "$task" in
     static) task_static ;;
     docs) task_docs ;;
-    pkg/hmz-flowrt | pkg/hmz-sdk-python | pkg/hmz-cli | pkg/hmz-tui)
-      task_pkg_python "${task#pkg/}"
+    hmz-flowrt | hmz-sdk-python | hmz-cli | hmz-tui)
+      task_pkg_python "$task"
       ;;
-    pkg/hmz-web) task_pkg_web ;;
-    pkg/hmz-web-py) RUN_UNIT=true RUN_JS=false RUN_VENDOR=false task_pkg_web ;;
-    pkg/hmz-sdk-javascript) task_pkg_sdk_javascript ;;
-    pkg/hmz-connector) task_pkg_connector ;;
-    pkg/hmz-coganchor) task_pkg_coganchor ;;
-    pkg/hmz-coganchor-py) task_pkg_coganchor_py ;;
-    pkg/hmz-daemon) task_pkg_daemon ;;
-    topic/*) task_topic "${task#topic/}" ;;
+    hmz-web) task_pkg_web ;;
+    hmz-web-py) RUN_UNIT=true RUN_JS=false RUN_VENDOR=false task_pkg_web ;;
+    hmz-sdk-javascript) task_pkg_sdk_javascript ;;
+    hmz-connector) task_pkg_connector ;;
+    hmz-coganchor) task_pkg_coganchor ;;
+    hmz-coganchor-py) task_pkg_coganchor_py ;;
+    hmz-daemon) task_pkg_daemon ;;
+    integration/*) task_topic "${task#integration/}" ;;
     runtime/linux-landlock) task_runtime_linux_landlock ;;
     runtime/macos-rust) task_runtime_macos_rust ;;
     runtime/macos-desktop) task_runtime_macos_desktop ;;

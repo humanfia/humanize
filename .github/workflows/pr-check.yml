@@ -2,10 +2,10 @@
 #
 # Three-stage topology:
 #   1. `dispatch`: checks PR title Conventional Commits, evaluates `dorny/paths-filter` to select
-#      only affected 1-to-1 package/topic/repo checks, warms the Linux static musl debug binary
-#      cache once on miss (when any integration check is selected), and emits one flat matrix.
+#      only affected 1-to-1 package/integration/repo checks, warms the Linux static musl debug
+#      binary cache once on miss (when any integration check is selected), and emits one flat matrix.
 #   2. `run`: single unified `ubuntu-latest` matrix executing each matched check 1-to-1 (`static`,
-#      `docs`, `pkg/*`, `topic/*`) via `.github/scripts/ci-run-task.sh run`.
+#      `docs`, `hmz-*`, `integration/*`) via `.github/scripts/ci-run-task.sh run`.
 #   3. `merge-ready`: single required branch-protection gate (`re-actors/alls-green`).
 #
 # macOS, Windows, and multi-kernel QEMU Landlock verification run in `full-check.yml`.
@@ -397,22 +397,22 @@ jobs:
                   | (has_filter("unit-" + $p) and hit("unit-" + $p)) as $u
                   | (has_filter("pkg-" + $p) and hit("pkg-" + $p)) as $i
                   | select($u or $i)
-                  | item("pkg/" + $p; "pkg/" + $p; {needs_uv: true, run_unit: $u, run_int: $i})
+                  | item($p; $p; {needs_uv: true, run_unit: $u, run_int: $i})
                 ]
               + ( (hit("unit-hmz-web")) as $u
                 | (hit("js-hmz-web")) as $js
                 | (hit("vendor-hmz-web")) as $v
                 | if ($u or $js or $v) then
-                    [item("pkg/hmz-web"; "pkg/hmz-web"; {
+                    [item("hmz-web"; "hmz-web"; {
                       needs_uv: $u, needs_node: ($js or $v), needs_pnpm: $v,
                       run_unit: $u, run_js: $js, run_vendor: $v
                     })]
                   else [] end)
               + (if hit("js-hmz-sdk-javascript") then
-                   [item("pkg/hmz-sdk-javascript"; "pkg/hmz-sdk-javascript"; {needs_node: true})]
+                   [item("hmz-sdk-javascript"; "hmz-sdk-javascript"; {needs_node: true})]
                  else [] end)
               + (if hit("rust-hmz-connector") then
-                   [item("pkg/hmz-connector"; "pkg/hmz-connector"; {
+                   [item("hmz-connector"; "hmz-connector"; {
                      timeout: 20, needs_rust: true, rust_cache_key: "connector-native"
                    })]
                  else [] end)
@@ -420,7 +420,7 @@ jobs:
                 | (hit("unit-hmz-coganchor")) as $u
                 | (hit("debug-bins") or hit("pkg-hmz-coganchor")) as $i
                 | if ($rs or $u or $i) then
-                    [item("pkg/hmz-coganchor"; "pkg/hmz-coganchor"; {
+                    [item("hmz-coganchor"; "hmz-coganchor"; {
                       timeout: 30, needs_uv: ($u or $i), needs_rust: $rs,
                       rust_cache_key: "coganchor-native",
                       needs_debug_bins: $i, needs_bwrap: $i,
@@ -430,7 +430,7 @@ jobs:
               + ( (hit("unit-hmz-daemon")) as $u
                 | (hit("debug-bins") or hit("pkg-hmz-daemon")) as $i
                 | if ($u or $i) then
-                    [item("pkg/hmz-daemon"; "pkg/hmz-daemon"; {
+                    [item("hmz-daemon"; "hmz-daemon"; {
                       timeout: 20, needs_uv: true,
                       needs_debug_bins: $i, needs_bwrap: $i,
                       run_unit: $u, run_int: $i
@@ -438,7 +438,7 @@ jobs:
                   else [] end)
               + [ $inv.topics[] as $t
                   | select(hit("debug-bins") or hit("integration-" + $t))
-                  | item("topic/" + $t; "topic/" + $t; {
+                  | item("integration/" + $t; "integration/" + $t; {
                       timeout: 20, needs_uv: true, needs_debug_bins: true, needs_bwrap: true
                     })
                 ]

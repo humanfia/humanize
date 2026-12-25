@@ -83,19 +83,19 @@ jobs:
               tasks:
                 - static
                 - docs
-                - pkg/hmz-connector
-                - pkg/hmz-coganchor
-                - pkg/hmz-web
-                - pkg/hmz-sdk-javascript
-                - pkg/hmz-flowrt
-                - pkg/hmz-sdk-python
-                - pkg/hmz-cli
-                - pkg/hmz-tui
-                - topic/core
-                - topic/web
-                - topic/reach
-                - topic/agents
-                - topic/anchor
+                - hmz-connector
+                - hmz-coganchor
+                - hmz-web
+                - hmz-sdk-javascript
+                - hmz-flowrt
+                - hmz-sdk-python
+                - hmz-cli
+                - hmz-tui
+                - integration/core
+                - integration/web
+                - integration/reach
+                - integration/agents
+                - integration/anchor
             - id: ubuntu-1
               os: ubuntu-latest
               timeout: 45
@@ -110,9 +110,9 @@ jobs:
               needs_landlock_kernels: true
               run_musl_release: false
               tasks:
-                - pkg/hmz-daemon
-                - topic/daemon
-                - topic/tui
+                - hmz-daemon
+                - integration/daemon
+                - integration/tui
                 - runtime/linux-landlock
             - id: macos-0
               os: hmz-macos
@@ -130,20 +130,20 @@ jobs:
               tasks:
                 - runtime/macos-rust
                 - runtime/macos-desktop
-                - pkg/hmz-flowrt
-                - pkg/hmz-sdk-python
-                - pkg/hmz-cli
-                - pkg/hmz-tui
-                - pkg/hmz-web-py
-                - pkg/hmz-coganchor-py
-                - pkg/hmz-daemon
-                - topic/core
-                - topic/daemon
-                - topic/tui
-                - topic/web
-                - topic/anchor
-                - topic/agents
-                - topic/reach
+                - hmz-flowrt
+                - hmz-sdk-python
+                - hmz-cli
+                - hmz-tui
+                - hmz-web-py
+                - hmz-coganchor-py
+                - hmz-daemon
+                - integration/core
+                - integration/daemon
+                - integration/tui
+                - integration/web
+                - integration/anchor
+                - integration/agents
+                - integration/reach
             - id: windows-0
               os: windows-latest
               timeout: 35
@@ -172,12 +172,12 @@ jobs:
             def covered($id_prefix):
               [$runtimes[] | select(.id | startswith($id_prefix)) | .tasks[]];
             def norm_pkg($t):
-              if $t == "pkg/hmz-web-py" then "hmz-web"
-              elif $t == "pkg/hmz-coganchor-py" then "hmz-coganchor"
-              elif ($t | startswith("pkg/")) then ($t | ltrimstr("pkg/"))
+              if $t == "hmz-web-py" then "hmz-web"
+              elif $t == "hmz-coganchor-py" then "hmz-coganchor"
+              elif ($t | startswith("hmz-")) then $t
               else empty end;
             def norm_topic($t):
-              if ($t | startswith("topic/")) then ($t | ltrimstr("topic/")) else empty end;
+              if ($t | startswith("integration/")) then ($t | ltrimstr("integration/")) else empty end;
 
             (covered("ubuntu") | map(norm_pkg(.)) | unique) as $u_pkgs
             | (covered("ubuntu") | map(norm_topic(.)) | unique) as $u_topics

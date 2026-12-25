@@ -417,16 +417,20 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     def _normalize_pkgs(tasks: list[str]) -> set[str]:
         out: set[str] = set()
         for t in tasks:
-            if t == "pkg/hmz-web-py":
+            if t == "hmz-web-py":
                 out.add("hmz-web")
-            elif t == "pkg/hmz-coganchor-py":
+            elif t == "hmz-coganchor-py":
                 out.add("hmz-coganchor")
-            elif t.startswith("pkg/"):
-                out.add(t.removeprefix("pkg/"))
+            elif t.startswith("hmz-"):
+                out.add(t)
         return out
 
     def _normalize_topics(tasks: list[str]) -> set[str]:
-        return {t.removeprefix("topic/") for t in tasks if t.startswith("topic/")}
+        return {
+            t.removeprefix("integration/")
+            for t in tasks
+            if t.startswith("integration/")
+        }
 
     ubuntu_tasks = [
         str(t)
@@ -453,8 +457,8 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     for required in (
         "static",
         "docs",
-        "pkg/hmz-connector",
-        "pkg/hmz-sdk-javascript",
+        "hmz-connector",
+        "hmz-sdk-javascript",
         "runtime/linux-landlock",
     ):
         assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"

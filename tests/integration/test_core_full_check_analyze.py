@@ -36,7 +36,7 @@ RUN_ID = 9876543210
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
 EXPECTED_SAMPLE: list[dict[str, Any]] = [
-    {"id": "ubuntu-0", "os": "ubuntu-latest", "tasks": ["static", "topic/core"]},
+    {"id": "ubuntu-0", "os": "ubuntu-latest", "tasks": ["static", "integration/core"]},
     {"id": "macos-0", "os": "macos-latest", "tasks": ["runtime/macos-rust"]},
 ]
 
@@ -294,7 +294,7 @@ def test_all_green_exits_zero_writes_summary_and_closes_bot_issue(
         _issue(2, "previous red (run 111 attempt 1)"),
     ]
     harness.write_result(
-        "ubuntu-0", "ubuntu-latest", [_ok("static"), _ok("topic/core")]
+        "ubuntu-0", "ubuntu-latest", [_ok("static"), _ok("integration/core")]
     )
     harness.write_result("macos-0", "macos-latest", [_ok("runtime/macos-rust")])
 
@@ -317,7 +317,7 @@ def test_close_retry_after_patch_failure_does_not_double_comment(
 ) -> None:
     harness.issues = [_issue(1, "previous red")]
     harness.write_result(
-        "ubuntu-0", "ubuntu-latest", [_ok("static"), _ok("topic/core")]
+        "ubuntu-0", "ubuntu-latest", [_ok("static"), _ok("integration/core")]
     )
     harness.write_result("macos-0", "macos-latest", [_ok("runtime/macos-rust")])
     harness.fails = [r"^PATCH "]
@@ -338,7 +338,10 @@ def test_red_run_opens_issue_comments_on_new_attempt_and_deduplicates(
     harness.write_result(
         "ubuntu-0",
         "ubuntu-latest",
-        [_ok("static"), _fail("topic/core", exit_code=1, log_tail="FAILED test_x")],
+        [
+            _ok("static"),
+            _fail("integration/core", exit_code=1, log_tail="FAILED test_x"),
+        ],
     )
     harness.write_result("macos-0", "macos-latest", [_ok("runtime/macos-rust")])
 
@@ -355,7 +358,7 @@ def test_red_run_opens_issue_comments_on_new_attempt_and_deduplicates(
     assert opened.posted[0][2]["title"] == TITLE
     body = opened.posted[0][2]["body"]
     assert f"(run {RUN_ID} attempt 1)" in body
-    assert "`ubuntu-0` / `topic/core` (`exit 1`, 12s)" in body
+    assert "`ubuntu-0` / `integration/core` (`exit 1`, 12s)" in body
     assert "FAILED test_x" in body
     assert dedup.posted == []
     assert len(attempt2.posted) == 1
@@ -375,7 +378,7 @@ def test_missing_or_corrupt_runtime_artifact_is_reported_and_fails(
     assert res.posted == []
     assert "| `macos-0` | `macos-latest` | `missing` | 0/1 passed |" in res.summary
     assert (
-        "`ubuntu-0` / `topic/core` (`missing` — not reported in artifact)"
+        "`ubuntu-0` / `integration/core` (`missing` — not reported in artifact)"
         in res.summary
     )
     assert "1/3 passed, 0 failed, 2 missing" in res.summary
@@ -388,7 +391,7 @@ def test_sanitizes_mentions_ansi_backticks_and_code_fences(
     harness.write_result(
         "ubuntu-0",
         "ubuntu-latest",
-        [_ok("static"), _fail("topic/core", log_tail=evil_log)],
+        [_ok("static"), _fail("integration/core", log_tail=evil_log)],
     )
     harness.write_result("macos-0", "macos-latest", [_ok("runtime/macos-rust")])
 
@@ -416,7 +419,7 @@ def test_invalid_core_fields_refuse_to_post_and_fail(
     harness: AnalyzeHarness, run_id: str, run_attempt: str, sha: str
 ) -> None:
     harness.write_result(
-        "ubuntu-0", "ubuntu-latest", [_ok("static"), _ok("topic/core")]
+        "ubuntu-0", "ubuntu-latest", [_ok("static"), _ok("integration/core")]
     )
     harness.write_result("macos-0", "macos-latest", [_ok("runtime/macos-rust")])
 
@@ -432,7 +435,7 @@ def test_post_issue_false_never_calls_gh_even_when_red(
 ) -> None:
     harness.fails = [".*"]
     harness.write_result(
-        "ubuntu-0", "ubuntu-latest", [_ok("static"), _fail("topic/core")]
+        "ubuntu-0", "ubuntu-latest", [_ok("static"), _fail("integration/core")]
     )
     harness.write_result("macos-0", "macos-latest", [_ok("runtime/macos-rust")])
 
