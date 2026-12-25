@@ -142,7 +142,11 @@ export async function create(from, name) {
   const two = []
   for (const it of from) {
     const one = { id: fresh('t'), name: said, base: it.base, pair: key, colors: { ...it.colors }, images: {} }
-    for (const [area, set] of Object.entries(it.images || {})) {
+    const srcImages = it.images && typeof it.images === 'object' ? it.images : null
+    for (const [area] of AREAS) {
+      if (!srcImages || !Object.hasOwn(srcImages, area)) continue
+      const set = srcImages[area]
+      if (!set) continue
       const data = await picture(it.id, area)
       if (data) {
         await picture(one.id, area, data)
@@ -173,16 +177,20 @@ export async function paint(given) {
   const mine = ++painting
   const one = window.hmzPaint(given)
   const root = document.documentElement
-  const set = {}
+  const set = new Map()
   await moved
-  for (const [area, how] of Object.entries(one.images || {})) {
+  const srcImages = one.images && typeof one.images === 'object' ? one.images : null
+  for (const [area] of AREAS) {
+    if (!srcImages || !Object.hasOwn(srcImages, area)) continue
+    const how = srcImages[area]
+    if (!how) continue
     const data = await picture(one.id, area).catch(() => null)
     if (!data) continue
-    set[area] = { data: still.matches ? await held(data) : data, fit: how.fit }
+    set.set(area, { data: still.matches ? await held(data) : data, fit: how.fit })
   }
   if (mine !== painting) return
   for (const [area] of AREAS) {
-    const it = set[area]
+    const it = set.get(area)
     if (!it) continue
     root.style.setProperty(`--${area}-image`, `url("${it.data}")`)
     root.style.setProperty(`--${area}-size`, it.fit === 'tile' ? 'auto' : it.fit || 'cover')
@@ -269,7 +277,11 @@ export function isColour(said) {
 /** What a side sets, with its pictures, as a `.hmztheme` file holds it. */
 async function look(one) {
   const images = {}
-  for (const [area, how] of Object.entries(one.images || {})) {
+  const srcImages = one.images && typeof one.images === 'object' ? one.images : null
+  for (const [area] of AREAS) {
+    if (!srcImages || !Object.hasOwn(srcImages, area)) continue
+    const how = srcImages[area]
+    if (!how) continue
     const data = await picture(one.id, area)
     if (data) images[area] = { fit: how.fit || 'cover', data }
   }

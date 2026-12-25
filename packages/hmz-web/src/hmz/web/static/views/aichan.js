@@ -94,8 +94,12 @@ export function mount(app, where) {
     } catch {
       // Unreadable, it is written anew.
     }
-    if (JSON.stringify(marksOf(all, daemon())) === JSON.stringify(now)) return
-    keep(MARKS, JSON.stringify({ ...all, [daemon()]: now }))
+    const key = daemon()
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') return
+    if (JSON.stringify(marksOf(all, key)) === JSON.stringify(now)) return
+    const next = new Map(Object.entries(all))
+    next.set(key, now)
+    keep(MARKS, JSON.stringify(Object.fromEntries(next)))
   }
 
   function opened(open) {
