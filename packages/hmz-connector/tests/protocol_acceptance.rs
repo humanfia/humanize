@@ -1,9 +1,10 @@
 //! Black-box acceptance and property-based tests derived strictly from `protocol/connector/`.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hmz_connector::net::Secret;
 use tempfile::TempDir;
@@ -81,6 +82,315 @@ async fn req_con_001_stdio_unix_ndjson_forwarding_and_inv_con_001_stdout_purity(
     let status = child.wait().unwrap();
     assert_eq!(status.code(), Some(0));
     server.await.unwrap();
+}
+
+/// REQ-CON-001, INV-CON-001: SIGINT exits 130 even when racing with immediate stdin EOF,
+/// and inherited SIG_IGN on SIGINT is preserved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn req_con_001_inv_con_001_stdio_sigint_race_and_sig_ign_preservation() {
+    use nix::sys::signal::{SigHandler, Signal, kill, signal};
+    use nix::unistd::Pid;
+
+    let tmp = TempDir::new().unwrap();
+    let sock_path = tmp.path().join("daemon.sock");
+    let listener = UnixListener::bind(&sock_path).unwrap();
+
+    let server = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 256];
+                while let Ok(n) = tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+
+    let route = format!("unix:{}", sock_path.display());
+
+    // Repeat multiple iterations to deterministically catch any race between SIGINT and stdin EOF.
+    for iter in 0..10 {
+        let mut child = Command::new(bin())
+            .args(["stdio", "--route", &route])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let mut stderr = child.stderr.take().unwrap();
+        let mut reader = BufReader::new(stdout);
+
+        let mut banner = String::new();
+        reader.read_line(&mut banner).unwrap();
+        assert_eq!(banner, "{\"hmz\":\"stdio/1\"}\n");
+
+        // Send SIGINT and immediately close stdin (simulating Popen.send_signal(SIGINT); communicate()).
+        let pid = Pid::from_raw(child.id() as i32);
+        kill(pid, Signal::SIGINT).unwrap();
+        drop(stdin);
+
+        let mut trailing_stdout = Vec::new();
+        reader.read_to_end(&mut trailing_stdout).unwrap();
+        let mut stderr_bytes = Vec::new();
+        stderr.read_to_end(&mut stderr_bytes).unwrap();
+        let status = child.wait().unwrap();
+
+        assert_eq!(
+            status.code(),
+            Some(130),
+            "iteration {iter}: expected exit 130 on SIGINT + stdin EOF, got {status:?} (stderr={:?})",
+            String::from_utf8_lossy(&stderr_bytes)
+        );
+        assert!(
+            trailing_stdout.is_empty(),
+            "iteration {iter}: unexpected non-protocol stdout bytes: {:?}",
+            String::from_utf8_lossy(&trailing_stdout)
+        );
+        assert!(
+            stderr_bytes.is_empty(),
+            "iteration {iter}: expected empty stderr on SIGINT, got {:?}",
+            String::from_utf8_lossy(&stderr_bytes)
+        );
+    }
+
+    // Inherited SIG_IGN on SIGINT must be preserved: SIGINT is ignored and stdin EOF exits 0.
+    let mut cmd = Command::new(bin());
+    cmd.args(["stdio", "--route", &route])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // SAFETY: `signal(SIGINT, SIG_IGN)` is async-signal-safe.
+    unsafe {
+        cmd.pre_exec(|| {
+            signal(Signal::SIGINT, SigHandler::SigIgn).map_err(std::io::Error::from)?;
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().unwrap();
+    let stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+
+    let mut banner = String::new();
+    reader.read_line(&mut banner).unwrap();
+    assert_eq!(banner, "{\"hmz\":\"stdio/1\"}\n");
+
+    let pid = Pid::from_raw(child.id() as i32);
+    kill(pid, Signal::SIGINT).unwrap();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "hmz-connector stdio must preserve inherited SIG_IGN on SIGINT"
+    );
+
+    drop(stdin);
+    let mut trailing_stdout = Vec::new();
+    reader.read_to_end(&mut trailing_stdout).unwrap();
+    let mut stderr_bytes = Vec::new();
+    stderr.read_to_end(&mut stderr_bytes).unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(0));
+    assert!(trailing_stdout.is_empty());
+    assert!(stderr_bytes.is_empty());
+
+    server.abort();
+}
+
+/// REQ-CON-001, INV-CON-001: SIGTERM exits 0 promptly with clean stdout EOF while stdin stays open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn req_con_001_inv_con_001_stdio_sigterm_while_stdin_open() {
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
+
+    let tmp = TempDir::new().unwrap();
+    let sock_path = tmp.path().join("daemon.sock");
+    let listener = UnixListener::bind(&sock_path).unwrap();
+
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 256];
+        while let Ok(n) = tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
+            if n == 0 {
+                break;
+            }
+        }
+    });
+
+    let mut child = Command::new(bin())
+        .args(["stdio", "--route", &format!("unix:{}", sock_path.display())])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    // Keep stdin open for the duration of the SIGTERM shutdown.
+    let _stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+
+    let mut banner = String::new();
+    reader.read_line(&mut banner).unwrap();
+    assert_eq!(banner, "{\"hmz\":\"stdio/1\"}\n");
+
+    let began = Instant::now();
+    let pid = Pid::from_raw(child.id() as i32);
+    kill(pid, Signal::SIGTERM).unwrap();
+
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "hmz-connector stdio did not exit within 2s of SIGTERM while stdin remained open"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+
+    let mut trailing_stdout = Vec::new();
+    reader.read_to_end(&mut trailing_stdout).unwrap();
+    let mut stderr_bytes = Vec::new();
+    stderr.read_to_end(&mut stderr_bytes).unwrap();
+
+    assert_eq!(status.code(), Some(0));
+    assert!(trailing_stdout.is_empty());
+    assert!(stderr_bytes.is_empty());
+    drop(_stdin);
+    server.await.unwrap();
+}
+
+/// REQ-CON-001, INV-CON-001: Starting a detached local daemon on demand must not inherit extra
+/// file descriptors >= 3 (such as shell redirection duplicates of stdout), so stdout reaches EOF
+/// immediately when `hmz-connector stdio` exits while the detached daemon remains running.
+#[test]
+fn req_con_001_inv_con_001_stdio_detached_daemon_does_not_inherit_extra_fds() {
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
+    use std::os::unix::fs::PermissionsExt;
+
+    struct KillOnDrop(Option<Pid>);
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            if let Some(pid) = self.0.take() {
+                let _ = kill(pid, Signal::SIGKILL);
+            }
+        }
+    }
+
+    let tmp = tempfile::Builder::new()
+        .prefix("hmz-fd-")
+        .tempdir()
+        .unwrap();
+    let runtime_dir = tmp.path().join("r");
+    let hmz_dir = runtime_dir.join("hmz");
+    std::fs::create_dir_all(&hmz_dir).unwrap();
+    let sock_path = hmz_dir.join("daemon.sock");
+    let pid_file = tmp.path().join("daemon.pid");
+
+    let fake_python = tmp.path().join("fake-python");
+    std::fs::write(
+        &fake_python,
+        r#"#!/usr/bin/env python3
+import os, socket, time
+
+sock_path = os.environ["TEST_DAEMON_SOCK"]
+pid_file = os.environ["TEST_DAEMON_PID"]
+os.makedirs(os.path.dirname(sock_path), exist_ok=True)
+with open(pid_file, "w") as f:
+    f.write(str(os.getpid()))
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind(sock_path)
+srv.listen(4)
+conn, _ = srv.accept()
+# Stay alive well past the connector's SIGTERM so any leaked stdout FD keeps the pipe open.
+time.sleep(30)
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_python, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let mut cmd = Command::new(bin());
+    cmd.args(["stdio"])
+        .env("XDG_RUNTIME_DIR", &runtime_dir)
+        .env("HMZ_PYTHON", &fake_python)
+        .env("TEST_DAEMON_SOCK", &sock_path)
+        .env("TEST_DAEMON_PID", &pid_file)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Simulate a parent shell (such as macOS /bin/sh bash 3.2) leaving a non-CLOEXEC duplicate
+    // of stdout's write-end pipe open on a descriptor >= 3 across exec.
+    // SAFETY: `dup2` is async-signal-safe (POSIX.1-2008) and clears `FD_CLOEXEC` on target fd 10.
+    unsafe {
+        cmd.pre_exec(|| {
+            if nix::libc::dup2(1, 10) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+
+    let mut child = cmd.spawn().unwrap();
+    let _stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+
+    let mut banner = String::new();
+    reader.read_line(&mut banner).unwrap();
+    assert_eq!(banner, "{\"hmz\":\"stdio/1\"}\n");
+
+    let daemon_pid = Pid::from_raw(
+        std::fs::read_to_string(&pid_file)
+            .expect("detached fake daemon should have written its pid")
+            .trim()
+            .parse::<i32>()
+            .unwrap(),
+    );
+    let _daemon_guard = KillOnDrop(Some(daemon_pid));
+
+    // Terminate `hmz-connector stdio`; it must exit 0 promptly.
+    let connector_pid = Pid::from_raw(child.id() as i32);
+    kill(connector_pid, Signal::SIGTERM).unwrap();
+    let began = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "hmz-connector stdio did not exit within 2s of SIGTERM"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(status.code(), Some(0));
+
+    // While the detached daemon is STILL running, stdout must reach EOF immediately.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut trailing = Vec::new();
+        let res = reader.read_to_end(&mut trailing).map(|_| trailing);
+        let _ = tx.send(res);
+    });
+
+    let trailing = rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("stdout did not reach EOF after hmz-connector exited (detached daemon inherited an extra stdout FD)")
+        .unwrap();
+    assert!(
+        trailing.is_empty(),
+        "unexpected trailing stdout bytes: {trailing:?}"
+    );
 }
 
 /// REQ-CON-002, INV-CON-001: Refusal, missing secret, and usage errors produce zero stdout bytes.

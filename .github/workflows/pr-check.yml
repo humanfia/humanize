@@ -1,7 +1,15 @@
-# What a pull request has to pass to merge: _suite.yml on Linux alone, and only what the change
-# could alter, plus PR title Conventional Commit validation (mode `pr`). `merge-ready` is the one
-# check a branch rule needs. What this leaves out -- macOS, the Landlock kernels, the desktop app
-# -- full-check.yml runs every night on `main`. docs/maintainer/ci.md has the rest.
+# Lightweight standalone pull-request verification on `ubuntu-latest` only.
+#
+# Three-stage topology:
+#   1. `dispatch`: checks PR title Conventional Commits, evaluates `dorny/paths-filter` to select
+#      only affected 1-to-1 package/integration/repo checks, warms the Linux static musl debug
+#      binary cache once on miss (when any integration check is selected), and emits one flat matrix.
+#   2. `run`: single unified `ubuntu-latest` matrix executing each matched check 1-to-1 (`static`,
+#      `docs`, `hmz-*`, `integration/*`) via `.github/scripts/ci-run-task.sh run`.
+#   3. `merge-ready`: single required branch-protection gate (`re-actors/alls-green`).
+#
+# macOS, Windows, and multi-kernel QEMU Landlock verification run in `full-check.yml`.
+# docs/maintainer/ci.md has the rest.
 
 name: pr-check
 
@@ -16,18 +24,558 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  FORCE_COLOR: "1"
+  PYTHONFAULTHANDLER: "1"
+  REDOCLY: "2.82.0"
+  ASYNCAPI: "6.3.1"
+
 jobs:
-  suite:
-    uses: ./.github/workflows/_suite.yml
-    with:
-      mode: pr
+  # Stage 1 — Validate PR policy, run path filters, emit 1-to-1 flat matrix, and warm musl debug
+  # binaries once on cache miss when any integration check is selected.
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
-      pull-requests: read # what the change touched
+      pull-requests: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      debug_bins: ${{ steps.plan.outputs.debug_bins }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
+      - name: Check pull request policy
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: .github/scripts/release-line.sh pr-title "$TITLE"
+
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          # Unit tests mock every other package, so a package's run only for it. The agents,
+          # daemon and tui topics run the packages they import, and `hmz`, which loads the
+          # rest lazily; core, anchor and web run `hmz` whole. runtime, flows and coganchor
+          # import each other, so each is the three. A double counts for every topic whose
+          # tests import it, and a document of protocol/ for every suite whose tests read it,
+          # which tests/integration/test_core_ci_filters.py holds these to.
+          filters: |
+            shared: &shared
+              - pyproject.toml
+              - packages/hmz*/pyproject.toml
+              - uv.lock
+              - packages/hmz/src/hmz/*
+              - packages/hmz-web/src/hmz/web/static/i18n/**
+              - conftest.py
+              - tests/support/homes.py
+              - tests/support/integration.py
+              - tests/support/flows/**
+            kernel: &kernel
+              - packages/hmz-daemon/src/hmz/runtime/**
+              - packages/hmz-daemon/src/hmz/daemon/**
+              - packages/hmz-flowrt/src/hmz/flows/**
+              - packages/hmz-coganchor/src/hmz/coganchor/**
+              - packages/hmz-coganchor/src/hmz/harnessdrivers/**
+              - packages/hmz-daemon/src/hmz/harnessdrivers/**
+            unit: &unit
+              - *shared
+              - tests/support/unit.py
+              - tests/support/standing.py
+              - tests/support/held.py
+            unit-hmz-cli:
+              - *unit
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-cli/tests/unit/**
+              - packages/hmz-sdk-python/src/hmz/sdk/**
+            unit-hmz-coganchor:
+              - *unit
+              - packages/hmz-coganchor/src/hmz/**
+              - packages/hmz-coganchor/tests/unit/**
+              - tests/support/coganchor/**
+            unit-hmz-flowrt:
+              - *unit
+              - packages/hmz-flowrt/src/hmz/**
+              - packages/hmz-flowrt/tests/unit/**
+              - tests/support/core/doubles_flows.py
+            unit-hmz-daemon:
+              - *unit
+              - packages/hmz-daemon/src/hmz/**
+              - packages/hmz-flowrt/src/hmz/**
+              - packages/hmz-coganchor/src/hmz/**
+              - packages/hmz-daemon/tests/unit/**
+              - tests/support/daemon/**
+              - tests/support/coganchor/**
+              - tests/support/core/**
+              - protocol/daemon/openrpc.json
+            unit-hmz-sdk-python:
+              - *unit
+              - packages/hmz-sdk-python/src/hmz/sdk/**
+              - packages/hmz-sdk-python/tests/unit/**
+            unit-hmz-tui:
+              - *unit
+              - packages/hmz-tui/src/hmz/tui/**
+              - packages/hmz-tui/tests/unit/**
+              - tests/support/tui/**
+            unit-hmz-web:
+              - *unit
+              - packages/hmz-web/src/hmz/web/**
+              - packages/hmz-web/tests/unit/**
+            pkg-hmz-cli:
+              - *shared
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-cli/tests/integration/**
+              - packages/hmz-sdk-python/src/hmz/sdk/**
+              - protocol/daemon/openrpc.json
+            pkg-hmz-coganchor:
+              - *shared
+              - packages/hmz-coganchor/**
+              - Cargo.toml
+              - Cargo.lock
+              - protocol/coganchor/openrpc.json
+              - tests/support/doubles_anchor.py
+            pkg-hmz-daemon:
+              - *shared
+              - *kernel
+              - packages/hmz-daemon/src/hmz/**
+              - packages/hmz-daemon/tests/integration/**
+              - packages/hmz-connector/**
+              - packages/hmz-coganchor/**
+              - Cargo.toml
+              - Cargo.lock
+              - protocol/daemon/openrpc.json
+              - tests/support/standing.py
+              - tests/support/coganchor/**
+              - tests/support/daemon/**
+              - tests/support/doubles_agents.py
+              - tests/support/doubles_anchor.py
+            integration-agents:
+              - *shared
+              - *kernel
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-daemon/src/hmz/envdrivers/**
+              - packages/hmz-sdk-python/src/hmz/sdk/**
+              - tests/integration/*_agents*.py
+              - tests/e2e/harnessdrivers/**
+              - docs/builder/harness-drivers.md
+              - tests/support/doubles_agents.py
+            integration-daemon:
+              - *shared
+              - *kernel
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-connector/**
+              - packages/hmz-daemon/src/hmz/daemon/**
+              - packages/hmz-sdk-python/src/hmz/sdk/**
+              - packages/hmz-web/src/hmz/web/**
+              - protocol/daemon/openrpc.json
+              - protocol/daemon/schemas/epic-record.schema.json
+              - tests/integration/*_daemon*.py
+              - tests/support/doubles_core.py
+              - tests/support/doubles_daemon.py
+              - tests/support/doubles_ssh.py
+            integration-tui:
+              - *shared
+              - *kernel
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-daemon/src/hmz/daemon/**
+              - packages/hmz-tui/src/hmz/tui/**
+              - packages/hmz-web/src/hmz/web/static/presets.js
+              - protocol/daemon/openrpc.json
+              - tests/integration/*_tui*.py
+              - tests/support/doubles_core.py
+              - tests/support/doubles_daemon.py
+              - tests/support/doubles_ssh.py
+              - tests/support/doubles_tui.py
+            integration-core:
+              - *shared
+              - packages/hmz*/src/hmz/**
+              - packages/hmz-sdk-javascript/**
+              - tests/support/fakes.py
+              - tests/support/doubles_core.py
+              - tests/support/doubles_daemon.py
+              - tests/integration/*_core*.py
+              - protocol/cli/**
+              - protocol/daemon/schemas/settings.schema.json
+              - protocol/daemon/schemas/epic-record.schema.json
+              - protocol/daemon/openrpc.json
+              - protocol/*/effects.yaml
+              - protocol/flow/**
+              - protocol/sdk/**
+              - protocol/envdriver/**
+              - protocol/harnessdriver/**
+              - tests/integration/stubtest_allowlist_*.txt
+              - packages/hmz-coganchor/src/**
+              - packages/hmz-connector/src/**
+              - packages/hmz-desktop/src-tauri/src/**
+              - tools/cli_reference.py
+              - tools/protocol_versions.py
+              - protocol/daemon/asyncapi.yaml
+              - protocol/connector/asyncapi.yaml
+              - protocol/web/openapi.yaml
+              - protocol/coganchor/openrpc.json
+              - protocol/coganchor/control.openrpc.json
+              - docs/reference/daemon.md
+              - docs/tutorials/custom-client.md
+              - docs/reference/cli.md
+              - .github/workflows/pr-check.yml
+              - .github/workflows/full-check.yml
+              - .github/scripts/release-line.sh
+              - .github/scripts/ci-run-task.sh
+              - .github/scripts/full-check-analyze.py
+            integration-anchor:
+              - *shared
+              - packages/hmz*/src/hmz/**
+              - packages/hmz-coganchor/**
+              - Cargo.toml
+              - Cargo.lock
+              - tests/integration/*_anchor*.py
+              - protocol/daemon/openrpc.json
+              - tests/support/doubles_anchor.py
+              - tests/support/doubles_core.py
+            integration-web:
+              - *shared
+              - packages/hmz*/src/hmz/**
+              - packages/hmz-sdk-javascript/**
+              - tests/integration/*_web*.py
+              - protocol/daemon/openrpc.json
+              - protocol/web/**
+              - tests/support/doubles_core.py
+              - tests/support/doubles_daemon.py
+              - tests/support/doubles_ssh.py
+              - tests/support/doubles_web.py
+            integration-reach:
+              - *shared
+              - *kernel
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-daemon/src/hmz/daemon/**
+              - packages/hmz-connector/**
+              - protocol/daemon/openrpc.json
+              - tests/integration/*_reach*.py
+              - tests/support/doubles_core.py
+              - tests/support/doubles_daemon.py
+              - tests/support/doubles_ssh.py
+            js-hmz-web:
+              - packages/hmz-web/src/hmz/web/static/**
+              - packages/hmz-web/tests/*.mjs
+              - packages/hmz-sdk-javascript/**
+              - protocol/daemon/openrpc.json
+            vendor-hmz-web:
+              - packages/hmz-web/vendor/**
+              - packages/hmz-web/src/hmz/web/static/vendor/**
+              - packages/hmz-web/package.json
+              - package.json
+              - pnpm-workspace.yaml
+              - pnpm-lock.yaml
+            js-hmz-sdk-javascript:
+              - packages/hmz-sdk-javascript/**
+              - protocol/daemon/openrpc.json
+            rust-hmz-coganchor:
+              - packages/hmz-coganchor/**
+              - Cargo.toml
+              - Cargo.lock
+              - protocol/coganchor/node.proto
+              - packages/hmz-daemon/src/hmz/daemon/_internal/trust/**
+            rust-hmz-connector:
+              - packages/hmz-connector/**
+              - Cargo.toml
+              - Cargo.lock
+              - protocol/connector/**
+            docs:
+              - docs/**
+              - package.json
+              - pnpm-workspace.yaml
+              - pnpm-lock.yaml
+              - packages/hmz/pyproject.toml
+            workflow:
+              - .github/workflows/pr-check.yml
+            task-runner:
+              - .github/scripts/ci-run-task.sh
+            debug-bins:
+              - .github/scripts/build-coganchor-debug.sh
+
+      - name: Plan PR matrix
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          MATCHED: ${{ steps.filter.outputs.changes }}
+          WORKFLOW: ${{ steps.filter.outputs.workflow }}
+          TASK_RUNNER: ${{ steps.filter.outputs.task-runner }}
+          PR_FILES: ${{ github.event.pull_request.changed_files }}
+          # 1-to-1 PR check inventory: tests/integration/test_core_ci_filters.py holds every
+          # package and topic suite to this list.
+          PR_INVENTORY: |
+            pkg_python:
+              - hmz-flowrt
+              - hmz-sdk-python
+              - hmz-cli
+              - hmz-tui
+            pkg_dedicated:
+              - hmz-web
+              - hmz-sdk-javascript
+              - hmz-connector
+              - hmz-coganchor
+              - hmz-daemon
+            topics:
+              - core
+              - daemon
+              - tui
+              - web
+              - anchor
+              - agents
+              - reach
+        run: |
+          set -euo pipefail
+          here=.github/workflows/pr-check.yml
+          filters="$(yq '.jobs.dispatch.steps[] | select(.id == "filter") | .with.filters' "$here" | yq -o=json 'keys')"
+          found="$( { find tests/integration -maxdepth 1 -type f -name 'test_*_*.py' | sed -E 's|.*/test_([^_]*)_.*|integration-\1|'
+                      find packages -path 'packages/*/tests/unit/*' -type f -name 'test_*.py' | sed -E 's|^packages/([^/]+)/tests/unit/.*|unit-\1|'
+                      find packages -path 'packages/*/tests/integration/*' -type f -name 'test_*.py' | sed -E 's|^packages/([^/]+)/tests/integration/.*|pkg-\1|'; } \
+                    | sort -u | jq -R . | jq -s .)"
+          jq -n --argjson filters "$filters" --argjson found "$found" \
+            '[$filters[] | select(startswith("unit-") or startswith("pkg-") or startswith("integration-"))] as $declared
+             | [(($found - $declared) | select(. != []) | "suites with no filter: \(join(", "))"),
+                (($declared - $found) | select(. != []) | "filters with no suite: \(join(", "))")] as $errors
+             | if $errors != [] then error($errors | join("; ")) else empty end'
+
+          run_all=false
+          if (( ${PR_FILES:-0} >= 3000 )) || [[ "$TASK_RUNNER" == true ]]; then
+            run_all=true
+          elif [[ "$WORKFLOW" == true ]]; then
+            if [[ -n "$BASE" ]] && gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$here?ref=$BASE" > "$RUNNER_TEMP/base.yml"; then
+              same() { [[ "$(yq -o=json "$1" "$RUNNER_TEMP/base.yml")" == "$(yq -o=json "$1" "$here")" ]]; }
+              if ! (same '.env' && same '.permissions' && same '.on' && same '.jobs.run'); then
+                run_all=true
+              fi
+            else
+              run_all=true
+            fi
+          fi
+
+          inventory="$(yq -o=json '.' <<< "$PR_INVENTORY")"
+          jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
+            --argjson run_all "$run_all" --argjson inv "$inventory" '
+            def hit($name): $run_all or (($matched | index($name)) != null);
+            def has_filter($name): ($filters | index($name)) != null;
+            def item($id; $task; $opts):
+              {
+                id: $id,
+                task: $task,
+                timeout: 15,
+                fetch_depth: 1,
+                needs_uv: false,
+                needs_node: false,
+                needs_pnpm: false,
+                needs_rust: false,
+                rust_cache_key: "",
+                needs_static_caches: false,
+                needs_debug_bins: false,
+                needs_bwrap: false,
+                run_unit: true,
+                run_int: true,
+                run_js: true,
+                run_vendor: true,
+                run_rust: true
+              } + $opts;
+
+            # Every unit/pkg-integration/topic filter must belong to PR_INVENTORY.
+            ($inv.pkg_python + $inv.pkg_dedicated) as $all_pkgs
+            | ([$filters[] | select(startswith("unit-")) | ltrimstr("unit-")] - $all_pkgs) as $lost_unit
+            | if $lost_unit != [] then error("unit packages not in PR_INVENTORY: \($lost_unit | join(", "))") else . end
+            | ([$filters[] | select(startswith("pkg-")) | ltrimstr("pkg-")] - $all_pkgs) as $lost_pkg
+            | if $lost_pkg != [] then error("pkg-integration packages not in PR_INVENTORY: \($lost_pkg | join(", "))") else . end
+            | ([$filters[] | select(startswith("integration-")) | ltrimstr("integration-")] - $inv.topics) as $lost_topic
+            | if $lost_topic != [] then error("topics not in PR_INVENTORY.topics: \($lost_topic | join(", "))") else . end
+
+            | [item("static"; "static"; {timeout: 15, needs_uv: true, needs_static_caches: true})]
+              + (if hit("docs") then
+                   [item("docs"; "docs"; {timeout: 25, fetch_depth: 0, needs_node: true, needs_pnpm: true})]
+                 else [] end)
+              + [ $inv.pkg_python[] as $p
+                  | (has_filter("unit-" + $p) and hit("unit-" + $p)) as $u
+                  | (has_filter("pkg-" + $p) and hit("pkg-" + $p)) as $i
+                  | select($u or $i)
+                  | item($p; $p; {needs_uv: true, run_unit: $u, run_int: $i})
+                ]
+              + ( (hit("unit-hmz-web")) as $u
+                | (hit("js-hmz-web")) as $js
+                | (hit("vendor-hmz-web")) as $v
+                | if ($u or $js or $v) then
+                    [item("hmz-web"; "hmz-web"; {
+                      needs_uv: $u, needs_node: ($js or $v), needs_pnpm: $v,
+                      run_unit: $u, run_js: $js, run_vendor: $v
+                    })]
+                  else [] end)
+              + (if hit("js-hmz-sdk-javascript") then
+                   [item("hmz-sdk-javascript"; "hmz-sdk-javascript"; {needs_node: true})]
+                 else [] end)
+              + (if hit("rust-hmz-connector") then
+                   [item("hmz-connector"; "hmz-connector"; {
+                     timeout: 20, needs_rust: true, rust_cache_key: "connector-native"
+                   })]
+                 else [] end)
+              + ( (hit("rust-hmz-coganchor")) as $rs
+                | (hit("unit-hmz-coganchor")) as $u
+                | (hit("debug-bins") or hit("pkg-hmz-coganchor")) as $i
+                | if ($rs or $u or $i) then
+                    [item("hmz-coganchor"; "hmz-coganchor"; {
+                      timeout: 30, needs_uv: ($u or $i), needs_rust: $rs,
+                      rust_cache_key: "coganchor-native",
+                      needs_debug_bins: $i, needs_bwrap: $i,
+                      run_rust: $rs, run_unit: $u, run_int: $i
+                    })]
+                  else [] end)
+              + ( (hit("unit-hmz-daemon")) as $u
+                | (hit("debug-bins") or hit("pkg-hmz-daemon")) as $i
+                | if ($u or $i) then
+                    [item("hmz-daemon"; "hmz-daemon"; {
+                      timeout: 20, needs_uv: true,
+                      needs_debug_bins: $i, needs_bwrap: $i,
+                      run_unit: $u, run_int: $i
+                    })]
+                  else [] end)
+              + [ $inv.topics[] as $t
+                  | select(hit("debug-bins") or hit("integration-" + $t))
+                  | item("integration/" + $t; "integration/" + $t; {
+                      timeout: 20, needs_uv: true, needs_debug_bins: true, needs_bwrap: true
+                    })
+                ]
+            | . as $matrix
+            | "matrix=\($matrix | tojson)",
+              "debug_bins=\(($matrix | any(.needs_debug_bins)) | tostring)"' \
+            | tee -a "$GITHUB_OUTPUT"
+
+      # Inline optional static musl debug-bin cache warm: hits in ~2s on Python/JS/docs PRs, and
+      # compiles once (instead of up to 9x across matrix jobs) on Rust-touching PRs.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: coganchor-built
+        if: ${{ steps.plan.outputs.debug_bins == 'true' }}
+        with:
+          path: |
+            target/debug/coganchor
+            target/debug/hmz-connector
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ steps.plan.outputs.debug_bins == 'true' && steps.coganchor-built.outputs.cache-hit != 'true' }}
+        with:
+          shared-key: coganchor-musl
+          save-if: false
+
+      - name: Build static musl debug binaries
+        if: ${{ steps.plan.outputs.debug_bins == 'true' && steps.coganchor-built.outputs.cache-hit != 'true' }}
+        run: .github/scripts/build-coganchor-debug.sh
+
+  # Stage 2 — Single unified 1-to-1 matrix executing every matched repo, package, and topic check.
+  run:
+    name: ${{ matrix.id }}
+    needs: dispatch
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.dispatch.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ matrix.fetch_depth }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: ${{ matrix.needs_pnpm }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ matrix.needs_node }}
+        with:
+          node-version: 24
+          cache: ${{ matrix.needs_pnpm && 'pnpm' || '' }}
+          cache-dependency-path: pnpm-lock.yaml
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: ${{ matrix.needs_uv }}
+        with:
+          python-version: "3.13"
+
+      - name: uv sync
+        if: ${{ matrix.needs_uv && matrix.task != 'static' }}
+        run: uv sync --frozen --all-extras
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ matrix.needs_static_caches }}
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ matrix.needs_static_caches }}
+        with:
+          path: ~/.cache/pyright-python
+          key: pyright-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ matrix.needs_static_caches }}
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-redocly-${{ env.REDOCLY }}-asyncapi-${{ env.ASYNCAPI }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ matrix.task == 'docs' }}
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ matrix.needs_rust }}
+        with:
+          shared-key: ${{ matrix.rust_cache_key }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: coganchor-built
+        if: ${{ matrix.needs_debug_bins }}
+        with:
+          path: |
+            target/debug/coganchor
+            target/debug/hmz-connector
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
+
+      - name: Build static musl debug binaries (fallback)
+        if: ${{ matrix.needs_debug_bins && steps.coganchor-built.outputs.cache-hit != 'true' }}
+        run: .github/scripts/build-coganchor-debug.sh
+
+      - name: Stash static musl debug binaries
+        if: ${{ matrix.needs_debug_bins }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/musl-debug-bins"
+          cp target/debug/coganchor "$RUNNER_TEMP/musl-debug-bins/coganchor"
+          cp target/debug/hmz-connector "$RUNNER_TEMP/musl-debug-bins/hmz-connector"
+
+      - name: Install bubblewrap and account shells
+        if: ${{ matrix.needs_bwrap }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends bubblewrap tcsh zsh
+
+      - name: Run check
+        env:
+          TASK: ${{ matrix.task }}
+          RUN_UNIT: ${{ matrix.run_unit }}
+          RUN_INT: ${{ matrix.run_int }}
+          RUN_JS: ${{ matrix.run_js }}
+          RUN_VENDOR: ${{ matrix.run_vendor }}
+          RUN_RUST: ${{ matrix.run_rust }}
+          RUN_MUSL_RELEASE: "false"
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/ci-run-task.sh run "$TASK"
+
+  # Stage 3 — Single required branch-protection gate.
   merge-ready:
     if: always()
-    needs: suite
+    needs: [dispatch, run]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

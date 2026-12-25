@@ -39,9 +39,9 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
 1. **plan** (`release-line.sh plan`): the version is `X.Y.0-beta.N` or `X.Y.Z`; the run is on
    `release/X.Y`; and neither the tag nor PyPI has the version yet. What it refuses it names, and
    nothing is built.
-2. **suite**: every check of `_suite.yml` in `release` mode on every system, on that commit. One
-   release runs at a time, queued in its own concurrency group rather than waiting on
-   `full-check.yml`.
+2. **suite**: every check of `full-check.yml` (`dispatch` → 4-runtime `run` → `analyze`, with
+   `post_issue: false`) on every system, on that commit. One release runs at a time, queued in its
+   own concurrency group rather than waiting on `full-check.yml`.
 3. **builds**: `coganchor` for Linux and macOS on x86-64 and arm64; wheels and sdists for all
    8 Python packages under `packages/` (embedding the four `coganchor` binaries only in
    `hmz-coganchor`, `hmz-web`'s bundled frontend in `hmz-web`, and `protocol/daemon/openrpc.json` in

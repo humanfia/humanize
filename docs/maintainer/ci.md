@@ -5,82 +5,90 @@ description: Read what CI runs on a pull request, every night and before a relea
 
 # CI
 
-Every check lives in `.github/workflows/_suite.yml` (non-entrypoint workflows carry a leading `_`).
-Three entrypoint workflows call it with a `mode` (`pr`, `main`, or `release`):
+Two standalone workflows run the repository's checks, sharing one atomic task executor
+(`.github/scripts/ci-run-task.sh`) so PR and full verification execute identical commands:
 
-| Workflow | Runs on | Mode & scope of `_suite.yml` |
+| Workflow | Runs on | Topology & scope |
 | --- | --- | --- |
-| `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | `pr`: on Linux alone, only the jobs the change could alter, plus `pr-policy` (Conventional Commit PR title check). **`merge-ready`** is the one check that gates a merge |
-| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch | `main`: everything, on Linux, macOS and Windows, whatever changed |
-| `publish.yml` | a maintainer's dispatch of a release, with its version, on `release/X.Y` | `release`: everything, as `full-check.yml`, on the commit released, once `release-line.sh` has planned it, and before anything is built to be published ([Releasing](releasing.md)) |
+| `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | 3 stages on `ubuntu-latest` alone: `dispatch` (Conventional Commit PR title check + path filters + optional musl debug-bin cache warm) → single unified 1-to-1 `run` matrix (`static`, `docs`, matched `hmz-*`, matched `integration/*`) → **`merge-ready`** (the one check that gates a merge) |
+| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 4 runtimes (`ubuntu-0`, `ubuntu-1` on `ubuntu-latest`, `macos-0` on self-hosted `hmz-macos`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
+| `publish.yml` | a maintainer's dispatch of a release, with its version, on `release/X.Y` | plans the release, calls `full-check.yml` (`post_issue: false`) on the commit released, and only then builds and publishes ([Releasing](releasing.md)) |
 
-| Job | Runs | In `pr-check.yml` when the change touched |
+## `pr-check.yml` (pull requests, `ubuntu-latest` only)
+
+`pr-check.yml` is completely self-contained and never merges packages or topics. `dispatch` emits
+one flat `run` matrix containing every matched item 1-to-1:
+
+| Task | Runs | Selected when the change touched |
 | --- | --- | --- |
-| `plan` | validates `mode` and decides what the rest runs | always |
-| `pr-policy` | checks that the PR title follows Conventional Commits | always (on PRs) |
-| `static` | every pre-commit hook, the specs of `protocol/` through their validators, then the 8 Python wheels and sdists built as a release builds them and checked with `twine`, plus isolated-install verification (`hmz-sdk` and `hmz-flowrt` standalone, default `hmz` without optional extras) | always |
-| `coganchor-debug (<os>)` | builds the debug `coganchor` once per system and writes its cache before any non-unit test shard starts | whenever a non-unit shard of `tests` runs |
-| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time (`packages/<pkg>/tests/unit`), `pkg-<pkg>` (`packages/<pkg>/tests/integration`), and cross-package topics (`tests/integration/test_<topic>_*.py`). Four shards on Linux and two on macOS, laid out in `_suite.yml` by the time of each suite | that package, or what that suite's tests import; or, for every shard, `.github/scripts/build-coganchor-debug.sh` |
-| `js` | the web page and JS SDK modules, by `node --test` | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
-| `vendor` | `packages/hmz-web/src/hmz/web/static/vendor/` is what `packages/hmz-web/vendor/` builds, byte for byte | either, `packages/hmz-web/package.json`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
-| `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `packages/hmz/pyproject.toml`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
-| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `packages/hmz-coganchor/`, the workspace's `Cargo.toml` or `Cargo.lock`, or `protocol/coganchor/node.proto` |
-| `landlock (<kernel>)` | the real Landlock ABI in QEMU: on Linux 5.15 that a fence on paths is refused; on 6.8, 6.10, 6.12 and 7.1 its path (truncation included), TCP, signal and abstract Unix socket behaviour | never: `main` and `release` modes only |
-| `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app (`packages/hmz-desktop/`) | never: `main` and `release` modes only |
+| `static` | every pre-commit hook, the specs of `protocol/` through their validators, and the 8 Python wheels and sdists checked with `twine` | always |
+| `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `packages/hmz/pyproject.toml`, or workspace pnpm files |
+| `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui` | each pure/lightweight Python package's unit (and package-integration, for `hmz-cli`) tests | that package or what its tests import |
+| `hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, `protocol/daemon/openrpc.json`, or workspace pnpm files |
+| `hmz-sdk-javascript` | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/` or `protocol/daemon/openrpc.json` |
+| `hmz-connector` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-connector` | `packages/hmz-connector/`, `Cargo.toml`/`Cargo.lock`, or `protocol/connector/**` |
+| `hmz-coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals), Python unit tests, and Python integration tests (Landlock without userns + AppArmor bubblewrap) | `packages/hmz-coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
+| `hmz-daemon` | `hmz-daemon` Python unit and package-integration tests | `packages/hmz-daemon/`, its runtime dependencies, or `.github/scripts/build-coganchor-debug.sh` |
+| `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
-In `pr-check.yml`, `plan` reads the filters written in `_suite.yml`: a job runs only where the
-change could alter its result. `pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`,
-`tests/support/homes.py`, `tests/support/integration.py`,
-or root `conftest.py` run every package and topic. A change to `_suite.yml` runs a job only where it changed that
-job's own definition (its `if` aside), and every job where it changed the `env`, `permissions`
-or inputs all of them share; its filters run nothing but the `core` topic, whose
-`tests/integration/test_core_ci_filters.py` holds them to the tests. A pull request that changes 3,000 files or more reaches the most the API `plan` reads the
-changed files from lists, so it may be cut short: it runs every fast-path Linux job, and none of
-the Landlock, desktop or macOS ones. `plan` itself fails, in every run, on a topic or unit
-package of tests with no filter, or a filter with none.
+When any selected entry needs the static musl debug `coganchor` and `hmz-connector` binaries,
+`dispatch` checks their cache inline: Python/JS/docs PRs hit `main`'s cache in seconds, while
+Rust-touching PRs build the binaries once in `dispatch` so downstream matrix jobs restore them
+without compiling Rust in parallel.
 
-## What merges without macOS
+`pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`, `tests/support/homes.py`,
+`tests/support/integration.py`, or root `conftest.py` run every package and topic. A change to
+`pr-check.yml` runs every check only if `.env`, `.permissions`, `.on`, or `.jobs.run` changed;
+editing filters runs only `integration/core` (where `tests/integration/test_core_ci_filters.py` verifies
+every filter against test imports). A change to `.github/scripts/ci-run-task.sh` or a pull request
+touching 3,000+ files runs all PR checks. `dispatch` fails if any suite lacks a filter or any
+filter lacks a suite.
 
-macOS, the Landlock kernels and the desktop apps are not in `pr-check.yml`, so a pull request
-merges after Linux alone passes. `full-check.yml` runs them every night on `main` (at 10:17 UTC)
-and on every push to `release/*`, and `publish.yml` runs them on the commit it releases before it
-publishes anything, so no release skips them. Where a
-change is likely to break macOS, Windows or a Landlock kernel, run `full-check.yml` on its branch
+## `full-check.yml` (`dispatch` → `run` → `analyze`)
+
+macOS, Windows, and the 5-kernel QEMU Landlock matrix are not in `pr-check.yml`, so a pull request
+merges after Linux alone passes. `full-check.yml` runs everything every night on `main` (at 10:17
+UTC), on every push to `release/*`, and from `publish.yml` before a release is built. Where a
+change is likely to break macOS, Windows, or a Landlock kernel, run `full-check.yml` on its branch
 before merging:
 
 ```sh
 gh workflow run full-check.yml --ref <branch>
 ```
 
+`dispatch` holds a single declarative `RUNTIMES` YAML map assigning atomic tasks to generic
+runtimes (`ubuntu-latest`, self-hosted `hmz-macos`, and `windows-latest`):
+
+| Runtime | Runner | Assigned tasks |
+| --- | --- | --- |
+| `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
+| `ubuntu-1` | `ubuntu-latest` | `hmz-daemon`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
+| `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor` + `hmz-connector`), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
+| `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
+
+To rebalance runtime durations or add another runtime (for example `ubuntu-2`), edit only the
+`RUNTIMES` map in `full-check.yml`'s `dispatch` job; `run` and `analyze` pick up the change
+automatically and `test_core_ci_filters.py` verifies complete coverage across Ubuntu and macOS.
+
+Inside each `run (<id>)` job, `.github/scripts/ci-run-task.sh report` runs every assigned task to
+completion without early-stop (`set +e`), writes `results/<id>.json` (per-task status, exit code,
+duration, and bounded failure log tail), and uploads it (`if: always()`).
+
+`analyze` (`if: always()`) downloads every runtime artifact, reconciles against `dispatch`'s
+expected runtime and task inventory (flagging missing, timed-out, or cancelled runtimes), writes a
+complete Markdown report to `$GITHUB_STEP_SUMMARY`, and exits with the authoritative pass/fail
+status. On `main` (non-`workflow_call`), `analyze` also directly manages the single
+`main is red: full-check.yml did not pass` issue: opening or commenting once per
+`(run <id> attempt <attempt>)` with sanitized failure details when red, and commenting and closing
+the issue once `main` passes again.
+
 `full-check.yml` uses per-branch concurrency (`cancel-in-progress: true`), so a newer push or
 dispatch on the same branch replaces an earlier run. `publish.yml` runs in its own concurrency
-group: one release at a time, up to 100 waiting their turn, and none cancelled half-way through an
-upload. A full run asks for up
-to 4 macOS jobs, and the organisation runs at most 5. A job GitHub could not give a runner ends
-with "The job was not acquired by Runner of
-type hosted even after multiple attempts" (in our runs, after 15 minutes or more): rerun the failed
-jobs. For the newest run on `main`, `_alert.yml` does that once by itself, as below.
+group (`queue: max`). All macOS jobs in `full-check.yml` and `publish.yml` run on the self-hosted
+`hmz-macos` runner; if the runner is offline, those jobs wait for it.
 
-All macOS jobs in `_suite.yml` and `publish.yml` run unconditionally on the
-self-hosted `hmz-macos` runner. If the runner is offline, those jobs wait
-for it.
-
-A red nightly is fixed forward, by a pull request of its own on `main`. A release needs no
-earlier full run: its own run is the full matrix of the commit it releases on `release/X.Y`
-([Releasing](releasing.md)). To see how the latest full runs on `main` ended:
-`gh run list --workflow full-check.yml --branch main`.
-
-`_alert.yml` opens an issue when the newest `full-check.yml` run on `main` fails, is cancelled
-(such as by a job's time limit), times out or fails to start, or comments on the issue that is
-open, once for each attempt; when the newest run passes, it closes the issue. Only the newest run
-on `main` speaks. When its first attempt ended so only because no runner took its jobs, as
-GitHub's own annotation on each of them says, `_alert.yml` reruns the failed jobs once instead,
-notes the rerun in its job summary and posts nothing; a rerun it cannot make or confirm, and a
-second attempt that fails too, are told in the issue. Core fields (run id, attempt, commit sha,
-conclusion, URL) are validated against their exact form before posting; the issue also includes a
-sanitized, bounded summary of the trigger, commit subject, job pass/fail/cancel/skip counts,
-unsuccessful jobs (with direct links and failed step names), and up to three failure annotations
-per job (degrading gracefully if optional API lookups fail).
+A red nightly is fixed forward by a pull request on `main`. To see how the latest full runs on
+`main` ended: `gh run list --workflow full-check.yml --branch main`.
 
 ## Caches
 
@@ -93,21 +101,23 @@ built from, and a run that hits a cache writes nothing:
 | uv's (`setup-uv`) | `uv.lock` and the system |
 | pre-commit's hooks | `.pre-commit-config.yaml` |
 | the npm package pyright fetches | `uv.lock` |
-| the npm packages that validate `protocol/` | their versions, in `static`'s `env` |
-| the debug `coganchor` the integration tests run | the system, the workspace's Cargo files and the crate's sources; `_suite.yml`'s `coganchor-debug` job builds it once per system before the test shards restore it |
+| the npm packages that validate `protocol/` | their versions, in `env` (`REDOCLY`, `ASYNCAPI`) |
+| the debug `coganchor` and `hmz-connector` the Linux integration tests run | the system, the workspace's Cargo files and the crates' sources; `dispatch` warms them once on miss before matrix jobs restore them |
 | Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
-| each Landlock kernel | its version, `ci/kernel.config` and the script that builds it |
+| all 5 Landlock kernels | the kernel versions, `ci/kernel.config` and `ci/landlock-kernel-matrix.sh` |
 | pnpm's store | the workspace's `pnpm-lock.yaml` |
-| the docs' Chromium (`_suite.yml`'s `docs` job) | `pnpm-lock.yaml` |
+| the docs' Chromium (`docs` task) | `pnpm-lock.yaml` |
 
 ## Following a failure
 
 - CI runs each package and topic alone, so a test that leans on another's passes in a plain
   `uv run pytest` and fails there. Run the one command: `uv run pytest packages/<pkg>/tests/unit`,
-  `uv run pytest packages/<pkg>/tests/integration`, or `uv run pytest tests/integration/test_<topic>_*.py`.
+  `uv run pytest packages/<pkg>/tests/integration`, or `uv run pytest tests/integration/test_<topic>_*.py`,
+  or reproduce the exact CI command with `.github/scripts/ci-run-task.sh run <task>`.
 - `static` prints the diff each hook wants: run `uv run pre-commit run --all-files`, commit
   what it changed, and push.
-- `gh pr checks --watch` follows a run, and `gh run view --log-failed` prints what failed. In
-  a `tests` log each package and topic is a group of its own, `unit tui` or `integration core`.
+- `gh pr checks --watch` follows a PR run, and `gh run view --log-failed` prints what failed. In
+  `full-check.yml`, `analyze`'s step summary lists every failed or missing task across all four
+  runtimes along with failure log tails.
 - `docs.yml` builds and deploys the documentation site from `main` on a docs change or by hand;
-  every check of the site runs in `_suite.yml`'s `docs` job and gates `merge-ready`.
+  every check of the site runs in the `docs` task and gates `merge-ready`.
