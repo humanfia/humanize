@@ -45,7 +45,7 @@ pub fn data_dir() -> PathBuf {
 }
 
 /// Machine runtime directory: `$XDG_RUNTIME_DIR/hmz` when absolute and owned by the current user,
-/// otherwise `<TMPDIR|TEMP|TMP|/tmp>/hmz-<uid>`.
+/// otherwise `hmz-<uid>` in the temporary directory, which `hmz-daemon` finds alike.
 pub fn machine_dir() -> PathBuf {
     let uid = nix::unistd::geteuid().as_raw();
     if let Some(xdg) = env_non_empty("XDG_RUNTIME_DIR")
@@ -56,11 +56,20 @@ pub fn machine_dir() -> PathBuf {
     {
         return xdg.join("hmz");
     }
-    let tmp = env_non_empty("TMPDIR")
-        .or_else(|| env_non_empty("TEMP"))
-        .or_else(|| env_non_empty("TMP"))
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
-    tmp.join(format!("hmz-{uid}"))
+    temporary().join(format!("hmz-{uid}"))
+}
+
+/// The first of `TMPDIR`, `TEMP`, `TMP` and the usual places a file can be made in.
+fn temporary() -> PathBuf {
+    use nix::unistd::{AccessFlags, access};
+    let named = ["TMPDIR", "TEMP", "TMP"].map(env_non_empty);
+    let usual = ["/tmp", "/var/tmp", "/usr/tmp"].map(|at| Some(PathBuf::from(at)));
+    let writable = |at: &PathBuf| {
+        let how = AccessFlags::W_OK | AccessFlags::X_OK;
+        at.is_absolute() && at.is_dir() && access(at, how).is_ok()
+    };
+    let mut all = named.into_iter().chain(usual).flatten();
+    all.find(writable).unwrap_or_else(|| PathBuf::from("/tmp"))
 }
 
 pub fn secrets_path() -> PathBuf {
