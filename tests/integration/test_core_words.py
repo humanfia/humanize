@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 ROOT = Path(__file__).resolve().parents[2]
-_WEB_STATIC = ROOT / "packages/hmz-web-ui/static"
+_WEB_STATIC = ROOT / "packages/hmz-web/src/hmz/web/static"
 _WEB_LANGUAGES = ("en", "zh-Hans", "zh-Hant")
 _WEB_SAID = re.compile(r"(?<![\w.$])(?:t|pieces)\(\s*(?=['\"`])")
 _JS_ESCAPES = {"n": "\n", "t": "\t", "\\": "\\", "'": "'", '"': '"', "`": "`", "\n": ""}
@@ -401,7 +401,7 @@ def test_every_text_of_the_runtimes_pages_is_said_in_each_language() -> None:
 
     page = {
         lang: json.loads(
-            (ROOT / "packages/hmz-web-ui/static/i18n" / f"{lang}.json").read_text(
+            (ROOT / "packages/hmz-web/src/hmz/web/static/i18n" / f"{lang}.json").read_text(
                 encoding="utf-8"
             )
         )

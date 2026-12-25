@@ -11,7 +11,7 @@ hmz-desktop - desktop application shell for Humanize
 # DESCRIPTION
 
 Humanize Desktop (*hmz-desktop*) is the native macOS and Windows desktop shell
-that hosts the *@humanfia/hmz-web-ui* frontend and bridges daemon sessions by spawning
+that hosts the *hmz-web* frontend and bridges daemon sessions by spawning
 *hmz connector stdio* (locally, over SSH, or inside WSL). Visual layout,
 window chrome, menus, and copy are inside the black box and are not part of
 the external protocol.

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provide the JavaScript/TypeScript `@humanfia/hmz-sdk` JSON-RPC 2.0 client declared in `protocol/sdk-js/sdk/index.d.ts`, shared by `@humanfia/hmz-web-ui` and Humanize Desktop over WebSocket and Tauri pipe transports.
+Provide the JavaScript/TypeScript `@humanfia/hmz-sdk` JSON-RPC 2.0 client declared in `protocol/sdk-js/sdk/index.d.ts`, for JavaScript/TypeScript clients over WebSocket and Tauri pipe transports.
 
 ## Out of Scope
 

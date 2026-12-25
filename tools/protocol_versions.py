@@ -94,6 +94,10 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
                 _around("export const PROTOCOL = '", "'", line=True),
             ),
             Stated(
+                "packages/hmz-web/src/hmz/web/static/rpc/client.js",
+                _around("export const PROTOCOL = '", "'", line=True),
+            ),
+            Stated(
                 "docs/reference/daemon.md", _around("This release uses protocol `", "`")
             ),
             Stated("docs/tutorials/custom-client.md", _around("protocol: '", "',")),

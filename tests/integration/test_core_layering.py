@@ -51,7 +51,6 @@ BOTTOM = (
     "hmz.atomic",
     "hmz.memory",
     "hmz.model",
-    "hmz.page",
     "hmz.places",
     "hmz.settings",
     "hmz.telemetry",

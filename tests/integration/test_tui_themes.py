@@ -39,7 +39,10 @@ pytestmark = [pytest.mark.usefixtures("daemon"), pytest.mark.timeout(120)]
 PRESETS = (
     Path(__file__).resolve().parents[2]
     / "packages"
-    / "hmz-web-ui"
+    / "hmz-web"
+    / "src"
+    / "hmz"
+    / "web"
     / "static"
     / "presets.js"
 )

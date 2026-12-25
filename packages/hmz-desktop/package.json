@@ -3,7 +3,7 @@
   "private": true,
   "devDependencies": {
     "@humanfia/hmz-sdk": "workspace:*",
-    "@humanfia/hmz-web-ui": "workspace:*",
+    "@humanfia/hmz-web": "workspace:*",
     "@resvg/resvg-js": "^2.6.2",
     "@tauri-apps/cli": "^2.13.1"
   },

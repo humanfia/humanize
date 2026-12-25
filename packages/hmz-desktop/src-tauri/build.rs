@@ -14,7 +14,7 @@ const COMMANDS: &[&str] = &[
 ];
 
 /// What tauri.conf.json's `frontendDist` builds into the app: the page, and the splash beside it.
-const CARRIED: &[&str] = &["../../hmz-web-ui/static", "../ui"];
+const CARRIED: &[&str] = &["../../hmz-web/src/hmz/web/static", "../ui"];
 
 fn main() {
     // Built in again once the page or the splash changes.

@@ -265,11 +265,6 @@ jobs:
             chmod 755 "packages/hmz-coganchor/src/hmz/coganchor/bin/$platform/coganchor"
           done
 
-      # The page `hmz web` serves, where hmz.page finds it in an install: `web/static/` inside
-      # `hmz-web`. It is `@humanfia/hmz-web-ui`'s and copied in for the build.
-      - name: Stage the page
-        run: rm -rf packages/hmz-web/src/hmz/web/static && cp -R packages/hmz-web-ui/static packages/hmz-web/src/hmz/web/static
-
       # Where hmz.rpc reads the daemon's methods in an install, beside it as `openrpc.json`.
       - name: Stage the daemon's OpenRPC document
         run: cp protocol/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/openrpc.json

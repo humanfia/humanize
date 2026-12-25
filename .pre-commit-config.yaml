@@ -1,7 +1,7 @@
 # Install with `uv run pre-commit install`. CI `static` job runs `pre-commit run --all-files`.
 default_install_hook_types: [pre-commit]
 default_stages: [pre-commit]
-exclude: ^packages/hmz-web-ui/static/vendor/
+exclude: ^packages/hmz-web/src/hmz/web/static/vendor/
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks

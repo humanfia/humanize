@@ -24,7 +24,7 @@ directory. The directory decides when a test runs; there is no marker to write.
 - The Rust crate's tests are in `packages/hmz-coganchor/`, in-file `#[cfg(test)]` modules and
   `packages/hmz-coganchor/tests/*.rs`, and run with `cargo test -p coganchor`. Cargo ignores
   the `unit/` and `integration/` Python subdirectories because they contain no `main.rs`.
-- JavaScript tests live in `packages/hmz-web-ui/tests/` (`node --test 'packages/hmz-web-ui/tests/*.test.mjs'`)
+- JavaScript tests live in `packages/hmz-web/tests/` (`node --test 'packages/hmz-web/tests/*.test.mjs'`)
   and `packages/hmz-sdk-javascript/tests/` (`node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'`).
 - Shared Python test infrastructure (`homes.py`, `standing.py`, `held.py`, `fakes.py`, `unit.py`,
   `integration.py`, `flows/`, doubles) lives in `tests/support/`.

@@ -48,8 +48,6 @@ PROGRAMS = {
     ROOT / "packages" / "hmz-tui" / "src" / "hmz": ("tui", "web"),
     ROOT / "packages" / "hmz-sdk-python" / "src" / "hmz": ("sdk",),
     ROOT / "packages" / "hmz-web" / "src" / "hmz": ("web",),
-    # The page `hmz web` serves, a unit of its own beside the package.
-    ROOT / "packages" / "hmz-web-ui" / "static": ("web",),
     ROOT / "packages" / "hmz-coganchor" / "src": ("coganchor",),
     ROOT / "packages" / "hmz-desktop" / "src-tauri" / "src": ("desktop",),
 }
@@ -57,10 +55,7 @@ SOURCES = tuple(PROGRAMS)
 SUFFIXES = {".py", ".rs", ".cjs", ".js"}
 
 #: What is not a program's code: libraries vendored as they are.
-SKIPPED = (
-    ROOT / "packages" / "hmz-web-ui" / "static" / "vendor",
-    ROOT / "packages" / "hmz-web" / "src" / "hmz" / "web" / "static",
-)
+SKIPPED = (ROOT / "packages" / "hmz-web" / "src" / "hmz" / "web" / "static" / "vendor",)
 
 #: The six surfaces every manifest states, each with the keys it holds.
 SURFACES = {

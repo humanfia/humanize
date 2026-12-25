@@ -321,7 +321,7 @@ def test_the_editor_and_the_terminal_are_served_as_the_pages_own_files(
 def test_a_picture_of_the_page_is_served_as_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import page as files
+    from hmz.web import site as files
 
     static = tmp_path / "static"
     (static / "ai-chan").mkdir(parents=True)
@@ -339,7 +339,7 @@ def test_a_picture_of_the_page_is_served_as_one(
 def test_a_face_is_framed_by_the_page_alone_and_reaches_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import page as files
+    from hmz.web import site as files
 
     real = files.static()
     static = tmp_path / "static"
