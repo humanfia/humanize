@@ -488,3 +488,68 @@ def test_ci_run_task_report_mode_runs_all_tasks_and_feeds_analyze(
     res = harness.run(expected=expected, post_issue=False)
     assert res.returncode == 1
     assert "simulated failure output" in res.summary
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or shutil.which("bash") is None,
+    reason="Linux ETXTBSY test needs bash",
+)
+def test_restore_musl_debug_bins_replaces_executing_binary(tmp_path: Path) -> None:
+    """Restoring stashed binaries must not fail with ETXTBSY if a test binary is still running."""
+    bash_bin = Path(shutil.which("bash") or "/bin/bash").resolve()
+    workspace = tmp_path / "workspace"
+    target_debug = workspace / "target" / "debug"
+    target_debug.mkdir(parents=True)
+    runner_temp = tmp_path / "runner-temp"
+    stash = runner_temp / "musl-debug-bins"
+    stash.mkdir(parents=True)
+
+    for name in ("coganchor", "hmz-connector"):
+        shutil.copy2(bash_bin, target_debug / name)
+        shutil.copy2(bash_bin, stash / name)
+        (target_debug / name).chmod(0o700)
+        (stash / name).chmod(0o700)
+
+    # Keep an active process executing target/debug/coganchor so in-place `cp` hits ETXTBSY.
+    running = subprocess.Popen(
+        [str(target_debug / "coganchor"), "-c", "echo ready; read -r _"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert running.stdout is not None
+        assert running.stdout.readline().strip() == "ready"
+        assert running.poll() is None
+        old_inode = (target_debug / "coganchor").stat().st_ino
+        proc = subprocess.run(
+            [
+                "bash",
+                "-euo",
+                "pipefail",
+                "-c",
+                "source <(sed '$d' \"$1\"); restore_musl_debug_bins",
+                "_",
+                str(RUN_TASK),
+            ],
+            cwd=workspace,
+            env={**os.environ, "RUNNER_TEMP": str(runner_temp)},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+        assert proc.returncode == 0, proc.stderr
+        for name in ("coganchor", "hmz-connector"):
+            dst = target_debug / name
+            assert os.access(dst, os.X_OK)
+        assert (target_debug / "coganchor").stat().st_ino != old_inode
+        assert sorted(p.name for p in target_debug.iterdir()) == [
+            "coganchor",
+            "hmz-connector",
+        ]
+    finally:
+        if running.stdin is not None:
+            running.stdin.close()
+        running.terminate()
+        running.wait(timeout=5)

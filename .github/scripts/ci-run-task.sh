@@ -25,12 +25,18 @@ pytest_workers() {
 }
 
 # Restores stashed static musl debug binaries on Linux after any native cargo test overwrites them.
+# Replaces via a sibling temp file + `mv -f` so an executing test child (e.g. an idle shared_cog
+# controller) never causes in-place `cp` to fail with ETXTBSY ("Text file busy").
 restore_musl_debug_bins() {
   local stash="${RUNNER_TEMP:-/tmp}/musl-debug-bins"
   if [[ "$(uname -s)" == Linux && -x "$stash/coganchor" && -x "$stash/hmz-connector" ]]; then
     mkdir -p target/debug
-    cp "$stash/coganchor" target/debug/coganchor
-    cp "$stash/hmz-connector" target/debug/hmz-connector
+    local bin tmp
+    for bin in coganchor hmz-connector; do
+      tmp="$(mktemp "target/debug/.${bin}.XXXXXX")"
+      install -m 0755 "$stash/$bin" "$tmp"
+      mv -f "$tmp" "target/debug/$bin"
+    done
   fi
 }
 
