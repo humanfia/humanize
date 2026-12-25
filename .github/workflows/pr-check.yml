@@ -173,6 +173,7 @@ jobs:
               - packages/hmz-desktop/src-tauri/src/**
               - tools/cli_reference.py
               - tools/protocol_versions.py
+              - tools/wire_shapes.py
               - protocol/daemon/asyncapi.yaml
               - protocol/connector/asyncapi.yaml
               - protocol/web/openapi.yaml

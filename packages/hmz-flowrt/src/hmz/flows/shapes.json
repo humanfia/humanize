@@ -1,0 +1,1134 @@
+{
+ "error": {
+  "members": {
+   "errors": {
+    "item": {
+     "members": {
+      "message": "text",
+      "path": {
+       "item": "text"
+      }
+     }
+    }
+   },
+   "kind": "text",
+   "message": "text",
+   "raised": "text",
+   "stderr": "text",
+   "stdout": "text",
+   "traceback": "text",
+   "type": "text"
+  }
+ },
+ "methods": {
+  "agent.derive": {
+   "params": {
+    "members": {
+     "agent": "text",
+     "permission": {
+      "members": {
+       "granular": {
+        "item": {
+         "members": {
+          "access": "text",
+          "path": "text"
+         }
+        }
+       },
+       "preset": "text"
+      }
+     },
+     "skills": {
+      "item": "text"
+     }
+    }
+   },
+   "result": {
+    "members": {
+     "agent": "text",
+     "capabilities": {
+      "item": "text"
+     },
+     "effort": "text",
+     "harness": "text",
+     "model": "text",
+     "permission": {
+      "members": {
+       "granular": {
+        "item": {
+         "members": {
+          "access": "text",
+          "path": "text"
+         }
+        }
+       },
+       "preset": "text"
+      }
+     },
+     "provider": "text",
+     "role": "text",
+     "skills": {
+      "item": "text"
+     }
+    }
+   }
+  },
+  "agent.hook": {
+   "params": {
+    "members": {
+     "agent": "text",
+     "hook": "text"
+    }
+   }
+  },
+  "agent.run": {
+   "params": {
+    "members": {
+     "agent": "text",
+     "budget": {
+      "members": {
+       "cost": "text",
+       "graceful": {
+        "members": {}
+       }
+      }
+     },
+     "default_env": "text",
+     "effort": "text",
+     "env": "text",
+     "harness_env": "text",
+     "prompt": "text",
+     "session": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "text": "text"
+    }
+   }
+  },
+  "agent.steer": {
+   "params": {
+    "members": {
+     "agent": "text",
+     "prompt": "text",
+     "session": "text"
+    }
+   }
+  },
+  "answer.check": {
+   "params": {
+    "members": {
+     "ask": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "errors": {
+      "item": {
+       "members": {
+        "message": "text",
+        "path": {
+         "item": "text"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "artifact.add": {
+   "params": {
+    "members": {
+     "call": "text",
+     "data": "bytes",
+     "name": "text"
+    }
+   }
+  },
+  "blob.close": {
+   "params": {
+    "members": {
+     "blob": "text"
+    }
+   }
+  },
+  "blob.create": {
+   "params": {
+    "members": {
+     "sha256": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "id": "text"
+    }
+   }
+  },
+  "blob.read": {
+   "params": {
+    "members": {
+     "blob": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "data": "bytes"
+    }
+   }
+  },
+  "blob.write": {
+   "params": {
+    "members": {
+     "blob": "text",
+     "data": "bytes"
+    }
+   }
+  },
+  "call.begin": {
+   "params": {
+    "members": {
+     "agents": {
+      "rest": {
+       "holds": "text",
+       "item": "text"
+      }
+     },
+     "budget": {
+      "members": {
+       "cost": "text",
+       "graceful": {
+        "members": {}
+       }
+      }
+     },
+     "default_env": "text",
+     "digest": "text",
+     "envs": {
+      "rest": "text"
+     },
+     "flow": {
+      "members": {
+       "agents": {
+        "item": {
+         "members": {
+          "capabilities": {
+           "item": "text"
+          },
+          "default_agent": "text",
+          "harness": "text",
+          "name": "text",
+          "permission": {
+           "members": {
+            "granular": {
+             "item": {
+              "members": {
+               "access": "text",
+               "path": "text"
+              }
+             }
+            },
+            "preset": "text"
+           }
+          },
+          "skills": {
+           "item": "text"
+          },
+          "tools": {
+           "item": {
+            "members": {
+             "about": "text",
+             "mode": "text",
+             "name": "text"
+            }
+           }
+          }
+         }
+        }
+       },
+       "at": "text",
+       "description": "text",
+       "envs": {
+        "item": {
+         "members": {
+          "amounts": {
+           "members": {}
+          },
+          "capabilities": {
+           "item": "text"
+          },
+          "default_env": "text",
+          "driver": "text",
+          "image": "text",
+          "name": "text"
+         }
+        }
+       },
+       "flow_env": {
+        "members": {
+         "amounts": {
+          "members": {}
+         },
+         "capabilities": {
+          "item": "text"
+         },
+         "default_env": "text",
+         "driver": "text",
+         "image": "text",
+         "name": "text"
+        }
+       },
+       "name": "text",
+       "pools": {
+        "item": {
+         "members": {
+          "env": {
+           "members": {
+            "amounts": {
+             "members": {}
+            },
+            "capabilities": {
+             "item": "text"
+            },
+            "default_env": "text",
+            "driver": "text",
+            "image": "text",
+            "name": "text"
+           }
+          },
+          "max": {
+           "members": {}
+          },
+          "name": "text",
+          "total": {
+           "members": {}
+          }
+         }
+        }
+       },
+       "ref": "text"
+      }
+     },
+     "flow_env": "text",
+     "parent": "text",
+     "pools": {
+      "rest": "text"
+     },
+     "task": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "agents": {
+      "rest": {
+       "item": {
+        "members": {
+         "agent": "text",
+         "capabilities": {
+          "item": "text"
+         },
+         "effort": "text",
+         "harness": "text",
+         "model": "text",
+         "outworlder": "text",
+         "permission": {
+          "members": {
+           "granular": {
+            "item": {
+             "members": {
+              "access": "text",
+              "path": "text"
+             }
+            }
+           },
+           "preset": "text"
+          }
+         },
+         "provider": "text",
+         "role": "text",
+         "skills": {
+          "item": "text"
+         }
+        }
+       },
+       "members": {
+        "agent": "text",
+        "capabilities": {
+         "item": "text"
+        },
+        "effort": "text",
+        "harness": "text",
+        "model": "text",
+        "outworlder": "text",
+        "permission": {
+         "members": {
+          "granular": {
+           "item": {
+            "members": {
+             "access": "text",
+             "path": "text"
+            }
+           }
+          },
+          "preset": "text"
+         }
+        },
+        "provider": "text",
+        "role": "text",
+        "skills": {
+         "item": "text"
+        }
+       }
+      }
+     },
+     "call": "text",
+     "default_env": {
+      "members": {
+       "capabilities": {
+        "item": "text"
+       },
+       "chain": "text",
+       "env": "text",
+       "machine": "text",
+       "role": "text",
+       "workdir": "text"
+      }
+     },
+     "envs": {
+      "rest": {
+       "members": {
+        "capabilities": {
+         "item": "text"
+        },
+        "chain": "text",
+        "env": "text",
+        "machine": "text",
+        "role": "text",
+        "workdir": "text"
+       }
+      }
+     },
+     "pools": {
+      "rest": {
+       "members": {
+        "capabilities": {
+         "item": "text"
+        },
+        "max": {
+         "members": {}
+        },
+        "pool": "text",
+        "role": "text",
+        "total": {
+         "members": {}
+        }
+       }
+      }
+     },
+     "state": {
+      "rest": "text"
+     }
+    }
+   }
+  },
+  "call.check": {
+   "params": {
+    "members": {
+     "budget": {
+      "members": {
+       "cost": "text",
+       "graceful": {
+        "members": {}
+       }
+      }
+     },
+     "call": "text"
+    }
+   }
+  },
+  "call.end": {
+   "params": {
+    "members": {
+     "call": "text"
+    }
+   }
+  },
+  "call.expire": {
+   "params": {
+    "members": {
+     "call": "text",
+     "message": "text"
+    }
+   }
+  },
+  "call.progress": {
+   "params": {
+    "members": {
+     "call": "text",
+     "done": "text",
+     "total": "text"
+    }
+   }
+  },
+  "call.status": {
+   "params": {
+    "members": {
+     "call": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "budget": {
+      "members": {
+       "cost": "text",
+       "graceful": {
+        "members": {}
+       }
+      }
+     },
+     "usage": {
+      "members": {
+       "api_equivalent": "text",
+       "cost": "text"
+      }
+     }
+    }
+   }
+  },
+  "cli.run": {
+   "params": {
+    "members": {
+     "argv": {
+      "item": "text"
+     },
+     "session": "text",
+     "tool": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "err": "text",
+     "out": "text"
+    }
+   }
+  },
+  "driver.get": {
+   "params": {
+    "members": {
+     "id": "text",
+     "type": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "agent_mixins": {
+      "item": "text"
+     },
+     "env_mixins": {
+      "item": "text"
+     },
+     "pool": "text",
+     "reflective": {
+      "item": "text"
+     }
+    }
+   }
+  },
+  "env.derive": {
+   "params": {
+    "members": {
+     "env": "text",
+     "how": {
+      "members": {
+       "capabilities": {
+        "item": "text"
+       },
+       "dir": "text",
+       "id": "text",
+       "kind": "text",
+       "ref": "text",
+       "subdir": "text"
+      }
+     }
+    }
+   },
+   "result": {
+    "members": {
+     "capabilities": {
+      "item": "text"
+     },
+     "chain": "text",
+     "env": "text",
+     "machine": "text",
+     "role": "text",
+     "workdir": "text"
+    }
+   }
+  },
+  "env.destroy": {
+   "params": {
+    "members": {
+     "env": "text",
+     "id": "text",
+     "kind": "text"
+    }
+   }
+  },
+  "env.exec": {
+   "params": {
+    "members": {
+     "argv": {
+      "item": "text"
+     },
+     "env": "text",
+     "script": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "stderr": "text",
+     "stdout": "text"
+    }
+   }
+  },
+  "env.read": {
+   "params": {
+    "members": {
+     "env": "text",
+     "path": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "data": "bytes"
+    }
+   }
+  },
+  "env.release": {
+   "params": {
+    "members": {
+     "env": "text"
+    }
+   }
+  },
+  "env.rewind": {
+   "params": {
+    "members": {
+     "env": "text",
+     "ref": "text"
+    }
+   }
+  },
+  "env.setenv": {
+   "params": {
+    "members": {
+     "env": "text",
+     "name": "text",
+     "value": "text"
+    }
+   }
+  },
+  "env.snapshot": {
+   "params": {
+    "members": {
+     "env": "text",
+     "name": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "ref": "text"
+    }
+   }
+  },
+  "env.snapshots": {
+   "params": {
+    "members": {
+     "env": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "refs": {
+      "item": "text"
+     }
+    }
+   }
+  },
+  "env.status": {
+   "params": {
+    "members": {
+     "env": "text"
+    }
+   },
+   "result": {
+    "members": {}
+   }
+  },
+  "env.write": {
+   "params": {
+    "members": {
+     "data": "bytes",
+     "env": "text",
+     "path": "text"
+    }
+   }
+  },
+  "flow.describe": {
+   "params": {
+    "members": {
+     "at": "text",
+     "entry": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "agents": {
+      "item": {
+       "members": {
+        "capabilities": {
+         "item": "text"
+        },
+        "default_agent": "text",
+        "harness": "text",
+        "name": "text",
+        "permission": {
+         "members": {
+          "granular": {
+           "item": {
+            "members": {
+             "access": "text",
+             "path": "text"
+            }
+           }
+          },
+          "preset": "text"
+         }
+        },
+        "skills": {
+         "item": "text"
+        },
+        "tools": {
+         "item": {
+          "members": {
+           "about": "text",
+           "mode": "text",
+           "name": "text"
+          }
+         }
+        }
+       }
+      }
+     },
+     "at": "text",
+     "description": "text",
+     "envs": {
+      "item": {
+       "members": {
+        "amounts": {
+         "members": {}
+        },
+        "capabilities": {
+         "item": "text"
+        },
+        "default_env": "text",
+        "driver": "text",
+        "image": "text",
+        "name": "text"
+       }
+      }
+     },
+     "flow_env": {
+      "members": {
+       "amounts": {
+        "members": {}
+       },
+       "capabilities": {
+        "item": "text"
+       },
+       "default_env": "text",
+       "driver": "text",
+       "image": "text",
+       "name": "text"
+      }
+     },
+     "name": "text",
+     "pools": {
+      "item": {
+       "members": {
+        "env": {
+         "members": {
+          "amounts": {
+           "members": {}
+          },
+          "capabilities": {
+           "item": "text"
+          },
+          "default_env": "text",
+          "driver": "text",
+          "image": "text",
+          "name": "text"
+         }
+        },
+        "max": {
+         "members": {}
+        },
+        "name": "text",
+        "total": {
+         "members": {}
+        }
+       }
+      }
+     },
+     "ref": "text"
+    }
+   }
+  },
+  "flow.params": {
+   "params": {
+    "members": {
+     "at": "text",
+     "entry": "text"
+    }
+   },
+   "result": {
+    "members": {}
+   }
+  },
+  "flow.resolve": {
+   "params": {
+    "members": {
+     "from": "text",
+     "ref": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "at": "text",
+     "entry": "text"
+    }
+   }
+  },
+  "flow.run": {
+   "params": {
+    "members": {
+     "agents": {
+      "rest": {
+       "holds": "text",
+       "item": "text"
+      }
+     },
+     "at": "text",
+     "attempt": "text",
+     "call": "text",
+     "default_env": "text",
+     "entry": "text",
+     "envs": {
+      "rest": "text"
+     },
+     "flow_env": "text",
+     "pools": {
+      "rest": "text"
+     },
+     "task": "text"
+    }
+   },
+   "result": {
+    "members": {}
+   }
+  },
+  "hook.fire": {
+   "params": {
+    "members": {
+     "moment": {
+      "members": {
+       "hook": "text",
+       "message": "text",
+       "options": {
+        "item": "text"
+       },
+       "prompt": "text",
+       "question": "text",
+       "said": "text",
+       "subagent": "text",
+       "task": "text",
+       "tool": "text"
+      }
+     },
+     "session": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "answer": "text",
+     "context": "text",
+     "hook": "text",
+     "reason": "text"
+    }
+   }
+  },
+  "outworlder.open": {
+   "params": {
+    "members": {
+     "face": {
+      "members": {
+       "hash": "text",
+       "html": "text",
+       "title": "text"
+      }
+     },
+     "outworlder": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "session": "text"
+    }
+   }
+  },
+  "outworlder.run": {
+   "params": {
+    "members": {
+     "budget": {
+      "members": {
+       "cost": "text",
+       "graceful": {
+        "members": {}
+       }
+      }
+     },
+     "context": {
+      "item": {
+       "members": {
+        "type": "text"
+       }
+      }
+     },
+     "outworlder": "text",
+     "prompt": "text",
+     "session": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "text": "text"
+    }
+   }
+  },
+  "outworlder.show": {
+   "params": {
+    "members": {
+     "context": {
+      "item": {
+       "members": {
+        "type": "text"
+       }
+      }
+     },
+     "outworlder": "text",
+     "session": "text"
+    }
+   }
+  },
+  "outworlder.status": {
+   "params": {
+    "members": {
+     "outworlder": "text"
+    }
+   },
+   "result": {
+    "members": {}
+   }
+  },
+  "pool.acquire": {
+   "params": {
+    "members": {
+     "amounts": {
+      "members": {}
+     },
+     "call": "text",
+     "pool": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "capabilities": {
+      "item": "text"
+     },
+     "chain": "text",
+     "env": "text",
+     "machine": "text",
+     "role": "text",
+     "workdir": "text"
+    }
+   }
+  },
+  "profile.write": {
+   "params": {
+    "members": {
+     "samples": {
+      "item": {
+       "members": {
+        "stack": {
+         "item": "text"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "rpc.cancel": {
+   "params": {
+    "members": {
+     "id": "text"
+    }
+   }
+  },
+  "session.close": {
+   "params": {
+    "members": {
+     "session": "text"
+    }
+   }
+  },
+  "session.keep": {
+   "params": {
+    "members": {
+     "call": "text",
+     "session": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "at": "text",
+     "harness": "text",
+     "id": "text",
+     "role": "text"
+    }
+   }
+  },
+  "session.open": {
+   "params": {
+    "members": {
+     "agent": "text",
+     "fork_of": "text",
+     "kept": {
+      "members": {
+       "at": "text",
+       "harness": "text",
+       "id": "text",
+       "role": "text"
+      }
+     }
+    }
+   },
+   "result": {
+    "members": {
+     "session": "text"
+    }
+   }
+  },
+  "session.status": {
+   "params": {
+    "members": {
+     "session": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "usage": {
+      "members": {
+       "api_equivalent": "text",
+       "cost": "text"
+      }
+     }
+    }
+   }
+  },
+  "state.delete": {
+   "params": {
+    "members": {
+     "call": "text",
+     "key": "text"
+    }
+   }
+  },
+  "state.set": {
+   "params": {
+    "members": {
+     "call": "text",
+     "key": "text",
+     "value": "text"
+    }
+   }
+  },
+  "tool.call": {
+   "params": {
+    "members": {
+     "session": "text",
+     "tool": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "text": "text"
+    }
+   }
+  },
+  "worker.done": {
+   "params": {
+    "members": {
+     "error": {
+      "members": {
+       "data": {
+        "members": {
+         "errors": {
+          "item": {
+           "members": {
+            "message": "text",
+            "path": {
+             "item": "text"
+            }
+           }
+          }
+         },
+         "kind": "text",
+         "message": "text",
+         "raised": "text",
+         "stderr": "text",
+         "stdout": "text",
+         "traceback": "text",
+         "type": "text"
+        }
+       },
+       "message": "text"
+      }
+     },
+     "id": "text"
+    }
+   }
+  },
+  "worker.take": {
+   "params": {
+    "members": {
+     "protocol": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "calls": {
+      "item": {
+       "members": {
+        "id": "text",
+        "jsonrpc": "text",
+        "method": "text"
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "shapes": {}
+}
