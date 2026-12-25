@@ -256,11 +256,21 @@ pub fn install_plugin(
     }
     let manifest = load_manifest(&src, expected_kind)?;
     let dest = places.data.join(sub_dir_name).join(&manifest.id);
-    if dest.exists() {
-        fs::remove_dir_all(&dest).map_err(|e| RpcError::internal(e.to_string()))?;
+    if dest.canonicalize().ok() == src.canonicalize().ok() && dest.exists() {
+        return Ok(manifest);
     }
-    copy_dir_no_symlinks(&src, &dest)?;
-    Ok(manifest)
+    // Copied whole beside it first, so a source that is refused halfway leaves the one there.
+    let staged = dest.with_file_name(format!(".{}.{}", manifest.id, uuid::Uuid::new_v4()));
+    let placed = copy_dir_no_symlinks(&src, &staged).and_then(|()| {
+        if dest.exists() {
+            fs::remove_dir_all(&dest).map_err(|e| RpcError::internal(e.to_string()))?;
+        }
+        fs::rename(&staged, &dest).map_err(|e| RpcError::internal(e.to_string()))
+    });
+    if placed.is_err() {
+        let _ = fs::remove_dir_all(&staged);
+    }
+    placed.map(|()| manifest)
 }
 
 fn copy_dir_no_symlinks(src: &Path, dst: &Path) -> Result<(), RpcError> {

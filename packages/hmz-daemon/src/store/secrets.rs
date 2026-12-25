@@ -69,11 +69,19 @@ pub fn utc_stamp() -> String {
         .unwrap_or_else(|_| "2026-01-01T00:00:00Z".to_owned())
 }
 
-pub fn read_secrets(path: &Path) -> SecretsMap {
-    let Ok(raw) = fs::read_to_string(path) else {
-        return BTreeMap::new();
+/// The secrets held: none where there is no file, an error where it cannot be read.
+pub fn read_secrets(path: &Path) -> Result<SecretsMap, RpcError> {
+    let unreadable = || {
+        RpcError::internal(format!(
+            "{} cannot be read: correct or remove it",
+            path.display()
+        ))
     };
-    serde_json::from_str::<SecretsMap>(&raw).unwrap_or_default()
+    match fs::read_to_string(path) {
+        Ok(raw) => serde_json::from_str(&raw).map_err(|_| unreadable()),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+        Err(_) => Err(unreadable()),
+    }
 }
 
 pub fn write_secrets(path: &Path, map: &SecretsMap) -> Result<(), RpcError> {
@@ -85,20 +93,11 @@ pub fn is_valid_device_secret(path: &Path, device: &str) -> bool {
     if !valid_secret_name(device) {
         return false;
     }
-    let map = read_secrets(path);
-    map.contains_key(device)
-}
-
-pub fn touch_used(path: &Path, device: &str) {
-    let mut map = read_secrets(path);
-    if let Some(rec) = map.get_mut(device) {
-        rec.used = Some(utc_stamp());
-        let _ = write_secrets(path, &map);
-    }
+    read_secrets(path).is_ok_and(|map| map.contains_key(device))
 }
 
 pub fn list(path: &Path) -> RpcResult {
-    let map = read_secrets(path);
+    let map = read_secrets(path)?;
     let rows: Vec<Value> = map
         .into_iter()
         .map(|(name, rec)| {
@@ -118,7 +117,7 @@ pub fn generate(path: &Path, name: &str) -> RpcResult {
             "Invalid secret name `{name}`."
         )));
     }
-    let mut map = read_secrets(path);
+    let mut map = read_secrets(path)?;
     if map.contains_key(name) {
         return Err(RpcError::conflict(format!(
             "Secret `{name}` already exists."
@@ -145,7 +144,7 @@ pub fn rotate(path: &Path, name: &str) -> RpcResult {
             "Invalid secret name `{name}`."
         )));
     }
-    let mut map = read_secrets(path);
+    let mut map = read_secrets(path)?;
     if !map.contains_key(name) {
         return Err(RpcError::not_found(format!("No such secret `{name}`.")));
     }
@@ -165,7 +164,7 @@ pub fn rotate(path: &Path, name: &str) -> RpcResult {
 }
 
 pub fn revoke(path: &Path, name: &str) -> RpcResult {
-    let mut map = read_secrets(path);
+    let mut map = read_secrets(path)?;
     if map.remove(name).is_none() {
         return Err(RpcError::not_found(format!("No such secret `{name}`.")));
     }

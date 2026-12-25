@@ -1,185 +1,12 @@
 //! Black-box acceptance and property-based tests derived strictly from `protocol/daemon/`.
 
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+mod common;
+
+use std::io::BufRead;
 
 use serde_json::{Value, json};
-use tempfile::TempDir;
 
-fn daemon_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_hmz-daemon")
-}
-
-struct IsolatedEnv {
-    _tmp: TempDir,
-    config: PathBuf,
-    data: PathBuf,
-    state: PathBuf,
-    cache: PathBuf,
-    runtime: PathBuf,
-    workspace: PathBuf,
-}
-
-impl IsolatedEnv {
-    fn new() -> Self {
-        let tmp = TempDir::new().unwrap();
-        let root = tmp.path();
-        let config = root.join("config");
-        let data = root.join("data");
-        let state = root.join("state");
-        let cache = root.join("cache");
-        let runtime = root.join("runtime");
-        let workspace = root.join("workspace");
-        for d in [&config, &data, &state, &cache, &runtime, &workspace] {
-            std::fs::create_dir_all(d).unwrap();
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        Self {
-            _tmp: tmp,
-            config,
-            data,
-            state,
-            cache,
-            runtime,
-            workspace,
-        }
-    }
-
-    fn cmd(&self) -> Command {
-        let mut c = Command::new(daemon_bin());
-        c.env("XDG_CONFIG_HOME", &self.config)
-            .env("XDG_DATA_HOME", &self.data)
-            .env("XDG_STATE_HOME", &self.state)
-            .env("XDG_CACHE_HOME", &self.cache)
-            .env("XDG_RUNTIME_DIR", &self.runtime)
-            .env("HOME", self._tmp.path())
-            .env("TMPDIR", self._tmp.path());
-        c
-    }
-
-    fn sock(&self) -> PathBuf {
-        self.runtime.join("hmz").join("daemon.sock")
-    }
-
-    fn ingress_sock(&self) -> PathBuf {
-        self.runtime.join("hmz").join("ingress.sock")
-    }
-
-    fn daemon_json(&self) -> PathBuf {
-        self.runtime.join("hmz").join("daemon.json")
-    }
-
-    fn settings_toml(&self) -> PathBuf {
-        self.config.join("hmz").join("settings.toml")
-    }
-
-    fn spawn_foreground(&self) -> DaemonGuard {
-        let child = self
-            .cmd()
-            .arg("run")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline {
-            if self.sock().exists() && UnixStream::connect(self.sock()).is_ok() {
-                return DaemonGuard(child);
-            }
-            std::thread::sleep(Duration::from_millis(25));
-        }
-        let mut guard = DaemonGuard(child);
-        guard.kill();
-        panic!(
-            "hmz-daemon did not bind {} within 5s",
-            self.sock().display()
-        );
-    }
-}
-
-struct DaemonGuard(Child);
-
-impl DaemonGuard {
-    fn kill(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-impl Drop for DaemonGuard {
-    fn drop(&mut self) {
-        self.kill();
-    }
-}
-
-struct RpcClient {
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
-    next_id: u64,
-}
-
-impl RpcClient {
-    fn connect(path: &Path) -> Self {
-        let stream = UnixStream::connect(path).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        let writer = stream.try_clone().unwrap();
-        Self {
-            reader: BufReader::new(stream),
-            writer,
-            next_id: 1,
-        }
-    }
-
-    fn send_raw(&mut self, line: &str) {
-        self.writer.write_all(line.as_bytes()).unwrap();
-        self.writer.write_all(b"\n").unwrap();
-        self.writer.flush().unwrap();
-    }
-
-    fn read_json(&mut self) -> Value {
-        let mut line = String::new();
-        let n = self.reader.read_line(&mut line).unwrap();
-        assert!(n > 0, "unexpected EOF from daemon");
-        serde_json::from_str(&line).unwrap()
-    }
-
-    fn call(&mut self, method: &str, params: Value) -> Value {
-        let id = self.next_id;
-        self.next_id += 1;
-        let req = json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        });
-        self.send_raw(&req.to_string());
-        loop {
-            let msg = self.read_json();
-            if msg.get("id").and_then(Value::as_u64) == Some(id) {
-                return msg;
-            }
-        }
-    }
-
-    fn hello(&mut self) -> Value {
-        self.call(
-            "session.hello",
-            json!({
-                "protocol": "4.16.0",
-                "client": { "name": "test", "kind": "cli" }
-            }),
-        )
-    }
-}
+use common::{IsolatedEnv, RpcClient};
 
 /// REQ-DAEMON-001, REQ-DAEMON-002, REQ-DAEMON-015, INV-DAEMON-001, INV-DAEMON-002:
 /// Standalone CLI (`run`, `--version`, invalid flags), `rpc.discover`, strict dispatch (-32601/-32602),
@@ -278,6 +105,11 @@ fn req_daemon_004_ingress_downgrade_preamble() {
         "expected ingress socket close without preamble, got: {buf}"
     );
 
+    let mut local = RpcClient::connect(&env.sock());
+    assert!(local.hello().get("result").is_some());
+    let made = local.call("secrets.generate", json!({ "name": "phone-1" }));
+    assert!(made.get("result").is_some(), "generate failed: {made}");
+
     // Valid downgrade preamble -> session is non-trusted, `secrets.list` (scope: never) -> 403
     let mut degraded = RpcClient::connect(&env.ingress_sock());
     degraded.send_raw(r#"{"trusted":false,"device":"phone-1"}"#);
@@ -354,11 +186,10 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
     assert_eq!(lab_rt["name"].as_str(), Some("lab"));
 }
 
-/// REQ-DAEMON-005, REQ-DAEMON-010, REQ-DAEMON-011, REQ-DAEMON-012, REQ-DAEMON-013, REQ-DAEMON-014,
-/// REQ-DAEMON-016, INV-DAEMON-005, INV-DAEMON-006, INV-DAEMON-007:
-/// Placement layers, auto-selection exclusion PBT, exclusive epic start, pure-protocol format-1 plugin execution.
+/// REQ-DAEMON-010, REQ-DAEMON-016, INV-DAEMON-005, INV-DAEMON-007:
+/// Malformed `flow_env`, format-0 manifest refusal, and stored `auto` opt-outs.
 #[test]
-fn req_daemon_005_010_to_014_016_placement_and_format1_plugins() {
+fn req_daemon_010_016_flow_env_and_manifest_refusal() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -376,7 +207,7 @@ fn req_daemon_005_010_to_014_016_placement_and_format1_plugins() {
     assert_eq!(bad_env["error"]["code"].as_i64(), Some(400));
 
     // REQ-DAEMON-016 & INV-DAEMON-007: reject legacy format-0 env-driver manifest on install
-    let legacy_dir = env._tmp.path().join("legacy-drv");
+    let legacy_dir = env.tmp.path().join("legacy-drv");
     std::fs::create_dir_all(&legacy_dir).unwrap();
     std::fs::write(
         legacy_dir.join("hmz.toml"),
@@ -409,6 +240,19 @@ fn req_daemon_005_010_to_014_016_placement_and_format1_plugins() {
         let entry = find_entry(&listed["result"]["machines"], "ssh", &mname);
         assert_eq!(entry["auto"].as_bool(), Some(false));
     }
+}
+
+/// REQ-DAEMON-005: a second `epic.start` on a host whose epic is going is refused with 409.
+///
+/// Red until runs really start: the earlier stub passed this by setting a string. The requirements
+/// it also claimed (REQ-DAEMON-011 to REQ-DAEMON-014, INV-DAEMON-006) need a running flow.
+#[test]
+#[ignore = "epic.start is not implemented yet"]
+fn req_daemon_005_exclusive_epic_start() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    assert!(client.hello().get("result").is_some());
 
     // REQ-DAEMON-005, REQ-DAEMON-011..014, INV-DAEMON-006:
     // Verify hosts.open / epic.attach / epic.start exclusivity (409 on double start)

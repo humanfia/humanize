@@ -67,6 +67,11 @@ impl RpcError {
         Self::new(-32603, format!("Something went wrong here: {}", msg.into()))
     }
 
+    /// A method openrpc.json declares and this daemon does not carry out yet.
+    pub fn unfinished(method: &str) -> Self {
+        Self::internal(format!("{method} is not implemented yet."))
+    }
+
     pub fn bad_request(msg: impl Into<String>) -> Self {
         Self::new(400, msg)
     }
@@ -420,8 +425,9 @@ pub fn check_protocol_compat(client_proto: &str) -> Result<(), RpcError> {
     Ok(())
 }
 
-/// Incoming JSON-RPC line decoded loosely so we can enforce exact `-32700` / `-32600` responses.
+/// The first line of a session over `ingress.sock`: these two members, and no other.
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct IngressPreamble {
     pub trusted: bool,
     pub device: String,

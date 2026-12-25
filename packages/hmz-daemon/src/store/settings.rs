@@ -10,36 +10,33 @@ use serde_json::{Map, Value, json};
 use crate::places::{FileLock, atomic_write};
 use crate::rpc::RpcError;
 
-pub fn read_settings_json(path: &Path) -> Value {
-    let Ok(raw) = fs::read_to_string(path) else {
-        return json!({});
+/// What the settings hold: nothing where there is no file, an error where it cannot be read.
+pub fn read_settings_json(path: &Path) -> Result<Value, RpcError> {
+    let unreadable = || {
+        RpcError::internal(format!(
+            "{} cannot be read: correct or remove it",
+            path.display()
+        ))
     };
-    let Ok(tv) = raw.parse::<toml::Value>() else {
-        return json!({});
-    };
-    toml_to_json(tv)
+    match fs::read_to_string(path) {
+        Ok(raw) => raw
+            .parse::<toml::Value>()
+            .map(toml_to_json)
+            .map_err(|_| unreadable()),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
+        Err(_) => Err(unreadable()),
+    }
 }
 
-pub fn write_settings_json(path: &Path, doc: &Value) -> Result<(), RpcError> {
-    let lock_path = path.with_extension("toml.lock");
-    let _lock = FileLock::exclusive(&lock_path).map_err(|e| RpcError::internal(e.to_string()))?;
-    let tv = json_to_toml(doc)
-        .ok_or_else(|| RpcError::internal("Cannot serialize settings to TOML."))?;
-    let serialized = toml::to_string_pretty(&tv).map_err(|e| RpcError::internal(e.to_string()))?;
-    atomic_write(path, serialized.as_bytes(), 0o600).map_err(|e| RpcError::internal(e.to_string()))
-}
-
-/// Mutate `settings.toml` atomically under exclusive flock.
+/// Mutate `settings.toml` atomically under exclusive flock. One that cannot be read is never
+/// written over: it is most likely being corrected by hand.
 pub fn update_settings<F, R>(path: &Path, f: F) -> Result<R, RpcError>
 where
     F: FnOnce(&mut Value) -> Result<R, RpcError>,
 {
     let lock_path = path.with_extension("toml.lock");
     let _lock = FileLock::exclusive(&lock_path).map_err(|e| RpcError::internal(e.to_string()))?;
-    let mut doc = read_settings_json(path);
-    if !doc.is_object() {
-        doc = json!({});
-    }
+    let mut doc = read_settings_json(path)?;
     let res = f(&mut doc)?;
     let tv = json_to_toml(&doc)
         .ok_or_else(|| RpcError::internal("Cannot serialize settings to TOML."))?;

@@ -17,6 +17,7 @@ use tokio::sync::Semaphore;
 use crate::api::DaemonApp;
 use crate::places::{FileLock, Places, atomic_write, ensure_private_dir};
 use crate::rpc::{IngressPreamble, PROTOCOL_VERSION, RpcError, SessionIdentity, format_response};
+use crate::store::secrets::is_valid_device_secret;
 
 const MAX_INGRESS_CONNS: usize = 64;
 const INGRESS_PREAMBLE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -205,6 +206,9 @@ async fn handle_connection(app: Arc<DaemonApp>, stream: UnixStream, is_ingress: 
     let mut reader = BufReader::new(r);
     let mut buf = Vec::with_capacity(4096);
 
+    // Watched from before the secret is looked up, so one revoked in between is not missed.
+    let mut rev_rx = app.secret_revocation_tx.subscribe();
+
     // Ingress connections MUST begin with the mandatory downgrade preamble (`REQ-DAEMON-004`).
     let session = if is_ingress {
         let read_fut = reader.read_until(b'\n', &mut buf);
@@ -217,7 +221,8 @@ async fn handle_connection(app: Arc<DaemonApp>, stream: UnixStream, is_ingress: 
         let Ok(preamble) = serde_json::from_slice::<IngressPreamble>(&buf) else {
             return;
         };
-        if preamble.trusted || preamble.device.trim().is_empty() {
+        if preamble.trusted || !is_valid_device_secret(&app.places.secrets_json(), &preamble.device)
+        {
             return;
         }
         SessionIdentity::downgraded(preamble.device)
@@ -225,19 +230,16 @@ async fn handle_connection(app: Arc<DaemonApp>, stream: UnixStream, is_ingress: 
         SessionIdentity::trusted_local()
     };
 
-    let mut rev_rx = app.secret_revocation_tx.subscribe();
-
     loop {
         buf.clear();
         let read_res = tokio::select! {
             res = reader.read_until(b'\n', &mut buf) => res,
             rev = rev_rx.recv(), if !session.trusted => {
-                if let Ok(revoked_dev) = rev
-                    && revoked_dev == session.device
-                {
-                    break;
+                match rev {
+                    Ok(name) if name != session.device => continue,
+                    // Its own, or some were missed and it may have been among them.
+                    _ => break,
                 }
-                continue;
             }
         };
         let Ok(n) = read_res else {

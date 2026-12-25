@@ -1,0 +1,183 @@
+//! Shared black-box harness: an isolated home, the real binary, and an NDJSON client.
+#![allow(dead_code)]
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+pub fn daemon_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_hmz-daemon")
+}
+
+pub struct IsolatedEnv {
+    pub tmp: TempDir,
+    pub config: PathBuf,
+    pub data: PathBuf,
+    pub state: PathBuf,
+    cache: PathBuf,
+    runtime: PathBuf,
+    pub workspace: PathBuf,
+}
+
+impl IsolatedEnv {
+    pub fn new() -> Self {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        let config = root.join("config");
+        let data = root.join("data");
+        let state = root.join("state");
+        let cache = root.join("cache");
+        let runtime = root.join("runtime");
+        let workspace = root.join("workspace");
+        for d in [&config, &data, &state, &cache, &runtime, &workspace] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        Self {
+            tmp,
+            config,
+            data,
+            state,
+            cache,
+            runtime,
+            workspace,
+        }
+    }
+
+    pub fn cmd(&self) -> Command {
+        let mut c = Command::new(daemon_bin());
+        c.env("XDG_CONFIG_HOME", &self.config)
+            .env("XDG_DATA_HOME", &self.data)
+            .env("XDG_STATE_HOME", &self.state)
+            .env("XDG_CACHE_HOME", &self.cache)
+            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env("HOME", self.tmp.path())
+            .env("TMPDIR", self.tmp.path());
+        c
+    }
+
+    pub fn sock(&self) -> PathBuf {
+        self.runtime.join("hmz").join("daemon.sock")
+    }
+
+    pub fn ingress_sock(&self) -> PathBuf {
+        self.runtime.join("hmz").join("ingress.sock")
+    }
+
+    pub fn daemon_json(&self) -> PathBuf {
+        self.runtime.join("hmz").join("daemon.json")
+    }
+
+    pub fn settings_toml(&self) -> PathBuf {
+        self.config.join("hmz").join("settings.toml")
+    }
+
+    pub fn spawn_foreground(&self) -> DaemonGuard {
+        let child = self
+            .cmd()
+            .arg("run")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if self.sock().exists() && UnixStream::connect(self.sock()).is_ok() {
+                return DaemonGuard(child);
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let mut guard = DaemonGuard(child);
+        guard.kill();
+        panic!(
+            "hmz-daemon did not bind {} within 5s",
+            self.sock().display()
+        );
+    }
+}
+
+pub struct DaemonGuard(pub Child);
+
+impl DaemonGuard {
+    pub fn kill(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Drop for DaemonGuard {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+pub struct RpcClient {
+    pub reader: BufReader<UnixStream>,
+    writer: UnixStream,
+    next_id: u64,
+}
+
+impl RpcClient {
+    pub fn connect(path: &Path) -> Self {
+        let stream = UnixStream::connect(path).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let writer = stream.try_clone().unwrap();
+        Self {
+            reader: BufReader::new(stream),
+            writer,
+            next_id: 1,
+        }
+    }
+
+    pub fn send_raw(&mut self, line: &str) {
+        self.writer.write_all(line.as_bytes()).unwrap();
+        self.writer.write_all(b"\n").unwrap();
+        self.writer.flush().unwrap();
+    }
+
+    pub fn read_json(&mut self) -> Value {
+        let mut line = String::new();
+        let n = self.reader.read_line(&mut line).unwrap();
+        assert!(n > 0, "unexpected EOF from daemon");
+        serde_json::from_str(&line).unwrap()
+    }
+
+    pub fn call(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        });
+        self.send_raw(&req.to_string());
+        loop {
+            let msg = self.read_json();
+            if msg.get("id").and_then(Value::as_u64) == Some(id) {
+                return msg;
+            }
+        }
+    }
+
+    pub fn hello(&mut self) -> Value {
+        self.call(
+            "session.hello",
+            json!({
+                "protocol": "4.16.0",
+                "client": { "name": "test", "kind": "cli" }
+            }),
+        )
+    }
+}

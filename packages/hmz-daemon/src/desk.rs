@@ -220,7 +220,7 @@ impl DeskState {
         &self,
         root: &Path,
         rel: &str,
-        data_b64: &str,
+        bytes: &[u8],
         if_match: Option<&str>,
     ) -> RpcResult {
         let target = Self::resolve_safe_path(root, rel)?;
@@ -235,14 +235,11 @@ impl DeskState {
                 ));
             }
         }
-        let bytes = B64
-            .decode(data_b64)
-            .unwrap_or_else(|_| data_b64.as_bytes().to_vec());
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| RpcError::internal(e.to_string()))?;
         }
-        fs::write(&target, &bytes).map_err(|e| RpcError::internal(e.to_string()))?;
-        let etag = hex::encode(Sha256::digest(&bytes));
+        fs::write(&target, bytes).map_err(|e| RpcError::internal(e.to_string()))?;
+        let etag = hex::encode(Sha256::digest(bytes));
         Ok(json!({ "written": bytes.len(), "etag": etag }))
     }
 
