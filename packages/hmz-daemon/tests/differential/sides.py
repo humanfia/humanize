@@ -1,0 +1,293 @@
+"""One daemon in a home of its own, and everything it was asked, told and left behind."""
+
+from __future__ import annotations
+
+import contextlib
+import itertools
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+from collections import deque
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Self
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+REPO = Path(__file__).resolve().parents[4]
+ORACLE = REPO / "target/oracle"
+RUST = Path(os.environ.get("HMZ_DAEMON", REPO / "target/debug/hmz-daemon"))
+PYTHON = Path(os.environ.get("HMZ_PYTHON", REPO / ".venv/bin/python3"))
+HAS_PYTHON = PYTHON.exists()
+#: Where every home is made: out of the temporary directory, which an agent's fence lets it write
+#: and Humanize's own directories may not be in, and short, for the sockets under it.
+HOMES = Path(os.environ.get("HMZ_TEST_HOMES", Path.home() / ".cache/hd"))
+SIDES = ("python", "rust")
+
+#: Messages of a subscription that say how things now stand, each in place of the last: how many
+#: there are is a matter of time.
+SNAPSHOTS = {
+    "clients", "claims", "away", "run", "sessions", "calls", "waiting", "pending", "usage",
+    "board", "envs", "figures",
+}  # fmt: skip
+
+#: What every home's settings begin with: nothing is asked of the network, nor of a stand-in what
+#: a chat is to be called.
+QUIET = """\
+enable_sentry = false
+prices = false
+releases = false
+scan_harnesses = false
+chat.titles = false
+"""
+
+#: How long anything here waits for what should come.
+PATIENCE = 15.0
+
+
+class Session:
+    """One session with a daemon, whose every message is kept."""
+
+    def __init__(
+        self, at: Path, name: str, kept: list[Any], preamble: object = None
+    ) -> None:
+        self._socket = socket.socket(socket.AF_UNIX)
+        self._socket.connect(str(at))
+        self._socket.settimeout(PATIENCE)
+        self._lines = self._socket.makefile("rb")
+        self._numbers = itertools.count(1)
+        self._told: deque[dict[str, Any]] = deque()
+        self._kept = kept
+        self.name = name
+        if preamble is not None:
+            self.says(preamble)
+
+    def says(self, message: object) -> None:
+        said = message if isinstance(message, str) else json.dumps(message)
+        self._socket.sendall(said.encode() + b"\n")
+
+    def hears(self) -> dict[str, Any] | None:
+        """The next message, or None where the daemon has closed."""
+        line = self._lines.readline()
+        return json.loads(line) if line else None
+
+    def call(self, method: str, /, **params: Any) -> Any:
+        """Calls a method, and gives its result, or its error as `{"error": ...}`."""
+        number = next(self._numbers)
+        self.says({"jsonrpc": "2.0", "id": number, "method": method, "params": params})
+        while (said := self.hears()) is not None:
+            if said.get("id") == number:
+                answer = {key: said[key] for key in ("result", "error") if key in said}
+                asked = {"session": self.name, "method": method, "params": params}
+                self._kept.append({**asked, **answer})
+                return answer.get("result", answer)
+            self._told.append(said)
+        raise AssertionError(f"{method}: the daemon hung up")
+
+    def raw(self, line: str) -> Any:
+        """Sends a line as it is, and gives the one it is answered with."""
+        self.says(line)
+        said = self.hears()
+        self._kept.append({"session": self.name, "line": line, "answer": said})
+        return said
+
+    def until(self, is_it: Callable[[dict[str, Any]], object]) -> dict[str, Any]:
+        """Waits for a message of a subscription, and gives it."""
+        until = time.monotonic() + PATIENCE
+        while time.monotonic() < until:
+            try:
+                said = self._told.popleft() if self._told else self.hears()
+            except TimeoutError:
+                break
+            if said is None:
+                break
+            params = said["params"]
+            message = params.get("message", params)
+            self._kept.append(
+                {"session": self.name, "sub": params["sub"], "told": message}
+            )
+            if is_it(message):
+                return message
+        last = "\n".join(
+            json.dumps(one)[:700] for one in self._kept[-24:] if "stands" not in one
+        )
+        raise AssertionError(f"what was waited for never came; last:\n{last}")
+
+    def close(self) -> None:
+        self._socket.close()
+
+
+class Side:
+    """One daemon, `python` or `rust`, ended with everything it started."""
+
+    def __init__(self, side: str) -> None:
+        self.side = side
+        HOMES.mkdir(parents=True, exist_ok=True)
+        self.root = Path(tempfile.mkdtemp(prefix="", dir=HOMES)).resolve()
+        self.home, self.project = self.root / "home", self.root / "project"
+        self.config, self.data = self.root / "config", self.root / "data"
+        self.runtime, self.bin = self.root / "run", self.root / "bin"
+        self.kept: list[Any] = []
+        for one in (
+            "home",
+            "project",
+            "config/hmz",
+            "data/hmz",
+            "state",
+            "cache",
+            "bin",
+            "tmp",
+        ):
+            (self.root / one).mkdir(parents=True)
+        self.runtime.mkdir(mode=0o700)
+        self.settings("")
+        self._sessions: list[Session] = []
+        self._daemon: subprocess.Popen[bytes] | None = None
+        self.env = {
+            "HOME": str(self.home),
+            "PATH": f"{self.bin}:/usr/bin:/bin",
+            "LANG": "C.UTF-8",
+            "TMPDIR": str(self.root / "tmp"),
+            "XDG_CONFIG_HOME": str(self.config),
+            "XDG_DATA_HOME": str(self.data),
+            "XDG_STATE_HOME": str(self.root / "state"),
+            "XDG_CACHE_HOME": str(self.root / "cache"),
+            "XDG_RUNTIME_DIR": str(self.runtime),
+            "CLAUDE_CONFIG_DIR": str(self.root / "claude"),
+            # Nobody is asked anything beyond this machine.
+            **dict.fromkeys(
+                ("http_proxy", "https_proxy", "all_proxy"), "http://127.0.0.1:9"
+            ),
+        }
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, kind: object, *_: object) -> None:
+        self.stop()
+        if kind is not None:
+            for one in ("state/hmz/daemon.log", "daemon.out"):
+                with contextlib.suppress(OSError):
+                    print(
+                        f"{self.side}: {one}:\n{(self.root / one).read_text()[-4000:]}"
+                    )
+        for one in self._leaders():
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(one, signal.SIGKILL)
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def _leaders(self) -> set[int]:
+        """The process groups of everything still running in this home."""
+        mine = f"XDG_RUNTIME_DIR={self.runtime}".encode()
+        found = set()
+        for one in Path("/proc").glob("[0-9]*/environ"):
+            with contextlib.suppress(OSError):
+                if mine in one.read_bytes().split(b"\0"):
+                    found.add(os.getpgid(int(one.parent.name)))
+        return found - {os.getpgid(0)}
+
+    # What a case sets up before it starts the daemon.
+
+    def settings(self, text: str) -> None:
+        """Writes the settings file, after what keeps every home quiet."""
+        (self.config / "hmz/settings.toml").write_text(QUIET + text)
+
+    def program(self, name: str, source: str) -> None:
+        """Puts a Python program on PATH, a stand-in of a coding agent's."""
+        at = self.bin / name
+        # The system's own, which a fence lets a coding agent read wherever this repository is.
+        at.write_text(f"#!/usr/bin/python3\n{source}")
+        at.chmod(0o755)
+
+    def start(self) -> Session:
+        """Starts the daemon, and gives a session with it that has said hello."""
+        if self.side == "python":
+            command, env = [str(ORACLE / ".venv/bin/hmz"), "ctl", "run"], self.env
+        else:
+            command = [str(RUST), "run"]
+            env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
+        log = (self.root / "daemon.out").open("ab")
+        self._daemon = subprocess.Popen(
+            command, env=env, cwd=self.home, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+            start_new_session=True,
+        )  # fmt: skip
+        until = time.monotonic() + PATIENCE
+        while True:
+            with contextlib.suppress(OSError):
+                return self.session()
+            if self._daemon.poll() is not None or time.monotonic() > until:
+                raise AssertionError((self.root / "daemon.out").read_text())
+            time.sleep(0.02)
+
+    def stop(self) -> None:
+        """Ends the daemon as a service manager does, leaving its runners."""
+        for one in self._sessions:
+            one.close()
+        self._sessions.clear()
+        if self._daemon is not None:
+            self._daemon.terminate()
+            try:
+                self._daemon.wait(20)
+            except subprocess.TimeoutExpired:
+                self._daemon.kill()
+                self._daemon.wait()
+            self._daemon = None
+
+    def session(
+        self, name: str = "test", kind: str = "cli", hello: bool = True
+    ) -> Session:
+        """Another session with the daemon."""
+        made = Session(self.runtime / "hmz/daemon.sock", name, self.kept)
+        self._sessions.append(made)
+        if hello:
+            client = {"name": name, "kind": kind}
+            made.call("session.hello", protocol=protocol(), client=client)
+        return made
+
+    def says(self, what: str, said: object) -> None:
+        """Keeps something a case found out for itself."""
+        self.kept.append({"case": what, "found": said})
+
+    # What is compared.
+
+    def told(self) -> dict[str, Any]:
+        """Everything asked and told, and every file left."""
+        self.stop()
+        calls = [one for one in self.kept if "told" not in one]
+        subs: dict[str, dict[str, Any]] = {}
+        for one in self.kept:
+            if "told" in one:
+                sub = subs.setdefault(one["sub"], {"records": [], "stands": {}})
+                message = one["told"]
+                if message.get("type") in SNAPSHOTS:
+                    sub["stands"][message["type"]] = message
+                else:
+                    sub["records"].append(message)
+        files = {
+            f"{base.name}/{at.relative_to(base)}": self._read(at)
+            for base in (self.config, self.data)
+            for at in sorted(base.rglob("*"))
+            if at.is_file() or at.is_symlink()
+        }
+        return {"calls": calls, "told": list(subs.values()), "files": files}
+
+    def _read(self, at: Path) -> object:
+        if at.is_symlink():
+            return {"link": str(at.readlink())}
+        try:
+            text = at.read_text()
+        except UnicodeDecodeError:
+            return {"bytes": at.stat().st_size}
+        # A record is written by several at once, in no order between them; its lines are held to
+        # their text, which says the order of the keys too.
+        return {"mode": oct(at.stat().st_mode & 0o777), "text": text}
+
+
+def protocol() -> str:
+    said = json.loads((REPO / "protocol/daemon/openrpc.json").read_text())
+    return str(said["info"]["version"])

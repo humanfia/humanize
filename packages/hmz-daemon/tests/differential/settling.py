@@ -1,0 +1,97 @@
+"""Replaces what no two runs share -- ids, times, paths -- by which one of its kind it is.
+
+A value is replaced the same wherever it stands, so that one that should be another's still has
+to be. Nothing is dropped: a number that is a time stays a number of its type.
+"""
+
+from __future__ import annotations
+
+import re
+import socket
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from sides import Side
+
+#: Members whose number is a time, a size of this machine, or the number of a process.
+NUMBERS = {
+    "at", "mono", "wall", "began", "updated", "started", "ended", "mtime", "seconds", "pid",
+    "cpus", "memory", "fetched", "duration", "loads",
+}  # fmt: skip
+
+_KINDS = (
+    ("stamp", r"\d{8}T\d{6}(?:\.\d+)?Z(?:-[0-9a-f]{6,})?"),
+    ("time", r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?"),
+    ("uuid", r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
+    ("secret", r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}"),
+    ("hex", r"(?<![0-9A-Za-z])(?=[a-f]*[0-9])[0-9a-f]{8,64}(?![0-9A-Za-z])"),
+    ("lasting", r"PT\d+(?:\.\d+)?S"),
+)
+_WORDS = re.compile("|".join(f"(?P<{name}>{pattern})" for name, pattern in _KINDS))
+#: A number in the text of a file, under one of the names above.
+_WRITTEN = re.compile(rf'("(?:{"|".join(sorted(NUMBERS))})": ?)(-?\d+\.\d+|-?\d+)')
+
+
+class _Settles:
+    def __init__(self, on: Side, names: list[str]) -> None:
+        self._seen: dict[str, str] = {}
+        self._counts: dict[str, int] = {}
+        self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
+        # A workspace's name on disk.
+        self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
+        self._own.sort(key=lambda one: -len(one[0]))
+        self._names = names
+
+    def _label(self, kind: str, value: str) -> str:
+        if value not in self._seen:
+            self._counts[kind] = self._counts.get(kind, 0) + 1
+            self._seen[value] = f"<{kind} {self._counts[kind]}>"
+        return self._seen[value]
+
+    def text(self, said: str) -> str:
+        for own, called in self._own:
+            said = said.replace(own, called)
+        for name in self._names:
+            said = said.replace(name, self._label("agent", name))
+        said = _WRITTEN.sub(lambda one: one[1] + _number(one[2]), said)
+        # A length of time is no name of anything.
+        return _WORDS.sub(
+            lambda one: (
+                "<lasting>"
+                if one.lastgroup == "lasting"
+                else self._label(str(one.lastgroup), one[0])
+            ),
+            said,
+        )
+
+    def value(self, said: Any, key: str = "") -> Any:
+        match said:
+            case dict():
+                return {
+                    self.text(one): self.value(said[one], one) for one in sorted(said)
+                }
+            case list():
+                return [self.value(one, key) for one in said]
+            case str():
+                return self.text(said)
+            case bool() | None:
+                return said
+            case int() | float() if key in NUMBERS:
+                return f"<{type(said).__name__}>"
+        return said
+
+
+def _number(said: str) -> str:
+    return "<float>" if "." in said else "<int>"
+
+
+def settled(said: dict[str, Any], on: Side) -> Any:
+    """What a side did, as it is compared."""
+    names = []
+    for sub in said["told"]:
+        for one in sub["records"]:
+            if one.get("type") == "opened" and one["agent"] not in names:
+                names.append(one["agent"])
+    settles = _Settles(on, names)
+    # The calls first: what is first named by an answer is numbered there.
+    return {key: settles.value(said[key]) for key in ("calls", "told", "files")}

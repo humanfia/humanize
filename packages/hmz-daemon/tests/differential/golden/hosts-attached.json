@@ -1,0 +1,221 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no directory <root>/nowhere."
+   },
+   "method": "hosts.open",
+   "params": {
+    "workspace": "<root>/nowhere"
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.open",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "kind": "host",
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "slot": "",
+    "started": "<time 1>",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.list",
+   "params": {},
+   "result": {
+    "held": [
+     {
+      "pid": "<int>",
+      "slot": "",
+      "started": "<time 1>",
+      "workspace": "<root>/project"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 410,
+    "message": "There is no subscription x."
+   },
+   "method": "epic.status",
+   "params": {
+    "sub": "x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "(the workspace) is not a chat slot."
+   },
+   "method": "chat.say",
+   "params": {
+    "slot": "",
+    "text": "hello",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project for chat:abc"
+   },
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:abc",
+    "text": "hello",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.stop",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 2>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "elided": 0,
+     "seq": 0,
+     "type": "live"
+    },
+    {
+     "type": "gone",
+     "why": "the host was closed"
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [],
+     "type": "envs"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "chat": "",
+     "epic": "",
+     "run": 0,
+     "slot": "",
+     "state": "idle",
+     "stopping": null,
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 0,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": null,
+     "budget": null,
+     "cost_accounted": null,
+     "cost_complete": null,
+     "run": 0,
+     "type": "usage",
+     "usage": null
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}

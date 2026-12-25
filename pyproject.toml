@@ -165,6 +165,7 @@ ignore = [
 "packages/hmz-coganchor/src/hmz/harnessdrivers/profile.py" = ["INP001"]
 # A script is a file run by its path, and says what it did on the terminal it was run in.
 "tools/*.py" = ["INP001", "T201"]
+"packages/hmz-daemon/tests/differential/*.py" = ["INP001", "T201"]
 # Humanize's own env drivers are packages of their own, each loaded from its directory by the
 # backend's host as any other backend is: a module there is top-level, never one of `hmz`'s.
 "packages/hmz-drivers/src/hmz/envdrivers/builtin/**/*.py" = ["INP001"]
