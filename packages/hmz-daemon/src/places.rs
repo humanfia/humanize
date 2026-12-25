@@ -20,6 +20,19 @@ pub struct Places {
 }
 
 impl Places {
+    /// Places of a test's own, each a directory of `root`.
+    #[cfg(any(test, feature = "fakes"))]
+    pub fn under(root: &Path) -> Self {
+        let at = |name: &str| root.join(name).join("hmz");
+        Self {
+            config: at("config"),
+            data: at("data"),
+            state: at("state"),
+            cache: at("cache"),
+            machine: at("run"),
+        }
+    }
+
     pub fn resolve() -> Self {
         let home = env::var_os("HOME")
             .map(PathBuf::from)

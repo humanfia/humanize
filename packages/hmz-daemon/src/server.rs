@@ -14,7 +14,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::Semaphore;
 
-use crate::api::DaemonApp;
+use crate::api::{BEGUN, DaemonApp};
 use crate::places::{FileLock, Places, atomic_write};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::session::{Carried, Sessions};
@@ -46,6 +46,9 @@ pub async fn serves(kept: bool, ready: impl FnOnce()) -> anyhow::Result<()> {
     };
     let bound = Bound::new(&places)?;
     let app = DaemonApp::new(places.clone());
+    for begins in BEGUN {
+        begins(&app);
+    }
     tokio::spawn(accepts(app.clone(), bound.listen(&places.daemon_sock())?));
     tokio::spawn(ingress(app.clone(), bound.listen(&places.ingress_sock())?));
     let record = json!({

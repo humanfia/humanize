@@ -3,10 +3,11 @@
 //! A family names its methods in `METHODS`, each with what carries it out. A call reaches it
 //! checked: of a method there is, with the parameters it takes, on a session that said hello.
 
+use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
@@ -16,7 +17,7 @@ use crate::desk::DeskState;
 use crate::hosts::Hosts;
 use crate::places::Places;
 use crate::rpc::{RpcError, RpcResult};
-use crate::session::{Session, Sessions};
+use crate::session::{Session, Sessions, lock};
 use crate::store::files::FileStore;
 
 /// The methods of a family, each beside what carries it out.
@@ -146,7 +147,18 @@ pub struct DaemonApp {
     pub files: FileStore,
     pub desk: DeskState,
     pub coganchor: CogAnchorClient,
+    parts: Mutex<HashMap<TypeId, Arc<OnceLock<Kept>>>>,
 }
+
+type Kept = Arc<dyn Any + Send + Sync>;
+
+/// What a family keeps for as long as the daemon runs, made the first time it is asked for.
+pub trait Part: Send + Sync + 'static {
+    fn new(app: &DaemonApp) -> Self;
+}
+
+/// What is begun as the daemon starts, beside what it is asked.
+pub const BEGUN: &[fn(&Arc<DaemonApp>)] = &[];
 
 impl DaemonApp {
     pub fn new(places: Places) -> Arc<Self> {
@@ -155,9 +167,21 @@ impl DaemonApp {
             sessions: Sessions::default(),
             hosts: Hosts::new(places.clone()),
             desk: DeskState::default(),
+            parts: Mutex::default(),
             coganchor: CogAnchorClient::new(places.clone()),
             places,
         })
+    }
+
+    /// The one of a kind this daemon keeps.
+    pub fn part<T: Part>(&self) -> Arc<T> {
+        let held = lock(&self.parts)
+            .entry(TypeId::of::<T>())
+            .or_default()
+            .clone();
+        // Made outside the lock, so that one may ask for another as it is made.
+        let kept = held.get_or_init(|| Arc::new(T::new(self))).clone();
+        kept.downcast().expect("kept under its own type")
     }
 }
 
@@ -166,6 +190,30 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+
+    struct Counted(usize);
+
+    impl Part for Counted {
+        fn new(app: &DaemonApp) -> Self {
+            Self(app.part::<Another>().0 + 1)
+        }
+    }
+
+    struct Another(usize);
+
+    impl Part for Another {
+        fn new(_app: &DaemonApp) -> Self {
+            Self(1)
+        }
+    }
+
+    #[test]
+    fn a_part_is_made_once_and_may_ask_for_another() {
+        let root = tempfile::tempdir().unwrap();
+        let app = DaemonApp::new(Places::under(root.path()));
+        assert_eq!(app.part::<Counted>().0, 2);
+        assert!(Arc::ptr_eq(&app.part::<Counted>(), &app.part::<Counted>()));
+    }
 
     /// REQ-DAEMON-001: each method the contract declares is one family's, and no other is served.
     #[test]

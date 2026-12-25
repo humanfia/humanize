@@ -8,12 +8,16 @@
 //! is asked to do something. What a run answers of itself (`at`, `usage`, `between`, `calls`) is
 //! read under it, so a run calls its [`Told`](crate::seam::run::Told) holding no lock of its own.
 
+mod asides;
+mod attach;
+mod board;
 mod bus;
 mod chats;
 mod desk;
 mod lines;
 mod questions;
 mod runs;
+mod status;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
