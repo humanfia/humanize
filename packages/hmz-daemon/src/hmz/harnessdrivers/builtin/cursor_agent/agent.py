@@ -102,8 +102,13 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.harnessdrivers.engine import Fence, ReflectiveTool
-    from hmz.model.accounts import Model
+    from hmz.daemon._internal.model.accounts import Model
+    from hmz.harnessdrivers.engine import (
+        Fence,
+    )
+    from hmz.harnessdrivers.engine import (
+        ReflectiveToolProtocol as ReflectiveTool,
+    )
 
 #: What the CLI is installed as. Its installer writes two names and this is the one that can
 #: only be this CLI: `agent` is a name anything on a machine could have taken.

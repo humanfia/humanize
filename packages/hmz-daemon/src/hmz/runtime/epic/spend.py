@@ -20,12 +20,12 @@ import datetime
 import math
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from hmz.model.budget import Counting
+from hmz.daemon._internal.model.budget import Counting
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from hmz.model.epics import Ran
+    from hmz.daemon._internal.model.epics import Ran
 
 __all__ = [
     "ACCOUNTED_COST",

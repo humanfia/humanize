@@ -196,7 +196,7 @@ def test_a_gateway_model_with_no_rungs_skips_to_an_eligible_fallback(
     agy: Standins, monkeypatch: pytest.MonkeyPatch, gateway: str
 ) -> None:
     from hmz.coganchor import models, nous
-    from hmz.model.accounts import Model
+    from hmz.daemon._internal.model.accounts import Model
 
     def _offered(_backend: str, _provider: str | None = None) -> tuple[Model, ...]:
         return (

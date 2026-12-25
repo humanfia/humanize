@@ -19,6 +19,7 @@ import pytest
 
 from hmz.coganchor import binary, controller
 from hmz.coganchor import fence as fencing
+from hmz.coganchor._internal.places import config
 from hmz.coganchor.fence import (
     AUTO,
     BWRAP,
@@ -46,7 +47,6 @@ from hmz.coganchor.fence import (
     unconfined,
     unheld,
 )
-from hmz.places import config
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

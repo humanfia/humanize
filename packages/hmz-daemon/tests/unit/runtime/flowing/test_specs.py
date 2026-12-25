@@ -10,8 +10,8 @@ import pytest
 
 from hmz.coganchor import backends, nous
 from hmz.coganchor.machines import store
+from hmz.daemon._internal.model import AgentSpecError, EnvSpecError
 from hmz.flows import EnvDriverKind, HarnessKind
-from hmz.model import AgentSpecError, EnvSpecError
 from hmz.runtime.envdriving import Found, known
 from hmz.runtime.flowing.specs import (
     AgentSpec,

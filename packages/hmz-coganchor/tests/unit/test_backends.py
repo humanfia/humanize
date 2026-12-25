@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from hmz import settings
 from hmz.coganchor import backends
+from hmz.coganchor._internal import settings
+from hmz.coganchor._internal.model.accounts import AUTO, Asked, Model, Way
 from hmz.coganchor.backends import Profile
-from hmz.model.accounts import AUTO, Asked, Model, Way
 
 # --- the table -------------------------------------------------------------------------------
 
@@ -779,7 +779,7 @@ def test_a_mistyped_key_and_a_lone_host_are_read_fixed_and_written_fixed(
     # Read fixed, and the file left as it is: no read writes it.
     assert at.read_text(encoding="utf-8") == written
 
-    with caplog.at_level("INFO", logger="hmz.settings"):
+    with caplog.at_level("INFO", logger="hmz.coganchor._internal.settings"):
         backends.remember("their-agent", ["their-agent"])
     assert tomllib.loads(at.read_text(encoding="utf-8"))["clis"]["my-agent"] == {
         "command": ["my-agent", "--acp"],

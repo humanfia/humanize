@@ -19,7 +19,7 @@ from typing import Any
 import pydantic
 import pytest
 
-import hmz.places
+import hmz.daemon._internal.places as _hmz_places
 from hmz.coganchor import machines
 from hmz.coganchor.machines import Allocation, store
 from hmz.coganchor.machines import swarm as coganchor_swarm
@@ -204,7 +204,7 @@ class _Placed:
 
 def _free(provider: str) -> bool:
     """Whether the runtime is free for another run to ask it now: its lock is not held."""
-    with (hmz.places.machine() / f".swarm.{provider}.lock").open("a") as lock:
+    with (_hmz_places.machine() / f".swarm.{provider}.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:

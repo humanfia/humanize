@@ -24,8 +24,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-#: Each component's stubs, as one tree of `hmz` each: the SDK's and the env driver API's
-#: import the flow API's.
+#: Each component's stubs, as one tree of `hmz` each: `hmz.sdk` is standalone, while the
+#: env driver API imports the flow API's stubs.
 STUBS = (
     ROOT / "protocol" / "flow" / "sdk",
     ROOT / "protocol" / "sdk" / "sdk",
@@ -39,7 +39,16 @@ STUBS = (
 )
 def test_the_runtime_is_what_its_stub_states(package: str, tmp_path: Path) -> None:
     """REQ-HRNDRV-001 for hmz.harnessdrivers and the equivalent checks for its peers."""
-    for tree in STUBS:
+    # `hmz.sdk` and `hmz.flows` are checked against their own stub trees alone to guarantee
+    # zero cross-package stub dependency between `hmz-sdk` and `hmz-flowrt` (REQ-SDK-003).
+    trees = (
+        (ROOT / "protocol" / "sdk" / "sdk",)
+        if package == "hmz.sdk"
+        else (ROOT / "protocol" / "flow" / "sdk",)
+        if package == "hmz.flows"
+        else STUBS
+    )
+    for tree in trees:
         shutil.copytree(tree / "hmz", tmp_path / "hmz", dirs_exist_ok=True)
     allowlist = Path(__file__).with_name(
         f"stubtest_allowlist_{package.removeprefix('hmz.')}.txt"

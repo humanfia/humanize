@@ -7,9 +7,9 @@ ways an account of it is made.
 
 from __future__ import annotations
 
+from hmz.daemon._internal.model.accounts import Asked, Way
 from hmz.harnessdrivers import Profile, Sign
 from hmz.harnessdrivers.builtin.opencode.opencode_profile import VARIANTS, opencoded
-from hmz.model.accounts import Asked, Way
 
 __all__ = ["PROFILE"]
 

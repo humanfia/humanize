@@ -9,8 +9,8 @@ here, each under its own name.
 
 from __future__ import annotations
 
+from hmz.daemon._internal.model.accounts import Asked, Way
 from hmz.harnessdrivers import Bundled, Launcher, Profile
-from hmz.model.accounts import Asked, Way
 
 __all__ = ["KEYS", "PROFILE", "VARIANTS", "opencoded"]
 

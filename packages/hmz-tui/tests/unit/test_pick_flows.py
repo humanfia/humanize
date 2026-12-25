@@ -15,11 +15,11 @@ import pytest
 from pydantic import BaseModel
 from pydantic.json_schema import GenerateJsonSchema
 
-import hmz.model
-from hmz.flows import Budget, Graceful
-from hmz.model import SpecError
-from hmz.model.flows import AgentRole, EnvRole
-from hmz.rpc import RpcError
+import hmz.tui._internal.model as _hmz_model
+from hmz.tui._internal.model import SpecError
+from hmz.tui._internal.model.budget import Budget, Graceful
+from hmz.tui._internal.model.flows import AgentRole, EnvRole
+from hmz.tui._internal.rpc import RpcError
 from hmz.tui.pick import flowsetup, placing
 
 if TYPE_CHECKING:
@@ -103,9 +103,9 @@ def daemon() -> Iterator[_Daemon]:
     held = _Daemon()
     flowsetup.forget_declared()
     with (
-        mock.patch("hmz.reach.local.start"),
-        mock.patch("hmz.where.at"),
-        mock.patch("hmz.reach.link.dialed", return_value=(held, None)),
+        mock.patch("hmz.tui._internal.reach.local.start"),
+        mock.patch("hmz.tui._internal.where.at"),
+        mock.patch("hmz.tui._internal.reach.link.dialed", return_value=(held, None)),
     ):
         yield held
     flowsetup.forget_declared()
@@ -152,7 +152,9 @@ def test_a_flow_is_asked_of_the_daemon_once_until_it_is_let_go_of(
 
 
 def test_a_daemon_not_reached_is_asked_again() -> None:
-    with mock.patch("hmz.reach.link.dialed", side_effect=OSError("not up")):
+    with mock.patch(
+        "hmz.tui._internal.reach.link.dialed", side_effect=OSError("not up")
+    ):
         assert flowsetup.declared_of("loop") is None
     assert flowsetup.declared_of("loop") is not None
 
@@ -253,7 +255,7 @@ def durations(monkeypatch: pytest.MonkeyPatch) -> None:
             raise SpecError(f"not a duration: {text}")
         return datetime.timedelta(minutes=int(text))
 
-    monkeypatch.setattr(hmz.model, "parse_duration", parse)
+    monkeypatch.setattr(_hmz_model, "parse_duration", parse)
 
 
 @pytest.mark.usefixtures("durations")

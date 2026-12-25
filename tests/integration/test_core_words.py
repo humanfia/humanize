@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import words
 from hmz.cli import tree
+from hmz.cli._internal import words
 from hmz.tui import shell
 from hmz.tui.app import commands as said_at_the_prompt
 
@@ -239,7 +239,8 @@ def test_every_text_a_command_or_a_view_declares_is_one_of_the_words() -> None:
 
     assert not unknown, (
         "texts written where they are said -- take the page's own, or add them to "
-        "packages/hmz-core/src/hmz/words/argon/:\n" + "\n".join(unknown)
+        "packages/hmz-cli/src/hmz/cli/_internal/words/argon/ "
+        "(and keep daemon/tui copies in sync):\n" + "\n".join(unknown)
     )
 
 
@@ -380,7 +381,7 @@ def _areas() -> dict[str, dict[str, str]]:
     return {
         entry["text"]: entry
         for held in sorted(
-            (ROOT / "packages/hmz-core/src/hmz/words/argon").glob("*.json")
+            (ROOT / "packages/hmz-cli/src/hmz/cli/_internal/words/argon").glob("*.json")
         )
         for entry in json.loads(held.read_text(encoding="utf-8"))["entries"]
     }
@@ -401,9 +402,9 @@ def test_every_text_of_the_runtimes_pages_is_said_in_each_language() -> None:
 
     page = {
         lang: json.loads(
-            (ROOT / "packages/hmz-web/src/hmz/web/static/i18n" / f"{lang}.json").read_text(
-                encoding="utf-8"
-            )
+            (
+                ROOT / "packages/hmz-web/src/hmz/web/static/i18n" / f"{lang}.json"
+            ).read_text(encoding="utf-8")
         )
         for lang in _OTHERS
     }

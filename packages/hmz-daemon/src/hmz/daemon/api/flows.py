@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic.json_schema import GenerateJsonSchema
 
-from hmz.rpc import Code, RpcError
+from hmz.daemon._internal.rpc import Code, RpcError
 
 from .settings import remembered
 from .workspaces import place
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
-    from hmz.rpc import Call, Handler
+    from hmz.daemon._internal.rpc import Call, Handler
     from hmz.runtime.flowing.harnesses import Prediction
     from hmz.runtime.runner import StrictCostCaps
 
@@ -60,7 +60,7 @@ def listed(hmz: Any, *, own: bool = True) -> dict[str, Any]:
       own: Whether the workspace's own flows are among them: not where no workspace was
         named, the home's own being the user's, which are listed as theirs already.
     """
-    from hmz.model.verses import LOCAL
+    from hmz.daemon._internal.model.verses import LOCAL
 
     going = hmz.flows.running()
     # Each call by where it is listed: an id is its own epic's, and an epic keeping no journal
@@ -147,7 +147,7 @@ def _nearest(hmz: Any, name: str, names: set[str]) -> str:
 
     A name said outright, or that nothing offered answers to, is as it was.
     """
-    from hmz.model.verses import AT, called
+    from hmz.daemon._internal.model.verses import AT, called
 
     if name in names or name.startswith((AT, ".", "/", "~", "git+")) or "#" in name:
         return name
@@ -174,7 +174,7 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
     Raises:
       RpcError: 404, if there is no such flow, or it will not load.
     """
-    from hmz.places import working_in
+    from hmz.daemon._internal.places import working_in
 
     with working_in(hmz.workspace):
         return _declared(hmz, name)
@@ -375,7 +375,7 @@ def backends(hmz: Any, here: Any = None) -> dict[str, Any]:
       here: Humanize for the workspace a CLI would be opened in, for whether each may be
         fallen back on there; None for the home.
     """
-    from hmz.places import working_in
+    from hmz.daemon._internal.places import working_in
 
     here = hmz if here is None else here
     with working_in(here.workspace):
@@ -465,8 +465,8 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
     Raises:
       RpcError: 400 with the sentence `hmz run` prints after `hmz run: error: `.
     """
-    from hmz.model import Refused
-    from hmz.places import working_in
+    from hmz.daemon._internal.model import Refused
+    from hmz.daemon._internal.places import working_in
 
     flow: str = said["flow"]
     if flow.startswith("git+"):
@@ -525,7 +525,7 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
 
 def _strict(caps: StrictCostCaps) -> dict[str, Any]:
     """How strictly a run holds its finite cost limits, as `flows.check` answers it."""
-    from hmz.model.budget import Strictness
+    from hmz.daemon._internal.model.budget import Strictness
 
     return {
         "on": caps.on,
@@ -569,8 +569,8 @@ def parsed(said: Mapping[str, Any]) -> dict[str, Any]:
     """
     from pathlib import Path
 
-    from hmz.model import SpecError
-    from hmz.places import working_in
+    from hmz.daemon._internal.model import SpecError
+    from hmz.daemon._internal.places import working_in
     from hmz.runtime.flowing.specs import parse_agents, parse_envs
 
     agents, envs = _texts(said, "agents"), _texts(said, "envs")
@@ -753,7 +753,7 @@ def _settings(hmz: Any) -> Any:
 
 def _on_offer(hmz: Any, *, own: bool) -> list[Any]:
     """Every flow on offer, the workspace's own left out where they are not asked for."""
-    from hmz.model.verses import LOCAL
+    from hmz.daemon._internal.model.verses import LOCAL
 
     return [one for one in hmz.flows.all() if own or one.whose != LOCAL]
 

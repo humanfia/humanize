@@ -22,13 +22,13 @@ from hmz.coganchor.agents import (
     Unserved,
 )
 from hmz.coganchor.fence import Fence
+from hmz.daemon._internal.model.accounts import Model
 from hmz.harnessdrivers.builtin.mcode.mcode_agent import (
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
     MiniMaxCodeSession,
     taken,
 )
-from hmz.model.accounts import Model
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Spawner, fenceable, offering
 

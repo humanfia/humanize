@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 from textual.widgets import Static
 
 from hmz.tui import humanfia
+from hmz.tui._internal.words import t
 from hmz.tui.shell import View, views
-from hmz.words import t
 
 if TYPE_CHECKING:
     from textual.app import App

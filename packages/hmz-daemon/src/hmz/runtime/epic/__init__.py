@@ -77,10 +77,10 @@ from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
-from hmz.atomic import appended
 from hmz.coganchor import backends
-from hmz.model.budget import Counting
-from hmz.model.epics import (
+from hmz.daemon._internal.atomic import appended
+from hmz.daemon._internal.model.budget import Counting
+from hmz.daemon._internal.model.epics import (
     CHAT,
     CHATTED,
     FLOW,
@@ -96,7 +96,7 @@ from hmz.model.epics import (
     chat_began,
     kind_of,
 )
-from hmz.places import data
+from hmz.daemon._internal.places import data
 
 # What the modules below offer the rest of Humanize, which imports it from here: a module
 # imported by its own name while another thread is importing this package waits for this
@@ -568,13 +568,13 @@ class Epic:
             try:
                 self._held = hold(self._at / HELD)
             except BlockingIOError as why:
-                from hmz.model import Refused
+                from hmz.daemon._internal.model import Refused
 
                 raise Refused(
                     f"{reopens.name} goes on in another process already", code=409
                 ) from why
             if self._held is None:
-                from hmz.model import Refused
+                from hmz.daemon._internal.model import Refused
 
                 # Carried on only by the one process that holds it: one that cannot be held
                 # could be carried on twice at once, and read as stopped meanwhile.
@@ -616,7 +616,7 @@ class Epic:
                 **({"env": env} if env else {}),
             }
         else:
-            from hmz.model.machines import SPELLING
+            from hmz.daemon._internal.model.machines import SPELLING
 
             began = {
                 "kind": FLOW,
@@ -1875,7 +1875,7 @@ def read(epic: Path, *, strict: bool = False) -> Ran | None:
     used = began.get("used")
     # As it was written, where it says how; one written before an `@` was a provider's alone
     # as `-e` spells it now, which is what picking it up hands `-e` again.
-    from hmz.model.machines import SPELLING
+    from hmz.daemon._internal.model.machines import SPELLING
 
     spelled = str if began.get("spelling") == SPELLING else _respelled
     params = began.get("params")

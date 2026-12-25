@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import cast
 
-from hmz.reach import connector as connector_bin
+from hmz.cli._internal.reach import connector as connector_bin
 
 from .connector import missing_connector
 from .tree import DONE, REFUSED, missing_plugin
@@ -46,7 +46,7 @@ def _connector_kind(spec: str) -> str:
 def _configured_listeners() -> list[str]:
     """Reads configured listener specs from settings.toml, if any."""
     try:
-        from hmz import settings
+        from hmz.cli._internal import settings
 
         loaded = settings.read()
         listen = loaded.get("listen", ())
@@ -60,7 +60,7 @@ def _configured_listeners() -> list[str]:
 
 
 def _controller_running() -> bool:
-    from hmz import where
+    from hmz.cli._internal import where
 
     at = where.at()
     info = where.held(at)
@@ -129,7 +129,7 @@ def serve(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
-    from hmz.reach import routes
+    from hmz.cli._internal.reach import routes
 
     explicit_specs: list[str] = []
     for spec in args.listen:

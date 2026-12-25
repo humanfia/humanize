@@ -21,8 +21,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
 
+    from hmz.daemon._internal.model.kinds import AgentSpec, EnvSpec
     from hmz.flows import Budget, FlowParams
-    from hmz.model.kinds import AgentSpec, EnvSpec
     from hmz.runtime.doing.running import Run
     from hmz.runtime.flowing import (
         AgentDriver,
@@ -127,7 +127,7 @@ class Faked(Holding):
         flow_env: str | EnvSpec | None = None,
     ) -> Runner:
         """The flow, loaded in the private daemon, with every object it was given."""
-        from hmz.places import working_in
+        from hmz.daemon._internal.places import working_in
         from hmz.runtime.runner import Runner
 
         objects = self._objects

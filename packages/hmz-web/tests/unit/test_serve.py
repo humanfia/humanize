@@ -6,7 +6,7 @@ import threading
 from typing import TYPE_CHECKING
 from unittest import mock
 
-import hmz.reach.local
+import hmz.web._internal.reach.local as _hmz_reach_local
 from hmz.web import serve
 
 if TYPE_CHECKING:
@@ -17,7 +17,7 @@ def test_told_to_stop_before_it_starts_it_starts_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     started = mock.Mock()
-    monkeypatch.setattr(hmz.reach.local, "start", started)
+    monkeypatch.setattr(_hmz_reach_local, "start", started)
     stopping = threading.Event()
     stopping.set()
     told = mock.Mock()

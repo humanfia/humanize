@@ -9,8 +9,8 @@ import pytest
 
 import hmz.sdk
 from hmz.cli import main, tree
+from hmz.cli._internal.words import t
 from hmz.sdk.families.secrets import Secret
-from hmz.words import t
 
 SECRET = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
 HINT = "Type this secret into the client now; it is not shown again.\n"

@@ -16,9 +16,9 @@ from textual import on, work
 from textual.widgets import Button, Label, OptionList
 from textual.widgets.option_list import Option
 
+from hmz.tui._internal.words import t
 from hmz.tui.complete import paths
 from hmz.tui.dropdown import Value
-from hmz.words import t
 
 from .marks import _DROPS, _OPENS, Drop, _chip, switch, switched
 from .sheet import (

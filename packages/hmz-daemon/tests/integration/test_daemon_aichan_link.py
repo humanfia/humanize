@@ -17,9 +17,9 @@ from unittest import mock
 
 import pytest
 
-from hmz import where
+from hmz.daemon._internal import where
+from hmz.daemon._internal.reach import unix
 from hmz.daemon.reach import Links
-from hmz.reach import unix
 from tests.support.homes import rehome
 
 if TYPE_CHECKING:

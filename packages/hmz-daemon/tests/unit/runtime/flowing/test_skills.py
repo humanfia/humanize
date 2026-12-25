@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.places import machine
+from hmz.daemon._internal.places import machine
 from hmz.runtime.flowing import verses
 from hmz.runtime.flowing.index import RECORD, Installed
 from hmz.runtime.flowing.skills import (

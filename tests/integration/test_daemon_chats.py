@@ -24,13 +24,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz import where
-from hmz.model import Refused
-from hmz.model.epics import Drove, Liveness
-from hmz.places import config, data, state
-from hmz.reach import local
-from hmz.reach.link import Link, dialed, reached
-from hmz.rpc import RpcError
+from hmz.daemon._internal import where
+from hmz.daemon._internal.model import Refused
+from hmz.daemon._internal.model.epics import Drove, Liveness
+from hmz.daemon._internal.places import config, data, state
+from hmz.daemon._internal.reach import local
+from hmz.daemon._internal.reach.link import Link, dialed, reached
+from hmz.daemon._internal.rpc import RpcError
 from hmz.runtime import Hmz, backing
 from hmz.runtime.chatting import STOPPED, TURN_OPEN
 from hmz.runtime.epic import (
@@ -60,7 +60,7 @@ from tests.support.homes import QUIET, setting
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from hmz.rpc import Peer
+    from hmz.daemon._internal.rpc import Peer
 
 pytestmark = [
     pytest.mark.timeout(180),
@@ -1390,7 +1390,7 @@ def _dialed() -> Peer:
 def test_daemon_leaves_legacy_chats_in_place_until_migration(
     legacy: Path,
 ) -> None:
-    from hmz.migration import migrate
+    from hmz.daemon._internal.migration import migrate
 
     old = old_chat(legacy, "old words")
     before = (old / JOURNAL).read_bytes()

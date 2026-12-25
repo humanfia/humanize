@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from hmz.coganchor import prices
 from hmz.coganchor.agents import KINDS
-from hmz.model.watching import Counted, Shape, Spend, Under
+from hmz.daemon._internal.model.watching import Counted, Shape, Spend, Under
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

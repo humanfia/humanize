@@ -16,9 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import settings
 from hmz.coganchor import prices
-from hmz.places import machine
+from hmz.coganchor._internal import settings
+from hmz.coganchor._internal.places import machine
 from tests.support.homes import setting
 
 if TYPE_CHECKING:

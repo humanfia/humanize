@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import settings
 from hmz.coganchor.machines.slurm import jobs
+from hmz.daemon._internal import settings
 from hmz.flows import CPUEnvMixin, Env, EnvCollection, ResourceUnmet
 from hmz.runtime.doing.runtimes import Runtimes
 from hmz.runtime.envdriving.finding import named

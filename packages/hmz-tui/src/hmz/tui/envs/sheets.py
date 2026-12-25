@@ -23,9 +23,9 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
 
+from hmz.tui._internal.words import t
 from hmz.tui.pick.form import Form, Question
 from hmz.tui.pick.sheet import Key, Popup, Sheet
-from hmz.words import t
 
 from .model import _CONFLICTS, _DOT, _STAGED, _decoded, _sized, grouped, unified
 

@@ -11,8 +11,8 @@ from unittest import mock
 
 import pytest
 
-from hmz.model.agents import NativeCommand
 from hmz.tui import complete
+from hmz.tui._internal.model.agents import NativeCommand
 from hmz.tui.complete import VIEWS, Command, hinted, offered, paths, tagged
 
 if TYPE_CHECKING:
@@ -43,7 +43,7 @@ def _daemon(listed: Callable[[], list[str]]) -> Any:
         return {"flows": [{"whose": "user", "name": one} for one in listed()]}
 
     peer.call.side_effect = call
-    return mock.patch("hmz.reach.link.dialed", return_value=(peer, None))
+    return mock.patch("hmz.tui._internal.reach.link.dialed", return_value=(peer, None))
 
 
 @pytest.fixture(autouse=True)
@@ -53,8 +53,8 @@ def flows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[list[str]
     # A directory of the test's own, since a reading of the flows is kept per directory.
     monkeypatch.chdir(tmp_path)
     with (
-        mock.patch("hmz.reach.local.start"),
-        mock.patch("hmz.where.at"),
+        mock.patch("hmz.tui._internal.reach.local.start"),
+        mock.patch("hmz.tui._internal.where.at"),
         _daemon(lambda: names),
     ):
         yield names
@@ -172,7 +172,9 @@ def test_a_daemon_not_reached_is_asked_again_a_moment_later_off_the_loop(
     monkeypatch.setattr(
         complete, "time", types.SimpleNamespace(monotonic=lambda: now[0])
     )
-    with mock.patch("hmz.reach.link.dialed", side_effect=OSError("not up")) as dial:
+    with mock.patch(
+        "hmz.tui._internal.reach.link.dialed", side_effect=OSError("not up")
+    ) as dial:
         assert offered("$", COMMANDS) == []
         # Not at every keystroke of the same moment.
         assert offered("$r", COMMANDS) == []

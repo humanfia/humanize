@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, cast
 
 import semver
 
+from hmz.tui._internal.words import t
 from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
-from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -288,7 +288,7 @@ def _installed_of(said: Mapping[str, Any]) -> list[Installed]:
 
 def _verses_of(said: Mapping[str, Any]) -> list[Flowverse]:
     """The flowverses a `flowverses.*` answer lists, but your own two, which are places."""
-    from hmz.model.verses import MINE
+    from hmz.tui._internal.model.verses import MINE
 
     return [
         Flowverse(
@@ -517,7 +517,7 @@ class Shelf:
         A module that holds several flows offers `<flow>:<inside>` for each but the one named
         after it, and all of them are the one install.
         """
-        from hmz.model.verses import split
+        from hmz.tui._internal.model.verses import split
 
         return split(offer.name.partition(":")[0])
 
@@ -546,7 +546,7 @@ class Shelf:
           LookupError, OSError, RuntimeError, ValueError: If it could not be installed,
             saying why.
         """
-        from hmz.model.verses import called
+        from hmz.tui._internal.model.verses import called
 
         asked = called(verse, flow)
         after = _installed_of(
@@ -567,7 +567,7 @@ class Shelf:
           LookupError, OSError, RuntimeError, ValueError: If it could not be, saying why --
             another flow needs it.
         """
-        from hmz.model.verses import called
+        from hmz.tui._internal.model.verses import called
 
         named = called(verse, flow)
         self.asks("flowverses.uninstall", {"flow": named, **self._here()}, writes=True)

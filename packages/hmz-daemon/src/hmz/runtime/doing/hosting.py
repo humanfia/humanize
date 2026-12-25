@@ -72,9 +72,9 @@ if TYPE_CHECKING:
     )
     from hmz.coganchor.agents.native import NativeCommand
     from hmz.coganchor.prices import Listing
+    from hmz.daemon._internal.model import Refused
+    from hmz.daemon._internal.model.chat import Prefer
     from hmz.flows import Usage
-    from hmz.model import Refused
-    from hmz.model.chat import Prefer
     from hmz.runtime.chatting import Role
     from hmz.runtime.doing.core import Hmz, Holding
     from hmz.runtime.doing.running import Chatting, Run
@@ -259,7 +259,7 @@ def priced(
     if not any(tokens > 0 for tokens in (*spent.values(), hour, *tiered.values())):
         return None, ""
     from hmz.coganchor import prices
-    from hmz.model.figures import money
+    from hmz.daemon._internal.model.figures import money
 
     if models:
         parts = list(models.items())
@@ -390,7 +390,7 @@ def _no(
 
 def _user() -> str:
     """Who is at this end, which a frontend is named for until it says otherwise."""
-    from hmz import settings
+    from hmz.daemon._internal import settings
 
     said = settings.text("name")
     if said:
@@ -924,7 +924,7 @@ class Host:
             frontend = _Frontend(client, named, kind, heard, linked=linked)
             # A finished run kept for one frontend to come and read: this is that one.
             self._keeps = False
-            from hmz.rpc import PROTOCOL
+            from hmz.daemon._internal.rpc import PROTOCOL
 
             welcome = {
                 "type": "welcome",
@@ -1615,7 +1615,7 @@ class Host:
             with self._lock:
                 self._starting = False
                 self._unsettled.pop(attempt, None)
-            from hmz.model import Refused
+            from hmz.daemon._internal.model import Refused
 
             if isinstance(why, Refused):
                 # What it was refused with travels with it: what cannot be read now is
@@ -1862,7 +1862,7 @@ class Host:
 
     def _chat_say(self, by: str, client: str, said: dict[str, Any]) -> dict[str, Any]:
         """Says one line to the chat: the next message, an answer, or the end of it."""
-        from hmz.model.chat import resolve
+        from hmz.daemon._internal.model.chat import resolve
 
         text = said.get("text")
         if not isinstance(text, str):
@@ -1913,7 +1913,7 @@ class Host:
         given = first.get("permission") if first is not None else None
         held = given if given is not None else run.chat.permission
         if standing and held is not None:
-            from hmz.model import Refused
+            from hmz.daemon._internal.model import Refused
 
             # What carries it on is decided first, under the permission it is carried on with
             # -- the one the chat.start says, else its own, set while it stood by -- and where
@@ -1970,7 +1970,7 @@ class Host:
     ) -> dict[str, Any]:
         """What a line of the chat here can start with, and what its `$` names prefer."""
         del by, client, said
-        from hmz.model.chat import RESERVED
+        from hmz.daemon._internal.model.chat import RESERVED
 
         with self._lock:
             going = self._chatting()
@@ -2179,9 +2179,9 @@ class Host:
         """
         import traceback
 
-        from hmz import telemetry
+        from hmz.daemon._internal import telemetry
+        from hmz.daemon._internal.model import as_refused
         from hmz.flows import errors
-        from hmz.model import Refused
         from hmz.runtime.chatting import ChatEnd
         from hmz.runtime.runner import ending
 
@@ -2208,8 +2208,8 @@ class Host:
             how, typed, within = ending(ended)
             if typed is not None:
                 error, said = errors.named(typed, within), errors.fields(typed, within)
-            if isinstance(ended, Refused):
-                current.refused = ended
+            if (refusal := as_refused(ended)) is not None:
+                current.refused = refusal
             if how == "crashed":
                 telemetry.crash(ended, doing=f"a {current.run.kind}")
                 why = traceback.format_exc().strip()
@@ -3350,7 +3350,7 @@ class Host:
 
     def _board(self, frontend: _Frontend, said: dict[str, Any]) -> dict[str, Any]:
         del frontend
-        from hmz.model.board import USER
+        from hmz.daemon._internal.model.board import USER
 
         key = str(said.get("key") or "")
         value = str(said.get("value") or "")
@@ -3831,7 +3831,7 @@ def _kept_apart(
     Returns:
       The conversation, and whether it is a fork carrying the history.
     """
-    from hmz.places import scratch, state
+    from hmz.daemon._internal.places import scratch, state
 
     apart = scratch(state() / _ASIDES)
     try:

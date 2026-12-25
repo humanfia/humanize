@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel, Field, model_validator
 
+from hmz.daemon._internal.rpc import Code, RpcError
 from hmz.daemon.api import flows, flowverses, notices, paths, workspaces
 from hmz.flows import EnvDriverKind
-from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -591,8 +591,8 @@ def test_specs_are_read_as_a_run_reads_them_field_by_field(
 ) -> None:
     from pathlib import PurePosixPath
 
-    from hmz.model import AgentSpecError
-    from hmz.model.kinds import AgentSpec, EnvSpec, HarnessKind
+    from hmz.daemon._internal.model import AgentSpecError
+    from hmz.daemon._internal.model.kinds import AgentSpec, EnvSpec, HarnessKind
     from hmz.runtime.flowing import specs
 
     told: list[list[str]] = []
@@ -689,7 +689,7 @@ def test_backends_say_which_may_be_picked_unasked_and_what_each_is_missing() -> 
 def test_backend_queries_use_the_requested_workspace(
     tmp_path: Path,
 ) -> None:
-    from hmz import places
+    from hmz.daemon._internal import places
 
     seen: list[Path] = []
 
@@ -722,7 +722,7 @@ def test_backend_queries_use_the_requested_workspace(
 def test_a_set_up_checks_cli_availability_in_the_requested_workspace(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from hmz import places
+    from hmz.daemon._internal import places
 
     class Params(BaseModel):
         """A flow taking nothing."""
@@ -833,7 +833,7 @@ def _made_for_none(at: str | Path) -> bool:
 def test_a_folderless_workspace_is_never_listed_and_is_made_again_where_it_went(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import where
+    from hmz.daemon._internal import where
 
     mine, made = tmp_path / "mine", tmp_path / "nofolder" / "tmp1"
     mine.mkdir()

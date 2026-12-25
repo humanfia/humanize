@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from hmz.daemon._internal.model import EnvSpecError
 from hmz.flows import (
     CapabilityMissing,
     EnvDriverKind,
@@ -28,12 +29,11 @@ from hmz.flows import (
     HarnessMismatch,
     ResourceUnmet,
 )
-from hmz.model import EnvSpecError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from hmz.model.kinds import EnvSpec
+    from hmz.daemon._internal.model.kinds import EnvSpec
 
     from .declaring import AgentRole, EnvRole
 

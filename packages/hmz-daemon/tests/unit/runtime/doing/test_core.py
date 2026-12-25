@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import telemetry
 from hmz.coganchor import backends
+from hmz.daemon._internal import telemetry
 from hmz.runtime import (
     Accounts,
     Epics,

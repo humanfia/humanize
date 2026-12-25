@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import os
 
-    from hmz.reach.local import Daemon
+    from hmz.sdk._internal.reach.local import Daemon
 
 __all__ = ["Daemons"]
 
@@ -35,13 +35,13 @@ class Daemons:
           It, or None where nothing is being held there -- which is what a daemon whose
           process has gone reads as, a socket file outliving the process that bound it.
         """
-        from hmz.reach import local
+        from hmz.sdk._internal.reach import local
 
         return local.running(workspace)
 
     def all(self) -> list[Daemon]:
         """Every run being held on this machine, oldest first."""
-        from hmz.reach import local
+        from hmz.sdk._internal.reach import local
 
         return local.daemons()
 
@@ -60,6 +60,6 @@ class Daemons:
         Raises:
           OSError: If a daemon of an older Humanize holds it, or no host could be started.
         """
-        from hmz.reach import local
+        from hmz.sdk._internal.reach import local
 
         return local.host(workspace)

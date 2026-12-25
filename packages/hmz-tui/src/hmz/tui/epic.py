@@ -25,7 +25,7 @@ from textual import on, work
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.words import t
+from hmz.tui._internal.words import t
 
 from .monitoring.model import _across, _boxed, _joins, _Said
 from .pick.calls import _READING, LOCAL_DAEMON, _rpc
@@ -36,7 +36,7 @@ from .pick.sheet import Action, Key, Sheet
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from hmz.model.epics import Called, Ran, Session
+    from hmz.tui._internal.model.epics import Called, Ran, Session
 
 __all__ = ["Graph", "SessionRead"]
 

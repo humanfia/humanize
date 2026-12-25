@@ -14,9 +14,17 @@ import pytest
 
 from hmz.coganchor import backends, machines
 from hmz.coganchor.machines import store
-from hmz.model.budget import Counting
-from hmz.model.epics import RUNNING, UNFINISHED, Called, Drove, Liveness, Ran, Session
-from hmz.model.machines import SPELLING
+from hmz.daemon._internal.model.budget import Counting
+from hmz.daemon._internal.model.epics import (
+    RUNNING,
+    UNFINISHED,
+    Called,
+    Drove,
+    Liveness,
+    Ran,
+    Session,
+)
+from hmz.daemon._internal.model.machines import SPELLING
 from hmz.runtime import epic
 from hmz.runtime.epic import CHATTED, JOURNAL, LOCAL, RESUME, SESSIONS, Epic
 from hmz.runtime.epic.lines import HELD, alone, before

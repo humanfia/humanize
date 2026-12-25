@@ -48,10 +48,11 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import OptionList, Static
 
-from hmz import telemetry
-from hmz.model.chat import resolve
-from hmz.model.notices import preferences
 from hmz.tui import humanfia, own
+from hmz.tui._internal import telemetry
+from hmz.tui._internal.model.chat import resolve
+from hmz.tui._internal.model.notices import preferences
+from hmz.tui._internal.words import t
 from hmz.tui.complete import flow_names
 from hmz.tui.flows.menu import VERSES
 from hmz.tui.keyboard import reads_long_reports
@@ -80,7 +81,6 @@ from hmz.tui.settings import PAGES as _PAGES
 from hmz.tui.shell import Hints, Zone, bindings
 from hmz.tui.views import aichan as ai_kept
 from hmz.tui.views.navigator import told as lists_told
-from hmz.words import t
 
 from .interface.chats import _PATIENCE, _prefer_of
 from .interface.flows import _Flows
@@ -545,7 +545,7 @@ class Humanize(_Flows):
 
             return {cli: own(held) for cli, held in clis.items()}
 
-        from hmz.model.accounts import overdue
+        from hmz.tui._internal.model.accounts import overdue
 
         try:
             due = [
@@ -1617,8 +1617,8 @@ def _glances(*methods: str) -> dict[str, dict[str, Any]]:
     Returns:
       Each answer, by its method.
     """
-    from hmz import where
-    from hmz.reach.link import dialed
+    from hmz.tui._internal import where
+    from hmz.tui._internal.reach.link import dialed
 
     answered: dict[str, dict[str, Any]] = {}
     until = time.monotonic() + _GLANCE
@@ -1648,8 +1648,8 @@ def _newer() -> str:
 
     The daemon this interface reached as it opened, which is not started again for this.
     """
-    from hmz import where
-    from hmz.reach.link import dialed
+    from hmz.tui._internal import where
+    from hmz.tui._internal.reach.link import dialed
 
     try:
         peer, said = dialed(where.at(), kind="tui")

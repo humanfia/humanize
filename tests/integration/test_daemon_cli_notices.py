@@ -16,10 +16,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 import hmz.cli as cli  # noqa: PLR0402
-from hmz import where
 from hmz.coganchor.fence import BWRAP, able
-from hmz.places import config
-from hmz.reach import local
+from hmz.daemon._internal import where
+from hmz.daemon._internal.places import config
+from hmz.daemon._internal.reach import local
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
 from tests.support.doubles_core import AGENT, install
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from hmz.reach.link import Link
+    from hmz.daemon._internal.reach.link import Link
 
 pytestmark = [pytest.mark.timeout(240)]
 

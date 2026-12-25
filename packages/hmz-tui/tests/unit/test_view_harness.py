@@ -7,8 +7,8 @@ from typing import Any
 from textual.app import App, ComposeResult
 from textual.widgets import Input, Static
 
-from hmz import words
 from hmz.tui import humanfia
+from hmz.tui._internal import words
 from hmz.tui.selecting import Transcript
 from hmz.tui.shell import Hints
 from hmz.tui.views import harness

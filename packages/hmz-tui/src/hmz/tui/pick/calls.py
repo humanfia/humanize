@@ -13,14 +13,14 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from hmz.model.accounts import Model
-from hmz.words import t
+from hmz.tui._internal.model.accounts import Model
+from hmz.tui._internal.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
     from typing import Any
 
-    from hmz.reach.daemons import Daemons as Registry
+    from hmz.tui._internal.reach.daemons import Daemons as Registry
 
 __all__ = [
     "LOCAL_DAEMON",
@@ -118,7 +118,7 @@ class _Here:
         Raises:
           OSError: If the daemon refused it or went away, saying why.
         """
-        from hmz.rpc import Closed, RpcError
+        from hmz.tui._internal.rpc import Closed, RpcError
 
         try:
             return self._peer.call(
@@ -151,9 +151,9 @@ def _session(daemon: str) -> Generator[Any]:
         with remotes().client(daemon) as client:
             yield client
         return
-    from hmz import where
-    from hmz.reach.link import dialed
-    from hmz.reach.local import start
+    from hmz.tui._internal import where
+    from hmz.tui._internal.reach.link import dialed
+    from hmz.tui._internal.reach.local import start
 
     start()
     peer, _ = dialed(where.at(), kind="tui")
@@ -382,7 +382,7 @@ def let_go() -> None:
 
 def _registered() -> Registry:
     """The daemons of other machines written down here: this interface's, not a daemon's."""
-    from hmz.reach.daemons import Daemons as Registry
+    from hmz.tui._internal.reach.daemons import Daemons as Registry
 
     return Registry()
 

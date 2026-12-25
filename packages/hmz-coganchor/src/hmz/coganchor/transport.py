@@ -254,8 +254,8 @@ def _ssh_shim(options: Sequence[tuple[str, str]]) -> str:
     Raises:
       OSError: If it cannot be written.
     """
-    from hmz.places import machine
-    from hmz.reach import ssh
+    from hmz.coganchor._internal.places import machine
+    from hmz.coganchor._internal.reach import ssh
 
     flags = " ".join(shlex.quote(flag) for flag in ssh.flags(options))
     at = machine() / "docker-ssh" / hashlib.sha256(flags.encode()).hexdigest()[:16]
@@ -623,7 +623,7 @@ class Road:
                 quotes=("quote", "1") in target.options,
             )
         if target.scheme == "ssh":
-            from hmz.reach import ssh
+            from hmz.coganchor._internal.reach import ssh
 
             return cls(
                 target,
@@ -689,7 +689,7 @@ class Road:
         if not self.quotes:
             return [*self.prefix, *argv]
         if self.target.scheme == "ssh":
-            from hmz.reach import ssh
+            from hmz.coganchor._internal.reach import ssh
 
             # One string for ssh, which hands it to the login shell there before anything runs.
             return [*self.prefix, ssh.remote(argv)]

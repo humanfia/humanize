@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 
     from hmz.runtime.flowing.specs import AgentSpec
 
+from hmz.daemon._internal.model import Refused
+from hmz.daemon._internal.rpc import RpcError
 from hmz.daemon.api import flows as api_flows
 from hmz.flows import (
     Agent,
@@ -35,8 +37,6 @@ from hmz.flows import (
     deny,
     flow,
 )
-from hmz.model import Refused
-from hmz.rpc import RpcError
 from hmz.runtime.flowing.engine import FlowImpl, fits, run_flow
 from hmz.runtime.flowing.fakes import FakeAgentDriver, run_fake
 from hmz.runtime.flowing.specs import parse_agents

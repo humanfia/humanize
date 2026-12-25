@@ -30,7 +30,7 @@ from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 
-from hmz.places import data, here
+from hmz.daemon._internal.places import data, here
 from hmz.runtime.flowing.manifest import (
     EnvDriver,
     HarnessDriver,
@@ -146,7 +146,7 @@ def user(kind: DriverType = "env-driver") -> Path:
 
 def verses() -> Path:
     """Where the flowverses are kept: each one's installed drivers are in `envdrivers/`."""
-    from hmz.model.verses import KEPT
+    from hmz.daemon._internal.model.verses import KEPT
 
     return data() / KEPT
 

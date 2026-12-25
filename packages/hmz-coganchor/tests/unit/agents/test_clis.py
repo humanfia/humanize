@@ -6,8 +6,8 @@ import json
 
 import pytest
 
+from hmz.coganchor._internal.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.agents.clis import Shelf
-from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 
 
 def _tix() -> ReflectiveTool:

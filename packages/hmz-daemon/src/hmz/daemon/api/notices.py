@@ -21,12 +21,12 @@ from typing import TYPE_CHECKING, Any
 from weakref import WeakKeyDictionary
 
 from hmz.daemon import reach
-from hmz.rpc import Closed, Code, RpcError
+from hmz.daemon._internal.rpc import Closed, Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
-    from hmz.rpc import Call, Handler, Peer
+    from hmz.daemon._internal.rpc import Call, Handler, Peer
     from hmz.runtime.watching.notices import Notices
 
 __all__ = ["METHODS", "listed", "watched"]

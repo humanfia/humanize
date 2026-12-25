@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import pytest
 from pydantic import BaseModel, Field
 
-from hmz.model.agents import Runs
-from hmz.reach import local
 from hmz.runtime import Hmz
 from hmz.runtime.epic import JOURNAL, epics
 from hmz.tui import Humanize
+from hmz.tui._internal.model.agents import Runs
+from hmz.tui._internal.reach import local
 from hmz.tui.asking import Asks
 from hmz.tui.flows.menu import Flows
 from tests.support.doubles_core import declare

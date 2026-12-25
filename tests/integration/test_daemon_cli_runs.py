@@ -17,7 +17,7 @@ import pytest
 import tomlkit
 
 from hmz import cli
-from hmz.places import config
+from hmz.daemon._internal.places import config
 from hmz.runtime.epic import Epic
 from hmz.sdk import Refused
 from hmz.sdk.client import Client

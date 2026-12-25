@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import pytest
 
-from hmz.model import Refused
+from hmz.sdk._internal.model import Refused
 from hmz.sdk.families.settings import Settings as Family
 from hmz.sdk.settings import Settings
 

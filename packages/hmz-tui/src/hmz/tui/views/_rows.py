@@ -20,7 +20,7 @@ from rich.markup import escape
 from textual.content import Content
 from textual.widgets.option_list import Option
 
-from hmz.words import t
+from hmz.tui._internal.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -101,7 +101,7 @@ def local(method: str, **params: Any) -> dict[str, Any]:
     """
     given = {name: value for name, value in params.items() if value is not None}
     if method == STOP:
-        from hmz.reach.local import attach
+        from hmz.tui._internal.reach.local import attach
 
         link = attach(
             "tui", workspace=str(given["workspace"]), slot=str(given.get("slot") or "")

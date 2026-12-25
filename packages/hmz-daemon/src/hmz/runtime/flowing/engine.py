@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 import pydantic
 import pydantic_core
 
+from hmz.daemon._internal.model.budget import Counting, Strictness, api_part
 from hmz.flows import (
     Budget,
     CapabilityMissing,
@@ -65,7 +66,6 @@ from hmz.flows import (
     Usage,
 )
 from hmz.flows import engine as flows_engine
-from hmz.model.budget import Counting, Strictness, api_part
 from hmz.runtime import artifacts
 
 from .declaring import (
@@ -104,6 +104,7 @@ from .viewing import (
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine, Reversible, Sequence
 
+    from hmz.daemon._internal.model.nous import Nous
     from hmz.flows import (
         AgentCollection,
         EnvCollection,
@@ -111,7 +112,6 @@ if TYPE_CHECKING:
         Flow,
         Outworlder,
     )
-    from hmz.model.nous import Nous
 
     from .loading import FlowModule, Remote
     from .pooling import EnvSource
@@ -1983,7 +1983,7 @@ class Run:
         from; for a run that keeps none, a directory of the run's own in `sessions/` of the
         state directory, which goes with the run.
         """
-        from hmz.places import scratch, state
+        from hmz.daemon._internal.places import scratch, state
 
         conversing = self.conversing
         if conversing is None:

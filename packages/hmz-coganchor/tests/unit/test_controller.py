@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import binary, controller
-from hmz.reach import ssh
-from hmz.rpc import RpcError
+from hmz.coganchor._internal.reach import ssh
+from hmz.coganchor._internal.rpc import RpcError
 from tests.support.homes import setting
 
 if TYPE_CHECKING:

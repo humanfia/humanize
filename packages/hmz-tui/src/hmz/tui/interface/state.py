@@ -29,10 +29,11 @@ from rich.text import Text
 from textual.app import App
 from textual.theme import Theme
 
-from hmz.model.agents import Runs, read_back
-from hmz.model.figures import short
-from hmz.model.notices import preferences
 from hmz.tui import humanfia, own
+from hmz.tui._internal.model.agents import Runs, read_back
+from hmz.tui._internal.model.figures import short
+from hmz.tui._internal.model.notices import preferences
+from hmz.tui._internal.words import speak, t
 from hmz.tui.envs.reach import Reach
 from hmz.tui.followed import Followed
 from hmz.tui.history import History
@@ -43,21 +44,20 @@ from hmz.tui.pick.flowsetup import budget_from, declaration, declared_of, params
 from hmz.tui.pick.runtimes import opened_in
 from hmz.tui.selecting import Transcript
 from hmz.tui.shell import Shell
-from hmz.words import speak, t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from pydantic import BaseModel
 
-    from hmz.model.accounts import Model
-    from hmz.model.agents import NativeCommand
-    from hmz.model.btw import Btw
-    from hmz.model.budget import Budget
-    from hmz.model.chat import Prefer
-    from hmz.model.flows import Declaration
-    from hmz.model.watching import Figures
-    from hmz.reach.link import Link
+    from hmz.tui._internal.model.accounts import Model
+    from hmz.tui._internal.model.agents import NativeCommand
+    from hmz.tui._internal.model.btw import Btw
+    from hmz.tui._internal.model.budget import Budget
+    from hmz.tui._internal.model.chat import Prefer
+    from hmz.tui._internal.model.flows import Declaration
+    from hmz.tui._internal.model.watching import Figures
+    from hmz.tui._internal.reach.link import Link
     from hmz.tui.asking import Asks
     from hmz.tui.followed import Opened
     from hmz.tui.monitoring.model import BoardSeen

@@ -132,7 +132,7 @@ def _window(profile: backends.Profile) -> float:
     Returns:
       The window, in seconds. Zero or less for a watchdog turned off.
     """
-    from hmz import settings
+    from hmz.coganchor._internal import settings
 
     said = settings.number(WATCHDOG)
     return profile.silence if said is None else said

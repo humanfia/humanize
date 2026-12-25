@@ -17,8 +17,8 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
-from hmz import where
-from hmz.reach import local
+from hmz.daemon._internal import where
+from hmz.daemon._internal.reach import local
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from hmz.reach.link import Link
+    from hmz.daemon._internal.reach.link import Link
 
 #: How long a test waits for something another process is doing.
 PATIENCE = 30.0
@@ -336,7 +336,7 @@ CHAT = """
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.runtime import chatting
 from hmz.runtime.epic import Epic
-from hmz.model.epics import Drove
+from hmz.daemon._internal.model.epics import Drove
 
 
 class StandIn(chatting.Chat):

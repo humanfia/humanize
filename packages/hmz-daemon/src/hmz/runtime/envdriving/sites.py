@@ -27,7 +27,7 @@ import sys
 import uuid
 from typing import TYPE_CHECKING
 
-from hmz.places import cache
+from hmz.daemon._internal.places import cache
 
 from .finding import DIRECTORIES, Driver
 

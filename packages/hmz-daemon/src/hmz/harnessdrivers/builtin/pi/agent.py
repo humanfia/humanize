@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.daemon._internal.places import machine
 from hmz.harnessdrivers.engine import (
     AgentBase,
     AgentConfig,
@@ -55,7 +56,6 @@ from hmz.harnessdrivers.engine import (
     merger,
     popen,
 )
-from hmz.places import machine
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping

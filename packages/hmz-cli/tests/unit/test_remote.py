@@ -9,10 +9,10 @@ from unittest import mock
 
 import pytest
 
-import hmz.reach
-import hmz.reach.daemons
+import hmz.cli._internal.reach as _hmz_reach
+import hmz.cli._internal.reach.daemons as _hmz_reach_daemons
 from hmz.cli import main, tree
-from hmz.words import t
+from hmz.cli._internal.words import t
 
 SECRET = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
 GPU: dict[str, Any] = {"name": "gpu", "routes": ["ssh://gpu-box"], "secret": True}
@@ -32,14 +32,14 @@ def routes(monkeypatch: pytest.MonkeyPatch) -> None:
             raise ValueError("bad is not a route.")
         return mock.Mock(trusted=not text.startswith(("tcp:", "p2p")))
 
-    monkeypatch.setattr(hmz.reach, "Route", mock.Mock(parse=parse))
+    monkeypatch.setattr(_hmz_reach, "Route", mock.Mock(parse=parse))
 
     def secret(text: str) -> str:
         if len(text.replace("-", "")) != 32:
             raise ValueError("A secret is 32 letters and digits 2-7, in groups of 4.")
         return text.lower()
 
-    monkeypatch.setattr(hmz.reach.daemons, "secret", secret)
+    monkeypatch.setattr(_hmz_reach_daemons, "secret", secret)
 
 
 class _Stdin(io.StringIO):
@@ -70,7 +70,7 @@ def registry(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
 
     held.find.side_effect = find
     held.write.side_effect = write
-    monkeypatch.setattr(hmz.reach.daemons, "Daemons", mock.Mock(return_value=held))
+    monkeypatch.setattr(_hmz_reach_daemons, "Daemons", mock.Mock(return_value=held))
     return held
 
 

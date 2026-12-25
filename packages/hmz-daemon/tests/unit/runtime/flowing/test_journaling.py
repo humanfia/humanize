@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import atomic
+from hmz.daemon._internal import atomic
 from hmz.flows import FlowCancelled, FlowRuntimeError, StateNotSerializable
 from hmz.runtime.flowing import journaling
 from hmz.runtime.flowing.journaling import (

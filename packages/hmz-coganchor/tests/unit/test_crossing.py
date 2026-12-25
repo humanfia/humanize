@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import AnchorConfig, backends, crossing
+from hmz.coganchor._internal.rpc.errors import Code, RpcError
 from hmz.coganchor.backends import Launcher
-from hmz.rpc.errors import Code, RpcError
 from tests.support.coganchor.doubles_controller import Far, controlled
 
 if TYPE_CHECKING:

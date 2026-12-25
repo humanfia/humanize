@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz.places import config
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic, chats, epics, read
 from hmz.tui import Humanize
+from hmz.tui._internal.places import config
 from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.backups import Backing, Targets
 from hmz.tui.pick.epics import Does, Epics

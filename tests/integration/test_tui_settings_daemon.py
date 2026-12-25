@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.model import machines
+from hmz.daemon._internal.model import machines
 from hmz.tui import Humanize
 from hmz.tui.pick.nous import NousForm
 from hmz.tui.settings import Adjusts
@@ -45,8 +45,8 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> 
 
 def listed(method: str) -> dict[str, Any]:
     """What this machine's daemon answers to one `*.list`, asked as any client asks it."""
-    from hmz import where
-    from hmz.reach.link import dialed
+    from hmz.tui._internal import where
+    from hmz.tui._internal.reach.link import dialed
 
     peer, _ = dialed(where.at(), kind="tui")
     try:

@@ -17,10 +17,10 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from rich.markup import escape
 from textual.widgets import Label
 
-from hmz.model.accounts import Asked, Model, Provider, Way, name_refused
-from hmz.model.accounts import asks as unanswered
-from hmz.model.accounts import env as variables_of
-from hmz.words import t
+from hmz.tui._internal.model.accounts import Asked, Model, Provider, Way, name_refused
+from hmz.tui._internal.model.accounts import asks as unanswered
+from hmz.tui._internal.model.accounts import env as variables_of
+from hmz.tui._internal.words import t
 
 from .calls import _ASKING, _UNREACHED, LOCAL_DAEMON, _rpc, _session
 from .form import _STEPS, Form, Question

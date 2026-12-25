@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+from hmz.cli._internal.words import t
 from hmz.cli.tree import YES, Arg, Command, Example, Field, sure, table, whole
-from hmz.words import t
 
 if TYPE_CHECKING:
     from hmz.cli.tree import Call

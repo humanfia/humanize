@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from hmz.daemon._internal.rpc import RpcError
 from hmz.daemon.api import files, runs
-from hmz.rpc import RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from hmz.rpc import Call
+    from hmz.daemon._internal.rpc import Call
 
 
 class _Session:
@@ -589,7 +589,7 @@ def test_an_epics_sessions_say_where_each_harness_ran(
 
 
 def test_a_start_named_for_another_daemon_is_not_known_here(tmp_path: Path) -> None:
-    from hmz import where
+    from hmz.daemon._internal import where
 
     here = where.daemon_id()
     other = "f" * where.DAEMON_DIGITS if here != "f" * where.DAEMON_DIGITS else "e" * 12
@@ -605,7 +605,7 @@ def test_a_start_named_for_another_daemon_is_not_known_here(tmp_path: Path) -> N
 def test_a_start_named_for_another_daemon_is_present_by_the_one_epic_that_says_it(
     tmp_path: Path,
 ) -> None:
-    from hmz import where
+    from hmz.daemon._internal import where
     from hmz.runtime.epic import JOURNAL, under
 
     here = where.daemon_id()
@@ -641,12 +641,12 @@ def test_a_named_start_is_taken_only_by_a_host_writing_where_this_daemon_reads(
     import json
     from types import SimpleNamespace
 
-    import hmz.places
+    import hmz.daemon._internal.places as _hmz_places
 
     store = tmp_path / "data"
     store.mkdir()
     (tmp_path / "spelt").symlink_to(store)
-    monkeypatch.setattr(hmz.places, "data", lambda: store)
+    monkeypatch.setattr(_hmz_places, "data", lambda: store)
     record = tmp_path / "host.json"
 
     # A host of this process writes where this daemon reads.

@@ -30,7 +30,7 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.widgets import Static
 
-from hmz.words import t
+from hmz.tui._internal.words import t
 
 from . import humanfia
 

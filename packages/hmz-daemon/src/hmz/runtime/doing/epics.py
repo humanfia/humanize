@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from typing import Any
 
-    from hmz.model.epics import Called, Liveness, Ran, Session
+    from hmz.daemon._internal.model.epics import Called, Liveness, Ran, Session
     from hmz.runtime.tracing.timeline import Timeline
 
 __all__ = ["Epics", "kind", "transcribed"]
@@ -300,7 +300,7 @@ class Epics:
         it goes on keeping them there. Not a CLI's own home, which is read whatever is said
         here.
         """
-        from hmz.places import data
+        from hmz.daemon._internal.places import data
         from hmz.runtime.epic import SESSIONS
         from hmz.runtime.epic import where as kept_in
 
@@ -413,7 +413,7 @@ class Epics:
         Returns:
           The trace, as the object that was written.
         """
-        from hmz.places import data
+        from hmz.daemon._internal.places import data
         from hmz.runtime.epic import SESSIONS
         from hmz.runtime.tracing.collector import collect
 

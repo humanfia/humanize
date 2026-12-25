@@ -12,13 +12,13 @@ from __future__ import annotations
 import functools
 from typing import TYPE_CHECKING
 
-from hmz.reach.daemons import Client as Session
+from hmz.sdk._internal.reach.daemons import Client as Session
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from hmz.reach.daemons import Remotes
-    from hmz.rpc import Kind
+    from hmz.sdk._internal.reach.daemons import Remotes
+    from hmz.sdk._internal.rpc import Kind
 
     from .families.accounts import Accounts
     from .families.aichan import AiChan
@@ -69,7 +69,7 @@ def _listens(start: Callable[[], object]) -> None:
     import errno
     import time
 
-    from hmz import where
+    from hmz.sdk._internal import where
 
     ending = time.monotonic() + _PATIENCE
     while True:
@@ -110,15 +110,15 @@ class Client(Session):
           OSError: If the daemon cannot be reached or started, or speaks another protocol --
             `EADDRINUSE`, saying so -- and, for `ai-chan`, where no scoped link is named.
         """
-        from hmz.rpc.pipe import SocketPipe
+        from hmz.sdk._internal.rpc.pipe import SocketPipe
 
         if kind == "ai-chan":
-            from hmz.reach.unix import linked
+            from hmz.sdk._internal.reach.unix import linked
 
             one = linked()
         else:
-            from hmz import where
-            from hmz.reach.local import start
+            from hmz.sdk._internal import where
+            from hmz.sdk._internal.reach.local import start
 
             start()
             try:
@@ -160,7 +160,7 @@ class Client(Session):
         """
         import time
 
-        from hmz.reach.daemons import (
+        from hmz.sdk._internal.reach.daemons import (
             CONNECTING,
             INSTALLING,
             Daemons,

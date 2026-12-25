@@ -36,8 +36,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from hmz.daemon._internal.rpc import Peer, Pipe
     from hmz.daemon.reach import Reach
-    from hmz.rpc import Peer, Pipe
 
 __all__ = ["BEHIND", "Idems", "Outgoing", "Session"]
 
@@ -107,7 +107,7 @@ class Outgoing:
                 # Its last answer is on its way out: nothing after it is, nor fails.
                 return
             if self._closed:
-                from hmz.rpc import Untaken
+                from hmz.daemon._internal.rpc import Untaken
 
                 # Taken none of: nothing of it went, which a caller says apart from a loss.
                 raise Untaken("the session has closed")
@@ -287,7 +287,7 @@ class Session:
 
     def tell(self, method: str, params: dict[str, Any]) -> None:
         """Sends a notification, dropping it quietly where the session has closed."""
-        from hmz.rpc import Closed
+        from hmz.daemon._internal.rpc import Closed
 
         if self.peer is not None:
             with contextlib.suppress(Closed):
@@ -364,7 +364,7 @@ class Idems:
             used for another method.
           BaseException: To the first call, the failure nobody anticipated, as it was raised.
         """
-        from hmz.rpc import Code, RpcError
+        from hmz.daemon._internal.rpc import Code, RpcError
 
         now = self._clock()
         with self._lock:

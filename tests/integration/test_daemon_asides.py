@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import where
-from hmz.reach import local
+from hmz.daemon._internal import where
+from hmz.daemon._internal.reach import local
 from hmz.runtime.epic import chats, every, read
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from hmz.reach.link import Link
+    from hmz.daemon._internal.reach.link import Link
 
 pytestmark = [pytest.mark.timeout(180)]
 

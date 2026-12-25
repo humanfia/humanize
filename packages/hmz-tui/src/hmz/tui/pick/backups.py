@@ -11,8 +11,8 @@ from textual import work
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.model.verses import plain
-from hmz.words import t
+from hmz.tui._internal.model.verses import plain
+from hmz.tui._internal.words import t
 
 from .calls import LOCAL_DAEMON, _machine_wide, _rpc
 from .form import _STEPS, Form, Question

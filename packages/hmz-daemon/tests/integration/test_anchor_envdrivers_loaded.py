@@ -26,9 +26,10 @@ from typing import TYPE_CHECKING, Any
 import psutil
 import pytest
 
-import hmz.places
-from hmz import settings
+import hmz.daemon._internal.places as _hmz_places
 from hmz.coganchor.machines import AnchoredConfig
+from hmz.daemon._internal import settings
+from hmz.daemon._internal.places import state
 from hmz.flows import (
     CPUEnvMixin,
     CPUEnvPoolMixin,
@@ -43,7 +44,6 @@ from hmz.flows import (
     ResourceUnmet,
     ShellEnvMixin,
 )
-from hmz.places import state
 from hmz.runtime.envdriving import install, loaded, user
 from hmz.runtime.envdriving.finding import named
 from hmz.runtime.envdriving.hosting import hosted
@@ -364,8 +364,8 @@ async def test_a_driver_is_called_in_this_process_on_a_loop_of_its_own(
     ]
     # After hmz and what it depends on, never ahead of them.
     at = sys.path.index(str(user() / "fake"))
-    assert hmz.places.__file__ is not None
-    assert at > sys.path.index(str(Path(hmz.places.__file__).parents[1]))
+    assert _hmz_places.__file__ is not None
+    assert at > sys.path.index(str(Path(_hmz_places.__file__).parents[3]))
 
 
 async def test_a_driver_whose_module_is_imported_from_elsewhere_is_refused(

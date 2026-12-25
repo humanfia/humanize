@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz import where
 from hmz.daemon import hosts, reach
+from hmz.daemon._internal import where
+from hmz.daemon._internal.rpc import RpcError
 from hmz.daemon.api import chats, runs, workspaces
-from hmz.rpc import RpcError
 
 if TYPE_CHECKING:
-    from hmz.rpc import Call
+    from hmz.daemon._internal.rpc import Call
 
 ROW = {
     "id",
@@ -650,7 +650,7 @@ def test_a_chat_no_host_holds_is_written_as_carried_on_with_another_model(
 ) -> None:
     import hmz.runtime.chatting
     import hmz.runtime.epic
-    from hmz.model.epics import Drove
+    from hmz.daemon._internal.model.epics import Drove
 
     now = Drove("assistant", "claude", "opus", "high", "work", "NeiKos496")
     ran = _ran("c1", agents=(now,))

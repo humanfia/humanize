@@ -10,7 +10,7 @@ from textual import on, work
 from textual.widgets import Label, OptionList
 
 from hmz.tui import humanfia
-from hmz.words import t
+from hmz.tui._internal.words import t
 
 from .calls import LOCAL_DAEMON, _rpc
 from .form import _STEPS, _WRITES, Form, Question

@@ -18,7 +18,7 @@ Three entrypoint workflows call it with a `mode` (`pr`, `main`, or `release`):
 | --- | --- | --- |
 | `plan` | validates `mode` and decides what the rest runs | always |
 | `pr-policy` | checks that the PR title follows Conventional Commits | always (on PRs) |
-| `static` | every pre-commit hook, the specs of `protocol/` through their validators, then the 11 Python wheels and sdists built as a release builds them and checked with `twine`, plus isolated-install verification (`hmz-sdk` without `hmz-daemon`/`hmz-coganchor`, default `hmz` without optional extras) | always |
+| `static` | every pre-commit hook, the specs of `protocol/` through their validators, then the 8 Python wheels and sdists built as a release builds them and checked with `twine`, plus isolated-install verification (`hmz-sdk` and `hmz-flowrt` standalone, default `hmz` without optional extras) | always |
 | `coganchor-debug (<os>)` | builds the debug `coganchor` once per system and writes its cache before any non-unit test shard starts | whenever a non-unit shard of `tests` runs |
 | `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time (`packages/<pkg>/tests/unit`), `pkg-<pkg>` (`packages/<pkg>/tests/integration`), and cross-package topics (`tests/integration/test_<topic>_*.py`). Four shards on Linux and two on macOS, laid out in `_suite.yml` by the time of each suite | that package, or what that suite's tests import; or, for every shard, `.github/scripts/build-coganchor-debug.sh` |
 | `js` | the web page and JS SDK modules, by `node --test` | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
@@ -30,7 +30,7 @@ Three entrypoint workflows call it with a `mode` (`pr`, `main`, or `release`):
 
 In `pr-check.yml`, `plan` reads the filters written in `_suite.yml`: a job runs only where the
 change could alter its result. `pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`,
-a file directly in `packages/hmz-core/src/hmz/`, `tests/support/homes.py`, `tests/support/integration.py`,
+`tests/support/homes.py`, `tests/support/integration.py`,
 or root `conftest.py` run every package and topic. A change to `_suite.yml` runs a job only where it changed that
 job's own definition (its `if` aside), and every job where it changed the `env`, `permissions`
 or inputs all of them share; its filters run nothing but the `core` topic, whose

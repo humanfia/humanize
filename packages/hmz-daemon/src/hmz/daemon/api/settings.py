@@ -19,15 +19,15 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.model.look import APPEARANCES
-from hmz.model.notices import KINDS, preferences
-from hmz.model.verses import plain
-from hmz.rpc import Code, RpcError
+from hmz.daemon._internal.model.look import APPEARANCES
+from hmz.daemon._internal.model.notices import KINDS, preferences
+from hmz.daemon._internal.model.verses import plain
+from hmz.daemon._internal.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from hmz.rpc import Call, Handler
+    from hmz.daemon._internal.rpc import Call, Handler
 
 __all__ = ["METHODS", "forget", "listening", "looks", "read", "remembered", "write"]
 
@@ -64,7 +64,7 @@ def read(hmz: Any, flow: str | None = None) -> dict[str, Any]:
       `flows`, `backup`, `listen` and `ice_servers`, with nothing signed in; and, for a flow
       named, `remembered`, as :func:`remembered` reads it.
     """
-    from hmz import settings as kept
+    from hmz.daemon._internal import settings as kept
     from hmz.runtime.kept import written
 
     settings, held = hmz.settings, kept.read()
@@ -160,7 +160,7 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         side or a listener that is not one, a backup target that is not one, a credential
         still struck, or a flow's setup :func:`_keyed` refuses.
     """
-    from hmz import settings as kept
+    from hmz.daemon._internal import settings as kept
     from hmz.runtime.doing.hosting import assistant
 
     # All of it read before any of it is written: a request refused changes nothing.
@@ -246,8 +246,8 @@ def _keyed(said: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
     import json
     import math
 
-    from hmz.model.budget import Budget
-    from hmz.model.verses import placed
+    from hmz.daemon._internal.model.budget import Budget
+    from hmz.daemon._internal.model.verses import placed
     from hmz.runtime.flowing.loading import parse
     from hmz.runtime.kept import read_back
     from hmz.runtime.settings import TARGET_NAMED
@@ -379,7 +379,7 @@ def looks(held: Mapping[str, Any]) -> dict[str, str]:
       kept is no side there is; and `language`, "" -- the system's -- where none is kept or
       what is kept is no language there is.
     """
-    from hmz.words import LANGUAGES
+    from hmz.daemon._internal.words import LANGUAGES
 
     said: object = held.get(_LOOK)
     look = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
@@ -444,7 +444,7 @@ def _look(said: object, held: Mapping[str, Any]) -> dict[str, Any]:
         raise _refused(wrong)
     if sent.get("appearance", "auto") not in APPEARANCES:
         raise _refused(f"appearance is one of {', '.join(APPEARANCES)}.")
-    from hmz.words import LANGUAGES
+    from hmz.daemon._internal.words import LANGUAGES
 
     if sent.get("language", "") not in ("", *LANGUAGES):
         raise _refused(
@@ -486,7 +486,7 @@ def _back_up_to(hmz: Any, said: object) -> None:
 
 def _listen(said: object) -> list[str]:
     """The listeners sent, each a listener spec: `tcp://<address>:<port>` or `p2p`."""
-    from hmz.reach import routes
+    from hmz.daemon._internal.reach import routes
 
     if not isinstance(said, list):
         raise _refused("listen is a list of listener specs.")

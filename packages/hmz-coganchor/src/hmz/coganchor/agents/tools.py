@@ -38,7 +38,9 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from hmz.model.reflective import ReflectiveTool
+    from hmz.coganchor._internal.model.reflective import (
+        ReflectiveToolProtocol as ReflectiveTool,
+    )
 
 __all__ = ["COMMAND", "PROTOCOL", "Toolbox", "serve"]
 

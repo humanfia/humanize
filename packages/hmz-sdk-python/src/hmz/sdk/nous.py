@@ -20,8 +20,8 @@ import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.model import Refused
-from hmz.model.nous import (
+from hmz.sdk._internal.model import Refused
+from hmz.sdk._internal.model.nous import (
     ANY,
     Graph,
     Node,
@@ -348,7 +348,7 @@ def _written(book: family.Book, nous: Nous) -> Nous:
 
 def _reads(said: str) -> str:
     """A concrete nous in its canonical spelling, a virtual one's name as it is, or ""."""
-    from hmz.model.agents import parted
+    from hmz.sdk._internal.model.agents import parted
 
     said = said.strip()
     if "/" not in said:

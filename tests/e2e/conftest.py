@@ -51,7 +51,7 @@ def _loops_installed(
     _humanize_home: None, _no_real_agents: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Fetches the official index and installs the loops out of it, into the test's home."""
-    from hmz.model.verses import OFFICIAL
+    from hmz.daemon._internal.model.verses import OFFICIAL
     from hmz.runtime.flowing.index import install
     from hmz.runtime.flowing.verses import fetch
 

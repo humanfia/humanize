@@ -5,8 +5,8 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING, Any
 
+from hmz.cli._internal.words import t
 from hmz.cli.tree import WORKSPACE, Arg, Command, Example, Field, table, workspace
-from hmz.words import t
 
 if TYPE_CHECKING:
     from hmz.cli.tree import Call

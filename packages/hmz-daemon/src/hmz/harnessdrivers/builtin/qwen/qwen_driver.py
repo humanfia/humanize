@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from hmz.daemon._internal.model.accounts import Asked, Model, Way
 from hmz.harnessdrivers import (
     Adoption,
     Hooked,
@@ -26,7 +27,6 @@ from hmz.harnessdrivers import (
     Mirroring,
     Profile,
 )
-from hmz.model.accounts import Asked, Model, Way
 
 from . import qwen_traces
 from .qwen_agent import QwenCodeAgent, QwenCodeAgentConfig

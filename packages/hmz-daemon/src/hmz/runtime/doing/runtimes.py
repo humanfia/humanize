@@ -19,7 +19,7 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.model import machines
+from hmz.daemon._internal.model import machines
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -31,8 +31,8 @@ if TYPE_CHECKING:
         Sequence,
     )
 
+    from hmz.daemon._internal.model.machines import Runtime
     from hmz.envdrivers import Check
-    from hmz.model.machines import Runtime
     from hmz.runtime.envdriving.finding import Driver
     from hmz.runtime.envdriving.hosting import Host
 
@@ -153,8 +153,8 @@ class Runtimes:
 
         Reads `machines` in `settings.toml` with transparent fallback to deprecated `runtimes`.
         """
-        from hmz import settings
-        from hmz.model.kinds import ENV_DRIVER_ID
+        from hmz.daemon._internal import settings
+        from hmz.daemon._internal.model.kinds import ENV_DRIVER_ID
 
         table = settings.machines_in()
         kinds = sorted(
@@ -174,8 +174,8 @@ class Runtimes:
 
     def find(self, driver: str, name: str) -> Runtime | None:
         """The machine of that driver under that name, or None."""
-        from hmz import settings
-        from hmz.model.kinds import ENV_DRIVER_ID
+        from hmz.daemon._internal import settings
+        from hmz.daemon._internal.model.kinds import ENV_DRIVER_ID
 
         if (
             not ENV_DRIVER_ID.match(driver)
@@ -193,8 +193,8 @@ class Runtimes:
           ValueError: If the driver is no env driver's id, or the name is not one a
             machine may have -- which is what asks it of a name before it is made.
         """
-        from hmz import settings
-        from hmz.model.kinds import ENV_DRIVER_ID
+        from hmz.daemon._internal import settings
+        from hmz.daemon._internal.model.kinds import ENV_DRIVER_ID
 
         if not ENV_DRIVER_ID.match(driver):
             raise ValueError(f"{driver!r} is not an env driver's id")
@@ -272,7 +272,7 @@ class Runtimes:
         Raises:
           OSError: If it cannot be written.
         """
-        from hmz import settings
+        from hmz.daemon._internal import settings
 
         self.saved(runtime.driver, runtime.name)
         entry = runtime.entry()
@@ -294,7 +294,7 @@ class Runtimes:
         Raises:
           ValueError: If the driver or the name is not one there could be.
         """
-        from hmz import settings
+        from hmz.daemon._internal import settings
 
         if not self.saved(driver, name):
             return False

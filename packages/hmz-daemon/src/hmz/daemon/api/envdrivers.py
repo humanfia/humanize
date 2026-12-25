@@ -9,13 +9,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from hmz.rpc import Code, RpcError
+from hmz.daemon._internal.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from contextlib import AbstractContextManager
 
-    from hmz.rpc import Call, Handler
+    from hmz.daemon._internal.rpc import Call, Handler
     from hmz.runtime.envdriving import Driver
 
 __all__ = ["METHODS", "described", "listed"]
@@ -23,7 +23,7 @@ __all__ = ["METHODS", "described", "listed"]
 
 def described(one: Driver) -> dict[str, Any]:
     """One driver, as every method answers it."""
-    from hmz.model.verses import plain
+    from hmz.daemon._internal.model.verses import plain
     from hmz.runtime.envdriving import site
 
     said = one.manifest
@@ -129,7 +129,7 @@ def _within(workspace: str | None) -> AbstractContextManager[None]:
     """
     from pathlib import Path
 
-    from hmz.places import working_in
+    from hmz.daemon._internal.places import working_in
 
     from .workspaces import place
 

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.coganchor._internal.places import machine
 from hmz.coganchor.backends import named
 from hmz.coganchor.homes import (
     Home,
@@ -22,7 +23,6 @@ from hmz.coganchor.homes import (
     merger,
     virtual,
 )
-from hmz.places import machine
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -18,7 +18,7 @@ from rich.markup import escape
 from textual import on, work
 from textual.widgets import Label, OptionList
 
-from hmz.words import t
+from hmz.tui._internal.words import t
 
 from .pick.calls import LOCAL_DAEMON, _rpc, kept_here
 from .pick.form import Form, Question

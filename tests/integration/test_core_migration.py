@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import atomic
 from hmz.cli import main
-from hmz.model.machines import SPELLING
-from hmz.places import config, data, state
+from hmz.cli._internal import atomic
+from hmz.daemon._internal.model.machines import SPELLING
+from hmz.daemon._internal.places import config, data, state
 from hmz.runtime import epic
 
 if TYPE_CHECKING:

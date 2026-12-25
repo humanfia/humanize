@@ -32,12 +32,12 @@ from textual.containers import Vertical
 from textual.content import Content
 from textual.widgets import OptionList, Static
 
-from hmz.places import state
 from hmz.tui import humanfia
+from hmz.tui._internal.places import state
+from hmz.tui._internal.words import t
 from hmz.tui.chats import Deletes, Renames
 from hmz.tui.pick.sheet import Action, Acts, Popup, _popup
 from hmz.tui.shell import View
-from hmz.words import t
 
 from . import _rows, newchat, newepic
 from ._rows import CHAT, EPIC, HARNESS, Asks, Row

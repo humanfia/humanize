@@ -41,6 +41,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
+from hmz.daemon._internal.model.asks import Ask, OutworlderDriver
+from hmz.daemon._internal.model.budget import Counting
 from hmz.flows import (
     HARNESS_AGENTS,
     HOOK_TYPES,
@@ -67,8 +69,6 @@ from hmz.flows import (
     SubdirEnvMixin,
     TemporaryClonedDirEnvMixin,
 )
-from hmz.model.asks import Ask, OutworlderDriver
-from hmz.model.budget import Counting
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
@@ -78,6 +78,7 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.agents.native import NativeCommand
     from hmz.coganchor.machines import MachineConfig
+    from hmz.daemon._internal.model.nous import Nous
     from hmz.flows import (
         EnvDriverKind,
         HookResult,
@@ -85,7 +86,6 @@ if TYPE_CHECKING:
         ReflectiveTool,
         Usage,
     )
-    from hmz.model.nous import Nous
 
 __all__ = [
     "AGENT_CAPABILITIES",

@@ -41,9 +41,9 @@ import urllib.request
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from hmz.coganchor import launch, providers
+from hmz.coganchor._internal.model.accounts import Model, overdue
+from hmz.coganchor._internal.places import machine
 from hmz.coganchor.backends import elsewhere, named, unclaimed
-from hmz.model.accounts import Model, overdue
-from hmz.places import machine
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -512,7 +512,7 @@ def _write(at: Path, models: list[Model]) -> None:
       at: Where it goes.
       models: What the backend said it runs.
     """
-    from hmz import atomic
+    from hmz.coganchor._internal import atomic
 
     at.parent.mkdir(parents=True, exist_ok=True)
     atomic.writes(

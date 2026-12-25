@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from hmz.daemon._internal.model.accounts import Model, Provider
 from hmz.harnessdrivers import (
     Accounting,
     Adoption,
@@ -27,7 +28,6 @@ from hmz.harnessdrivers import (
     Profile,
     Tallying,
 )
-from hmz.model.accounts import Model, Provider
 
 from . import agent as driving
 from . import skilling, traces

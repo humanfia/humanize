@@ -9,8 +9,8 @@ from unittest import mock
 import pytest
 
 from hmz.daemon import reach as reaching
+from hmz.daemon._internal.rpc import Code, RpcError
 from hmz.daemon.reach import Conversations, Held, Links, Reach
-from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from hmz.places import machine
+from hmz.daemon._internal.places import machine
 from hmz.runtime import backing
 from hmz.runtime.epic import Epic, chats, read
 from hmz.runtime.exporting import REDACTED, unpacked

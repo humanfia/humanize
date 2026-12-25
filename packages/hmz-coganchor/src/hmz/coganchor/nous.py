@@ -37,11 +37,11 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import settings
 from hmz.coganchor import backends
-from hmz.model.accounts import AUTO, SWARM
-from hmz.model.agents import parted
-from hmz.model.nous import (
+from hmz.coganchor._internal import settings
+from hmz.coganchor._internal.model.accounts import AUTO, SWARM
+from hmz.coganchor._internal.model.agents import parted
+from hmz.coganchor._internal.model.nous import (
     ANY,
     DEFAULT,
     POLICIES,

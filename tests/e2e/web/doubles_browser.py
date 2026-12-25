@@ -27,8 +27,8 @@ from typing import TYPE_CHECKING, Any
 
 import psutil
 
-from hmz import where
 from hmz.runtime.epic import JOURNAL
+from hmz.web._internal import where
 from tests.support.doubles_web import PATIENCE
 from tests.support.homes import places, rehome
 
@@ -565,8 +565,8 @@ def backed_up_elsewhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
     import tomlkit
 
-    from hmz.places import config
     from hmz.runtime.epic import every
+    from hmz.web._internal.places import config
     from tests.support.doubles_core import AGENT, hmz_run
 
     bare = tmp_path / "epics.git"

@@ -22,8 +22,8 @@ from textual.binding import Binding
 from textual.screen import ModalScreen
 from textual.widgets import Static, TextArea
 
+from hmz.tui._internal.words import t
 from hmz.tui.pick.accounts import handed_over
-from hmz.words import t
 
 from .model import _DOT, LARGE, _encoded, _sized, language_of, unified
 from .reach import _read
@@ -66,7 +66,7 @@ _EDITS = "edits"
 
 
 async def _edits_outside(host: App[Any], desk: Desk, path: str) -> None:
-    from hmz.places import cache, scratch
+    from hmz.tui._internal.places import cache, scratch
 
     say = desk.reach.say
     read = await _read(desk, path, cap=sys.maxsize)

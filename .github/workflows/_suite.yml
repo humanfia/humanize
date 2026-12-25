@@ -73,12 +73,6 @@ jobs:
               - packages/hmz*/pyproject.toml
               - uv.lock
               - packages/hmz/src/hmz/*
-              - packages/hmz-core/src/hmz/*
-              # Under every layer beside the modules above: types and pure functions.
-              - packages/hmz-core/src/hmz/model/**
-              # What the command line and the terminal interface say, and their tests read:
-              # their own texts, and the page's catalogs.
-              - packages/hmz-core/src/hmz/words/**
               - packages/hmz-web/src/hmz/web/static/i18n/**
               - conftest.py
               - tests/support/homes.py
@@ -86,7 +80,8 @@ jobs:
               - tests/support/flows/**
             kernel: &kernel
               - packages/hmz-daemon/src/hmz/runtime/**
-              - packages/hmz-core/src/hmz/flows/**
+              - packages/hmz-daemon/src/hmz/daemon/**
+              - packages/hmz-flowrt/src/hmz/flows/**
               - packages/hmz-coganchor/src/hmz/coganchor/**
               - packages/hmz-coganchor/src/hmz/harnessdrivers/**
               - packages/hmz-daemon/src/hmz/harnessdrivers/**
@@ -100,47 +95,40 @@ jobs:
               - tests/support/held.py
             unit-hmz-cli:
               - *unit
-              - packages/hmz-core/src/hmz/{flows,migration,reach}/**
               - packages/hmz-cli/src/hmz/cli/**
               - packages/hmz-cli/tests/unit/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
             unit-hmz-coganchor:
               - *unit
-              - packages/hmz-core/src/hmz/{reach,rpc}/**
               - packages/hmz-coganchor/src/hmz/**
               - packages/hmz-coganchor/tests/unit/**
               - tests/support/coganchor/**
-            unit-hmz-core:
+            unit-hmz-flowrt:
               - *unit
-              - packages/hmz-core/src/hmz/**
-              - packages/hmz-core/tests/unit/**
-              - tests/support/core/**
-              - packages/hmz-web/src/hmz/web/static/index.html
-              - packages/hmz-web/src/hmz/web/static/vendor/codemirror.js
-              - protocol/daemon/openrpc.json
+              - packages/hmz-flowrt/src/hmz/**
+              - packages/hmz-flowrt/tests/unit/**
+              - tests/support/core/doubles_flows.py
             unit-hmz-daemon:
               - *unit
               - packages/hmz-daemon/src/hmz/**
-              - packages/hmz-core/src/hmz/{flows,migration,reach,rpc,trust}/**
+              - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-coganchor/src/hmz/**
               - packages/hmz-daemon/tests/unit/**
               - tests/support/daemon/**
               - tests/support/coganchor/**
+              - tests/support/core/**
               - protocol/daemon/openrpc.json
             unit-hmz-sdk-python:
               - *unit
-              - packages/hmz-core/src/hmz/{flows,reach,rpc}/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - packages/hmz-sdk-python/tests/unit/**
             unit-hmz-tui:
               - *unit
-              - packages/hmz-core/src/hmz/{flows,reach,rpc}/**
               - packages/hmz-tui/src/hmz/tui/**
               - packages/hmz-tui/tests/unit/**
               - tests/support/tui/**
             unit-hmz-web:
               - *unit
-              - packages/hmz-core/src/hmz/reach/**
               - packages/hmz-web/src/hmz/web/**
               - packages/hmz-web/tests/unit/**
             pkg-hmz-cli:
@@ -151,23 +139,16 @@ jobs:
               - protocol/daemon/openrpc.json
             pkg-hmz-coganchor:
               - *shared
-              - packages/hmz-core/src/hmz/{reach,rpc,trust}/**
               - packages/hmz-coganchor/**
               - Cargo.toml
               - Cargo.lock
               - protocol/coganchor/openrpc.json
               - tests/support/doubles_anchor.py
-            pkg-hmz-core:
-              - *shared
-              - packages/hmz-core/src/hmz/**
-              - packages/hmz-core/tests/integration/**
-              - protocol/daemon/openrpc.json
             pkg-hmz-daemon:
               - *shared
               - *kernel
               - packages/hmz-daemon/src/hmz/**
               - packages/hmz-daemon/tests/integration/**
-              - packages/hmz-core/src/hmz/{migration,reach,rpc,trust}/**
               - packages/hmz-connector/**
               - packages/hmz-coganchor/**
               - Cargo.toml
@@ -183,7 +164,6 @@ jobs:
               - *kernel
               - packages/hmz-cli/src/hmz/cli/**
               - packages/hmz-daemon/src/hmz/envdrivers/**
-              - packages/hmz-core/src/hmz/{reach,rpc}/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - tests/integration/*_agents*.py
               - tests/e2e/harnessdrivers/**
@@ -196,10 +176,9 @@ jobs:
               - packages/hmz-cli/src/hmz/cli/**
               - packages/hmz-connector/**
               - packages/hmz-daemon/src/hmz/daemon/**
-              - packages/hmz-core/src/hmz/{migration,reach,rpc,trust}/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - packages/hmz-web/src/hmz/web/**
-              # hmz.rpc serves rpc.discover and checks every call against it.
+              # hmz-daemon serves rpc.discover and checks every call against it.
               - protocol/daemon/openrpc.json
               - protocol/daemon/schemas/epic-record.schema.json # test_daemon_unsay.py reads it
               - tests/integration/*_daemon*.py
@@ -211,11 +190,10 @@ jobs:
               - *kernel
               - packages/hmz-cli/src/hmz/cli/**
               - packages/hmz-daemon/src/hmz/daemon/**
-              - packages/hmz-core/src/hmz/{migration,reach,rpc,trust}/**
               - packages/hmz-tui/src/hmz/tui/**
               # test_tui_themes.py holds the terminal's presets to the page's.
               - packages/hmz-web/src/hmz/web/static/presets.js
-              # hmz.rpc serves rpc.discover and checks every call against it.
+              # hmz-daemon serves rpc.discover and checks every call against it.
               - protocol/daemon/openrpc.json
               - tests/integration/*_tui*.py
               - tests/support/doubles_core.py
@@ -301,9 +279,8 @@ jobs:
               - *kernel
               - packages/hmz-cli/src/hmz/cli/**
               - packages/hmz-daemon/src/hmz/daemon/**
-              - packages/hmz-core/src/hmz/{reach,rpc,trust}/**
               - packages/hmz-connector/**
-              # hmz.rpc serves rpc.discover and checks every call against it.
+              # hmz-daemon serves rpc.discover and checks every call against it.
               - protocol/daemon/openrpc.json
               - tests/integration/*_reach*.py
               - tests/support/doubles_core.py
@@ -333,7 +310,7 @@ jobs:
               # What two nodes say to each other: the crate's copy is held to it.
               - protocol/coganchor/node.proto
               # The Python peer of net_psk_python.
-              - packages/hmz-core/src/hmz/trust/**
+              - packages/hmz-daemon/src/hmz/daemon/_internal/trust/**
             # The app, and the page it carries.
             desktop:
               - packages/hmz-desktop/**
@@ -398,11 +375,10 @@ jobs:
                 daemon: {ubuntu: 70, macos: 150}
               - unit: {ubuntu: 85, macos: 114}
                 core: {ubuntu: 55, macos: 100}
-                pkg-hmz-core: {ubuntu: 5, macos: 8}
                 pkg-hmz-cli: {ubuntu: 5, macos: 8}
             macos:
               - [pkg-hmz-daemon, agents, pkg-hmz-coganchor, anchor, daemon]
-              - [tui, unit, core, pkg-hmz-core, pkg-hmz-cli, reach, web]
+              - [tui, unit, core, pkg-hmz-cli, reach, web]
         run: |
           set -euo pipefail
           case "$MODE" in
@@ -548,16 +524,15 @@ jobs:
             npx --yes "@asyncapi/cli@$ASYNCAPI" validate "$doc"
           done
 
-      # The page, where an install finds it, as publish.yml stages it.
-      # As publish.yml stages it: where hmz.rpc reads the daemon's methods in an install.
+      # As publish.yml stages it: where hmz-daemon's RPC layer reads the daemon's methods in an install.
       - name: Stage the daemon's OpenRPC document
         if: ${{ !cancelled() }}
-        run: cp protocol/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/openrpc.json
+        run: cp protocol/daemon/openrpc.json packages/hmz-daemon/src/hmz/daemon/_internal/rpc/openrpc.json
 
       - name: Build the wheels and the sdists
         if: ${{ !cancelled() }}
         run: |
-          for pkg in hmz hmz-core hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
+          for pkg in hmz hmz-flowrt hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
             uv build --package "$pkg" --no-sources --out-dir dist
           done
 
@@ -569,9 +544,9 @@ jobs:
             grep -qx "hmz/web/static/$file" <<< "$listed"
           done
 
-      - name: The core wheel carries the daemon's OpenRPC document
+      - name: The daemon wheel carries the daemon's OpenRPC document
         if: ${{ !cancelled() }}
-        run: grep -qx "hmz/rpc/openrpc.json" < <(unzip -Z1 dist/hmz_core-*.whl)
+        run: grep -qx "hmz/daemon/_internal/rpc/openrpc.json" < <(unzip -Z1 dist/hmz_daemon-*.whl)
 
       - name: PyPI will render the description
         if: ${{ !cancelled() }}

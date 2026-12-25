@@ -16,13 +16,13 @@ from typing import TYPE_CHECKING, cast
 from rich.markup import escape
 from textual import work
 
-from hmz.model.agents import read_back
+from hmz.tui._internal.model.agents import read_back
+from hmz.tui._internal.words import t
 from hmz.tui.chats import Resumes
 from hmz.tui.pick.aichan import AI_NEW, AiChanNew, AiChans, ai_chan, nous_named
 from hmz.tui.pick.calls import _UNREACHED, LOCAL_DAEMON, _rpc, remotes
 from hmz.tui.pick.runs import ran_of
 from hmz.tui.selecting import Transcript
-from hmz.words import t
 
 from .hosts import _Hosts
 from .prompt import _PREFERS, _SAID, _clipped
@@ -31,8 +31,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from typing import Any
 
-    from hmz.model.chat import Prefer
-    from hmz.model.epics import Ran
+    from hmz.tui._internal.model.chat import Prefer
+    from hmz.tui._internal.model.epics import Ran
     from hmz.tui.pick.aichan import AiAsked
 
 __all__ = ["_PATIENCE", "_Chats", "_prefer_of"]
@@ -97,7 +97,7 @@ def _chats(
     """
     import secrets
 
-    from hmz.model import Refused
+    from hmz.tui._internal.model import Refused
 
     idem = None if method in _CHAT_READS else secrets.token_urlsafe(12)
     if afar is not None:
@@ -106,10 +106,10 @@ def _chats(
                 method, params, idem=idem, seconds=_PATIENCE * 3
             )
         return dict(answered or {})
-    from hmz import where
-    from hmz.reach.link import dialed
-    from hmz.reach.local import start
-    from hmz.rpc import Closed, RpcError
+    from hmz.tui._internal import where
+    from hmz.tui._internal.reach.link import dialed
+    from hmz.tui._internal.reach.local import start
+    from hmz.tui._internal.rpc import Closed, RpcError
 
     start()
     peer, _ = dialed(where.at(), kind="tui")
@@ -236,7 +236,7 @@ class _Chats(_Hosts):
           worktree: Whether it works in a worktree of its own.
           env: The environment it works in, as `-e` spells one; the folder itself for None.
         """
-        from hmz import where
+        from hmz.tui._internal import where
 
         self._flow_shown = False
         self._chat_slot = self._chat_id = ""
@@ -325,7 +325,7 @@ class _Chats(_Hosts):
             self._forgets_prefer(kept)
             self._chat_runs = self._chat_agent(kept)
             if self._epic_as:
-                from hmz import where
+                from hmz.tui._internal import where
 
                 # Which clears the screen, and opens it as it opens.
                 self._relinks(where.chat())
@@ -521,7 +521,7 @@ class _Chats(_Hosts):
           chat: The chat, by its id.
           opened: Which going back to a chat this is, as `_chat_opens` counted it.
         """
-        from hmz import where
+        from hmz.tui._internal import where
 
         whole: dict[str, Any] | None = None
         with contextlib.suppress(*_UNREACHED):
@@ -616,7 +616,7 @@ class _Chats(_Hosts):
         Args:
           argv: Whatever was typed after the command, which is nothing.
         """
-        from hmz import where
+        from hmz.tui._internal import where
 
         if argv:
             self.show(f"hmz: {t('`/chat` takes no arguments.')}", "red")

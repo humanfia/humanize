@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from hmz.cli import tree
+from hmz.cli._internal.words import t
 from hmz.cli.commands import help as top
-from hmz.words import t
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "docs/reference/cli.md"

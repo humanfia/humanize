@@ -21,12 +21,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import where
-from hmz.reach import SocketPipe, dial
-from hmz.reach.local import running, start
-from hmz.rpc import PROTOCOL, Closed, Code, Peer, RpcError, hello
-from hmz.trust import psk
-from hmz.trust.secrets import Secret, Secrets
+from hmz.daemon._internal import where
+from hmz.daemon._internal.reach import SocketPipe, dial
+from hmz.daemon._internal.reach.local import running, start
+from hmz.daemon._internal.rpc import PROTOCOL, Closed, Code, Peer, RpcError, hello
+from hmz.daemon._internal.trust import psk
+from hmz.daemon._internal.trust.secrets import Secret, Secrets
 from tests.support import doubles_ssh
 from tests.support.doubles_daemon import (
     WAITS,
@@ -41,8 +41,8 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
     from pathlib import Path
 
+    from hmz.daemon._internal.rpc import Call
     from hmz.daemon.private import Private
-    from hmz.rpc import Call
 
 pytestmark = [
     pytest.mark.timeout(120),
@@ -59,7 +59,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
 
 def listens(*specs: str) -> None:
     """Writes the setting `listen`."""
-    from hmz import settings
+    from hmz.daemon._internal import settings
 
     settings.changes(lambda held: held.__setitem__("listen", list(specs)))
 
@@ -109,7 +109,7 @@ def served(under: Path) -> Generator[subprocess.Popen[str]]:
 @contextlib.contextmanager
 def tcp_connector(port: int) -> Generator[subprocess.Popen[str]]:
     """Standalone `hmz-connector tcp 127.0.0.1:<port>`, stopped by `SIGTERM`."""
-    from hmz.reach import connector as connector_bin
+    from hmz.daemon._internal.reach import connector as connector_bin
 
     proc = subprocess.Popen(
         [str(connector_bin.here()), "tcp", f"127.0.0.1:{port}"],

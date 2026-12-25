@@ -12,7 +12,9 @@ from hmz.coganchor.profile import (
     Sign,
     alike,
 )
-from hmz.model.accounts import Way  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from hmz.daemon._internal.model.accounts import (
+    Way,  # noqa: F401  # pyright: ignore[reportUnusedImport]
+)
 
 __all__ = [
     "ALIKE",

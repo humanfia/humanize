@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hmz.cli._internal.words import t
 from hmz.cli.tree import Arg, Command, Example, Field, table, whole
-from hmz.words import t
 
 if TYPE_CHECKING:
     from hmz.cli.tree import Call

@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.model import Refused
+from hmz.sdk._internal.model import Refused
 
 from .families.machines import (
     Discovered,

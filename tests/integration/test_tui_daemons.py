@@ -23,13 +23,13 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 from textual.widgets import OptionList
 
-from hmz import where
-from hmz.model import machines
-from hmz.places import config
-from hmz.reach import link
+from hmz.daemon._internal.model import machines
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic
 from hmz.tui import Humanize
+from hmz.tui._internal import where
+from hmz.tui._internal.places import config
+from hmz.tui._internal.reach import link
 from hmz.tui.pick import calls, daemons
 from hmz.tui.pick.daemons import (
     Batching,

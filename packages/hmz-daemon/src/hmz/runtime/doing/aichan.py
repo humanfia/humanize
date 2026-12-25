@@ -26,6 +26,8 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 import pydantic
 
+from hmz.daemon._internal.places import machine
+from hmz.daemon._internal.reach.unix import LINK, linked
 from hmz.flows import (
     Permission,
     ReflectiveCommand,
@@ -34,14 +36,12 @@ from hmz.flows import (
     deny,
     read_only,
 )
-from hmz.places import machine
-from hmz.reach.unix import LINK, linked
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Awaitable, Callable
     from pathlib import Path
 
-    from hmz.reach.daemons import Client
+    from hmz.daemon._internal.reach.daemons import Client
     from hmz.runtime.chatting import Role
 
 __all__ = [
@@ -66,8 +66,8 @@ type Mapping = dict[str, Any] | pydantic.Json[dict[str, Any]]
 
 def _session() -> Client:
     """Her one session to the daemon, said hello to as `ai-chan`."""
-    from hmz.reach.daemons import Client
-    from hmz.rpc.pipe import SocketPipe
+    from hmz.daemon._internal.reach.daemons import Client
+    from hmz.daemon._internal.rpc.pipe import SocketPipe
 
     return Client.over(SocketPipe(linked(), trusted=True), kind="ai-chan")
 
@@ -109,7 +109,7 @@ class Link:
             for key, value in (params or {}).items()
             if whole or value is not None
         }
-        from hmz.model import Refused
+        from hmz.daemon._internal.model import Refused
 
         client = await asyncio.to_thread(self._held)
         try:

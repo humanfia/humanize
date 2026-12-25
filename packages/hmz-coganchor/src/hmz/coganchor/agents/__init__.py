@@ -11,6 +11,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from hmz.coganchor._internal.model.accounts import SWARM
+    from hmz.coganchor._internal.model.board import ANYONE, FLOW, USER, WHOSE
+    from hmz.coganchor._internal.model.reflective import (
+        ReflectiveCommand,
+        ReflectiveTool,
+    )
     from hmz.coganchor.agents.acp import AcpAgent, AcpAgentConfig, AcpSession, McpServer
     from hmz.coganchor.agents.allowance import (
         MILLION,
@@ -70,9 +76,6 @@ if TYPE_CHECKING:
     )
     from hmz.coganchor.agents.human import HumanAgent, HumanSession
     from hmz.coganchor.agents.tools import Toolbox
-    from hmz.model.accounts import SWARM
-    from hmz.model.board import ANYONE, FLOW, USER, WHOSE
-    from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 
 
 def driver(
@@ -177,7 +180,7 @@ __all__ = [
 
 #: Which module each of them is written in, imported the first time it is named.
 _WRITTEN = {
-    "ANYONE": "hmz.model.board",
+    "ANYONE": "hmz.coganchor._internal.model.board",
     "AcpAgent": "hmz.coganchor.agents.acp",
     "AcpAgentConfig": "hmz.coganchor.agents.acp",
     "AcpSession": "hmz.coganchor.agents.acp",
@@ -194,7 +197,7 @@ _WRITTEN = {
     "CommandSessionBase": "hmz.coganchor.agents.base",
     "EVERYWHERE": "hmz.coganchor.agents.hooks",
     "Event": "hmz.coganchor.agents.event",
-    "FLOW": "hmz.model.board",
+    "FLOW": "hmz.coganchor._internal.model.board",
     "Failed": "hmz.coganchor.agents.event",
     "Gate": "hmz.coganchor.agents.hooks",
     "Hook": "hmz.coganchor.agents.hooks",
@@ -214,26 +217,26 @@ _WRITTEN = {
     "Occasion": "hmz.coganchor.agents.hooks",
     "Question": "hmz.coganchor.agents.event",
     "Reading": "hmz.coganchor.agents.allowance",
-    "ReflectiveCommand": "hmz.model.reflective",
-    "ReflectiveTool": "hmz.model.reflective",
+    "ReflectiveCommand": "hmz.coganchor._internal.model.reflective",
+    "ReflectiveTool": "hmz.coganchor._internal.model.reflective",
     "Refused": "hmz.coganchor.agents.board",
     "SERVICE_TIERS": "hmz.coganchor.agents.config",
     "SUBAGENTS": "hmz.coganchor.agents.hooks",
-    "SWARM": "hmz.model.accounts",
+    "SWARM": "hmz.coganchor._internal.model.accounts",
     "Saying": "hmz.coganchor.agents.event",
     "SessionBase": "hmz.coganchor.agents.base",
     "Shelf": "hmz.coganchor.agents.clis",
     "Stopped": "hmz.coganchor.agents.event",
     "StreamSessionBase": "hmz.coganchor.agents.base",
     "Toolbox": "hmz.coganchor.agents.tools",
-    "USER": "hmz.model.board",
+    "USER": "hmz.coganchor._internal.model.board",
     "Unfenced": "hmz.coganchor.agents.config",
     "Unhooked": "hmz.coganchor.agents.hooks",
     "Unrecoverable": "hmz.coganchor.agents.event",
     "Unserved": "hmz.coganchor.agents.config",
     "Usage": "hmz.coganchor.agents.event",
     "Verdict": "hmz.coganchor.agents.hooks",
-    "WHOSE": "hmz.model.board",
+    "WHOSE": "hmz.coganchor._internal.model.board",
     "WINDOW": "hmz.coganchor.agents.base",
     "anchored": "hmz.coganchor.agents.config",
     "blinded": "hmz.coganchor.agents.allowance",

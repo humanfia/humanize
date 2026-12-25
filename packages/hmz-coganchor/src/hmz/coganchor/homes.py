@@ -62,9 +62,9 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 
-from hmz.atomic import creates, writes
+from hmz.coganchor._internal.atomic import creates, writes
+from hmz.coganchor._internal.places import machine, private_directory
 from hmz.coganchor.beneath import Resolved, unlinked
-from hmz.places import machine, private_directory
 
 if TYPE_CHECKING:
     import sqlite3

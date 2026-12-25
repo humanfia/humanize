@@ -24,18 +24,20 @@ from jsonschema import Draft7Validator, Draft202012Validator
 from referencing import Registry
 from referencing.jsonschema import DRAFT7
 
-import hmz.places
-from hmz import where
+import hmz.daemon._internal.places as _hmz_places
+from hmz.daemon._internal import where
 from hmz.flows import (
-    CostExceeded,
-    DurationExceeded,
-    EnvCommandFailed,
     HarnessKind,
-    HarnessThrottled,
     OutworlderAway,
     ParamsError,
 )
 from hmz.sdk import Hmz, Refused
+from hmz.sdk._internal.errors import (
+    CostExceeded,
+    DurationExceeded,
+    EnvCommandFailed,
+    HarnessThrottled,
+)
 from hmz.sdk.client import Client
 from tests.support import fakes
 from tests.support.doubles_core import AGENT, install, write_flow
@@ -576,7 +578,7 @@ def test_hmz_run_with_no_daemon_to_be_had_says_so(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     del project
-    unwritable = hmz.places.machine_path()
+    unwritable = _hmz_places.machine_path()
     unwritable.mkdir(mode=0o700, exist_ok=True)
     unwritable.chmod(0o777)
     try:

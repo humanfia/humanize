@@ -25,8 +25,8 @@ from typing import TYPE_CHECKING
 from hmz.runtime.doing.faked import Faked, Objects
 
 if TYPE_CHECKING:
+    from hmz.daemon._internal.rpc import Pipe
     from hmz.daemon.private import Private
-    from hmz.rpc import Pipe
 
 __all__ = ["Fakes"]
 
@@ -63,7 +63,7 @@ class Fakes(Objects):
         """Makes the private daemon, in the home and machine directory private daemons share."""
         import socket
 
-        from hmz import where
+        from hmz.daemon._internal import where
         from hmz.daemon.private import Private
 
         _PLACE.takes()
@@ -118,7 +118,7 @@ class _Place:
         Raises:
           OSError: If it could not be made.
         """
-        from hmz import places
+        from hmz.daemon._internal import places
 
         with self._lock:
             if self._holding:
@@ -178,7 +178,7 @@ def _put_back(was: str | None, tempdir: str | None) -> None:
       was: What `TMPDIR` said before, or None where it said nothing.
       tempdir: What :data:`tempfile.tempdir` was before.
     """
-    from hmz import places
+    from hmz.daemon._internal import places
 
     places._INSTEAD.clear()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     tempfile.tempdir = tempdir

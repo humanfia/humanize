@@ -57,9 +57,9 @@ import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import telemetry
 from hmz.coganchor import backends, beneath
-from hmz.model.epics import BUNDLE
+from hmz.daemon._internal import telemetry
+from hmz.daemon._internal.model.epics import BUNDLE
 from hmz.runtime.artifacts import (
     MAX_BYTES as ARTIFACT_BYTES,
 )
@@ -98,7 +98,7 @@ from hmz.runtime.epic import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
-    from hmz.model.epics import Called, Ran, Session
+    from hmz.daemon._internal.model.epics import Called, Ran, Session
 
 __all__ = [
     "MANIFEST",

@@ -7,9 +7,9 @@ from unittest import mock
 
 import pytest
 
+from hmz.daemon._internal.rpc import Code, RpcError
 from hmz.daemon.api import aichan
 from hmz.daemon.api.aichan import served
-from hmz.rpc import Code, RpcError
 
 
 def _refused(method: str, **params: Any) -> tuple[int, str]:

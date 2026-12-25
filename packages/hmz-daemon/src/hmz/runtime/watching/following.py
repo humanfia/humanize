@@ -14,7 +14,13 @@ import time
 from collections import deque
 from typing import TYPE_CHECKING, Any
 
-from hmz.model.btw import FlowSnapshot, Observation, compact, observed, snapshot
+from hmz.daemon._internal.model.btw import (
+    FlowSnapshot,
+    Observation,
+    compact,
+    observed,
+    snapshot,
+)
 
 from .monitor import Monitor
 from .tally import Seen, Tally

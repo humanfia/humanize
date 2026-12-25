@@ -13,13 +13,13 @@ import platform
 import socket
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.rpc import Code, RpcError
+from hmz.daemon._internal.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from contextlib import AbstractContextManager
 
-    from hmz.rpc import Call, Handler
+    from hmz.daemon._internal.rpc import Call, Handler
 
 __all__ = [
     "METHODS",
@@ -234,7 +234,7 @@ def _within(workspace: str | None) -> AbstractContextManager[None]:
     """Use the workspace requested by the client, or the home directory by default."""
     from pathlib import Path
 
-    from hmz.places import working_in
+    from hmz.daemon._internal.places import working_in
 
     from .workspaces import place
 

@@ -20,17 +20,17 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.daemon import routing
-from hmz.reach import dial
-from hmz.rpc import PROTOCOL, Closed, Peer, hello
-from hmz.rpc.pipe import SocketPipe
-from hmz.trust.secrets import Secrets
+from hmz.daemon._internal.reach import dial
+from hmz.daemon._internal.rpc import PROTOCOL, Closed, Peer, hello
+from hmz.daemon._internal.rpc.pipe import SocketPipe
+from hmz.daemon._internal.trust.secrets import Secrets
 from tests.support.doubles_daemon import until
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from hmz.daemon._internal.trust.secrets import Secret
     from hmz.daemon.private import Private
-    from hmz.trust.secrets import Secret
 
 pytestmark = [pytest.mark.timeout(60)]
 

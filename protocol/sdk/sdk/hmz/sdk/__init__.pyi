@@ -4,7 +4,8 @@
 It reads and writes this machine's settings (`Flows`, `Accounts`, `Runtimes`,
 `NousBook`, `Epics`, backups) and makes, runs and steers epics (`Hmz.run`, `Run`,
 `Hmz.exec`). Every epic runs in a daemon, never in the calling process; every role is
-given as a spec, and the SDK depends only on `hmz-core`.
+given as a spec, and the SDK is standalone with zero internal `hmz-*` package
+dependencies.
 
 Importing `hmz.sdk` imports no other `hmz` module, and an offered name imports only
 what it needs. A name not in `__all__` raises
@@ -15,24 +16,16 @@ stated here are part of the API.
 """
 
 import builtins
+import datetime
 import os
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from types import ModuleType
-from typing import Any, NamedTuple, Protocol, type_check_only
+from typing import Any, ClassVar, NamedTuple, Protocol, type_check_only
 
 import pydantic
-
-from hmz.flows import (
-    Budget,
-    EnvDriverKind,
-    Flow,
-    FlowParams,
-    HarnessKind,
-    Permission,
-    Usage,
-)
 
 __all__ = [
     "Accounts",
@@ -320,16 +313,16 @@ class Run:
 
         `done`: `None`. `stopped`: `asyncio.CancelledError`, for an epic cancelled,
         interrupted or stopped from outside. `refused`: `Refused` (409),
-        its `__cause__` the exception class of `hmz.flows` outside `BudgetExceeded` the
-        refusal was raised from -- what refused the epic before its flow was called, what
-        the flow refused it for, or `CostUnknown` where under strict cost caps a turn
-        spent what could not be counted -- where its ending names one, made as `failed`'s
-        is.
+        its `__cause__` the SDK's standalone protocol exception matching the flow error
+        class outside `BudgetExceeded` the refusal was raised from -- what refused the
+        epic before its flow was called, what the flow refused it for, or `CostUnknown`
+        where under strict cost caps a turn spent what could not be counted -- where its
+        ending names one, made as `failed`'s is.
         `budget`: the `BudgetExceeded` for the limit its ending names (`DurationExceeded`,
         `CostExceeded`, `OutputTokensExceeded`), or `BudgetExceeded` where it names none,
-        as an older runner's does. `failed`: the exception class of `hmz.flows` outside
-        `BudgetExceeded` its ending names, the most derived one the flow's exception is an
-        instance of (`HarnessThrottled`, `EnvCommandFailed`, `FlowCancelled`, ...).
+        as an older runner's does. `failed`: the SDK's standalone protocol exception
+        matching the flow error class outside `BudgetExceeded` its ending names
+        (`HarnessThrottled`, `EnvCommandFailed`, `FlowCancelled`, ...).
         Either is made with the ending's `why` as its message, `own` and `returncode` set
         as the ending carried them; a command's `stdout` and `stderr` are not carried.
         `failed` naming none, `crashed`, or a daemon lost for good: `RuntimeError` (`the
@@ -1984,3 +1977,124 @@ class Opened:
     person: bool
     env: dict[str, Any] | None
     harness: str
+
+@type_check_only
+class Flow(Protocol):
+    """Structural protocol for a flow object passed to `Hmz.run` / `Hmz.runner`."""
+
+    @property
+    def expected_agents(self) -> Any: ...
+
+@type_check_only
+class FlowParams(pydantic.BaseModel):
+    """Protocol-aligned base model for flow parameters passed to `Hmz.run` / `Hmz.runner`."""
+
+    model_config: ClassVar[pydantic.ConfigDict]
+
+@type_check_only
+class Graceful(pydantic.BaseModel):
+    """Per limit, whether reaching it lets a turn under way finish."""
+
+    model_config: ClassVar[pydantic.ConfigDict]
+    duration: bool = True
+    cost: bool = True
+    output_tokens: bool = True
+
+@type_check_only
+class Budget(pydantic.BaseModel):
+    """Limits on an epic or turn, wire-aligned to `protocol/daemon/openrpc.json`."""
+
+    model_config: ClassVar[pydantic.ConfigDict]
+    duration: datetime.timedelta | None = None
+    cost: float | None = None
+    output_tokens: int | None = None
+    graceful: bool | Graceful = True
+    @property
+    def graces(self) -> Graceful: ...
+
+@type_check_only
+class Usage(pydantic.BaseModel):
+    """Spending snapshot returned by `Run.usage`, wire-aligned to `protocol/daemon/openrpc.json`."""
+
+    model_config: ClassVar[pydantic.ConfigDict]
+    duration: datetime.timedelta = ...
+    cost: float = 0.0
+    output_tokens: int = 0
+    cost_complete: bool = True
+    cost_accounted: bool = True
+    api_equivalent: float = 0.0
+
+@type_check_only
+class _Harnesses(type):
+    def __iter__(cls) -> Iterator[HarnessKind]: ...
+    def __len__(cls) -> int: ...
+
+@type_check_only
+class HarnessKind(str, metaclass=_Harnesses):
+    """A harness's id: `[a-z][a-z0-9-]*`."""
+
+    CLAUDE: ClassVar[HarnessKind]
+    CODEX: ClassVar[HarnessKind]
+    CURSOR_AGENT: ClassVar[HarnessKind]
+    OPENCODE: ClassVar[HarnessKind]
+    MIMO: ClassVar[HarnessKind]
+    MCODE: ClassVar[HarnessKind]
+    QWEN: ClassVar[HarnessKind]
+    KIMI: ClassVar[HarnessKind]
+    GROK: ClassVar[HarnessKind]
+    PI: ClassVar[HarnessKind]
+    OMP: ClassVar[HarnessKind]
+    AGY: ClassVar[HarnessKind]
+    DSH: ClassVar[HarnessKind]
+    DEVIN: ClassVar[HarnessKind]
+    LITELLM: ClassVar[HarnessKind]
+    ACP: ClassVar[HarnessKind]
+
+    def __new__(cls, value: object) -> HarnessKind: ...  # noqa: PYI034
+    @property
+    def value(self) -> str: ...
+    @property
+    def name(self) -> str: ...
+
+@type_check_only
+class _Drivers(type):
+    def __iter__(cls) -> Iterator[EnvDriverKind]: ...
+    def __len__(cls) -> int: ...
+
+@type_check_only
+class EnvDriverKind(str, metaclass=_Drivers):
+    """An env driver's id: `[a-z][a-z0-9-]*`."""
+
+    LOCAL: ClassVar[EnvDriverKind]
+    SSH: ClassVar[EnvDriverKind]
+    DOCKER: ClassVar[EnvDriverKind]
+    SWARM: ClassVar[EnvDriverKind]
+    APPLE_CONTAINER: ClassVar[EnvDriverKind]
+    SLURM: ClassVar[EnvDriverKind]
+
+    def __new__(cls, value: object) -> EnvDriverKind: ...  # noqa: PYI034
+    @property
+    def value(self) -> str: ...
+
+@type_check_only
+class Access(StrEnum):
+    NONE = "none"
+    READ = "read"
+    WRITE = "write"
+
+@type_check_only
+@dataclass(frozen=True, slots=True)
+class Rule:
+    path: str
+    access: Access
+
+@type_check_only
+@dataclass(frozen=True, slots=True)
+class Permission:
+    preset: str = "workspace-write"
+    network: bool = True
+    granular: tuple[Rule, ...] = ()
+    @property
+    def rules(self) -> tuple[Rule, ...]: ...
+    def access(self, path: str) -> Access: ...
+    def covers(self, other: Permission) -> bool: ...

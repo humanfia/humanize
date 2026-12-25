@@ -265,9 +265,9 @@ jobs:
             chmod 755 "packages/hmz-coganchor/src/hmz/coganchor/bin/$platform/coganchor"
           done
 
-      # Where hmz.rpc reads the daemon's methods in an install, beside it as `openrpc.json`.
+      # Where hmz-daemon's RPC layer reads the daemon's methods in an install, beside it as `openrpc.json`.
       - name: Stage the daemon's OpenRPC document
-        run: cp protocol/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/openrpc.json
+        run: cp protocol/daemon/openrpc.json packages/hmz-daemon/src/hmz/daemon/_internal/rpc/openrpc.json
 
       # Stamp lockstep versions across all 8 Python packages and pin first-party subpackage
       # dependencies to `==<PEP440>`, then build every wheel and sdist.
@@ -281,7 +281,7 @@ jobs:
 
           pep440 = os.environ["PEP440"]
           first_party = {
-              "hmz-core",
+              "hmz-flowrt",
               "hmz-coganchor",
               "hmz-daemon",
               "hmz-cli",
@@ -311,7 +311,7 @@ jobs:
                   lines.append(line)
               toml.write_text("".join(lines))
           PY
-          for pkg in hmz hmz-core hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
+          for pkg in hmz hmz-flowrt hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
             uv build --package "$pkg" --no-sources --out-dir dist
           done
 
@@ -340,8 +340,8 @@ jobs:
             if unzip -Z1 "$whl" | grep -q '^hmz/web/static/'; then exit 1; fi
           done
 
-      - name: The core wheel carries the daemon's OpenRPC document
-        run: grep -qx "hmz/rpc/openrpc.json" < <(unzip -Z1 dist/hmz_core-*.whl)
+      - name: The daemon wheel carries the daemon's OpenRPC document
+        run: grep -qx "hmz/daemon/_internal/rpc/openrpc.json" < <(unzip -Z1 dist/hmz_daemon-*.whl)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -574,7 +574,7 @@ jobs:
           names() { find "$1" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | xargs; }
           held="$(names release)" built="$(names dist)"
           expected="$(
-            for pkg in hmz hmz_core hmz_coganchor hmz_daemon hmz_cli hmz_tui hmz_sdk hmz_web; do
+            for pkg in hmz hmz_flowrt hmz_coganchor hmz_daemon hmz_cli hmz_tui hmz_sdk hmz_web; do
               printf '%s\n' "$pkg-$PEP440-py3-none-any.whl" "$pkg-$PEP440.tar.gz"
             done | sort | xargs
           )"
@@ -658,7 +658,7 @@ jobs:
           fi
           (cd dist && sha256sum --check --strict ../assembled/dist.sha256)
           held="$(
-            for pkg in hmz hmz-core hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
+            for pkg in hmz hmz-flowrt hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
               .github/scripts/release-line.sh pypi "$VERSION" "$pkg"
             done | sed '/^$/d' | sort
           )"
@@ -682,7 +682,7 @@ jobs:
           want="$(sort assembled/dist.sha256)"
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
             held="$(
-              for pkg in hmz hmz-core hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
+              for pkg in hmz hmz-flowrt hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
                 .github/scripts/release-line.sh pypi "$VERSION" "$pkg"
               done | sed '/^$/d' | sort
             )"

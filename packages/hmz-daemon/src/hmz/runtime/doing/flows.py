@@ -181,7 +181,7 @@ class Flowverses:
           OSError: If a repository or archive cannot be fetched, or the flow cannot be copied.
         """
         with _within(self._workspace):
-            from hmz.model.verses import split
+            from hmz.daemon._internal.model.verses import split
             from hmz.runtime.flowing.index import install
 
             return install(*split(flow), version)
@@ -200,7 +200,7 @@ class Flowverses:
           OSError: If it will not go.
         """
         with _within(self._workspace):
-            from hmz.model.verses import split
+            from hmz.daemon._internal.model.verses import split
             from hmz.runtime.flowing.index import uninstall
 
             return uninstall(*split(flow))
@@ -306,7 +306,7 @@ class Flowverses:
 
     def plain(self, url: str) -> str:
         """A URL with whatever was signed into it taken out, as it may be printed."""
-        from hmz.model.verses import plain
+        from hmz.daemon._internal.model.verses import plain
 
         return plain(url)
 
@@ -331,7 +331,7 @@ class Flowverses:
           token in the log of every job that ran it.
         """
         with _within(self._workspace):
-            from hmz.model.verses import MINE, plain
+            from hmz.daemon._internal.model.verses import MINE, plain
             from hmz.runtime.flowing.verses import shown
 
             if one.name in MINE:
@@ -476,6 +476,6 @@ def _within(
     workspace: str | os.PathLike[str] | None,
 ) -> contextlib.AbstractContextManager[None]:
     """Where `here` is while flows are asked about: the workspace, where one was named."""
-    from hmz.places import working_in
+    from hmz.daemon._internal.places import working_in
 
     return contextlib.nullcontext() if workspace is None else working_in(workspace)

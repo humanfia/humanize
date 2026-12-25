@@ -27,8 +27,8 @@ from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
+from hmz.tui._internal.words import t
 from hmz.tui.shell import Hints, View
-from hmz.words import t
 
 from . import _rows
 from ._rows import CHAT, EPIC, Asks, Row

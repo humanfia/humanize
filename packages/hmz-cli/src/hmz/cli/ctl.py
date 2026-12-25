@@ -51,7 +51,7 @@ def _run(argv: list[str]) -> int:
 
 
 def _probe_local() -> dict[str, Any]:
-    from hmz import where
+    from hmz.cli._internal import where
 
     at = where.at()
     info = where.held(at)

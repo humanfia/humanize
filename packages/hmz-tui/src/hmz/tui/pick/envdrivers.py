@@ -10,7 +10,7 @@ from rich.markup import escape
 from textual import on, work
 from textual.widgets import Label, OptionList
 
-from hmz.words import t
+from hmz.tui._internal.words import t
 
 from .calls import _READING, _UNREACHED, LOCAL_DAEMON, _rpc
 from .form import Form, Question

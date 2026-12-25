@@ -12,7 +12,7 @@ from rich.markup import escape
 from textual import work
 from textual.widgets import Label, OptionList
 
-from hmz.words import t
+from hmz.tui._internal.words import t
 
 from .calls import _UNREACHED, LOCAL_DAEMON, _rpc
 from .form import _OPENS_ONTO, _STEPS, _WRITES, Form, Question
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import App
 
-    from hmz.model.machines import Runtime
+    from hmz.tui._internal.model.machines import Runtime
 
 
 def placed(role: str, spec: str) -> str:
@@ -138,7 +138,7 @@ class Placing(Form[str]):
         self._saved = tuple(saved or ())
         self._described = dict(described or {})
         if not self._described:
-            from hmz.model.kinds import EnvDriverKind
+            from hmz.tui._internal.model.kinds import EnvDriverKind
 
             # Where the daemon could not say: Humanize's own, as `-e` takes them, of which
             # ssh alone has no machine here and reaches one nobody saved.
@@ -209,7 +209,7 @@ class Placing(Form[str]):
         one, for a driver that has one here as for `local`; and a machine nobody saved goes
         in the brackets `-e` takes one in, however it came to be in the row.
         """
-        from hmz.model.kinds import where
+        from hmz.tui._internal.model.kinds import where
 
         driver, provider, workdir = (
             self._typed_in.get(one, "").strip()

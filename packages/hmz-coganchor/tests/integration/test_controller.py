@@ -28,7 +28,7 @@ from jsonschema import Draft7Validator
 from referencing import Registry
 from referencing.jsonschema import DRAFT7
 
-import hmz.places
+import hmz.coganchor._internal.places as _hmz_places
 from hmz.coganchor import binary, controller
 from hmz.coganchor.fence import READ, Fence
 from tests.support.doubles_anchor import (
@@ -303,7 +303,7 @@ def test_one_anchor_per_machine_is_shared_and_outlives_each_controller(
         found = one.call("fs.stat", anchor=opened["anchor"], path=f"{VIRTUAL}/a.txt")
         assert found["size"] == 2
     os.kill(pid, 0)  # the anchor waits out its idle time
-    machine = hmz.places.machine_path()
+    machine = _hmz_places.machine_path()
     assert json.loads((machine / "anchor.json").read_text())["pid"] == pid
     assert (machine / "anchor.sock").is_socket()
 
@@ -636,7 +636,7 @@ def test_a_turn_with_no_cog_is_a_program_of_this_machine(
 def test_turns_of_every_controller_run_side_by_side_on_one_cog_that_outlives_them(
     real: Path,
 ) -> None:
-    machine = hmz.places.machine_path()
+    machine = _hmz_places.machine_path()
     with controlled() as one, controlled() as two:
         long = one.call("turns.start", argv=["/bin/sh", "-c", "echo up; exec sleep 60"])
         one.until("turns.output", long["sub"], timeout=PATIENCE)

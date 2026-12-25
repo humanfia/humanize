@@ -8,14 +8,14 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from hmz.daemon._internal.rpc import RpcError
 from hmz.daemon.api import settings
-from hmz.rpc import RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from hmz.rpc import Call
+    from hmz.daemon._internal.rpc import Call
 
 #: A TURN server's credential, which a client must never be handed.
 _SECRET = "turn-hunter2"
@@ -24,7 +24,7 @@ _SECRET = "turn-hunter2"
 @pytest.fixture
 def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """The settings file, as a dict that reads and changes stand in for."""
-    from hmz import settings as kept
+    from hmz.daemon._internal import settings as kept
 
     file: dict[str, Any] = {
         "ice_servers": [

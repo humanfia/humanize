@@ -21,12 +21,12 @@ import pytest
 
 from hmz.coganchor.agents import Hooks, Moment, StreamSessionBase
 from hmz.daemon.reach import Conversations
-from hmz.model.epics import Ran
-from hmz.places import config
-from hmz.reach import local
 from hmz.runtime.epic import chats, epics, read
 from hmz.runtime.settings import Settings
 from hmz.tui import Humanize
+from hmz.tui._internal.model.epics import Ran
+from hmz.tui._internal.places import config
+from hmz.tui._internal.reach import local
 from hmz.tui.chats import Resumes
 from hmz.tui.envs.pages import Envs
 from hmz.tui.flows.menu import Flows

@@ -9,7 +9,7 @@ import types
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-import hmz.where
+import hmz.cli._internal.where as _hmz_where
 from hmz.cli import main, tree
 
 if TYPE_CHECKING:
@@ -38,7 +38,7 @@ def test_doctor_json_reports_checks(
     monkeypatch.setattr(
         "hmz.sdk.client.Client.local", mock.Mock(return_value=fake_client)
     )
-    monkeypatch.setattr(hmz.where, "at", lambda: tmp_path / "daemon.sock")
+    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path / "daemon.sock")
 
     assert main(["doctor", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
@@ -61,7 +61,7 @@ def test_doctor_unreachable_target_exits_3(
         "hmz.sdk.client.Client.named",
         mock.Mock(side_effect=OSError("connection refused")),
     )
-    monkeypatch.setattr(hmz.where, "at", lambda: tmp_path / "daemon.sock")
+    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path / "daemon.sock")
 
     assert main(["doctor", "-t", "gpu", "--json"]) == 3
     data = json.loads(capsys.readouterr().out)
@@ -77,7 +77,7 @@ def test_connector_list_and_dispatch(
     import subprocess
     from pathlib import Path
 
-    from hmz.reach import connector as connector_bin
+    from hmz.cli._internal.reach import connector as connector_bin
 
     monkeypatch.setattr(
         connector_bin, "found", lambda: Path("/usr/local/bin/hmz-connector")
@@ -144,12 +144,12 @@ def test_ctl_run_status_stop_and_runners(
     assert "hmz-daemon is not installed" in capsys.readouterr().err
 
     # ctl status reports not running with exit 3.
-    monkeypatch.setattr(hmz.where, "at", lambda: tmp_path / "daemon.sock")
+    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path / "daemon.sock")
 
     def _no_held(_at: object) -> dict[str, object]:
         return {}
 
-    monkeypatch.setattr(hmz.where, "held", _no_held)
+    monkeypatch.setattr(_hmz_where, "held", _no_held)
     assert main(["ctl", "status", "--json"]) == 3
     status = json.loads(capsys.readouterr().out)
     assert status["running"] is False
@@ -180,7 +180,7 @@ def test_ctl_run_status_stop_and_runners(
 def test_serve_missing_connector_for_explicit_listen_exits_4(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from hmz.reach import connector as connector_bin
+    from hmz.cli._internal.reach import connector as connector_bin
 
     monkeypatch.setattr(connector_bin, "found", lambda: None)
     assert main(["serve", "--listen", "tcp://127.0.0.1:7777"]) == 4

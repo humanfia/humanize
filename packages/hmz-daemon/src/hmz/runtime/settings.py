@@ -77,7 +77,7 @@ class Settings:
         Args:
           workspace: Which project this is for, defaulting to this directory.
         """
-        from hmz import settings
+        from hmz.daemon._internal import settings
 
         self._where = str(Path(workspace or Path.cwd()).resolve())
         # Read as the file's own fixes leave it: an environment kept the old way, respelled.
@@ -627,7 +627,7 @@ class Settings:
             the file as it is now, and -- where that could not be written -- to what this
             holds.
         """
-        from hmz import settings
+        from hmz.daemon._internal import settings
 
         try:
             self._held = settings.changes(change)

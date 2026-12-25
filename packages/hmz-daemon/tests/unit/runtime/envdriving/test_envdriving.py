@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.places import cache, data
+from hmz.daemon._internal.places import cache, data
 from hmz.runtime import envdriving
 from hmz.runtime.envdriving import (
     RECORD,

@@ -22,14 +22,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.reach import OPENING, SYNC, TcpListener
-from hmz.reach.daemons import secured
-from hmz.trust import psk, secrets
+from hmz.daemon._internal.reach import OPENING, SYNC, TcpListener
+from hmz.daemon._internal.reach.daemons import secured
+from hmz.daemon._internal.trust import psk, secrets
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from hmz.rpc import Pipe
+    from hmz.daemon._internal.rpc import Pipe
 
 
 def made() -> str:

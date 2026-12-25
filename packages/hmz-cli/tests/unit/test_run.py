@@ -16,11 +16,11 @@ from unittest import mock
 
 import pytest
 
-import hmz.migration
+import hmz.cli._internal.migration as _hmz_migration
 import hmz.sdk
 from hmz.cli import main
-from hmz.flows import BudgetExceeded
-from hmz.model import Refused
+from hmz.cli._internal.model import Refused
+from hmz.cli._internal.model.budget import BudgetExceeded
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -92,7 +92,7 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     held.run.return_value = _Running()
     monkeypatch.setattr(hmz.sdk, "Hmz", mock.Mock(return_value=held), raising=False)
     # The notice of an earlier release's storage, which a line naming a flow writes first.
-    monkeypatch.setattr(hmz.migration, "notice", mock.Mock())
+    monkeypatch.setattr(_hmz_migration, "notice", mock.Mock())
     return held
 
 
@@ -302,7 +302,7 @@ def test_json_keeps_stdout_for_objects(
 @pytest.fixture
 def backing(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     """`runs.get` saying, at each ask, whether the epic's backups are done: the last for good."""
-    import hmz.reach
+    import hmz.cli._internal.reach as _hmz_reach
     import hmz.sdk.client
     import hmz.sdk.running
 
@@ -312,7 +312,7 @@ def backing(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
         del client, name
         return said.pop(0) if len(said) > 1 else said[0]
 
-    monkeypatch.setattr(hmz.reach, "dial", mock.Mock())
+    monkeypatch.setattr(_hmz_reach, "dial", mock.Mock())
     monkeypatch.setattr(hmz.sdk.client, "Client", mock.MagicMock())
     monkeypatch.setattr(hmz.sdk.running, "backed", backed)
     monkeypatch.setattr(hmz.sdk.running, "BACKING", 1.0)

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import controller
-from hmz.rpc import RpcError
+from hmz.coganchor._internal.rpc import RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -239,7 +239,7 @@ class DockerConfig(Config):
             argument, name prefix, GPU or amount no runtime may have; or, beside a running
             container, anything to start one with.
         """
-        from hmz.model.machines import docker_endpoint, named
+        from hmz.daemon._internal.model.machines import docker_endpoint, named
 
         name = self.name
         if name:

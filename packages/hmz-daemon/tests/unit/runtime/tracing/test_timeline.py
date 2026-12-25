@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from hmz.model.epics import Called, Drove, Ran
-from hmz.model.epics import Session as Opened
+from hmz.daemon._internal.model.epics import Called, Drove, Ran
+from hmz.daemon._internal.model.epics import Session as Opened
 from hmz.runtime.tracing.profile import Process, Sample, Thread
 from hmz.runtime.tracing.session import Action, Session
 from hmz.runtime.tracing.timeline import VERSION, build

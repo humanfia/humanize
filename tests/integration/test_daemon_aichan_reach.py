@@ -15,13 +15,13 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import where
 from hmz.daemon import reach
-from hmz.model.verses import OFFICIAL
-from hmz.places import data
-from hmz.reach import local
-from hmz.rpc import PROTOCOL, Peer, RpcError
-from hmz.rpc.pipe import SocketPipe
+from hmz.daemon._internal import where
+from hmz.daemon._internal.model.verses import OFFICIAL
+from hmz.daemon._internal.places import data
+from hmz.daemon._internal.reach import local
+from hmz.daemon._internal.rpc import PROTOCOL, Peer, RpcError
+from hmz.daemon._internal.rpc.pipe import SocketPipe
 from hmz.runtime.epic import Epic, every, read
 from hmz.runtime.flowing.index import kept
 from tests.support.doubles_core import AGENT, install, write_flow

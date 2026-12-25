@@ -33,16 +33,16 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import where
+from hmz.daemon._internal import where
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from hmz.daemon._internal.rpc import Call, Dispatcher, Handler, Peer, Pipe
     from hmz.daemon.hosts import Hosted
     from hmz.daemon.reach import Reach
     from hmz.daemon.sessions import Session
-    from hmz.rpc import Call, Dispatcher, Handler, Peer, Pipe
 
 __all__ = ["Router", "serves", "serving"]
 
@@ -110,10 +110,10 @@ class Router:
         ingress: socket.socket | None = None,
         kept: bool = False,
     ) -> None:
+        from hmz.daemon._internal.trust.secrets import Secrets
         from hmz.daemon.hosts import Hosts
         from hmz.daemon.reach import Links
         from hmz.daemon.sessions import Idems
-        from hmz.trust.secrets import Secrets
 
         self._at = at
         self._listening = listening
@@ -180,7 +180,7 @@ class Router:
           RpcError: -32800 where the daemon no longer holds it: closed as the call waited, its
             secret rotated or revoked, or the daemon closing.
         """
-        from hmz.rpc import Code, RpcError
+        from hmz.daemon._internal.rpc import Code, RpcError
 
         with self._lock:
             session = self._sessions.get(call.peer)
@@ -267,8 +267,8 @@ class Router:
             self._telling.join(_SAYING_LAST)
 
     def _takes(self) -> None:
-        from hmz.reach import unix
-        from hmz.rpc.pipe import SocketPipe
+        from hmz.daemon._internal.reach import unix
+        from hmz.daemon._internal.rpc.pipe import SocketPipe
 
         try:
             try:
@@ -313,8 +313,8 @@ class Router:
         Until the daemon closes: a connection it cannot take is written to its log and the
         next one taken a tick later, rather than the socket left unserved.
         """
-        from hmz.reach import unix
-        from hmz.rpc.pipe import SocketPipe
+        from hmz.daemon._internal.reach import unix
+        from hmz.daemon._internal.rpc.pipe import SocketPipe
 
         try:
             ingress.settimeout(_TICK)
@@ -655,7 +655,7 @@ class Router:
         Returns:
           Its JSON-RPC end; None, the session closed, where no thread is left to read it on.
         """
-        from hmz.rpc import Peer
+        from hmz.daemon._internal.rpc import Peer
 
         def serve(call: Call) -> None:
             runner = session.runner
@@ -785,8 +785,8 @@ class Router:
     # -- the methods
 
     def _dispatcher(self) -> Dispatcher:
+        from hmz.daemon._internal.rpc import Dispatcher
         from hmz.daemon.methods import families, methods
-        from hmz.rpc import Dispatcher
 
         dispatcher = Dispatcher()
         #: The families' methods, which `epic.start` checks an epic with as it is served.
@@ -807,8 +807,8 @@ class Router:
 
         The reach of a session that carries one, and the `idem` of a write.
         """
+        from hmz.daemon._internal.rpc import Code, RpcError
         from hmz.daemon.reach import Held, holding
-        from hmz.rpc import Code, RpcError
 
         def carried(call: Call) -> Any:
             session = self.session(call)
@@ -892,7 +892,7 @@ def _preamble(pipe: Pipe) -> str:
       ValueError: If the first line is not a valid downgrade preamble.
       OSError: If the connection fails before it has said it.
     """
-    from hmz.trust.secrets import LOCAL, NAME
+    from hmz.daemon._internal.trust.secrets import LOCAL, NAME
 
     line, text = b"", ""
     while not line.endswith(b"\n"):
@@ -943,7 +943,7 @@ def serves(
       OSError: If a daemon of this machine is already running, or the socket cannot be bound
         -- the one failure whoever asked for a daemon has to hear about.
     """
-    from hmz.rpc import PROTOCOL
+    from hmz.daemon._internal.rpc import PROTOCOL
 
     at = where.at()
     # Taken before anything is looked at: two started in the same second would both find
@@ -967,7 +967,7 @@ def serves(
                 },
             )
             _logs()
-            from hmz.migration import notice
+            from hmz.daemon._internal.migration import notice
 
             notice(_log.warning)
             router = Router(at, listening, ingress=ingress, kept=kept)

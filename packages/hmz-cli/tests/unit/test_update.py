@@ -16,10 +16,10 @@ from unittest import mock
 
 import pytest
 
+import hmz.cli._internal.where as _hmz_where
 import hmz.cli.output
 import hmz.cli.update
 import hmz.sdk.client
-import hmz.where
 from hmz.cli import main
 
 if TYPE_CHECKING:
@@ -91,9 +91,9 @@ class _World:
         monkeypatch.setattr(sys, "prefix", str(prefix))
         _released(monkeypatch, "0.2.0")
         monkeypatch.setattr(hmz.sdk.client.Client, "local", self.local)
-        monkeypatch.setattr(hmz.where, "at", lambda: prefix / "daemon")
-        monkeypatch.setattr(hmz.where, "held", self._held)
-        monkeypatch.setattr(hmz.where, "connects", self._connects)
+        monkeypatch.setattr(_hmz_where, "at", lambda: prefix / "daemon")
+        monkeypatch.setattr(_hmz_where, "held", self._held)
+        monkeypatch.setattr(_hmz_where, "connects", self._connects)
         monkeypatch.setattr(hmz.cli.update, "distribution", self._distribution)
         monkeypatch.setattr(subprocess, "run", self._run)
         monkeypatch.setattr(shutil, "which", _on_path)

@@ -21,7 +21,7 @@ from tests.e2e.real import needs
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from hmz.model.epics import Ran
+    from hmz.daemon._internal.model.epics import Ran
 
 #: Each harness this tries, in order, with the cheapest model it takes, at the least effort.
 CHEAPEST = (("claude", "claude-haiku-4-5:low"), ("codex", "gpt-5.6-sol:low"))

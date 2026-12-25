@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING
 import pytest
 from textual.widgets import OptionList
 
-from hmz.places import config
 from hmz.runtime.epic import Epic
 from hmz.tui import Humanize
+from hmz.tui._internal.places import config
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.pick.agents import Agent, Catalogue, Clis
 from hmz.tui.pick.envdrivers import EnvDrivers, Installing
@@ -264,8 +264,8 @@ async def test_the_accounts_and_runtimes_pages_start_empty(workspace: Path) -> N
 async def test_the_accounts_page_says_what_the_page_says_in_chinese(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import words
     from hmz.coganchor import providers
+    from hmz.tui._internal import words
 
     providers.add("claude", "work", env={"ANTHROPIC_API_KEY": "key"})
     for name in ("LC_ALL", "LC_MESSAGES"):

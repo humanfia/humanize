@@ -19,13 +19,13 @@ from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.agents.hooks import Moment
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
+from hmz.daemon._internal.model.accounts import Provider
 from hmz.harnessdrivers.builtin.grok import requirements
 from hmz.harnessdrivers.builtin.grok.agent import (
     GrokBuildAgent,
     GrokBuildAgentConfig,
     GrokBuildSession,
 )
-from hmz.model.accounts import Provider
 from tests.support import standing
 from tests.support.coganchor.doubles_u5 import (
     configured,

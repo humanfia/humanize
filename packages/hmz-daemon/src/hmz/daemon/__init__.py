@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from hmz.reach.link import Link
+    from hmz.daemon._internal.reach.link import Link
     from hmz.runtime import Hmz, Host
 
 __all__ = ["Hmz", "Host", "linked"]
@@ -63,7 +63,7 @@ def linked(
     Returns:
       The link, attached.
     """
-    from hmz.reach.link import Link
+    from hmz.daemon._internal.reach.link import Link
 
     held: list[str] = []
 

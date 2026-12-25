@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from jsonschema import Draft202012Validator
 
-from hmz.model import Refused
-from hmz.reach import local
+from hmz.daemon._internal.model import Refused
+from hmz.daemon._internal.reach import local
 from tests.support.doubles_daemon import (
     WAITS,
     Heard,

@@ -13,10 +13,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from hmz.daemon._internal.model.accounts import Asked, Way
 from hmz.harnessdrivers import Launcher, Listing, Mirroring, Profile, Sign
 from hmz.harnessdrivers.builtin.grok.grok_driver import PROFILE as _GROK
 from hmz.harnessdrivers.builtin.grok.grok_driver import installed as _grok_installed
-from hmz.model.accounts import Asked, Way
 
 from .agent import CursorAgent, CursorAgentConfig, grok_backed
 from .listing import catalogue

@@ -25,6 +25,7 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
+from hmz.daemon._internal.model.accounts import Model
 from hmz.harnessdrivers import CanAdopt, CanReadTraces, CanTally, HarnessDriver
 from hmz.harnessdrivers.builtin.cursor_agent import agent as agent_module
 from hmz.harnessdrivers.builtin.cursor_agent.agent import (
@@ -40,7 +41,6 @@ from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver import (
     PROFILE,
     CursorAgentDriver,
 )
-from hmz.model.accounts import Model
 from tests.support import standing
 from tests.support.coganchor.doubles_core import Run
 from tests.support.coganchor.doubles_u4 import Spawner, fenceable, offering

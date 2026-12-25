@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.model.accounts import Model
+from hmz.daemon._internal.model.accounts import Model
 
 if TYPE_CHECKING:
     from collections.abc import Callable

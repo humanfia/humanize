@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.places import data
-from hmz.reach import ssh
+from hmz.coganchor._internal.places import data
+from hmz.coganchor._internal.reach import ssh
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
+from hmz.daemon._internal.rpc import Code, RpcError
 from hmz.daemon.api import envdrivers
-from hmz.rpc import Code, RpcError
 from hmz.runtime import envdriving
 from hmz.runtime.envdriving import Driver, Found, Installed
 from hmz.runtime.flowing.manifest import EnvDriver, Skipped

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from hmz.reach.link import Link
+    from hmz.daemon._internal.reach.link import Link
 
 #: Every epic here is held by a daemon of the test's own, in this process.
 pytestmark = pytest.mark.usefixtures("daemon")
@@ -89,7 +89,7 @@ def _waits(ready: Callable[[], bool], what: str) -> None:
 async def test_an_interface_attached_to_a_run_is_shown_it_so_far_and_steers_it(
     host: Host, running: Link, workspace: Path
 ) -> None:
-    async with Humanize(link=linked(host)).run_test(size=SIZE) as pilot:
+    async with Humanize(link=cast("Any", linked(host))).run_test(size=SIZE) as pilot:
         await shows(pilot, "❯ wait for it", "still on it", f"assistant · {RUNS}")
 
         await typed(pilot, "and this")
@@ -101,7 +101,7 @@ async def test_an_interface_attached_to_a_run_is_shown_it_so_far_and_steers_it(
 async def test_a_line_another_frontend_says_lands_in_the_turn_the_interface_shows(
     host: Host, running: Link
 ) -> None:
-    async with Humanize(link=linked(host)).run_test(size=SIZE) as pilot:
+    async with Humanize(link=cast("Any", linked(host))).run_test(size=SIZE) as pilot:
         await shows(pilot, "still on it")
 
         await asyncio.to_thread(running.say, "from elsewhere")
@@ -112,7 +112,7 @@ async def test_a_line_another_frontend_says_lands_in_the_turn_the_interface_show
 async def test_leaving_an_attached_interface_detached_leaves_the_run_going(
     host: Host, running: Link, workspace: Path
 ) -> None:
-    app = Humanize(link=linked(host))
+    app = Humanize(link=cast("Any", linked(host)))
     async with app.run_test(size=SIZE) as pilot:
         await shows(pilot, "still on it")
         await typed(pilot, "/exit")
@@ -134,7 +134,7 @@ async def test_exit_leaves_a_chat_a_host_holds_going_without_asking(
     chatting: tuple[Host, Link], workspace: Path
 ) -> None:
     host, other = chatting
-    app = Humanize(link=linked(host))
+    app = Humanize(link=cast("Any", linked(host)))
     async with app.run_test(size=SIZE) as pilot:
         await shows(pilot, "still on it", "Running…")
 
@@ -152,7 +152,7 @@ async def test_exit_leaves_a_chat_a_host_holds_going_without_asking(
 async def test_two_ctrl_c_in_an_attached_interface_stop_the_run_for_everybody(
     host: Host, running: Link
 ) -> None:
-    async with Humanize(link=linked(host)).run_test(size=SIZE) as pilot:
+    async with Humanize(link=cast("Any", linked(host))).run_test(size=SIZE) as pilot:
         await shows(pilot, "still on it")
 
         await pilot.press("ctrl+c", "ctrl+c")

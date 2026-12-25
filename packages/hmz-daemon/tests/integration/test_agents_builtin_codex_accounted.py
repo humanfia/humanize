@@ -21,10 +21,10 @@ import pytest
 
 from hmz.coganchor import providers
 from hmz.coganchor.agents import Unrecoverable
+from hmz.daemon._internal.model.accounts import Provider
+from hmz.daemon._internal.model.budget import Billing, Counting, Strictness
 from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
 from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
-from hmz.model.accounts import Provider
-from hmz.model.budget import Billing, Counting, Strictness
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Process, Spawner
 from tests.support.daemon.agents_helpers import (

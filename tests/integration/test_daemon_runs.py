@@ -17,14 +17,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import where
 from hmz.daemon import linked
-from hmz.flows import CostExceeded
-from hmz.model import Refused
-from hmz.reach import local
+from hmz.daemon._internal import where
+from hmz.daemon._internal.reach import local
 from hmz.runtime import Holding, Host
 from hmz.runtime.epic import JOURNAL, Epic, under
-from hmz.sdk import Hmz
+from hmz.sdk import Hmz, Refused
+from hmz.sdk._internal.errors import CostExceeded
 from tests.support.doubles_daemon import (
     ASKS,
     PATIENCE,

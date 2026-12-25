@@ -17,6 +17,9 @@ import pydantic
 import pytest
 
 from hmz.coganchor import nous, prices, providers
+from hmz.daemon._internal.model import Refused
+from hmz.daemon._internal.model.budget import Strictness
+from hmz.daemon._internal.model.epics import Drove
 from hmz.flows import (
     Budget,
     BudgetExceeded,
@@ -29,9 +32,6 @@ from hmz.flows import (
     RequirementError,
     Usage,
 )
-from hmz.model import Refused
-from hmz.model.budget import Strictness
-from hmz.model.epics import Drove
 from hmz.runtime import epic, flowing
 from hmz.runtime import runner as runner_
 from hmz.runtime.flowing import environments, harnesses
@@ -869,7 +869,7 @@ class Asked:
 def test_a_watched_run_is_timed_by_what_its_agents_say_and_not_by_its_waits(
     engine_: Flowing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import telemetry
+    from hmz.daemon._internal import telemetry
 
     Clock.made.clear()
     monkeypatch.setattr(telemetry, "Still", Clock)
@@ -908,7 +908,7 @@ def test_a_watched_run_is_timed_by_what_its_agents_say_and_not_by_its_waits(
 def test_an_unwatched_run_is_not_timed(
     engine_: Flowing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import telemetry
+    from hmz.daemon._internal import telemetry
 
     Clock.made.clear()
     monkeypatch.setattr(telemetry, "Still", Clock)
@@ -1058,7 +1058,7 @@ class Live:
 def test_a_report_made_during_a_run_says_what_was_running_and_on_what(
     engine_: Flowing, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import telemetry
+    from hmz.daemon._internal import telemetry
 
     top = Live("official/ralph")
     calls = (top, Live("official/inner", 1, top))

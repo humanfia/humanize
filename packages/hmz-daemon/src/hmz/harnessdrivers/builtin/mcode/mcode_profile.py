@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from hmz.daemon._internal.model.accounts import Asked, Way
 from hmz.harnessdrivers import Launcher, Profile, Sign
-from hmz.model.accounts import Asked, Way
 
 __all__ = ["EFFORTS", "PROFILE"]
 

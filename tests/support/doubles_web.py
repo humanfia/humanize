@@ -21,13 +21,13 @@ from typing import TYPE_CHECKING, Any
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection, connect
 
-from hmz.rpc import Code, Peer, RpcError, hello
 from hmz.web import listening
+from hmz.web._internal.rpc import Code, Peer, RpcError, hello
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
 
-    from hmz.rpc import Call
+    from hmz.web._internal.rpc import Call
     from hmz.web.site import Site
 
 #: How long anything here waits for the interface before failing the test.

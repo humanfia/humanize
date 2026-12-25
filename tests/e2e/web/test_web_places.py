@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-import hmz.places
-from hmz.rpc import RpcError
+import hmz.web._internal.places as _hmz_places
+from hmz.web._internal.rpc import RpcError
 from tests.e2e.web.doubles_browser import ENGINES, Wire, chatted, go, opened, stop
 from tests.support.doubles_core import install, write_flow
 from tests.support.doubles_web import Browser, Session, served
@@ -486,7 +486,7 @@ def test_a_flow_is_copied_into_the_folder_picked(
     project: Path, other: Path, engine: str
 ) -> None:
     """`Copy here` makes the flow picked the folder's own, picks the copy and says where it is."""
-    write_flow(hmz.places.data() / "flows", "mine", _OWN)
+    write_flow(_hmz_places.data() / "flows", "mine", _OWN)
     with served() as site, opened(site, engine=engine) as page:
         go(page, f"/new?workspace={other}&flow=@user/mine")
         picker = page.locator("[data-hmz=flow]")

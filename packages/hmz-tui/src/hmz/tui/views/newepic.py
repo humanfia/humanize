@@ -40,6 +40,7 @@ from textual.widgets import Button, Label, OptionList
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
+from hmz.tui._internal.words import t
 from hmz.tui.asking import Field, _read, _typed, fields, valued
 from hmz.tui.dropdown import Value
 from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
@@ -47,7 +48,6 @@ from hmz.tui.pick.form import _STEPS, _WRITES, Form, Question
 from hmz.tui.pick.marks import _APART_MARK, _NO, _YES, Drop
 from hmz.tui.pick.sheet import _CHORD, _FINISH, Action, Key
 from hmz.tui.shell import View
-from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -1212,10 +1212,10 @@ def _started_there(folder: str, start: Mapping[str, Any]) -> str:
     """
     import secrets
 
-    from hmz import where
-    from hmz.reach import local
-    from hmz.reach.link import dialed
-    from hmz.rpc import Closed, RpcError
+    from hmz.tui._internal import where
+    from hmz.tui._internal.reach import local
+    from hmz.tui._internal.reach.link import dialed
+    from hmz.tui._internal.rpc import Closed, RpcError
 
     local.start()
     peer, _ = dialed(where.at(), kind="tui")
@@ -1319,8 +1319,8 @@ def _starts_here(host: Humanize, start: Mapping[str, Any]) -> None:
     Set up through what `/flow` is saved through, which is what writes down what the folder
     runs the flow with, and started on the task as a `$` line starts it.
     """
-    from hmz.model.agents import Runs, read_back
-    from hmz.model.budget import Budget
+    from hmz.tui._internal.model.agents import Runs, read_back
+    from hmz.tui._internal.model.budget import Budget
     from hmz.tui.pick.flowsetup import Chosen, params_of
 
     flow = str(start["flow"])
@@ -1355,7 +1355,7 @@ async def _picked(
     Returns:
       What was picked, as `-a` or `-e` spells it, or None for a sheet walked out of.
     """
-    from hmz.model.agents import Runs, read_back, written
+    from hmz.tui._internal.model.agents import Runs, read_back, written
     from hmz.tui.pick.agents import Agent
     from hmz.tui.pick.calls import agents_here
     from hmz.tui.pick.flowsetup import declared_of

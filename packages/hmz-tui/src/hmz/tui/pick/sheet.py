@@ -24,9 +24,9 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
 
+from hmz.tui._internal.words import t
 from hmz.tui.dropdown import Dropdown, anchor
 from hmz.tui.selecting import Choices
-from hmz.words import t
 
 from .marks import _INFORCE, _LABEL, _UNREAD, _capitals, _shade, hinted
 

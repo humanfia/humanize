@@ -575,7 +575,7 @@ class Shown:
         Args:
           said: The turn's `result`, as recorded.
         """
-        from hmz.model.figures import KINDS
+        from hmz.cli._internal.model.figures import KINDS
 
         spent: dict[str, float] = said["spent"]
         model, whose = str(said["model"]), str(said["agent"])

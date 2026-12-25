@@ -20,8 +20,8 @@ from textual import on, work
 from textual.widgets import Button, Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.model.verses import plain
-from hmz.words import t
+from hmz.tui._internal.model.verses import plain
+from hmz.tui._internal.words import t
 
 from .dropdown import Dropdown, Value
 from .pick.calls import LOCAL_DAEMON, _rpc

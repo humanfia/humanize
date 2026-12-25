@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from hmz.coganchor._internal.reach import ssh
 from hmz.coganchor.transport import (
     APPLE,
     EXEC,
@@ -20,7 +21,6 @@ from hmz.coganchor.transport import (
     Target,
     idling,
 )
-from hmz.reach import ssh
 
 # --------------------------------------------------------------------------- targets
 

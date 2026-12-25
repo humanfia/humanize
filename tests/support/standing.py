@@ -14,7 +14,7 @@ import subprocess
 from typing import TYPE_CHECKING, Any
 
 from hmz.coganchor import binary, controller, fence
-from hmz.reach import ssh
+from hmz.daemon._internal.reach import ssh
 from tests.support.homes import setting
 
 if TYPE_CHECKING:

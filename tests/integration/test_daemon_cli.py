@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import pytest
 
 import hmz.cli as cli  # noqa: PLR0402
-from hmz import where
-from hmz.reach import local
-from hmz.reach.link import Link
+from hmz.cli._internal.reach.link import Link
+from hmz.daemon._internal import where
+from hmz.daemon._internal.reach import local
 from tests.support.doubles_daemon import hosting, project, standing, until
 
 if TYPE_CHECKING:

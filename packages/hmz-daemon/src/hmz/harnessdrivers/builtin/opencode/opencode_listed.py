@@ -16,12 +16,12 @@ import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING
 
+from hmz.daemon._internal.model.agents import Found
 from hmz.harnessdrivers.builtin.opencode.opencode_rows import (
     open_readonly,
     session_rows,
 )
 from hmz.harnessdrivers.engine import mapping
-from hmz.model.agents import Found
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -19,22 +19,22 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from jsonschema import Draft202012Validator
 
-from hmz import settings as kept
 from hmz.coganchor import backends, nous
 from hmz.coganchor.machines import store
+from hmz.daemon._internal import settings as kept
+from hmz.daemon._internal.model import machines
+from hmz.daemon._internal.model.look import APPEARANCES
+from hmz.daemon._internal.model.notices import KINDS
+from hmz.daemon._internal.model.nous import POLICIES as WAITS
+from hmz.daemon._internal.model.nous import Graph, Node, Nous, chain
+from hmz.daemon._internal.places import config
+from hmz.daemon._internal.reach.daemons import Daemons
+from hmz.daemon._internal.words import LANGUAGES
 from hmz.daemon.api import settings as written
-from hmz.model import machines
-from hmz.model.look import APPEARANCES
-from hmz.model.notices import KINDS
-from hmz.model.nous import POLICIES as WAITS
-from hmz.model.nous import Graph, Node, Nous, chain
-from hmz.places import config
-from hmz.reach.daemons import Daemons
 from hmz.runtime import Hmz
 from hmz.runtime.kept import Runs
 from hmz.runtime.settings import POLICIES, Settings, Target
 from hmz.tui import own
-from hmz.words import LANGUAGES
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -56,10 +56,10 @@ UNWRITTEN = {
     "scan_harnesses": "hmz.daemon.api.nous",
     "sessions_in_epic": "hmz.coganchor.agents.base",
     "watchdog": "hmz.coganchor.agents.watchdog",
-    "name": "hmz.reach.link",
-    "ssh_reuse": "hmz.reach.ssh",
+    "name": "hmz.daemon._internal.reach.link",
+    "ssh_reuse": "hmz.daemon._internal.reach.ssh",
     "coganchor": "hmz.coganchor.binary",
-    "runtimes": "hmz.settings",
+    "runtimes": "hmz.daemon._internal.settings",
 }
 
 #: The documents the suite writes by hand as fixtures, beside what the writers write.

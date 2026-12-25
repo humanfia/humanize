@@ -21,7 +21,7 @@ from hmz.runtime.epic import Epic
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from hmz.model.epics import Liveness
+    from hmz.daemon._internal.model.epics import Liveness
 
 #: How many runs race.
 RUNS = 4

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from hmz.daemon._internal.model.accounts import Asked, Model, Way
 from hmz.harnessdrivers import (
     Adoption,
     Launcher,
@@ -23,7 +24,6 @@ from hmz.harnessdrivers import (
     Mirroring,
     Profile,
 )
-from hmz.model.accounts import Asked, Model, Way
 
 from . import traces
 from .agent import PiAgent, PiAgentConfig

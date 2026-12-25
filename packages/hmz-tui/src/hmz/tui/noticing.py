@@ -15,7 +15,7 @@ import queue
 import threading
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
-from hmz.model.notices import KINDS
+from hmz.tui._internal.model.notices import KINDS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -245,8 +245,8 @@ class _Local:
     """A session of this interface's own with this machine's daemon, over its socket."""
 
     def __init__(self) -> None:
-        from hmz import where
-        from hmz.reach.link import dialed
+        from hmz.tui._internal import where
+        from hmz.tui._internal.reach.link import dialed
 
         self._listener: Callable[[str, dict[str, Any]], None] | None = None
         self._peer, _ = dialed(

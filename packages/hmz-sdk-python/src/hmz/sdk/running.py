@@ -24,15 +24,15 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.model import Refused
+from hmz.sdk._internal.model import Refused
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from hmz.flows import Budget, Flow, FlowParams, Usage
-    from hmz.model.asks import OutworlderDriver
-    from hmz.model.kinds import AgentSpec, EnvSpec
-    from hmz.reach.daemons import Daemons
+    from hmz.sdk._internal.model.asks import OutworlderDriver
+    from hmz.sdk._internal.model.budget import Budget, Usage
+    from hmz.sdk._internal.model.kinds import AgentSpec, EnvSpec
+    from hmz.sdk._internal.reach.daemons import Daemons
     from hmz.sdk.accounts import Accounts
     from hmz.sdk.client import Client
     from hmz.sdk.envdrivers import EnvDrivers
@@ -224,12 +224,15 @@ def _spoken(
       TypeError: For anything other than a spec string (or sequence of them for agents) or
         `AgentSpec`/`EnvSpec`.
     """
-    from hmz.model.kinds import AgentSpec, EnvSpec
+    from hmz.sdk._internal.model.kinds import AgentSpec, EnvSpec
 
     def _one(role: str, value: object) -> str:
         if isinstance(value, str):
             return value
-        if isinstance(value, (AgentSpec, EnvSpec)):
+        if isinstance(value, (AgentSpec, EnvSpec)) or (
+            hasattr(value, "role")
+            and (hasattr(value, "harness") or hasattr(value, "driver"))
+        ):
             return str(value).partition("=")[2]
         raise TypeError(
             f"{flow}: {kind} role {role!r} must be a spec string, "
@@ -276,19 +279,24 @@ def _budget(budget: Budget | Mapping[str, Any] | None) -> Any:
     """
     import pydantic
 
-    from hmz.flows import Budget
+    from hmz.sdk._internal.model.budget import Budget
 
     if budget is None:
         return None
     if not isinstance(budget, Budget):
+        raw: Any = (
+            json.loads(budget.model_dump_json())  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownArgumentType]
+            if hasattr(budget, "model_dump_json")
+            else budget
+        )
         try:
-            budget = Budget.model_validate(budget)
+            budget = Budget.model_validate(raw)
         except pydantic.ValidationError as why:
             raise Refused(f"the budget is invalid: {why}") from why
     return json.loads(budget.model_dump_json())
 
 
-def _params(params: Mapping[str, Any] | FlowParams | None) -> Any:
+def _params(params: Mapping[str, Any] | Any | None) -> Any:
     """The params as JSON: a mapping as it is, a model as its JSON."""
     if params is None:
         return None
@@ -310,7 +318,7 @@ def located(flow: object) -> str:
     if isinstance(flow, (str, os.PathLike)):
         return os.fspath(flow)
     if isinstance(flow, ModuleType):
-        from hmz.places import imported_from
+        from hmz.sdk._internal.places import imported_from
 
         where = imported_from(vars(flow))
         if where is None:
@@ -323,7 +331,7 @@ def located(flow: object) -> str:
 
 def _located_flow(flow: object) -> str:
     """Locates a `Flow` object as `<where>:<key>` from its defining file and `hmz.toml`."""
-    from hmz.places import MANIFEST, imported_from
+    from hmz.sdk._internal.places import MANIFEST, imported_from
 
     fn = getattr(flow, "fn", None)
     globals_ = getattr(flow, "globals", None)
@@ -430,7 +438,7 @@ def _hands_out(
     globals_: Mapping[str, object],
 ) -> bool:
     """Whether the module an entry names hands `flow` out by `attr`, without importing."""
-    from hmz.places import placed
+    from hmz.sdk._internal.places import placed
 
     file = _entry_file(root, module_name)
     if file is None:
@@ -457,7 +465,7 @@ def _module_names(module: object) -> Mapping[str, object]:
 
 def _entry_file(root: Path, module: str) -> Path | None:
     """The file a flow module name resolves to under `root`, or None."""
-    from hmz.places import FLOW_ENTRY, placed
+    from hmz.sdk._internal.places import FLOW_ENTRY, placed
 
     if module == _OWN:
         return placed(root / FLOW_ENTRY)
@@ -499,7 +507,7 @@ def checked(
         not one.
       OSError: If the daemon cannot be reached.
     """
-    from hmz import where
+    from hmz.sdk._internal import where
 
     named = os.fspath(flow)
     started: dict[str, Any] = {
@@ -665,7 +673,7 @@ class Hmz:
     def daemons(self) -> Daemons:
         """The daemons of other machines a program may reach, as they are written down here."""
         if self._daemons is None:
-            from hmz.reach.daemons import Daemons
+            from hmz.sdk._internal.reach.daemons import Daemons
 
             self._daemons = Daemons()
         return self._daemons
@@ -718,7 +726,7 @@ class Hmz:
           on: a program with nobody at a terminal has nobody to ask, and silence is not an
           answer.
         """
-        from hmz import telemetry
+        from hmz.sdk._internal import telemetry
 
         return telemetry.start()
 
@@ -748,12 +756,12 @@ class Hmz:
 
     def runner(
         self,
-        flow: str | os.PathLike[str] | Flow | ModuleType,
+        flow: str | os.PathLike[str] | Any | ModuleType,
         *,
         agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec] = (),
         envs: Mapping[str, str] | Iterable[EnvSpec] = (),
         flow_env: str | None = None,
-        params: Mapping[str, Any] | FlowParams | None = None,
+        params: Mapping[str, Any] | Any | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
         profile_environment: bool = False,
@@ -804,13 +812,13 @@ class Hmz:
 
     def run(
         self,
-        flow: str | os.PathLike[str] | Flow | ModuleType,
+        flow: str | os.PathLike[str] | Any | ModuleType,
         task: str,
         *,
         agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec] = (),
         envs: Mapping[str, str] | Iterable[EnvSpec] = (),
         flow_env: str | None = None,
-        params: Mapping[str, Any] | FlowParams | None = None,
+        params: Mapping[str, Any] | Any | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
         profile_environment: bool = False,
@@ -989,7 +997,7 @@ class Run:
         Which is what the run is held to: where it picks an epic up, its cost less what its
         line spent before it, settled as the epic picked it up.
         """
-        from hmz.flows import Budget
+        from hmz.sdk._internal.model.budget import Budget
 
         with self._lock:
             held = self._held_to
@@ -1019,7 +1027,7 @@ class Run:
         it; an older daemon's, which says no `cost_accounted`, as `cost_complete` says, and
         one that says no `api_equivalent`, 0.
         """
-        from hmz.flows import Usage
+        from hmz.sdk._internal.model.budget import Usage
 
         with self._lock:
             usage, complete, accounted = self._usage, self._complete, self._accounted
@@ -1443,7 +1451,7 @@ class Run:
         role, outworlder = str(message.get("role") or ""), self._outworlder
         if outworlder is None or role not in self._claimed:
             return
-        from hmz.model.asks import Ask
+        from hmz.sdk._internal.model.asks import Ask
 
         face = _object(message.get("face")) or {}
         first = Ask(
@@ -1641,7 +1649,8 @@ def _raised(message: dict[str, Any], how: str, why: str) -> BaseException | None
         return None
     if how == "stopped":
         return asyncio.CancelledError()
-    from hmz.flows import BudgetExceeded, FlowException, errors
+    from hmz.sdk._internal import errors
+    from hmz.sdk._internal.errors import BudgetExceeded, FlowException
 
     error, said = str(message.get("error") or ""), message.get("fields")
     fields = cast("dict[str, Any]", said) if isinstance(said, dict) else {}

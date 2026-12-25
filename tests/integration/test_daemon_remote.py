@@ -25,12 +25,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import where
-from hmz.places import config
-from hmz.reach import SocketPipe, link
-from hmz.reach.daemons import Daemons, Remotes, Unreached
-from hmz.trust import psk
-from hmz.trust.secrets import Secret
+from hmz.daemon._internal import where
+from hmz.daemon._internal.places import config
+from hmz.daemon._internal.reach import SocketPipe, link
+from hmz.daemon._internal.reach.daemons import Daemons, Remotes, Unreached
+from hmz.daemon._internal.trust import psk
+from hmz.daemon._internal.trust.secrets import Secret
 from tests.support.doubles_daemon import serve_tcp
 from tests.support.doubles_ssh import Host, faked, written
 from tests.support.homes import places
@@ -426,7 +426,7 @@ def test_the_time_a_question_stands_counts_toward_no_timeout(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     host.installs(None)
-    monkeypatch.setattr("hmz.reach.OPENING", 8.0)
+    monkeypatch.setattr("hmz.daemon._internal.reach.OPENING", 8.0)
     remotes = Remotes(version="1.2.3", install=None)
     try:
         remotes.connect("box")
@@ -481,7 +481,10 @@ def served(tmp_path: Path) -> Iterator[_Served]:
         [
             sys.executable,
             "-c",
-            "from hmz.trust.secrets import Secrets; print(Secrets().generate('laptop'))",
+            (
+                "from hmz.daemon._internal.trust.secrets import Secrets; "
+                "print(Secrets().generate('laptop'))"
+            ),
         ],
         env=there,
         capture_output=True,
@@ -494,7 +497,11 @@ def served(tmp_path: Path) -> Iterator[_Served]:
         said = serving.stdout.readline()
         assert "listening on tcp://" in said
         mine = subprocess.run(
-            [sys.executable, "-c", "from hmz.places import machine; print(machine())"],
+            [
+                sys.executable,
+                "-c",
+                "from hmz.daemon._internal.places import machine; print(machine())",
+            ],
             env=there,
             capture_output=True,
             text=True,
@@ -549,7 +556,7 @@ def _slow(
     Returns:
       The route, how many seconds after it was started it was given up on, and what was said.
     """
-    monkeypatch.setattr("hmz.reach.OPENING", opening)
+    monkeypatch.setattr("hmz.daemon._internal.reach.OPENING", opening)
     listening = socket.create_server(("127.0.0.1", 0))
     held: list[socket.socket] = []
 

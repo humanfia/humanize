@@ -14,13 +14,19 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, NamedTuple
 
-from hmz.model import AgentSpecError, EnvSpecError, Refused, SpecError, role_items
+from hmz.sdk._internal.model import (
+    AgentSpecError,
+    EnvSpecError,
+    Refused,
+    SpecError,
+    role_items,
+)
 
 if TYPE_CHECKING:
     import os
 
-    from hmz.model.budget import Budget
-    from hmz.model.kinds import AgentSpec, EnvSpec
+    from hmz.sdk._internal.model.budget import Budget
+    from hmz.sdk._internal.model.kinds import AgentSpec, EnvSpec
 
 __all__ = ["Line", "read", "validate_env_spec"]
 
@@ -206,7 +212,7 @@ def read(argv: list[str], workspace: str | os.PathLike[str] | None) -> Line:
             )
         backup = []
 
-    from hmz.model.budget import parse_budget, parse_params
+    from hmz.sdk._internal.model.budget import parse_budget, parse_params
 
     try:
         params, budget = parse_params(args.params), parse_budget(args.params)
@@ -224,8 +230,8 @@ def read(argv: list[str], workspace: str | os.PathLike[str] | None) -> Line:
     agents: tuple[AgentSpec, ...] = ()
     envs: tuple[EnvSpec, ...] = ()
     if args.agents or args.envs:
-        from hmz import where
-        from hmz.rpc import Code
+        from hmz.sdk._internal import where
+        from hmz.sdk._internal.rpc import Code
         from hmz.sdk.client import Client
 
         at = where.workspace(workspace)

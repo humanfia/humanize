@@ -19,7 +19,7 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
-from hmz.places import state
+from hmz.tui._internal.places import state
 
 __all__ = ["History"]
 

@@ -20,8 +20,16 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.daemon._internal.rpc import (
+    PROTOCOL,
+    Call,
+    Dispatcher,
+    Peer,
+    RpcError,
+    admit,
+    hello,
+)
 from hmz.daemon.api import backups, chats, files, runs
-from hmz.rpc import PROTOCOL, Call, Dispatcher, Peer, RpcError, admit, hello
 from hmz.runtime.epic import RESUME, Epic, called, note
 from hmz.runtime.epic import chats as written_chats
 from tests.support.doubles_core import install

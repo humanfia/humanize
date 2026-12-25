@@ -6,8 +6,8 @@ import json
 import sys
 from typing import TYPE_CHECKING, Any
 
+from hmz.cli._internal.words import t
 from hmz.cli.tree import Arg, Command, Example, Field, Unread, table
-from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

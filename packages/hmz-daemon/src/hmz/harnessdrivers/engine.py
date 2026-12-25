@@ -42,7 +42,6 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import settings
 from hmz.coganchor import backends, litellm_params, models, prices, providers
 from hmz.coganchor.agents._inputs import snapshot
 from hmz.coganchor.agents.acp import (
@@ -149,8 +148,10 @@ from hmz.coganchor.launch import popen, run, signalled, spawnable
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers.redirect import supervises
 from hmz.coganchor.statepaths import programs
-from hmz.model.budget import Counting, Strictness
-from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
+from hmz.coganchor.types import ReflectiveToolProtocol
+from hmz.daemon._internal import settings
+from hmz.daemon._internal.model.budget import Counting, Strictness
+from hmz.daemon._internal.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.runtime.tracing.readers import _wire as wire
 from hmz.runtime.tracing.session import (
     Action,
@@ -219,6 +220,7 @@ __all__ = [
     "Question",
     "ReflectiveCommand",
     "ReflectiveTool",
+    "ReflectiveToolProtocol",
     "Saying",
     "Session",
     "SessionBase",

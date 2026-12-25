@@ -20,8 +20,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.reach import local
 from hmz.tui import Humanize
+from hmz.tui._internal.reach import local
 from tests.e2e.doubles_tui import TASK, Screen, cheapest
 
 if TYPE_CHECKING:
@@ -113,7 +113,11 @@ def _host(workspace: Path) -> local.Daemon:
     It waits a while for its first interface before it goes.
     """
     subprocess.run(
-        [sys.executable, "-c", "from hmz.reach import local; local.host()"],
+        [
+            sys.executable,
+            "-c",
+            "from hmz.tui._internal.reach import local; local.host()",
+        ],
         cwd=workspace,
         check=True,
         timeout=120,

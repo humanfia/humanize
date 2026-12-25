@@ -16,6 +16,7 @@ import sys
 import threading
 from typing import TYPE_CHECKING, Any, Final
 
+from hmz.cli._internal.words import t
 from hmz.cli.tree import (
     WORKSPACE,
     YES,
@@ -29,7 +30,6 @@ from hmz.cli.tree import (
     table,
     workspace,
 )
-from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence

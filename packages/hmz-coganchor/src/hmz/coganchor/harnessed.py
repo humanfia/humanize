@@ -32,12 +32,12 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
+    from hmz.coganchor._internal.model.accounts import Model, Provider
     from hmz.coganchor.agents.base import AgentBase
     from hmz.coganchor.agents.config import AgentConfig
     from hmz.coganchor.agents.skills import Skill
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.profile import Profile
-    from hmz.model.accounts import Model, Provider
 
 __all__ = [
     "DEFAULT",

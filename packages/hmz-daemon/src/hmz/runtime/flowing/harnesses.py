@@ -96,6 +96,7 @@ from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from hmz.daemon._internal.model.budget import Billing, Counting, Strictness, api_part
 from hmz.flows import (
     REFLECTIVE_MODES,
     AskUserHookAgentMixin,
@@ -124,7 +125,6 @@ from hmz.flows import (
     Usage,
     UserPromptSubmitHookResult,
 )
-from hmz.model.budget import Billing, Counting, Strictness, api_part
 
 from . import harnessing
 from .specs import spelled
@@ -162,13 +162,13 @@ if TYPE_CHECKING:
     from hmz.coganchor.harnessed import Flowing
     from hmz.coganchor.machines import AnchoredConfig, MachineConfig
     from hmz.coganchor.prices import Listing
+    from hmz.daemon._internal.model.nous import Nous
     from hmz.flows import (
         BudgetExceeded,
         HookResult,
         Permission,
         ReflectiveTool,
     )
-    from hmz.model.nous import Nous
 
     from .declaring import Grant
     from .specs import AgentSpec

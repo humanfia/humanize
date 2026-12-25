@@ -16,8 +16,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from hmz.model import Refused
-from hmz.model.verses import FLOWS, LOCAL, MINE, USER, lookup_order, plain, tilded
+from hmz.sdk._internal.model import Refused
+from hmz.sdk._internal.model.verses import (
+    FLOWS,
+    LOCAL,
+    MINE,
+    USER,
+    lookup_order,
+    plain,
+    tilded,
+)
 
 if TYPE_CHECKING:
     import os
@@ -452,7 +460,7 @@ class Flowverses:
         if one.name == USER:
             from pathlib import Path
 
-            from hmz.places import data
+            from hmz.sdk._internal.places import data
 
             home = Path("~").expanduser()
             return f"your own flows in {tilded(data() / FLOWS, home)}"

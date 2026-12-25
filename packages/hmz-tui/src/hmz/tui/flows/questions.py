@@ -9,9 +9,9 @@ from __future__ import annotations
 from rich.markup import escape
 from textual.widgets import Label
 
+from hmz.tui._internal.words import t
 from hmz.tui.pick.form import Form, Question
 from hmz.tui.pick.sheet import Popup, _popup
-from hmz.words import t
 
 __all__ = ["Fetches", "Removes", "Uninstalls"]
 
@@ -116,7 +116,7 @@ class Fetches(Form[tuple[str, str]]):
             self._fill()
             return
         if name:
-            from hmz.model.verses import kept_at
+            from hmz.tui._internal.model.verses import kept_at
 
             try:
                 kept_at(name)

@@ -26,8 +26,8 @@ from pathlib import Path
 import pytest
 
 from hmz.coganchor import binary
+from hmz.coganchor._internal.places import data
 from hmz.coganchor.fence import NONE, READ, WRITE, Fence
-from hmz.places import data
 from tests.support.doubles_anchor import GATED, LOADER, helper
 
 

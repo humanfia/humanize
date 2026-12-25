@@ -380,7 +380,7 @@ _RETRY = 0.05
 
 def _lock(driver: str, runtime: str) -> Path:
     """The lock file of a runtime, each name %-quoted so that none of it climbs elsewhere."""
-    from hmz.places import machine
+    from hmz.daemon._internal.places import machine
 
     return machine() / f".{quote(driver, safe='')}.{quote(runtime, safe='')}.lock"
 

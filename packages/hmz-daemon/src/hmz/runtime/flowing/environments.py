@@ -276,7 +276,7 @@ def _driver_env(spec: EnvSpec, role: EnvRole | None, found: Driver) -> EnvDriver
 
 def _kept(driver: str, name: str) -> str:
     """Where the runtime of that name is written down, as somebody correcting it finds it."""
-    from hmz import settings
+    from hmz.daemon._internal import settings
 
     return f"runtimes.{driver}.{name} in {settings.where()}"
 

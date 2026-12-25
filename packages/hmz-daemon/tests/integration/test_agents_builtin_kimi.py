@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 import hmz.harnessdrivers
+from hmz.daemon._internal.model.accounts import Model
 from hmz.flows import HookKind
 from hmz.harnessdrivers import (
     CanAccount,
@@ -27,7 +28,6 @@ from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
     KimiCodeCLIAgentConfig,
 )
 from hmz.harnessdrivers.builtin.kimi.kimi_driver import PROFILE, KimiDriver
-from hmz.model.accounts import Model
 from tests.support import standing
 
 

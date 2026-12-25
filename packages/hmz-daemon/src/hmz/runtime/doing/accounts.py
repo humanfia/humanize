@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.coganchor.harnessed import Accounting
-    from hmz.model.accounts import Model, Provider, Way
+    from hmz.daemon._internal.model.accounts import Model, Provider, Way
 
 __all__ = ["Accounts"]
 

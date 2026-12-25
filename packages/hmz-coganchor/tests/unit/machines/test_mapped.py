@@ -6,8 +6,8 @@ from typing import Any
 import pytest
 
 from hmz.coganchor import AnchorConfig
+from hmz.coganchor._internal.rpc.errors import Code, RpcError
 from hmz.coganchor.machines import Mapped, Ran
-from hmz.rpc.errors import Code, RpcError
 from tests.support.coganchor.doubles_controller import Far, controlled, refused
 
 WORKSPACE = "/srv/w"

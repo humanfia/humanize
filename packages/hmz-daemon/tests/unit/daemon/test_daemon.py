@@ -7,7 +7,7 @@ from unittest import mock
 
 import pytest
 
-import hmz.reach.link
+import hmz.daemon._internal.reach.link as _hmz_reach_link
 import hmz.runtime
 from hmz import daemon
 from hmz.daemon import linked
@@ -31,7 +31,7 @@ def test_a_name_nobody_has_is_an_attribute_error() -> None:
 
 
 class _Link:
-    """`hmz.reach.link.Link` stood in for: the two halves it is made of, kept."""
+    """`hmz.daemon._internal.reach.link.Link` stood in for: the two halves it is made of, kept."""
 
     def __init__(
         self,
@@ -49,7 +49,7 @@ class _Link:
 def test_linked_attaches_to_runs_held_in_this_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(hmz.reach.link, "Link", _Link)
+    monkeypatch.setattr(_hmz_reach_link, "Link", _Link)
     host = mock.Mock()
     host.attach.return_value = "c7"
     host.asked.return_value = {"ok": True, "flows": []}

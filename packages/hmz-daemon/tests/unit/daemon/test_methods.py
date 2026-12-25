@@ -11,13 +11,13 @@ from unittest import mock
 
 import pytest
 
-from hmz import where
+from hmz.daemon._internal import where
+from hmz.daemon._internal.rpc import RpcError
 from hmz.daemon.methods import ENV, EPIC, families, methods, slot, workspace
-from hmz.rpc import RpcError
 
 if TYPE_CHECKING:
+    from hmz.daemon._internal.rpc import Call, Handler
     from hmz.daemon.routing import Router
-    from hmz.rpc import Call, Handler
 
 ROOT = Path(__file__).resolve().parents[5]
 
@@ -161,7 +161,7 @@ def _call(method: str, sub: str = "s1", **params: object) -> Call:
 @pytest.fixture
 def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     """The settings file, as the daemon reads it: empty until a test fills it."""
-    from hmz import settings
+    from hmz.daemon._internal import settings
 
     file: dict[str, object] = {}
     monkeypatch.setattr(settings, "read", lambda: file)
@@ -405,7 +405,12 @@ class _Store:
         ]
 
     def _named(self, name: str, *, known: bool) -> None:
-        from hmz.trust.secrets import NAME, BadNameError, TakenError, UnknownError
+        from hmz.daemon._internal.trust.secrets import (
+            NAME,
+            BadNameError,
+            TakenError,
+            UnknownError,
+        )
 
         if not NAME.fullmatch(name):
             raise BadNameError(name)
@@ -461,7 +466,7 @@ def _named(method: str, **params: object) -> Call:
 def test_hello_says_who_the_daemon_is_and_the_device_of_the_session(
     trusted: bool, device: str
 ) -> None:
-    from hmz.rpc import PROTOCOL
+    from hmz.daemon._internal.rpc import PROTOCOL
 
     served, session = _secrets(_Store(), trusted=trusted)
 
@@ -559,9 +564,9 @@ def test_secrets_are_managed_over_a_trusted_route_alone(method: str) -> None:
 def test_a_named_start_is_refused_by_a_host_writing_its_epics_elsewhere(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import hmz.places
+    import hmz.daemon._internal.places as _hmz_places
 
-    monkeypatch.setattr(hmz.places, "data", lambda: tmp_path / "ours")
+    monkeypatch.setattr(_hmz_places, "data", lambda: tmp_path / "ours")
     record = tmp_path / "host.json"
     record.write_text(json.dumps({"data": str(tmp_path / "theirs")}))
     reserved: list[str] = []

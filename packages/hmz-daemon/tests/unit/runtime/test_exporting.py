@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import pytest
 
 from hmz.coganchor import backends, providers
-from hmz.model.epics import Drove
+from hmz.daemon._internal.model.epics import Drove
 from hmz.runtime import artifacts, exporting
 from hmz.runtime.epic import (
     JOURNAL,

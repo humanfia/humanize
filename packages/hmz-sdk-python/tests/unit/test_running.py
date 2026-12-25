@@ -10,14 +10,14 @@ from typing import TYPE_CHECKING, Any, cast
 import pydantic
 import pytest
 
-from hmz.flows import (
+from hmz.sdk import Ask, Refused, Run
+from hmz.sdk._internal.errors import (
     BudgetExceeded,
     CostExceeded,
     FlowDefinitionError,
     FlowException,
     HarnessThrottled,
 )
-from hmz.sdk import Ask, Refused, Run
 from hmz.sdk.running import Opened, Runner, backed
 
 if TYPE_CHECKING:
@@ -435,7 +435,7 @@ def test_an_epic_that_did_not_finish_raises_what_its_end_says(
         asked.append((name, message, within, dict(said)))
         return None if made is None else made(message)
 
-    monkeypatch.setattr("hmz.flows.errors.remade", remade)
+    monkeypatch.setattr("hmz.sdk._internal.errors.remade", remade)
     run = Run(_Runner(daemon), "do it")
 
     def ends() -> None:
@@ -497,7 +497,7 @@ def test_an_end_that_came_before_the_answer_to_its_start_stands(
         del name
         return HarnessThrottled(message)
 
-    monkeypatch.setattr("hmz.flows.errors.remade", remade)
+    monkeypatch.setattr("hmz.sdk._internal.errors.remade", remade)
     run = Run(_Runner(daemon), "do it")
 
     run.start()

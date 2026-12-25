@@ -24,10 +24,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from hmz.coganchor.backends import Profile
+    from hmz.daemon._internal.model.accounts import Model
+    from hmz.daemon._internal.model.chat import Prefer
+    from hmz.daemon._internal.reach.daemons import Daemons
     from hmz.flows import Budget, FlowParams
-    from hmz.model.accounts import Model
-    from hmz.model.chat import Prefer
-    from hmz.reach.daemons import Daemons
     from hmz.runtime.chatting import Person, Role
     from hmz.runtime.doing.accounts import Accounts
     from hmz.runtime.doing.backups import Backups
@@ -150,7 +150,7 @@ class Hmz:
     def daemons(self) -> Daemons:
         """The daemons of other machines a frontend may switch to, and reaching them."""
         if self._daemons is None:
-            from hmz.reach.daemons import Daemons
+            from hmz.daemon._internal.reach.daemons import Daemons
 
             self._daemons = Daemons()
         return self._daemons
@@ -234,7 +234,7 @@ class Hmz:
           on: a run with nobody at a terminal is a run with nobody to ask, and silence is not
           an answer.
         """
-        from hmz import telemetry
+        from hmz.daemon._internal import telemetry
 
         return telemetry.start()
 

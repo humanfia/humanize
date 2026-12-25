@@ -21,9 +21,9 @@ from textual.screen import Screen
 from textual.widgets import Static
 
 from hmz.tui import humanfia
+from hmz.tui._internal.words import t
 from hmz.tui.selecting import Transcript
 from hmz.tui.shell import Hints, View
-from hmz.words import t
 
 from .chips import Desk, Heading, desk, harness_name
 from .chips import named as learned

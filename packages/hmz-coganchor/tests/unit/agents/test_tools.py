@@ -9,8 +9,8 @@ import pytest
 from pydantic import BaseModel, Field
 
 from hmz.coganchor import __version__
+from hmz.coganchor._internal.model.reflective import ReflectiveTool
 from hmz.coganchor.agents.tools import PROTOCOL, Toolbox, serve
-from hmz.model.reflective import ReflectiveTool
 
 
 class _Task(BaseModel):

@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.coganchor.agents import Occasion, Question, Usage
-    from hmz.model.budget import Billing, Counting
+    from hmz.daemon._internal.model.budget import Billing, Counting
 
 #: A Codex whose thread runs turns of its own around every requested one: before its start
 #: response, between its items, after it completes, and replays of turns already over.

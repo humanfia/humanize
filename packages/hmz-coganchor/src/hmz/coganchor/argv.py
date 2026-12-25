@@ -112,6 +112,6 @@ def _keeping(token: str) -> Path:
     """Where :func:`kept` keeps a secret, whether or not it is there yet."""
     import hashlib
 
-    from hmz.places import machine
+    from hmz.coganchor._internal.places import machine
 
     return machine() / "tokens" / hashlib.sha256(token.encode()).hexdigest()[:32]

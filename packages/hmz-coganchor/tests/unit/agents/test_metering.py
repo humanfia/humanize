@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz.coganchor._internal.model.budget import Billing, Counting
 from hmz.coganchor.agents.event import Event, Usage
 from hmz.coganchor.agents.metering import Attempt, statement
-from hmz.model.budget import Billing, Counting
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

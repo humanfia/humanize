@@ -22,18 +22,18 @@ from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import where
+from hmz.daemon._internal import where
+from hmz.daemon._internal.model.epics import AN_ATTEMPT, ATTEMPT
 from hmz.daemon.carrying import RELEASE
 from hmz.daemon.reach import KIND
-from hmz.model.epics import AN_ATTEMPT, ATTEMPT
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from hmz.daemon._internal.rpc import Call, Handler
     from hmz.daemon.hosts import Hosted, Subscription
     from hmz.daemon.routing import Router
     from hmz.daemon.sessions import Session
-    from hmz.rpc import Call, Handler
 
 __all__ = ["ENV", "EPIC", "families", "methods"]
 
@@ -167,7 +167,7 @@ def _names_starts(said: Mapping[str, Any]) -> None:
 
 
 def _refused(code: int, message: str, data: dict[str, Any] | None = None) -> Exception:
-    from hmz.rpc import RpcError
+    from hmz.daemon._internal.rpc import RpcError
 
     return RpcError(code, message, data)
 
@@ -252,7 +252,7 @@ class _Methods:
     # -- sessions and secrets
 
     def hello(self, call: Call) -> dict[str, Any]:
-        from hmz.rpc import PROTOCOL, admit
+        from hmz.daemon._internal.rpc import PROTOCOL, admit
 
         router = self._router
         session = router.session(call)
@@ -289,7 +289,7 @@ class _Methods:
             another runner holds that workspace and slot here already, or the runner speaks
             another protocol.
         """
-        from hmz.rpc import PROTOCOL
+        from hmz.daemon._internal.rpc import PROTOCOL
 
         session = self._router.session(call)
         if session.kind != RUNNER or not _local(session):
@@ -309,7 +309,7 @@ class _Methods:
           RpcError: 403 off an untrusted session; 400, 404 and 409 as the secrets refuse the
             name; 503 where they cannot be read or written.
         """
-        from hmz.trust.secrets import SecretError
+        from hmz.daemon._internal.trust.secrets import SecretError
 
         self._trusted(call)
         try:
@@ -402,8 +402,8 @@ class _Methods:
     # -- epics
 
     def attach(self, call: Call) -> dict[str, Any]:
+        from hmz.daemon._internal.rpc import RpcError
         from hmz.daemon.hosts import CLOSED, Subscription
-        from hmz.rpc import RpcError
 
         router = self._router
         session = router.session(call)
@@ -828,8 +828,8 @@ class _Methods:
         Raises:
           RpcError: 409, with what `flows.check` or `flows.setup` refused it with.
         """
-        from hmz.model import SpecError
-        from hmz.rpc import Call, Code, RpcError
+        from hmz.daemon._internal.model import SpecError
+        from hmz.daemon._internal.rpc import Call, Code, RpcError
         from hmz.runtime import Hmz
         from hmz.runtime.flowing.specs import parse_envs
 
@@ -953,7 +953,7 @@ def families() -> dict[str, Handler]:
 
 def _paired_terminals() -> bool:
     """Whether the setting `envs.paired_terminals` is on."""
-    from hmz import settings
+    from hmz.daemon._internal import settings
 
     envs: object = settings.read().get("envs")
     if not isinstance(envs, dict):

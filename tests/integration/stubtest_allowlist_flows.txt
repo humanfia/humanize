@@ -26,3 +26,6 @@ hmz\.flows\.ReflectiveTool\.__slots__
 # The slot the runtime's engine registers itself in, so the flow API names nothing above it;
 # no flow imports it, so the protocol does not state it.
 hmz\.flows\.engine(\..+)?
+# Private implementation primitives and remote worker entry point owned by `hmz-flowrt`.
+hmz\.flows\._internal(\..+)?
+hmz\.flows\.worker(\..+)?

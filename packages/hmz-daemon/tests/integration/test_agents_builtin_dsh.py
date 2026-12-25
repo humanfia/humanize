@@ -24,6 +24,7 @@ from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.holding import Reporter
+from hmz.daemon._internal.model.accounts import Provider
 from hmz.harnessdrivers.builtin.dsh.agent import (
     DshAgent,
     DshAgentConfig,
@@ -31,7 +32,6 @@ from hmz.harnessdrivers.builtin.dsh.agent import (
     native_ready,
 )
 from hmz.harnessdrivers.builtin.dsh.skilling import configuration
-from hmz.model.accounts import Provider
 from tests.support import standing
 from tests.support.coganchor.doubles_core import Run
 from tests.support.coganchor.doubles_u4 import fenceable

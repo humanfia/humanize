@@ -27,6 +27,7 @@ from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.agents.tools import Toolbox
 from hmz.coganchor.fence import Fence
+from hmz.daemon._internal.model.accounts import Model
 from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
     LOG_LEVELS,
     READABLE,
@@ -34,7 +35,6 @@ from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
     KimiCodeCLIAgentConfig,
     KimiCodeCLISession,
 )
-from hmz.model.accounts import Model
 from tests.support import standing
 from tests.support.coganchor.doubles_core import Run
 from tests.support.coganchor.doubles_u4 import fenceable, offering

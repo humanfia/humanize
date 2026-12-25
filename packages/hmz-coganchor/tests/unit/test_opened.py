@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 
 from hmz.coganchor import AnchorConfig
+from hmz.coganchor._internal.rpc.errors import Code, RpcError
 from hmz.coganchor.controller import CHUNK
 from hmz.coganchor.opened import Opened, TargetError
-from hmz.rpc.errors import Code, RpcError
 from tests.support.coganchor.doubles_controller import Far, controlled, refused
 
 

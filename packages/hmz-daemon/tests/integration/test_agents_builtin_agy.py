@@ -24,12 +24,12 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import build
+from hmz.daemon._internal.model.accounts import Provider
 from hmz.harnessdrivers.builtin.agy.agy_agent import (
     AntigravityCLIAgent,
     AntigravityCLIAgentConfig,
     AntigravityCLISession,
 )
-from hmz.model.accounts import Provider
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import fenceable
 from tests.support.coganchor.doubles_u5 import (

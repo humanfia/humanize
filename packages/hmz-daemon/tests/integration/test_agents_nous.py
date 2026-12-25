@@ -33,6 +33,8 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.fence import Fence
+from hmz.daemon._internal.model.accounts import Model
+from hmz.daemon._internal.model.nous import Graph, Node, Nous, chain
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -61,8 +63,6 @@ from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgentConfig,
 )
 from hmz.harnessdrivers.builtin.pi.agent import PiAgent, PiAgentConfig
-from hmz.model.accounts import Model
-from hmz.model.nous import Graph, Node, Nous, chain
 from hmz.runtime.flowing import AgentSpec, open_agent
 from hmz.runtime.flowing.specs import parse_agents
 from hmz.runtime.flowing.spi import HookTable, Placement

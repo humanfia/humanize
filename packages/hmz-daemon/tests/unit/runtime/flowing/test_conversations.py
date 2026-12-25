@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import atomic
+from hmz.daemon._internal import atomic
 from hmz.flows import (
     Agent,
     AgentCollection,

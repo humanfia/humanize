@@ -17,11 +17,11 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pydantic
 
-from hmz import where
+from hmz.daemon._internal import where
+from hmz.daemon._internal.model import Refused
+from hmz.daemon._internal.model.kinds import AgentSpec, EnvSpec
 from hmz.daemon.faking import Fakes
 from hmz.flows import Budget
-from hmz.model import Refused
-from hmz.model.kinds import AgentSpec, EnvSpec
 from hmz.runtime.doing import faking as _doing_faking
 from hmz.runtime.doing.faking import (
     Answer,
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from types import ModuleType
 
     from hmz.flows import Flow, FlowParams
-    from hmz.model.asks import OutworlderDriver
+    from hmz.sdk._internal.model.asks import OutworlderDriver
 
 __all__ = [
     "Answer",

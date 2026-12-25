@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from hmz.model.accounts import Model
+from hmz.daemon._internal.model.accounts import Model
 
 from .agent import GROK_EFFORTS
 

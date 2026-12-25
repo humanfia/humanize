@@ -56,8 +56,8 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
+    from hmz.daemon._internal.model.accounts import Provider
     from hmz.harnessdrivers.engine import Fence
-    from hmz.model.accounts import Provider
 
 __all__ = ["DshAgent", "DshAgentConfig", "DshSession", "native_ready"]
 

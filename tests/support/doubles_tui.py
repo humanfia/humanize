@@ -45,8 +45,8 @@ from typing import TYPE_CHECKING, Any
 
 from textual.widgets import OptionList
 
-from hmz.model.agents import NativeCommand
 from hmz.tui import Humanize
+from hmz.tui._internal.model.agents import NativeCommand
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.flowsetup import Configures
@@ -133,7 +133,7 @@ TALKS = _talks()
 
 def talks_set_up(workspace: Path) -> None:
     """Remembers :data:`TALKS` set up in the workspace: the stand-in, and a budget to spend."""
-    from hmz.model.agents import read_back
+    from hmz.daemon._internal.model.agents import read_back
     from hmz.runtime.settings import Settings
 
     runs = read_back(RUNS)
@@ -808,8 +808,8 @@ class Answers:
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> Answers:
         """Watches every answer the interface sends from here on."""
-        from hmz.model import Refused
-        from hmz.reach.link import Link
+        from hmz.tui._internal.model import Refused
+        from hmz.tui._internal.reach.link import Link
 
         real = Link.asked
 

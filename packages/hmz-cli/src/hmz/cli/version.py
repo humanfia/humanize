@@ -16,7 +16,7 @@ __all__ = ["installed_packages", "version"]
 #: Known optional extras and the distributions or importable modules that provide them.
 _KNOWN_PACKAGES: tuple[str, ...] = (
     "hmz",
-    "hmz-core",
+    "hmz-flowrt",
     "hmz-cli",
     "hmz-sdk",
     "hmz-daemon",
@@ -95,7 +95,7 @@ def version(argv: list[str]) -> int:
 
     packages = installed_packages()
     coganchor = _coganchor_version()
-    from hmz.reach import connector as connector_bin
+    from hmz.cli._internal.reach import connector as connector_bin
 
     connector_ver = connector_bin.version()
     py_ver = platform.python_version()

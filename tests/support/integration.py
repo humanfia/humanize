@@ -43,7 +43,7 @@ def _is_integration_test(path: Path) -> bool:
 @pytest.fixture
 def loops(_humanize_home: None) -> None:
     """Puts the stand-in loops where the flows installed out of `official` are kept."""
-    from hmz.model.verses import OFFICIAL
+    from hmz.daemon._internal.model.verses import OFFICIAL
     from hmz.runtime.flowing.index import kept
 
     shutil.copytree(FLOWS, kept(OFFICIAL), ignore=shutil.ignore_patterns("__pycache__"))

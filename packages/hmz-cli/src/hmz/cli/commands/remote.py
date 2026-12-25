@@ -15,14 +15,14 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING, Any
 
+from hmz.cli._internal.words import t
 from hmz.cli.tree import Arg, Command, Example, Field, table
-from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from hmz.cli._internal.reach.daemons import Daemons
     from hmz.cli.tree import Call
-    from hmz.reach.daemons import Daemons
 
 __all__ = ["COMMANDS"]
 
@@ -31,7 +31,7 @@ _LOCAL: Mapping[str, Any] = {"name": "local", "routes": ["unix:"]}
 
 
 def _registry() -> Daemons:
-    from hmz.reach.daemons import Daemons
+    from hmz.cli._internal.reach.daemons import Daemons
 
     return Daemons()
 
@@ -90,7 +90,7 @@ def _secret(name: str, routes: list[str]) -> str:
       hmz.sdk.Refused: If a route is not one, or an untrusted one is given no secret, or
         what is given is not one.
     """
-    from hmz.reach import Route
+    from hmz.cli._internal.reach import Route
     from hmz.sdk import Refused
 
     try:
@@ -113,7 +113,7 @@ def _secret(name: str, routes: list[str]) -> str:
             ),
             code=400,
         )
-    from hmz.reach.daemons import secret
+    from hmz.cli._internal.reach.daemons import secret
 
     try:
         return secret(said.strip())

@@ -23,8 +23,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from hmz.model import Refused
-from hmz.model.epics import Called, Drove, Ran, Session
+from hmz.sdk._internal.model import Refused
+from hmz.sdk._internal.model.epics import Called, Drove, Ran, Session
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable
@@ -292,7 +292,7 @@ class Epics:
         raise OSError("the epics changed while they were being listed; ask again")
 
     def _here(self) -> str:
-        from hmz import where
+        from hmz.sdk._internal import where
 
         return where.workspace(self._workspace)
 

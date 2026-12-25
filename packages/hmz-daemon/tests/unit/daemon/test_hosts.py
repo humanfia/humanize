@@ -9,8 +9,8 @@ from unittest import mock
 
 import pytest
 
+from hmz.daemon._internal.rpc import Closed, RpcError, Unsent
 from hmz.daemon.hosts import Hosted, Hosts, Subscription, swept
-from hmz.rpc import Closed, RpcError, Unsent
 
 
 class _Session:
@@ -224,7 +224,7 @@ def test_a_folderless_workspace_is_removed_once_nothing_is_left_of_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import hmz.runtime.epic
-    from hmz import where
+    from hmz.daemon._internal import where
 
     recorded: dict[str, list[str]] = {"epics": [], "chats": []}
 
@@ -280,7 +280,7 @@ def _hello(**said: Any) -> dict[str, Any]:
 def test_a_runner_nobody_waits_for_is_held_as_it_says_hello(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import where
+    from hmz.daemon._internal import where
 
     monkeypatch.setattr(where, "at", lambda: tmp_path)
     changed = mock.Mock()
@@ -301,8 +301,8 @@ def test_a_runner_nobody_waits_for_is_held_as_it_says_hello(
 def test_a_runner_that_found_the_record_held_is_started_again_once_it_is_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import where
     from hmz.daemon import hosts as hosting
+    from hmz.daemon._internal import where
 
     monkeypatch.setattr(where, "at", lambda: tmp_path)
     record = where.hosted(tmp_path, "/w", "")
@@ -334,7 +334,7 @@ def test_a_runner_that_found_the_record_held_is_started_again_once_it_is_not(
 def test_a_second_runner_of_one_slot_is_refused_409(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import where
+    from hmz.daemon._internal import where
 
     monkeypatch.setattr(where, "at", lambda: tmp_path)
     hosts = Hosts(mock.Mock())

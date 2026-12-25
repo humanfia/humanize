@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from hmz.model import Refused
+from hmz.sdk._internal.model import Refused
 
 if TYPE_CHECKING:
     import os

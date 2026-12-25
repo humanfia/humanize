@@ -17,12 +17,12 @@ from hmz.coganchor import providers
 from hmz.coganchor.agents import Budget, Failed, Moment, ReflectiveTool, driver
 from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.fence import Fence
+from hmz.daemon._internal.model.accounts import Provider
 from hmz.harnessdrivers.builtin.devin.devin_agent import (
     DevinAgent,
     DevinAgentConfig,
     DevinSession,
 )
-from hmz.model.accounts import Provider
 from hmz.runtime.doing import adopting
 from tests.support import standing
 from tests.support.coganchor.doubles_u5 import configured, heard, line, spawning

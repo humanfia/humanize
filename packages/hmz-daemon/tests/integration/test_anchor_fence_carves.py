@@ -28,7 +28,7 @@ from hmz.coganchor.fence import (
     able,
     enforceable,
 )
-from hmz.places import cache
+from hmz.daemon._internal.places import cache
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -224,10 +224,10 @@ def test_a_fenced_cli_reads_its_sign_in_and_sessions_but_no_other_accounts_or_ru
     from hmz.coganchor import fence as fencing
     from hmz.coganchor import launch, providers
     from hmz.coganchor.providers import redirect
+    from hmz.daemon._internal.places import config, data, machine, state
     from hmz.flows import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
     from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
-    from hmz.places import config, data, machine, state
     from hmz.runtime.flowing.harnessing import fenced
 
     if not redirect.supervises():
@@ -671,10 +671,10 @@ def test_a_credential_staged_for_a_turn_in_no_wall_is_kept_where_no_fence_reache
 
     from hmz.coganchor import fence as fencing
     from hmz.coganchor.providers import redirect
+    from hmz.daemon._internal.places import machine
     from hmz.flows import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
     from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
-    from hmz.places import machine
     from hmz.runtime.flowing.harnessing import fenced
 
     if not redirect.supervises():

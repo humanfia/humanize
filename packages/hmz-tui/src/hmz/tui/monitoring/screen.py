@@ -17,14 +17,14 @@ from textual.screen import Screen
 from textual.widgets import OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
-from hmz.model.board import ANYONE, FLOW
-from hmz.model.figures import lasting, money, short, thousands
-from hmz.model.watching import Shape
+from hmz.tui._internal.model.board import ANYONE, FLOW
+from hmz.tui._internal.model.figures import lasting, money, short, thousands
+from hmz.tui._internal.model.watching import Shape
+from hmz.tui._internal.words import t
 from hmz.tui.pick.agents import _IDLE, _WORKING, reads
 from hmz.tui.pick.flowsetup import setting
 from hmz.tui.pick.marks import _DOT, _INDENT, _LABEL
 from hmz.tui.selecting import Choices
-from hmz.words import t
 
 from .model import (
     _ENV,
@@ -63,8 +63,8 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import App, ComposeResult
 
-    from hmz.model.agents import Runs
-    from hmz.model.watching import Figures
+    from hmz.tui._internal.model.agents import Runs
+    from hmz.tui._internal.model.watching import Figures
 
     from .model import BoardSeen, Drawn, Placed
 

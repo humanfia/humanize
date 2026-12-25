@@ -23,6 +23,7 @@ from hmz.coganchor.agents import (
     StreamSessionBase,
     Usage,
 )
+from hmz.daemon._internal.model.budget import Billing, Counting
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -35,7 +36,6 @@ from hmz.flows import (
 )
 from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
 from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
-from hmz.model.budget import Billing, Counting
 from hmz.runtime.flowing import AgentSpec, open_agent, run_flow
 from tests.support.daemon.agents_helpers import CLAUDE_SPENDING as CLAUDE
 from tests.support.doubles_agents import standins

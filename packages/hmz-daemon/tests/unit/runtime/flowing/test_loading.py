@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.daemon._internal.model import Refused
 from hmz.flows import (
     FlowDefinitionError,
     FlowLoadConflict,
@@ -18,7 +19,6 @@ from hmz.flows import (
     FlowRefError,
     ParamsError,
 )
-from hmz.model import Refused
 from hmz.runtime.flowing.engine import FlowImpl
 from hmz.runtime.flowing.index import kept
 from hmz.runtime.flowing.loading import (

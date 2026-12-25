@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from hmz.places import state
 from hmz.web import kept_port
+from hmz.web._internal.places import state
 
 
 def test_no_port_is_kept_where_nothing_was_written() -> None:

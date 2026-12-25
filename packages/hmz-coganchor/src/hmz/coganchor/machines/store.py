@@ -21,10 +21,10 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import settings
-from hmz.model import machines
-from hmz.model.kinds import ENV_DRIVER_ID
-from hmz.model.machines import (
+from hmz.coganchor._internal import settings
+from hmz.coganchor._internal.model import machines
+from hmz.coganchor._internal.model.kinds import ENV_DRIVER_ID
+from hmz.coganchor._internal.model.machines import (
     IMPORTED,
     NAMED,
     SSH,

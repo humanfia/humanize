@@ -8,8 +8,8 @@ from unittest import mock
 
 import pytest
 
+from hmz.daemon._internal.rpc import Code, RpcError
 from hmz.daemon.reach import Conversations, Links, epic_at, ran_in
-from hmz.rpc import Code, RpcError
 from hmz.runtime import epic
 
 if TYPE_CHECKING:

@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz.daemon._internal.model.verses import LOCAL, USER
+from hmz.daemon._internal.places import data
 from hmz.flows import FlowNotFound
-from hmz.model.verses import LOCAL, USER
-from hmz.places import data
 from hmz.runtime.flowing import loading, verses
 from hmz.runtime.flowing.index import (
     CURRENT,

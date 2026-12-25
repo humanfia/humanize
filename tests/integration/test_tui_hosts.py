@@ -17,8 +17,8 @@ from urllib.request import url2pathname
 import pytest
 from textual.widgets import OptionList
 
-from hmz.places import cache
 from hmz.tui import Humanize
+from hmz.tui._internal.places import cache
 from hmz.tui.pick.sheet import Acts
 from hmz.tui.views import _rows
 from hmz.tui.views.epicside import Side

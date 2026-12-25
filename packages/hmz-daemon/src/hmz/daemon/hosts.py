@@ -21,16 +21,16 @@ import time
 from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
-from hmz import where
+from hmz.daemon._internal import where
 from hmz.daemon.carrying import RELEASE
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Generator, Mapping
     from pathlib import Path
 
+    from hmz.daemon._internal.rpc import Call, Peer
     from hmz.daemon.reach import Links
     from hmz.daemon.sessions import Session
-    from hmz.rpc import Call, Peer
 
 __all__ = ["CLOSED", "Hosted", "Hosts", "Subscription"]
 
@@ -177,7 +177,7 @@ class Subscription:
         Raises:
           RpcError: 409 where it has ended already.
         """
-        from hmz.rpc import Code, RpcError
+        from hmz.daemon._internal.rpc import Code, RpcError
 
         with self._lock:
             if self._gone:
@@ -315,8 +315,8 @@ class Hosted:
         """Refuses new runs on an older runner, leaving its runs and attachments alone."""
         if not self.older:
             return
-        from hmz.rpc import Code, RpcError
-        from hmz.trust.machine import host
+        from hmz.daemon._internal.rpc import Code, RpcError
+        from hmz.daemon._internal.trust.machine import host
 
         stop = ["hmz", "host", "stop", "-w", self.workspace]
         if self.slot:
@@ -410,7 +410,7 @@ class Hosted:
 
     def stop(self) -> None:
         """Closes the host, which then goes: by force, where it has not within a while."""
-        from hmz.rpc import Closed
+        from hmz.daemon._internal.rpc import Closed
 
         if self.peer is not None:
             with contextlib.suppress(Closed):
@@ -453,7 +453,7 @@ class Hosted:
     def _call(
         self, method: str, params: dict[str, Any], timeout: float | None = None
     ) -> Any:
-        from hmz.rpc import Closed, Code, RpcError, Unsent
+        from hmz.daemon._internal.rpc import Closed, Code, RpcError, Unsent
 
         if self.peer is None:
             raise RpcError(Code.CONFLICT, CLOSED)
@@ -500,7 +500,7 @@ def _user() -> str:
     """Who is at this end, as a frontend is named for want of a name."""
     import getpass
 
-    from hmz import settings
+    from hmz.daemon._internal import settings
 
     user = settings.text("name")
     if not user:
@@ -573,7 +573,7 @@ class Hosts:
         Raises:
           RpcError: 409 where a start of that name is reserved here already.
         """
-        from hmz.rpc import Code, RpcError
+        from hmz.daemon._internal.rpc import Code, RpcError
 
         key = (workspace, attempt)
 
@@ -597,7 +597,7 @@ class Hosts:
           RpcError: 409 where it is not this subscription's, or its subscription has ended:
             a start asked after its starter went is not started.
         """
-        from hmz.rpc import Code, RpcError
+        from hmz.daemon._internal.rpc import Code, RpcError
 
         key = (workspace, attempt)
         with self._lock:
@@ -651,7 +651,7 @@ class Hosts:
             that refused its start; 404 for an `ai:` slot of no conversation; and 503 where
             the host could not be started.
         """
-        from hmz.rpc import Code, RpcError
+        from hmz.daemon._internal.rpc import Code, RpcError
 
         if slot in ("chat:", "exec:"):
             slot = where.chat(slot[:-1])
@@ -681,7 +681,7 @@ class Hosts:
 
     def _starts_up(self, workspace: str, slot: str, starting: Future[Hosted]) -> None:
         """Starts the host of a slot, and settles what those waiting on it are answered."""
-        from hmz.rpc import Code, RpcError
+        from hmz.daemon._internal.rpc import Code, RpcError
 
         key = (workspace, slot)
         ai = self.ai if slot.startswith("ai:") else None
@@ -789,7 +789,7 @@ class Hosts:
         """
         from packaging.version import InvalidVersion, Version
 
-        from hmz.rpc import Code, RpcError
+        from hmz.daemon._internal.rpc import Code, RpcError
 
         workspace, slot = str(said["workspace"]), str(said["slot"])
         hosted = Hosted(workspace, slot)
@@ -996,8 +996,8 @@ def _follows(following: Any, message: dict[str, Any]) -> None:
 
 def _figures(following: Any) -> dict[str, Any]:
     """What an epic has done and spent, worked out of its history records."""
-    from hmz.model.figures import lasting, thousands
-    from hmz.model.watching import tallied
+    from hmz.daemon._internal.model.figures import lasting, thousands
+    from hmz.daemon._internal.model.watching import tallied
 
     monitor = following.monitor
     moment = time.monotonic()
@@ -1057,7 +1057,7 @@ def _money(dollars: float | None) -> str:
     """Dollars as the figures write them, "" for a price nobody knows."""
     if dollars is None:
         return ""
-    from hmz.model.figures import money
+    from hmz.daemon._internal.model.figures import money
 
     return money(dollars)
 
@@ -1068,7 +1068,7 @@ def _foreign(record: Path) -> None:
     Raises:
       RpcError: 409, naming the process, while it runs.
     """
-    from hmz.rpc import Code, RpcError
+    from hmz.daemon._internal.rpc import Code, RpcError
 
     said = where.recorded(record)
     if said and "workspace" not in said and where.running(record):

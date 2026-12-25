@@ -79,8 +79,8 @@ from pydantic import (
     model_validator,
 )
 
-from hmz.model.verses import git_parts, inside
-from hmz.places import MANIFEST as FILE
+from hmz.daemon._internal.model.verses import git_parts, inside
+from hmz.daemon._internal.places import MANIFEST as FILE
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator
@@ -869,7 +869,7 @@ def opened(path: Path) -> Path:
         raise ManifestError(
             f"{path} is neither a directory nor an archive: {', '.join(ARCHIVES)}"
         )
-    from hmz.places import cache
+    from hmz.daemon._internal.places import cache
 
     kept = cache() / "archives"
     try:

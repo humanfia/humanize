@@ -26,6 +26,14 @@ from pathlib import Path
 
 from pydantic import Field, field_validator, model_validator
 
+from hmz.daemon._internal.model.kinds import ENV_DRIVER_ID
+from hmz.daemon._internal.model.machines import (
+    IMPORTED,
+    NAMED,
+    TYPED,
+    expanded,
+    imported_as,
+)
 from hmz.envdrivers import (
     Check,
     Config,
@@ -35,8 +43,6 @@ from hmz.envdrivers import (
     Sandbox,
     hints,
 )
-from hmz.model.kinds import ENV_DRIVER_ID
-from hmz.model.machines import IMPORTED, NAMED, TYPED, expanded, imported_as
 
 __all__ = ["SSHConfig", "SSHDriver"]
 
@@ -376,7 +382,7 @@ def _last(said: str, status: int) -> str:
 
 def _offered(source: str) -> list[SSHConfig]:
     """The hosts of an ssh config as :meth:`SSHDriver.discover` offers them, read here."""
-    from hmz.reach import sshconfig
+    from hmz.daemon._internal.reach import sshconfig
 
     config = expanded(source, "the config") if source else None
     where = str(Path(config).resolve()) if config is not None else ""

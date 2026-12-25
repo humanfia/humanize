@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz import settings
 from hmz.coganchor.machines import store
+from hmz.daemon._internal import settings
 from hmz.flows import (
     EnvConnectionError,
     EnvDriverKind,

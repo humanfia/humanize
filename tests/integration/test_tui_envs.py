@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from textual.widgets import TextArea
 
-from hmz.reach.link import Link
 from hmz.tui import Humanize
+from hmz.tui._internal.reach.link import Link
 from hmz.tui.envs.editor import Editing
 from hmz.tui.envs.pages import Changes, Envs, Files
 from hmz.tui.envs.sheets import Conflict

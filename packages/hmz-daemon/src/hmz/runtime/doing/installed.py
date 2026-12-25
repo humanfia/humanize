@@ -30,7 +30,7 @@ from hmz.coganchor.backends import (
 
 if TYPE_CHECKING:
     from hmz.coganchor.harnessed import Installing
-    from hmz.model.accounts import Model
+    from hmz.daemon._internal.model.accounts import Model
     from hmz.runtime.doing.accounts import Accounts
 
 __all__ = ["adding", "extra", "installable", "installed", "ready_to_open"]

@@ -13,3 +13,5 @@ hmz\.sdk\.Run\.printed
 # The modules `Accounts`, `Machines`, and `Runtimes` are written in: the protocol names no
 # module of the SDK but `hmz.sdk`.
 hmz\.sdk\.(accounts|machines|runtimes)(\..+)?
+# Package-private internal helpers owned by `hmz-sdk` (never part of the public SDK protocol).
+hmz\.sdk\._internal(\..+)?

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import pydantic
 import pytest
 
-import hmz.places
+import hmz.daemon._internal.places as _hmz_places
 from hmz.coganchor import AnchorConfig, machines
 from hmz.coganchor.machines import slurm as coganchor_slurm
 from hmz.envdrivers import (
@@ -102,8 +102,8 @@ def cluster(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> type[_Slurm]:
     monkeypatch.setattr(coganchor_slurm, "jobs", jobs)
     monkeypatch.setattr(coganchor_slurm, "POLL", 0.0)
     monkeypatch.setattr(machines, "SlurmConfig", Slurm)
-    monkeypatch.setattr(hmz.places, "machine", lambda: tmp_path)
-    monkeypatch.setattr(hmz.places, "state", lambda: tmp_path / "state")
+    monkeypatch.setattr(_hmz_places, "machine", lambda: tmp_path)
+    monkeypatch.setattr(_hmz_places, "state", lambda: tmp_path / "state")
     Slurm.listed = listed
     return Slurm
 

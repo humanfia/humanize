@@ -462,7 +462,7 @@ def _mirrors(name: str) -> Path:
     Under Humanize's state directory rather than the system's temporary directory, so that
     nobody else here can have made it first; it goes with the job.
     """
-    from hmz.places import state
+    from hmz.daemon._internal.places import state
 
     return state() / "envs" / "mirrors" / name
 

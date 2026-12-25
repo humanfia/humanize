@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-import hmz.migration
+import hmz.daemon._internal.migration as _hmz_migration
+from hmz.daemon._internal.model.verses import LOCAL, OFFICIAL, USER
+from hmz.daemon._internal.places import data
 from hmz.flows import FlowNotFound, FlowRefError
-from hmz.model.verses import LOCAL, OFFICIAL, USER
-from hmz.places import data
 from hmz.runtime.flowing.finding import (
     ENTRY,
     Offer,
@@ -363,8 +363,8 @@ def _never_earlier(at: Path) -> bool:
 
 @pytest.fixture
 def not_earlier(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No workspace here is an earlier release's home, which `hmz.migration` would say."""
-    monkeypatch.setattr(hmz.migration, "earlier_workspace", _never_earlier)
+    """No workspace here is an earlier release's home, which `migration` would say."""
+    monkeypatch.setattr(_hmz_migration, "earlier_workspace", _never_earlier)
 
 
 @pytest.mark.usefixtures("not_earlier")

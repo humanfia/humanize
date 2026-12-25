@@ -18,8 +18,8 @@ import sys
 from typing import TYPE_CHECKING, Any, Final, NoReturn
 
 from hmz.cli import tree
+from hmz.cli._internal.words import t
 from hmz.cli.tree import Arg, Command, Example, Field
-from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

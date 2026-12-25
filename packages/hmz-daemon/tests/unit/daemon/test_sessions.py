@@ -14,8 +14,8 @@ from unittest import mock
 import pytest
 
 from hmz.daemon import sessions
+from hmz.daemon._internal.rpc import RpcError, Untaken
 from hmz.daemon.sessions import Idems, Outgoing, Session
-from hmz.rpc import RpcError, Untaken
 from tests.support import held
 
 

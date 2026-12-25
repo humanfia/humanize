@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.model import Refused
-from hmz.reach import local
+from hmz.daemon._internal.model import Refused
+from hmz.daemon._internal.reach import local
 from tests.support.doubles_daemon import (
     REVIEWS,
     Heard,
