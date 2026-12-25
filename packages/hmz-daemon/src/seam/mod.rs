@@ -7,6 +7,7 @@
 //! - [`money`]: what is spent, and what may be.
 //! - [`agent`]: one coding agent and its conversations.
 //! - [`env`]: one working directory on one machine.
+//! - [`flow`]: a flow found by a name, what it declares, and what runs one.
 //! - [`run`]: a flow or a chat a host drives, and whoever is outside it.
 //! - [`record`]: what a run writes down as it happens.
 //! - [`reach`]: what opens agents and environments, and what they are kept and charged by.
@@ -16,6 +17,7 @@ pub mod env;
 pub mod failure;
 #[cfg(any(test, feature = "fakes"))]
 pub mod fake;
+pub mod flow;
 pub mod money;
 pub mod reach;
 pub mod record;
