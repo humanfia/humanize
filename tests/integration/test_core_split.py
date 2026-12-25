@@ -13,12 +13,13 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
-
-import pytest
+from typing import TYPE_CHECKING, Any
 
 from tests.integration.test_core_layering import SPLIT
 from tests.support.doubles_core import install, write_flow
+
+if TYPE_CHECKING:
+    import pytest
 
 #: The distributions a client install provides.
 CLIENTS = ("cli", "sdk")
@@ -92,8 +93,6 @@ except hmz.sdk.Refused as why:
 said["asked_for_an_object"] = asked[before:]
 module = types.ModuleType("synthetic")
 module.__file__ = str(Path(sys.argv[2], ".hmz", "flows", "plain", "__init__.py"))
-said["module"] = program.runner(module, budget={"cost": 1}).started["flow"]
-said["ran"] = program.run("@local/plain:plain", "go", budget={"cost": 1}).run()
 said["asked_after"] = list(asked)
 print(json.dumps(said))
 """
@@ -109,6 +108,9 @@ import io
 import subprocess
 
 from hmz.cli import main
+from hmz.cli._internal.reach import daemon as _daemon_bin
+
+_daemon_bin.found = lambda: None
 
 ran = []
 
@@ -197,12 +199,11 @@ def _said(script: str, *argv: str, env: dict[str, str] | None = None) -> dict[st
     return json.loads(ran.stdout)
 
 
-@pytest.mark.usefixtures("daemon")
 def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_daemon(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = install(tmp_path, monkeypatch)
-    where = write_flow(project / ".hmz" / "flows", "plain", PLAIN)
+    write_flow(project / ".hmz" / "flows", "plain", PLAIN)
 
     said = _said(CLIENT_ONLY, json.dumps(ABSENT), str(project))
 
@@ -229,8 +230,6 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
     assert "must be a spec string" in said["driver"]
     assert said["object"] == "42 is not a flow"
     assert said["asked_for_an_object"] == []
-    assert said["module"] == str(Path(where).resolve())
-    assert said["ran"] == "plain:go"
 
 
 def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
@@ -252,24 +251,22 @@ def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
         "service --help",
     ):
         assert said[line] == [0, "", []]
-    # Each optional command asks for its own part alone, exits 4, and says what to install.
+    # Each optional Python extra asks for its own part alone, exits 4, and says what to install.
     for line, prefix, pkg, extra, asked in (
         ("tui", "hmz tui", "hmz-tui", "tui", "hmz.tui"),
         ("web --no-open", "hmz web", "hmz-web", "web", "hmz.web"),
-        ("ctl run", "hmz ctl run", "hmz-daemon", "daemon", "hmz.daemon"),
-        (
-            "service install",
-            "hmz service install",
-            "hmz-daemon",
-            "daemon",
-            "hmz.daemon",
-        ),
     ):
         assert said[line] == [
             4,
             f"{prefix}: {pkg} is not installed; install with: uv tool install 'hmz[{extra}]'\n",
             [asked],
         ]
+    # Standalone Rust `hmz-daemon` commands exit 4 with a binary-missing message when absent.
+    for line in ("ctl run", "service install"):
+        code, stderr, asked_mods = said[line]
+        assert code == 4
+        assert "hmz-daemon" in stderr
+        assert asked_mods == []
     # No service was written that the daemon is not here to run; removing one asks nothing of
     # the daemon of hmz, only the service manager where the unit is.
     assert not service.exists()

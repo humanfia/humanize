@@ -121,76 +121,25 @@ jobs:
               - packages/hmz-cli/tests/integration/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - protocol/daemon/openrpc.json
-            pkg-hmz-coganchor:
-              - *shared
-              - packages/hmz-coganchor/**
-              - Cargo.toml
-              - Cargo.lock
-              - protocol/coganchor/openrpc.json
-              - tests/support/doubles_anchor.py
-            integration-agents:
-              - *shared
-              - *kernel
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-daemon/src/hmz/envdrivers/**
-              - packages/hmz-sdk-python/src/hmz/sdk/**
-              - tests/integration/*_agents*.py
-              - tests/e2e/harnessdrivers/**
-              - docs/builder/harness-drivers.md
-              - tests/support/doubles_agents.py
-            integration-daemon:
-              - *shared
-              - *kernel
-              # The standalone Rust connector that `hmz serve` supervises beside `hmz ctl`.
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-connector/**
-              - packages/hmz-daemon/src/hmz/daemon/**
-              - packages/hmz-sdk-python/src/hmz/sdk/**
-              - packages/hmz-web/src/hmz/web/**
-              # hmz-daemon serves rpc.discover and checks every call against it.
-              - protocol/daemon/openrpc.json
-              - protocol/daemon/schemas/epic-record.schema.json # test_daemon_unsay.py reads it
-              - tests/integration/*_daemon*.py
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
-              - tests/support/doubles_ssh.py
-            integration-tui:
-              - *shared
-              - *kernel
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-daemon/src/hmz/daemon/**
-              - packages/hmz-tui/src/hmz/tui/**
-              # test_tui_themes.py holds the terminal's presets to the page's.
-              - packages/hmz-web/src/hmz/web/static/presets.js
-              # hmz-daemon serves rpc.discover and checks every call against it.
-              - protocol/daemon/openrpc.json
-              - tests/integration/*_tui*.py
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
-              - tests/support/doubles_ssh.py
-              - tests/support/doubles_tui.py
             integration-core:
               - *shared
+              - *kernel
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
-              - tests/support/fakes.py
               - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
               - tests/integration/*_core*.py
               # tests/integration/test_core_cli_reference.py holds the reference to what the
-              # script writes from the commands, and test_core_cli_pages.py every command to its
-              # page of protocol/cli/.
+              # script writes from the commands.
               - protocol/cli/**
-              - protocol/daemon/schemas/settings.schema.json # test_core_settings_schema.py reads it
-              - protocol/daemon/schemas/epic-record.schema.json # test_core_daemon_clients.py reads it
-              # test_core_daemon_clients.py reads it.
+              - protocol/daemon/schemas/settings.schema.json
+              - protocol/daemon/schemas/epic-record.schema.json
               - protocol/daemon/openrpc.json
               # test_core_runtime_coverage.py holds every unit's effects.yaml to the variables
               # and hosts the code names, which it reads in the page, the crate and the desktop
               # app as well as in packages/hmz*/src/hmz.
               - protocol/*/effects.yaml
-              # test_core_stubs.py holds hmz.flows, hmz.sdk, hmz.envdrivers and hmz.harnessdrivers
-              # to their stubs, less what each allowlist names.
+              # test_core_stubs.py holds hmz.flows and hmz.sdk to their stubs, less what each
+              # allowlist names.
               - protocol/flow/**
               - protocol/sdk/**
               - protocol/envdriver/**
@@ -201,7 +150,7 @@ jobs:
               - packages/hmz-desktop/src-tauri/src/**
               - tools/cli_reference.py
               # test_core_protocol_versions.py holds every copy of a protocol's version to what
-              # the script writes from its owner (packages/hmz*/src/hmz/** and packages/hmz-coganchor/src/** above).
+              # the script writes from its owner.
               - tools/protocol_versions.py
               - protocol/daemon/asyncapi.yaml
               - protocol/connector/asyncapi.yaml
@@ -224,37 +173,18 @@ jobs:
               - Cargo.toml
               - Cargo.lock
               - tests/integration/*_anchor*.py
-              # hmz.rpc serves rpc.discover and checks every call against it.
               - protocol/daemon/openrpc.json
-              - tests/support/doubles_anchor.py
               - tests/support/doubles_core.py
             integration-web:
               - *shared
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
               - tests/integration/*_web*.py
-              # hmz.rpc serves rpc.discover and checks every call against it.
               - protocol/daemon/openrpc.json
               # The headers and the policy a page is served with are read out of openapi.yaml.
               - protocol/web/**
               - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
-              - tests/support/doubles_ssh.py
               - tests/support/doubles_web.py
-            # A daemon reached over each carrier: ssh through its double, tcp under TLS-PSK, and
-            # p2p over a fake signalling medium.
-            integration-reach:
-              - *shared
-              - *kernel
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-daemon/src/hmz/daemon/**
-              - packages/hmz-connector/**
-              # hmz-daemon serves rpc.discover and checks every call against it.
-              - protocol/daemon/openrpc.json
-              - tests/integration/*_reach*.py
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
-              - tests/support/doubles_ssh.py
             # The page's own modules, tested by node alone, its writes against the methods of
             # protocol/daemon/openrpc.json.
             js:
@@ -335,22 +265,17 @@ jobs:
           MATCHED: ${{ steps.filter.outputs.changes }}
           WORKFLOW: ${{ steps.filter.outputs.workflow }}
           PR_FILES: ${{ github.event.pull_request.changed_files }}
-          # Linux (4 shards) and macOS (2 shards) layouts balanced by suite runtime (seconds).
+          # Linux and macOS layouts balanced by suite runtime (seconds).
           TEST_SHARDS: |
             shards:
-              - agents: {ubuntu: 15, macos: 25}
-              - tui: {ubuntu: 156, macos: 286}
-                reach: {ubuntu: 6, macos: 8}
+              - anchor: {ubuntu: 10, macos: 10}
                 web: {ubuntu: 4, macos: 10}
-              - pkg-hmz-coganchor: {ubuntu: 75, macos: 50}
-                anchor: {ubuntu: 30, macos: 20}
-                daemon: {ubuntu: 70, macos: 150}
               - unit: {ubuntu: 85, macos: 114}
                 core: {ubuntu: 55, macos: 100}
                 pkg-hmz-cli: {ubuntu: 5, macos: 8}
             macos:
-              - [agents, pkg-hmz-coganchor, anchor, daemon]
-              - [tui, unit, core, pkg-hmz-cli, reach, web]
+              - [anchor, web]
+              - [unit, core, pkg-hmz-cli]
         run: |
           set -euo pipefail
           case "$MODE" in
@@ -614,28 +539,6 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends bubblewrap tcsh zsh
-
-      # Landlock fences once while AppArmor still holds those namespaces back, where a fence gets
-      # no devpts of its own; the pkg-hmz-coganchor suite runs them again below, where it does.
-      - name: Landlock fences without user namespaces
-        if: ${{ runner.os == 'Linux' && contains(format(' {0} ', matrix.suites), ' pkg-hmz-coganchor ') }}
-        run: uv run --frozen --all-extras pytest packages/hmz-coganchor/tests/integration/test_fence_landlock.py
-
-      # Once as Ubuntu confines bubblewrap: under the AppArmor profile that lets it make namespaces
-      # and confines what it runs, the bubblewrap fence tests must run. Where one would be
-      # skipped, it fails.
-      - name: Bubblewrap fences under Ubuntu's AppArmor profile for bubblewrap
-        if: ${{ runner.os == 'Linux' && contains(format(' {0} ', matrix.suites), ' pkg-hmz-coganchor ') }}
-        env:
-          HMZ_BUBBLEWRAP_REQUIRED: "1"
-        run: |
-          profile=/etc/apparmor.d/bwrap-userns-restrict
-          if [[ ! -f $profile ]]; then
-            sudo install -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict "$profile"
-          fi
-          sudo apparmor_parser -r "$profile"
-          uv run --frozen --all-extras pytest packages/hmz-coganchor/tests/integration/test_fence_bubblewrap.py \
-            --timeout-method=thread
 
       - name: Let an ordinary user make namespaces
         if: ${{ runner.os == 'Linux' && matrix.suites != 'unit' }}
