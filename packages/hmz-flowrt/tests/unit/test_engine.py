@@ -76,14 +76,20 @@ def test_a_default_that_registers_nothing_is_said(
 @pytest.mark.usefixtures("none")
 def test_a_default_not_installed_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, DEFAULT, None)
-    with pytest.raises(RuntimeError, match="is not installed: install the daemon"):
+    with pytest.raises(
+        RuntimeError, match="is not installed: install hmz-flowrt whole"
+    ):
         registered()
 
 
 @pytest.mark.usefixtures("none")
 @pytest.mark.parametrize(
     ("missing", "said"),
-    [("hmz.runtime", True), ("hmz.run", False), ("pydantic_core", False)],
+    [
+        ("hmz.flows._internal", True),
+        ("hmz.flows._int", False),
+        ("pydantic_core", False),
+    ],
 )
 def test_only_the_default_or_a_package_above_it_missing_is_said_not_installed(
     missing: str, said: bool, monkeypatch: pytest.MonkeyPatch

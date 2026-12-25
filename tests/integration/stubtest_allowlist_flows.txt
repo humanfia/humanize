@@ -29,3 +29,6 @@ hmz\.flows\.engine(\..+)?
 # Private implementation primitives and remote worker entry point owned by `hmz-flowrt`.
 hmz\.flows\._internal(\..+)?
 hmz\.flows\.worker(\..+)?
+# The JSON-RPC conversation a worker and a driver process have with the daemon, which the
+# contracts of `protocol/` state and no flow imports.
+hmz\.flows\.wire(\..+)?

@@ -1,0 +1,265 @@
+"""The flow calls under way in this process, and which of them the code running is of."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextvars
+import logging
+import threading
+from typing import TYPE_CHECKING, Any
+
+from hmz.flows.errors import DurationExceeded, FlowCancelled, FlowRuntimeError
+
+from .link import asks
+from .saying import budget_of, number_said, usage_of
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    import pydantic
+
+    from hmz.flows.agents import Budget, Usage
+
+    from .environments import EnvView
+    from .flows import FlowImpl
+    from .sessions import Opened
+    from .states import FlowStateImpl
+
+__all__ = ["CALLING", "ENTERED", "Call", "Run", "asking", "current", "default_env"]
+
+log = logging.getLogger(__name__)
+
+#: The call the code running is of, which a task started by a flow goes on with.
+CALLING: contextvars.ContextVar[Call | None] = contextvars.ContextVar(
+    "hmz_flow_call", default=None
+)
+#: The `with env:` blocks entered around the code running, innermost last.
+ENTERED: contextvars.ContextVar[tuple[EnvView, ...]] = contextvars.ContextVar(
+    "hmz_flow_entered", default=()
+)
+
+
+def current() -> Call | None:
+    """The call the code running is of, or None outside every one."""
+    return CALLING.get()
+
+
+def default_env(node: Call) -> EnvView:
+    """The environment a turn or a flow called in a call works in where none is given."""
+    for view in reversed(ENTERED.get()):
+        if view.node is node:
+            return view
+    return node.default
+
+
+class Run:
+    """One run of a flow, from the daemon's asking for it to its answer.
+
+    Attributes:
+      epic: What the daemon calls the epic, which its top call is of: that one's deadline is the
+        epic's.
+      attempt: What the start of the epic it is part of is called.
+      loop: The loop the flow runs on.
+      thread: The thread of that loop.
+      sessions: Each session open, by its id.
+      asks: The model each question put to a person asks for, by the id of the call.
+      own: The tasks this side runs a hook or a tool in, which are none of the flow's.
+      closing: Those that close a session nothing holds any more.
+    """
+
+    def __init__(self, epic: str, attempt: str) -> None:
+        self.epic = epic
+        self.attempt = attempt
+        self.loop = asyncio.get_running_loop()
+        self.thread = threading.get_ident()
+        self.sessions: dict[str, Opened] = {}
+        self.asks: dict[int, type[pydantic.BaseModel]] = {}
+        self.own: set[asyncio.Task[Any]] = set()
+        self.closing: set[asyncio.Task[None]] = set()
+        self._calls: dict[str, Call] = {}
+        self._over: set[str] = set()
+        self._early: dict[str, str] = {}
+
+    def begins(self, call: Call) -> None:
+        """Takes in a call the daemon has begun.
+
+        Raises:
+          DurationExceeded: Its deadline had passed as it began.
+        """
+        for id_ in self._named(call):
+            self._calls[id_] = call
+        for id_ in self._named(call):
+            if id_ in self._early:
+                raise DurationExceeded(self._early.pop(id_))
+
+    def ends(self, call: Call) -> None:
+        """Lets go of a call whose function has ended."""
+        for id_ in self._named(call):
+            self._calls.pop(id_, None)
+            self._over.add(id_)
+
+    def _named(self, call: Call) -> tuple[str, ...]:
+        return (call.id,) if call.parent is not None else (call.id, self.epic)
+
+    def expires(self, id_: str, message: str) -> None:
+        """Ends a call whose deadline has passed, and every call under it.
+
+        One not begun yet is ended as it begins, and one that has ended is let be.
+        """
+        call = self._calls.get(id_)
+        if call is None:
+            if id_ not in self._over:
+                self._early[id_] = message
+            return
+        call.expires(message)
+        apart = {
+            one.task
+            for one in self._calls.values()
+            if one.task is not call.task and one.under(call)
+        }
+        for task in apart:
+            task.cancel(message)
+
+
+class _Artifacts:
+    """What `ctx.artifacts` is."""
+
+    __slots__ = ("_call",)
+
+    def __init__(self, call: Call) -> None:
+        self._call = call
+
+    def add(self, name: str, data: bytes) -> None:
+        """Keeps one file for this run, as :meth:`hmz.flows.Artifacts.add` says."""
+        kept = base64.b64encode(data).decode("ascii")
+        asks("artifact.add", {"call": self._call.id, "name": name, "data": kept})
+
+
+class Call:
+    """One flow call under way, which is what its flow is handed as its context.
+
+    Attributes:
+      run: The run it is of.
+      parent: The call that made it, or None for the top one.
+      flow: The flow called.
+      id: What the daemon calls it.
+      task: The task its function runs in.
+      resumed: Whether it picks up one an earlier run left off.
+      default: What `current_env` answers outside every `with env:`.
+      here: The chain of the environment a `LocalEnv` role given nothing works in.
+      ended: Whether its function has returned or raised.
+    """
+
+    def __init__(
+        self,
+        run: Run,
+        parent: Call | None,
+        flow: FlowImpl,
+        id: str,  # noqa: A002 -- what the contract calls it
+        *,
+        resumed: bool,
+    ) -> None:
+        task = asyncio.current_task()
+        assert task is not None  # noqa: S101 -- so by construction
+        self.run = run
+        self.parent = parent
+        self.flow = flow
+        self.id = id
+        self.task: asyncio.Task[Any] = task
+        self.resumed = resumed
+        self.state: FlowStateImpl | None = None
+        self.default: EnvView
+        self.here = ""
+        self.ended = False
+        self.depth = 1 if parent is None else parent.depth + 1
+        self._cancelling = task.cancelling()
+        self._expired: str | None = None
+
+    def __repr__(self) -> str:
+        return f"<call of {self.flow.ref} at depth {self.depth}>"
+
+    @property
+    def attempt(self) -> str:
+        """What the start of the epic this call is part of is called."""
+        return self.run.attempt
+
+    @property
+    def budget(self) -> Budget:
+        """What is left of the budget this call runs under."""
+        return budget_of(self._status()["budget"])
+
+    @property
+    def usage(self) -> Usage:
+        """What this call, and every call under it, has spent so far."""
+        return usage_of(self._status()["usage"])
+
+    @property
+    def artifacts(self) -> _Artifacts:
+        """What this call registers as files the run produced."""
+        return _Artifacts(self)
+
+    def progress(self, done: float, total: float | None = None) -> None:
+        """Reports how far along this call is; `total` left out keeps the last one."""
+        said: dict[str, Any] = {"call": self.id, "done": number_said(done)}
+        if total is not None:
+            said["total"] = number_said(total)
+        asks("call.progress", said)
+
+    def _status(self) -> Mapping[str, Any]:
+        return asks("call.status", {"call": self.id})
+
+    def under(self, other: Call) -> bool:
+        """Whether another call is one of those around this one."""
+        at = self.parent
+        while at is not None and at is not other:
+            at = at.parent
+        return at is not None
+
+    def check(self) -> None:
+        """Refuses what a call does after it, or a call around it, has ended.
+
+        Raises:
+          FlowCancelled: One has.
+        """
+        at: Call | None = self
+        while at is not None:
+            if at.ended:
+                raise FlowCancelled(f"{self.flow.ref}: {at.flow.ref} has ended")
+            at = at.parent
+
+    def expires(self, message: str) -> None:
+        """Cancels the function of a call whose deadline has passed."""
+        if not self.ended and self._expired is None:
+            self._expired = message
+            self.task.cancel(message)
+
+    def settles(self, error: BaseException | None) -> BaseException | None:
+        """What a call that ended came to, its deadline told from any other cancellation.
+
+        Args:
+          error: What its function raised, or None where it returned.
+
+        Returns:
+          What its caller sees raised, or None where it returned.
+        """
+        self.ended = True
+        self.run.ends(self)
+        if self._expired is None:
+            return error
+        others = self.task.uncancel() > self._cancelling
+        if type(error) is asyncio.CancelledError and not others:
+            return DurationExceeded(self._expired)
+        return error
+
+
+def asking(what: str) -> Call:
+    """The call the code running is of.
+
+    Raises:
+      FlowRuntimeError: It is of none.
+    """
+    node = CALLING.get()
+    if node is None:
+        raise FlowRuntimeError(f"{what} is called outside every flow call")
+    return node
