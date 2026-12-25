@@ -3,7 +3,14 @@
 
 [workspace]
 resolver = "3"
-members = ["packages/hmz-coganchor", "packages/hmz-connector", "packages/hmz-desktop/src-tauri"]
+members = [
+    "packages/hmz-coganchor",
+    "packages/hmz-connector",
+    "packages/hmz-daemon",
+    "packages/hmz-envdrivers",
+    "packages/hmz-harnessdrivers",
+    "packages/hmz-desktop/src-tauri",
+]
 
 # The dev build, which the tests run: every controller hashes and ships the anchor it runs, so its
 # size is paid by each test. Full debug information is nearly all of it; backtraces keep their
