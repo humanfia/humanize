@@ -408,7 +408,7 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     ids = [str(r["id"]) for r in runtimes]
     assert len(ids) == len(set(ids)), f"duplicate runtime ids: {ids}"
 
-    allowed_runners = {"ubuntu-latest", "macos-latest", "windows-latest"}
+    allowed_runners = {"ubuntu-latest", "hmz-macos", "windows-latest"}
     for rt in runtimes:
         assert rt["os"] in allowed_runners, (
             f"unexpected runner {rt['os']} in {rt['id']}"
@@ -429,13 +429,19 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
         return {t.removeprefix("topic/") for t in tasks if t.startswith("topic/")}
 
     ubuntu_tasks = [
-        str(t) for r in runtimes if r["os"] == "ubuntu-latest" for t in r["tasks"]
+        str(t)
+        for r in runtimes
+        if str(r["id"]).startswith("ubuntu")
+        for t in r["tasks"]
     ]
     macos_tasks = [
-        str(t) for r in runtimes if r["os"] == "macos-latest" for t in r["tasks"]
+        str(t) for r in runtimes if str(r["id"]).startswith("macos") for t in r["tasks"]
     ]
     windows_tasks = [
-        str(t) for r in runtimes if r["os"] == "windows-latest" for t in r["tasks"]
+        str(t)
+        for r in runtimes
+        if str(r["id"]).startswith("windows")
+        for t in r["tasks"]
     ]
 
     expected_py_pkgs = set(UNIT_PACKAGES) | set(PKG_INTEGRATION)

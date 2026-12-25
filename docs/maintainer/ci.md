@@ -11,7 +11,7 @@ Two standalone workflows run the repository's checks, sharing one atomic task ex
 | Workflow | Runs on | Topology & scope |
 | --- | --- | --- |
 | `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | 3 stages on `ubuntu-latest` alone: `dispatch` (Conventional Commit PR title check + path filters + optional musl debug-bin cache warm) → single unified 1-to-1 `run` matrix (`static`, `docs`, matched `pkg/*`, matched `topic/*`) → **`merge-ready`** (the one check that gates a merge) |
-| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 4 runtimes (`ubuntu-0`, `ubuntu-1`, `macos-0`, `windows-0` on `*-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
+| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 4 runtimes (`ubuntu-0`, `ubuntu-1` on `ubuntu-latest`, `macos-0` on self-hosted `hmz-macos`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
 | `publish.yml` | a maintainer's dispatch of a release, with its version, on `release/X.Y` | plans the release, calls `full-check.yml` (`post_issue: false`) on the commit released, and only then builds and publishes ([Releasing](releasing.md)) |
 
 ## `pr-check.yml` (pull requests, `ubuntu-latest` only)
@@ -57,13 +57,13 @@ gh workflow run full-check.yml --ref <branch>
 ```
 
 `dispatch` holds a single declarative `RUNTIMES` YAML map assigning atomic tasks to generic
-runtimes on official GitHub-hosted `*-latest` runners:
+runtimes (`ubuntu-latest`, self-hosted `hmz-macos`, and `windows-latest`):
 
 | Runtime | Runner | Assigned tasks |
 | --- | --- | --- |
 | `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `pkg/hmz-connector`, `pkg/hmz-coganchor` (incl. musl release), `pkg/hmz-web`, `pkg/hmz-sdk-javascript`, `pkg/hmz-flowrt`, `pkg/hmz-sdk-python`, `pkg/hmz-cli`, `pkg/hmz-tui`, `topic/core`, `topic/web`, `topic/reach`, `topic/agents`, `topic/anchor` |
 | `ubuntu-1` | `ubuntu-latest` | `pkg/hmz-daemon`, `topic/daemon`, `topic/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
-| `macos-0` | `macos-latest` | `runtime/macos-rust` (`coganchor` + `hmz-connector`), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
+| `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor` + `hmz-connector`), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
 | `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
 
 To rebalance runtime durations or add another runtime (for example `ubuntu-2`), edit only the
@@ -84,7 +84,8 @@ the issue once `main` passes again.
 
 `full-check.yml` uses per-branch concurrency (`cancel-in-progress: true`), so a newer push or
 dispatch on the same branch replaces an earlier run. `publish.yml` runs in its own concurrency
-group (`queue: max`), and all macOS CI and release jobs run on `macos-latest`.
+group (`queue: max`). All macOS jobs in `full-check.yml` and `publish.yml` run on the self-hosted
+`hmz-macos` runner; if the runner is offline, those jobs wait for it.
 
 A red nightly is fixed forward by a pull request on `main`. To see how the latest full runs on
 `main` ended: `gh run list --workflow full-check.yml --branch main`.

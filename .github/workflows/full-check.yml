@@ -115,7 +115,7 @@ jobs:
                 - topic/tui
                 - runtime/linux-landlock
             - id: macos-0
-              os: macos-latest
+              os: hmz-macos
               timeout: 55
               fetch_depth: 1
               needs_uv: true
@@ -169,8 +169,8 @@ jobs:
                       | sed -E 's|.*/test_([^_]*)_.*|\1|' | sort -u | jq -R . | jq -s .)"
 
           jq -n --argjson runtimes "$matrix" --argjson py_pkgs "$py_pkgs" --argjson topics "$topics" '
-            def covered($os_prefix):
-              [$runtimes[] | select(.os | startswith($os_prefix)) | .tasks[]];
+            def covered($id_prefix):
+              [$runtimes[] | select(.id | startswith($id_prefix)) | .tasks[]];
             def norm_pkg($t):
               if $t == "pkg/hmz-web-py" then "hmz-web"
               elif $t == "pkg/hmz-coganchor-py" then "hmz-coganchor"
