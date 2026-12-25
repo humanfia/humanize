@@ -1,7 +1,7 @@
 format = "1"
 type = "harness-driver"
 id = "grok"
-name = "Grok CLI"
+name = "Grok Build"
 description = "Grok CLI harness driver"
 
 [exec]

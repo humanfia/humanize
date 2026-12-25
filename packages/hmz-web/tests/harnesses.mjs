@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { learnHarnesses } from '../src/hmz/web/static/names.js'
 
 const BUILTIN = [
-  new URL('../../hmz-daemon/src/hmz/harnessdrivers/builtin/', import.meta.url),
+  new URL('../../hmz-harnessdrivers/manifests/', import.meta.url),
 ].find((url) => existsSync(url))
 
 /** One string a line of an `hmz.toml` sets at the top of its table, as `key = "value"`. */

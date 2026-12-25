@@ -1,8 +1,11 @@
 format = "1"
 type = "harness-driver"
 id = "cursor-agent"
-name = "Cursor Agent"
+name = "Cursor CLI"
 description = "Cursor Agent CLI harness driver"
 
 [exec]
 command = ["hmz-harnessdriver-builtin", "cursor-agent"]
+
+[driver]
+aliases = ["cursor-cli"]

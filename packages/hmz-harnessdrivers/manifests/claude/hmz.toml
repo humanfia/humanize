@@ -6,3 +6,6 @@ description = "Anthropic Claude Code CLI harness driver"
 
 [exec]
 command = ["hmz-harnessdriver-builtin", "claude"]
+
+[driver]
+aliases = ["claude-code"]

@@ -1,7 +1,7 @@
 format = "1"
 type = "harness-driver"
 id = "litellm"
-name = "LiteLLM Direct"
+name = "LiteLLM"
 description = "Direct LLM HTTP API harness driver"
 
 [exec]

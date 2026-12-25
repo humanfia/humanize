@@ -1,7 +1,7 @@
 format = "1"
 type = "harness-driver"
 id = "pi"
-name = "Pi Coding Agent"
+name = "Pi"
 description = "Pi Coding Agent CLI harness driver"
 
 [exec]

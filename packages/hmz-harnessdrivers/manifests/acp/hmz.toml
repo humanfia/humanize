@@ -1,7 +1,7 @@
 format = "1"
 type = "harness-driver"
 id = "acp"
-name = "ACP"
+name = "Agent Client Protocol"
 description = "Agent Client Protocol harness driver"
 
 [exec]

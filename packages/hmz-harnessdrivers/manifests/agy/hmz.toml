@@ -1,8 +1,11 @@
 format = "1"
 type = "harness-driver"
 id = "agy"
-name = "Agy"
+name = "Antigravity"
 description = "Agy CLI harness driver"
 
 [exec]
 command = ["hmz-harnessdriver-builtin", "agy"]
+
+[driver]
+aliases = ["antigravity"]

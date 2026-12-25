@@ -2402,7 +2402,6 @@ name = "hmz-envdrivers"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "serde",
  "serde_json",
  "tempfile",
  "toml 0.8.23",
@@ -2414,7 +2413,6 @@ name = "hmz-harnessdrivers"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "serde",
  "serde_json",
  "tempfile",
  "toml 0.8.23",

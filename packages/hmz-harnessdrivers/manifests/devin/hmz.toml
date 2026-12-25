@@ -6,3 +6,6 @@ description = "Devin CLI harness driver"
 
 [exec]
 command = ["hmz-harnessdriver-builtin", "devin"]
+
+[driver]
+aliases = ["devin-cli"]

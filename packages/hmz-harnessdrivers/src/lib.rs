@@ -40,21 +40,21 @@ pub fn is_opencode_family(id: &str) -> bool {
 
 pub fn driver_describe(id: &str) -> Value {
     let (display_name, cli, family, supports_fork, supports_adopt) = match id {
-        "acp" => ("ACP", "acp", "acp", true, false),
-        "agy" => ("Agy", "agy", "agy", false, false),
+        "acp" => ("Agent Client Protocol", "acp", "acp", true, false),
+        "agy" => ("Antigravity", "agy", "agy", false, false),
         "claude" => ("Claude Code", "claude", "claude", true, true),
         "codex" => ("Codex", "codex", "codex", true, true),
-        "cursor-agent" => ("Cursor Agent", "cursor-agent", "cursor", true, true),
+        "cursor-agent" => ("Cursor CLI", "cursor-agent", "cursor", true, true),
         "devin" => ("Devin CLI", "devin", "devin", false, false),
-        "dsh" => ("DSH", "dsh", "dsh", false, false),
-        "grok" => ("Grok CLI", "grok", "grok", false, false),
+        "dsh" => ("DeepSeek Harness", "dsh", "dsh", false, false),
+        "grok" => ("Grok Build", "grok", "grok", false, false),
         "kimi" => ("Kimi Code", "kimi", "kimi", false, false),
-        "litellm" => ("LiteLLM Direct", "litellm", "api", true, false),
+        "litellm" => ("LiteLLM", "litellm", "api", true, false),
         "mcode" => ("MiniMax Code", "mcode", "mcode", true, true),
         "mimo" => ("MiMo Code", "mimo", "opencode", true, true),
         "omp" => ("Oh My Pi", "omp", "pi", true, false),
         "opencode" => ("OpenCode", "opencode", "opencode", true, true),
-        "pi" => ("Pi Coding Agent", "pi", "pi", true, false),
+        "pi" => ("Pi", "pi", "pi", true, false),
         "qwen" => ("Qwen Code", "qwen", "qwen", false, false),
         _ => unreachable!(),
     };
