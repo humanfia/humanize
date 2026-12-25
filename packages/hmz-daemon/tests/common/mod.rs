@@ -1,6 +1,9 @@
 //! Shared black-box harness: an isolated home, the real binary, and an NDJSON client.
 #![allow(dead_code)]
 
+mod contract;
+
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -65,6 +68,10 @@ impl IsolatedEnv {
         c
     }
 
+    pub fn runtime(&self) -> &Path {
+        &self.runtime
+    }
+
     pub fn sock(&self) -> PathBuf {
         self.runtime.join("hmz").join("daemon.sock")
     }
@@ -120,10 +127,19 @@ impl Drop for DaemonGuard {
     }
 }
 
+/// Where the doubles of this directory's neighbour `doubles` are.
+pub fn double(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/doubles")
+        .join(name)
+}
+
 pub struct RpcClient {
     pub reader: BufReader<UnixStream>,
     writer: UnixStream,
     next_id: u64,
+    /// Every notification heard, in order, not taken by [`RpcClient::next`] yet.
+    told: VecDeque<Value>,
 }
 
 impl RpcClient {
@@ -137,6 +153,7 @@ impl RpcClient {
             reader: BufReader::new(stream),
             writer,
             next_id: 1,
+            told: VecDeque::new(),
         }
     }
 
@@ -166,9 +183,35 @@ impl RpcClient {
         loop {
             let msg = self.read_json();
             if msg.get("id").and_then(Value::as_u64) == Some(id) {
+                contract::answered(method, &msg);
                 return msg;
             }
+            if msg.get("method").is_some() {
+                contract::told(&msg);
+                self.told.push_back(msg);
+            }
         }
+    }
+
+    /// The next notification, or None where none comes for as long as this reads at all.
+    pub fn next(&mut self) -> Option<Value> {
+        if let Some(told) = self.told.pop_front() {
+            return Some(told);
+        }
+        let mut line = String::new();
+        let read = self.reader.read_line(&mut line).unwrap_or(0);
+        (read > 0).then(|| {
+            let said = serde_json::from_str(&line).unwrap();
+            contract::told(&said);
+            said
+        })
+    }
+
+    /// The result of a call that is not refused.
+    pub fn does(&mut self, method: &str, params: Value) -> Value {
+        let said = self.call(method, params);
+        assert!(said.get("result").is_some(), "{method}: {said}");
+        said["result"].clone()
     }
 
     pub fn hello(&mut self) -> Value {

@@ -1,0 +1,307 @@
+//! One coding agent -- harness, account, model, effort -- and the conversations opened of it.
+//!
+//! The engine, a chat, a side question and Ai-chan each drive one through [`AgentDriver`],
+//! whichever process its harness driver runs in and whichever route of its nous a turn takes.
+//! The kinds, permissions, hooks and commands are those of `protocol/harnessdriver`.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
+
+use async_trait::async_trait;
+use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
+use hmz_wire::harness::{Kept, NativeCommand, Permission};
+use serde_json::{Map, Value};
+
+use super::env::Placement;
+use super::failure::Failure;
+use super::money::{Usage, UsageSink};
+
+/// One skill a session is given: its name, and its directory on this machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skill {
+    pub name: String,
+    pub at: PathBuf,
+}
+
+/// What remains for one turn to spend, every budget it runs under taken together.
+///
+/// A turn reaching a limit that is not graceful is cut off at once and fails with the leaf of
+/// `BudgetExceeded` for it; one reaching a graceful limit runs to its end.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Limits {
+    pub cost: Option<f64>,
+    pub output_tokens: Option<u64>,
+    pub deadline: Option<Instant>,
+    pub cost_graceful: bool,
+    pub output_tokens_graceful: bool,
+    pub deadline_graceful: bool,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            cost: None,
+            output_tokens: None,
+            deadline: None,
+            cost_graceful: true,
+            output_tokens_graceful: true,
+            deadline_graceful: true,
+        }
+    }
+}
+
+/// One turn, as a session is asked for it.
+#[derive(Debug, Clone, Default)]
+pub struct TurnRequest {
+    pub prompt: String,
+    /// The JSON Schema the answer is a value of, or None for text.
+    pub output_schema: Option<Value>,
+    pub limits: Limits,
+    /// Whether the prompt is a line for the harness's own prompt: a command of it.
+    pub native: bool,
+    /// The effort of this turn alone, in the harness's own words.
+    pub effort: Option<String>,
+}
+
+/// What a turn answered.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
+    Text(String),
+    /// A value of the schema asked for, as the harness said it: checked by whoever asked.
+    Value(Value),
+}
+
+impl Answer {
+    pub fn text(self) -> String {
+        match self {
+            Self::Text(text) => text,
+            Self::Value(value) => value.to_string(),
+        }
+    }
+}
+
+/// A tool a session is offered: a flow's reflective tool, or one of Ai-chan's.
+#[derive(Clone)]
+pub struct Tool {
+    pub name: String,
+    pub description: String,
+    /// The JSON Schema of its arguments.
+    pub parameters: Value,
+    /// Offered as a program on the agent's PATH, rather than over MCP.
+    pub cli: bool,
+    pub call: Arc<dyn ToolCall>,
+}
+
+/// What carries a tool's call out.
+#[async_trait]
+pub trait ToolCall: Send + Sync {
+    /// Answers a call: what the tool says and whether it failed. `asked` is the arguments of a
+    /// call over MCP, or `{argv, stdin, cwd}` of a program's.
+    async fn call(&self, asked: Map<String, Value>) -> Result<ToolAnswer, Failure>;
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ToolAnswer {
+    pub out: String,
+    pub err: String,
+    /// The exit status of a program; anything but 0 is a call that failed.
+    pub status: i32,
+}
+
+/// What answers one moment of a session.
+#[async_trait]
+pub trait Hook: Send + Sync {
+    async fn fire(
+        &self,
+        session: Arc<dyn AgentSession>,
+        moment: Moment,
+    ) -> Result<Verdict, Failure>;
+}
+
+/// The hooks hung on one agent. Shared: one hung while a session is open counts from then on.
+#[derive(Default)]
+pub struct HookTable(Mutex<HashMap<HookKind, Arc<dyn Hook>>>);
+
+impl HookTable {
+    /// Hangs a hook on a moment in place of the one there, or takes it down.
+    pub fn set(&self, kind: HookKind, hook: Option<Arc<dyn Hook>>) {
+        let mut hung = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match hook {
+            Some(hook) => hung.insert(kind, hook),
+            None => hung.remove(&kind),
+        };
+    }
+
+    pub fn get(&self, kind: HookKind) -> Option<Arc<dyn Hook>> {
+        let hung = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        hung.get(&kind).cloned()
+    }
+
+    /// Every moment with a hook on it.
+    pub fn kinds(&self) -> Vec<HookKind> {
+        let hung = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        hung.keys().copied().collect()
+    }
+}
+
+/// What an agent said as it worked, `begins` to `ends`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Said {
+    /// `begins`, `ends`, `result` and `failed`, which bracket a turn, or a kind of the
+    /// contract's `Event`.
+    pub kind: String,
+    pub text: String,
+    /// The CLI's id of the subagent it is about, or "".
+    pub whose: String,
+    /// Of `result`: the tokens the turn spent, by the model that served them.
+    pub tokens: Map<String, Value>,
+    /// Of `result`: the same by kind.
+    pub spent: Map<String, Value>,
+    /// Of `result`: what they came to, and as a person reads it; None and "" where not known.
+    pub cost: Option<f64>,
+    pub money: String,
+}
+
+/// What a session is, to whoever follows the run it was opened in.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Opened {
+    /// The role it was opened for.
+    pub role: String,
+    /// What the run calls the agent.
+    pub agent: String,
+    /// The harness, as an `-a` spells it.
+    pub cli: String,
+    pub model: String,
+    pub provider: String,
+    /// The kinds of token its harness counts, sorted.
+    pub counts: Vec<String>,
+    pub forks: bool,
+    /// Where its conversations are kept, laid out as its CLI lays out its home, or "".
+    pub kept: String,
+    /// Where it works, or None for one that works nowhere.
+    pub placement: Option<Placement>,
+    /// Where its harness ran, for work on another machine: `local`, `env` or a machine; or "".
+    pub harness: String,
+}
+
+/// Whoever follows the sessions of a run as they work.
+///
+/// Told in the order things happen, from whichever task they happen on: only [`Watch::waiting`]
+/// may wait.
+#[async_trait]
+pub trait Watch: Send + Sync {
+    /// A session was opened, before its first turn.
+    fn opened(&self, session: &Arc<dyn AgentSession>, about: &Opened);
+
+    /// A session said something.
+    fn said(&self, session: &Arc<dyn AgentSession>, said: &Said);
+
+    /// A session was closed: it says nothing more.
+    fn closed(&self, _session: &Arc<dyn AgentSession>) {}
+
+    /// What people said meanwhile that the turn about to start is to be told too, asked once per
+    /// turn before its `begins`: each goes after the prompt, a blank line between.
+    async fn waiting(&self, _session: &Arc<dyn AgentSession>) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// Nobody.
+pub struct Unwatched;
+
+#[async_trait]
+impl Watch for Unwatched {
+    fn opened(&self, _session: &Arc<dyn AgentSession>, _about: &Opened) {}
+    fn said(&self, _session: &Arc<dyn AgentSession>, _said: &Said) {}
+}
+
+/// What one conversation is opened with.
+#[derive(Clone)]
+pub struct Opening {
+    /// The role it is opened for, which its [`Opened`] says.
+    pub role: String,
+    pub placement: Placement,
+    pub permission: Permission,
+    pub skills: Vec<Skill>,
+    pub hooks: Arc<HookTable>,
+    pub tools: Vec<Tool>,
+    /// The session of the same driver it is a fork of.
+    pub fork_of: Option<Arc<dyn AgentSession>>,
+    /// The kept conversation it goes on from.
+    pub carry_on: Option<Kept>,
+    /// The run's own directory, under which each CLI keeps its conversations.
+    pub sessions: PathBuf,
+    /// The agent's memory across the sessions of its role, or None for none.
+    pub memory: Option<PathBuf>,
+    pub watch: Arc<dyn Watch>,
+    /// Where the session is written down as its CLI names it.
+    pub record: Arc<dyn super::record::Record>,
+}
+
+/// One conversation with a coding agent.
+///
+/// A session takes one turn at a time; a second asked meanwhile waits its turn.
+#[async_trait]
+pub trait AgentSession: Send + Sync {
+    /// What its CLI calls the conversation, or None before it has said.
+    fn id(&self) -> Option<String>;
+
+    /// Everything its turns have spent, up to now.
+    fn usage(&self) -> Usage;
+
+    /// Takes one turn, walking the agent's nous. Dropped before it answers, it is interrupted.
+    async fn turn(&self, request: TurnRequest, sink: Arc<dyn UsageSink>)
+    -> Result<Answer, Failure>;
+
+    /// Puts words into the turn in flight; `queued` for them to wait until it can take them.
+    async fn steer(&self, text: &str, queued: bool) -> Result<(), Failure>;
+
+    /// Copies the conversation as it stands under `sessions`, for another session to carry on.
+    async fn keep(&self, sessions: &Path) -> Result<Kept, Failure>;
+
+    /// Has the next turn work somewhere else, and says whether the conversation was given
+    /// another id for it.
+    async fn relocate(&self, placement: Placement) -> Result<bool, Failure>;
+
+    /// The lines its harness's own prompt takes.
+    async fn natives(&self) -> Vec<NativeCommand>;
+
+    /// The model and effort it now runs at, which a native command may have changed.
+    fn runs_at(&self) -> (String, String);
+
+    /// Stops the turn in flight, if any, which then fails.
+    fn interrupt(&self);
+
+    /// Ends the session, interrupting a turn in flight. Again, it does nothing.
+    async fn close(&self);
+}
+
+/// One coding agent, which sessions are opened of.
+#[async_trait]
+pub trait AgentDriver: Send + Sync {
+    /// What the run calls it.
+    fn name(&self) -> &str;
+    /// The harness, by its driver's id.
+    fn harness(&self) -> &str;
+    fn model(&self) -> &str;
+    /// The effort in the harness's own words, or "" for its default.
+    fn effort(&self) -> &str;
+    /// The account its turns run as, or "" for whoever this machine's CLI is signed in as.
+    fn provider(&self) -> &str;
+    /// The agent mixins it serves, as `hmz.toml`'s `agent-mixins` spells them.
+    fn capabilities(&self) -> BTreeSet<String>;
+    /// How its harness takes a flow's own tools: `mcp`, `cli`, both or neither.
+    fn reflective(&self) -> BTreeSet<String>;
+    /// Whether its turns work in an environment at all.
+    fn needs_environment(&self) -> bool {
+        true
+    }
+
+    /// Opens a conversation. The leaf of `HarnessError` says why one cannot be.
+    async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure>;
+
+    /// Closes every session still open. Again, it does nothing.
+    async fn close(&self);
+}

@@ -1,358 +1,207 @@
-//! Unix socket listeners (`daemon.sock`, `ingress.sock`, `ai-*.sock`), lifecycle locking,
-//! `daemon.json` publication, double-fork daemonization, and `runner` entrypoint.
+//! The daemon itself: its sockets, its record, and how long it stays.
 
 use std::fs;
-use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::io::FromRawFd;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use anyhow::{Context, bail};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::io::AsyncReadExt;
 use tokio::net::{UnixListener, UnixStream};
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::Semaphore;
 
 use crate::api::DaemonApp;
-use crate::places::{FileLock, Places, atomic_write, ensure_private_dir};
-use crate::rpc::{IngressPreamble, PROTOCOL_VERSION, RpcError, SessionIdentity, format_response};
-use crate::store::secrets::is_valid_device_secret;
+use crate::places::{FileLock, Places, atomic_write};
+use crate::rpc::PROTOCOL_VERSION;
+use crate::session::{Carried, Sessions};
+use crate::store::secrets;
 
-const MAX_INGRESS_CONNS: usize = 64;
-const INGRESS_PREAMBLE_TIMEOUT: Duration = Duration::from_secs(30);
-const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
+/// How many connections of untrusted carriers may be saying who they are at once, for how long
+/// each may, and how long a line it says it in.
+const INGRESS_PENDING: usize = 64;
+const INGRESS_PATIENCE: Duration = Duration::from_secs(30);
+const INGRESS_LINE: usize = 1024;
 
-/// Run the daemon in the foreground (`hmz-daemon run`), optionally signaling a ready FD.
-pub async fn run_foreground(ready_fd: Option<i32>) -> anyhow::Result<()> {
+/// How long the daemon stays with nobody left, and with nobody ever come.
+const LINGERING: Duration = Duration::from_secs(2);
+const GRACE: Duration = Duration::from_secs(60);
+const TICK: Duration = Duration::from_millis(100);
+
+/// Serves this machine until it is told to stop, or, where not `kept`, until nobody is left.
+/// `ready` is called once it listens and has taken on the runners left running.
+pub async fn serves(kept: bool, ready: impl FnOnce()) -> anyhow::Result<()> {
+    let mut terminated = signal(SignalKind::terminate())?;
+    let mut interrupted = signal(SignalKind::interrupt())?;
+    let _hangups = signal(SignalKind::hangup())?;
+
     let places = Places::resolve();
-    ensure_private_dir(&places.machine)?;
-    ensure_private_dir(&places.config)?;
-    ensure_private_dir(&places.data)?;
-    ensure_private_dir(&places.state)?;
-    ensure_private_dir(&places.cache)?;
-
-    let _lock = FileLock::exclusive(&places.daemon_lock())?;
-
-    let daemon_sock = places.daemon_sock();
-    let ingress_sock = places.ingress_sock();
-    let _ = fs::remove_file(&daemon_sock);
-    let _ = fs::remove_file(&ingress_sock);
-
-    let daemon_listener = UnixListener::bind(&daemon_sock)?;
-    fs::set_permissions(&daemon_sock, fs::Permissions::from_mode(0o600))?;
-
-    let ingress_listener = UnixListener::bind(&ingress_sock)?;
-    fs::set_permissions(&ingress_sock, fs::Permissions::from_mode(0o600))?;
-
-    // Publish schema-conformant `daemon.json` (`protocol/daemon/schemas/daemon-record.schema.json`)
-    let record = json!({
-        "pid": std::process::id(),
-        "started": crate::store::secrets::utc_stamp(),
-        "protocol": PROTOCOL_VERSION,
-        "version": env!("CARGO_PKG_VERSION"),
-        "socket": daemon_sock.to_string_lossy(),
-        "ingress": ingress_sock.to_string_lossy(),
-    });
-    let rec_bytes = serde_json::to_vec_pretty(&record)?;
-    atomic_write(&places.daemon_json(), &rec_bytes, 0o600)?;
-
-    // Signal readiness to spawning parent when launched via `daemon --ready-fd N`
-    if let Some(fd) = ready_fd {
-        notify_ready_fd(fd);
-    }
-
-    let app = DaemonApp::new(places.clone());
-    let ingress_sem = Arc::new(Semaphore::new(MAX_INGRESS_CONNS));
-
-    let app_local = app.clone();
-    let local_task = tokio::spawn(async move {
-        while let Ok((stream, _)) = daemon_listener.accept().await {
-            let app = app_local.clone();
-            tokio::spawn(async move {
-                handle_connection(app, stream, false).await;
-            });
-        }
-    });
-
-    let app_ingress = app.clone();
-    let ingress_task = tokio::spawn(async move {
-        while let Ok((stream, _)) = ingress_listener.accept().await {
-            let Ok(permit) = ingress_sem.clone().try_acquire_owned() else {
-                drop(stream);
-                continue;
-            };
-            let app = app_ingress.clone();
-            tokio::spawn(async move {
-                let _permit = permit;
-                handle_connection(app, stream, true).await;
-            });
-        }
-    });
-
-    wait_for_shutdown_signal().await;
-
-    local_task.abort();
-    ingress_task.abort();
-
-    let _ = fs::remove_file(&daemon_sock);
-    let _ = fs::remove_file(&ingress_sock);
-    let _ = fs::remove_file(places.daemon_json());
-
-    Ok(())
-}
-
-/// Detach into a background daemon via POSIX double-fork (`hmz-daemon daemon --ready-fd N`).
-pub fn run_detached(ready_fd: Option<i32>) -> anyhow::Result<()> {
-    #[cfg(unix)]
-    {
-        // Safety: standard POSIX double-fork before starting Tokio runtime (single-threaded here).
-        unsafe {
-            let pid1 = libc::fork();
-            if pid1 < 0 {
-                anyhow::bail!("fork failed");
-            }
-            if pid1 > 0 {
-                std::process::exit(0);
-            }
-            if libc::setsid() < 0 {
-                std::process::exit(1);
-            }
-            let pid2 = libc::fork();
-            if pid2 < 0 {
-                std::process::exit(1);
-            }
-            if pid2 > 0 {
-                std::process::exit(0);
-            }
-        }
-    }
-
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()?;
-    rt.block_on(run_foreground(ready_fd))
-}
-
-/// Run an isolated workspace host runner (`hmz-daemon runner --workspace P --slot S --ready-fd N`).
-pub async fn run_runner(
-    workspace: String,
-    slot: String,
-    ready_fd: Option<i32>,
-) -> anyhow::Result<()> {
-    let places = Places::resolve();
-    ensure_private_dir(&places.machine.join("hosts"))?;
-    let rec = json!({
-        "workspace": workspace,
-        "slot": slot,
-        "pid": std::process::id(),
-        "started": crate::store::secrets::utc_stamp(),
-        "protocol": PROTOCOL_VERSION,
-    });
-    let rec_path = places.host_record(&workspace, &slot);
-    atomic_write(&rec_path, &serde_json::to_vec_pretty(&rec)?, 0o600)?;
-
-    // Register with parent daemon if reachable on daemon.sock
-    if let Ok(stream) = UnixStream::connect(places.daemon_sock()).await {
-        let (_r, mut w) = stream.into_split();
-        let hello = json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "session.hello",
-            "params": {
-                "protocol": PROTOCOL_VERSION,
-                "client": { "name": "hmz-runner", "kind": "runner" }
-            }
-        });
-        let reg = json!({
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "runners.hello",
-            "params": {
-                "workspace": workspace,
-                "slot": slot,
-                "pid": std::process::id(),
-                "started": crate::store::secrets::utc_stamp(),
-                "protocol": PROTOCOL_VERSION,
-                "version": env!("CARGO_PKG_VERSION"),
-            }
-        });
-        let _ = w.write_all(hello.to_string().as_bytes()).await;
-        let _ = w.write_all(b"\n").await;
-        let _ = w.write_all(reg.to_string().as_bytes()).await;
-        let _ = w.write_all(b"\n").await;
-        let _ = w.flush().await;
-    }
-
-    if let Some(fd) = ready_fd {
-        notify_ready_fd(fd);
-    }
-
-    wait_for_shutdown_signal().await;
-    let _ = fs::remove_file(&rec_path);
-    Ok(())
-}
-
-async fn handle_connection(app: Arc<DaemonApp>, stream: UnixStream, is_ingress: bool) {
-    // Same-UID peercred check on Unix sockets.
-    if let Ok(cred) = stream.peer_cred() {
-        let my_uid = nix::unistd::geteuid().as_raw();
-        if cred.uid() != my_uid {
-            return;
-        }
-    }
-
-    let (r, mut w) = stream.into_split();
-    let mut reader = BufReader::new(r);
-    let mut buf = Vec::with_capacity(4096);
-
-    // Watched from before the secret is looked up, so one revoked in between is not missed.
-    let mut rev_rx = app.secret_revocation_tx.subscribe();
-
-    // Ingress connections MUST begin with the mandatory downgrade preamble (`REQ-DAEMON-004`).
-    let session = if is_ingress {
-        let read_fut = reader.read_until(b'\n', &mut buf);
-        let Ok(Ok(n)) = tokio::time::timeout(INGRESS_PREAMBLE_TIMEOUT, read_fut).await else {
-            return;
-        };
-        if n == 0 || buf.len() > MAX_LINE_BYTES {
-            return;
-        }
-        let Ok(preamble) = serde_json::from_slice::<IngressPreamble>(&buf) else {
-            return;
-        };
-        if preamble.trusted || !is_valid_device_secret(&app.places.secrets_json(), &preamble.device)
-        {
-            return;
-        }
-        SessionIdentity::downgraded(preamble.device)
-    } else {
-        SessionIdentity::trusted_local()
+    places.ensure_dirs()?;
+    let Some(_lock) = FileLock::try_exclusive(&places.daemon_lock())? else {
+        let record = crate::hosts::recorded(&places.daemon_json());
+        bail!("a daemon is already running (pid {})", record["pid"]);
     };
+    let bound = Bound::new(&places)?;
+    let app = DaemonApp::new(places.clone());
+    tokio::spawn(accepts(app.clone(), bound.listen(&places.daemon_sock())?));
+    tokio::spawn(ingress(app.clone(), bound.listen(&places.ingress_sock())?));
+    let record = json!({
+        "pid": std::process::id(), "started": secrets::utc_stamp(),
+        "kind": "daemon", "protocol": PROTOCOL_VERSION,
+    });
+    let record = serde_json::to_vec_pretty(&record)?;
+    atomic_write(&places.daemon_json(), &record, 0o600)?;
 
+    let serving = async {
+        app.hosts.adopted().await;
+        ready();
+        if kept {
+            std::future::pending::<()>().await;
+        }
+        deserted(&app).await;
+    };
+    tokio::select! {
+        () = serving => {}
+        _ = terminated.recv() => {}
+        _ = interrupted.recv() => {
+            // Another is somebody at a terminal cutting the stopping short.
+            tokio::spawn(async move {
+                interrupted.recv().await;
+                std::process::exit(0);
+            });
+        }
+    }
+    app.hosts.release_all();
+    for session in app.sessions.listed() {
+        session.close();
+    }
+    Ok(())
+}
+
+/// Waits until nobody is served and no host is held, and have not been for a while.
+async fn deserted(app: &DaemonApp) {
+    let began = Instant::now();
     loop {
-        buf.clear();
-        let read_res = tokio::select! {
-            res = reader.read_until(b'\n', &mut buf) => res,
-            rev = rev_rx.recv(), if !session.trusted => {
-                match rev {
-                    Ok(name) if name != session.device => continue,
-                    // Its own, or some were missed and it may have been among them.
-                    _ => break,
-                }
+        tokio::time::sleep(TICK).await;
+        if let ((Some(sessions), served), (Some(hosts), held)) =
+            (app.sessions.alone(), app.hosts.alone())
+        {
+            let alone = sessions.min(hosts);
+            if (served || held) && alone > LINGERING || began.elapsed() > GRACE && alone > GRACE {
+                return;
             }
-        };
-        let Ok(n) = read_res else {
-            break;
-        };
-        if n == 0 {
-            break;
         }
-        if buf.len() > MAX_LINE_BYTES {
-            let line = format!(
-                "{}\n",
-                format_response(
-                    Value::Null,
-                    Err(RpcError::new(413, "Request line too large."))
-                )
-            );
-            let _ = w.write_all(line.as_bytes()).await;
-            let _ = w.flush().await;
-            break;
+    }
+}
+
+/// The files a daemon that runs has, taken away as it goes.
+struct Bound(Places);
+
+impl Bound {
+    fn new(places: &Places) -> anyhow::Result<Self> {
+        let bound = Self(places.clone());
+        bound.clears();
+        Ok(bound)
+    }
+
+    fn listen(&self, at: &Path) -> anyhow::Result<UnixListener> {
+        let listener = UnixListener::bind(at).with_context(|| format!("bind {}", at.display()))?;
+        fs::set_permissions(at, fs::Permissions::from_mode(0o600))?;
+        Ok(listener)
+    }
+
+    fn clears(&self) {
+        for one in [
+            self.0.daemon_sock(),
+            self.0.ingress_sock(),
+            self.0.daemon_json(),
+        ] {
+            let _ = fs::remove_file(one);
         }
-        let trimmed = std::str::from_utf8(&buf).unwrap_or("").trim();
-        if trimmed.is_empty() {
+    }
+}
+
+impl Drop for Bound {
+    fn drop(&mut self) {
+        self.clears();
+    }
+}
+
+/// Whether a connection is of this user's own process.
+fn ours(stream: &UnixStream) -> bool {
+    let uid = nix::unistd::geteuid().as_raw();
+    stream.peer_cred().is_ok_and(|one| one.uid() == uid)
+}
+
+/// The next connection; one that fails, as for want of descriptors, is tried again in a while.
+async fn accepted(listener: &UnixListener) -> UnixStream {
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) if ours(&stream) => return stream,
+            Ok(_) => {}
+            Err(_) => tokio::time::sleep(TICK).await,
+        }
+    }
+}
+
+async fn accepts(app: Arc<DaemonApp>, listener: UnixListener) {
+    loop {
+        let stream = accepted(&listener).await;
+        Sessions::admit(&app, stream.into_split(), Carried::local(), || true);
+    }
+}
+
+async fn ingress(app: Arc<DaemonApp>, listener: UnixListener) {
+    let pending = Arc::new(Semaphore::new(INGRESS_PENDING));
+    loop {
+        let stream = accepted(&listener).await;
+        let Ok(permit) = pending.clone().try_acquire_owned() else {
             continue;
-        }
-        let req: Value = match serde_json::from_str(trimmed) {
-            Ok(v) => v,
-            Err(_) => {
-                let line = format!(
-                    "{}\n",
-                    format_response(Value::Null, Err(RpcError::parse_error()))
-                );
-                if w.write_all(line.as_bytes()).await.is_err() {
-                    break;
-                }
-                let _ = w.flush().await;
-                continue;
-            }
         };
-
-        let id = req.get("id").cloned();
-        let jsonrpc = req.get("jsonrpc").and_then(Value::as_str);
-        let method = req.get("method").and_then(Value::as_str);
-        if jsonrpc != Some("2.0") || method.is_none() {
-            if let Some(req_id) = id {
-                let line = format!(
-                    "{}\n",
-                    format_response(
-                        req_id,
-                        Err(RpcError::invalid_request("Invalid JSON-RPC 2.0 request."))
-                    )
-                );
-                if w.write_all(line.as_bytes()).await.is_err() {
-                    break;
-                }
-                let _ = w.flush().await;
-            }
-            continue;
-        }
-
-        let method = method.unwrap();
-        let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
-        let outcome = app.dispatch(&session, method, &params).await;
-
-        if let Some(req_id) = id {
-            let reply = format!("{}\n", format_response(req_id, outcome));
-            if w.write_all(reply.as_bytes()).await.is_err() {
-                break;
-            }
-            if w.flush().await.is_err() {
-                break;
-            }
-        }
+        let app = app.clone();
+        tokio::spawn(async move {
+            downgraded(&app, stream).await;
+            drop(permit);
+        });
     }
 }
 
-fn notify_ready_fd(fd: i32) {
-    #[cfg(unix)]
-    unsafe {
-        let mut f = fs::File::from_raw_fd(fd);
-        let _ = writeln!(f, "listening");
-        let _ = f.flush();
-    }
+/// What a carrier says of the client it carries, ahead of anything that client says.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Preamble {
+    trusted: bool,
+    device: String,
 }
 
-async fn wait_for_shutdown_signal() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        let mut sigterm = signal(SignalKind::terminate()).ok();
-        let mut sigint = signal(SignalKind::interrupt()).ok();
-        tokio::select! {
-            _ = async {
-                if let Some(ref mut s) = sigterm {
-                    s.recv().await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            } => {}
-            _ = async {
-                if let Some(ref mut s) = sigint {
-                    s.recv().await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            } => {}
+/// Takes on a client its carrier vouched for as the device of a secret, and nothing more
+/// (REQ-DAEMON-004); the connection is dropped where it did not.
+async fn downgraded(app: &Arc<DaemonApp>, mut stream: UnixStream) {
+    let mut said = Vec::new();
+    let reads = async {
+        // A byte at a time: what follows the line is the client's.
+        while said.last() != Some(&b'\n') && said.len() < INGRESS_LINE {
+            said.push(stream.read_u8().await.ok()?);
         }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
-}
-
-pub fn ensure_clean_socket(path: &Path) {
-    let _ = fs::remove_file(path);
+        serde_json::from_slice::<Preamble>(&said).ok()
+    };
+    let Ok(Some(preamble)) = tokio::time::timeout(INGRESS_PATIENCE, reads).await else {
+        return;
+    };
+    let held = app.places.secrets_json();
+    let device = preamble.device;
+    let Some(identity) = secrets::identity(&held, &device).filter(|_| !preamble.trusted) else {
+        return;
+    };
+    let carried = Carried {
+        device: device.clone(),
+        identity: identity.clone(),
+        reach: None,
+    };
+    Sessions::admit(app, stream.into_split(), carried, || {
+        secrets::identity(&held, &device).as_deref() == Some(&identity)
+    });
 }

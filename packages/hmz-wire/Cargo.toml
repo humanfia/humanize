@@ -1,0 +1,28 @@
+# The wires hmz-daemon speaks with its clients, its runners and its plugins: framing, a two-way
+# JSON-RPC 2.0 peer, blobs, and the types of the flow, harness-driver and env-driver contracts.
+
+[package]
+name = "hmz-wire"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "hmz_wire"
+path = "src/lib.rs"
+
+[dependencies]
+base64 = "0.23"
+hex = "0.4"
+rand = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+tokio = { version = "1", features = ["rt", "io-util", "macros", "sync", "time"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+jsonschema = { version = "0.48", default-features = false }
+proptest = { version = "1", default-features = false, features = ["std"] }
+tokio = { version = "1", features = ["rt-multi-thread", "test-util"] }

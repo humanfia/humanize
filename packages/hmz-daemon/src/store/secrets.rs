@@ -4,10 +4,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use hmac::{Hmac, KeyInit, Mac};
 use rand::RngExt;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::Sha256;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -89,11 +91,26 @@ pub fn write_secrets(path: &Path, map: &SecretsMap) -> Result<(), RpcError> {
     atomic_write(path, &bytes, 0o600).map_err(|e| RpcError::internal(e.to_string()))
 }
 
-pub fn is_valid_device_secret(path: &Path, device: &str) -> bool {
-    if !valid_secret_name(device) {
-        return false;
+/// The PSK identity of the secret held under a name: hex of `HMAC-SHA256(s, "hmz id")[:16]`.
+/// None where none is held, or the secrets cannot be read.
+pub fn identity(path: &Path, name: &str) -> Option<String> {
+    if !valid_secret_name(name) {
+        return None;
     }
-    read_secrets(path).is_ok_and(|map| map.contains_key(device))
+    let held = read_secrets(path).ok()?;
+    let (mut raw, mut held_bits, mut bits) = (Vec::new(), 0u32, 0);
+    for said in held.get(name)?.secret.bytes().filter(|one| *one != b'-') {
+        let digit = BASE32_ALPHABET.iter().position(|one| *one == said)?;
+        held_bits = (held_bits << 5) | digit as u32;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            raw.push((held_bits >> bits) as u8);
+        }
+    }
+    let mut mac = Hmac::<Sha256>::new_from_slice(&raw).ok()?;
+    mac.update(b"hmz id");
+    Some(hex::encode(&mac.finalize().into_bytes()[..16]))
 }
 
 pub fn list(path: &Path) -> RpcResult {

@@ -1,0 +1,148 @@
+//! What opens agents and environments, and what they are kept and charged by.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+use async_trait::async_trait;
+use hmz_wire::harness::{Account, Usage as Tokens};
+use serde_json::Value;
+use tokio::sync::mpsc;
+
+use super::agent::AgentDriver;
+use super::env::EnvDriver;
+use super::failure::Failure;
+use super::money::Counting;
+
+/// How an agent is to be driven, beyond what its spec says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Driving {
+    /// What the run calls it, or "" for a name of its own.
+    pub name: String,
+    /// Whether the harness's own memory across sessions is left on.
+    pub memory: bool,
+    /// What puts its fence up, or "" for what the settings choose.
+    pub fence: String,
+}
+
+/// Opens agents.
+#[async_trait]
+pub trait Agents: Send + Sync {
+    /// The agent an `-a` spells: refused where it cannot be read, or its account is not saved.
+    async fn open(&self, spec: &str, driving: Driving) -> Result<Arc<dyn AgentDriver>, Failure>;
+}
+
+/// Opens environments.
+#[async_trait]
+pub trait Envs: Send + Sync {
+    /// A directory of this machine.
+    async fn local(&self, workdir: &Path) -> Result<Arc<dyn EnvDriver>, Failure>;
+    /// The environment an `-e` spells.
+    async fn open(&self, spec: &str) -> Result<Arc<dyn EnvDriver>, Failure>;
+}
+
+/// The accounts agents run as.
+pub trait Accounts: Send + Sync {
+    /// The account of a harness by its name, or None where none is saved under it.
+    fn find(&self, harness: &str, name: &str) -> Result<Option<Account>, Failure>;
+}
+
+/// One route a turn is taken at: a harness, an account, a model and an effort.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Route {
+    /// The nous it is a route of, by the name the book gives it.
+    pub nous: String,
+    pub harness: String,
+    pub provider: String,
+    pub model: String,
+    pub effort: String,
+}
+
+/// What a walk through a nous comes to next.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Take(Route),
+    Wait(Duration),
+    /// Every way is tried: the last failure is the turn's.
+    Spent,
+}
+
+/// One turn's walk through a nous.
+pub trait Walk: Send {
+    /// Where to go, after an attempt that failed with `fault`, or None for the first.
+    /// `skipped` for a route given up before anything was asked of it.
+    fn next(&mut self, fault: Option<&str>, skipped: bool) -> Step;
+    /// The turn landed on the last route given.
+    fn landed(&mut self);
+}
+
+/// The nous book, as a run read it when it started.
+pub trait Nous: Send + Sync {
+    fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure>;
+    /// Every route a turn at a nous may take.
+    fn routes(&self, root: &str) -> Result<Vec<Route>, Failure>;
+}
+
+/// What some tokens came to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Quote {
+    pub dollars: f64,
+    /// Whether every token of it had a price.
+    pub complete: bool,
+    pub counting: Counting,
+}
+
+/// The price list, as a run read it when it started.
+pub trait Prices: Send + Sync {
+    fn quote(&self, model: &str, tokens: &Tokens) -> Result<Quote, Failure>;
+    /// What `session.open` hands a harness driver of the list.
+    fn sheet(&self) -> Value;
+}
+
+/// The coganchor controller of this machine.
+#[async_trait]
+pub trait Controller: Send + Sync {
+    /// Opens a session with it, which ends with all it started once dropped or closed.
+    async fn open(&self) -> Result<Arc<dyn ControllerSession>, Failure>;
+}
+
+#[async_trait]
+pub trait ControllerSession: Send + Sync {
+    async fn call(&self, method: &str, params: Value) -> Result<Value, Failure>;
+    /// The notifications for one id of this session: a turn, an exec, a tunnel, a worker.
+    fn follow(&self, id: &str) -> mpsc::UnboundedReceiver<(String, Value)>;
+    fn close(&self);
+}
+
+/// The clock limits and waits go by, which a test sets.
+#[async_trait]
+pub trait Clock: Send + Sync {
+    fn now(&self) -> Instant;
+    fn wall(&self) -> SystemTime;
+    async fn sleep(&self, lasting: Duration);
+}
+
+/// The machine's.
+pub struct SystemClock;
+
+#[async_trait]
+impl Clock for SystemClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+    fn wall(&self) -> SystemTime {
+        SystemTime::now()
+    }
+    async fn sleep(&self, lasting: Duration) {
+        tokio::time::sleep(lasting).await;
+    }
+}
+
+/// Everything a run is made with.
+#[derive(Clone)]
+pub struct Parts {
+    pub agents: Arc<dyn Agents>,
+    pub envs: Arc<dyn Envs>,
+    pub records: Arc<dyn super::record::Records>,
+    pub clock: Arc<dyn Clock>,
+}

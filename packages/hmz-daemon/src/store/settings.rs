@@ -34,7 +34,8 @@ pub fn update_settings<F, R>(path: &Path, f: F) -> Result<R, RpcError>
 where
     F: FnOnce(&mut Value) -> Result<R, RpcError>,
 {
-    let lock_path = path.with_extension("toml.lock");
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let lock_path = path.with_file_name(format!(".{name}.lock"));
     let _lock = FileLock::exclusive(&lock_path).map_err(|e| RpcError::internal(e.to_string()))?;
     let mut doc = read_settings_json(path)?;
     let res = f(&mut doc)?;

@@ -1,0 +1,304 @@
+//! The peer against the framing and call rules of the four JSON-RPC wires it carries.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use hmz_wire::peer::{CallError, Nothing};
+use hmz_wire::{Call, Fault, Peer, PeerConfig, Serve, fault::code};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream, duplex};
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+const SOON: Duration = Duration::from_secs(5);
+
+/// Hands every call on to the test.
+struct Handed(mpsc::UnboundedSender<Call>);
+
+impl Serve for Handed {
+    fn serve(&self, call: Call) {
+        let _ = self.0.send(call);
+    }
+}
+
+fn pair(config: PeerConfig) -> (Peer, Peer, mpsc::UnboundedReceiver<Call>) {
+    let (one, other) = duplex(1 << 16);
+    let (calls, handed) = mpsc::unbounded_channel();
+    let (from, to) = tokio::io::split(one);
+    let asks = Peer::new(from, to, config.clone(), Arc::new(Nothing));
+    let (from, to) = tokio::io::split(other);
+    let answers = Peer::new(from, to, config, Arc::new(Handed(calls)));
+    (asks, answers, handed)
+}
+
+/// A peer whose other end is the test, writing raw lines.
+fn raw(config: PeerConfig) -> (DuplexStream, Peer, mpsc::UnboundedReceiver<Call>) {
+    let (one, other) = duplex(1 << 20);
+    let (calls, handed) = mpsc::unbounded_channel();
+    let (from, to) = tokio::io::split(other);
+    (
+        one,
+        Peer::new(from, to, config, Arc::new(Handed(calls))),
+        handed,
+    )
+}
+
+async fn said(from: &mut BufReader<DuplexStream>) -> Value {
+    let mut line = String::new();
+    timeout(SOON, from.read_line(&mut line))
+        .await
+        .unwrap()
+        .unwrap();
+    serde_json::from_str(&line).unwrap()
+}
+
+#[tokio::test]
+async fn answers_come_back_to_their_own_calls_in_any_order() {
+    let (asks, _answers, mut handed) = pair(PeerConfig::DRIVER);
+    let mut one = asks.request("one", json!({"n": 1})).unwrap();
+    let mut two = asks.request("two", json!({"n": 2})).unwrap();
+    let first = handed.recv().await.unwrap();
+    let second = handed.recv().await.unwrap();
+    assert_eq!(
+        (first.method.as_str(), second.method.as_str()),
+        ("one", "two")
+    );
+    let echoed = Value::Object(second.params.clone());
+    second.answer(echoed);
+    assert_eq!(two.wait().await, Ok(json!({"n": 2})));
+    first.fail(Fault::of(409, "Conflict", "no"));
+    assert_eq!(
+        one.wait().await,
+        Err(CallError::Refused(Fault::of(409, "Conflict", "no")))
+    );
+}
+
+#[tokio::test]
+async fn both_ends_call_at_once_with_the_same_ids() {
+    let (one, other) = duplex(1 << 16);
+    let (calls, mut handed) = mpsc::unbounded_channel();
+    let (from, to) = tokio::io::split(one);
+    let left = Peer::new(
+        from,
+        to,
+        PeerConfig::DRIVER,
+        Arc::new(Handed(calls.clone())),
+    );
+    let (from, to) = tokio::io::split(other);
+    let right = Peer::new(from, to, PeerConfig::DRIVER, Arc::new(Handed(calls)));
+    let mut a = left.request("a", json!({})).unwrap();
+    let mut b = right.request("b", json!({})).unwrap();
+    assert_eq!(a.id(), b.id());
+    for _ in 0..2 {
+        let call = handed.recv().await.unwrap();
+        let method = call.method.clone();
+        call.answer(json!({"was": method}));
+    }
+    assert_eq!(a.wait().await, Ok(json!({"was": "a"})));
+    assert_eq!(b.wait().await, Ok(json!({"was": "b"})));
+}
+
+#[tokio::test]
+async fn a_dropped_call_is_given_up_at_the_other_end_and_answered_once() {
+    let (asks, _answers, mut handed) = pair(PeerConfig::DRIVER);
+    let waiting = asks.clone();
+    let task = tokio::spawn(async move { waiting.call("slow", json!({})).await });
+    let call = handed.recv().await.unwrap();
+    assert!(!call.cancelled.is_cancelled());
+    task.abort();
+    timeout(SOON, call.cancelled.cancelled()).await.unwrap();
+    call.fail(Fault::cancelled());
+    // The late answer settles nothing and breaks nothing.
+    let mut next = asks.request("next", json!({})).unwrap();
+    handed.recv().await.unwrap().answer(json!({}));
+    assert_eq!(next.wait().await, Ok(json!({})));
+}
+
+#[tokio::test]
+async fn a_cancelled_call_still_waits_for_its_answer() {
+    let (asks, _answers, mut handed) = pair(PeerConfig::SESSION);
+    let mut pending = asks.request("slow", json!({})).unwrap();
+    let call = handed.recv().await.unwrap();
+    pending.cancel();
+    timeout(SOON, call.cancelled.cancelled()).await.unwrap();
+    call.fail(Fault::cancelled());
+    let Err(CallError::Refused(fault)) = pending.wait().await else {
+        panic!("it was answered");
+    };
+    assert!(fault.is_cancelled());
+}
+
+#[tokio::test]
+async fn closing_fails_what_waits_and_cancels_what_is_served() {
+    let (asks, answers, mut handed) = pair(PeerConfig::DRIVER);
+    let mut pending = asks.request("slow", json!({})).unwrap();
+    let call = handed.recv().await.unwrap();
+    answers.close();
+    assert_eq!(pending.wait().await, Err(CallError::Closed));
+    assert!(call.cancelled.is_cancelled());
+    timeout(SOON, asks.closed()).await.unwrap();
+    assert!(matches!(
+        asks.request("late", json!({})),
+        Err(CallError::Unsent)
+    ));
+    assert!(asks.notify("late", json!({})).is_err());
+}
+
+#[tokio::test]
+async fn a_call_let_go_of_unanswered_is_an_internal_error() {
+    let (asks, _answers, mut handed) = pair(PeerConfig::DRIVER);
+    let mut pending = asks.request("lost", json!({})).unwrap();
+    drop(handed.recv().await.unwrap());
+    let Err(CallError::Refused(fault)) = pending.wait().await else {
+        panic!("it was answered");
+    };
+    assert_eq!(
+        (fault.code, fault.kind()),
+        (code::INTERNAL, "InternalError")
+    );
+}
+
+#[tokio::test]
+async fn lines_that_are_no_call_are_refused_without_ending_the_session() {
+    let (one, _peer, mut handed) = raw(PeerConfig::DRIVER);
+    let mut test = BufReader::new(one);
+    for (line, code) in [
+        ("nonsense", code::PARSE),
+        ("[]", code::INVALID_REQUEST),
+        ("3", code::INVALID_REQUEST),
+        (r#"{"id":1,"method":"a"}"#, code::INVALID_REQUEST),
+        (
+            r#"{"jsonrpc":"2.0","id":1.5,"method":"a"}"#,
+            code::INVALID_REQUEST,
+        ),
+        (
+            r#"{"jsonrpc":"2.0","id":null,"method":"a"}"#,
+            code::INVALID_REQUEST,
+        ),
+        (r#"{"jsonrpc":"2.0"}"#, code::INVALID_REQUEST),
+    ] {
+        test.write_all(format!("{line}\n").as_bytes())
+            .await
+            .unwrap();
+        let answer = said(&mut test).await;
+        assert_eq!(answer["error"]["code"], json!(code), "{line}");
+        assert_eq!(answer["id"], Value::Null, "{line}");
+        assert!(answer["error"]["data"]["kind"].is_string(), "{line}");
+    }
+    let bad = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"a\",\"params\":[]}\n";
+    test.write_all(bad.as_bytes()).await.unwrap();
+    assert_eq!(said(&mut test).await["id"], json!(7));
+    test.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"method\":\"a\"}\n")
+        .await
+        .unwrap();
+    handed.recv().await.unwrap().answer(json!({}));
+    assert_eq!(
+        said(&mut test).await,
+        json!({"jsonrpc": "2.0", "id": "x", "result": {}})
+    );
+}
+
+#[tokio::test]
+async fn an_id_in_use_is_refused_and_the_first_call_still_answered() {
+    let (one, _peer, mut handed) = raw(PeerConfig::SESSION);
+    let mut test = BufReader::new(one);
+    let line = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"a\"}\n";
+    test.write_all(line).await.unwrap();
+    let call = handed.recv().await.unwrap();
+    test.write_all(line).await.unwrap();
+    let refused = said(&mut test).await;
+    assert_eq!(
+        (&refused["id"], &refused["error"]["code"]),
+        (&Value::Null, &json!(-32600))
+    );
+    assert!(refused["error"].get("data").is_none());
+    call.answer(json!(1));
+    assert_eq!(said(&mut test).await["result"], json!(1));
+}
+
+#[tokio::test]
+async fn a_line_too_long_is_read_past_on_a_driver_wire_and_ends_a_session() {
+    let mut config = PeerConfig::DRIVER;
+    config.longest = 256;
+    let (one, _peer, mut handed) = raw(config.clone());
+    let mut test = BufReader::new(one);
+    test.write_all(&[b'x'; 256]).await.unwrap();
+    test.write_all(b"\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"a\"}\n")
+        .await
+        .unwrap();
+    assert_eq!(
+        said(&mut test).await["error"]["code"],
+        json!(code::TOO_LARGE)
+    );
+    // An answer that would be too long is replaced by 413 for its own id.
+    handed.recv().await.unwrap().answer(json!("y".repeat(300)));
+    let answer = said(&mut test).await;
+    assert_eq!(
+        (&answer["id"], &answer["error"]["code"]),
+        (&json!(1), &json!(413))
+    );
+
+    config.reads_past = false;
+    let (mut one, peer, _handed) = raw(config);
+    one.write_all(&[b'x'; 257]).await.unwrap();
+    timeout(SOON, peer.closed()).await.unwrap();
+    let mut rest = Vec::new();
+    one.read_to_end(&mut rest).await.unwrap();
+    assert!(rest.is_empty());
+}
+
+#[tokio::test]
+async fn what_waits_past_the_limit_loses_its_notifications_and_keeps_its_answers() {
+    struct Behind(Mutex<Vec<Vec<u8>>>, mpsc::UnboundedSender<Call>);
+    impl Serve for Behind {
+        fn serve(&self, call: Call) {
+            let _ = self.1.send(call);
+        }
+        fn behind(&self, peer: &Peer, dropped: Vec<Vec<u8>>) {
+            self.0.lock().unwrap().extend(dropped);
+            let _ = peer.notify("told", json!({"gone": true}));
+        }
+    }
+    let mut config = PeerConfig::SESSION;
+    config.behind = Some(4000);
+    let (one, other) = duplex(64);
+    let (calls, mut handed) = mpsc::unbounded_channel();
+    let serve = Arc::new(Behind(Mutex::default(), calls));
+    let (from, to) = tokio::io::split(other);
+    let peer = Peer::new(from, to, config, serve.clone());
+    let mut test = BufReader::new(one);
+    test.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"a\"}\n")
+        .await
+        .unwrap();
+    let call = handed.recv().await.unwrap();
+    peer.notify("told", json!({"n": 0, "pad": "z".repeat(1000)}))
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    call.answer(json!("kept"));
+    for n in 1..5 {
+        peer.notify("told", json!({"n": n, "pad": "z".repeat(1000)}))
+            .unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(said(&mut test).await["params"]["n"], json!(0));
+    assert_eq!(said(&mut test).await["result"], json!("kept"));
+    assert_eq!(said(&mut test).await["params"], json!({"gone": true}));
+    assert_eq!(serve.0.lock().unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn flushing_writes_what_waits_and_nothing_after_it() {
+    let (one, peer, _handed) = raw(PeerConfig::SESSION);
+    peer.notify("a", json!({})).unwrap();
+    peer.flush_then_close();
+    let _ = peer.notify("b", json!({}));
+    let mut all = String::new();
+    timeout(SOON, BufReader::new(one).read_to_string(&mut all))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        all,
+        "{\"jsonrpc\":\"2.0\",\"method\":\"a\",\"params\":{}}\n"
+    );
+}

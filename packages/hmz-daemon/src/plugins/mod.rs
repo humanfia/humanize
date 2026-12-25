@@ -1,11 +1,14 @@
-//! Format-1 pure-protocol plugin discovery (`hmz.toml`), installation, and NDJSON process supervision
-//! (`REQ-DAEMON-016`, `INV-DAEMON-007`, `INV-ENVDRV-001`, `INV-HRNDRV-001`).
+//! The packages installed: found by their `hmz.toml` alone, and started as processes.
+
+mod process;
+mod python;
 
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -13,8 +16,39 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
+pub use process::Process;
+pub use python::{NAMED, Python, find as python};
+
 use crate::places::{Places, ensure_private_dir};
 use crate::rpc::{RpcError, RpcResult};
+
+/// What a package is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Flow,
+    Env,
+    Harness,
+}
+
+impl Kind {
+    /// The `type` of its `hmz.toml`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Flow => "flow",
+            Self::Env => "env-driver",
+            Self::Harness => "harness-driver",
+        }
+    }
+
+    /// The directory packages of it are kept in, of the data directory and of a flowverse.
+    fn dir(self) -> &'static str {
+        match self {
+            Self::Flow => "flows",
+            Self::Env => "envdrivers",
+            Self::Harness => "harnessdrivers",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecSpec {
@@ -27,6 +61,7 @@ pub struct ExecSpec {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginManifest {
+    /// `0` for a Python driver, or `1` for a program that speaks the driver's contract.
     pub format: String,
     #[serde(rename = "type")]
     pub kind: String,
@@ -37,11 +72,31 @@ pub struct PluginManifest {
     pub description: String,
     #[serde(default)]
     pub url: Option<String>,
-    pub exec: ExecSpec,
+    /// Of format 1 alone, which always has it.
+    pub exec: Option<ExecSpec>,
     #[serde(default)]
     pub driver: Value,
     #[serde(default)]
     pub entries: Value,
+}
+
+impl PluginManifest {
+    /// The `<module>:<attr>` of a format 0 driver, or "".
+    pub fn object(&self) -> &str {
+        self.driver["object"].as_str().unwrap_or("")
+    }
+
+    /// A list of words of `[driver]`, or None where it has none of that name.
+    pub fn words(&self, name: &str) -> Option<Vec<&str>> {
+        let all = self.driver.get(name)?.as_array()?;
+        Some(all.iter().filter_map(Value::as_str).collect())
+    }
+
+    /// Whether `-a` or `-e` may call it that.
+    pub fn answers_to(&self, name: &str) -> bool {
+        let aliases = self.words("aliases").unwrap_or_default();
+        self.id == name || aliases.contains(&name)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,202 +106,138 @@ pub struct DiscoveredPlugin {
     pub root: PathBuf,
 }
 
-/// Strictly validate a `format = "1"` `hmz.toml` file WITHOUT spawning any executable (`INV-ENVDRV-001`, `INV-HRNDRV-001`).
-pub fn load_manifest(dir: &Path, expected_kind: &str) -> Result<PluginManifest, RpcError> {
+/// Reads and checks the `hmz.toml` of a package, which starts nothing of it.
+pub fn load_manifest(dir: &Path, kind: Kind) -> Result<PluginManifest, RpcError> {
+    static ID: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new("^[a-z][a-z0-9_-]*$").expect("a pattern"));
     let path = dir.join("hmz.toml");
-    let raw = fs::read_to_string(&path).map_err(|_| {
-        RpcError::bad_request(format!(
-            "No readable `hmz.toml` found in `{}`.",
-            dir.display()
-        ))
-    })?;
-    let tv: toml::Value = raw
-        .parse()
-        .map_err(|e| RpcError::bad_request(format!("Invalid TOML in {}: {e}", path.display())))?;
-
-    let fmt = tv.get("format").and_then(toml::Value::as_str).unwrap_or("");
-    if fmt != "1" {
-        return Err(RpcError::bad_request(format!(
-            "Unsupported hmz.toml format `{fmt}` (format = \"1\" pure-protocol executable required)."
+    let bad = |why: String| RpcError::bad_request(format!("{}: {why}", path.display()));
+    let raw = fs::read_to_string(&path).map_err(|why| bad(format!("it cannot be read: {why}")))?;
+    let said: toml::Value = raw.parse().map_err(|why| bad(format!("{why}")))?;
+    let text = |name: &str| said.get(name).and_then(toml::Value::as_str).unwrap_or("");
+    let format = text("format");
+    if !["0", "1"].contains(&format) {
+        return Err(bad(format!("format is \"0\" or \"1\", not {format:?}")));
+    }
+    if text("type") != kind.as_str() {
+        return Err(bad(format!(
+            "type is {:?}, not {}",
+            text("type"),
+            kind.as_str()
         )));
     }
-    let kind = tv.get("type").and_then(toml::Value::as_str).unwrap_or("");
-    if kind != expected_kind {
-        return Err(RpcError::bad_request(format!(
-            "Expected hmz.toml type `{expected_kind}`, got `{kind}`."
-        )));
+    let id = text("id");
+    if !ID.is_match(id) || kind != Kind::Flow && id.contains('_') {
+        return Err(bad(format!("{id:?} is no id of a package")));
     }
-    let id = tv.get("id").and_then(toml::Value::as_str).unwrap_or("");
-    let id_re = if expected_kind == "flow" {
-        Regex::new(r"^[a-z][a-z0-9_-]*$").unwrap()
-    } else {
-        Regex::new(r"^[a-z][a-z0-9-]*$").unwrap()
+    let table = |name: &str| {
+        let table = said.get(name).cloned().filter(toml::Value::is_table);
+        table.map_or_else(|| json!({}), crate::store::settings::toml_to_json)
     };
-    if !id_re.is_match(id) {
-        return Err(RpcError::bad_request(format!(
-            "Invalid plugin id `{id}` in {}.",
-            path.display()
-        )));
-    }
-    let Some(exec_tbl) = tv.get("exec").and_then(toml::Value::as_table) else {
-        return Err(RpcError::bad_request(
-            "Missing required `[exec]` table with `command` in format-1 hmz.toml.",
-        ));
+    let (exec, driver) = (table("exec"), table("driver"));
+    let words = |name: &str| -> Option<Vec<String>> {
+        let all = exec[name].as_array()?.iter();
+        all.map(|one| one.as_str().map(str::to_owned)).collect()
     };
-    let Some(cmd_arr) = exec_tbl.get("command").and_then(toml::Value::as_array) else {
-        return Err(RpcError::bad_request(
-            "Missing required `[exec].command` array in format-1 hmz.toml.",
-        ));
-    };
-    let command: Vec<String> = cmd_arr
-        .iter()
-        .filter_map(|v| v.as_str().map(ToOwned::to_owned))
-        .filter(|s| !s.is_empty())
-        .collect();
-    if command.is_empty() {
-        return Err(RpcError::bad_request(
-            "`[exec].command` must contain at least one non-empty string.",
-        ));
-    }
-
-    let exec_command = exec_tbl
-        .get("exec-command")
-        .and_then(toml::Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(ToOwned::to_owned))
-                .collect::<Vec<_>>()
-        });
-    let setup = exec_tbl
-        .get("setup")
-        .and_then(toml::Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(ToOwned::to_owned))
-                .collect::<Vec<_>>()
-        });
-
-    let name = tv
-        .get("name")
-        .and_then(toml::Value::as_str)
-        .unwrap_or(id)
-        .to_owned();
-    let description = tv
-        .get("description")
-        .and_then(toml::Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    let url = tv
-        .get("url")
-        .and_then(toml::Value::as_str)
-        .map(ToOwned::to_owned);
-    let driver = tv
-        .get("driver")
-        .cloned()
-        .map(crate::store::settings::toml_to_json)
-        .unwrap_or_else(|| json!({}));
-    let entries = tv
-        .get("entries")
-        .cloned()
-        .map(crate::store::settings::toml_to_json)
-        .unwrap_or_else(|| json!({}));
-
-    Ok(PluginManifest {
-        format: fmt.to_owned(),
-        kind: kind.to_owned(),
-        id: id.to_owned(),
-        name,
-        description,
-        url,
-        exec: ExecSpec {
+    let command = words("command").filter(|all| !all.is_empty() && !all[0].is_empty());
+    let exec = match (format, command) {
+        ("0", _) => None,
+        (_, None) => return Err(bad("format \"1\" needs the command of [exec]".to_owned())),
+        (_, Some(command)) => Some(ExecSpec {
             command,
-            exec_command,
-            setup,
-        },
+            exec_command: words("exec-command"),
+            setup: words("setup"),
+        }),
+    };
+    let object = driver["object"]
+        .as_str()
+        .and_then(|one| one.split_once(':'));
+    if format == "0"
+        && kind != Kind::Flow
+        && !object.is_some_and(|(module, attr)| !module.is_empty() && !attr.is_empty())
+    {
+        return Err(bad(
+            "format \"0\" needs `<module>:<attr>` as object of [driver]".to_owned(),
+        ));
+    }
+    Ok(PluginManifest {
+        format: format.to_owned(),
+        kind: kind.as_str().to_owned(),
+        id: id.to_owned(),
+        name: Some(text("name"))
+            .filter(|one| !one.is_empty())
+            .unwrap_or(id)
+            .to_owned(),
+        description: text("description").to_owned(),
+        url: Some(text("url"))
+            .filter(|one| !one.is_empty())
+            .map(str::to_owned),
+        exec,
         driver,
-        entries,
+        entries: table("entries"),
     })
 }
 
-/// Discover plugins in precedence order (`user` > `flowverse` > `builtin`), reading manifests ONLY.
-pub fn discover_plugins(
-    places: &Places,
-    expected_kind: &str,
-    sub_dir_name: &str,
-    builtin_roots: &[PathBuf],
-) -> BTreeMap<String, DiscoveredPlugin> {
-    let mut found: BTreeMap<String, DiscoveredPlugin> = BTreeMap::new();
-
-    // 1. User-installed
-    let user_dir = places.data.join(sub_dir_name);
-    scan_dir_into(&user_dir, expected_kind, "user", &mut found);
-
-    // 2. Installed flowverses
-    let fv_root = places.flowverses_dir();
-    if fv_root.is_dir() {
-        for entry in fs::read_dir(&fv_root).into_iter().flatten().flatten() {
-            let sub = entry.path().join(sub_dir_name);
-            scan_dir_into(&sub, expected_kind, "flowverse", &mut found);
-        }
+/// Every package of a kind installed, by id: the nearest of the user's, a flowverse's and Humanize's own.
+///
+/// Read off manifests alone. Where no Python has Humanize's own, they are not among them.
+pub fn discover_plugins(places: &Places, kind: Kind) -> BTreeMap<String, DiscoveredPlugin> {
+    let mut found = BTreeMap::new();
+    scan_dir_into(&places.data.join(kind.dir()), kind, "user", &mut found);
+    let verses = fs::read_dir(places.flowverses_dir())
+        .into_iter()
+        .flatten()
+        .flatten();
+    let mut verses: Vec<PathBuf> = verses.map(|one| one.path()).collect();
+    verses.sort();
+    for verse in verses {
+        scan_dir_into(&verse.join(kind.dir()), kind, "flowverse", &mut found);
     }
-
-    // 3. Built-in manifests shipped alongside binary / workspace
-    for broot in builtin_roots {
-        scan_dir_into(broot, expected_kind, "builtin", &mut found);
+    let package = match kind {
+        Kind::Flow => None,
+        Kind::Env => python().ok().map(|one| one.envdrivers),
+        Kind::Harness => python().ok().map(|one| one.harnessdrivers),
+    };
+    if let Some(package) = package {
+        scan_dir_into(&package.join("builtin"), kind, "builtin", &mut found);
     }
-
     found
+}
+
+/// The driver a name or an alias is answered by, an id before an alias.
+pub fn find_plugin(places: &Places, kind: Kind, name: &str) -> Option<DiscoveredPlugin> {
+    let mut found = discover_plugins(places, kind);
+    found.remove(name).or_else(|| {
+        let mut found = found.into_values();
+        found.find(|one| one.manifest.answers_to(name))
+    })
 }
 
 fn scan_dir_into(
     dir: &Path,
-    expected_kind: &str,
+    kind: Kind,
     origin: &str,
     out: &mut BTreeMap<String, DiscoveredPlugin>,
 ) {
-    if !dir.is_dir() {
-        return;
-    }
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let p = entry.path();
-        if p.is_dir()
-            && p.join("hmz.toml").is_file()
-            && let Ok(manifest) = load_manifest(&p, expected_kind)
-        {
+    let within = fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut within: Vec<PathBuf> = within.map(|one| one.path()).collect();
+    within.sort();
+    for root in within {
+        if let Ok(manifest) = load_manifest(&root, kind) {
             out.entry(manifest.id.clone()).or_insert(DiscoveredPlugin {
                 manifest,
                 origin: origin.to_owned(),
-                root: p,
+                root,
             });
         }
     }
 }
 
-/// Locate built-in manifest directories relative to executable or repository root.
-pub fn builtin_manifest_roots(crate_dir: &str) -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    if let Ok(exe) = env::current_exe()
-        && let Some(bin_dir) = exe.parent()
-    {
-        roots.push(bin_dir.join(crate_dir).join("manifests"));
-        if let Some(target_dir) = bin_dir.parent()
-            && let Some(repo_root) = target_dir.parent()
-        {
-            roots.push(repo_root.join("packages").join(crate_dir).join("manifests"));
-        }
-    }
-    if let Ok(cwd) = env::current_dir() {
-        roots.push(cwd.join("packages").join(crate_dir).join("manifests"));
-    }
-    roots
-}
-
-/// Install a `format = "1"` plugin directory by copying it (rejecting symlinks & format-0).
+/// Installs a driver package from a directory, by copying it; one with a link in it is refused.
 pub fn install_plugin(
     places: &Places,
     source: &str,
-    expected_kind: &str,
-    sub_dir_name: &str,
+    kind: Kind,
 ) -> Result<PluginManifest, RpcError> {
     let src = PathBuf::from(source);
     if !src.is_dir() {
@@ -254,8 +245,8 @@ pub fn install_plugin(
             "Plugin source `{source}` is not an accessible directory."
         )));
     }
-    let manifest = load_manifest(&src, expected_kind)?;
-    let dest = places.data.join(sub_dir_name).join(&manifest.id);
+    let manifest = load_manifest(&src, kind)?;
+    let dest = places.data.join(kind.dir()).join(&manifest.id);
     if dest.canonicalize().ok() == src.canonicalize().ok() && dest.exists() {
         return Ok(manifest);
     }
@@ -296,35 +287,49 @@ fn copy_dir_no_symlinks(src: &Path, dst: &Path) -> Result<(), RpcError> {
     Ok(())
 }
 
-/// Resolve `[exec].command` executable (checking relative to plugin root, sibling of `hmz-daemon`, then PATH).
-pub fn resolve_command(plugin: &DiscoveredPlugin) -> (PathBuf, Vec<String>) {
-    let prog = &plugin.manifest.exec.command[0];
-    let args = plugin.manifest.exec.command[1..].to_vec();
-    let rel = plugin.root.join(prog);
-    if rel.is_file() {
-        return (rel, args);
-    }
-    if let Ok(exe) = env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        let sibling = dir.join(prog);
-        if sibling.is_file() {
-            return (sibling, args);
-        }
-    }
-    (PathBuf::from(prog), args)
+/// The process a driver package is reached through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    /// Where it is started, or None for wherever this process stands.
+    pub cwd: Option<PathBuf>,
 }
 
-/// Spawn a standalone `format = "1"` stdio JSON-RPC 2.0 plugin process and invoke one method cleanly.
+/// How a driver's process is started: a format 1 package's own command in its directory, or the
+/// Python host for any other. Refused where that needs a Python there is none of.
+pub fn launch(plugin: &DiscoveredPlugin) -> Result<Launch, String> {
+    let Some(exec) = &plugin.manifest.exec else {
+        return Ok(Launch {
+            program: python()?.program,
+            args: ["-Pm", "hmz.drivers"].map(str::to_owned).into(),
+            cwd: None,
+        });
+    };
+    let (program, args) = exec.command.split_first().expect("checked as it was read");
+    let own = plugin.root.join(program);
+    let beside = env::current_exe().ok();
+    let beside = beside.and_then(|one| Some(one.parent()?.join(program)));
+    // One of the package itself, one installed beside this daemon, or else one on PATH.
+    let mut found = [Some(own), beside].into_iter().flatten();
+    let program = found.find(|one| one.is_file());
+    Ok(Launch {
+        program: program.unwrap_or_else(|| PathBuf::from(&exec.command[0])),
+        args: args.to_owned(),
+        cwd: Some(plugin.root.clone()),
+    })
+}
+
+/// Starts a driver's process for one call, and ends it once that is answered.
 pub async fn invoke_stdio_plugin(
     plugin: &DiscoveredPlugin,
     method: &str,
     params: Value,
 ) -> RpcResult {
-    let (prog, args) = resolve_command(plugin);
-    let mut child = Command::new(&prog)
-        .args(&args)
-        .current_dir(&plugin.root)
+    let launch = launch(plugin).map_err(|why| RpcError::new(503, why))?;
+    let mut child = Command::new(&launch.program)
+        .args(&launch.args)
+        .current_dir(launch.cwd.as_deref().unwrap_or(Path::new(".")))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -334,9 +339,9 @@ pub async fn invoke_stdio_plugin(
             RpcError::new(
                 502,
                 format!(
-                    "Failed to spawn format-1 plugin `{}` ({}): {e}",
+                    "The driver `{}` ({}) cannot be started: {e}",
                     plugin.manifest.id,
-                    prog.display()
+                    launch.program.display()
                 ),
             )
         })?;

@@ -1,0 +1,167 @@
+//! One epic subscription: a frontend this daemon attached to a host for one session.
+
+use std::sync::{Arc, Mutex, OnceLock};
+
+use serde_json::{Value, json};
+
+use super::Hosted;
+use crate::rpc::RpcError;
+use crate::session::{Session, lock};
+
+type Ending = Box<dyn FnOnce() + Send>;
+
+/// One frontend attached for one session. What its host tells it waits until the client has
+/// been answered with its `sub`, so that it never hears of one before it knows it.
+pub struct Subscription {
+    pub session: Arc<Session>,
+    /// Its name in that session.
+    pub sub: String,
+    pub hosted: Arc<Hosted>,
+    /// What the host's link names it by.
+    pub tag: String,
+    client: OnceLock<String>,
+    /// The start its starter attached with and reserved, until its `epic.start` asks it.
+    pub attempt: Mutex<String>,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    open: bool,
+    gone: bool,
+    held: Vec<Value>,
+    ending: Vec<Ending>,
+}
+
+impl Subscription {
+    pub fn new(session: Arc<Session>, hosted: Arc<Hosted>) -> Arc<Self> {
+        let sub = session.numbered();
+        let made = Arc::new(Self {
+            tag: format!("{:x}/{sub}", Arc::as_ptr(&session) as usize),
+            hosted,
+            sub: sub.clone(),
+            client: OnceLock::new(),
+            attempt: Mutex::default(),
+            state: Mutex::default(),
+            session,
+        });
+        lock(&made.session.subs).insert(sub, made.clone());
+        made
+    }
+
+    pub fn is(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+
+    pub fn is_gone(&self) -> bool {
+        lock(&self.state).gone
+    }
+
+    /// Its client id, or "" until the host gave one.
+    pub fn client(&self) -> &str {
+        self.client.get().map_or("", String::as_str)
+    }
+
+    pub(super) fn is_client(self: &Arc<Self>, client: &str) {
+        let _ = self.client.set(client.to_owned());
+        // Ended as it attached, so that nothing has let the host's frontend go yet.
+        if self.is_gone() {
+            self.hosted.detach(client);
+        }
+    }
+
+    /// Sends what the host told it so far, now that its client knows its `sub`.
+    pub fn opened(&self) {
+        let mut state = lock(&self.state);
+        state.open = true;
+        for message in std::mem::take(&mut state.held) {
+            self.sends(&mut state, message);
+        }
+        self.settles(state);
+    }
+
+    /// Takes one message the host told this frontend.
+    pub fn told(&self, message: Value) {
+        let mut state = lock(&self.state);
+        if state.open {
+            self.sends(&mut state, message);
+        } else if !state.gone {
+            state.held.push(message);
+        }
+        self.settles(state);
+    }
+
+    /// Ends it, telling the session why, and lets the host's frontend go.
+    pub fn end(&self, why: &str) {
+        self.ends(why, true);
+    }
+
+    pub(super) fn ends(&self, why: &str, detaching: bool) {
+        let mut state = lock(&self.state);
+        if state.gone {
+            return;
+        }
+        state.open = true;
+        self.sends(&mut state, json!({"type": "gone", "why": why}));
+        self.settles(state);
+        if detaching && !self.client().is_empty() {
+            self.hosted.detach(self.client());
+        }
+    }
+
+    /// Ends it silently, its session gone, and lets the host's frontend go.
+    pub fn dropped(&self) {
+        let mut state = lock(&self.state);
+        if std::mem::replace(&mut state.gone, true) {
+            return;
+        }
+        self.settles(state);
+        if !self.client().is_empty() {
+            self.hosted.detach(self.client());
+        }
+    }
+
+    /// Does `then` while it is held open, and has `ending` told once it ends: 409 where it has.
+    pub(super) fn holding(
+        &self,
+        then: impl FnOnce() -> Result<(), RpcError>,
+        ending: Ending,
+    ) -> Result<(), RpcError> {
+        let mut state = lock(&self.state);
+        if state.gone {
+            return Err(RpcError::conflict("This frontend has gone."));
+        }
+        then()?;
+        state.ending.push(ending);
+        Ok(())
+    }
+
+    /// Sends one message, in the order told; `gone` is the last.
+    fn sends(&self, state: &mut State, message: Value) {
+        if state.gone {
+            return;
+        }
+        state.gone = message["type"] == "gone";
+        let said = json!({"sub": self.sub, "message": message});
+        self.session.tell("epic.event", said);
+    }
+
+    /// Takes it off its session and its host, where it has just ended.
+    fn settles(&self, mut state: std::sync::MutexGuard<'_, State>) {
+        if !state.gone {
+            return;
+        }
+        state.held.clear();
+        let ending = std::mem::take(&mut state.ending);
+        drop(state);
+        let mut subs = lock(&self.session.subs);
+        if subs.get(&self.sub).is_some_and(|one| one.is(self)) {
+            subs.remove(&self.sub);
+        }
+        drop(subs);
+        self.hosted.forget(self);
+        for one in ending {
+            one();
+        }
+    }
+}

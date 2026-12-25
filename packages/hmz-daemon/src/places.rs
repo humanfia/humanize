@@ -2,8 +2,8 @@
 
 use std::env;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::io::{ErrorKind, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
@@ -136,11 +136,84 @@ impl Places {
         hex::encode(&h.finalize()[..8])
     }
 
+    /// Which daemon this is: its machine directory, as that directory names itself, and its
+    /// store. The same across restarts, and no other daemon's.
+    pub fn daemon_id(&self) -> Result<String> {
+        let data = crate::api::workspace::resolved(&self.data);
+        let said = format!("{}\0{data}", named(&self.machine)?);
+        Ok(hex::encode(&Sha256::digest(said.as_bytes())[..6]))
+    }
+
+    /// Makes a folderless workspace: a new directory of its own, for one epic or chat alone.
+    pub fn nofolder(&self) -> Result<String> {
+        ensure_private_dir(&self.state)?;
+        let holding = self.state.canonicalize()?.join("nofolder");
+        if holding.is_symlink() {
+            bail!(
+                "{} is not a current folderless workspace directory",
+                holding.display()
+            );
+        }
+        ensure_private_dir(&holding)?;
+        loop {
+            let name = uuid::Uuid::new_v4().simple().to_string();
+            let made = holding.join(format!("tmp{}", &name[..8]));
+            match fs::DirBuilder::new().mode(0o700).create(&made) {
+                Ok(()) => return Ok(made.to_string_lossy().into_owned()),
+                Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
+                Err(why) => return Err(why.into()),
+            }
+        }
+    }
+
+    /// Who whoever attaches with no name of their own is said to be.
+    pub fn user(&self) -> String {
+        let settings = crate::store::settings::read_settings_json(&self.settings_toml());
+        let set = settings
+            .ok()
+            .and_then(|one| one["name"].as_str().map(ToOwned::to_owned));
+        set.filter(|name| !name.is_empty())
+            .or_else(|| env::var("USER").ok())
+            .or_else(|| {
+                let user = nix::unistd::User::from_uid(nix::unistd::getuid());
+                user.ok().flatten().map(|one| one.name)
+            })
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "somebody".to_owned())
+    }
+
     pub fn host_record(&self, workspace: &str, slot: &str) -> PathBuf {
         self.machine
             .join("hosts")
             .join(format!("{}.json", Self::host_key(workspace, slot)))
     }
+}
+
+/// What a machine directory is called, named at random by whoever asks first. Linked into place,
+/// so that of two that ask at once both read the name of one.
+fn named(machine: &Path) -> Result<String> {
+    let at = machine.join("name");
+    if let Ok(said) = fs::read_to_string(&at)
+        && !said.trim().is_empty()
+    {
+        return Ok(said.trim().to_owned());
+    }
+    ensure_private_dir(machine)?;
+    let made = uuid::Uuid::new_v4().simple().to_string();
+    let beside = machine.join(format!(".name.{}.new", &made[..16]));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&beside)?;
+    let name = uuid::Uuid::new_v4().simple().to_string();
+    let linked = writeln!(file, "{name}").and_then(|()| match fs::hard_link(&beside, &at) {
+        Err(why) if why.kind() == ErrorKind::AlreadyExists => Ok(()),
+        said => said,
+    });
+    let _ = fs::remove_file(&beside);
+    linked?;
+    Ok(fs::read_to_string(&at)?.trim().to_owned())
 }
 
 fn resolve_machine_dir() -> PathBuf {

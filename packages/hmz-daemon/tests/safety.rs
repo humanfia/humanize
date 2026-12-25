@@ -236,15 +236,7 @@ fn req_daemon_001_an_unfinished_method_is_refused() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
-    let ws = env.workspace.to_string_lossy().to_string();
     for (method, params) in [
-        ("hosts.open", json!({ "workspace": ws })),
-        ("epic.attach", json!({ "workspace": ws })),
-        ("chat.start", json!({ "workspace": ws, "task": "hello" })),
-        (
-            "chat.say",
-            json!({ "workspace": ws, "slot": "1", "text": "hello" }),
-        ),
         ("chat.list", json!({})),
         ("runs.list", json!({})),
         ("accounts.list", json!({})),

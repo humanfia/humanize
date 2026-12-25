@@ -239,9 +239,9 @@ task_pkg_coganchor_py() {
 
 task_pkg_daemon() {
   trap restore_musl_debug_bins RETURN
-  cargo fmt --check -p hmz-daemon
-  cargo clippy --locked -p hmz-daemon --all-targets -- -D warnings
-  cargo test --locked -p hmz-daemon
+  cargo fmt --check -p hmz-wire -p hmz-daemon
+  cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
+  cargo test --locked -p hmz-wire -p hmz-daemon
 }
 
 task_pkg_drivers() {

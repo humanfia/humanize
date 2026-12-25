@@ -186,10 +186,10 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
     assert_eq!(lab_rt["name"].as_str(), Some("lab"));
 }
 
-/// REQ-DAEMON-010, REQ-DAEMON-016, INV-DAEMON-005, INV-DAEMON-007:
-/// Malformed `flow_env`, format-0 manifest refusal, and stored `auto` opt-outs.
+/// REQ-DAEMON-010, REQ-DAEMON-016, INV-DAEMON-005:
+/// Malformed `flow_env`, the manifests of both formats, and stored `auto` opt-outs.
 #[test]
-fn req_daemon_010_016_flow_env_and_manifest_refusal() {
+fn req_daemon_010_016_flow_env_and_manifests() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -206,19 +206,37 @@ fn req_daemon_010_016_flow_env_and_manifest_refusal() {
     );
     assert_eq!(bad_env["error"]["code"].as_i64(), Some(400));
 
-    // REQ-DAEMON-016 & INV-DAEMON-007: reject legacy format-0 env-driver manifest on install
-    let legacy_dir = env.tmp.path().join("legacy-drv");
-    std::fs::create_dir_all(&legacy_dir).unwrap();
-    std::fs::write(
-        legacy_dir.join("hmz.toml"),
-        "format = \"0\"\ntype = \"env-driver\"\nid = \"legacy\"\nname = \"Legacy\"\n[driver]\nobject = \"x:Y\"\n",
-    )
-    .unwrap();
-    let ins = client.call(
-        "envdrivers.install",
-        json!({ "source": legacy_dir.to_string_lossy() }),
-    );
-    assert_eq!(ins["error"]["code"].as_i64(), Some(400));
+    // REQ-DAEMON-016: a driver of either format is installed as its manifest says it is.
+    let source = env.tmp.path().join("legacy-drv");
+    std::fs::create_dir_all(&source).unwrap();
+    let manifest = |format: &str, rest: &str| {
+        let said = format!(
+            "format = \"{format}\"\ntype = \"env-driver\"\nid = \"legacy\"\nname = \"Legacy\"\n{rest}\n"
+        );
+        std::fs::write(source.join("hmz.toml"), said).unwrap();
+    };
+    let mut installs = || {
+        let source = json!({ "source": source.to_string_lossy() });
+        client.call("envdrivers.install", source)
+    };
+    manifest("0", "[driver]\nobject = \"legacy_driver:LegacyDriver\"");
+    let legacy = installs();
+    assert!(legacy.get("result").is_some(), "{legacy}");
+    manifest("1", "[exec]\ncommand = [\"./legacy\"]");
+    let own = installs();
+    assert!(own.get("result").is_some(), "{own}");
+    // Neither says what is to be run.
+    for (format, rest) in [
+        ("0", "[driver]"),
+        ("0", "[exec]\ncommand = [\"./legacy\"]"),
+        ("1", "[driver]\nobject = \"x:Y\""),
+        ("1", "[exec]\ncommand = []"),
+        ("2", "[exec]\ncommand = [\"./legacy\"]"),
+    ] {
+        manifest(format, rest);
+        let refused = installs();
+        assert_eq!(refused["error"]["code"].as_i64(), Some(400), "{refused}");
+    }
 
     // INV-DAEMON-005 PBT (>= 100 trials): non-opt-in machines never auto-selected
     for i in 0..100u32 {

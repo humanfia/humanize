@@ -8,6 +8,7 @@ members = [
     "packages/hmz-connector",
     "packages/hmz-daemon",
     "packages/hmz-desktop/src-tauri",
+    "packages/hmz-wire",
 ]
 
 # The dev build, which the tests run: every controller hashes and ships the anchor it runs, so its

@@ -13,25 +13,34 @@ path = "src/lib.rs"
 name = "hmz-daemon"
 path = "src/main.rs"
 
+[features]
+# The doubles of `seam::fake`, for the tests of other crates.
+fakes = []
+
 [dependencies]
 anyhow = "1"
+async-trait = "0.1"
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 hex = "0.4"
+hmac = "0.13"
+hmz-wire = { path = "../hmz-wire" }
 libc = "0.2"
-nix = { version = "0.32", features = ["fs", "ioctl", "net", "process", "signal", "socket", "term", "user"] }
+nix = { version = "0.32", features = ["fs", "hostname", "ioctl", "net", "process", "signal", "socket", "term", "user"] }
 rand = "0.10"
 regex = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
-time = { version = "0.3", features = ["formatting", "parsing"] }
+time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "fs", "process", "macros", "sync", "time", "signal"] }
+tokio-util = "0.7"
 toml = "0.8"
 uuid = { version = "1", features = ["v4"] }
 walkdir = "2"
 
 [dev-dependencies]
+jsonschema = { version = "0.48", default-features = false }
 tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }
