@@ -6,7 +6,7 @@
 #
 # It first plans, with release-line.sh, the one owner of the release rules: the version is `X.Y.Z`
 # or `X.Y.0-beta.N`, the run is on `release/X.Y`, and neither the tag nor PyPI has it yet. Then it
-# runs every check _suite.yml holds on that commit (in `release` mode), builds the package, carrying
+# runs every check full-check.yml holds on that commit (with `post_issue: false`), builds the package, carrying
 # coganchor built for each platform, and the desktop app -- the macOS disk image, the Windows
 # installer, and the signed updates the installed apps fetch through the release's `latest.json` --
 # assembles the release's files, publishes the package to PyPI (environment `pypi`), and then makes
@@ -65,16 +65,16 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: .github/scripts/release-line.sh plan "$VERSION"
 
-  # Everything _suite.yml holds, on every system, on the commit released, before anything is built:
-  # a release publishes nothing that fails it.
+  # Everything full-check.yml holds, on every system, on the commit released, before anything is
+  # built: a release publishes nothing that fails it.
   suite:
     needs: plan
-    uses: ./.github/workflows/_suite.yml
+    uses: ./.github/workflows/full-check.yml
     with:
-      mode: release
+      post_issue: false
     permissions:
       contents: read
-      pull-requests: read # asked by the job that reads a change, which a full run skips
+      issues: write # declared statically by full-check.yml's analyze job (post_issue is false here)
 
   # coganchor, the anchor as one program, built for each platform a target can be: the wheel
   # carries all four, and a target is shipped the one its `uname -sm` names. Linux's are static
@@ -97,10 +97,10 @@ jobs:
             runner: ubuntu-latest
             target: aarch64-unknown-linux-musl
           - platform: darwin-x86_64
-            runner: macos-15
+            runner: macos-latest
             target: x86_64-apple-darwin
           - platform: darwin-aarch64
-            runner: macos-15
+            runner: macos-latest
             target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,10 +176,10 @@ jobs:
             runner: ubuntu-latest
             target: aarch64-unknown-linux-musl
           - platform: darwin-x86_64
-            runner: macos-15
+            runner: macos-latest
             target: x86_64-apple-darwin
           - platform: darwin-aarch64
-            runner: macos-15
+            runner: macos-latest
             target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -355,7 +355,7 @@ jobs:
   # update as well, signed with that key, and the `latest.json` that offers it.
   desktop:
     needs: [plan, suite]
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 45
     permissions:
       contents: read

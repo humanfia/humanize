@@ -1,5 +1,5 @@
 # The documentation site: built and deployed from `main`. Every check of the site lives in
-# _suite.yml's `docs` job.
+# `.github/scripts/ci-run-task.sh` (`docs`), run by `pr-check.yml` and `full-check.yml`.
 
 name: docs
 

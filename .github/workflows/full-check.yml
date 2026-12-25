@@ -1,8 +1,19 @@
-# Everything _suite.yml holds, on every system, whatever the change touched: every night on `main`,
-# on every push to `release/*`, and by hand on any branch (`gh workflow run full-check.yml --ref <it>`).
-# What only the full matrix catches is fixed forward on `main`. Each branch runs one full check at a
-# time, with a newer run replacing the previous one on the same branch. Its runs on `main` write the
-# caches pull requests read. docs/maintainer/ci.md has the rest.
+# Full repository verification across Ubuntu, macOS, and Windows: nightly on `main`, on every push
+# to `release/*`, by hand on any branch (`gh workflow run full-check.yml --ref <branch>`), and via
+# `workflow_call` from `publish.yml` before anything is built for release.
+#
+# Three-stage topology:
+#   1. `dispatch`: validates complete suite coverage, warms the shared Linux static musl debug
+#      binary cache once on miss, and emits the configurable runtime matrix (`ubuntu-0`, `ubuntu-1`,
+#      `macos-0`, `windows-0` — edit `RUNTIMES` below to rebalance tasks or add runtimes).
+#   2. `run`: executes every assigned task per runtime via `.github/scripts/ci-run-task.sh report`
+#      WITHOUT stopping early on failure, uploading `results/<runtime_id>.json`.
+#   3. `analyze`: downloads all runtime artifacts (`if: always()`), reconciles against `dispatch`'s
+#      expected list (catching missing/timed-out/cancelled runtimes), writes the full summary to
+#      `$GITHUB_STEP_SUMMARY`, manages the single `main is red` issue on `main`, and exits with the
+#      authoritative workflow status.
+#
+# docs/maintainer/ci.md has the rest.
 
 name: full-check
 
@@ -13,6 +24,13 @@ on:
     # 10:17 UTC: off the hour, when GitHub's scheduled runs can be delayed.
     - cron: "17 10 * * *"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      post_issue:
+        description: "Whether analyze should open/comment/close the `main is red` issue on main."
+        type: boolean
+        required: false
+        default: false
 
 permissions: {}
 
@@ -21,11 +39,368 @@ concurrency:
   group: full-check-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  FORCE_COLOR: "1"
+  REDOCLY: "2.82.0"
+  ASYNCAPI: "6.3.1"
+
 jobs:
-  suite:
-    uses: ./.github/workflows/_suite.yml
-    with:
-      mode: main
+  # Stage 1 — Plan the configurable runtime matrix, verify 100% suite coverage, and warm the
+  # shared Linux static musl debug binaries once if their cache missed.
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
-      pull-requests: read # asked by the job that reads a change, which a full run skips
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      expected: ${{ steps.plan.outputs.expected }}
+      commit_subject: ${{ steps.plan.outputs.commit_subject }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Plan runtime matrix and verify suite coverage
+        id: plan
+        env:
+          # Edit this single map to rebalance tasks across runtimes or add ubuntu-2 / macos-1.
+          # tests/integration/test_core_ci_filters.py verifies complete package and topic coverage.
+          RUNTIMES: |
+            - id: ubuntu-0
+              os: ubuntu-latest
+              timeout: 45
+              fetch_depth: 0
+              needs_uv: true
+              needs_node: true
+              needs_rust: true
+              rust_cache_key: ubuntu-0-native
+              needs_static_caches: true
+              needs_debug_bins: true
+              needs_bwrap: true
+              needs_landlock_kernels: false
+              run_musl_release: true
+              tasks:
+                - static
+                - docs
+                - pkg/hmz-connector
+                - pkg/hmz-coganchor
+                - pkg/hmz-web
+                - pkg/hmz-sdk-javascript
+                - pkg/hmz-flowrt
+                - pkg/hmz-sdk-python
+                - pkg/hmz-cli
+                - pkg/hmz-tui
+                - topic/core
+                - topic/web
+                - topic/reach
+                - topic/agents
+                - topic/anchor
+            - id: ubuntu-1
+              os: ubuntu-latest
+              timeout: 45
+              fetch_depth: 1
+              needs_uv: true
+              needs_node: false
+              needs_rust: true
+              rust_cache_key: coganchor-musl
+              needs_static_caches: false
+              needs_debug_bins: true
+              needs_bwrap: true
+              needs_landlock_kernels: true
+              run_musl_release: false
+              tasks:
+                - pkg/hmz-daemon
+                - topic/daemon
+                - topic/tui
+                - runtime/linux-landlock
+            - id: macos-0
+              os: macos-latest
+              timeout: 55
+              fetch_depth: 1
+              needs_uv: true
+              needs_node: true
+              needs_rust: true
+              rust_cache_key: macos-all
+              needs_static_caches: false
+              needs_debug_bins: false
+              needs_bwrap: false
+              needs_landlock_kernels: false
+              run_musl_release: false
+              tasks:
+                - runtime/macos-rust
+                - runtime/macos-desktop
+                - pkg/hmz-flowrt
+                - pkg/hmz-sdk-python
+                - pkg/hmz-cli
+                - pkg/hmz-tui
+                - pkg/hmz-web-py
+                - pkg/hmz-coganchor-py
+                - pkg/hmz-daemon
+                - topic/core
+                - topic/daemon
+                - topic/tui
+                - topic/web
+                - topic/anchor
+                - topic/agents
+                - topic/reach
+            - id: windows-0
+              os: windows-latest
+              timeout: 35
+              fetch_depth: 1
+              needs_uv: false
+              needs_node: true
+              needs_rust: true
+              rust_cache_key: windows-desktop
+              needs_static_caches: false
+              needs_debug_bins: false
+              needs_bwrap: false
+              needs_landlock_kernels: false
+              run_musl_release: false
+              tasks:
+                - runtime/windows-desktop
+        run: |
+          set -euo pipefail
+          matrix="$(yq -o=json '.' <<< "$RUNTIMES")"
+          py_pkgs="$( { find packages -path 'packages/*/tests/unit/*' -type f -name 'test_*.py'
+                        find packages -path 'packages/*/tests/integration/*' -type f -name 'test_*.py'; } \
+                      | sed -E 's|^packages/([^/]+)/tests/.*|\1|' | sort -u | jq -R . | jq -s .)"
+          topics="$(find tests/integration -maxdepth 1 -type f -name 'test_*_*.py' \
+                      | sed -E 's|.*/test_([^_]*)_.*|\1|' | sort -u | jq -R . | jq -s .)"
+
+          jq -n --argjson runtimes "$matrix" --argjson py_pkgs "$py_pkgs" --argjson topics "$topics" '
+            def covered($os_prefix):
+              [$runtimes[] | select(.os | startswith($os_prefix)) | .tasks[]];
+            def norm_pkg($t):
+              if $t == "pkg/hmz-web-py" then "hmz-web"
+              elif $t == "pkg/hmz-coganchor-py" then "hmz-coganchor"
+              elif ($t | startswith("pkg/")) then ($t | ltrimstr("pkg/"))
+              else empty end;
+            def norm_topic($t):
+              if ($t | startswith("topic/")) then ($t | ltrimstr("topic/")) else empty end;
+
+            (covered("ubuntu") | map(norm_pkg(.)) | unique) as $u_pkgs
+            | (covered("ubuntu") | map(norm_topic(.)) | unique) as $u_topics
+            | (covered("macos") | map(norm_pkg(.)) | unique) as $m_pkgs
+            | (covered("macos") | map(norm_topic(.)) | unique) as $m_topics
+            | [
+                (($py_pkgs - $u_pkgs) | select(. != []) | "Ubuntu runtimes missing packages: \(join(", "))"),
+                (($topics - $u_topics) | select(. != []) | "Ubuntu runtimes missing topics: \(join(", "))"),
+                (($py_pkgs - $m_pkgs) | select(. != []) | "macOS runtimes missing packages: \(join(", "))"),
+                (($topics - $m_topics) | select(. != []) | "macOS runtimes missing topics: \(join(", "))")
+              ] as $errors
+            | if $errors != [] then error($errors | join("; ")) else empty end
+          '
+
+          expected="$(jq -c '[.[] | {id, os, tasks}]' <<< "$matrix")"
+          subject="$(git log -1 --format=%s | tr '\r\n' '  ' | head -c 160)"
+          {
+            printf 'matrix=%s\n' "$(jq -c '.' <<< "$matrix")"
+            printf 'expected=%s\n' "$expected"
+            printf 'commit_subject=%s\n' "$subject"
+          } >> "$GITHUB_OUTPUT"
+
+      # Warm the static musl debug binaries once on cache miss so ubuntu-0 and ubuntu-1 both
+      # restore in ~2s instead of compiling Rust twice in parallel.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: coganchor-built
+        with:
+          path: |
+            target/debug/coganchor
+            target/debug/hmz-connector
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.coganchor-built.outputs.cache-hit != 'true'
+        with:
+          shared-key: coganchor-musl
+          save-if: false
+
+      - name: Build static musl debug binaries
+        if: steps.coganchor-built.outputs.cache-hit != 'true'
+        run: .github/scripts/build-coganchor-debug.sh
+
+  # Stage 2 — Execute every assigned task per runtime without early-stop, uploading structured JSON.
+  run:
+    name: run (${{ matrix.id }})
+    needs: dispatch
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.dispatch.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # `docs` needs full history for VitePress `lastUpdated`.
+          fetch-depth: ${{ matrix.fetch_depth }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: ${{ matrix.needs_node }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ matrix.needs_node }}
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: ${{ matrix.needs_uv }}
+        with:
+          python-version: "3.13"
+
+      - name: uv sync
+        if: ${{ matrix.needs_uv }}
+        run: uv sync --frozen --all-extras
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ matrix.needs_static_caches }}
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ matrix.needs_static_caches }}
+        with:
+          path: ~/.cache/pyright-python
+          key: pyright-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ matrix.needs_static_caches }}
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-redocly-${{ env.REDOCLY }}-asyncapi-${{ env.ASYNCAPI }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ contains(matrix.tasks, 'docs') }}
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ matrix.needs_rust }}
+        with:
+          shared-key: ${{ matrix.rust_cache_key }}
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: coganchor-built
+        if: ${{ matrix.needs_debug_bins }}
+        with:
+          path: |
+            target/debug/coganchor
+            target/debug/hmz-connector
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
+
+      - name: Build static musl debug binaries (fallback)
+        if: ${{ matrix.needs_debug_bins && steps.coganchor-built.outputs.cache-hit != 'true' }}
+        run: .github/scripts/build-coganchor-debug.sh
+
+      - name: Stash static musl debug binaries
+        if: ${{ matrix.needs_debug_bins }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/musl-debug-bins"
+          cp target/debug/coganchor "$RUNNER_TEMP/musl-debug-bins/coganchor"
+          cp target/debug/hmz-connector "$RUNNER_TEMP/musl-debug-bins/hmz-connector"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: kernels
+        if: ${{ matrix.needs_landlock_kernels }}
+        with:
+          path: ~/.cache/landlock-kernels
+          key: landlock-kernels-5.15-6.8-6.10-6.12-7.1-${{ hashFiles('packages/hmz-coganchor/ci/kernel.config', 'packages/hmz-coganchor/ci/landlock-kernel-matrix.sh') }}
+
+      - name: Install Linux runtime tools
+        if: ${{ matrix.needs_bwrap || matrix.needs_landlock_kernels }}
+        env:
+          NEEDS_BWRAP: ${{ matrix.needs_bwrap }}
+          NEEDS_KERNELS: ${{ matrix.needs_landlock_kernels }}
+          BUILD_KERNELS: ${{ steps.kernels.outputs.cache-hit != 'true' }}
+        run: |
+          set -euo pipefail
+          packages=()
+          if [[ "$NEEDS_BWRAP" == true ]]; then
+            packages+=(bubblewrap tcsh zsh)
+          fi
+          if [[ "$NEEDS_KERNELS" == true ]]; then
+            packages+=(busybox-static cpio file jq musl-tools qemu-system-x86)
+            if [[ "$BUILD_KERNELS" == true ]]; then
+              packages+=(bc bison build-essential curl flex libelf-dev libssl-dev make xz-utils)
+            fi
+          fi
+          if ((${#packages[@]} > 0)); then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends "${packages[@]}"
+          fi
+
+      - name: Run assigned tasks
+        env:
+          RUNTIME_ID: ${{ matrix.id }}
+          RUNTIME_OS: ${{ matrix.os }}
+          TASKS_JSON: ${{ toJSON(matrix.tasks) }}
+          RUN_MUSL_RELEASE: ${{ matrix.run_musl_release }}
+          # zizmor inside pre-commit queries GitHub for pinned action tags.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tasks=()
+          while IFS= read -r task; do
+            [[ -n "$task" ]] && tasks+=("$task")
+          done < <(jq -r '.[]' <<< "$TASKS_JSON")
+          .github/scripts/ci-run-task.sh report \
+            --runtime "$RUNTIME_ID" \
+            --os "$RUNTIME_OS" \
+            --out "results/$RUNTIME_ID.json" \
+            "${tasks[@]}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: full-check-result-${{ matrix.id }}
+          path: results/${{ matrix.id }}.json
+          if-no-files-found: ignore
+
+  # Stage 3 — Aggregate all runtime JSON reports, write step summary, manage `main is red` issue,
+  # and return the authoritative pass/fail status for the entire workflow.
+  analyze:
+    needs: [dispatch, run]
+    if: ${{ always() && !cancelled() && needs.dispatch.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: full-check-result-*
+          merge-multiple: true
+          path: results/
+
+      - name: Analyze runtime results and update status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_JSON: ${{ needs.dispatch.outputs.expected }}
+          COMMIT_SUBJECT: ${{ needs.dispatch.outputs.commit_subject }}
+          POST_ISSUE: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_call' || inputs.post_issue == true) }}
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          printf '%s\n' "$EXPECTED_JSON" > "$RUNNER_TEMP/expected.json"
+          python3 .github/scripts/full-check-analyze.py \
+            --expected-json "$RUNNER_TEMP/expected.json" \
+            --results-dir results \
+            --post-issue "$POST_ISSUE"

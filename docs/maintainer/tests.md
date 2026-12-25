@@ -29,11 +29,12 @@ directory. The directory decides when a test runs; there is no marker to write.
 - Shared Python test infrastructure (`homes.py`, `standing.py`, `held.py`, `fakes.py`, `unit.py`,
   `integration.py`, `flows/`, doubles) lives in `tests/support/`.
 - A new package unit directory under `packages/<pkg>/tests/unit/` needs a `unit-<pkg>` filter in
-  the `plan` job of `.github/workflows/_suite.yml`. A new package integration directory under
-  `packages/<pkg>/tests/integration/` needs a `pkg-<pkg>` filter and a shard entry there. A new root
-  topic needs an `integration-<topic>` filter and shard entry.
-  `tests/integration/test_core_ci_filters.py` fails when any filter, shard, `protocol/` read,
-  or package dependency boundary is violated.
+  the `dispatch` job of `.github/workflows/pr-check.yml` and an entry in `full-check.yml`'s
+  `RUNTIMES` map. A new package integration directory under `packages/<pkg>/tests/integration/`
+  needs a `pkg-<pkg>` filter in `pr-check.yml`. A new root topic needs an `integration-<topic>`
+  filter in `pr-check.yml` and a `topic/<topic>` task in `full-check.yml`.
+  `tests/integration/test_core_ci_filters.py` fails when any filter, inventory entry, `protocol/`
+  read, or package dependency boundary is violated.
 - Every test runs with its own `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
   `XDG_CACHE_HOME`, `HOME` and `TMPDIR`. A test that writes into your real Humanize directories
   or `~/.hmz` fails the run: `tests/support/homes.py`, which the root `conftest.py` loads for
