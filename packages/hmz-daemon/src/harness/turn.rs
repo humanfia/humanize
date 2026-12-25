@@ -1,0 +1,179 @@
+//! A turn in flight: what puts words into it, and what stops it.
+
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+use tokio_util::sync::CancellationToken;
+
+use super::seat::Live;
+use crate::seam::Failure;
+use crate::session::lock;
+
+/// Why a turn past a limit that is not graceful is cut off.
+pub const SPENT: &str = "its budget is spent";
+const INTERRUPTED: &str = "interrupted";
+const STEERED: &str = "steered";
+
+/// The attempt a CLI is taking now.
+#[derive(Clone)]
+pub(super) struct Running {
+    pub live: Live,
+    pub turn_id: String,
+}
+
+#[derive(Default)]
+struct State {
+    interrupted: bool,
+    /// What a hook of it failed with, which is what it fails with.
+    raised: Option<Failure>,
+    /// Words the round that begins next goes on with.
+    steers: Vec<String>,
+    running: Option<Running>,
+    /// Whether any attempt of the round going was asked for: an agent has had its prompt.
+    given: bool,
+    /// What cuts the round going off, and why.
+    cut: CancellationToken,
+    why: Option<&'static str>,
+    /// Whether it takes no more words.
+    done: bool,
+}
+
+/// One turn, from being asked for to being answered: one round after another of the agent's.
+#[derive(Default)]
+pub(super) struct Flight {
+    state: Mutex<State>,
+    /// Whoever asked for it no longer waits for it.
+    gone: CancellationToken,
+    /// The conversations it was tried in.
+    tried: Mutex<HashSet<String>>,
+}
+
+impl Flight {
+    fn cuts(state: &mut State, why: &'static str) {
+        state.why.get_or_insert(why);
+        state.cut.cancel();
+    }
+
+    /// Begins a round, with the words that wait for one; None where the turn is stopped.
+    pub fn round(&self) -> Option<Vec<String>> {
+        let mut state = lock(&self.state);
+        if state.interrupted || state.raised.is_some() {
+            return None;
+        }
+        state.cut = CancellationToken::new();
+        state.why = None;
+        state.given = false;
+        Some(std::mem::take(&mut state.steers))
+    }
+
+    pub fn cut(&self) -> CancellationToken {
+        lock(&self.state).cut.clone()
+    }
+
+    pub fn is_cut(&self) -> bool {
+        lock(&self.state).cut.is_cancelled()
+    }
+
+    /// Why the round going is being cut off, where it is.
+    pub fn why(&self) -> Option<&'static str> {
+        lock(&self.state).why
+    }
+
+    pub fn runs(&self, running: Option<Running>) {
+        let mut state = lock(&self.state);
+        state.given |= running.is_some();
+        state.running = running;
+    }
+
+    /// Whether the prompt of the round going was given to an agent.
+    pub fn is_given(&self) -> bool {
+        lock(&self.state).given
+    }
+
+    pub fn running(&self) -> Option<Running> {
+        lock(&self.state).running.clone()
+    }
+
+    /// Whether a conversation was tried in this turn before; it has been from now on.
+    pub fn tries(&self, conversation: &str) -> bool {
+        !lock(&self.tried).insert(conversation.to_owned())
+    }
+
+    /// Cuts the round going off for a limit reached.
+    pub fn spends(&self) {
+        Self::cuts(&mut lock(&self.state), SPENT);
+    }
+
+    pub fn interrupts(&self) {
+        let mut state = lock(&self.state);
+        state.interrupted = true;
+        Self::cuts(&mut state, INTERRUPTED);
+    }
+
+    pub fn is_interrupted(&self) -> bool {
+        lock(&self.state).interrupted
+    }
+
+    /// Stops the turn for what a hook of it failed with.
+    pub fn fails(&self, why: Failure) {
+        let mut state = lock(&self.state);
+        state.raised.get_or_insert(why);
+        Self::cuts(&mut state, "a hook failed");
+    }
+
+    pub fn raised(&self) -> Option<Failure> {
+        lock(&self.state).raised.clone()
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        let state = lock(&self.state);
+        state.interrupted || state.raised.is_some()
+    }
+
+    /// Has the next round go on with these words, `now` cutting this one off for them. Whether
+    /// there is to be one.
+    pub fn steers(&self, text: &str, now: bool) -> bool {
+        let mut state = lock(&self.state);
+        if state.done {
+            return false;
+        }
+        state.steers.push(text.to_owned());
+        if now {
+            Self::cuts(&mut state, STEERED);
+        }
+        true
+    }
+
+    pub fn is_steered(&self) -> bool {
+        !lock(&self.state).steers.is_empty()
+    }
+
+    /// Ends it, which takes no more words from then on; or the words that came first.
+    pub fn finishes(&self) -> Option<Vec<String>> {
+        let mut state = lock(&self.state);
+        if !state.steers.is_empty() {
+            return Some(std::mem::take(&mut state.steers));
+        }
+        state.done = true;
+        None
+    }
+
+    /// Ends it whatever words wait.
+    pub fn ends(&self) {
+        lock(&self.state).done = true;
+    }
+
+    pub fn is_done(&self) -> bool {
+        lock(&self.state).done
+    }
+
+    /// Whoever waited for it is gone: it is interrupted, and waits for no hook of theirs.
+    pub fn abandons(&self) {
+        self.gone.cancel();
+        self.interrupts();
+    }
+
+    pub async fn abandoned(&self) {
+        self.gone.cancelled().await;
+    }
+}

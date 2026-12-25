@@ -1,0 +1,262 @@
+//! Turns whose attempts fail, walked along the nous of their agent.
+
+use super::*;
+
+fn book(roots: &[(&'static str, &[Step])]) -> Book {
+    let roots = roots.iter().map(|(root, steps)| (*root, steps.to_vec()));
+    Book {
+        roots: roots.collect(),
+        ..Book::default()
+    }
+}
+
+const HERE: &str = "double/m:high";
+
+/// REQ-DAEMON-043: an attempt that failed is made again after a wait, in the same session.
+#[tokio::test]
+async fn req_daemon_043_a_failed_attempt_is_made_again() {
+    let steps = [take(HERE), wait(30), take(HERE)];
+    let mut book = book(&[(HERE, &steps)]);
+    book.again = Some(Again::Route { taken: 1, goes: 2 });
+    let (told, landed) = (book.told.clone(), book.landed.clone());
+    let bench = Bench::new().walked(book);
+    let session = bench.session().await;
+    let prompt = does(json!([[failing("throttled")], [{"say": "done"}]]));
+    assert_eq!(bench.turn(&session, &prompt).await, text("done"));
+
+    let turns = bench.asked("double", "turn.start");
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[0]["session_id"], turns[1]["session_id"]);
+    assert_ne!(turns[0]["turn_id"], turns[1]["turn_id"]);
+    assert_eq!([&turns[0]["onward"], &turns[1]["onward"]], [false, true]);
+    assert_eq!(bench.clock.passed(), Duration::from_secs(30));
+    let notice = &bench.said("notice")[0];
+    assert!(notice.starts_with("double is rate-limited ("), "{notice}");
+    assert!(
+        notice.ends_with("; trying again in 30s (1 of 2)"),
+        "{notice}"
+    );
+    let kinds: Vec<_> = bench.heard.all().into_iter().map(|one| one.0).collect();
+    let whole = ["opened", "begins", "notice", "text", "result", "ends"];
+    assert_eq!(kinds, whole);
+    let faults = [("-", false), ("throttled", false), ("throttled", false)];
+    assert_eq!(*lock(&told), faults.map(|(one, on)| (one.to_owned(), on)));
+    assert_eq!(*lock(&landed), 1);
+}
+
+/// REQ-DAEMON-043: a turn goes on elsewhere in a conversation of its own, and the next begins
+/// where its nous does.
+#[tokio::test]
+async fn req_daemon_043_a_turn_goes_on_at_another_route() {
+    let steps = [take(HERE), take("other@work/n:low")];
+    let mut bench = Bench::new().walked(book(&[(HERE, &steps)]));
+    bench.means.accounts = Some(Arc::new(Saved));
+    bench.installs("other", |said| said);
+    let session = bench.session().await;
+    let script = json!({"double": [failing("refused")], "other": [{"say": "from there"}]});
+    let prompt = does(script);
+    assert_eq!(bench.turn(&session, &prompt).await, text("from there"));
+
+    let there = bench.asked("other", "session.open");
+    assert_eq!(there.len(), 1);
+    assert_eq!(there[0]["agent"]["model"], "n");
+    assert_eq!(there[0]["agent"]["effort"], "low");
+    assert_eq!(there[0]["agent"]["account"]["name"], "work");
+    assert_eq!(there[0]["agent"]["name"], "Ada");
+    let notice = &bench.said("notice")[0];
+    assert!(
+        notice.contains("; carrying on as other@work/n:low"),
+        "{notice}"
+    );
+    let kept = bench.record.sessions();
+    let (here, there) = (&kept[0], &kept[1]);
+    assert_eq!([here.backend.as_str(), &there.backend], ["double", "other"]);
+    assert_eq!(
+        [&here.parent, &there.parent, &there.provider],
+        ["", "", "work"]
+    );
+    assert_eq!(session.id().as_ref(), Some(&there.ident));
+    assert_eq!(session.runs_at(), ("n".into(), "low".into()));
+
+    assert_eq!(bench.turn(&session, &prompt).await, text("from there"));
+    assert_eq!(bench.asked("double", "session.open").len(), 1);
+    assert_eq!(bench.asked("other", "session.open").len(), 1);
+    assert_eq!(bench.prompts("double").len(), 2);
+    let onward = bench.asked("other", "turn.start");
+    assert_eq!([&onward[0]["onward"], &onward[1]["onward"]], [false, false]);
+}
+
+/// REQ-DAEMON-043: the last failure is the turn's, with what a person does about it.
+#[tokio::test]
+async fn req_daemon_043_a_nous_spent_fails_with_the_last_failure() {
+    let steps = [take(HERE), take("other/n")];
+    let bench = Bench::new().walked(book(&[(HERE, &steps)]));
+    bench.installs("other", |said| said);
+    let session = bench.session().await;
+    let script = json!({"double": [failing("refused")], "other": [failing("throttled")]});
+    let failed = bench.turn(&session, &does(script)).await.unwrap_err();
+    assert_eq!(failed.message, "it was throttled");
+    assert_eq!(failed.fields["fault"], "throttled");
+    assert!(!failed.fields["fix"].as_str().unwrap().is_empty());
+    assert_eq!(bench.said("failed"), ["it was throttled"]);
+    assert_eq!(bench.heard.all().last().unwrap().0, "ends");
+    // The session is where it was, and takes another.
+    assert_eq!(bench.turn(&session, "echo on").await, text("on"));
+    assert_eq!(session.runs_at(), ("m".into(), "high".into()));
+}
+
+/// REQ-DAEMON-043, REQ-HRNDRV-010: no other attempt is made after a failure none could help.
+#[tokio::test]
+async fn req_daemon_043_a_final_failure_ends_the_turn() {
+    let steps = [take(HERE), take(HERE)];
+    let bench = Bench::new().walked(book(&[(HERE, &steps)]));
+    let session = bench.session().await;
+    let last = json!({"final": true, "fault": "refused"});
+    for (kind, data) in [("HarnessRefused", last), ("SessionError", json!({}))] {
+        let prompt = does(json!([{"fail": kind, "why": "no", "data": data}]));
+        let failed = why(bench.turn(&session, &prompt).await);
+        assert_eq!(failed, (kind.to_owned(), "no".to_owned()));
+    }
+    assert_eq!(bench.prompts("double").len(), 2);
+    assert!(bench.said("notice").is_empty());
+}
+
+/// REQ-DAEMON-043: a turn cut off while it waits to be tried again is not.
+#[tokio::test]
+async fn req_daemon_043_a_wait_is_cut_off() {
+    let steps = [take(HERE), wait(3600), take(HERE)];
+    let bench = Bench::new().walked(book(&[(HERE, &steps)])).still();
+    let session = bench.session().await;
+    let asked = asks(&does(json!([failing("throttled")])));
+    let taken = bench.takes(&session, asked, "notice").await;
+    session.interrupt();
+    assert_eq!(why(taken.await.unwrap()).0, "Cancelled");
+    assert_eq!(bench.prompts("double").len(), 1);
+    assert_eq!(bench.said("notice")[1..], ["turn cut off: interrupted"]);
+    // One nobody waits for any more is cut off too, and lets the next be taken.
+    let asked = asks(&does(json!([failing("contended")])));
+    let taken = bench.takes(&session, asked, "notice").await;
+    taken.abort();
+    assert_eq!(bench.turn(&session, "echo next").await, text("next"));
+}
+
+/// REQ-DAEMON-043: a route this turn cannot be taken at is passed over, and nothing asked of it.
+#[tokio::test]
+async fn req_daemon_043_a_route_that_cannot_take_the_turn_is_passed_over() {
+    let steps = [
+        "nothing/x",
+        "other@gone/n",
+        "plain/n",
+        "other/refused",
+        HERE,
+    ]
+    .map(take);
+    let steps = [&[take(HERE)][..], &steps].concat();
+    let book = book(&[(HERE, &steps)]);
+    let told = book.told.clone();
+    let mut bench = Bench::new().walked(book);
+    bench.means.accounts = Some(Arc::new(Saved));
+    bench.installs("other", |said| said);
+    bench.installs("plain", |said| format!("{said}reflective = [\"cli\"]\n"));
+    let agent = bench.agent(HERE).await;
+    let tool = Tool {
+        name: "look".into(),
+        description: String::new(),
+        parameters: json!({}),
+        cli: false,
+        call: Arc::new(turns::Says),
+    };
+    let opening = Opening {
+        tools: vec![tool],
+        ..bench.opening()
+    };
+    let session = agent.open(opening).await.unwrap();
+    let prompt = does(json!([[failing("missing")], [{"say": "after all"}]]));
+    assert_eq!(bench.turn(&session, &prompt).await, text("after all"));
+    let skipped = [false, false, true, true, true, true];
+    let told: Vec<_> = lock(&told).iter().map(|one| one.1).collect();
+    assert_eq!(told, skipped);
+    assert!(bench.prompts("plain").is_empty() && bench.prompts("other").is_empty());
+}
+
+/// A nous that comes to no agent at all fails as a harness that is missing.
+#[tokio::test]
+async fn a_nous_of_no_agent_here_says_so() {
+    let bench = Bench::new().walked(book(&[(HERE, &[take("nothing/x")])]));
+    let session = bench.session().await;
+    let failed = bench.turn(&session, "echo a").await.unwrap_err();
+    assert_eq!(failed.kind, "HarnessMissing");
+    let said = "nothing/x names no agent that can take this turn";
+    assert_eq!(failed.message, said);
+    assert!(bench.prompts("double").is_empty());
+}
+
+/// REQ-DAEMON-043: the rung of the agent goes with the turn, in the words of the harness there.
+#[tokio::test]
+async fn a_rung_is_carried_to_another_harness() {
+    let steps = [take(HERE), take("other/n")];
+    let bench = Bench::new().walked(book(&[(HERE, &steps)]));
+    bench.installs("other", |said| {
+        format!("{said}efforts = [\"ultra\", \"deep\", \"off\"]\n")
+    });
+    let session = bench.session().await;
+    let script = json!({"double": [failing("refused")], "other": [{"say": "there"}]});
+    assert_eq!(bench.turn(&session, &does(script)).await, text("there"));
+    assert_eq!(
+        bench.asked("other", "session.open")[0]["agent"]["effort"],
+        "deep"
+    );
+    let moved = &bench.said("notice")[0];
+    assert!(moved.ends_with("carrying on as other/n:deep"), "{moved}");
+}
+
+/// A virtual nous is an agent under its own name, whose entry it is itself.
+#[tokio::test]
+async fn an_agent_is_a_nous_somebody_wrote() {
+    let steps = [take("double/m:low"), take("other/n")];
+    let bench = Bench::new().walked(book(&[("mine", &steps)]));
+    bench.installs("other", |said| said);
+    let agent = bench.agent("mine").await;
+    let at = (agent.harness(), agent.model(), agent.effort());
+    assert_eq!(at, ("double", "m", "low"));
+    let session = agent.open(bench.opening()).await.unwrap();
+    let script = json!({"double": [failing("refused")], "other": [{"say": "there"}]});
+    assert_eq!(bench.turn(&session, &does(script)).await, text("there"));
+    // The rung the book pins at its entry is that entry's alone.
+    assert_eq!(
+        bench.asked("other", "session.open")[0]["agent"]["effort"],
+        ""
+    );
+
+    let none = bench.harnesses().open("theirs", How::default()).await;
+    assert_eq!(none.err().unwrap().message, "there is no nous theirs");
+}
+
+/// A turn at a rung of its own is taken where that rung is, and at nobody's else.
+#[tokio::test]
+async fn a_turn_is_taken_at_a_rung_of_its_own() {
+    let steps = [take("double/m"), take("other/n"), take("other/k")];
+    let bench = Bench::new().walked(book(&[("double/m", &steps)]));
+    bench.installs("other", |said| said);
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let script = json!({"double": [failing("refused")], "other": [{"say": "there"}]});
+    let asked = TurnRequest {
+        effort: Some("max".into()),
+        ..asks(&does(script))
+    };
+    let answer = session.turn(asked, bench.spent.clone()).await;
+    assert_eq!(answer, text("there"));
+    let checked = bench.asked("other", "agent.check");
+    assert_eq!(checked.len(), 1);
+    assert_eq!(checked[0]["agent"]["effort"], "max");
+    assert_eq!(bench.asked("double", "turn.start")[0]["effort"], "max");
+    assert_eq!(bench.asked("other", "turn.start")[0]["effort"], "max");
+    assert_eq!(
+        bench.asked("other", "session.open")[0]["agent"]["effort"],
+        ""
+    );
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let usual = &bench.asked("double", "turn.start")[1];
+    assert_eq!(usual.get("effort"), None);
+}

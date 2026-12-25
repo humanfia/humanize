@@ -1,0 +1,263 @@
+//! The routes an agent's turns may take, each made out as the harness, account and model there.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::Arc;
+
+use hmz_wire::harness::{Account, Agent, Profile, Strictness};
+use serde_json::Value;
+
+use super::Harnesses;
+use super::answers::spelled;
+use super::spec::AUTO;
+use crate::plugins::DiscoveredPlugin;
+use crate::seam::Failure;
+use crate::seam::reach::{Driving as How, Nous, Prices, Route};
+
+/// What a rung taken by a fleet of agents at once is written after.
+const SWARM: &str = "swarm";
+/// The one rung listed for a harness no ladder is known of.
+const UNSAID: &str = "as configured";
+
+/// One route, with what takes a turn there.
+pub struct Plan {
+    pub plugin: DiscoveredPlugin,
+    /// The harness by its driver's id, or by the name it was added under.
+    pub harness: String,
+    /// The command of one that was added.
+    pub command: Option<Vec<String>>,
+    pub provider: String,
+    pub account: Option<Account>,
+    pub model: String,
+    /// The rung the route itself names, or "".
+    pub effort: String,
+}
+
+impl Plan {
+    fn words(&self, name: &str) -> Option<BTreeSet<String>> {
+        let said = self.plugin.manifest.words(name)?;
+        Some(said.into_iter().map(str::to_owned).collect())
+    }
+
+    /// The agent mixins its harness serves.
+    pub fn capabilities(&self) -> BTreeSet<String> {
+        self.words("agent-mixins").unwrap_or_default()
+    }
+
+    /// How it takes a run's tools.
+    pub fn reflective(&self) -> BTreeSet<String> {
+        let both = || ["cli", "mcp"].map(str::to_owned).into();
+        self.words("reflective").unwrap_or_else(both)
+    }
+
+    pub fn needs_environment(&self) -> bool {
+        self.plugin.manifest.driver["environment"] != Value::Bool(false)
+    }
+
+    pub fn forks(&self) -> bool {
+        let serves = self.capabilities();
+        serves.contains("fork") || serves.contains("fork-in-place")
+    }
+
+    pub fn route(&self) -> Route {
+        let route = Route {
+            nous: String::new(),
+            harness: self.harness.clone(),
+            provider: self.provider.clone(),
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+        };
+        Route {
+            nous: spelled(&route),
+            ..route
+        }
+    }
+
+    /// Whether a route is this one: at its rung, or at none of its own.
+    fn is(&self, route: &Route) -> bool {
+        self.harness == route.harness
+            && self.provider == route.provider
+            && self.model == route.model
+            && (named(&route.effort).is_none() || route.effort == self.effort)
+    }
+}
+
+/// One agent, as every session of it is driven.
+pub struct Who {
+    pub harnesses: Arc<Harnesses>,
+    pub name: String,
+    pub how: How,
+    /// The nous its turns are walked from.
+    pub root: String,
+    /// The rung it was given itself, which goes with a turn to every route that names none.
+    pub effort: String,
+    pub own: Arc<Plan>,
+    pub nous: Option<Arc<dyn Nous>>,
+    pub prices: Option<Arc<dyn Prices>>,
+}
+
+/// A rung that says one.
+fn named(effort: &str) -> Option<&str> {
+    Some(effort).filter(|one| !one.is_empty() && *one != AUTO)
+}
+
+impl Who {
+    pub fn strictness(&self) -> Strictness {
+        self.how.strictness.unwrap_or(Strictness::Off)
+    }
+
+    /// The route made out: this agent's own, another, or None where nothing here can take a turn
+    /// there.
+    pub fn plan(&self, route: &Route) -> Option<Arc<Plan>> {
+        let (plugin, command, harness) = self.harnesses.finds(&route.harness).ok()??;
+        let route = Route {
+            harness,
+            ..route.clone()
+        };
+        if self.own.is(&route) {
+            return Some(self.own.clone());
+        }
+        let account = self.harnesses.account(&route.harness, &route.provider);
+        Some(Arc::new(Plan {
+            plugin,
+            harness: route.harness,
+            command,
+            account: account.ok()?,
+            provider: route.provider,
+            model: route.model,
+            effort: named(&route.effort).unwrap_or_default().to_owned(),
+        }))
+    }
+
+    /// The rung a turn at a route is taken at, "" for the harness's own: the route's, else the
+    /// agent's, else the one asked for this turn, in the words of the harness there.
+    pub async fn rung(&self, at: &Plan, requested: Option<&str>) -> String {
+        if let Some(pinned) = named(&at.effort) {
+            return pinned.to_owned();
+        }
+        let level = named(&self.effort).or_else(|| requested.and_then(named));
+        let Some(level) = level else {
+            return String::new();
+        };
+        if at.harness == self.own.harness {
+            return level.to_owned();
+        }
+        let Some(now) = self.profile(at).await else {
+            return level.to_owned();
+        };
+        rung(self.profile(&self.own).await.as_ref(), &now, level)
+    }
+
+    async fn profile(&self, of: &Plan) -> Option<Profile> {
+        let driving = self.harnesses.driving(&of.plugin).await.ok()?;
+        Some(driving.info().await.ok()?.profile.clone())
+    }
+
+    /// The agent as a harness driver is told of it, at a route, a model and a rung.
+    pub fn agent(
+        &self,
+        at: &Plan,
+        model: &str,
+        effort: &str,
+        memory: Option<&Path>,
+    ) -> Result<Agent, Failure> {
+        let fence = Some(self.how.fence.as_str()).filter(|one| !one.is_empty());
+        let fence = fence.map(|one| {
+            one.parse()
+                .map_err(|_| Failure::refused(400, format!("{one} puts up no fence.")))
+        });
+        let models = self.harnesses.means.models.as_ref();
+        let offered = models.and_then(|one| one.offered(&at.harness, &at.provider));
+        Ok(Agent {
+            name: self.name.clone(),
+            harness: at.harness.clone(),
+            command: at.command.clone(),
+            model: model.to_owned(),
+            effort: named(effort).unwrap_or_default().to_owned(),
+            service_tier: None,
+            account: at.account.clone(),
+            goals: None,
+            memory: Some(self.how.memory),
+            memory_dir: memory.map(|one| one.to_string_lossy().into_owned()),
+            fence_backend: fence.transpose()?,
+            strictness: self.strictness(),
+            offered: offered.map(|one| one.models),
+        })
+    }
+
+    /// Every route its turns may take, its own first.
+    pub fn routes(&self) -> Result<Vec<Route>, Failure> {
+        let mut routes = vec![self.own.route()];
+        if let Some(nous) = &self.nous {
+            let all = nous.routes(&self.root)?;
+            routes.extend(all.into_iter().filter(|one| !self.own.is(one)));
+        }
+        Ok(routes)
+    }
+}
+
+/// Whether a harness has a word for a rung.
+fn takes(at: &Profile, effort: &str) -> bool {
+    let swarms = at.swarms == Some(true);
+    let bare = effort.strip_prefix(SWARM).filter(|_| swarms);
+    let bare = bare.unwrap_or(effort);
+    let has = |all: &[String]| all.iter().any(|one| one == bare);
+    named(bare).is_none()
+        || at.efforts.is_empty()
+        || at.efforts == [UNSAID]
+        || has(&at.efforts)
+        || at.beyond.as_deref().is_some_and(has)
+}
+
+/// How hard an agent goes on thinking at another harness, in that one's words.
+///
+/// A word it has is left alone. Else every ladder is written hardest first, and the rung is as far
+/// down as it was: not thinking at all is read by what it means, at the bottom alone.
+fn rung(was: Option<&Profile>, now: &Profile, effort: &str) -> String {
+    let swarms = |one: &Profile| one.swarms == Some(true);
+    let mut effort = effort;
+    if was.is_some_and(swarms) && !swarms(now) {
+        effort = effort.strip_prefix(SWARM).unwrap_or(effort);
+    }
+    if takes(now, effort) {
+        return effort.to_owned();
+    }
+    let unthinking = |one: &str| matches!(one, "off" | "none");
+    let bottom = now.efforts.len() - 1;
+    if unthinking(effort) && unthinking(&now.efforts[bottom]) {
+        return now.efforts[bottom].clone();
+    }
+    let ladder = was.map_or(&[][..], |one| &one.efforts);
+    let at = ladder.iter().position(|one| one == effort).unwrap_or(0);
+    let onto = &now.efforts[at.min(bottom)];
+    if unthinking(onto) && !unthinking(effort) && bottom > 0 {
+        return now.efforts[bottom - 1].clone();
+    }
+    onto.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// What the Python `nous.rung` answered for the same ladders.
+    #[test]
+    fn a_rung_is_carried_to_another_ladder() {
+        let profile = |said: &Value| -> Profile {
+            let mut whole = json!({
+                "name": "x", "aliases": ["x"], "home_var": "", "home_dir": "", "logs": [],
+            });
+            let said = said.as_object().unwrap().clone();
+            whole.as_object_mut().unwrap().extend(said);
+            serde_json::from_value(whole).unwrap()
+        };
+        let table: Vec<Value> = serde_json::from_str(include_str!("tests/rungs.json")).unwrap();
+        for row in table {
+            let was = (!row["was"].is_null()).then(|| profile(&row["was"]));
+            let effort = row["effort"].as_str().unwrap();
+            let now = profile(&row["now"]);
+            assert_eq!(rung(was.as_ref(), &now, effort), row["is"], "{row}");
+        }
+    }
+}

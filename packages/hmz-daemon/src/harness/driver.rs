@@ -1,0 +1,207 @@
+//! One agent, as sessions are opened of it and as it is asked for before any is.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, Weak};
+
+use async_trait::async_trait;
+use hmz_wire::harness::ErrorKind;
+
+use super::plan::Who;
+use super::seat::{Seat, absent, session_error};
+use super::session::Talk;
+use super::walk::admits;
+use crate::seam::Failure;
+use crate::seam::agent::{Admission, Admitted, AgentDriver, AgentSession, Opened, Opening};
+use crate::seam::env::Placement;
+use crate::session::lock;
+
+pub(super) struct Driver {
+    pub who: Arc<Who>,
+    /// The sessions opened of it; None once it is closed.
+    pub open: Mutex<Option<Vec<Weak<Talk>>>>,
+}
+
+fn unserved(why: String) -> Failure {
+    Failure::new(ErrorKind::UnsupportedOperation.as_str(), why)
+}
+
+/// Whether two placements are on one machine.
+fn beside(one: &Placement, other: &Placement) -> bool {
+    let of = |at: &Placement| {
+        let wire = &at.wire;
+        (
+            wire.driver.clone(),
+            wire.provider.clone(),
+            wire.machine_id.clone(),
+            wire.anchor.clone(),
+        )
+    };
+    of(one) == of(other)
+}
+
+impl Driver {
+    fn sessions(&self) -> Vec<Arc<Talk>> {
+        let open = lock(&self.open);
+        let open = open.iter().flatten().filter_map(Weak::upgrade);
+        open.collect()
+    }
+
+    /// The conversation a fork of a session goes on from, where there can be one there.
+    fn forked(
+        &self,
+        of: &Arc<dyn AgentSession>,
+        placement: &Placement,
+    ) -> Result<Arc<Seat>, Failure> {
+        let harness = &self.who.own.harness;
+        let able = self.who.own.capabilities();
+        let sessions = self.sessions();
+        let same = |one: &&Arc<Talk>| std::ptr::addr_eq(Arc::as_ptr(one), Arc::as_ptr(of));
+        let Some(of) = sessions.iter().find(same) else {
+            let why = "a session is forked only by the agent it is a session of";
+            return Err(session_error(why));
+        };
+        if of.is_closed() {
+            return Err(session_error("the session to fork is closed"));
+        }
+        if !self.who.own.forks() {
+            return Err(unserved(format!("{harness} cannot fork a session")));
+        }
+        let was = of.placement();
+        if !beside(&was, placement) {
+            let why = format!("{harness} cannot fork a session onto another machine");
+            return Err(unserved(why));
+        }
+        if !able.contains("fork") && was.wire.workdir != placement.wire.workdir {
+            let why = format!("{harness} cannot fork a session into another workdir");
+            return Err(unserved(why));
+        }
+        let seat = of.current();
+        if seat.ident().is_none() {
+            let why = "the session to fork has taken no turn to carry on from";
+            return Err(session_error(why));
+        }
+        Ok(seat)
+    }
+}
+
+#[async_trait]
+impl AgentDriver for Driver {
+    fn name(&self) -> &str {
+        &self.who.name
+    }
+
+    fn harness(&self) -> &str {
+        &self.who.own.harness
+    }
+
+    fn model(&self) -> &str {
+        &self.who.own.model
+    }
+
+    fn effort(&self) -> &str {
+        &self.who.own.effort
+    }
+
+    fn provider(&self) -> &str {
+        &self.who.own.provider
+    }
+
+    fn capabilities(&self) -> BTreeSet<String> {
+        self.who.own.capabilities()
+    }
+
+    fn reflective(&self) -> BTreeSet<String> {
+        self.who.own.reflective()
+    }
+
+    fn needs_environment(&self) -> bool {
+        self.who.own.needs_environment()
+    }
+
+    async fn check(&self, asked: &Admission) -> Result<Vec<Admitted>, Failure> {
+        let mut said = Vec::new();
+        for route in self.who.routes()? {
+            let answer = match self.who.plan(&route) {
+                Some(plan) => {
+                    let effort = self.who.rung(&plan, None).await;
+                    admits(&self.who, &plan, &effort, asked).await
+                }
+                None => {
+                    let why = format!("nothing here can take a turn at {}", route.nous);
+                    let why = Failure::new(ErrorKind::HarnessMissing.as_str(), why);
+                    Err(why.with("fault", serde_json::json!("missing")))
+                }
+            };
+            said.push(Admitted {
+                route,
+                said: answer,
+            });
+        }
+        Ok(said)
+    }
+
+    async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
+        let own = &self.who.own;
+        let harness = own.harness.clone();
+        let closed = || session_error("the agent's driver is closed");
+        if lock(&self.open).is_none() {
+            return Err(closed());
+        }
+        if opening.memory.is_some() && !own.capabilities().contains("memory") {
+            let why = format!("{harness} does not support scoped memory (MemoryAgentMixin)");
+            return Err(unserved(why));
+        }
+        let of = match &opening.fork_of {
+            Some(of) => Some(self.forked(of, &opening.placement)?),
+            None => None,
+        };
+        if let Some(kept) = &opening.carry_on {
+            let other = &kept.harness;
+            if *other != harness {
+                let why = format!("{harness} cannot carry on a conversation {other} kept");
+                return Err(unserved(why));
+            }
+            // What it goes on with is a copy: whoever kept the first may go on with it too.
+            if !own.forks() {
+                return Err(unserved(format!("{harness} cannot fork a session")));
+            }
+        }
+        if let Some(why) = absent(&opening.placement) {
+            return Err(why);
+        }
+        let about = Opened {
+            role: opening.role.clone(),
+            agent: self.who.name.clone(),
+            cli: harness.clone(),
+            model: own.model.clone(),
+            provider: own.provider.clone(),
+            // The contract has no driver say which kinds of token its CLI counts.
+            counts: Vec::new(),
+            forks: own.forks(),
+            kept: super::said(&opening.sessions.join(&harness)),
+            placement: Some(opening.placement.clone()),
+            harness: String::new(),
+        };
+        let watch = opening.watch.clone();
+        let talk = Talk::new(self.who.clone(), opening, of);
+        talk.current().opens().await?;
+        let held = lock(&self.open).as_mut().map(|open| {
+            open.retain(|one| one.strong_count() > 0);
+            open.push(Arc::downgrade(&talk));
+        });
+        if held.is_none() {
+            talk.current().close().await;
+            return Err(closed());
+        }
+        let session: Arc<dyn AgentSession> = talk;
+        watch.opened(&session, &about);
+        Ok(session)
+    }
+
+    async fn close(&self) {
+        let open = lock(&self.open).take().unwrap_or_default();
+        for one in open.iter().filter_map(Weak::upgrade) {
+            one.close().await;
+        }
+    }
+}
