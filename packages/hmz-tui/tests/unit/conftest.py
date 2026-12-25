@@ -18,8 +18,11 @@ from hmz.tui.views import chips
 _BUILTIN = (
     Path(__file__).resolve().parents[4]
     / "packages"
-    / "hmz-harnessdrivers"
-    / "manifests"
+    / "hmz-drivers"
+    / "src"
+    / "hmz"
+    / "harnessdrivers"
+    / "builtin"
 )
 
 #: What `harnessdrivers.list` says of each of them: its id, the product and its aliases.

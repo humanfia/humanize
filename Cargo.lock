@@ -2398,28 +2398,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hmz-envdrivers"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "serde_json",
- "tempfile",
- "toml 0.8.23",
- "uuid",
-]
-
-[[package]]
-name = "hmz-harnessdrivers"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "serde_json",
- "tempfile",
- "toml 0.8.23",
- "uuid",
-]
-
-[[package]]
 name = "html5ever"
 version = "0.40.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

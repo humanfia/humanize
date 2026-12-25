@@ -1,8 +1,0 @@
-format = "1"
-type = "harness-driver"
-id = "omp"
-name = "Oh My Pi"
-description = "Oh My Pi CLI harness driver"
-
-[exec]
-command = ["hmz-harnessdriver-builtin", "omp"]

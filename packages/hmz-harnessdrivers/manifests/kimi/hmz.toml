@@ -1,8 +1,0 @@
-format = "1"
-type = "harness-driver"
-id = "kimi"
-name = "Kimi Code"
-description = "Kimi CLI harness driver"
-
-[exec]
-command = ["hmz-harnessdriver-builtin", "kimi"]

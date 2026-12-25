@@ -1,8 +1,0 @@
-format = "1"
-type = "harness-driver"
-id = "codex"
-name = "Codex"
-description = "OpenAI Codex CLI harness driver"
-
-[exec]
-command = ["hmz-harnessdriver-builtin", "codex"]

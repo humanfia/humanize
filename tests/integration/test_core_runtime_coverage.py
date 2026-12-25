@@ -34,8 +34,14 @@ PROGRAMS = {
         "harnessdriver",
         "sdk",
     ),
-    ROOT / "packages" / "hmz-envdrivers" / "src": ("envdriver",),
-    ROOT / "packages" / "hmz-harnessdrivers" / "src": ("harnessdriver",),
+    # The coganchor library is imported by the driver host, whose files and variables the
+    # daemon declares until the drivers' own manifests do.
+    ROOT / "packages" / "hmz-drivers" / "src": (
+        "daemon",
+        "envdriver",
+        "harnessdriver",
+        "coganchor",
+    ),
     ROOT / "packages" / "hmz-connector" / "src": ("connector",),
     ROOT / "packages" / "hmz-cli" / "src" / "hmz": ("cli", "daemon", "connector"),
     ROOT / "packages" / "hmz-tui" / "src" / "hmz": (
@@ -50,7 +56,7 @@ PROGRAMS = {
         "connector",
     ),
     ROOT / "packages" / "hmz-web" / "src" / "hmz": ("web", "daemon", "connector"),
-    ROOT / "packages" / "hmz-coganchor" / "src": ("coganchor",),
+    ROOT / "packages" / "hmz-coganchor" / "src": ("coganchor", "daemon"),
     ROOT / "packages" / "hmz-desktop" / "src-tauri" / "src": ("desktop",),
 }
 SOURCES = tuple(PROGRAMS)
@@ -93,9 +99,19 @@ NOT_CONNECTED = {
     "example.com": "an example in the text the interfaces show",
     "llm.example.org": "an example in the help of `hmz account add`",
     "llm2.example.org": "an example in the help of `hmz account add`",
+    "api.example.com": "an example in a docstring",
+    "gw.example": "an example in a docstring",
     # The base URL a way in fills into an account's variable: the harness connects to it, on
     # its own account, and hmz does not.
     "api.kimi.com": "a base URL a way in names for the `kimi` harness",
+    "api.moonshot.ai": "a base URL a way in names for the `kimi` harness",
+    "coding.dashscope.aliyuncs.com": "a base URL a way in names for a harness",
+    "dashscope.aliyuncs.com": "a base URL a way in names for a harness",
+    "token-plan.cn-beijing.maas.aliyuncs.com": "a base URL a way in names for a harness",
+    # The command an error tells the user to run to install a harness, which hmz never runs.
+    "omp.sh": "the install command of `omp`, shown to the user",
+    "cursor.com": "the install command of `cursor-agent`, shown to the user",
+    "cli.devin.ai": "the install command of `devin`, shown to the user",
     # A link to the docs shown to the user or copied with diagnostics, which hmz never fetches.
     "humanfia.ai": "the documentation link shown to the user in daemon failure diagnostics",
 }

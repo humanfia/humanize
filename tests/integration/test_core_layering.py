@@ -49,6 +49,34 @@ BOTTOM: tuple[str, ...] = ()
 #: What each layer may import besides its own subtree. The longest layer a module is under is
 #: its layer, and naming a layer covers every module inside it.
 ALLOWED: dict[str, set[str]] = {
+    # CogAnchor: self-contained; owns its own `_internal` helpers.
+    "hmz.coganchor": set(),
+    # What is true of one coding agent CLI: re-exported from coganchor for harness drivers.
+    "hmz.harnessdrivers.profile": {"hmz.coganchor", "hmz.drivers._internal"},
+    # The harness driver interface, declared in coganchor and handed out here with the engine
+    # a driver is written with, and the session readers a trace is made of.
+    "hmz.harnessdrivers": {
+        "hmz.coganchor",
+        "hmz.drivers._internal",
+        "hmz.drivers.tracing",
+    },
+    # Humanize's own harness drivers, each found and loaded as any other is: the interface
+    # and the engine, and the drivers' internal helpers.
+    "hmz.harnessdrivers.builtin": {"hmz.drivers._internal", "hmz.harnessdrivers"},
+    # What an env driver imports: the interface, the drivers' internal helpers, and the flow
+    # API's errors it raises as its own.
+    "hmz.envdrivers": {"hmz.drivers._internal", "hmz.flows"},
+    # Humanize's own env drivers, each a package found and run as any other is: the
+    # interface, and coganchor's machines, targets and roads each reaches its machines through.
+    "hmz.envdrivers.builtin": {
+        "hmz.coganchor",
+        "hmz.drivers._internal",
+        "hmz.envdrivers",
+        "hmz.flows",
+    },
+    # The process drivers run in: finding, loading and calling them.
+    "hmz.drivers": {"hmz.coganchor", "hmz.envdrivers", "hmz.flows"},
+    "hmz.drivers._internal": {"hmz.coganchor.types", "hmz.flows"},
     # What a flow imports (`hmz-flowrt`): nothing outside `hmz.flows`.
     "hmz.flows": set(),
     # Standalone TUI: owns its own `_internal` helpers and imports nothing from any other package.
@@ -67,6 +95,13 @@ ALLOWED: dict[str, set[str]] = {
 #: package's `_internal` subtree).
 SPLIT: dict[str, tuple[str, ...]] = {
     "flowrt": ("hmz.flows",),
+    "coganchor": ("hmz.coganchor",),
+    "drivers": (
+        "hmz.drivers",
+        "hmz.envdrivers",
+        "hmz.harnessdrivers",
+        "hmz.harnessdrivers.profile",
+    ),
     "sdk": ("hmz.sdk",),
     "cli": ("hmz.cli",),
     "tui": ("hmz.tui",),
@@ -75,6 +110,7 @@ SPLIT: dict[str, tuple[str, ...]] = {
 
 #: Direct distribution dependencies permitted between packages in `SPLIT`.
 DEPENDS: dict[str, frozenset[str]] = {
+    "drivers": frozenset({"flowrt", "coganchor"}),
     "cli": frozenset({"sdk"}),
 }
 
@@ -82,6 +118,8 @@ DEPENDS: dict[str, frozenset[str]] = {
 #: `import_module` of a name written out, the first time what it reaches is needed.
 HANDOFFS: frozenset[tuple[str, str]] = frozenset(
     {
+        # Harness driver registry lazily loaded by coganchor when needed.
+        ("hmz.coganchor.harnessed", "hmz.drivers.harnessdriving"),
         # `hmz tui` opening the terminal interface.
         ("hmz.cli.tui", "hmz.tui"),
         # `hmz web`: the page's server, and the origins it answers.
@@ -573,11 +611,11 @@ def test_the_tree_is_read_at_all() -> None:
     assert not (ROOT / "packages" / "hmz-core").exists()
     assert (ROOT / "packages" / "hmz-daemon" / "Cargo.toml").is_file()
     assert (ROOT / "packages" / "hmz-coganchor" / "Cargo.toml").is_file()
-    assert (ROOT / "packages" / "hmz-envdrivers" / "Cargo.toml").is_file()
-    assert (ROOT / "packages" / "hmz-harnessdrivers" / "Cargo.toml").is_file()
     for marker in (
         "packages/hmz-flowrt/src/hmz/flows/py.typed",
         "packages/hmz-sdk-python/src/hmz/sdk/py.typed",
+        "packages/hmz-coganchor/src/hmz/coganchor/py.typed",
+        "packages/hmz-drivers/src/hmz/drivers/py.typed",
         "packages/hmz-cli/src/hmz/cli/py.typed",
         "packages/hmz-tui/src/hmz/tui/py.typed",
         "packages/hmz-web/src/hmz/web/py.typed",
@@ -1029,6 +1067,7 @@ def _loaded(*statements: str) -> set[str]:
     "front",
     [
         "hmz.flows",
+        "hmz.coganchor",
         "hmz.sdk",
         "hmz.cli",
         "hmz.web",

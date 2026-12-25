@@ -7,8 +7,6 @@ members = [
     "packages/hmz-coganchor",
     "packages/hmz-connector",
     "packages/hmz-daemon",
-    "packages/hmz-envdrivers",
-    "packages/hmz-harnessdrivers",
     "packages/hmz-desktop/src-tauri",
 ]
 

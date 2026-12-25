@@ -1,0 +1,44 @@
+[project]
+name = "hmz-drivers"
+version = "0.0.0"
+description = "The coding agent CLI and environment drivers Humanize ships, and the processes that host them."
+readme = { text = "The coding agent CLI and environment drivers Humanize ships, and the processes that host them.", content-type = "text/markdown" }
+authors = [
+    { name = "Zijian Zhang", email = "35801754+futrime@users.noreply.github.com" },
+]
+requires-python = ">=3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "hmz-flowrt",
+    "hmz-coganchor",
+    "json5>=0.12",
+    "packaging>=26.2",
+    "psutil>=7.2.2",
+    "pydantic>=2.13.5",
+    "pyyaml>=6.0.3",
+    "semver>=3.0.4",
+    "tomlkit>=0.15.1",
+    "typing-extensions>=4.13",
+]
+
+[project.optional-dependencies]
+dsh = [
+    "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
+    "python-dotenv>=1.2.3",
+]
+kimi = [
+    "websockets>=17.4,<18",
+]
+litellm = [
+    "litellm>=1.105",
+    "boto3>=1.43.1,<2",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "hmz"
+namespace = true

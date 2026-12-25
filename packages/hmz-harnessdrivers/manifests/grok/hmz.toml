@@ -1,8 +1,0 @@
-format = "1"
-type = "harness-driver"
-id = "grok"
-name = "Grok Build"
-description = "Grok CLI harness driver"
-
-[exec]
-command = ["hmz-harnessdriver-builtin", "grok"]

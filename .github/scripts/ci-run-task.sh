@@ -48,11 +48,9 @@ ensure_linux_userns_open() {
 
 task_static() {
   _STATIC_DIST_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/hmz-dist.XXXXXX")"
-  _STATIC_OPENRPC_DST="packages/hmz-daemon/src/hmz/daemon/_internal/rpc/openrpc.json"
   cleanup_static() {
     trap - RETURN
     rm -rf "${_STATIC_DIST_DIR:-}"
-    rm -f "${_STATIC_OPENRPC_DST:-}"
   }
   trap cleanup_static RETURN
 
@@ -73,10 +71,7 @@ task_static() {
     npx --yes "@asyncapi/cli@${ASYNCAPI_VERSION}" validate "$doc"
   done
 
-  # Stage the daemon OpenRPC document exactly as publish.yml does before building wheels.
-  cp protocol/daemon/openrpc.json "$_STATIC_OPENRPC_DST"
-
-  for pkg in hmz hmz-flowrt hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
+  for pkg in hmz hmz-flowrt hmz-coganchor hmz-drivers hmz-cli hmz-tui hmz-sdk hmz-web; do
     uv build --package "$pkg" --no-sources --out-dir "$_STATIC_DIST_DIR"
   done
 
@@ -86,7 +81,7 @@ task_static() {
     grep -qx "hmz/web/static/$file" <<< "$listed"
   done
 
-  grep -qx "hmz/daemon/_internal/rpc/openrpc.json" < <(unzip -Z1 "$_STATIC_DIST_DIR"/hmz_daemon-*.whl)
+  grep -qx "hmz/harnessdrivers/builtin/claude/hmz.toml" < <(unzip -Z1 "$_STATIC_DIST_DIR"/hmz_drivers-*.whl)
 
   uvx twine@7.0.0 check --strict "$_STATIC_DIST_DIR"/*
 }
@@ -243,18 +238,25 @@ task_pkg_coganchor_py() {
 }
 
 task_pkg_daemon() {
+  trap restore_musl_debug_bins RETURN
+  cargo fmt --check -p hmz-daemon
+  cargo clippy --locked -p hmz-daemon --all-targets -- -D warnings
+  cargo test --locked -p hmz-daemon
+}
+
+task_pkg_drivers() {
   local run_unit="${RUN_UNIT:-true}"
   local run_int="${RUN_INT:-true}"
   export PYTEST_XDIST_AUTO_NUM_WORKERS
   PYTEST_XDIST_AUTO_NUM_WORKERS="$(pytest_workers)"
 
   if [[ "$run_unit" == true ]]; then
-    uv run --frozen --all-extras pytest packages/hmz-daemon/tests/unit --durations=10
+    uv run --frozen --all-extras pytest packages/hmz-drivers/tests/unit --durations=10
   fi
   if [[ "$run_int" == true ]]; then
     test -x target/debug/coganchor && test -x target/debug/hmz-connector
     ensure_linux_userns_open
-    uv run --frozen --all-extras pytest packages/hmz-daemon/tests/integration \
+    uv run --frozen --all-extras pytest packages/hmz-drivers/tests/integration \
       --durations=25 --timeout-method=thread -o faulthandler_timeout=240
   fi
 }
@@ -349,6 +351,7 @@ dispatch_task() {
     hmz-coganchor) task_pkg_coganchor ;;
     hmz-coganchor-py) task_pkg_coganchor_py ;;
     hmz-daemon) task_pkg_daemon ;;
+    hmz-drivers) task_pkg_drivers ;;
     integration/*) task_topic "${task#integration/}" ;;
     runtime/linux-landlock) task_runtime_linux_landlock ;;
     runtime/macos-rust) task_runtime_macos_rust ;;

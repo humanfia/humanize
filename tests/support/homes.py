@@ -35,11 +35,17 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+import hmz.coganchor.backends
+import hmz.coganchor.models
+
 if TYPE_CHECKING:
     import subprocess
     from collections.abc import Generator, Iterable, Iterator
 
+    from hmz.coganchor._internal.model.accounts import Model
+
 #: Asking a backend what it runs, kept so that `asking` can give it back.
+_ASKS = hmz.coganchor.models.ask
 
 #: Each base directory Humanize keeps one of its own in, by the variable that moves it and
 #: where it is otherwise, under `HOME`.
@@ -383,20 +389,14 @@ def pytest_report_header(config: pytest.Config) -> list[str]:
     homes of a run whose pytest base was named there -- which Landlock can keep out only by
     refusing the fence.
     """
+    from hmz.coganchor import binary
+
     said: list[str] = []
-    coganchor_bin = os.environ.get("HUMANIZE_COGANCHOR") or shutil.which("coganchor")
-    if coganchor_bin is None:
-        root = Path(__file__).resolve().parents[2]
-        for profile in ("release", "debug"):
-            candidate = root / "target" / profile / "coganchor"
-            if candidate.is_file():
-                coganchor_bin = str(candidate)
-                break
-    if coganchor_bin is None:
+    if binary.found() is None:
         said.append(
             "hmz: NO coganchor IS BUILT FOR THIS CHECKOUT, and every test that runs a turn "
             "will fail: run `cargo build -p coganchor`, or name a "
-            "build with HUMANIZE_COGANCHOR"
+            f"build with {binary.VARIABLE}"
         )
     if sys.platform != "linux":
         return said
@@ -558,6 +558,12 @@ def hide_agents(temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setenv("HOME", tempfile.mkdtemp(prefix="home-", dir=temporary))
     monkeypatch.setenv("PATH", _SEARCHED)
+    installed = hmz.coganchor.backends._INSTALLED_AT  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(
+        hmz.coganchor.backends,
+        "_INSTALLED_AT",
+        tuple(one for one in installed if one.startswith("~")),
+    )
 
 
 @pytest.fixture(scope="session")
@@ -832,12 +838,6 @@ def _leaves_the_signals_as_it_found_them() -> Iterator[None]:
         pytest.fail(f"left these signals handled otherwise than it found them: {names}")
 
 
-@pytest.fixture(autouse=True)
-def _nothing_running_yet() -> None:
-    """No flow running and no flow module held, before and after each test."""
-    return
-
-
 #: Sign-ins that refresh themselves: the variable moving the CLI's home, its default, the file.
 #: A copy that refreshes apart from the original gets the original revoked.
 _SIGN_INS = (
@@ -912,22 +912,20 @@ def _elsewhere(url: str) -> bool:
     return bool(found) and "/" not in before
 
 
-@pytest.fixture(autouse=True, scope="session")
-def _clones_nothing_elsewhere() -> None:
-    """Session-scoped guard (remote git clones are handled by the standalone Rust daemon)."""
-    return
-
-
 @pytest.fixture(autouse=True)
 def _asks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     """Never starts a real coding agent to ask what models it runs."""
-    del monkeypatch
+
+    def refuse(cli: str, provider: str = "", seconds: float = 0.0) -> tuple[Model, ...]:
+        raise AssertionError(f"the suite does not start {cli} to ask what it runs")
+
+    monkeypatch.setattr(hmz.coganchor.models, "ask", refuse)
 
 
 @pytest.fixture
 def asking(_asks_nothing: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    """No-op legacy fixture (model asking now lives in the Rust daemon/harness drivers)."""
-    del monkeypatch
+    """Gives a test about the asking the real `hmz.coganchor.models.ask` back."""
+    monkeypatch.setattr(hmz.coganchor.models, "ask", _ASKS)
 
 
 @pytest.fixture

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Build target/debug/{coganchor,hmz-connector,hmz-daemon,hmz-envdriver-builtin,hmz-harnessdriver-builtin}
+# Build target/debug/{coganchor,hmz-connector,hmz-daemon}
 # for integration tests (static musl on Linux).
 set -euo pipefail
 
-CRATES=(-p coganchor -p hmz-connector -p hmz-daemon -p hmz-envdrivers -p hmz-harnessdrivers)
-BINS=(coganchor hmz-connector hmz-daemon hmz-envdriver-builtin hmz-harnessdriver-builtin)
+CRATES=(-p coganchor -p hmz-connector -p hmz-daemon)
+BINS=(coganchor hmz-connector hmz-daemon)
 
 if [[ "${RUNNER_OS:-}" != Linux ]]; then
   if [[ "$(uname -s)" == Darwin ]]; then

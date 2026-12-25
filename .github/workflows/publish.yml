@@ -235,11 +235,10 @@ jobs:
           path: ${{ runner.temp }}/connector-dist/
           if-no-files-found: error
 
-  # Standalone Rust runtime binaries (`hmz-daemon`, `hmz-envdriver-builtin`,
-  # `hmz-harnessdriver-builtin`), built for the 4 Unix platforms and published as GitHub Release
-  # tarballs alongside `hmz-connector` and `coganchor`.
+  # The standalone Rust `hmz-daemon`, built for the 4 Unix platforms and published as GitHub
+  # Release tarballs alongside `hmz-connector` and `coganchor`.
   daemon-binaries:
-    name: hmz-daemon + drivers (${{ matrix.platform }})
+    name: hmz-daemon (${{ matrix.platform }})
     needs: [plan, suite]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -292,21 +291,21 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           version="$VERSION"
-          for crate in hmz-daemon hmz-envdrivers hmz-harnessdrivers; do
+          for crate in hmz-daemon; do
             perl -0pi -e 's/^version = "0\.0\.0"$/version = "'"$version"'"/m' "packages/$crate/Cargo.toml"
             perl -0pi -e 's/(\nname = "'"$crate"'"\nversion = )"0\.0\.0"/$1"'"$version"'"/' Cargo.lock
             grep -qx "version = \"$version\"" "packages/$crate/Cargo.toml"
           done
           if [[ "$RUNNER_OS" == Linux ]]; then
-            cargo zigbuild --locked --release -p hmz-daemon -p hmz-envdrivers -p hmz-harnessdrivers --target "$TARGET"
-            for bin in hmz-daemon hmz-envdriver-builtin hmz-harnessdriver-builtin; do
+            cargo zigbuild --locked --release -p hmz-daemon --target "$TARGET"
+            for bin in hmz-daemon; do
               grep -Eq 'static(ally|-pie) linked' < <(file "target/$TARGET/release/$bin")
             done
           else
-            cargo build --locked --release -p hmz-daemon -p hmz-envdrivers -p hmz-harnessdrivers --target "$TARGET"
+            cargo build --locked --release -p hmz-daemon --target "$TARGET"
           fi
           mkdir -p "$RUNNER_TEMP/daemon-dist"
-          for bin in hmz-daemon hmz-envdriver-builtin hmz-harnessdriver-builtin; do
+          for bin in hmz-daemon; do
             tar -C "target/$TARGET/release" -czf \
               "$RUNNER_TEMP/daemon-dist/$bin-$version-$PLATFORM.tar.gz" \
               "$bin"
@@ -635,8 +634,7 @@ jobs:
           path: dist/
 
       # Exactly the files a release of this version is: the 6 Python packages' wheels and sdists;
-      # the standalone Rust tarballs (`hmz-connector`, `hmz-daemon`, `hmz-envdriver-builtin`,
-      # `hmz-harnessdriver-builtin`); the disk image and the installer; and the updates.
+      # the standalone Rust tarballs (`hmz-connector`, `hmz-daemon`); the disk image and the installer; and the updates.
       - name: The release's files
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -644,7 +642,7 @@ jobs:
         run: |
           tag="v$VERSION" setup="humanize-$VERSION-windows-x64-setup.exe"
           rust_bins=""
-          for bin in hmz-connector hmz-daemon hmz-envdriver-builtin hmz-harnessdriver-builtin; do
+          for bin in hmz-connector hmz-daemon; do
             for platform in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64; do
               rust_bins="$rust_bins $bin-$VERSION-$platform.tar.gz"
             done

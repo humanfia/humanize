@@ -73,12 +73,13 @@ jobs:
               - tests/support/integration.py
               - tests/support/flows/**
             kernel: &kernel
-              - packages/hmz-daemon/src/hmz/runtime/**
-              - packages/hmz-daemon/src/hmz/daemon/**
+              - packages/hmz-daemon/src/**
+              - packages/hmz-drivers/src/hmz/drivers/**
+              - packages/hmz-drivers/src/hmz/envdrivers/**
               - packages/hmz-flowrt/src/hmz/flows/**
               - packages/hmz-coganchor/src/hmz/coganchor/**
               - packages/hmz-coganchor/src/hmz/harnessdrivers/**
-              - packages/hmz-daemon/src/hmz/harnessdrivers/**
+              - packages/hmz-drivers/src/hmz/harnessdrivers/**
             unit: &unit
               - *shared
               - tests/support/unit.py
@@ -99,16 +100,14 @@ jobs:
               - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-flowrt/tests/unit/**
               - tests/support/core/doubles_flows.py
-            unit-hmz-daemon:
+            unit-hmz-drivers:
               - *unit
-              - packages/hmz-daemon/src/hmz/**
+              - packages/hmz-drivers/src/hmz/**
               - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-coganchor/src/hmz/**
-              - packages/hmz-daemon/tests/unit/**
+              - packages/hmz-drivers/tests/unit/**
               - tests/support/daemon/**
               - tests/support/coganchor/**
-              - tests/support/core/**
-              - protocol/daemon/openrpc.json
             unit-hmz-sdk-python:
               - *unit
               - packages/hmz-sdk-python/src/hmz/sdk/**
@@ -135,58 +134,22 @@ jobs:
               - Cargo.lock
               - protocol/coganchor/openrpc.json
               - tests/support/doubles_anchor.py
-            pkg-hmz-daemon:
+            pkg-hmz-drivers:
               - *shared
-              - *kernel
-              - packages/hmz-daemon/src/hmz/**
-              - packages/hmz-daemon/tests/integration/**
-              - packages/hmz-connector/**
+              - packages/hmz-drivers/src/hmz/**
+              - packages/hmz-drivers/tests/integration/**
+              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-coganchor/**
               - Cargo.toml
               - Cargo.lock
-              - protocol/daemon/openrpc.json
               - tests/support/standing.py
               - tests/support/coganchor/**
               - tests/support/daemon/**
               - tests/support/doubles_agents.py
               - tests/support/doubles_anchor.py
-            integration-agents:
-              - *shared
-              - *kernel
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-daemon/src/hmz/envdrivers/**
-              - packages/hmz-sdk-python/src/hmz/sdk/**
-              - tests/integration/*_agents*.py
               - tests/e2e/harnessdrivers/**
               - docs/builder/harness-drivers.md
-              - tests/support/doubles_agents.py
-            integration-daemon:
-              - *shared
-              - *kernel
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-connector/**
-              - packages/hmz-daemon/src/hmz/daemon/**
-              - packages/hmz-sdk-python/src/hmz/sdk/**
-              - packages/hmz-web/src/hmz/web/**
-              - protocol/daemon/openrpc.json
-              - protocol/daemon/schemas/epic-record.schema.json
-              - tests/integration/*_daemon*.py
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
-              - tests/support/doubles_ssh.py
-            integration-tui:
-              - *shared
-              - *kernel
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-daemon/src/hmz/daemon/**
-              - packages/hmz-tui/src/hmz/tui/**
-              - packages/hmz-web/src/hmz/web/static/presets.js
-              - protocol/daemon/openrpc.json
-              - tests/integration/*_tui*.py
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
-              - tests/support/doubles_ssh.py
-              - tests/support/doubles_tui.py
             integration-core:
               - *shared
               - packages/hmz*/src/hmz/**
@@ -244,17 +207,6 @@ jobs:
               - tests/support/doubles_daemon.py
               - tests/support/doubles_ssh.py
               - tests/support/doubles_web.py
-            integration-reach:
-              - *shared
-              - *kernel
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-daemon/src/hmz/daemon/**
-              - packages/hmz-connector/**
-              - protocol/daemon/openrpc.json
-              - tests/integration/*_reach*.py
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
-              - tests/support/doubles_ssh.py
             js-hmz-web:
               - packages/hmz-web/src/hmz/web/static/**
               - packages/hmz-web/tests/*.mjs
@@ -275,7 +227,12 @@ jobs:
               - Cargo.toml
               - Cargo.lock
               - protocol/coganchor/node.proto
-              - packages/hmz-daemon/src/hmz/daemon/_internal/trust/**
+              - packages/hmz-sdk-python/src/hmz/sdk/_internal/trust/**
+            rust-hmz-daemon:
+              - packages/hmz-daemon/**
+              - Cargo.toml
+              - Cargo.lock
+              - protocol/daemon/**
             rust-hmz-connector:
               - packages/hmz-connector/**
               - Cargo.toml
@@ -318,14 +275,11 @@ jobs:
               - hmz-connector
               - hmz-coganchor
               - hmz-daemon
+              - hmz-drivers
             topics:
               - core
-              - daemon
-              - tui
               - web
               - anchor
-              - agents
-              - reach
         run: |
           set -euo pipefail
           here=.github/workflows/pr-check.yml
@@ -427,10 +381,15 @@ jobs:
                       run_rust: $rs, run_unit: $u, run_int: $i
                     })]
                   else [] end)
-              + ( (hit("unit-hmz-daemon")) as $u
-                | (hit("debug-bins") or hit("pkg-hmz-daemon")) as $i
+              + (if hit("rust-hmz-daemon") then
+                   [item("hmz-daemon"; "hmz-daemon"; {
+                     timeout: 30, needs_rust: true, rust_cache_key: "daemon-native"
+                   })]
+                 else [] end)
+              + ( (hit("unit-hmz-drivers")) as $u
+                | (hit("debug-bins") or hit("pkg-hmz-drivers")) as $i
                 | if ($u or $i) then
-                    [item("hmz-daemon"; "hmz-daemon"; {
+                    [item("hmz-drivers"; "hmz-drivers"; {
                       timeout: 20, needs_uv: true,
                       needs_debug_bins: $i, needs_bwrap: $i,
                       run_unit: $u, run_int: $i

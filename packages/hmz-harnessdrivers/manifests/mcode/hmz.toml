@@ -1,8 +1,0 @@
-format = "1"
-type = "harness-driver"
-id = "mcode"
-name = "MiniMax Code"
-description = "MiniMax Code CLI harness driver"
-
-[exec]
-command = ["hmz-harnessdriver-builtin", "mcode"]

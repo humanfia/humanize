@@ -1,8 +1,0 @@
-format = "1"
-type = "harness-driver"
-id = "dsh"
-name = "DeepSeek Harness"
-description = "DSH CLI harness driver"
-
-[exec]
-command = ["hmz-harnessdriver-builtin", "dsh"]

@@ -1,9 +1,0 @@
-format = "1"
-type = "env-driver"
-id = "slurm"
-name = "Slurm"
-description = "HPC Slurm workload manager allocation environment"
-
-[exec]
-command = ["hmz-envdriver-builtin", "slurm"]
-exec-command = ["hmz-envdriver-builtin", "slurm", "exec"]

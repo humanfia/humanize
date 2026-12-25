@@ -1,9 +1,0 @@
-format = "1"
-type = "env-driver"
-id = "swarm"
-name = "Docker Swarm"
-description = "Multi-node Docker Swarm cluster environment"
-
-[exec]
-command = ["hmz-envdriver-builtin", "swarm"]
-exec-command = ["hmz-envdriver-builtin", "swarm", "exec"]

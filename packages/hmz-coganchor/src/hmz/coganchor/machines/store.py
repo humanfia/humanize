@@ -1,0 +1,450 @@
+"""The runtimes: the machines a flow's environments may be put on, written down under names.
+
+A runtime is one machine something can be put on, named by what somebody called it rather than
+by how it is reached, of one env driver: an ssh host, a docker daemon, a docker swarm, this
+Mac's Apple containers, the Slurm cluster this machine submits to, or a machine of any driver
+found as a package. A flow's environment is put on one when an `-e` names it, and moved down
+the runtimes it falls back to where it cannot be held there. One entry per runtime, under
+`runtimes: <driver>: <name>:` in Humanize's settings, beside everything else `/settings` sets:
+its driver's config, as that driver's `Config` reads it, with Humanize's own `workdir` and
+`fallback` beside it -- the same table for every driver.
+
+Nothing here reaches a machine, nor reads a config: what a runtime is is
+:mod:`hmz.model.machines`'s, what its config may be is its driver's `Config`'s, and what one
+is when it is asked is :mod:`hmz.runtime.doing.runtimes`'s, which asks the driver; this is
+only the answer to "which ones are there, and what is in each".
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
+
+from hmz.coganchor._internal import settings
+from hmz.coganchor._internal.model import machines
+from hmz.coganchor._internal.model.kinds import ENV_DRIVER_ID
+from hmz.coganchor._internal.model.machines import (
+    IMPORTED,
+    NAMED,
+    SSH,
+    Runtime,
+    docker_endpoint,
+    expanded,
+    named,
+    new,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
+    from hmz.coganchor.transport import Endpoint
+
+__all__ = [
+    "add",
+    "daemon_of",
+    "fallbacks",
+    "find",
+    "imports",
+    "node_of",
+    "remove",
+    "respelled",
+    "runtimes",
+    "saved",
+    "workdir_of",
+    "write",
+]
+
+#: The one driver no runtime is for: the machine hmz runs on.
+_LOCAL = "local"
+
+#: An ssh_config keyword, as `-o` takes one.
+_KEYWORD = re.compile(r"[A-Za-z][A-Za-z0-9]*\Z")
+
+# Every runtime says it is kept in the settings file, wherever that is when it is asked.
+machines.keeps(settings.where)
+
+
+def node_of(via: str) -> str:
+    """The daemon endpoint a swarm node is reached by, as a runtime spells one.
+
+    Args:
+      via: As a swarm runtime's `nodes` holds it: a saved ssh runtime's name, or an ssh
+        destination `[user@]host[:port]`.
+
+    Returns:
+      `ssh:<name>` for a saved ssh runtime that is there, else `ssh://<destination>` --
+      which :func:`daemon_of` reads.
+
+    Raises:
+      ValueError: For one that is neither.
+    """
+    if NAMED.match(via) and find(SSH, via) is not None:
+        return f"ssh:{via}"
+    if not machines.destination(via):
+        raise ValueError(f"{via!r} is neither a saved ssh host nor [user@]host[:port]")
+    return f"ssh://{via}"
+
+
+# ------------------------------------------------------------------------ docker endpoints
+
+
+def daemon_of(endpoint: str, tls_dir: str = "") -> Endpoint:
+    """The daemon an endpoint names, as a runtime spells it, for `docker` to be pointed at.
+
+    What a runtime adds to :class:`~hmz.coganchor.transport.Endpoint`, which is the one place
+    an endpoint becomes a command line: its certificates beside it rather than in it, and
+    `ssh:<name>` for the stored ssh runtime a daemon's host is reached as -- dialled with
+    everything that runtime says.
+
+    Args:
+      endpoint: As a docker runtime's `endpoint` spells it.
+      tls_dir: For `tcp://`, the directory of its certificates, or "" for none.
+
+    Returns:
+      The daemon.
+
+    Raises:
+      ValueError: For an endpoint that is none of them, `ssh:<name>` naming no stored
+        ssh runtime, or certificates under a home there is none of.
+    """
+    from hmz.coganchor.transport import Endpoint
+
+    docker_endpoint(endpoint)
+    if not endpoint.startswith("ssh:") or endpoint.startswith("ssh://"):
+        certs = (
+            f"?tls={Path(expanded(tls_dir, 'the TLS directory')).absolute()}"
+            if tls_dir
+            else ""
+        )
+        return Endpoint.parse(endpoint + certs)
+    name = endpoint[len("ssh:") :]
+    found = find(SSH, name)
+    if found is None:
+        raise ValueError(f"{endpoint}: ssh host {name!r} not found")
+    login, port, options = _ssh(found)
+    return Endpoint(host=f"ssh://{login}{f':{port}' if port else ''}", options=options)
+
+
+def _ssh(runtime: Runtime) -> tuple[str, int, tuple[tuple[str, str], ...]]:
+    """How `ssh` reaches a saved ssh runtime, as its config says: the login, port, options.
+
+    Read off the config as the ssh driver keeps it -- `host`, `user`, `port`,
+    `identity_file`, `proxy_jump`, `options`, `alias`, `config` -- since a docker daemon's or
+    a swarm node's host is reached as that runtime says, and the driver checked it so when it
+    was written.
+
+    Returns:
+      `[user@]destination`, the port or 0, and `(KEYWORD, VALUE)` pairs as `Target.options`
+      in :mod:`hmz.coganchor.transport` holds them: the config file as `F`, then the fields
+      that are options, then the options.
+
+    Raises:
+      ValueError: For a config file under a home there is no longer any of.
+    """
+    said = runtime.config
+
+    def text(key: str) -> str:
+        value = said.get(key)
+        return value if isinstance(value, str) else ""
+
+    host, alias, user = text("host"), text("alias"), text("user")
+    destination = alias or host
+    port = said.get("port")
+    options: list[tuple[str, str]] = []
+    if config := text("config"):
+        options.append(("F", expanded(config, "the config file")))
+    if alias and host:
+        options.append(("HostName", host))
+    if identity := text("identity_file"):
+        options.append(("IdentityFile", identity))
+    if jump := text("proxy_jump"):
+        options.append(("ProxyJump", jump))
+    more = said.get("options")
+    if isinstance(more, dict):
+        for key, value in cast("dict[Any, Any]", more).items():
+            if not _KEYWORD.match(str(key)) or set(str(value)) & set("\n\r\0"):
+                raise ValueError(f"ssh host {runtime.name!r}: invalid option {key!r}")
+            options.append((str(key), str(value)))
+    login = f"{user}@{destination}" if user else destination
+    port = port if isinstance(port, int) and not isinstance(port, bool) else 0
+    # What `ssh` would read as a flag is no destination: refused as the ssh driver refuses it.
+    docker_endpoint(f"ssh://{login}{f':{port}' if port else ''}")
+    return login, port, tuple(options)
+
+
+# ---------------------------------------------------------------------------- the store
+
+
+def saved(driver: str, name: str) -> bool:
+    """Whether a runtime of a driver is written down under a name, whether or not it reads.
+
+    Args:
+      driver: An env driver's id.
+      name: What the runtime is called.
+
+    Raises:
+      ValueError: If the driver is no env driver's id, or the name is not one a runtime
+        may have -- which is what asks it of a name before it is made.
+    """
+    if not ENV_DRIVER_ID.match(driver):
+        raise ValueError(f"{driver!r} is not an env driver's id")
+    return named(name) in settings.machines_in().get(driver, {})
+
+
+def runtimes(driver: str = "") -> list[Runtime]:
+    """Every runtime there is, or every one of a driver.
+
+    Whether or not a driver of that id is found now: a runtime of one taken away is still
+    written down, and listed, and an environment put on it is refused saying why.
+
+    Args:
+      driver: The one driver whose runtimes are wanted, or "" for every one.
+
+    Returns:
+      One apiece, by driver and then by name. An entry that is not a table, or under a name
+      no runtime could be made under, is not one and is left out.
+    """
+    table = settings.machines_in()
+    kinds = sorted(
+        kind for kind in table if ENV_DRIVER_ID.match(kind) and kind != _LOCAL
+    )
+    found: list[Runtime] = []
+    for kind in kinds:
+        if driver and kind != driver:
+            continue
+        found.extend(
+            one
+            for called, said in sorted(
+                table[kind].items(),
+                key=lambda one: one[0],
+            )
+            if NAMED.match(called) and (one := _read(kind, called, said)) is not None
+        )
+    return found
+
+
+def find(driver: str, name: str) -> Runtime | None:
+    """The runtime of a driver called this, or None -- for a name none could have too."""
+    if not ENV_DRIVER_ID.match(driver) or driver == _LOCAL or not NAMED.match(name):
+        return None
+    return _read(driver, name, settings.machines_in().get(driver, {}).get(name))
+
+
+def _read(driver: str, name: str, said: object) -> Runtime | None:
+    """One runtime read back, or None where nothing readable is there.
+
+    The driver and the name are where it is kept, whatever the entry says: the place is the
+    answer, and the entry only describes it.
+    """
+    if not isinstance(said, dict):
+        return None
+    fields = {
+        str(key): value
+        for key, value in cast("dict[Any, Any]", said).items()
+        if key not in ("driver", "name")
+    }
+    try:
+        return new(driver, name, **fields)
+    except ValueError:
+        return None
+
+
+def workdir_of(driver: str, name: str) -> str:
+    """The workdir a runtime was written down with; "" for none."""
+    found = find(driver, name)
+    return found.workdir if found is not None else ""
+
+
+def fallbacks(driver: str, name: str) -> tuple[tuple[str, str], ...]:
+    """What the runtime of a driver called this falls back to, each as `(driver, name)`.
+
+    Its own list and nothing further: a runtime fallen back to is not walked on down its own,
+    which is what keeps a chain from going round in a circle, or on to somewhere nobody who
+    wrote the first list ever named.
+
+    Returns:
+      The runtimes, in the order they are to be tried; none for a runtime with no list, or
+      none under that name.
+    """
+    found = find(driver, name)
+    if found is None:
+        return ()
+    return tuple(
+        (kind, called)
+        for kind, _, called in (one.partition(":") for one in found.fallback)
+    )
+
+
+def respelled(spec: str) -> str:
+    """An `-e` kept the old way, as `-e` spells it now beside the runtimes saved here now.
+
+    :func:`hmz.model.machines.respelled`, for the record of a run and what a machine calls
+    itself; the settings file's own are respelled as it is read, against the runtimes it holds.
+
+    Args:
+      spec: What followed `<role>=`.
+    """
+    # The file read only for a spec that turns on what is saved.
+    return machines.respelled(spec, saved)
+
+
+def add(runtime: Runtime) -> Runtime:
+    """Writes a new runtime down.
+
+    Raises:
+      ValueError: If there is one of that driver under that name already.
+      OSError: If it cannot be written.
+    """
+    if find(runtime.driver, runtime.name) is not None:
+        raise ValueError(f"{runtime.driver} runtime {runtime.name!r} already exists")
+    return write(runtime)
+
+
+def write(runtime: Runtime) -> Runtime:
+    """Writes a runtime down, whole, over whatever was under its name.
+
+    As it is held: its config is its driver's, which its driver's `Config` checked before it
+    came here, and is written as it is.
+
+    Returns:
+      It, as it is now written down.
+
+    Raises:
+      OSError: If it cannot be written.
+    """
+    saved(runtime.driver, runtime.name)  # which refuses a name no runtime may have
+    entry = runtime.entry()
+
+    def change(held: dict[str, Any]) -> None:
+        target = settings.migrate_machines(held)
+        _making(target, runtime.driver)[runtime.name] = entry
+
+    settings.changes(change)
+    return runtime
+
+
+def remove(driver: str, name: str) -> bool:
+    """Takes a runtime away.
+
+    Returns:
+      Whether there was one to take away.
+
+    Raises:
+      ValueError: If the driver or the name is not one there could be.
+    """
+    if not saved(driver, name):
+        return False
+    found: list[bool] = []
+
+    def change(held: dict[str, Any]) -> None:
+        target = settings.migrate_machines(held)
+        kept = target.get(driver)
+        if isinstance(kept, dict):
+            found.append(name in kept)
+            cast("dict[str, Any]", kept).pop(name, None)
+
+    settings.changes(change)
+    return any(found)
+
+
+def _making(held: dict[str, Any], key: str) -> dict[str, Any]:
+    """One mapping in another, made where it is not there or is not a mapping."""
+    if not isinstance(held.get(key), dict):
+        held[key] = {}
+    return cast("dict[str, Any]", held[key])
+
+
+# ------------------------------------------------------------------- what a driver found
+
+
+def imports(
+    driver: str,
+    found: Iterable[Mapping[str, Any]],
+    names: Iterable[str] | None = None,
+    *,
+    update: bool = False,
+) -> list[Runtime]:
+    """Writes a runtime down for each one a driver's `discover` found.
+
+    Each is as the driver's `discover` says to save it, under the name it gives -- and,
+    where it says one, known as well by an `alias`, as the ssh driver says a host's `Host`.
+
+    Args:
+      driver: The driver that found them.
+      found: What it found, each its settings: `name` among them, the rest its config --
+        Humanize's own `workdir` and `fallback`, were it to say them, left out.
+      names: The ones to import, each by its name or its alias, or None for every one.
+      update: Whether to write over a runtime of that name an import made -- keeping the
+        workdir and the fallback it was given -- rather than leave it be. One its config
+        does not say an import made (`made` is `imported`) was typed in, and is never
+        written over.
+
+    Returns:
+      The runtimes written, in the order they were found.
+
+    Raises:
+      ValueError: If `names` names one that was not found, or one that cannot be a runtime:
+        under no name, under the name of another one named, or -- to be updated -- over one
+        typed in.
+      OSError: If one cannot be written.
+    """
+    offered: dict[str, Mapping[str, Any]] = {}
+    for one in found:
+        for key in (str(one.get("alias") or ""), str(one.get("name") or "")):
+            if key:
+                offered.setdefault(key, one)
+    wanted = (
+        [
+            key
+            for key in dict.fromkeys(
+                str(one.get("alias") or one.get("name") or "") for one in found
+            )
+            if key
+        ]
+        if names is None
+        else list(names)
+    )
+    if missing := [one for one in wanted if one not in offered]:
+        raise ValueError(f"{driver} found no {', '.join(missing)}")
+    # Every one made before any is written, so that one refused writes none of them.
+    making: list[Runtime] = []
+    seen: dict[str, str] = {}
+    for key in wanted:
+        said = offered[key]
+        name = str(said.get("name") or "")
+        already = find(driver, name) if name else None
+        # A runtime somebody typed in is theirs, and an import does not write over it; nor
+        # does a second one that would be called what the first one already is.
+        if not name or name in seen:
+            why = f"{seen[name]} is imported as {name}" if name else "it has no name"
+        elif update and already is not None and already.made != IMPORTED:
+            why = f"{name} was typed in, and an import does not write over it"
+        else:
+            why = ""
+        if why:
+            if names is not None:
+                raise ValueError(f"{key} cannot be imported: {why}")
+            continue
+        seen[name] = key
+        if already is not None and not update:
+            continue
+        config = {
+            str(field): value
+            for field, value in said.items()
+            if field not in ("driver", "name", "workdir", "fallback")
+        }
+        try:
+            runtime = new(
+                driver,
+                name,
+                **config,
+                workdir=already.workdir if already is not None else "",
+                fallback=list(already.fallback) if already is not None else [],
+            )
+        except ValueError:
+            if names is not None:
+                raise
+            continue  # one the driver found and a runtime cannot hold, left where it is
+        making.append(runtime)
+    return [write(runtime) for runtime in making]

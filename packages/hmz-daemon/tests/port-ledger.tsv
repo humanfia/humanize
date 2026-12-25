@@ -1,0 +1,445 @@
+file at 3c92922b0	tests	state	now in	not ported	which
+packages/hmz-daemon/tests/integration/test_agents_agy.py	11	partial	packages/hmz-drivers/tests/integration/test_agents_agy.py	1	test_an_ai_chan_conversation_s_harness_under_agy_offered_her_tools_starts
+packages/hmz-daemon/tests/integration/test_agents_background_wait.py	8	restored	packages/hmz-drivers/tests/integration/test_agents_background_wait.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_agy.py	30	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_agy.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_claude.py	107	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_claude.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_codex.py	104	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_codex.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_codex_accounted.py	9	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_codex_accounted.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_cursor_agent.py	43	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_cursor_agent.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_devin.py	17	partial	packages/hmz-drivers/tests/integration/test_agents_builtin_devin.py	1	test_adopting_lists_files_only_and_mixed_stores_with_cache_invalidation
+packages/hmz-daemon/tests/integration/test_agents_builtin_dsh.py	45	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_dsh.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_dsh_skills.py	6	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_dsh_skills.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_grok.py	37	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_grok.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_kimi.py	9	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_kimi.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_kimi_agent.py	45	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_kimi_agent.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_mcode.py	23	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_mcode.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_mimo.py	17	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_mimo.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_omp.py	22	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_omp.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_opencode.py	33	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_opencode.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_pi.py	41	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_pi.py	0	
+packages/hmz-daemon/tests/integration/test_agents_builtin_qwen.py	34	restored	packages/hmz-drivers/tests/integration/test_agents_builtin_qwen.py	0	
+packages/hmz-daemon/tests/integration/test_agents_claude.py	53	partial	packages/hmz-drivers/tests/integration/test_agents_claude.py	1	test_a_model_or_effort_typed_as_a_chat_s_first_line_is_called
+packages/hmz-daemon/tests/integration/test_agents_claude_background.py	23	partial	packages/hmz-drivers/tests/integration/test_agents_claude_background.py	2	test_a_flow_stop_hook_does_not_restart_the_wait test_the_flow_sees_the_last_answer_and_can_cancel_the_wait
+packages/hmz-daemon/tests/integration/test_agents_claude_driver.py	3	partial	packages/hmz-drivers/tests/integration/test_agents_claude_driver.py	1	test_its_manifest_serves_what_the_flow_api_declares_of_claude
+packages/hmz-daemon/tests/integration/test_agents_claude_settled.py	3	pending		3	
+packages/hmz-daemon/tests/integration/test_agents_clis.py	5	restored	packages/hmz-drivers/tests/integration/test_agents_clis.py	0	
+packages/hmz-daemon/tests/integration/test_agents_codex.py	32	restored	packages/hmz-drivers/tests/integration/test_agents_codex.py	0	
+packages/hmz-daemon/tests/integration/test_agents_codex_lifetime.py	11	restored	packages/hmz-drivers/tests/integration/test_agents_codex_lifetime.py	0	
+packages/hmz-daemon/tests/integration/test_agents_cursor.py	8	restored	packages/hmz-drivers/tests/integration/test_agents_cursor.py	0	
+packages/hmz-daemon/tests/integration/test_agents_devin.py	3	restored	packages/hmz-drivers/tests/integration/test_agents_devin.py	0	
+packages/hmz-daemon/tests/integration/test_agents_dsh.py	20	restored	packages/hmz-drivers/tests/integration/test_agents_dsh.py	0	
+packages/hmz-daemon/tests/integration/test_agents_dsh_config.py	6	restored	packages/hmz-drivers/tests/integration/test_agents_dsh_config.py	0	
+packages/hmz-daemon/tests/integration/test_agents_grok.py	15	partial	packages/hmz-drivers/tests/integration/test_agents_grok.py	1	test_an_ai_chan_conversation_s_harness_under_grok_offered_her_tools_starts
+packages/hmz-daemon/tests/integration/test_agents_kimi.py	5	restored	packages/hmz-drivers/tests/integration/test_agents_kimi.py	0	
+packages/hmz-daemon/tests/integration/test_agents_litellm.py	9	restored	packages/hmz-drivers/tests/integration/test_agents_litellm.py	0	
+packages/hmz-daemon/tests/integration/test_agents_mcode.py	9	restored	packages/hmz-drivers/tests/integration/test_agents_mcode.py	0	
+packages/hmz-daemon/tests/integration/test_agents_mcode_permission.py	1	pending		1	
+packages/hmz-daemon/tests/integration/test_agents_mcode_startup.py	7	restored	packages/hmz-drivers/tests/integration/test_agents_mcode_startup.py	0	
+packages/hmz-daemon/tests/integration/test_agents_memory_mixin.py	11	partial	packages/hmz-drivers/tests/integration/test_agents_memory_mixin.py	4	test_memory_mixin_fails_cleanly_at_start_for_unsupported_harnesses test_memory_mixin_succeeds_and_scopes_per_role test_only_harnesses_with_scopable_memory_advertise_memory_mixin test_open_agent_and_agent_drivers_default_memory_off_for_all_harnesses
+packages/hmz-daemon/tests/integration/test_agents_metering.py	7	partial	packages/hmz-drivers/tests/integration/test_agents_metering.py	1	test_a_turn_is_charged_every_attempt_at_the_model_that_served_it
+packages/hmz-daemon/tests/integration/test_agents_nous.py	38	partial	packages/hmz-drivers/tests/integration/test_agents_nous.py	3	test_a_run_keeps_the_nous_it_began_with_and_the_next_run_reads_it_again test_a_turn_taken_from_a_question_the_cli_asks_keeps_the_runs_nous test_virtual_entry_pin_is_local_to_its_node
+packages/hmz-daemon/tests/integration/test_agents_omp.py	18	restored	packages/hmz-drivers/tests/integration/test_agents_omp.py	0	
+packages/hmz-daemon/tests/integration/test_agents_opencode.py	16	restored	packages/hmz-drivers/tests/integration/test_agents_opencode.py	0	
+packages/hmz-daemon/tests/integration/test_agents_pi.py	9	restored	packages/hmz-drivers/tests/integration/test_agents_pi.py	0	
+packages/hmz-daemon/tests/integration/test_agents_qwen.py	10	restored	packages/hmz-drivers/tests/integration/test_agents_qwen.py	0	
+packages/hmz-daemon/tests/integration/test_agents_reply_binding.py	8	restored	packages/hmz-drivers/tests/integration/test_agents_reply_binding.py	0	
+packages/hmz-daemon/tests/integration/test_anchor_crossing.py	3	pending		3	
+packages/hmz-daemon/tests/integration/test_anchor_envdrivers_hosting.py	13	restored	packages/hmz-drivers/tests/integration/test_anchor_envdrivers_hosting.py	0	
+packages/hmz-daemon/tests/integration/test_anchor_envdrivers_loaded.py	17	partial	packages/hmz-drivers/tests/integration/test_anchor_envdrivers_loaded.py	12	test_a_driver_is_called_in_this_process_on_a_loop_of_its_own test_a_driver_whose_sandbox_is_an_exec_target_is_reached_over_an_anchor test_a_driver_whose_sandbox_is_this_machine_works_here test_a_home_a_driver_reads_a_workdir_under_is_where_it_works test_a_machine_nobody_saved_is_the_runtime_its_address_is test_a_pool_acquires_each_machine_of_its_own_under_its_total test_a_role_short_of_every_runtime_is_refused_naming_each test_a_runtime_nobody_saved_is_refused test_a_runtime_short_of_what_a_role_asks_falls_back_down_its_list test_a_sandbox_saying_nothing_of_what_it_has_is_measured_here test_only_the_installed_env_driver_can_supply_a_schema test_what_a_sandbox_leaves_unsaid_of_its_resources_is_read_off_the_machine
+packages/hmz-daemon/tests/integration/test_anchor_environs.py	31	pending		31	
+packages/hmz-daemon/tests/integration/test_anchor_fence_carves.py	7	partial	packages/hmz-drivers/tests/integration/test_anchor_fence_carves.py	6	test_a_credential_staged_for_a_turn_in_no_wall_is_kept_where_no_fence_reaches test_a_fence_naming_no_directory_for_copies_keeps_them_in_its_scratch test_a_fenced_cli_reads_its_sign_in_and_sessions_but_no_other_accounts_or_runs test_a_process_reaches_its_own_virtual_home_and_no_other test_a_staged_credential_is_read_by_its_own_agent_alone test_what_is_given_an_agents_cli_is_read_by_that_agent_alone
+packages/hmz-daemon/tests/integration/test_anchor_remote_state.py	1	pending		1	
+packages/hmz-daemon/tests/integration/test_anchor_slurm_driver.py	3	pending		3	
+packages/hmz-daemon/tests/integration/test_anchor_terminals.py	8	pending		8	
+packages/hmz-daemon/tests/integration/test_daemon_aichan_legacy.py	1	pending		1	
+packages/hmz-daemon/tests/integration/test_daemon_aichan_link.py	2	pending		2	
+packages/hmz-daemon/tests/integration/test_daemon_api_settings_own.py	6	pending		6	
+packages/hmz-daemon/tests/integration/test_daemon_api_settings_rpc.py	15	pending		15	
+packages/hmz-daemon/tests/integration/test_protocol_daemon_flow_env.py	7	pending		7	
+packages/hmz-daemon/tests/integration/test_protocol_daemon_machines.py	5	pending		5	
+packages/hmz-daemon/tests/integration/test_protocol_openrpc.py	1	pending		1	
+packages/hmz-daemon/tests/integration/test_rpc_socketpair.py	7	pending		7	
+packages/hmz-daemon/tests/integration/test_runtime_envs_git.py	18	pending		18	
+packages/hmz-daemon/tests/integration/test_runtime_places.py	9	pending		9	
+packages/hmz-daemon/tests/integration/test_runtime_shaped_answers.py	4	pending		4	
+packages/hmz-daemon/tests/integration/test_runtime_takeover.py	3	pending		3	
+packages/hmz-daemon/tests/unit/daemon/test_api_accounts.py	8	pending		8	
+packages/hmz-daemon/tests/unit/daemon/test_api_aichan.py	10	pending		10	
+packages/hmz-daemon/tests/unit/daemon/test_api_chats.py	24	pending		24	
+packages/hmz-daemon/tests/unit/daemon/test_api_envdrivers.py	5	pending		5	
+packages/hmz-daemon/tests/unit/daemon/test_api_envs.py	4	pending		4	
+packages/hmz-daemon/tests/unit/daemon/test_api_files.py	8	pending		8	
+packages/hmz-daemon/tests/unit/daemon/test_api_flows.py	27	pending		27	
+packages/hmz-daemon/tests/unit/daemon/test_api_harnessdrivers.py	6	pending		6	
+packages/hmz-daemon/tests/unit/daemon/test_api_harnesses.py	2	pending		2	
+packages/hmz-daemon/tests/unit/daemon/test_api_nous.py	11	pending		11	
+packages/hmz-daemon/tests/unit/daemon/test_api_paths.py	5	pending		5	
+packages/hmz-daemon/tests/unit/daemon/test_api_runs.py	19	pending		19	
+packages/hmz-daemon/tests/unit/daemon/test_api_runtimes.py	7	pending		7	
+packages/hmz-daemon/tests/unit/daemon/test_api_settings.py	8	pending		8	
+packages/hmz-daemon/tests/unit/daemon/test_asides.py	9	pending		9	
+packages/hmz-daemon/tests/unit/daemon/test_carrying.py	17	pending		17	
+packages/hmz-daemon/tests/unit/daemon/test_daemon.py	4	pending		4	
+packages/hmz-daemon/tests/unit/daemon/test_detaching.py	2	pending		2	
+packages/hmz-daemon/tests/unit/daemon/test_hosts.py	16	pending		16	
+packages/hmz-daemon/tests/unit/daemon/test_methods.py	27	pending		27	
+packages/hmz-daemon/tests/unit/daemon/test_reach.py	19	pending		19	
+packages/hmz-daemon/tests/unit/daemon/test_serving.py	7	pending		7	
+packages/hmz-daemon/tests/unit/daemon/test_sessions.py	15	pending		15	
+packages/hmz-daemon/tests/unit/envdrivers/test_apple_container.py	20	restored	packages/hmz-drivers/tests/unit/envdrivers/test_apple_container.py	0	
+packages/hmz-daemon/tests/unit/envdrivers/test_bridge.py	4	restored	packages/hmz-drivers/tests/unit/envdrivers/test_bridge.py	0	
+packages/hmz-daemon/tests/unit/envdrivers/test_builtin_docker.py	30	restored	packages/hmz-drivers/tests/unit/envdrivers/test_builtin_docker.py	0	
+packages/hmz-daemon/tests/unit/envdrivers/test_builtin_local.py	5	restored	packages/hmz-drivers/tests/unit/envdrivers/test_builtin_local.py	0	
+packages/hmz-daemon/tests/unit/envdrivers/test_builtin_slurm.py	15	restored	packages/hmz-drivers/tests/unit/envdrivers/test_builtin_slurm.py	0	
+packages/hmz-daemon/tests/unit/envdrivers/test_builtin_ssh.py	14	restored	packages/hmz-drivers/tests/unit/envdrivers/test_builtin_ssh.py	0	
+packages/hmz-daemon/tests/unit/envdrivers/test_builtin_swarm.py	28	restored	packages/hmz-drivers/tests/unit/envdrivers/test_builtin_swarm.py	0	
+packages/hmz-daemon/tests/unit/envdrivers/test_envdrivers.py	15	restored	packages/hmz-drivers/tests/unit/envdrivers/test_envdrivers.py	0	
+packages/hmz-daemon/tests/unit/envdrivers/test_protocol_envdriver_machine_config.py	3	restored	packages/hmz-drivers/tests/unit/envdrivers/test_protocol_envdriver_machine_config.py	0	
+packages/hmz-daemon/tests/unit/envdrivers/test_sharing.py	18	restored	packages/hmz-drivers/tests/unit/envdrivers/test_sharing.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_acp.py	2	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_acp.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_agy_traces.py	11	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_agy_traces.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_claude_billing.py	15	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_claude_billing.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_claude_driver.py	9	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_claude_driver.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_claude_traces.py	6	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_claude_traces.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_codex_background.py	4	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_codex_background.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_codex_driver.py	12	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_codex_driver.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_codex_ledger.py	2	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_codex_ledger.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_codex_traces.py	9	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_codex_traces.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_devin_driver.py	4	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_devin_driver.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_dsh_driver.py	9	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_dsh_driver.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_dsh_traces.py	5	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_dsh_traces.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_grok_driver.py	7	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_grok_driver.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_grok_hosted.py	9	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_grok_hosted.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_grok_reader.py	5	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_grok_reader.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_kimi_traces.py	7	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_kimi_traces.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_litellm.py	22	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_litellm.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_litellm_driver.py	8	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_litellm_driver.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_litellm_traces.py	5	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_litellm_traces.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_mcode_listing.py	2	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_mcode_listing.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_mcode_traces.py	3	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_mcode_traces.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_opencode_models.py	10	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_opencode_models.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_opencode_rows.py	5	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_opencode_rows.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_opencode_v2.py	5	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_opencode_v2.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_pi_traces.py	4	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_pi_traces.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_qwen_driver.py	6	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_qwen_driver.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_qwen_traces.py	3	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_qwen_traces.py	0	
+packages/hmz-daemon/tests/unit/harnessdrivers/test_harnessdrivers.py	5	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_harnessdrivers.py	0	
+packages/hmz-daemon/tests/unit/hmz/test_atomic.py	11	pending		11	
+packages/hmz-daemon/tests/unit/hmz/test_model.py	8	pending		8	
+packages/hmz-daemon/tests/unit/hmz/test_model_accounts.py	9	pending		9	
+packages/hmz-daemon/tests/unit/hmz/test_model_agents.py	6	pending		6	
+packages/hmz-daemon/tests/unit/hmz/test_model_board.py	1	pending		1	
+packages/hmz-daemon/tests/unit/hmz/test_model_btw.py	19	pending		19	
+packages/hmz-daemon/tests/unit/hmz/test_model_budget.py	21	pending		21	
+packages/hmz-daemon/tests/unit/hmz/test_model_chat.py	5	pending		5	
+packages/hmz-daemon/tests/unit/hmz/test_model_epics.py	6	pending		6	
+packages/hmz-daemon/tests/unit/hmz/test_model_figures.py	6	pending		6	
+packages/hmz-daemon/tests/unit/hmz/test_model_kinds.py	10	pending		10	
+packages/hmz-daemon/tests/unit/hmz/test_model_machines.py	18	pending		18	
+packages/hmz-daemon/tests/unit/hmz/test_model_notices.py	3	pending		3	
+packages/hmz-daemon/tests/unit/hmz/test_model_nous.py	11	pending		11	
+packages/hmz-daemon/tests/unit/hmz/test_model_verses.py	10	pending		10	
+packages/hmz-daemon/tests/unit/hmz/test_model_watching.py	10	pending		10	
+packages/hmz-daemon/tests/unit/hmz/test_settings.py	19	pending		19	
+packages/hmz-daemon/tests/unit/hmz/test_telemetry.py	27	pending		27	
+packages/hmz-daemon/tests/unit/hmz/test_where.py	33	pending		33	
+packages/hmz-daemon/tests/unit/reach/test_daemons.py	20	pending		20	
+packages/hmz-daemon/tests/unit/reach/test_dialing.py	12	pending		12	
+packages/hmz-daemon/tests/unit/reach/test_link.py	28	pending		28	
+packages/hmz-daemon/tests/unit/reach/test_local.py	24	pending		24	
+packages/hmz-daemon/tests/unit/reach/test_pipes.py	15	pending		15	
+packages/hmz-daemon/tests/unit/reach/test_racing.py	8	pending		8	
+packages/hmz-daemon/tests/unit/reach/test_routes.py	7	pending		7	
+packages/hmz-daemon/tests/unit/reach/test_ssh.py	9	pending		9	
+packages/hmz-daemon/tests/unit/reach/test_sshconfig.py	10	pending		10	
+packages/hmz-daemon/tests/unit/reach/test_unix.py	6	pending		6	
+packages/hmz-daemon/tests/unit/rpc/test_dispatch.py	18	pending		18	
+packages/hmz-daemon/tests/unit/rpc/test_document.py	1	pending		1	
+packages/hmz-daemon/tests/unit/rpc/test_hello.py	8	pending		8	
+packages/hmz-daemon/tests/unit/rpc/test_lines.py	12	pending		12	
+packages/hmz-daemon/tests/unit/rpc/test_openrpc.py	8	pending		8	
+packages/hmz-daemon/tests/unit/rpc/test_peer.py	38	pending		38	
+packages/hmz-daemon/tests/unit/runtime/chatting/test_chatting.py	67	pending		67	
+packages/hmz-daemon/tests/unit/runtime/chatting/test_titling.py	8	pending		8	
+packages/hmz-daemon/tests/unit/runtime/doing/test_accounts.py	5	pending		5	
+packages/hmz-daemon/tests/unit/runtime/doing/test_adopting.py	19	pending		19	
+packages/hmz-daemon/tests/unit/runtime/doing/test_aichan.py	21	pending		21	
+packages/hmz-daemon/tests/unit/runtime/doing/test_backups.py	7	pending		7	
+packages/hmz-daemon/tests/unit/runtime/doing/test_core.py	14	pending		14	
+packages/hmz-daemon/tests/unit/runtime/doing/test_desk.py	32	pending		32	
+packages/hmz-daemon/tests/unit/runtime/doing/test_envs.py	23	pending		23	
+packages/hmz-daemon/tests/unit/runtime/doing/test_epics.py	20	pending		20	
+packages/hmz-daemon/tests/unit/runtime/doing/test_flows.py	6	pending		6	
+packages/hmz-daemon/tests/unit/runtime/doing/test_hosting.py	120	pending		120	
+packages/hmz-daemon/tests/unit/runtime/doing/test_installed.py	15	pending		15	
+packages/hmz-daemon/tests/unit/runtime/doing/test_nous.py	3	pending		3	
+packages/hmz-daemon/tests/unit/runtime/doing/test_running.py	27	pending		27	
+packages/hmz-daemon/tests/unit/runtime/doing/test_runtimes.py	17	pending		17	
+packages/hmz-daemon/tests/unit/runtime/envdriving/test_envdriving.py	23	partial	packages/hmz-drivers/tests/unit/drivers/test_envdriving.py	12	test_a_directory_is_installed_into_the_users_drivers_with_its_record test_a_driver_of_a_flowverse_is_installed_beside_it test_a_failed_dependency_install_installs_nothing test_a_flowverse_lists_its_drivers_apart_from_its_flows test_a_link_cannot_turn_an_install_into_a_live_workspace_reference test_an_archive_and_a_ref_are_installed_too test_an_install_that_no_longer_runs_is_still_removed test_install_refuses test_no_uv_is_said test_remove_takes_the_nearest_installed_copy test_user_storage_can_move_but_a_driver_cannot_link_back_to_the_workspace test_what_a_driver_depends_on_is_installed_once_for_this_python
+packages/hmz-daemon/tests/unit/runtime/flowing/test_conversations.py	8	pending		8	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_declaring.py	26	pending		26	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_default_env.py	5	pending		5	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_engine.py	51	pending		51	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_env_interface.py	6	pending		6	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_environing.py	55	pending		55	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_environing_driver.py	4	pending		4	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_environing_ssh.py	38	pending		38	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_environments.py	18	pending		18	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_fakes.py	51	pending		51	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_finding.py	24	pending		24	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_flow_env_and_auto_protocol.py	4	pending		4	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_flowing_package.py	5	pending		5	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_harness_env_protocol.py	7	pending		7	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_harnesses.py	100	pending		100	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_harnessing.py	12	pending		12	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_here.py	16	pending		16	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_index.py	24	pending		24	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_journaling.py	20	pending		20	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_list_roles.py	10	pending		10	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_loading.py	31	pending		31	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_manifest.py	49	restored	packages/hmz-drivers/tests/unit/drivers/test_manifest.py	0	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_placement_and_remote_engine.py	7	pending		7	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_pooling.py	16	pending		16	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_signature.py	12	pending		12	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_skills.py	17	pending		17	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_specs.py	17	pending		17	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_spi.py	18	pending		18	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_verses.py	34	pending		34	
+packages/hmz-daemon/tests/unit/runtime/flowing/test_viewing.py	50	pending		50	
+packages/hmz-daemon/tests/unit/runtime/harnessdriving/test_harnessdriving.py	26	partial	packages/hmz-drivers/tests/unit/drivers/test_harnessdriving.py	8	test_a_driver_is_installed_from_a_path_and_removed test_a_flowverse_driver_is_not_installed test_a_flowverses_copy_with_no_record_is_not_an_error_to_remove test_a_project_driver_is_not_removed test_a_ref_reaching_what_it_does_not_say_is_refused test_a_ref_to_a_driver_is_followed_once_when_installed test_a_ref_to_anything_else_is_no_driver test_only_the_users_own_copy_is_removed
+packages/hmz-daemon/tests/unit/runtime/test_artifacts.py	9	pending		9	
+packages/hmz-daemon/tests/unit/runtime/test_backing.py	17	pending		17	
+packages/hmz-daemon/tests/unit/runtime/test_epic.py	74	pending		74	
+packages/hmz-daemon/tests/unit/runtime/test_exporting.py	44	pending		44	
+packages/hmz-daemon/tests/unit/runtime/test_kept.py	4	pending		4	
+packages/hmz-daemon/tests/unit/runtime/test_runner.py	63	pending		63	
+packages/hmz-daemon/tests/unit/runtime/test_runtime_package.py	4	pending		4	
+packages/hmz-daemon/tests/unit/runtime/test_settings.py	24	pending		24	
+packages/hmz-daemon/tests/unit/runtime/tracing/test_chrome.py	9	pending		9	
+packages/hmz-daemon/tests/unit/runtime/tracing/test_collector.py	12	pending		12	
+packages/hmz-daemon/tests/unit/runtime/tracing/test_profile.py	14	pending		14	
+packages/hmz-daemon/tests/unit/runtime/tracing/test_session.py	11	pending		11	
+packages/hmz-daemon/tests/unit/runtime/tracing/test_timeline.py	14	pending		14	
+packages/hmz-daemon/tests/unit/runtime/watching/test_following.py	4	pending		4	
+packages/hmz-daemon/tests/unit/runtime/watching/test_monitor.py	31	pending		31	
+packages/hmz-daemon/tests/unit/runtime/watching/test_notices.py	20	pending		20	
+packages/hmz-daemon/tests/unit/runtime/watching/test_tally.py	19	pending		19	
+packages/hmz-daemon/tests/unit/trust/test_machine.py	4	pending		4	
+packages/hmz-daemon/tests/unit/trust/test_psk.py	8	pending		8	
+packages/hmz-daemon/tests/unit/trust/test_secrets.py	29	pending		29	
+packages/hmz-daemon/tests/unit/words/test_words.py	10	pending		10	
+tests/e2e/docs/test_docs_builder_agents.py	5	pending		5	
+tests/e2e/docs/test_docs_builder_async.py	3	pending		3	
+tests/e2e/docs/test_docs_builder_branching.py	2	pending		2	
+tests/e2e/docs/test_docs_builder_budgets.py	2	pending		2	
+tests/e2e/docs/test_docs_builder_calling_flows.py	3	pending		3	
+tests/e2e/docs/test_docs_builder_context.py	3	pending		3	
+tests/e2e/docs/test_docs_builder_environments.py	6	pending		6	
+tests/e2e/docs/test_docs_builder_faces.py	8	pending		8	
+tests/e2e/docs/test_docs_builder_flow.py	4	pending		4	
+tests/e2e/docs/test_docs_builder_goals.py	3	pending		3	
+tests/e2e/docs/test_docs_builder_hooks.py	2	pending		2	
+tests/e2e/docs/test_docs_builder_loops.py	4	pending		4	
+tests/e2e/docs/test_docs_builder_machines.py	3	pending		3	
+tests/e2e/docs/test_docs_builder_outworlder.py	4	pending		4	
+tests/e2e/docs/test_docs_builder_params.py	5	pending		5	
+tests/e2e/docs/test_docs_builder_publishing.py	3	pending		3	
+tests/e2e/docs/test_docs_builder_resumable.py	2	pending		2	
+tests/e2e/docs/test_docs_builder_sdk.py	3	pending		3	
+tests/e2e/docs/test_docs_builder_shapes.py	3	pending		3	
+tests/e2e/docs/test_docs_builder_skills.py	4	pending		4	
+tests/e2e/docs/test_docs_builder_testing.py	5	pending		5	
+tests/e2e/docs/test_docs_builder_tools.py	3	pending		3	
+tests/e2e/docs/test_docs_builder_turns.py	2	pending		2	
+tests/e2e/docs/test_docs_builder_worktrees.py	3	pending		3	
+tests/e2e/docs/test_docs_home_ask.py	2	pending		2	
+tests/e2e/docs/test_docs_home_budget.py	2	pending		2	
+tests/e2e/docs/test_docs_home_replay.py	2	pending		2	
+tests/e2e/docs/test_docs_home_run.py	2	pending		2	
+tests/e2e/docs/test_docs_home_steer.py	2	pending		2	
+tests/e2e/docs/test_docs_home_terminal.py	2	pending		2	
+tests/e2e/docs/test_docs_reference_events.py	1	pending		1	
+tests/e2e/docs/test_docs_reference_tui.py	2	pending		2	
+tests/e2e/docs/test_docs_tutorials_ask_the_person.py	9	pending		9	
+tests/e2e/docs/test_docs_tutorials_browser_and_phone.py	7	pending		7	
+tests/e2e/docs/test_docs_tutorials_drive_from_python.py	5	pending		5	
+tests/e2e/docs/test_docs_tutorials_first_flow.py	4	pending		4	
+tests/e2e/docs/test_docs_tutorials_first_task_desktop.py	6	pending		6	
+tests/e2e/docs/test_docs_tutorials_first_task_terminal.py	2	pending		2	
+tests/e2e/docs/test_docs_tutorials_nightly_in_ci.py	3	pending		3	
+tests/e2e/docs/test_docs_tutorials_overnight_run.py	5	pending		5	
+tests/e2e/docs/test_docs_tutorials_parallel_worktrees.py	5	pending		5	
+tests/e2e/docs/test_docs_tutorials_publish_a_flow.py	4	pending		4	
+tests/e2e/docs/test_docs_tutorials_read_back_a_run.py	5	pending		5	
+tests/e2e/docs/test_docs_tutorials_review_loop.py	6	pending		6	
+tests/e2e/docs/test_docs_tutorials_two_agents_with_fallback.py	4	pending		4	
+tests/e2e/docs/test_docs_tutorials_work_on_a_server.py	6	pending		6	
+tests/e2e/docs/test_docs_user_accounts.py	9	pending		9	
+tests/e2e/docs/test_docs_user_agents.py	5	pending		5	
+tests/e2e/docs/test_docs_user_ai_chan.py	3	pending		3	
+tests/e2e/docs/test_docs_user_backups.py	7	pending		7	
+tests/e2e/docs/test_docs_user_budgets.py	6	pending		6	
+tests/e2e/docs/test_docs_user_chat.py	5	pending		5	
+tests/e2e/docs/test_docs_user_chat_input.py	6	pending		6	
+tests/e2e/docs/test_docs_user_command_line.py	6	pending		6	
+tests/e2e/docs/test_docs_user_concepts.py	3	pending		3	
+tests/e2e/docs/test_docs_user_daemon.py	5	pending		5	
+tests/e2e/docs/test_docs_user_daemons.py	4	pending		4	
+tests/e2e/docs/test_docs_user_desktop.py	4	pending		4	
+tests/e2e/docs/test_docs_user_efforts.py	6	pending		6	
+tests/e2e/docs/test_docs_user_environment_panels.py	6	pending		6	
+tests/e2e/docs/test_docs_user_environments.py	7	pending		7	
+tests/e2e/docs/test_docs_user_epics.py	3	pending		3	
+tests/e2e/docs/test_docs_user_export.py	4	pending		4	
+tests/e2e/docs/test_docs_user_flows.py	8	pending		8	
+tests/e2e/docs/test_docs_user_gateways.py	5	pending		5	
+tests/e2e/docs/test_docs_user_harness_sessions.py	5	pending		5	
+tests/e2e/docs/test_docs_user_history.py	7	pending		7	
+tests/e2e/docs/test_docs_user_install.py	5	pending		5	
+tests/e2e/docs/test_docs_user_leaving.py	2	pending		2	
+tests/e2e/docs/test_docs_user_manage_chats.py	10	pending		10	
+tests/e2e/docs/test_docs_user_notifications.py	5	pending		5	
+tests/e2e/docs/test_docs_user_nous.py	5	pending		5	
+tests/e2e/docs/test_docs_user_permissions.py	3	pending		3	
+tests/e2e/docs/test_docs_user_questions.py	7	pending		7	
+tests/e2e/docs/test_docs_user_reporting.py	5	pending		5	
+tests/e2e/docs/test_docs_user_resuming.py	5	pending		5	
+tests/e2e/docs/test_docs_user_runtimes.py	8	pending		8	
+tests/e2e/docs/test_docs_user_sandbox.py	2	pending		2	
+tests/e2e/docs/test_docs_user_security.py	3	pending		3	
+tests/e2e/docs/test_docs_user_settings.py	4	pending		4	
+tests/e2e/docs/test_docs_user_side_questions.py	3	pending		3	
+tests/e2e/docs/test_docs_user_skills.py	3	pending		3	
+tests/e2e/docs/test_docs_user_snapshots.py	4	pending		4	
+tests/e2e/docs/test_docs_user_steering.py	3	pending		3	
+tests/e2e/docs/test_docs_user_stopping.py	8	pending		8	
+tests/e2e/docs/test_docs_user_terminal.py	3	pending		3	
+tests/e2e/docs/test_docs_user_themes.py	5	pending		5	
+tests/e2e/docs/test_docs_user_tracing.py	6	pending		6	
+tests/e2e/docs/test_docs_user_troubleshooting.py	5	pending		5	
+tests/e2e/docs/test_docs_user_usage.py	4	pending		4	
+tests/e2e/docs/test_docs_user_watch_a_run.py	3	pending		3	
+tests/e2e/docs/test_docs_user_web.py	8	pending		8	
+tests/e2e/test_env_drivers.py	6	pending		6	
+tests/e2e/test_flows_goal.py	1	pending		1	
+tests/e2e/test_flows_ralph.py	1	pending		1	
+tests/e2e/test_flows_rlar.py	1	pending		1	
+tests/e2e/test_flows_stateful_ralph.py	1	pending		1	
+tests/e2e/test_harness_task.py	1	pending		1	
+tests/e2e/test_machines_apple_container.py	1	pending		1	
+tests/e2e/test_machines_docker.py	2	pending		2	
+tests/e2e/test_machines_ssh.py	1	pending		1	
+tests/e2e/test_tui_ralph_loop.py	2	pending		2	
+tests/e2e/web/test_web_aichan.py	12	pending		12	
+tests/e2e/web/test_web_asks.py	5	pending		5	
+tests/e2e/web/test_web_chat_actions.py	14	pending		14	
+tests/e2e/web/test_web_chat_view.py	14	pending		14	
+tests/e2e/web/test_web_daemon_bar.py	2	pending		2	
+tests/e2e/web/test_web_envs_changes.py	4	pending		4	
+tests/e2e/web/test_web_envs_files.py	3	pending		3	
+tests/e2e/web/test_web_envs_frame.py	3	pending		3	
+tests/e2e/web/test_web_envs_terminal.py	3	pending		3	
+tests/e2e/web/test_web_exomyth.py	8	pending		8	
+tests/e2e/web/test_web_faces.py	5	pending		5	
+tests/e2e/web/test_web_language.py	6	pending		6	
+tests/e2e/web/test_web_log_cache.py	5	pending		5	
+tests/e2e/web/test_web_notifications.py	10	pending		10	
+tests/e2e/web/test_web_page.py	50	pending		50	
+tests/e2e/web/test_web_phone.py	3	pending		3	
+tests/e2e/web/test_web_places.py	10	pending		10	
+tests/e2e/web/test_web_pointer.py	26	pending		26	
+tests/e2e/web/test_web_scoping.py	3	pending		3	
+tests/e2e/web/test_web_search.py	10	pending		10	
+tests/e2e/web/test_web_settings_daemons.py	9	pending		9	
+tests/e2e/web/test_web_settings_pages.py	19	pending		19	
+tests/e2e/web/test_web_sidebar.py	17	pending		17	
+tests/e2e/web/test_web_vendor.py	2	pending		2	
+tests/e2e/web/test_web_verses.py	4	pending		4	
+tests/integration/test_agents_acp.py	16	partial	packages/hmz-drivers/tests/integration/test_agents_acp.py	2	test_the_public_agent_reader_accepts_aliases_and_added_acp_clis test_the_public_agent_reader_reports_invalid_specs
+tests/integration/test_agents_harness_driver.py	17	partial	packages/hmz-drivers/tests/integration/test_agents_harness_driver.py	3	test_each_harness_protocol_serves_what_its_driver_says test_every_constant_of_harness_kind_is_a_builtin_driver_and_each_driver_one test_the_flow_api_reads_what_its_manifest_serves
+tests/integration/test_anchor_conversations.py	1	pending		1	
+tests/integration/test_anchor_tailing.py	7	pending		7	
+tests/integration/test_core_backup.py	11	pending		11	
+tests/integration/test_core_cli_pages.py	8	pending		8	
+tests/integration/test_core_conversations.py	16	pending		16	
+tests/integration/test_core_daemon_clients.py	17	pending		17	
+tests/integration/test_core_env_unfenced.py	3	pending		3	
+tests/integration/test_core_epics.py	7	pending		7	
+tests/integration/test_core_exec.py	34	pending		34	
+tests/integration/test_core_flow_effort.py	8	pending		8	
+tests/integration/test_core_flows.py	3	pending		3	
+tests/integration/test_core_isolation.py	3	pending		3	
+tests/integration/test_core_layering.py	19	partial	tests/integration/test_core_layering.py	2	
+tests/integration/test_core_migration.py	16	pending		16	
+tests/integration/test_core_pools.py	2	pending		2	
+tests/integration/test_core_profiling.py	1	pending		1	
+tests/integration/test_core_sdk.py	22	pending		22	
+tests/integration/test_core_settings_schema.py	6	pending		6	
+tests/integration/test_daemon_aichan_chat.py	6	pending		6	
+tests/integration/test_daemon_aichan_reach.py	7	pending		7	
+tests/integration/test_daemon_api_flows_rpc.py	13	pending		13	
+tests/integration/test_daemon_api_runs_rpc.py	6	pending		6	
+tests/integration/test_daemon_artifacts.py	2	pending		2	
+tests/integration/test_daemon_asides.py	5	pending		5	
+tests/integration/test_daemon_chats.py	36	pending		36	
+tests/integration/test_daemon_cli.py	5	pending		5	
+tests/integration/test_daemon_cli_chat.py	14	pending		14	
+tests/integration/test_daemon_cli_daemons.py	4	pending		4	
+tests/integration/test_daemon_cli_env.py	7	pending		7	
+tests/integration/test_daemon_cli_envdrivers.py	2	pending		2	
+tests/integration/test_daemon_cli_epic.py	7	pending		7	
+tests/integration/test_daemon_cli_flows.py	13	pending		13	
+tests/integration/test_daemon_cli_harnessdrivers.py	3	pending		3	
+tests/integration/test_daemon_cli_notices.py	3	pending		3	
+tests/integration/test_daemon_cli_runs.py	7	pending		7	
+tests/integration/test_daemon_cli_secrets.py	3	pending		3	
+tests/integration/test_daemon_cli_settings.py	9	pending		9	
+tests/integration/test_daemon_cli_skills.py	3	pending		3	
+tests/integration/test_daemon_env_methods.py	2	pending		2	
+tests/integration/test_daemon_environment.py	5	pending		5	
+tests/integration/test_daemon_exec_notices.py	1	pending		1	
+tests/integration/test_daemon_hosting.py	11	pending		11	
+tests/integration/test_daemon_ingress.py	11	pending		11	
+tests/integration/test_daemon_outliving.py	4	pending		4	
+tests/integration/test_daemon_progress.py	1	pending		1	
+tests/integration/test_daemon_protocol.py	11	pending		11	
+tests/integration/test_daemon_remote.py	25	pending		25	
+tests/integration/test_daemon_runs.py	10	pending		10	
+tests/integration/test_daemon_sessions.py	15	pending		15	
+tests/integration/test_daemon_shaped_asks.py	1	pending		1	
+tests/integration/test_daemon_unsay.py	2	pending		2	
+tests/integration/test_reach_carriers.py	8	pending		8	
+tests/integration/test_reach_trust_sessions.py	8	pending		8	
+tests/integration/test_tui_aichan_conversations.py	8	pending		8	
+tests/integration/test_tui_attach.py	5	pending		5	
+tests/integration/test_tui_backup.py	7	pending		7	
+tests/integration/test_tui_chat.py	31	pending		31	
+tests/integration/test_tui_chat_manage.py	6	pending		6	
+tests/integration/test_tui_daemon_reads.py	1	pending		1	
+tests/integration/test_tui_daemons.py	15	pending		15	
+tests/integration/test_tui_envpanes.py	3	pending		3	
+tests/integration/test_tui_envs.py	9	pending		9	
+tests/integration/test_tui_epics.py	16	pending		16	
+tests/integration/test_tui_exomyth.py	3	pending		3	
+tests/integration/test_tui_flows.py	8	pending		8	
+tests/integration/test_tui_flowspage.py	6	pending		6	
+tests/integration/test_tui_hosts.py	2	pending		2	
+tests/integration/test_tui_models.py	2	pending		2	
+tests/integration/test_tui_monitor.py	9	pending		9	
+tests/integration/test_tui_navigator.py	7	pending		7	
+tests/integration/test_tui_newchat.py	4	pending		4	
+tests/integration/test_tui_newepic.py	2	pending		2	
+tests/integration/test_tui_notifications.py	4	pending		4	
+tests/integration/test_tui_nous.py	9	pending		9	
+tests/integration/test_tui_progress.py	2	pending		2	
+tests/integration/test_tui_prompt.py	13	pending		13	
+tests/integration/test_tui_runs.py	16	pending		16	
+tests/integration/test_tui_settings.py	18	pending		18	
+tests/integration/test_tui_settings_daemon.py	4	pending		4	
+tests/integration/test_tui_shell.py	1	pending		1	
+tests/integration/test_tui_themes.py	7	pending		7	
+tests/integration/test_tui_unsay.py	1	pending		1	
+tests/integration/test_web_artifacts.py	3	pending		3	
+tests/integration/test_web_remote.py	9	pending		9	
+tests/integration/test_web_signin.py	1	pending		1	
+tests/integration/test_web_site.py	21	pending		21	

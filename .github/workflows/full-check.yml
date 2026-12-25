@@ -111,6 +111,7 @@ jobs:
               run_musl_release: false
               tasks:
                 - hmz-daemon
+                - hmz-drivers
                 - integration/daemon
                 - integration/tui
                 - runtime/linux-landlock
@@ -137,6 +138,7 @@ jobs:
                 - hmz-web-py
                 - hmz-coganchor-py
                 - hmz-daemon
+                - hmz-drivers
                 - integration/core
                 - integration/daemon
                 - integration/tui

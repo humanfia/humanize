@@ -1,9 +1,0 @@
-format = "1"
-type = "env-driver"
-id = "apple-container"
-name = "Apple Container"
-description = "macOS lightweight Linux container runtime"
-
-[exec]
-command = ["hmz-envdriver-builtin", "apple-container"]
-exec-command = ["hmz-envdriver-builtin", "apple-container", "exec"]

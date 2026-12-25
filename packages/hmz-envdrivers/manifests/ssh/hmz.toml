@@ -1,9 +1,0 @@
-format = "1"
-type = "env-driver"
-id = "ssh"
-name = "SSH"
-description = "Remote POSIX host reached over SSH"
-
-[exec]
-command = ["hmz-envdriver-builtin", "ssh"]
-exec-command = ["hmz-envdriver-builtin", "ssh", "exec"]

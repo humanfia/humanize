@@ -212,10 +212,42 @@ def _asked_apart[T](ask: Callable[[], T]) -> T:
         end_controllers(asking)
 
 
+def _supervises() -> bool:
+    """Whether a turn can be supervised here: Linux, and a controller that says so."""
+    from hmz.coganchor.providers import redirect
+
+    return sys.platform == "linux" and _asked_apart(redirect.supervises)
+
+
+@pytest.fixture
+def supervised(_machine_temp: None) -> None:
+    """Skips a test this machine cannot supervise a turn for."""
+    if not _supervises():
+        pytest.skip("this machine cannot supervise a turn")
+
+
+@pytest.fixture
+def walled_in(supervised: None, apart: None) -> None:
+    """Skips a test of an agent supervised here for work elsewhere that Landlock cannot hold."""
+    from hmz.coganchor import fence
+
+    if not _asked_apart(lambda: fence.able(fence.LANDLOCK)[0]):
+        pytest.skip(
+            "this machine has no Landlock (ABI 3 and seccomp) to wall in a supervised agent"
+        )
+
+
+@pytest.fixture
+def unsupervised(_machine_temp: None) -> None:
+    """Skips a test of a machine that cannot supervise, where this one can: asked as above."""
+    if _supervises():
+        pytest.skip("this machine can supervise, so the turn would run supervised")
+
+
 def let_go_of_drivers(under: Path) -> None:
     """Lets go of every env driver this process made, and forgets those a test wrote."""
-    hosting = sys.modules.get("hmz.runtime.envdriving.hosting")
-    loaded = sys.modules.get("hmz.runtime.envdriving.loaded")
+    hosting = sys.modules.get("hmz.drivers.envdriving.hosting")
+    loaded = sys.modules.get("hmz.drivers.envdriving.loaded")
     if hosting is not None:
         hosting.stop_all()
     if loaded is not None:
