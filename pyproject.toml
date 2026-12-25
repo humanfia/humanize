@@ -166,6 +166,8 @@ ignore = [
 # A script is a file run by its path, and says what it did on the terminal it was run in.
 "tools/*.py" = ["INP001", "T201"]
 "packages/hmz-daemon/tests/differential/*.py" = ["INP001", "T201"]
+# What the old daemon's own functions say, the private ones too, of random input that is no secret.
+"packages/hmz-daemon/tests/catalogue/oracle.py" = ["INP001", "S311", "SLF001", "T201"]
 # Humanize's own env drivers are packages of their own, each loaded from its directory by the
 # backend's host as any other backend is: a module there is top-level, never one of `hmz`'s.
 "packages/hmz-drivers/src/hmz/envdrivers/builtin/**/*.py" = ["INP001"]

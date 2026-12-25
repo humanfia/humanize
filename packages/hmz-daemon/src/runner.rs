@@ -24,12 +24,14 @@ use serde_json::{Map, Value, json};
 use tokio::net::UnixStream;
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::catalogue::PriceList;
 use crate::chat::Chat;
 use crate::envs::LocalEnvs;
 use crate::epic::Making;
 use crate::harness::Harnesses;
 use crate::host::{Host, answered};
 use crate::hosts::{holding, recorded};
+use crate::lifecycle::telemetry;
 use crate::places::{Places, atomic_write, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::seam::Failure;
@@ -60,11 +62,14 @@ const HOST_LOG: &str = "host.log";
 struct Runner {
     places: Places,
     parts: Parts,
+    prices: Arc<PriceList>,
 }
 
 #[async_trait]
 impl Runs for Runner {
     fn chat(&self, spec: ChatSpec, person: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure> {
+        // Held to no cost, so nothing waits for it: what is kept prices its turns meanwhile.
+        self.prices.refresh();
         Ok(Chat::new(
             self.places.clone(),
             self.parts.clone(),
@@ -159,7 +164,9 @@ async fn carries(
         started: started.clone(),
         run: None,
     };
-    let harnesses = Harnesses::new(places.clone(), owner, None);
+    telemetry::start(places);
+    let prices = PriceList::new(places.clone(), Arc::new(SystemClock));
+    let harnesses = Harnesses::new(places.clone(), owner, Some(prices.clone()));
     let runs = Runner {
         places: places.clone(),
         parts: Parts {
@@ -168,6 +175,7 @@ async fn carries(
             records: Arc::new(Making(places.clone())),
             clock: Arc::new(SystemClock),
         },
+        prices,
     };
     let named = workspace.to_string_lossy().into_owned();
     let host = Host::new(places.clone(), &named, slot, Arc::new(runs));
@@ -203,6 +211,7 @@ async fn carries(
     // Closed by whoever asked it to, and here once more, which waits for the runs to let go.
     host.close().await;
     harnesses.close().await;
+    telemetry::flushed(LEAVING).await;
     // How it stood as it goes, which nobody can ask of it after.
     if let Some(peer) = link.peer {
         let _ = peer.notify("went", carrier.status());

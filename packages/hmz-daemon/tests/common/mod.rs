@@ -45,6 +45,11 @@ impl IsolatedEnv {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
+        // Learned today, whatever the settings a test writes: no test asks PyPI or OpenLLMPrices.
+        let machine = runtime.join("hmz");
+        std::fs::create_dir(&machine).unwrap();
+        std::fs::write(machine.join("releases.json"), r#"{"latest": "0.0.0"}"#).unwrap();
+        std::fs::write(machine.join("prices.json"), "{}").unwrap();
         Self {
             tmp,
             config,

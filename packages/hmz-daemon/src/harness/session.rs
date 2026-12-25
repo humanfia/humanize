@@ -358,6 +358,15 @@ fn closing(kind: &str, text: String, attempt: Option<&Attempt>) -> Said {
     said
 }
 
+/// What was spent since `before`. What was once beyond any price stays so.
+fn since(now: f64, before: f64) -> f64 {
+    if before.is_finite() {
+        now - before
+    } else {
+        0.0
+    }
+}
+
 /// Interrupts a turn whoever asked for it no longer waits for.
 struct Waits(CancellationToken);
 
@@ -389,8 +398,8 @@ impl Route for Talk {
         // A charge takes the place of the one before it, and may be less: what is counted in
         // whole tokens goes no lower.
         let more = Usage {
-            cost: now.cost - before.cost,
-            api_equivalent: now.api_equivalent - before.api_equivalent,
+            cost: since(now.cost, before.cost),
+            api_equivalent: since(now.api_equivalent, before.api_equivalent),
             output_tokens: now.output_tokens.saturating_sub(before.output_tokens),
             duration: 0.0,
             counting: now.counting,

@@ -237,7 +237,9 @@ impl AgentDriver for Driver {
             name: one.name.clone(),
             at: said(&one.at),
         });
-        let sheet = self.harnesses.prices.as_ref().map(|one| one.sheet());
+        let prices = self.harnesses.prices.as_ref();
+        let prices = prices.map(|one| one.pinned().unwrap_or_else(|| one.clone()));
+        let sheet = prices.as_ref().map(|one| one.sheet());
         let asked = SessionOpenParams {
             session_id: session_id.clone(),
             agent: self.agent(&opening)?,
@@ -266,7 +268,7 @@ impl AgentDriver for Driver {
         let talk = Talk::new(Made {
             id: session_id.clone(),
             driving: driving.clone(),
-            prices: self.harnesses.prices.clone(),
+            prices,
             hooks: opening.hooks.clone(),
             tools: opening.tools.clone(),
             watch: opening.watch.clone(),
