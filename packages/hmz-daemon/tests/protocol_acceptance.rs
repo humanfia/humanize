@@ -236,7 +236,7 @@ fn req_daemon_003_and_inv_daemon_003_idempotency_pbt() {
     assert!(client.hello().get("result").is_some());
 
     for i in 0..100u32 {
-        let key = format!("idem-pbt-{i:04}-{}", (i * 2654435761u32.wrapping_add(17)) % 99991);
+        let key = format!("idem-pbt-{i:04}-{}", (i.wrapping_mul(2654435761u32).wrapping_add(17)) % 99991);
         let name = format!("dev{i}");
         let r1 = client.call("secrets.generate", json!({ "name": name, "idem": key }));
         assert!(r1.get("result").is_some(), "first generate failed: {r1}");
@@ -247,7 +247,7 @@ fn req_daemon_003_and_inv_daemon_003_idempotency_pbt() {
     // Cross-method reuse -> 409
     let conflict = client.call(
         "secrets.revoke",
-        json!({ "name": "dev0", "idem": format!("idem-pbt-0000-{}", 17 % 99991) }),
+        json!({ "name": "dev0", "idem": "idem-pbt-0000-17" }),
     );
     assert_eq!(conflict["error"]["code"].as_i64(), Some(409));
 }
@@ -264,6 +264,23 @@ fn req_daemon_004_ingress_downgrade_preamble() {
     let mut buf = String::new();
     let n = raw.reader.read_line(&mut buf).unwrap_or(0);
     assert_eq!(n, 0, "expected ingress socket close without preamble, got: {buf}");
+
+    // Valid downgrade preamble -> session is non-trusted, `secrets.list` (scope: never) -> 403
+    let mut degraded = RpcClient::connect(&env.ingress_sock());
+    degraded.send_raw(r#"{"trusted":false,"device":"phone-1"}"#);
+    assert!(degraded.hello().get("result").is_some());
+    let forbidden = degraded.call("secrets.list", json!({}));
+    assert_eq!(forbidden["error"]["code"].as_i64(), Some(403));
+    let allowed = degraded.call("machines.list", json!({}));
+    assert!(allowed.get("result").is_some());
+}
+
+fn find_entry<'a>(arr: &'a Value, driver: &str, name: &str) -> &'a Value {
+    arr.as_array()
+        .expect("expected array")
+        .iter()
+        .find(|m| m["driver"].as_str() == Some(driver) && m["name"].as_str() == Some(name))
+        .unwrap_or_else(|| panic!("entry {driver}:{name} not found in {arr}"))
 }
 
 /// REQ-DAEMON-006, REQ-DAEMON-007, REQ-DAEMON-008, REQ-DAEMON-009, INV-DAEMON-004:
@@ -285,7 +302,7 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
     // REQ-DAEMON-007: transparently read legacy runtimes
     let list = client.call("machines.list", json!({}));
     assert!(list.get("result").is_some(), "machines.list failed: {list}");
-    let lab = &list["result"]["machines"]["ssh"]["lab"];
+    let lab = find_entry(&list["result"]["machines"], "ssh", "lab");
     assert_eq!(lab["auto"].as_bool(), Some(false));
 
     // REQ-DAEMON-006 & INV-DAEMON-004: 100 randomized machine records omit auto -> always false
@@ -300,7 +317,8 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
             }),
         );
         assert!(res.get("result").is_some(), "machines.set failed: {res}");
-        assert_eq!(res["result"]["machines"]["ssh"][&mname]["auto"].as_bool(), Some(false));
+        let entry = find_entry(&res["result"]["machines"], "ssh", &mname);
+        assert_eq!(entry["auto"].as_bool(), Some(false));
     }
 
     // Legacy runtimes table auto-migrated away after write
@@ -313,7 +331,8 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
 
     // REQ-DAEMON-009: deprecated runtimes.list forwards to machines
     let legacy = client.call("runtimes.list", json!({}));
-    assert!(legacy["result"]["runtimes"]["ssh"]["lab"].is_object());
+    let lab_rt = find_entry(&legacy["result"]["runtimes"], "ssh", "lab");
+    assert_eq!(lab_rt["name"].as_str(), Some("lab"));
 }
 
 /// REQ-DAEMON-005, REQ-DAEMON-010, REQ-DAEMON-011, REQ-DAEMON-012, REQ-DAEMON-013, REQ-DAEMON-014,
@@ -368,17 +387,25 @@ fn req_daemon_005_010_to_014_016_placement_and_format1_plugins() {
     let listed = client.call("machines.list", json!({}));
     for i in 0..100u32 {
         let mname = format!("prod-{i}");
-        assert_eq!(
-            listed["result"]["machines"]["ssh"][&mname]["auto"].as_bool(),
-            Some(false)
-        );
+        let entry = find_entry(&listed["result"]["machines"], "ssh", &mname);
+        assert_eq!(entry["auto"].as_bool(), Some(false));
     }
 
     // REQ-DAEMON-005, REQ-DAEMON-011..014, INV-DAEMON-006:
-    // Verify hosts.open / epic.attach / epic.start contract surface exists and enforces state
+    // Verify hosts.open / epic.attach / epic.start exclusivity (409 on double start)
     let opened = client.call(
         "hosts.open",
         json!({ "workspace": env.workspace.to_string_lossy() }),
     );
     assert!(opened.get("result").is_some(), "hosts.open failed: {opened}");
+
+    let att = client.call(
+        "epic.attach",
+        json!({ "workspace": env.workspace.to_string_lossy() }),
+    );
+    let sub = att["result"]["sub"].as_str().expect("sub missing").to_owned();
+    let s1 = client.call("epic.start", json!({ "sub": sub, "task": "first" }));
+    assert!(s1.get("result").is_some(), "first epic.start failed: {s1}");
+    let s2 = client.call("epic.start", json!({ "sub": sub, "task": "second" }));
+    assert_eq!(s2["error"]["code"].as_i64(), Some(409));
 }
