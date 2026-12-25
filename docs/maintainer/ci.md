@@ -10,23 +10,28 @@ Three entrypoint workflows call it with a `mode` (`pr`, `main`, or `release`):
 
 | Workflow | Runs on | Mode & scope of `_suite.yml` |
 | --- | --- | --- |
-| `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | `pr`: on Linux alone, only the jobs the change could alter, plus `pr-policy` (Conventional Commit PR title check). **`merge-ready`** is the one check that gates a merge |
-| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch | `main`: everything, on Linux, macOS and Windows, whatever changed |
+| `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | `pr`: on Linux alone, only the package and topic jobs the change could alter, plus PR title Conventional Commit validation inside `plan`. **`merge-ready`** is the one check that gates a merge |
+| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch | `main`: everything, across all layers and runtimes (`linux-landlock`, `macos`, `windows`), whatever changed |
 | `publish.yml` | a maintainer's dispatch of a release, with its version, on `release/X.Y` | `release`: everything, as `full-check.yml`, on the commit released, once `release-line.sh` has planned it, and before anything is built to be published ([Releasing](releasing.md)) |
 
-| Job | Runs | In `pr-check.yml` when the change touched |
-| --- | --- | --- |
-| `plan` | validates `mode` and decides what the rest runs | always |
-| `pr-policy` | checks that the PR title follows Conventional Commits | always (on PRs) |
-| `static` | every pre-commit hook, the specs of `protocol/` through their validators, then the 8 Python wheels and sdists built as a release builds them and checked with `twine`, plus isolated-install verification (`hmz-sdk` and `hmz-flowrt` standalone, default `hmz` without optional extras) | always |
-| `coganchor-debug (<os>)` | builds the debug `coganchor` once per system and writes its cache before any non-unit test shard starts | whenever a non-unit shard of `tests` runs |
-| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time (`packages/<pkg>/tests/unit`), `pkg-<pkg>` (`packages/<pkg>/tests/integration`), and cross-package topics (`tests/integration/test_<topic>_*.py`). Four shards on Linux and two on macOS, laid out in `_suite.yml` by the time of each suite | that package, or what that suite's tests import; or, for every shard, `.github/scripts/build-coganchor-debug.sh` |
-| `js` | the web page and JS SDK modules, by `node --test` | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
-| `vendor` | `packages/hmz-web/src/hmz/web/static/vendor/` is what `packages/hmz-web/vendor/` builds, byte for byte | either, `packages/hmz-web/package.json`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
-| `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `packages/hmz/pyproject.toml`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
-| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `packages/hmz-coganchor/`, the workspace's `Cargo.toml` or `Cargo.lock`, or `protocol/coganchor/node.proto` |
-| `landlock (<kernel>)` | the real Landlock ABI in QEMU: on Linux 5.15 that a fence on paths is refused; on 6.8, 6.10, 6.12 and 7.1 its path (truncation included), TCP, signal and abstract Unix socket behaviour | never: `main` and `release` modes only |
-| `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app (`packages/hmz-desktop/`) | never: `main` and `release` modes only |
+Jobs in `_suite.yml` are organized in four layers (`repo gate` → `module/package` → `topic` → `runtime`):
+
+| Job | Layer | Runs | In `pr-check.yml` when the change touched |
+| --- | --- | --- | --- |
+| `plan` | Repo gate | validates `mode`, checks PR title Conventional Commits in `pr` mode, and plans every downstream job | always |
+| `static` | Repo gate | every pre-commit hook, the specs of `protocol/` through their validators, and the 8 Python wheels and sdists checked with `twine` | always |
+| `docs` | Repo gate | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `packages/hmz/pyproject.toml`, or workspace pnpm files |
+| `debug-bins` | Repo gate | builds the shared static musl debug `coganchor` and `hmz-connector` once on Linux and writes their cache before integration consumers start | whenever `pkg / hmz-coganchor` (integration), `pkg / hmz-daemon` (integration), or any `topic / *` runs |
+| `pkg / <package>` (`hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`) | Module / Package | each pure/lightweight Python package's unit (and package-integration, for `hmz-cli`) tests 1-to-1 | that package or what its tests import |
+| `pkg / hmz-web` | Module / Package | `hmz-web` Python unit tests, 62 browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, `protocol/daemon/openrpc.json`, or workspace pnpm files |
+| `pkg / hmz-sdk-javascript` | Module / Package | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/` or `protocol/daemon/openrpc.json` |
+| `pkg / hmz-connector` | Module / Package | `cargo fmt`, `clippy`, and `cargo test` for `hmz-connector` | `packages/hmz-connector/`, `Cargo.toml`/`Cargo.lock`, or `protocol/connector/**` |
+| `pkg / hmz-coganchor` | Module / Package | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals; static musl release in full mode), Python unit tests, and Python integration tests (Landlock without userns + AppArmor bubblewrap) | `packages/hmz-coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
+| `pkg / hmz-daemon` | Module / Package | `hmz-daemon` Python unit and package-integration tests | `packages/hmz-daemon/`, its runtime dependencies, or `.github/scripts/build-coganchor-debug.sh` |
+| `topic / core`, `topic / backend`, `topic / surfaces` | Topic | cross-package integration tests under `tests/integration/test_<topic>_*.py` (`core`; `daemon`/`anchor`/`agents`/`reach`; `tui`/`web`) | what those topics' tests import, or `.github/scripts/build-coganchor-debug.sh` |
+| `runtime / linux-landlock` | Runtime | all 5 Linux Landlock kernels in QEMU (`5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) in one consolidated job | never: `main` and `release` modes only |
+| `runtime / macos` | Runtime | single `macos-15` job running `coganchor` + `hmz-connector` Rust tests (Seatbelt, signals), `hmz-desktop` app + headless DMG build, and all Python package and topic suites | never: `main` and `release` modes only |
+| `runtime / windows` | Runtime | `hmz-desktop` Rust checks and unoptimised NSIS installer on `windows-latest` | never: `main` and `release` modes only |
 
 In `pr-check.yml`, `plan` reads the filters written in `_suite.yml`: a job runs only where the
 change could alter its result. `pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`,
@@ -55,15 +60,10 @@ gh workflow run full-check.yml --ref <branch>
 `full-check.yml` uses per-branch concurrency (`cancel-in-progress: true`), so a newer push or
 dispatch on the same branch replaces an earlier run. `publish.yml` runs in its own concurrency
 group: one release at a time, up to 100 waiting their turn, and none cancelled half-way through an
-upload. A full run asks for up
-to 4 macOS jobs, and the organisation runs at most 5. A job GitHub could not give a runner ends
-with "The job was not acquired by Runner of
-type hosted even after multiple attempts" (in our runs, after 15 minutes or more): rerun the failed
-jobs. For the newest run on `main`, `_alert.yml` does that once by itself, as below.
+upload. A full run asks for just 1 macOS job (`runtime / macos` on GitHub-hosted `macos-15`), avoiding concurrent MacCloud acquisition contention. If GitHub still fails to acquire a hosted runner ("The job was not acquired by Runner of type hosted even after multiple attempts"), rerun the failed jobs; for the newest run on `main`, `_alert.yml` does that once by itself, as below.
 
-All macOS jobs in `_suite.yml` and `publish.yml` run unconditionally on the
-self-hosted `hmz-macos` runner. If the runner is offline, those jobs wait
-for it.
+All macOS CI and release jobs in `_suite.yml` and `publish.yml` run on GitHub-hosted `macos-15`
+runners.
 
 A red nightly is fixed forward, by a pull request of its own on `main`. A release needs no
 earlier full run: its own run is the full matrix of the commit it releases on `release/X.Y`
@@ -94,9 +94,9 @@ built from, and a run that hits a cache writes nothing:
 | pre-commit's hooks | `.pre-commit-config.yaml` |
 | the npm package pyright fetches | `uv.lock` |
 | the npm packages that validate `protocol/` | their versions, in `static`'s `env` |
-| the debug `coganchor` the integration tests run | the system, the workspace's Cargo files and the crate's sources; `_suite.yml`'s `coganchor-debug` job builds it once per system before the test shards restore it |
+| the debug `coganchor` and `hmz-connector` the Linux integration tests run | the system, the workspace's Cargo files and the crates' sources; `_suite.yml`'s `debug-bins` job builds them once on Linux before integration consumers restore them |
 | Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
-| each Landlock kernel | its version, `ci/kernel.config` and the script that builds it |
+| all 5 Landlock kernels | the kernel versions, `ci/kernel.config` and `ci/landlock-kernel-matrix.sh` |
 | pnpm's store | the workspace's `pnpm-lock.yaml` |
 | the docs' Chromium (`_suite.yml`'s `docs` job) | `pnpm-lock.yaml` |
 

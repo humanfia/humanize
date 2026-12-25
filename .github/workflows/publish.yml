@@ -97,10 +97,10 @@ jobs:
             runner: ubuntu-latest
             target: aarch64-unknown-linux-musl
           - platform: darwin-x86_64
-            runner: hmz-macos
+            runner: macos-15
             target: x86_64-apple-darwin
           - platform: darwin-aarch64
-            runner: hmz-macos
+            runner: macos-15
             target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,10 +176,10 @@ jobs:
             runner: ubuntu-latest
             target: aarch64-unknown-linux-musl
           - platform: darwin-x86_64
-            runner: macos-latest
+            runner: macos-15
             target: x86_64-apple-darwin
           - platform: darwin-aarch64
-            runner: macos-latest
+            runner: macos-15
             target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -355,7 +355,7 @@ jobs:
   # update as well, signed with that key, and the `latest.json` that offers it.
   desktop:
     needs: [plan, suite]
-    runs-on: hmz-macos
+    runs-on: macos-15
     timeout-minutes: 45
     permissions:
       contents: read

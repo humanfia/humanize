@@ -343,29 +343,38 @@ def test_a_package_runs_when_the_prot_its_tests_read_changed(package: str) -> No
 
 
 def test_the_page_runs_when_the_prot_its_tests_read_changed() -> None:
-    files = set((ROOT / "packages/hmz-web/tests").glob("*.mjs")) | set(
-        (ROOT / "packages/hmz-sdk-javascript/tests").glob("*.mjs")
+    web_skipped = _unheld(
+        set((ROOT / "packages/hmz-web/tests").glob("*.mjs")),
+        _filters()["js-hmz-web"],
+    )
+    sdk_skipped = _unheld(
+        set((ROOT / "packages/hmz-sdk-javascript/tests").glob("*.mjs")),
+        _filters()["js-hmz-sdk-javascript"],
     )
 
-    skipped = _unheld(files, _filters()["js"])
+    assert not web_skipped, f"a change to {web_skipped} would not run js-hmz-web"
+    assert not sdk_skipped, (
+        f"a change to {sdk_skipped} would not run js-hmz-sdk-javascript"
+    )
 
-    assert not skipped, f"a change to {skipped} would not run the JS node tests"
 
-
-def test_every_suite_runs_in_one_shard() -> None:
+def test_every_package_and_topic_belongs_to_suite_layout() -> None:
     workflow = yaml.safe_load(SUITE.read_text())
     step = next(s for s in workflow["jobs"]["plan"]["steps"] if s.get("id") == "run")
-    layouts = yaml.safe_load(step["env"]["TEST_SHARDS"])
-    # `plan` reads a Linux shard's suites as the keys of a map of their times, and a macOS
-    # shard's as a list of their names.
-    assert all(isinstance(shard, dict) for shard in layouts["shards"]), (
-        "a shard is not a map"
-    )
-    assert all(isinstance(shard, list) for shard in layouts["macos"]), (
-        "a shard is not a list"
-    )
+    layout = yaml.safe_load(step["env"]["SUITE_LAYOUT"])
 
-    expected = sorted({"unit", *TOPICS, *(f"pkg-{p}" for p in PKG_INTEGRATION)})
-    for shards in (layouts["shards"], layouts["macos"]):
-        placed = [suite for shard in shards for suite in shard]
-        assert sorted(placed) == expected
+    pkg_python = layout["pkg_python"]
+    pkg_dedicated = layout["pkg_dedicated"]
+    assert isinstance(pkg_python, list)
+    assert isinstance(pkg_dedicated, list)
+    all_pkgs = [*pkg_python, *pkg_dedicated]
+    assert len(all_pkgs) == len(set(all_pkgs)), "duplicate package in SUITE_LAYOUT"
+
+    expected_py_pkgs = sorted({*UNIT_PACKAGES, *PKG_INTEGRATION})
+    missing_pkgs = sorted(set(expected_py_pkgs) - set(all_pkgs))
+    assert not missing_pkgs, f"packages missing from SUITE_LAYOUT: {missing_pkgs}"
+
+    topic_groups = layout["topic_groups"]
+    assert isinstance(topic_groups, list)
+    placed_topics = [suite for group in topic_groups for suite in group["suites"]]
+    assert sorted(placed_topics) == sorted(TOPICS)

@@ -3,6 +3,9 @@
 set -euo pipefail
 
 if [[ "${RUNNER_OS:-}" != Linux ]]; then
+  if [[ "$(uname -s)" == Darwin ]]; then
+    export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  fi
   cargo build --locked -p coganchor -p hmz-connector
   exit 0
 fi

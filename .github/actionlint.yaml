@@ -1,9 +1,5 @@
 # actionlint 1.7.12 does not know `queue` under `concurrency`, which GitHub documents
 # (rhysd/actionlint#654): that one message is ignored in publish.yml.
-self-hosted-runner:
-  labels:
-    - hmz-macos
-
 paths:
   .github/workflows/publish.yml:
     ignore:
