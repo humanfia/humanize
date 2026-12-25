@@ -17,17 +17,17 @@ from typing import Any
 
 import pytest
 
-from tests.integration.test_core_layering import CORE, SPLIT
+from tests.integration.test_core_layering import SPLIT
 from tests.support.doubles_core import install, write_flow
 
-#: The distributions a client install provides, besides `CORE`.
+#: The distributions a client install provides.
 CLIENTS = ("cli", "sdk")
 
 #: Every layer of the distributions a program with only the client of hmz has none of.
 ABSENT = sorted(
     root
     for distribution, roots in SPLIT.items()
-    if distribution not in (CORE, *CLIENTS)
+    if distribution not in CLIENTS
     for root in roots
 )
 

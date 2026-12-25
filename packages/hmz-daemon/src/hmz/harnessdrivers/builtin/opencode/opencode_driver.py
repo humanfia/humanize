@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, cast
 
+from hmz.daemon._internal.model.accounts import Model
 from hmz.harnessdrivers import Adoption, Listing, Mirroring
 from hmz.harnessdrivers.builtin.opencode import opencode_rows
 from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
@@ -24,7 +25,6 @@ from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
 )
 from hmz.harnessdrivers.builtin.opencode.opencode_listed import listed
 from hmz.harnessdrivers.builtin.opencode.opencode_profile import PROFILE
-from hmz.model.accounts import Model
 
 if TYPE_CHECKING:
     from collections.abc import Callable

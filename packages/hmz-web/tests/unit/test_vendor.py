@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from hmz import page
+from hmz.web import site
 
 #: Each file, what it must export, and its size bounds in KiB.
 _BUNDLES: dict[str, tuple[tuple[str, ...], int, int]] = {
@@ -58,7 +58,7 @@ _COMPILING = re.compile(
 
 
 def _text(name: str) -> str:
-    return (page.static() / "vendor" / name).read_text("utf-8")
+    return (site.static() / "vendor" / name).read_text("utf-8")
 
 
 def _exports(text: str) -> set[str]:

@@ -19,9 +19,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import where
 from hmz.coganchor.transport import Road, Target
-from hmz.reach import (
+from hmz.daemon._internal import where
+from hmz.daemon._internal.reach import (
     ProcessPipe,
     Route,
     SocketPipe,
@@ -36,7 +36,7 @@ from tests.support.homes import setting
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from hmz.rpc import Pipe
+    from hmz.daemon._internal.rpc import Pipe
 
 
 def echoes(accept: Callable[[], socket.socket]) -> None:
@@ -171,7 +171,7 @@ def test_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
         f"{login_check}"
         f"echo 'Welcome to box'\n"
         f"exec {sys.executable} -c "
-        f'"from hmz.reach import SYNC, dial, splice, stdio; '
+        f'"from hmz.daemon._internal.reach import SYNC, dial, splice, stdio; '
         f"here = stdio(); here.sendall(SYNC); "
         f"splice(here, dial('unix:{unix_echo}'))\"\n"
     )

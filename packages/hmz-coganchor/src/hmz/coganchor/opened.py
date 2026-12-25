@@ -14,7 +14,7 @@ import contextlib
 import errno
 from typing import TYPE_CHECKING, Any, Self, cast
 
-from hmz.rpc import Code, RpcError
+from hmz.coganchor._internal.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping, Sequence

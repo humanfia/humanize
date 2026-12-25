@@ -31,8 +31,8 @@ from typing import TYPE_CHECKING
 
 import psutil
 
+from hmz.coganchor._internal.model.figures import lasting
 from hmz.coganchor.launch import Carried
-from hmz.model.figures import lasting
 
 from .event import Unrecoverable
 

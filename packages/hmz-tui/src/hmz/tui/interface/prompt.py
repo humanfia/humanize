@@ -23,16 +23,16 @@ from textual.message import Message
 from textual.widgets import OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
-from hmz.model.btw import Btw, Left
-from hmz.model.figures import short
-from hmz.model.watching import tallied
+from hmz.tui._internal.model.btw import Btw, Left
+from hmz.tui._internal.model.figures import short
+from hmz.tui._internal.model.watching import tallied
+from hmz.tui._internal.words import t
 from hmz.tui.complete import Command, flow_names, hinted, offered, tagged
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.agents import reads
 from hmz.tui.pick.aichan import ai_scope
 from hmz.tui.pick.flowsetup import named_as
 from hmz.tui.settings import PAGES as _PAGES
-from hmz.words import t
 
 from .state import _DOT, _OUTWORLDER, _RULE, _YOURS, _escaped, _State
 
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 
     from textual import events
 
-    from hmz.model.btw import FlowSnapshot
+    from hmz.tui._internal.model.btw import FlowSnapshot
     from hmz.tui.app import Humanize
 
 __all__ = [

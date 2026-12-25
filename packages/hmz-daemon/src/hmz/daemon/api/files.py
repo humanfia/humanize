@@ -25,13 +25,13 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from hmz.rpc import Code, RpcError
+from hmz.daemon._internal.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from hmz.rpc import Call, Handler, Peer
+    from hmz.daemon._internal.rpc import Call, Handler, Peer
 
 __all__ = ["CHUNK", "LARGEST", "METHODS", "reading", "scratch", "taken"]
 
@@ -93,7 +93,7 @@ def scratch() -> Path:
       given the file in it (:func:`reading`), or with the method its bytes are taken for
       (:func:`taken`).
     """
-    from hmz import places
+    from hmz.daemon._internal import places
 
     return places.scratch(places.cache() / _HELD)
 

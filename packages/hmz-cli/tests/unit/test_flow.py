@@ -31,8 +31,8 @@ def specs(monkeypatch: pytest.MonkeyPatch) -> Said:
         params=mock.Mock(return_value={"rounds": "4"}),
         budget=mock.Mock(return_value=budget),
     )
-    monkeypatch.setattr("hmz.model.budget.parse_params", read.params)
-    monkeypatch.setattr("hmz.model.budget.parse_budget", read.budget)
+    monkeypatch.setattr("hmz.cli._internal.model.budget.parse_params", read.params)
+    monkeypatch.setattr("hmz.cli._internal.model.budget.parse_budget", read.budget)
     return read
 
 
@@ -459,7 +459,7 @@ def test_a_line_that_cannot_be_read_is_a_usage_error_and_asks_nothing(
 def test_a_param_that_cannot_be_read_is_said_as_its_reader_says_it(
     flows: mock.Mock, specs: Said, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from hmz.model import SpecError
+    from hmz.cli._internal.model import SpecError
 
     specs.budget.side_effect = SpecError("-p budget.cost: not a number")
 

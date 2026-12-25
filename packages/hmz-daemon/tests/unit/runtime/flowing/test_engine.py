@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
-from hmz import atomic
+from hmz.daemon._internal import atomic
+from hmz.daemon._internal.model.budget import Counting, Strictness
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -56,7 +57,6 @@ from hmz.flows import (
     flow,
     load,
 )
-from hmz.model.budget import Counting, Strictness
 from hmz.runtime.epic import Epic, outlay, read
 from hmz.runtime.epic.spend import Spent
 from hmz.runtime.flowing import engine, fakes, journaling, loading

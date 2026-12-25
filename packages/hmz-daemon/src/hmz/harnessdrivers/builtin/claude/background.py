@@ -14,8 +14,8 @@ import threading
 from collections import Counter
 from typing import Any, cast
 
+from hmz.daemon._internal.model.figures import lasting
 from hmz.harnessdrivers.engine import Usage
-from hmz.model.figures import lasting
 
 #: SendMessage resumes a finished background Agent under the same task id and a new run.
 _TOOLS = frozenset({"Bash", "Monitor", "Agent", "Task", "SendMessage"})

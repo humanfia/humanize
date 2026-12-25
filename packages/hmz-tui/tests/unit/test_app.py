@@ -9,7 +9,7 @@ import pytest
 from textual.app import App
 from textual.binding import Binding
 
-from hmz.model.flows import Declaration
+from hmz.tui._internal.model.flows import Declaration
 from hmz.tui.app import Humanize
 from hmz.tui.history import History
 from hmz.tui.interface import state

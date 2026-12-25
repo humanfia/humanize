@@ -27,16 +27,16 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import where
 from hmz.daemon import reach
+from hmz.daemon._internal import where
+from hmz.daemon._internal.rpc import Code, RpcError
 from hmz.daemon.api import files, workspaces
-from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
 
-    from hmz.model.epics import Called, Ran
-    from hmz.rpc import Call, Handler
+    from hmz.daemon._internal.model.epics import Called, Ran
+    from hmz.daemon._internal.rpc import Call, Handler
 
 __all__ = [
     "BUNDLE",
@@ -161,7 +161,7 @@ class Runs:
           OSError: Where the directory the workspace's epics are kept in is there and cannot
             be listed: whatever it holds is not known.
         """
-        from hmz.places import data
+        from hmz.daemon._internal.places import data
         from hmz.runtime.epic import JOURNAL, under
 
         wanted = resolved(workspace) if workspace else ""
@@ -619,7 +619,7 @@ def labelled(spent: dict[str, Any] | None) -> dict[str, Any] | None:
     """
     if spent is None:
         return None
-    from hmz.model.figures import lasting, money, thousands
+    from hmz.daemon._internal.model.figures import lasting, money, thousands
 
     cost = spent.get("cost")
     tokens = spent.get("output_tokens")
@@ -749,7 +749,7 @@ def listed(
     Raises:
       OSError: Where the epics of `workspace` cannot be listed.
     """
-    from hmz.model.epics import found
+    from hmz.daemon._internal.model.epics import found
 
     every, unreadable = runs.inventory(workspace)
     if kept is not None:
@@ -812,7 +812,7 @@ def one(
     Raises:
       RpcError: 404 for a name no epic has, 503 for one whose record cannot be read now.
     """
-    from hmz.model.epics import Liveness
+    from hmz.daemon._internal.model.epics import Liveness
     from hmz.runtime.epic import (
         Uncarried,
         Unreadable,
@@ -1059,7 +1059,7 @@ def _stores_here(said: dict[str, Any]) -> bool:
 
     The same directory however it is spelt; a record that says none does not.
     """
-    from hmz.places import data
+    from hmz.daemon._internal.places import data
 
     theirs = said.get("data")
     # Whole, as its record says it: one relative to the runner's own directory says nowhere.
@@ -1414,7 +1414,7 @@ def _usage(call: Call) -> dict[str, Any]:
 
 
 def _attempted(call: Call) -> dict[str, Any]:
-    from hmz.model.epics import AN_ATTEMPT, ATTEMPT
+    from hmz.daemon._internal.model.epics import AN_ATTEMPT, ATTEMPT
 
     named = call.params.get("attempt")
     if not isinstance(named, str) or not ATTEMPT.fullmatch(named):

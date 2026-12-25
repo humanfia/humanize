@@ -28,9 +28,9 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.fence import READ, WRITE, Fence
+from hmz.daemon._internal.model.reflective import ReflectiveCommand, ReflectiveTool
+from hmz.daemon._internal.places import config
 from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
-from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
-from hmz.places import config
 from tests.support.daemon.agents_helpers import CODEX_CONFIG as CONFIG
 from tests.support.doubles_agents import (
     CODEX,

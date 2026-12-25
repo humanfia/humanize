@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 from weakref import WeakSet
 
-from hmz.model.look import APPEARANCES
-from hmz.words import LANGUAGES
+from hmz.tui._internal.model.look import APPEARANCES
+from hmz.tui._internal.words import LANGUAGES
 
 from . import humanfia
 

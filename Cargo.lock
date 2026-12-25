@@ -896,7 +896,6 @@ dependencies = [
  "hex",
  "hkdf",
  "hmac 0.13.0",
- "hmz-net",
  "http",
  "http-body-util",
  "hyper",
@@ -2316,9 +2315,11 @@ dependencies = [
  "ed25519-dalek",
  "futures-util",
  "hex",
- "hmz-net",
+ "hkdf",
+ "hmac 0.13.0",
  "k256",
  "nix 0.32.0",
+ "openssl",
  "rand 0.10.5",
  "reqwest 0.12.28",
  "rumqttc",
@@ -2329,11 +2330,13 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
+ "tokio-openssl",
  "tokio-tungstenite",
  "toml 0.8.23",
  "tracing",
  "tracing-subscriber",
  "url",
+ "webrtc",
 ]
 
 [[package]]
@@ -2368,30 +2371,6 @@ dependencies = [
  "ureq",
  "url",
  "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "hmz-net"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "bytes",
- "data-encoding",
- "futures-util",
- "hex",
- "hkdf",
- "hmac 0.13.0",
- "nix 0.32.0",
- "openssl",
- "rand 0.10.5",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tokio",
- "tokio-openssl",
- "tracing",
- "webrtc",
 ]
 
 [[package]]

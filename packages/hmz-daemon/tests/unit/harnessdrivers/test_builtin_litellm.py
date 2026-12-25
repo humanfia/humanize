@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
+from hmz.daemon._internal.model.accounts import Provider
 from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
     LOCAL_MAP,
     LiteLLMAgent,
@@ -29,7 +30,6 @@ from hmz.harnessdrivers.engine import (
     Unrecoverable,
     providers,
 )
-from hmz.model.accounts import Provider
 from tests.support.coganchor.doubles_core import Run
 
 if TYPE_CHECKING:

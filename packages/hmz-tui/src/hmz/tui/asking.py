@@ -32,7 +32,7 @@ from rich.table import Table
 from textual.binding import Binding
 from textual.widgets import Label, OptionList
 
-from hmz.words import t
+from hmz.tui._internal.words import t
 
 from .pick.form import Form, Question
 from .pick.sheet import Action, Key

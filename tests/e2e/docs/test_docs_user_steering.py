@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from playwright.sync_api import expect
 
-from hmz.rpc import Peer, hello
+from hmz.daemon._internal.rpc import Peer, hello
 from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.flowsetup import Configures
 from hmz.tui.pick.form import Confirms

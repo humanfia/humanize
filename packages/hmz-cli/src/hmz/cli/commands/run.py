@@ -14,6 +14,7 @@ import re
 import sys
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from hmz.cli._internal.words import t
 from hmz.cli.tree import (
     DONE,
     INTERRUPTED,
@@ -28,7 +29,6 @@ from hmz.cli.tree import (
     table,
     workspace,
 )
-from hmz.words import t
 
 from ._run_kept import KEPT
 
@@ -144,7 +144,7 @@ def _roles(
 
 
 def _start(call: Call) -> int | None:
-    from hmz.model.budget import parse_budget, parse_params
+    from hmz.cli._internal.model.budget import parse_budget, parse_params
     from hmz.sdk.lines import validate_env_spec
 
     try:

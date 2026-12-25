@@ -27,15 +27,15 @@ from typing import TYPE_CHECKING, Any, cast
 
 import yaml
 
-from hmz import where
-from hmz.reach.unix import LINK
+from hmz.daemon._internal import where
+from hmz.daemon._internal.reach.unix import LINK
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from hmz.daemon._internal.rpc import Pipe
     from hmz.daemon.hosts import Hosted, Hosts
     from hmz.daemon.sessions import Session
-    from hmz.rpc import Pipe
 
 __all__ = [
     "FLOW",
@@ -157,7 +157,7 @@ def notices() -> Callable[[Mapping[str, Any]], bool] | None:
 @functools.cache
 def _annotated() -> dict[str, tuple[dict[str, str], bool]]:
     """Each method's `x-hmz-reach` and `x-hmz-writes`, by name."""
-    from hmz.rpc import document
+    from hmz.daemon._internal.rpc import document
 
     return {
         str(one["name"]): (
@@ -222,7 +222,7 @@ class Held:
             # docker image -- which only a write could have saved for it to be reached by.
             writes = True
         if method in ("flows.get", "flows.check", "flows.params"):
-            from hmz.model.verses import LOCAL, split
+            from hmz.daemon._internal.model.verses import LOCAL, split
             from hmz.runtime.flowing.loading import parse
             from hmz.runtime.flowing.verses import pathed
 
@@ -463,8 +463,8 @@ class Conversations:
     @functools.cached_property
     def at(self) -> Path:
         """`<data>/ai/<machine>/`, which holds them, and is the workspace of a `daemon` scope."""
-        from hmz.places import data
-        from hmz.trust.machine import machine_id
+        from hmz.daemon._internal.places import data
+        from hmz.daemon._internal.trust.machine import machine_id
 
         return data() / "ai" / machine_id()
 
@@ -548,7 +548,7 @@ class Conversations:
         return gone
 
     def _writes(self, held: list[Any], name: str = "conversations.yaml") -> None:
-        from hmz import atomic
+        from hmz.daemon._internal import atomic
 
         self.at.mkdir(mode=0o700, parents=True, exist_ok=True)
         atomic.writes(
@@ -591,8 +591,8 @@ class Links:
         Raises:
           RpcError: 404 for a slot of no conversation of that workspace.
         """
-        from hmz.reach import unix
-        from hmz.rpc import Code, RpcError
+        from hmz.daemon._internal.reach import unix
+        from hmz.daemon._internal.rpc import Code, RpcError
 
         conversation = self.kept.of(slot)
         if conversation is None or conversation["workspace"] != workspace:
@@ -622,8 +622,8 @@ class Links:
         return {LINK: str(path)}
 
     def _takes(self, listening: socket.socket, reach: Reach) -> None:
-        from hmz.reach import unix
-        from hmz.rpc.pipe import SocketPipe
+        from hmz.daemon._internal.reach import unix
+        from hmz.daemon._internal.rpc.pipe import SocketPipe
 
         while True:
             try:
@@ -647,7 +647,7 @@ class Links:
         Raises:
           RpcError: 404 where the conversation was forgotten, and 409 where the host refused.
         """
-        from hmz.rpc import Code, RpcError
+        from hmz.daemon._internal.rpc import Code, RpcError
 
         conversation = self.kept.of(hosted.slot)
         if conversation is None:

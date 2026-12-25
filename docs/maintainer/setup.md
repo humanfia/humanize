@@ -28,4 +28,4 @@ uv run pre-commit install
 - `pre-commit install` runs the hooks on each commit.
 
 Run tools through `uv run`, not `uvx`, so that you get the versions `uv.lock` pins. Check the
-setup with `uv run pytest packages/hmz-core/tests/unit/flows`.
+setup with `uv run pytest packages/hmz-flowrt/tests/unit`.

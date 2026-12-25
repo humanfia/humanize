@@ -11,7 +11,7 @@ directory. The directory decides when a test runs; there is no marker to write.
 
 | Directory | Holds | Rules |
 | --- | --- | --- |
-| `packages/<pkg>/tests/unit/` | unit tests for one package alone (multi-module packages like `hmz-core`, `hmz-daemon`, and `hmz-connector-p2p` group by subpackage underneath) | only public names, never a `_private` name or module; only `<pkg>` and its declared `pyproject.toml` dependencies; other `hmz` packages mocked; no subprocess, no socket. Its tests finish in 3 minutes |
+| `packages/<pkg>/tests/unit/` | unit tests for one package alone (multi-module packages like `hmz-daemon` group by subpackage underneath) | only public names, never a `_private` name or module; only `<pkg>` and its declared `pyproject.toml` dependencies; other `hmz` packages mocked; no subprocess, no socket. Its tests finish in 3 minutes |
 | `packages/<pkg>/tests/integration/` | single-package integration tests against fakes or binaries within `<pkg>`'s declared dependencies | may start subprocesses or sockets; MUST stay within `<pkg>` and its declared `pyproject.toml` dependencies (enforced by `test_core_ci_filters.py`). No browser |
 | `tests/integration/test_<topic>_*.py` | cross-package integration tests (wiring sibling packages outside each other's declared deps) and workspace-level governance/contract tests | flat; the topic is one of `core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`, and CI runs each alone. A topic finishes in 10 minutes. No browser |
 | `tests/e2e/` | real agents on real tasks; in `tests/e2e/web/`, the web page driven in real browsers through Playwright; in `tests/e2e/docs/`, the scenes that make the docs' pictures | never in CI. 5 to 30 minutes and real tokens a test outside `web/` and `docs/`. Run only the file that covers a path you changed |
@@ -24,7 +24,7 @@ directory. The directory decides when a test runs; there is no marker to write.
 - The Rust crate's tests are in `packages/hmz-coganchor/`, in-file `#[cfg(test)]` modules and
   `packages/hmz-coganchor/tests/*.rs`, and run with `cargo test -p coganchor`. Cargo ignores
   the `unit/` and `integration/` Python subdirectories because they contain no `main.rs`.
-- JavaScript tests live in `packages/hmz-web-ui/tests/` (`node --test 'packages/hmz-web-ui/tests/*.test.mjs'`)
+- JavaScript tests live in `packages/hmz-web/tests/` (`node --test 'packages/hmz-web/tests/*.test.mjs'`)
   and `packages/hmz-sdk-javascript/tests/` (`node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'`).
 - Shared Python test infrastructure (`homes.py`, `standing.py`, `held.py`, `fakes.py`, `unit.py`,
   `integration.py`, `flows/`, doubles) lives in `tests/support/`.

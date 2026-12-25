@@ -9,8 +9,8 @@ weight in three catalogs: both fail here.
 
 import re
 
-from hmz import page
 from hmz.coganchor import backends
+from hmz.web import site
 
 _ROW = re.compile(
     r"^  \['((?:[^'\\]|\\.)*)', t\('((?:[^'\\]|\\.)*)'\)\],$", re.MULTILINE
@@ -29,7 +29,7 @@ def _given() -> set[str]:
 
 
 def test_the_page_says_every_sign_in_description_the_harnesses_give() -> None:
-    source = (page.static() / "views" / "settings" / "signin.js").read_text(
+    source = (site.static() / "views" / "settings" / "signin.js").read_text(
         encoding="utf-8"
     )
     rows = _ROW.findall(source)

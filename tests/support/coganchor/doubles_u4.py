@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from hmz.model.accounts import Model
+    from hmz.coganchor._internal.model.accounts import Model
 
 #: How long a read waits for a line before reading it as the end of the stream. Long enough
 #: that a CLI held open between turns is never read as gone while a test is between two of

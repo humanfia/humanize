@@ -35,7 +35,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from hmz.coganchor.agents.skills import CARD, SKILLS, Loaded
-from hmz.places import machine
+from hmz.daemon._internal.places import machine
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

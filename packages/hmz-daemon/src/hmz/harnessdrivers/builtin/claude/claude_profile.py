@@ -8,8 +8,8 @@ is made, what a turn of it cannot run without reaching. Every field is documente
 
 from __future__ import annotations
 
+from hmz.daemon._internal.model.accounts import Asked, Way
 from hmz.harnessdrivers import Bundled, Hooked, Launcher, Profile
-from hmz.model.accounts import Asked, Way
 
 __all__ = ["CLAUDE_HOOK_HANDLER", "PROFILE"]
 

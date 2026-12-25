@@ -57,8 +57,8 @@ from typing import TYPE_CHECKING, Any
 import psutil
 import pytest
 
-import hmz.places
-from hmz import telemetry
+import hmz.daemon._internal.places as _hmz_places
+from hmz.daemon._internal import telemetry
 from tests.e2e.docs import shots
 from tests.e2e.web.doubles_browser import Wire, opened
 from tests.support.doubles_core import AGENT, CLAUDE, MODEL
@@ -521,7 +521,7 @@ def _loops_installed(_humanize_home: None) -> None:
     Humanize ships no flow, and nothing is fetched here: the loops are the ones the
     integration tests run, written in the shape of the ones the official index lists.
     """
-    from hmz.model.verses import OFFICIAL
+    from hmz.daemon._internal.model.verses import OFFICIAL
     from hmz.runtime.flowing.index import kept
 
     shutil.copytree(
@@ -558,7 +558,7 @@ def official(
     `humanfia/flowverse` is a flowverse listing each by a ref to a flow. What the world had already
     put where the official flows are installed is taken away first.
     """
-    from hmz.model.verses import OFFICIAL
+    from hmz.daemon._internal.model.verses import OFFICIAL
     from hmz.runtime.flowing.index import kept
 
     shutil.rmtree(kept(OFFICIAL), ignore_errors=True)
@@ -650,12 +650,12 @@ class World:
     @property
     def data(self) -> Path:
         """Where Humanize keeps the person's epics and chats: `~/.local/share/hmz`."""
-        return hmz.places.data()
+        return _hmz_places.data()
 
     @property
     def state(self) -> Path:
         """Where it keeps what environments derive: `~/.local/state/hmz`."""
-        return hmz.places.state()
+        return _hmz_places.state()
 
     # -- the interfaces -----------------------------------------------------------------
 

@@ -33,14 +33,14 @@ from websockets.http11 import Request
 from websockets.protocol import State
 from websockets.server import ServerProtocol
 
-from hmz.rpc.lines import LONGEST
+from hmz.web._internal.rpc.lines import LONGEST
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Mapping
     from http.server import BaseHTTPRequestHandler
 
-    from hmz.reach.daemons import Dialing
-    from hmz.rpc import Pipe
+    from hmz.web._internal.reach.daemons import Dialing
+    from hmz.web._internal.rpc import Pipe
 
 __all__ = ["Dials", "WebSocket", "dials", "rpc"]
 
@@ -308,7 +308,7 @@ def rpc(socket_: WebSocket) -> None:
 
     The daemon is started where none runs.
     """
-    from hmz.reach import dial, local
+    from hmz.web._internal.reach import dial, local
 
     try:
         pipe = dial("unix:", start=local.start)
@@ -330,8 +330,8 @@ def dials(socket_: WebSocket, route: str, held: Dials) -> None:
     An untrusted route is opened with the secret the page's first message names,
     `{"secret": "…"}`; the page is told how opening it goes until it is open.
     """
-    from hmz.reach import Route
-    from hmz.reach.daemons import Dialing
+    from hmz.web._internal.reach import Route
+    from hmz.web._internal.reach.daemons import Dialing
 
     try:
         parsed = Route.parse(route)

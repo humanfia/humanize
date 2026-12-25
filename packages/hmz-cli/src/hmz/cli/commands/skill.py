@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from hmz.cli import tree
+from hmz.cli._internal.words import t
 from hmz.cli.tree import YES, Arg, Command, Example, Field, asks, table
-from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
@@ -472,7 +472,7 @@ def _foreign(place: _Place) -> Exception:
 
 
 def _add(call: Call) -> None:
-    from hmz import atomic
+    from hmz.cli._internal import atomic
     from hmz.sdk import Refused
 
     version = _version()

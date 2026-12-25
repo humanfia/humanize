@@ -20,8 +20,8 @@ from textual import work
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.model.figures import lasting, money, thousands
-from hmz.words import t
+from hmz.tui._internal.model.figures import lasting, money, thousands
+from hmz.tui._internal.words import t
 
 from . import humanfia
 from .dropdown import Value

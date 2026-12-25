@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from hmz.model.verses import LOCAL, MINE, OFFICIAL, USER
-from hmz.places import data
+from hmz.daemon._internal.model.verses import LOCAL, MINE, OFFICIAL, USER
+from hmz.daemon._internal.places import data
 from hmz.runtime.flowing import verses
 from hmz.runtime.flowing.index import kept
 from hmz.runtime.flowing.verses import (

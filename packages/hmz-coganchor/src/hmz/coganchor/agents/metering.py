@@ -19,7 +19,7 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING
 
-from hmz.model.budget import Billing, Counting
+from hmz.coganchor._internal.model.budget import Billing, Counting
 
 from .event import Usage
 

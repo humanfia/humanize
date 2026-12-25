@@ -8,10 +8,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.model import Refused
 from hmz.runtime import artifacts
 from hmz.runtime.epic import Epic, under
-from hmz.sdk import Hmz
+from hmz.sdk import Hmz, Refused
 from tests.support.doubles_daemon import project, written
 
 if TYPE_CHECKING:

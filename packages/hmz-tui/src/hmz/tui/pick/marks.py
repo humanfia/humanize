@@ -14,8 +14,8 @@ from rich.cells import cell_len
 from rich.markup import escape
 from textual.content import Content
 
+from hmz.tui._internal.words import known, t
 from hmz.tui.dropdown import Value
-from hmz.words import known, t
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

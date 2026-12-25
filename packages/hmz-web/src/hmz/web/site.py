@@ -42,14 +42,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz import page
-
 from .bridge import Dials
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-__all__ = ["Site"]
+__all__ = ["Site", "static"]
+
+
+def static() -> Path:
+    """The directory the page's files are in: `index.html`, its modules, `i18n/`, `vendor/`, ..."""
+    return Path(__file__).resolve().parent / "static"
+
 
 #: How many ports any would do for are tried before one free on both loopbacks is given up on.
 _PORTS = 8
@@ -699,8 +703,8 @@ class _Handler(BaseHTTPRequestHandler):
         if len(digest) != _DIGEST_LEN or any(ch not in _HEX for ch in digest):
             raise _Refusal("That is not an artifact digest.", 400)
 
-        from hmz.reach import dial, local
-        from hmz.rpc import Code, Peer, RpcError, hello
+        from hmz.web._internal.reach import dial, local
+        from hmz.web._internal.rpc import Code, Peer, RpcError, hello
 
         try:
             pipe = dial("unix:", start=local.start)
@@ -780,7 +784,7 @@ class _Handler(BaseHTTPRequestHandler):
         name = "index.html" if path == "/" else path.lstrip("/")
         if not _is_file(name):
             raise _Refusal("There is nothing here by that name.", 404)
-        held = page.static().joinpath(*name.split("/"))
+        held = static().joinpath(*name.split("/"))
         kind = _KINDS.get(f".{name.rpartition('.')[2]}")
         if kind is None or not held.is_file():
             raise _Refusal("There is nothing here by that name.", 404)

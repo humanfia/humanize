@@ -17,11 +17,11 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.daemon._internal.model.accounts import Asked, Model, Way
 from hmz.harnessdrivers import Adoption, Launcher, Listing, Mirroring, Profile
 from hmz.harnessdrivers.builtin.pi import traces
 from hmz.harnessdrivers.builtin.pi.pi_driver import LADDER, dated
 from hmz.harnessdrivers.engine import loaded, rungs
-from hmz.model.accounts import Asked, Model, Way
 
 from .agent import NATIVES, OhMyPiAgent, OhMyPiAgentConfig
 

@@ -63,6 +63,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import yaml
 
+from hmz.daemon._internal.model.accounts import AUTO
 from hmz.harnessdrivers.builtin.dsh.yamlcore import CoreLoader
 from hmz.harnessdrivers.engine import (
     EVERYWHERE,
@@ -85,7 +86,6 @@ from hmz.harnessdrivers.engine import (
     strict,
     unlinked,
 )
-from hmz.model.accounts import AUTO
 
 from .mcode_profile import PROFILE
 
@@ -968,7 +968,7 @@ class MiniMaxCodeAgent(AgentBase):
         """
         keeps = self.keeps
         if keeps is None:
-            from hmz.places import machine
+            from hmz.daemon._internal.places import machine
 
             return machine() / _COMMAND
         return keeps / _COMMAND

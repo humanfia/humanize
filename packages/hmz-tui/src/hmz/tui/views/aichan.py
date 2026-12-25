@@ -24,6 +24,7 @@ from textual.widgets import OptionList
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
+from hmz.tui._internal.words import t
 from hmz.tui.pick.aichan import (
     AI_MARKS,
     AI_NEW,
@@ -34,7 +35,6 @@ from hmz.tui.pick.aichan import (
     ai_scope,
 )
 from hmz.tui.shell import View
-from hmz.words import t
 
 from .navigator import Kept
 

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import nous
-from hmz.model import nous as model
+from hmz.daemon._internal.model import nous as model
 from hmz.runtime import NousBook
 
 if TYPE_CHECKING:

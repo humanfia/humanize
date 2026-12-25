@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from hmz.daemon._internal.model import EnvSpecError
 from hmz.flows import (
     Agent,
     CapabilityMissing,
@@ -26,7 +27,6 @@ from hmz.flows import (
     ResourceUnmet,
     SshEnv,
 )
-from hmz.model import EnvSpecError
 from hmz.runtime.flowing.declaring import (
     AgentCollection,
     EnvCollection,

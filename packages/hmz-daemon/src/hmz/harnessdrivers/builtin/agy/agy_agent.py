@@ -60,9 +60,11 @@ if TYPE_CHECKING:
         AnchorConfig,
         Fence,
         Loaded,
-        ReflectiveTool,
         Toolbox,
         Virtual,
+    )
+    from hmz.harnessdrivers.engine import (
+        ReflectiveToolProtocol as ReflectiveTool,
     )
 
 #: What the CLI is installed as. The tarball calls the file `antigravity` and the installer

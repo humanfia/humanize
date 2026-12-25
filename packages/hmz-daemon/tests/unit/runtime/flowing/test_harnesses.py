@@ -23,6 +23,7 @@ from hmz.coganchor import agents as coganchor_agents
 from hmz.coganchor.agents import Question, Usage
 from hmz.coganchor.agents import base as coganchor_base
 from hmz.coganchor.machines import AnchoredConfig
+from hmz.daemon._internal.model.budget import Billing, Counting
 from hmz.flows import (
     AskUserHookAgentMixin,
     CostExceeded,
@@ -48,7 +49,6 @@ from hmz.flows import (
     allow,
     deny,
 )
-from hmz.model.budget import Billing, Counting
 from hmz.runtime.flowing import harnessing
 from hmz.runtime.flowing.harnesses import (
     FlowHarness,

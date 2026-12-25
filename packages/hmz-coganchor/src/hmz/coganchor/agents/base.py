@@ -23,8 +23,8 @@ from typing import (
     overload,
 )
 
-from hmz.model.accounts import AUTO, Provider
-from hmz.model.budget import Counting, Strictness
+from hmz.coganchor._internal.model.accounts import AUTO, Provider
+from hmz.coganchor._internal.model.budget import Counting, Strictness
 
 from .callbacks import Callbacks
 from .clis import Shelf
@@ -56,13 +56,13 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.coganchor import AnchorConfig
+    from hmz.coganchor._internal.model.nous import Nous
     from hmz.coganchor.fence import Fence, Holder
     from hmz.coganchor.homes import Home, Virtual
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.machines import MachineConfig
     from hmz.coganchor.prices import Listing
     from hmz.coganchor.tailing import Tail
-    from hmz.model.nous import Nous
 
     from .allowance import Ledger
     from .config import AgentConfig
@@ -126,7 +126,7 @@ KEEPING = "sessions_in_epic"
 
 def _unkept() -> bool:
     """Whether Humanize was told to keep no session of its own (:data:`KEEPING`)."""
-    from hmz import settings
+    from hmz.coganchor._internal import settings
 
     return not settings.switch(KEEPING, otherwise=True)
 
@@ -199,7 +199,7 @@ def _built(
     from dataclasses import fields, replace
 
     from hmz.coganchor import backends, nous
-    from hmz.model.agents import parted
+    from hmz.coganchor._internal.model.agents import parted
 
     from . import driver
     from .config import AgentConfig as Common
@@ -1502,8 +1502,8 @@ class AgentBase(ABC):
     def _check_model(self, model: str, effort: str) -> None:
         """Check a turn against the account's current catalogue, where known."""
         from hmz.coganchor import backends, models
+        from hmz.coganchor._internal.model.accounts import SWARM
         from hmz.coganchor.profile import UNSAID
-        from hmz.model.accounts import SWARM
 
         profile = backends.named(self.backend)
         if profile is not None and profile.efforts == (UNSAID,):
@@ -1923,7 +1923,7 @@ class AgentBase(ABC):
         The account it was configured with, as it was configured -- an agent given none is at
         the nous with no account in it -- and the effort only where it says one.
         """
-        from hmz.model.nous import spec
+        from hmz.coganchor._internal.model.nous import spec
 
         return spec(
             self.backend, self._config.model, self._config.provider, self._config.effort
@@ -1994,12 +1994,12 @@ class AgentBase(ABC):
 
     def _owns(self, at: str) -> bool:
         """Whether this step runs in the entry conversation."""
-        from hmz.model.nous import spec
+        from hmz.coganchor._internal.model.nous import spec
 
         own = spec(self.backend, self.config.model, self.config.provider)
         if self._config.nous:
             from hmz.coganchor import nous
-            from hmz.model.nous import bare
+            from hmz.coganchor._internal.model.nous import bare
 
             return (bare(at) or at) == own and at == nous.entry(
                 self.nous, self.nous_rules
@@ -2011,7 +2011,7 @@ class AgentBase(ABC):
     ) -> str:
         """Resolve the rung before constructing an agent for this step."""
         from hmz.coganchor import backends, nous
-        from hmz.model.agents import parted
+        from hmz.coganchor._internal.model.agents import parted
 
         backend, _, rest = at.partition("/")
         pin = parted(rest)[1]
@@ -2305,7 +2305,7 @@ class AgentBase(ABC):
         """
         import shutil
 
-        from hmz.places import machine, scratch
+        from hmz.coganchor._internal.places import machine, scratch
 
         with self._holding:
             if self._told is None:

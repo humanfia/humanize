@@ -11,8 +11,11 @@
 //! inside [`psk`] where the carrier is not trusted. Nothing here starts a runtime: a mode that
 //! uses it builds one, after any fork it makes (a forked child keeps no runtime threads).
 
+pub mod carrier;
 pub mod lines;
-pub use hmz_net::{carrier, p2p, psk, secret};
+pub mod p2p;
+pub mod psk;
+pub mod secret;
 
 pub use carrier::{Carried, Carrier};
 pub use secret::Secret;

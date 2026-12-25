@@ -18,8 +18,8 @@ import pytest
 import yaml
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from hmz.places import state
 from hmz.web import is_allowed_host, is_host, is_origin, kept_port, serve
+from hmz.web._internal.places import state
 from tests.support.doubles_daemon import WAITS, written
 from tests.support.doubles_web import PATIENCE, Browser, served
 
@@ -321,7 +321,7 @@ def test_the_editor_and_the_terminal_are_served_as_the_pages_own_files(
 def test_a_picture_of_the_page_is_served_as_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import page as files
+    from hmz.web import site as files
 
     static = tmp_path / "static"
     (static / "ai-chan").mkdir(parents=True)
@@ -339,7 +339,7 @@ def test_a_picture_of_the_page_is_served_as_one(
 def test_a_face_is_framed_by_the_page_alone_and_reaches_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import page as files
+    from hmz.web import site as files
 
     real = files.static()
     static = tmp_path / "static"

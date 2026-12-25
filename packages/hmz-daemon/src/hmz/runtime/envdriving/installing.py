@@ -27,7 +27,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from hmz.places import cache
+from hmz.daemon._internal.places import cache
 from hmz.runtime.flowing.manifest import (
     EnvDriver,
     HarnessDriver,
@@ -168,7 +168,7 @@ def got(where: Source, base: Path) -> tuple[Path, str]:
             raise ValueError(f"{where.path} climbs out of {where.url}")
         commit = checkout.name
     elif where.kind == "archive":
-        from hmz.model.verses import downloaded
+        from hmz.daemon._internal.model.verses import downloaded
         from hmz.runtime.flowing import verses as fetching
 
         held = (

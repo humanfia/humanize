@@ -23,8 +23,8 @@ from typing import TYPE_CHECKING
 import pytest
 from websockets.exceptions import ConnectionClosed
 
-from hmz import where
-from hmz.rpc import Peer, hello
+from hmz.web._internal import where
+from hmz.web._internal.rpc import Peer, hello
 from tests.support.doubles_daemon import serve_tcp
 from tests.support.doubles_ssh import Host, faked
 from tests.support.doubles_web import PATIENCE, Browser, PagePipe, served, states

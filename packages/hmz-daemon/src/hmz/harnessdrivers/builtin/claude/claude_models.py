@@ -10,8 +10,8 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.daemon._internal.model.accounts import Model
 from hmz.harnessdrivers.engine import rungs
-from hmz.model.accounts import Model
 
 if TYPE_CHECKING:
     from collections.abc import Callable

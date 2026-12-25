@@ -31,8 +31,9 @@ from textual.screen import Screen
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
-from hmz.model.verses import plain
 from hmz.tui import humanfia, stored
+from hmz.tui._internal.model.verses import plain
+from hmz.tui._internal.words import t
 from hmz.tui.pick.calls import LOCAL_DAEMON
 from hmz.tui.pick.runs import (
     Exporting,
@@ -48,7 +49,6 @@ from hmz.tui.pick.runs import (
     runs_of,
 )
 from hmz.tui.shell import Hints, View
-from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import App, ComposeResult
 
-    from hmz.model.epics import Ran
+    from hmz.tui._internal.model.epics import Ran
 
 __all__ = ["VIEWS", "Download", "Export", "Import", "Moving", "moves", "moving"]
 
@@ -609,7 +609,7 @@ class Export(Transfer):
     @work
     async def _exports(self, name: str) -> None:
         """Asks where one epic's archive goes, and starts writing it there."""
-        from hmz.model.figures import sized
+        from hmz.tui._internal.model.figures import sized
 
         ran = next((one for one in self._ran or [] if one.name == name), None)
         if ran is None:

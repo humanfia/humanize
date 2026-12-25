@@ -10,7 +10,7 @@ from hmz.coganchor.providers import ENV, add, find, where
 from hmz.coganchor.providers.login import make, signing, way_of
 
 if TYPE_CHECKING:
-    from hmz.model.accounts import Way
+    from hmz.coganchor._internal.model.accounts import Way
 
 
 def way(cli: str, name: str) -> Way:

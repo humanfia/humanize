@@ -68,7 +68,12 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.harnessdrivers.engine import Fence, ReflectiveTool
+    from hmz.harnessdrivers.engine import (
+        Fence,
+    )
+    from hmz.harnessdrivers.engine import (
+        ReflectiveToolProtocol as ReflectiveTool,
+    )
 
 __all__ = ["LITELLM_SDK", "LiteLLMAgent", "LiteLLMAgentConfig", "LiteLLMSession"]
 

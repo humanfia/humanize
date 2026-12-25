@@ -13,15 +13,15 @@ import functools
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import where
+from hmz.daemon._internal import where
+from hmz.daemon._internal.rpc import Code, RpcError
 from hmz.daemon.reach import PRESETS, ROLE, SCOPES, preview, ran_in, turning
-from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from hmz.daemon._internal.rpc import Call, Handler
     from hmz.daemon.routing import Router
-    from hmz.rpc import Call, Handler
 
 __all__ = ["served"]
 

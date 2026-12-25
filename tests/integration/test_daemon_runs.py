@@ -17,14 +17,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import where
 from hmz.daemon import linked
-from hmz.flows import CostExceeded
-from hmz.model import Refused
-from hmz.reach import local
+from hmz.daemon._internal import where
+from hmz.daemon._internal.model import Refused as DaemonRefused
+from hmz.daemon._internal.reach import local
 from hmz.runtime import Holding, Host
 from hmz.runtime.epic import JOURNAL, Epic, under
-from hmz.sdk import Hmz
+from hmz.sdk import Hmz, Refused
+from hmz.sdk._internal.errors import CostExceeded
 from tests.support.doubles_daemon import (
     ASKS,
     PATIENCE,
@@ -209,7 +209,7 @@ def test_stopping_a_run_unwinds_it_and_the_host_stays(held: local.Daemon) -> Non
 
         assert until(lambda: heard.of("ended"))
         assert heard.of("stopping")[0]["by"] == "starter"
-        with pytest.raises(Refused, match="nothing to stop"):
+        with pytest.raises(DaemonRefused, match="nothing to stop"):
             link.stop()
         assert held.alive
 
@@ -217,7 +217,7 @@ def test_stopping_a_run_unwinds_it_and_the_host_stays(held: local.Daemon) -> Non
 def test_a_second_run_while_one_is_running_is_refused(held: local.Daemon) -> None:
     with held.link(name="starter") as link:
         link.start("./waits", "forever", budget={"cost": 1})
-        with pytest.raises(Refused, match="already running"):
+        with pytest.raises(DaemonRefused, match="already running"):
             link.start("./says", "too", budget={"cost": 1})
         link.stop()
 
@@ -230,9 +230,9 @@ def test_a_refusal_reads_the_same_through_the_daemon_as_in_this_process(
     try:
         with held.link(name="there") as there:
             for request in ({"do": "start", "flow": "./missing"}, {"do": "claim"}):
-                with pytest.raises(Refused) as far:
+                with pytest.raises(DaemonRefused) as far:
                     there.asked(request)
-                with pytest.raises(Refused) as near:
+                with pytest.raises(DaemonRefused) as near:
                     here.asked(request)
                 assert str(far.value) == str(near.value)
     finally:

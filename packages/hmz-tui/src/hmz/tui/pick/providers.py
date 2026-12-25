@@ -11,8 +11,8 @@ from textual import work
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.model.accounts import asks as unanswered
-from hmz.words import t
+from hmz.tui._internal.model.accounts import asks as unanswered
+from hmz.tui._internal.words import t
 
 from .accounts import (
     _CORRECTS,
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
     from textual.app import App
 
-    from hmz.model.accounts import Provider
+    from hmz.tui._internal.model.accounts import Provider
 
 __all__ = ["Account", "Providers"]
 
@@ -50,8 +50,8 @@ def _remember_cli(command: Sequence[str]) -> str:
     """Writes down an ACP CLI in `settings.toml` (`clis`), refusing built-in harnesses."""
     from pathlib import PurePath
 
-    from hmz import settings
-    from hmz.model.kinds import HarnessKind
+    from hmz.tui._internal import settings
+    from hmz.tui._internal.model.kinds import HarnessKind
 
     argv = [str(one) for one in command if str(one).strip()]
     if not argv:

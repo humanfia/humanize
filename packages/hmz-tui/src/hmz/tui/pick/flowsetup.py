@@ -22,13 +22,13 @@ from rich.markup import escape
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.model.agents import (
+from hmz.tui._internal.model.agents import (
     Runs,  # noqa: TC001 -- Chosen's annotations, resolved at run time
 )
-from hmz.model.budget import Budget, Graceful
-from hmz.model.figures import money, thousands
+from hmz.tui._internal.model.budget import Budget, Graceful
+from hmz.tui._internal.model.figures import money, thousands
+from hmz.tui._internal.words import t
 from hmz.tui.dropdown import Value
-from hmz.words import t
 
 from .calls import _UNREACHED, LOCAL_DAEMON, _machine_wide, _rpc
 from .form import Drafts
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from pydantic.fields import FieldInfo
     from textual import events
 
-    from hmz.model.flows import AgentRole, Declaration, EnvRole
+    from hmz.tui._internal.model.flows import AgentRole, Declaration, EnvRole
 
 __all__ = [
     "Chosen",
@@ -169,8 +169,8 @@ def declaration(flow: str, daemon: str | None = None) -> Declaration | str:
     held = _DECLARED.get(key)
     if held is not None:
         return held
-    from hmz.model.flows import Declaration
-    from hmz.rpc import Code, RpcError
+    from hmz.tui._internal.model.flows import Declaration
+    from hmz.tui._internal.rpc import Code, RpcError
 
     try:
         said = _rpc(daemon, "flows.get", {**within, "name": flow})
@@ -236,7 +236,7 @@ def declared_of(flow: str, daemon: str | None = None) -> Declared | None:
       Its roles, params and marks, and None where the daemon would not say -- which is a flow
       to report rather than a reason for a menu not to draw.
     """
-    from hmz.model.flows import params_model as modelled
+    from hmz.tui._internal.model.flows import params_model as modelled
 
     said = declaration(flow, daemon)
     if isinstance(said, str):
@@ -335,7 +335,7 @@ def params_refused(
       The refusal in the flow's words, or "" -- for params it takes, and for a daemon that
       could not be asked, where the start says what it would have.
     """
-    from hmz.rpc import Code, RpcError
+    from hmz.tui._internal.rpc import Code, RpcError
 
     daemon = daemon or LOCAL_DAEMON
     try:
@@ -494,7 +494,7 @@ class Budgeted(BaseModel):
     @classmethod
     def _reads(cls, said: str) -> str:
         """Refuses a duration that is not one, where it is typed."""
-        from hmz.model import parse_duration
+        from hmz.tui._internal.model import parse_duration
 
         if said.strip():
             parse_duration(said)
@@ -532,7 +532,7 @@ class Budgeted(BaseModel):
 
     def budget(self) -> Budget:
         """What the sheet was answered with, as a run's budget."""
-        from hmz.model import parse_duration
+        from hmz.tui._internal.model import parse_duration
 
         return Budget(
             duration=parse_duration(self.duration) if self.duration else None,

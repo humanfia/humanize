@@ -7,15 +7,15 @@ from unittest import mock
 
 import pytest
 
-from hmz import where
 from hmz.daemon import routing
+from hmz.daemon._internal import where
+from hmz.daemon._internal.rpc import RpcError
 from hmz.daemon.api import envs
-from hmz.rpc import RpcError
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from hmz.rpc import Call
+    from hmz.daemon._internal.rpc import Call
 
 
 def _call(**params: Any) -> Call:

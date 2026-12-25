@@ -17,10 +17,10 @@ import pytest
 import tomlkit
 from textual.widgets import OptionList
 
-from hmz.places import config
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic, epics
 from hmz.tui import Humanize
+from hmz.tui._internal.places import config
 from hmz.tui.flows.menu import Flows
 from hmz.tui.flows.questions import Fetches, Uninstalls
 from hmz.tui.pick.runs import Exporting, ImportingEpic

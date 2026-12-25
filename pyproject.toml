@@ -6,7 +6,7 @@
 [tool.uv.workspace]
 members = [
     "packages/hmz",
-    "packages/hmz-core",
+    "packages/hmz-flowrt",
     "packages/hmz-coganchor",
     "packages/hmz-daemon",
     "packages/hmz-cli",
@@ -17,7 +17,7 @@ members = [
 
 [tool.uv.sources]
 hmz = { workspace = true }
-hmz-core = { workspace = true }
+hmz-flowrt = { workspace = true }
 hmz-coganchor = { workspace = true }
 hmz-daemon = { workspace = true }
 hmz-cli = { workspace = true }
@@ -62,8 +62,7 @@ dev = [
 # `tests/e2e` runs real agents for minutes a test, so a plain `pytest` leaves it out;
 # name a file under it to run one. docs/maintainer/tests.md says when.
 testpaths = [
-    "packages/hmz-core/tests/unit",
-    "packages/hmz-core/tests/integration",
+    "packages/hmz-flowrt/tests/unit",
     "packages/hmz-coganchor/tests/unit",
     "packages/hmz-coganchor/tests/integration",
     "packages/hmz-daemon/tests/unit",
@@ -102,7 +101,7 @@ target-version = "py313"
 src = [
     ".",
     "packages/hmz/src",
-    "packages/hmz-core/src",
+    "packages/hmz-flowrt/src",
     "packages/hmz-coganchor/src",
     "packages/hmz-daemon/src",
     "packages/hmz-cli/src",
@@ -205,7 +204,8 @@ ignore = [
 # The exceptions a flow catches are named for what happened -- `FlowNotFound`,
 # `BudgetExceeded`, `TempCloneBusy` -- as the flow API's spec names them, rather than each
 # given an `Error` suffix that would say only that they are exceptions.
-"packages/hmz-core/src/hmz/flows/errors.py" = ["N818"]
+"packages/hmz-flowrt/src/hmz/flows/errors.py" = ["N818"]
+"packages/hmz-sdk-python/src/hmz/sdk/_internal/errors.py" = ["N818"]
 # The docstring every unit adding a family of daemon methods writes, word for word, as one line.
 "packages/hmz-daemon/src/hmz/daemon/api/__init__.py" = ["E501"]
 # What a command line writes, it prints.
@@ -242,8 +242,8 @@ known-first-party = ["hmz", "tests"]
 include = [
     "conftest.py",
     "packages/hmz/src",
-    "packages/hmz-core/src",
-    "packages/hmz-core/tests",
+    "packages/hmz-flowrt/src",
+    "packages/hmz-flowrt/tests",
     "packages/hmz-coganchor/src",
     "packages/hmz-coganchor/tests/unit",
     "packages/hmz-coganchor/tests/integration",
@@ -269,7 +269,7 @@ pythonPlatform = "Linux"
 # Where the packages are read from as this repository's own source, not as an installed library.
 extraPaths = [
     "packages/hmz/src",
-    "packages/hmz-core/src",
+    "packages/hmz-flowrt/src",
     "packages/hmz-coganchor/src",
     "packages/hmz-daemon/src",
     "packages/hmz-cli/src",
@@ -290,7 +290,7 @@ root = "tests"
 extraPaths = [
     ".",
     "packages/hmz/src",
-    "packages/hmz-core/src",
+    "packages/hmz-flowrt/src",
     "packages/hmz-coganchor/src",
     "packages/hmz-daemon/src",
     "packages/hmz-cli/src",
@@ -303,14 +303,14 @@ reportPrivateUsage = "error"
 reportUnusedFunction = "none"
 
 [[tool.pyright.executionEnvironments]]
-root = "packages/hmz-core/tests"
-extraPaths = [".", "packages/hmz-core/src"]
+root = "packages/hmz-flowrt/tests"
+extraPaths = [".", "packages/hmz-flowrt/src"]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"
 
 [[tool.pyright.executionEnvironments]]
 root = "packages/hmz-coganchor/tests"
-extraPaths = [".", "packages/hmz-core/src", "packages/hmz-coganchor/src"]
+extraPaths = [".", "packages/hmz-coganchor/src"]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"
 
@@ -318,7 +318,7 @@ reportUnusedFunction = "none"
 root = "packages/hmz-daemon/tests"
 extraPaths = [
     ".",
-    "packages/hmz-core/src",
+    "packages/hmz-flowrt/src",
     "packages/hmz-coganchor/src",
     "packages/hmz-daemon/src",
 ]
@@ -329,7 +329,6 @@ reportUnusedFunction = "none"
 root = "packages/hmz-cli/tests"
 extraPaths = [
     ".",
-    "packages/hmz-core/src",
     "packages/hmz-sdk-python/src",
     "packages/hmz-cli/src",
 ]
@@ -338,18 +337,18 @@ reportUnusedFunction = "none"
 
 [[tool.pyright.executionEnvironments]]
 root = "packages/hmz-tui/tests"
-extraPaths = [".", "packages/hmz-core/src", "packages/hmz-tui/src"]
+extraPaths = [".", "packages/hmz-tui/src"]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"
 
 [[tool.pyright.executionEnvironments]]
 root = "packages/hmz-sdk-python/tests"
-extraPaths = [".", "packages/hmz-core/src", "packages/hmz-sdk-python/src"]
+extraPaths = [".", "packages/hmz-sdk-python/src"]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"
 
 [[tool.pyright.executionEnvironments]]
 root = "packages/hmz-web/tests"
-extraPaths = [".", "packages/hmz-core/src", "packages/hmz-web/src"]
+extraPaths = [".", "packages/hmz-web/src"]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"

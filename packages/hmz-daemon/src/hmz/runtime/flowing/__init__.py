@@ -37,8 +37,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hmz.model.asks import Ask
-    from hmz.model.kinds import AgentSpec, EnvSpec
+    from hmz.daemon._internal.model.asks import Ask
+    from hmz.daemon._internal.model.kinds import AgentSpec, EnvSpec
 
     from .declaring import AgentRole, Declaration, EnvRole, Grant, serves
     from .engine import (
@@ -197,9 +197,9 @@ __all__ = [
 _WRITTEN = {
     "AGENT_CAPABILITIES": "hmz.runtime.flowing.spi",
     "AgentDriver": "hmz.runtime.flowing.spi",
-    "Ask": "hmz.model.asks",
+    "Ask": "hmz.daemon._internal.model.asks",
     "AgentRole": "hmz.runtime.flowing.declaring",
-    "AgentSpec": "hmz.model.kinds",
+    "AgentSpec": "hmz.daemon._internal.model.kinds",
     "AgentView": "hmz.runtime.flowing.viewing",
     "BoundHook": "hmz.runtime.flowing.spi",
     "Call": "hmz.runtime.flowing.engine",
@@ -208,7 +208,7 @@ _WRITTEN = {
     "ENV_CAPABILITIES": "hmz.runtime.flowing.spi",
     "EnvDriver": "hmz.runtime.flowing.spi",
     "EnvRole": "hmz.runtime.flowing.declaring",
-    "EnvSpec": "hmz.model.kinds",
+    "EnvSpec": "hmz.daemon._internal.model.kinds",
     "EnvView": "hmz.runtime.flowing.viewing",
     "FakeAgentDriver": "hmz.runtime.flowing.fakes",
     "FakeEnvDriver": "hmz.runtime.flowing.fakes",

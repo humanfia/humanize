@@ -343,7 +343,7 @@ def test_a_package_runs_when_the_prot_its_tests_read_changed(package: str) -> No
 
 
 def test_the_page_runs_when_the_prot_its_tests_read_changed() -> None:
-    files = set((ROOT / "packages/hmz-web-ui/tests").glob("*.mjs")) | set(
+    files = set((ROOT / "packages/hmz-web/tests").glob("*.mjs")) | set(
         (ROOT / "packages/hmz-sdk-javascript/tests").glob("*.mjs")
     )
 

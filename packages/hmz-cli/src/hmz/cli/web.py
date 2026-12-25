@@ -276,7 +276,7 @@ def web(argv: list[str]) -> int:
 
     import webbrowser
 
-    from hmz.reach import local
+    from hmz.cli._internal.reach import local
 
     def shown(address: str) -> None:
         print(f"hmz web: {address}", flush=True)

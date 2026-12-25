@@ -21,10 +21,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import atomic
 from hmz.coganchor import backends
-from hmz.model.accounts import Provider, Way, name_refused
-from hmz.places import data
+from hmz.coganchor._internal import atomic
+from hmz.coganchor._internal.model.accounts import Provider, Way, name_refused
+from hmz.coganchor._internal.places import data
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

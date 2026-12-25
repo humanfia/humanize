@@ -9,7 +9,7 @@ from . import machines
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from hmz.rpc import Handler
+    from hmz.daemon._internal.rpc import Handler
 
 __all__ = [
     "METHODS",

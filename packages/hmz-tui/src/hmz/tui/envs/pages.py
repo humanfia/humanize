@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, cast
 from textual.binding import Binding
 from textual.widgets import OptionList
 
+from hmz.tui._internal.words import t
 from hmz.tui.pick.sheet import Action, Key
-from hmz.words import t
 
 from .bridge import _shell
 from .editor import Editing, _outside, _too_large

@@ -139,7 +139,7 @@ class Holding:
           PermissionError: If :data:`REPORTED` is not a directory of this user's that nobody
             else can write.
         """
-        from hmz.places import machine, private_directory
+        from hmz.coganchor._internal.places import machine, private_directory
 
         at = machine() / REPORTED
         with contextlib.suppress(FileExistsError):

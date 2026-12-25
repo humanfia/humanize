@@ -26,10 +26,10 @@ from hmz.daemon.methods import workspace
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from hmz.daemon._internal.model.btw import Btw, FlowSnapshot
+    from hmz.daemon._internal.rpc import Call
     from hmz.daemon.hosts import Subscription
     from hmz.daemon.routing import Router
-    from hmz.model.btw import Btw, FlowSnapshot
-    from hmz.rpc import Call
     from hmz.runtime.watching.following import Following
 
 __all__ = ["Asides"]
@@ -48,7 +48,7 @@ _SESSION = re.compile(r"[^/\s]+/[1-9][0-9]*")
 
 
 def _refused(code: int, message: str) -> Exception:
-    from hmz.rpc import RpcError
+    from hmz.daemon._internal.rpc import RpcError
 
     return RpcError(code, message)
 
@@ -146,7 +146,7 @@ class _Host:
 
     def aside(self, **said: Any) -> Mapping[str, Any]:
         """Asks the host about a side conversation, as a link's `aside` does."""
-        from hmz.model import Refused
+        from hmz.daemon._internal.model import Refused
 
         sub = self.attached()
         answer = sub.hosted.ask(sub.client, {"do": "aside", **said})
@@ -288,7 +288,7 @@ class _Workspace:
         Raises:
           RpcError: 404 for a session there is none of.
         """
-        from hmz.model.btw import Btw
+        from hmz.daemon._internal.model.btw import Btw
 
         host = self.holding(epic) if epic else self.host("")
         seen = False
@@ -411,8 +411,8 @@ class Asides:
 
     def ask(self, call: Call) -> dict[str, Any]:
         """`btw.ask`: one side question, in the aside it names, opened the first time."""
-        from hmz.model import Refused
-        from hmz.model.btw import Left
+        from hmz.daemon._internal.model import Refused
+        from hmz.daemon._internal.model.btw import Left
 
         named = workspace(call.params["workspace"])
         question = " ".join(str(call.params["question"]).split())
@@ -477,7 +477,7 @@ def _named(epic: str) -> Any:
 
 def _recalled(epic: str) -> tuple[FlowSnapshot, Callable[[str], dict[str, Any]]]:
     """An epic written down, as side questions about its sessions are asked."""
-    from hmz.model.btw import AgentProgress, FlowSnapshot
+    from hmz.daemon._internal.model.btw import AgentProgress, FlowSnapshot
     from hmz.runtime.epic import historical, where
 
     ran = _named(epic)

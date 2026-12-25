@@ -26,7 +26,7 @@ from typing import (
     overload,
 )
 
-from hmz.model.accounts import AUTO
+from hmz.coganchor._internal.model.accounts import AUTO
 
 from .event import Event, Failed, Stopped, Unrecoverable, Usage, say
 from .hooks import Moment, Occasion, Verdict
@@ -47,11 +47,13 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.coganchor import AnchorConfig
+    from hmz.coganchor._internal.model.reflective import (
+        ReflectiveToolProtocol as ReflectiveTool,
+    )
     from hmz.coganchor.holding import Holding
     from hmz.coganchor.homes import Home
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.nous import Answer, Run
-    from hmz.model.reflective import ReflectiveTool
 
     from .base import AgentBase
     from .config import Budget
@@ -1938,7 +1940,7 @@ class SessionBase(ABC):
             once for an `Unrecoverable`, which no other try could come out of differently.
         """
         from hmz.coganchor import nous
-        from hmz.model.nous import spec
+        from hmz.coganchor._internal.model.nous import spec
 
         # Taken here until it moves (:meth:`_instead`): each round of a turn starts where the
         # nous starts, and is what a cut of it lands in (:meth:`_landed`).

@@ -100,7 +100,7 @@ def _records(record: str, said: dict[str, object], *, must: bool = False) -> Non
     """
     from pathlib import Path
 
-    from hmz.atomic import writes
+    from hmz.daemon._internal.atomic import writes
 
     try:
         writes(Path(record), json.dumps(said) + "\n", mode=0o600)
@@ -117,7 +117,7 @@ def _runs(workspace: str, slot: str, telling: int) -> None:
     `ended`, and its status, as it goes; one that dies says nothing, which the daemon reads as
     its having died.
     """
-    from hmz import where
+    from hmz.daemon._internal import where
 
     status = 0
     record = ""
@@ -133,7 +133,7 @@ def _runs(workspace: str, slot: str, telling: int) -> None:
             os.write(telling, f"{record} is held by pid {pid or '?'}\n".encode())
             record = ""
             return
-        from hmz.places import data
+        from hmz.daemon._internal.places import data
 
         said = {
             "pid": os.getpid(),
@@ -236,7 +236,7 @@ def _main(argv: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    from hmz import memory
+    from hmz.daemon._internal import memory
 
     memory.withheld()
     _main(sys.argv[1:])

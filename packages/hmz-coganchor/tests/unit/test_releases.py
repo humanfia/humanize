@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 import hmz.coganchor
-from hmz import settings
 from hmz.coganchor import releases
+from hmz.coganchor._internal import settings
 from tests.support.homes import setting
 
 if TYPE_CHECKING:

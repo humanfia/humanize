@@ -10,7 +10,7 @@ import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple
 
-from hmz.words import t
+from hmz.tui._internal.words import t
 
 from .model import CHUNK, LARGE, _decoded, panels_of, tree
 

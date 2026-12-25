@@ -50,11 +50,11 @@ from textual.message import Message
 from textual.widgets import Input, Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.model.agents import Runs, read_back, written
-from hmz.model.look import APPEARANCES
-from hmz.model.notices import KINDS, preferences
-from hmz.model.reports import KEPT, SENT
-from hmz.words import LANGUAGES, speak, t
+from hmz.tui._internal.model.agents import Runs, read_back, written
+from hmz.tui._internal.model.look import APPEARANCES
+from hmz.tui._internal.model.notices import KINDS, preferences
+from hmz.tui._internal.model.reports import KEPT, SENT
+from hmz.tui._internal.words import LANGUAGES, speak, t
 
 from . import humanfia, own
 from .chats import Archived
@@ -107,7 +107,7 @@ if TYPE_CHECKING:
     from textual.app import App
     from textual.await_complete import AwaitComplete
 
-    from hmz.model.accounts import Model
+    from hmz.tui._internal.model.accounts import Model
 
 
 __all__ = ["GROUPS", "MOVED", "PAGES", "Adjusts", "menu", "page_of"]

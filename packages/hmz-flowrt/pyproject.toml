@@ -1,0 +1,23 @@
+[project]
+name = "hmz-flowrt"
+version = "0.0.0"
+description = "Flow authoring API (hmz.flows) and remote flow worker runtime for Humanize."
+readme = { text = "Flow authoring API (hmz.flows) and remote flow worker runtime for Humanize.", content-type = "text/markdown" }
+authors = [
+    { name = "Zijian Zhang", email = "35801754+futrime@users.noreply.github.com" },
+]
+requires-python = ">=3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "pydantic>=2.13.5",
+    "typing-extensions>=4.13",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "hmz"
+namespace = true

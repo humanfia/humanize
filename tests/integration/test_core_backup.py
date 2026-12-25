@@ -16,7 +16,7 @@ import pytest
 import tomlkit
 
 from hmz.cli import main
-from hmz.places import config
+from hmz.daemon._internal.places import config
 from hmz.runtime import backing
 from hmz.runtime.epic import logs, read, sessions
 from hmz.sdk import Hmz

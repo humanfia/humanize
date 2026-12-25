@@ -7,8 +7,8 @@ from unittest import mock
 
 import pytest
 
-from hmz.model import Refused
 from hmz.sdk import Accounts, Hmz, Runtimes
+from hmz.sdk._internal.model import Refused
 from hmz.sdk.client import Client
 from hmz.sdk.families.accounts import Accounts as AccountCalls
 from hmz.sdk.families.flows import Flows as FlowCalls

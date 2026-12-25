@@ -18,11 +18,11 @@ from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed
 from hmz.coganchor.fence import Fence
+from hmz.daemon._internal.model.reflective import ReflectiveTool
 from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )
-from hmz.model.reflective import ReflectiveTool
 from tests.support.coganchor.doubles_core import Run
 from tests.support.doubles_agents import Endpoint, kinds, serving
 from tests.support.homes import setting

@@ -17,13 +17,13 @@ import re
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from hmz.model import AgentSpecError, EnvSpecError, role_items
-from hmz.model.kinds import AgentSpec, EnvDriverKind, EnvSpec, where
+from hmz.daemon._internal.model import AgentSpecError, EnvSpecError, role_items
+from hmz.daemon._internal.model.kinds import AgentSpec, EnvDriverKind, EnvSpec, where
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from hmz.model.nous import Nous
+    from hmz.daemon._internal.model.nous import Nous
     from hmz.runtime.envdriving.known import Kind
 
 __all__ = [

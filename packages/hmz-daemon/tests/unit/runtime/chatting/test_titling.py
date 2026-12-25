@@ -12,8 +12,8 @@ import pytest
 
 from hmz.coganchor import models, prices
 from hmz.coganchor.agents.config import AgentConfig
-from hmz.model.accounts import Model
-from hmz.model.epics import Drove
+from hmz.daemon._internal.model.accounts import Model
+from hmz.daemon._internal.model.epics import Drove
 from hmz.runtime import epic
 from hmz.runtime.chatting import titling
 from hmz.runtime.epic import Epic

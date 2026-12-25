@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from hmz.daemon._internal.rpc import RpcError
 from hmz.daemon.api.files import CHUNK, LARGEST, METHODS, reading, taken
-from hmz.rpc import RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from hmz.rpc import Call, Peer
+    from hmz.daemon._internal.rpc import Call, Peer
 
 
 class _Session:

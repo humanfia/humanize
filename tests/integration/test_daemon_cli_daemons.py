@@ -162,7 +162,11 @@ def served(tmp_path: Path) -> Iterator[_Served]:
         assert serving.stdout is not None
         # Up before anything else asks for it, or the asking starts a daemon of its own.
         mine = subprocess.run(
-            [sys.executable, "-c", "from hmz.places import machine; print(machine())"],
+            [
+                sys.executable,
+                "-c",
+                "from hmz.daemon._internal.places import machine; print(machine())",
+            ],
             env=there,
             capture_output=True,
             text=True,

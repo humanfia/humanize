@@ -7,7 +7,7 @@ from unittest import mock
 
 import pytest
 
-import hmz.reach.daemons
+import hmz.sdk._internal.reach.daemons as _hmz_reach_daemons
 from hmz.sdk.client import Client
 from hmz.sdk.families.runtimes import (
     Checked,
@@ -244,7 +244,7 @@ def remotes(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     registry = mock.Mock()
     registry.return_value.remotes.return_value = held
     held.asked_of = registry.return_value.remotes
-    monkeypatch.setattr(hmz.reach.daemons, "Daemons", registry)
+    monkeypatch.setattr(_hmz_reach_daemons, "Daemons", registry)
     return held
 
 
@@ -275,7 +275,7 @@ def test_a_daemon_of_the_registry_is_reached_by_name_and_let_go_of_whole(
 def test_a_daemon_on_its_way_up_is_waited_for(
     remotes: mock.Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    unreached = hmz.reach.daemons.Unreached
+    unreached = _hmz_reach_daemons.Unreached
     session = mock.Mock()
     session.peer.closed = False
     remotes.client.side_effect = [
@@ -296,7 +296,7 @@ def test_a_daemon_on_its_way_up_is_waited_for(
 def test_a_daemon_that_is_not_reached_or_not_kept_lets_go_of_what_reached_for_it(
     remotes: mock.Mock,
 ) -> None:
-    remotes.client.side_effect = hmz.reach.daemons.Unreached(
+    remotes.client.side_effect = _hmz_reach_daemons.Unreached(
         "gpu is down.", {"state": "failed"}
     )
     with pytest.raises(OSError, match=r"gpu is down\."):

@@ -10,6 +10,7 @@ from typing import Any
 import pydantic
 import pytest
 
+from hmz.daemon._internal.model.budget import Counting
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -49,7 +50,6 @@ from hmz.flows import (
     WorktreeError,
     flow,
 )
-from hmz.model.budget import Counting
 from hmz.runtime.flowing.fakes import (
     FakeAgentDriver,
     FakeEnvDriver,

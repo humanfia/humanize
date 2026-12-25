@@ -18,10 +18,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import where
 from hmz.cli.service import service
-from hmz.model import Refused
-from hmz.reach import local
+from hmz.daemon._internal import where
+from hmz.daemon._internal.model import Refused
+from hmz.daemon._internal.reach import local
 from hmz.runtime import Hmz
 from tests.support.doubles_daemon import (
     hosting,

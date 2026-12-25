@@ -22,11 +22,20 @@ from typing import TYPE_CHECKING, Any
 import pydantic
 import pytest
 
+from hmz.daemon._internal.model import Refused
+from hmz.daemon._internal.model.machines import Machine
+from hmz.daemon._internal.rpc import (
+    PROTOCOL,
+    Call,
+    Dispatcher,
+    Peer,
+    RpcError,
+    admit,
+    document,
+    hello,
+)
 from hmz.flows import Budget, CapabilityMissing, EnvDriverKind, ResourceUnmet
 from hmz.flows.envs import GPUEnvMixin, ImageEnvMixin
-from hmz.model import Refused
-from hmz.model.machines import Machine
-from hmz.rpc import PROTOCOL, Call, Dispatcher, Peer, RpcError, admit, document, hello
 from hmz.runtime.runner import (
     MachineCapabilities,
     RemoteFlowBootstrap,
@@ -284,7 +293,7 @@ def test_req_daemon_010_openrpc_and_flow_env_parsing_and_rejection(
     )
     assert checked["flow"] == "@local/sample"
 
-    from hmz.places import working_in
+    from hmz.daemon._internal.places import working_in
 
     with working_in(ws):
         runner = Runner(
@@ -520,7 +529,7 @@ def test_req_daemon_014_remote_flow_worker_bootstrap_cache_and_failure() -> None
         workdir="/srv/work",
         callbacks="cb-handle-1",
         python_version="3.12",
-        hmz_core_version="0.5.0",
+        hmz_flowrt_version="0.5.0",
         flow_dependencies=["pydantic>=2"],
         flow_ref="@local/sample",
         work_anchors=["anchor-work-1"],
@@ -533,6 +542,10 @@ def test_req_daemon_014_remote_flow_worker_bootstrap_cache_and_failure() -> None
     assert result.reused_cache is False
     assert result.flow_handle == "flow-1"
     assert len(result.grants) == 1
+
+    joined_cmds = "\n".join(" ".join(cmd) for cmd in ctrl.exec_commands)
+    assert "hmz-flowrt==0.5.0" in joined_cmds
+    assert "hmz-core" not in joined_cmds
 
     methods = [m for m, _ in ctrl.calls]
     assert "flows.start" in methods
@@ -549,7 +562,7 @@ def test_req_daemon_014_remote_flow_worker_bootstrap_cache_and_failure() -> None
         workdir="/srv/work",
         callbacks="cb-handle-2",
         python_version="3.12",
-        hmz_core_version="0.5.0",
+        hmz_flowrt_version="0.5.0",
         flow_dependencies=["pydantic>=2"],
         flow_ref="@local/sample",
         work_anchors=[],
@@ -567,7 +580,7 @@ def test_req_daemon_014_remote_flow_worker_bootstrap_cache_and_failure() -> None
             workdir="/srv/work",
             callbacks="cb-handle-3",
             python_version="3.12",
-            hmz_core_version="0.5.0",
+            hmz_flowrt_version="0.5.0",
             flow_dependencies=["broken-pkg==99.99.99"],
             flow_ref="@local/sample",
             work_anchors=[],
@@ -669,7 +682,7 @@ def test_inv_daemon_006_control_plane_isolation_of_remote_flow_workers() -> None
         workdir="/srv/work",
         callbacks="cb-isolated-1",
         python_version="3.12",
-        hmz_core_version="0.5.0",
+        hmz_flowrt_version="0.5.0",
         flow_dependencies=[],
         flow_ref="@local/sample",
         work_anchors=["anchor-1"],

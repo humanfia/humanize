@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING
 import pytest
 from textual.widgets import Input, OptionList
 
-from hmz.model.epics import Ran
 from hmz.runtime.epic import chats, epics, read
 from hmz.tui import Humanize
+from hmz.tui._internal.model.epics import Ran
 from hmz.tui.pick.epics import Does
 from hmz.tui.pick.sheet import Acts
 from hmz.tui.shell import Zone

@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import where
-from hmz.reach import local
-from hmz.rpc import PROTOCOL
+from hmz.daemon._internal import where
+from hmz.daemon._internal.reach import local
+from hmz.daemon._internal.rpc import PROTOCOL
 from hmz.sdk.daemons import Daemons
 from tests.support.doubles_daemon import (
     SAYS,
@@ -170,7 +170,23 @@ def test_one_daemon_holds_every_workspace_and_each_run_writes_its_own_epic(
         where.workspace(workspace),
         where.workspace(other),
     ]
-    assert Daemons().here(other) == second
+    found = Daemons().here(other)
+    assert found is not None
+    assert (
+        found.at,
+        found.workspace,
+        found.pid,
+        found.started,
+        found.protocol,
+        found.slot,
+    ) == (
+        second.at,
+        second.workspace,
+        second.pid,
+        second.started,
+        second.protocol,
+        second.slot,
+    )
 
     heard = {"first": Heard(), "second": Heard()}
     links = [first.link(name="starter"), second.link(name="starter")]
@@ -188,7 +204,7 @@ def test_one_daemon_holds_every_workspace_and_each_run_writes_its_own_epic(
 
     for task, seen in heard.items():
         assert [one["text"] for one in seen.of("printed")] == [f"{task} printed"]
-    from hmz.places import data
+    from hmz.daemon._internal.places import data
 
     def logs() -> list[str]:
         return sorted(one.read_text() for one in (data() / "epics").rglob("host.log"))

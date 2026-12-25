@@ -12,20 +12,20 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-import hmz.places
+import hmz.daemon._internal.places as _hmz_places
 from hmz.flows import Agent, AgentCollection, FlowContext, flow
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from hmz.rpc import Call
+    from hmz.daemon._internal.rpc import Call
 
 #: Each of Humanize's directories, by the variable naming its base and the base otherwise.
 BASES = {
-    "XDG_CONFIG_HOME": (hmz.places.config, ".config"),
-    "XDG_DATA_HOME": (hmz.places.data, ".local/share"),
-    "XDG_STATE_HOME": (hmz.places.state, ".local/state"),
-    "XDG_CACHE_HOME": (hmz.places.cache, ".cache"),
+    "XDG_CONFIG_HOME": (_hmz_places.config, ".config"),
+    "XDG_DATA_HOME": (_hmz_places.data, ".local/share"),
+    "XDG_STATE_HOME": (_hmz_places.state, ".local/state"),
+    "XDG_CACHE_HOME": (_hmz_places.cache, ".cache"),
 }
 
 
@@ -81,18 +81,18 @@ def test_the_machine_directory_is_hmz_in_the_runtime_directory_or_the_temporary_
     run = tmp_path / "run"
     run.mkdir(mode=0o700)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
-    assert hmz.places.machine() == run / "hmz"
+    assert _hmz_places.machine() == run / "hmz"
     assert (run / "hmz").stat().st_mode & 0o777 == 0o700
 
     for unusable in ("relative", str(tmp_path / "missing"), ""):
         monkeypatch.setenv("XDG_RUNTIME_DIR", unusable)
         assert (
-            hmz.places.machine() == Path(tempfile.gettempdir()) / f"hmz-{os.getuid()}"
+            _hmz_places.machine() == Path(tempfile.gettempdir()) / f"hmz-{os.getuid()}"
         )
 
 
 def test_a_scratch_directory_is_hmz_dot_something_and_private(tmp_path: Path) -> None:
-    made = hmz.places.scratch(tmp_path / "kind")
+    made = _hmz_places.scratch(tmp_path / "kind")
 
     assert made.parent == tmp_path / "kind"
     assert made.name.startswith("hmz.")
@@ -113,21 +113,25 @@ def test_where_a_private_daemon_keeps_its_home_and_its_machine_directory(
 
     from hmz.daemon.faking import Fakes
 
-    cache, mine, kept = hmz.places.cache(), hmz.places.machine(), hmz.places.state()
+    cache, mine, kept = (
+        _hmz_places.cache(),
+        _hmz_places.machine(),
+        _hmz_places.state(),
+    )
     temporary = Path(tempfile.gettempdir())
     fakes = Fakes()
     pipe = fakes.paired()
     try:
-        home = hmz.places.config().parent
-        machine = hmz.places.machine()
+        home = _hmz_places.config().parent
+        machine = _hmz_places.machine()
         held = Path(tempfile.gettempdir())
-        roots = set(hmz.places.private_roots())
+        roots = set(_hmz_places.private_roots())
 
         assert home.parent == cache / "sdk"
         assert machine.parent == mine / "sdk"
         assert held.parent == temporary
-        assert hmz.places.state() == home / "state"
-        assert hmz.places.state(lasting=True) == kept
+        assert _hmz_places.state() == home / "state"
+        assert _hmz_places.state(lasting=True) == kept
         assert {
             ("config", home / "config", None),
             ("machine", machine, None),
@@ -137,7 +141,7 @@ def test_where_a_private_daemon_keeps_its_home_and_its_machine_directory(
         pipe.close()
         fakes.close()
     assert not any(one.exists() for one in (home, machine, held))
-    assert hmz.places.machine() == mine
+    assert _hmz_places.machine() == mine
 
 
 def _exists_on_3_14(self: Path, *, follow_symlinks: bool = True) -> bool:
@@ -167,17 +171,17 @@ def test_a_private_daemons_store_that_cannot_be_looked_at_stops_its_fences(
     def asked() -> None:
         pytest.fail("a fence was put to the controller")
 
-    temporary, mine = Path(tempfile.gettempdir()), hmz.places.machine()
+    temporary, mine = Path(tempfile.gettempdir()), _hmz_places.machine()
     fakes = Fakes()
     pipe = fakes.paired()
     try:
-        fence = Fence(read=("/",), deny=(str(hmz.places.data()),))
+        fence = Fence(read=("/",), deny=(str(_hmz_places.data()),))
         with monkeypatch.context() as patched:
             patched.setattr(Path, "exists", _exists_on_3_14)
             patched.setattr(controller, "shared", asked)
             temporary.chmod(0)
             try:
-                looked = {path: error for _, path, error in hmz.places.private_roots()}
+                looked = {path: error for _, path, error in _hmz_places.private_roots()}
                 listed = stores()
                 with pytest.raises(PermissionError):
                     fence.protection()
@@ -194,20 +198,24 @@ def test_a_private_daemons_store_that_cannot_be_looked_at_stops_its_fences(
 def test_a_private_daemon_not_placed_leaves_nothing_and_the_next_is() -> None:
     from hmz.daemon.faking import Fakes
 
-    config, cache, mine = hmz.places.config(), hmz.places.cache(), hmz.places.machine()
+    config, cache, mine = (
+        _hmz_places.config(),
+        _hmz_places.cache(),
+        _hmz_places.machine(),
+    )
     # In the way of its machine directory, which is made once its home is.
     (mine / "sdk").touch()
     with pytest.raises(FileExistsError):
         Fakes().paired()
     assert list((cache / "sdk").iterdir()) == []
-    assert hmz.places.config() == config
+    assert _hmz_places.config() == config
 
     (mine / "sdk").unlink()
     fakes = Fakes()
     pipe = fakes.paired()
     try:
-        assert hmz.places.config().parent.parent == cache / "sdk"
-        assert hmz.places.machine().parent == mine / "sdk"
+        assert _hmz_places.config().parent.parent == cache / "sdk"
+        assert _hmz_places.machine().parent == mine / "sdk"
     finally:
         pipe.close()
         fakes.close()
@@ -278,8 +286,8 @@ def _sent() -> Path:
 @pytest.mark.parametrize(
     ("made", "under"),
     [
-        (_stored, lambda: hmz.places.state() / "sessions"),
-        (_sent, lambda: hmz.places.cache() / "files"),
+        (_stored, lambda: _hmz_places.state() / "sessions"),
+        (_sent, lambda: _hmz_places.cache() / "files"),
     ],
     ids=["a-session-a-flow-stored", "a-file-sent-to-the-daemon"],
 )

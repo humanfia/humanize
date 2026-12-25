@@ -1,9 +1,9 @@
 # The JavaScript of this repository, installed together from the one pnpm-lock.yaml beside this
-# file: the JS SDK (`@humanfia/hmz-sdk`), the web page (`@humanfia/hmz-web-ui`, whose third-party code vendor builds),
+# file: the JS SDK (`@humanfia/hmz-sdk`), the web package (`@humanfia/hmz-web`, whose third-party code vendor builds),
 # the desktop app that carries that page, and the documentation site.
 packages:
   - packages/hmz-sdk-javascript
-  - packages/hmz-web-ui
+  - packages/hmz-web
   - packages/hmz-desktop
   - docs
 

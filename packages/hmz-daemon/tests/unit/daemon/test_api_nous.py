@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
+from hmz.daemon._internal.rpc import RpcError
 from hmz.daemon.api import nous
-from hmz.rpc import RpcError
 from tests.support.homes import setting
 
 

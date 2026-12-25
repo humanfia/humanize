@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor.machines import store
-from hmz.model import machines
+from hmz.daemon._internal.model import machines
 from tests.support.doubles_anchor import fakes
 from tests.support.doubles_core import (
     AGENT,

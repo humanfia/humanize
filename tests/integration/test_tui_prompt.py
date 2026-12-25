@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.places import state
 from hmz.tui import Humanize
+from hmz.tui._internal.places import state
 from tests.support.doubles_tui import (
     RUNS,
     SIZE,

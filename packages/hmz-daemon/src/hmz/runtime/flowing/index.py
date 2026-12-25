@@ -48,9 +48,9 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 import semver
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from hmz.model.verses import INSTALLED, MINE, fetched_at, plain
-from hmz.model.verses import called as _called
-from hmz.places import data
+from hmz.daemon._internal.model.verses import INSTALLED, MINE, fetched_at, plain
+from hmz.daemon._internal.model.verses import called as _called
+from hmz.daemon._internal.places import data
 
 from .manifest import (
     FILE,

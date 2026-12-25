@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz.daemon._internal.rpc import Code, RpcError
 from hmz.daemon.api.paths import completed, listed, listed_there
-from hmz.rpc import Code, RpcError
 from hmz.runtime.doing import envs
 
 if TYPE_CHECKING:

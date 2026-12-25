@@ -22,8 +22,8 @@ from pathlib import Path
 import pytest
 
 from hmz.coganchor import binary
+from hmz.coganchor._internal.reach.unix import LONGEST
 from hmz.coganchor.transport import Road, Target
-from hmz.reach.unix import LONGEST
 from tests.support.doubles_anchor import RpcError, controlled, fakes
 from tests.support.homes import setting
 

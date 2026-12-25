@@ -15,8 +15,8 @@ from textual.binding import Binding
 from textual.widgets import Input, Label, OptionList
 from textual.widgets.option_list import Option
 
+from hmz.tui._internal.words import t
 from hmz.tui.dropdown import Value
-from hmz.words import t
 
 from .calls import _ASKING, _UNREACHED, LOCAL_DAEMON, _machine_wide, _rpc, _session
 from .marks import _DOT, _DROPS, Drop, _chip, _worded, bad, iffy
@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
     from textual.app import App
 
-    from hmz.model.epics import Ran
+    from hmz.tui._internal.model.epics import Ran
 
 __all__ = ["Does", "Epics"]
 
@@ -606,7 +606,7 @@ class Epics(Sheet[Doing]):
         """
         from collections import Counter
 
-        from hmz.model.epics import ENDINGS
+        from hmz.tui._internal.model.epics import ENDINGS
 
         counts = Counter(self._value(one, row) for one in self._ran)
         values = list(ENDINGS) if row == _BY_HOW else sorted(counts)
@@ -646,7 +646,7 @@ class Epics(Sheet[Doing]):
 
     def _finds(self, ran: Ran) -> bool:
         """Whether one epic is one the rows above the list and the search leave in it."""
-        from hmz.model.epics import found
+        from hmz.tui._internal.model.epics import found
 
         how = self._by.get(_BY_HOW, "")
         return (
@@ -802,7 +802,7 @@ class Epics(Sheet[Doing]):
         """
         import asyncio
 
-        from hmz.model.figures import sized
+        from hmz.tui._internal.model.figures import sized
 
         self._said = t("Exporting…")
         self._fill()

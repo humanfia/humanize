@@ -119,7 +119,7 @@ def test_an_epic_is_exported_to_attach(world: World) -> None:
 async def test_the_question_at_first_start(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import telemetry
+    from hmz.daemon._internal import telemetry
     from hmz.runtime.settings import Settings
 
     # A machine nobody has asked: no answer written down. And nothing can start reporting
@@ -147,7 +147,7 @@ async def test_the_question_at_first_start(
 
 
 async def test_the_switch_in_the_terminal(world: World) -> None:
-    from hmz import telemetry
+    from hmz.daemon._internal import telemetry
     from hmz.runtime.settings import Settings
 
     # Answered no, as the run's own environment says: the row reads `off` with nothing

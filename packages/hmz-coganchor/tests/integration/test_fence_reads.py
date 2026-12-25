@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from hmz.coganchor import binary
+from hmz.coganchor._internal.places import data
 from hmz.coganchor.agents import AgentBase, AgentConfig
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import (
@@ -30,7 +31,6 @@ from hmz.coganchor.fence import (
     able,
     enforceable,
 )
-from hmz.places import data
 
 if TYPE_CHECKING:
     from pathlib import Path

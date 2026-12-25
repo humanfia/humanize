@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from hmz.daemon._internal.model.accounts import Model
 from hmz.harnessdrivers import (
     CanAdopt,
     CanHarnessFlows,
@@ -31,7 +32,6 @@ from hmz.harnessdrivers.builtin.codex.codex_driver import (
 )
 from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 from hmz.harnessdrivers.builtin.codex.profile import PROFILE
-from hmz.model.accounts import Model
 
 DRIVER = CodexDriver()
 

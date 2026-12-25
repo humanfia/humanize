@@ -31,6 +31,7 @@ from hmz.coganchor.agents.base import KEEPING, AgentBase
 from hmz.coganchor.agents.hooks import UNTABLED, WAITING
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
+from hmz.daemon._internal.model.budget import Billing, Counting, Strictness
 from hmz.harnessdrivers.builtin.claude import claude_accounting, claude_launch
 from hmz.harnessdrivers.builtin.claude import claude_settings as settings
 from hmz.harnessdrivers.builtin.claude.claude_agent import (
@@ -38,7 +39,6 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgentConfig,
     ClaudeCodeSession,
 )
-from hmz.model.budget import Billing, Counting, Strictness
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Process, Spawner, offering
 from tests.support.doubles_agents import unbilled

@@ -16,10 +16,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import where
-from hmz.reach import local
-from hmz.reach.link import reached
-from hmz.rpc import LONGEST, PROTOCOL, Lines, encode
+from hmz.daemon._internal import where
+from hmz.daemon._internal.reach import local
+from hmz.daemon._internal.reach.link import reached
+from hmz.daemon._internal.rpc import LONGEST, PROTOCOL, Lines, encode
 from tests.support.doubles_daemon import hosting, project, standing, until
 
 if TYPE_CHECKING:

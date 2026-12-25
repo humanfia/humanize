@@ -9,9 +9,9 @@ from unittest import mock
 import pytest
 
 from hmz.cli import main, tree
+from hmz.cli._internal.words import t
 from hmz.sdk import Refused
 from hmz.sdk.families.runtimes import Checked, Discovered, Driver, Listed, Runtime
-from hmz.words import t
 
 #: The schema of each driver's `Config`, as `runtimes.drivers` answers it.
 SCHEMAS: dict[str, dict[str, Any]] = {

@@ -38,9 +38,9 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
 
-from hmz import telemetry
-from hmz.model import Refused
-from hmz.model.budget import Counting, Strictness
+from hmz.daemon._internal import telemetry
+from hmz.daemon._internal.model import Refused
+from hmz.daemon._internal.model.budget import Counting, Strictness
 
 log = logging.getLogger(__name__)
 
@@ -52,8 +52,8 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.agents import AgentBase, SessionBase
     from hmz.coganchor.prices import Listing
+    from hmz.daemon._internal.model.epics import Drove
     from hmz.flows import Budget, EnvError, FlowException, FlowParams, Usage
-    from hmz.model.epics import Drove
     from hmz.runtime.flowing import (
         AgentDriver,
         Ask,
@@ -120,7 +120,7 @@ def strictness() -> StrictCostCaps:
     Read afresh every time it is asked: a run reads it once, as it is made, and keeps what it
     read (:attr:`Runner.strict_cost_caps`).
     """
-    from hmz import settings
+    from hmz.daemon._internal import settings
 
     said = settings.at(STRICT)
     if said is None:
@@ -382,7 +382,7 @@ class Runner:
         Raises:
           Refused: For a malformed `flow_env` spec or an incompatible declared driver.
         """
-        from hmz.model import SpecError
+        from hmz.daemon._internal.model import SpecError
         from hmz.runtime.flowing.specs import EnvSpec, parse_envs
 
         if given is None or given == "":
@@ -420,7 +420,7 @@ class Runner:
         Raises:
           Refused: For a role that cannot be given this.
         """
-        from hmz.model import SpecError
+        from hmz.daemon._internal.model import SpecError
         from hmz.runtime.flowing.harnesses import FlowHarness
         from hmz.runtime.flowing.specs import AgentSpec, parse_agents
         from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES
@@ -544,7 +544,7 @@ class Runner:
         Raises:
           Refused: For a driver its virtual nous has moved on from.
         """
-        from hmz.model import SpecError
+        from hmz.daemon._internal.model import SpecError
         from hmz.runtime.flowing.specs import parse_agents
 
         named = self._named
@@ -570,7 +570,7 @@ class Runner:
         Raises:
           Refused: For a role that cannot be given this.
         """
-        from hmz.model import SpecError
+        from hmz.daemon._internal.model import SpecError
         from hmz.runtime.flowing.specs import EnvSpec, parse_envs, spelled
 
         named = self._named
@@ -658,7 +658,7 @@ class Runner:
         """
         import os
 
-        from hmz.model.epics import Liveness
+        from hmz.daemon._internal.model.epics import Liveness
 
         from .epic import (
             Uncarried,
@@ -756,7 +756,7 @@ class Runner:
             counted under the rule in force, or one some of whose spend is accounted where
             their strictness takes only what is exact.
         """
-        from hmz.model.figures import money
+        from hmz.daemon._internal.model.figures import money
 
         cost = self._budget.cost
         if cost is None or math.isinf(cost):
@@ -1035,7 +1035,7 @@ class Runner:
           Refused: For a nous of the run's book no walk can start at.
         """
         from hmz.coganchor import nous
-        from hmz.model.nous import spec
+        from hmz.daemon._internal.model.nous import spec
         from hmz.runtime.flowing.harnesses import FlowHarness
 
         dirs, elsewhere, fenceless = self._dirs()
@@ -1254,8 +1254,8 @@ class Runner:
           Refused: For a nous of the run's book no walk can start at.
         """
         from hmz.coganchor import nous
-        from hmz.model.agents import parted
-        from hmz.model.nous import spec
+        from hmz.daemon._internal.model.agents import parted
+        from hmz.daemon._internal.model.nous import spec
         from hmz.runtime.flowing.harnesses import FlowHarness
 
         if self._reached is not None:
@@ -2097,12 +2097,13 @@ def ending(
       branch it is named within.
     """
     from hmz.coganchor.agents import Stopped
+    from hmz.daemon._internal.model import is_refused
     from hmz.flows import BudgetExceeded
     from hmz.flows import FlowException as Flow
 
     if isinstance(error, asyncio.CancelledError | KeyboardInterrupt | Stopped):
         return "stopped", None, Flow
-    if isinstance(error, Refused):
+    if is_refused(error):
         cause = error.__cause__
         typed = isinstance(cause, Flow) and not isinstance(cause, BudgetExceeded)
         return "refused", cause if typed else None, Flow
@@ -2209,8 +2210,8 @@ def drove(role: str, spec: str, name: str) -> Drove:
     Returns:
       The role, as `began` gives it.
     """
-    from hmz.model.agents import parted
-    from hmz.model.epics import Drove
+    from hmz.daemon._internal.model.agents import parted
+    from hmz.daemon._internal.model.epics import Drove
 
     from .kept import read_back
 
@@ -2362,8 +2363,8 @@ def _parse_explicit_spec(
     machines: Sequence[Any],
 ) -> EnvSpec:
     """Parse an explicit env spec, supporting in-memory machine lists for placement."""
+    from hmz.daemon._internal.model import EnvSpecError, SpecError
     from hmz.flows import EnvDriverKind
-    from hmz.model import EnvSpecError, SpecError
     from hmz.runtime.flowing.specs import EnvSpec, parse_envs
 
     if isinstance(explicit, EnvSpec):
@@ -2504,14 +2505,14 @@ class RemoteFlowBootstrap:
 
 def worker_env_digest(
     python_version: str,
-    hmz_core_version: str,
+    hmz_flowrt_version: str,
     flow_dependencies: Sequence[str] = (),
 ) -> str:
-    """Compute a deterministic digest for python/hmz-core/flow dependency lock."""
+    """Compute a deterministic digest for python/hmz-flowrt/flow dependency lock."""
     canonical = json.dumps(
         [
             python_version.strip(),
-            hmz_core_version.strip(),
+            hmz_flowrt_version.strip(),
             sorted({dep.strip() for dep in flow_dependencies if dep.strip()}),
         ],
         separators=(",", ":"),
@@ -2540,7 +2541,7 @@ def bootstrap_remote_flow_worker(
     workdir: str,
     callbacks: str,
     python_version: str,
-    hmz_core_version: str,
+    hmz_flowrt_version: str,
     flow_dependencies: Sequence[str],
     flow_ref: str,
     work_anchors: Sequence[str] = (),
@@ -2549,13 +2550,13 @@ def bootstrap_remote_flow_worker(
 ) -> RemoteFlowBootstrap:
     """Provision/reuse a remote flow worker venv and launch it via `coganchor controller`.
 
-    - Computes deterministic digest for `(python_version, hmz_core_version, flow_dependencies)`.
+    - Computes deterministic digest for `(python_version, hmz_flowrt_version, flow_dependencies)`.
     - Provisions/reuses `~/.cache/hmz/flow-workers/<digest>/` via `uv` or `python3 -m venv`.
     - Launches the worker strictly via `flows.start` (`coganchor node --cap flow`) with `callbacks`.
     - Authorizes `NodeFlow <-> NodeWork` data edges via `flows.grant_scope`.
     - On failure, stops any started flow worker and raises `Refused` cleanly.
     """
-    digest = worker_env_digest(python_version, hmz_core_version, flow_dependencies)
+    digest = worker_env_digest(python_version, hmz_flowrt_version, flow_dependencies)
     venv_display = f"~/.cache/hmz/flow-workers/{digest}"
     venv_remote = f"$HOME/.cache/hmz/flow-workers/{digest}"
     ready_marker = f"{venv_remote}/.hmz-ready"
@@ -2579,10 +2580,10 @@ def bootstrap_remote_flow_worker(
 
     reused_cache = int(probe.get("status", 1)) == 0
 
-    # 2. Provision isolated venv and install hmz-core + flow dependencies if not cached
+    # 2. Provision isolated venv and install hmz-flowrt + flow dependencies if not cached
     if not reused_cache:
         deps = sorted({d.strip() for d in flow_dependencies if d.strip()})
-        packages = [f"hmz-core=={hmz_core_version}", *deps]
+        packages = [f"hmz-flowrt=={hmz_flowrt_version}", *deps]
         pkg_args = " ".join(shlex.quote(pkg) for pkg in packages)
         provision_script = (
             f'set -eu; mkdir -p "$HOME/.cache/hmz/flow-workers"; '

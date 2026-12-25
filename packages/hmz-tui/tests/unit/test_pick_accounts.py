@@ -10,7 +10,7 @@ from unittest import mock
 import pytest
 from textual.app import SuspendNotSupported
 
-from hmz.model.accounts import Provider
+from hmz.tui._internal.model.accounts import Provider
 from hmz.tui.pick import accounts
 
 if TYPE_CHECKING:
@@ -93,9 +93,9 @@ class _Daemon:
 def daemon() -> Generator[_Daemon]:
     peer = _Daemon({"accounts.list": _LISTED, "flows.backends": _BACKENDS})
     with (
-        mock.patch("hmz.reach.local.start"),
-        mock.patch("hmz.where.at"),
-        mock.patch("hmz.reach.link.dialed", return_value=(peer, None)),
+        mock.patch("hmz.tui._internal.reach.local.start"),
+        mock.patch("hmz.tui._internal.where.at"),
+        mock.patch("hmz.tui._internal.reach.link.dialed", return_value=(peer, None)),
     ):
         yield peer
 

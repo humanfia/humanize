@@ -8,16 +8,16 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from hmz.daemon._internal.model import Refused, btw
+from hmz.daemon._internal.rpc import RpcError
 from hmz.daemon.asides import Asides
-from hmz.model import Refused, btw
-from hmz.rpc import RpcError
 from hmz.runtime.watching import following
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from hmz.daemon._internal.rpc import Call
     from hmz.daemon.hosts import Subscription
-    from hmz.rpc import Call
 
 
 class _Following:

@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use hmz_net::psk;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
+use crate::net::psk;
 use crate::paths;
 use crate::secrets::SecretsStore;
 

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.places import data
+from hmz.daemon._internal.places import data
 from hmz.runtime.doing import adopting
 from hmz.runtime.epic import CHATTED, SESSIONS, read
 

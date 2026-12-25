@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self
 
-from hmz.atomic import creates, writes
+from hmz.coganchor._internal.atomic import creates, writes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence

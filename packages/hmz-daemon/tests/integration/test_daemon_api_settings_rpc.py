@@ -17,9 +17,18 @@ import pytest
 from jsonschema import Draft7Validator, ValidationError
 
 import hmz.coganchor.models
+from hmz.daemon._internal.places import config
+from hmz.daemon._internal.rpc import (
+    PROTOCOL,
+    Call,
+    Dispatcher,
+    Peer,
+    RpcError,
+    admit,
+    document,
+    hello,
+)
 from hmz.daemon.api import accounts, nous, runtimes, settings
-from hmz.places import config
-from hmz.rpc import PROTOCOL, Call, Dispatcher, Peer, RpcError, admit, document, hello
 from hmz.runtime import Hmz
 
 if TYPE_CHECKING:
@@ -272,7 +281,7 @@ def test_a_flow_given_by_where_it_is_is_set_up_by_its_key_and_never_loaded(
     # A flow offered by its name is set up with `flows.setup`, which knows what it
     # declares; and a request refused writes nothing of anything it carries, not even the
     # mending a CLI added by hand the way an older release wrote one has coming.
-    from hmz import settings as kept
+    from hmz.daemon._internal import settings as kept
 
     kept.changes(
         lambda held: held.update(

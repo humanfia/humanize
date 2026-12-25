@@ -12,6 +12,7 @@ import shlex
 import sys
 from typing import TYPE_CHECKING, Any
 
+from hmz.cli._internal.words import t
 from hmz.cli.tree import (
     WORKSPACE,
     Arg,
@@ -23,7 +24,6 @@ from hmz.cli.tree import (
     whole,
     workspace,
 )
-from hmz.words import t
 
 from ._flow_source import INSTALLING, SOURCE
 
@@ -97,8 +97,8 @@ def _set_up(call: Call) -> dict[str, Any]:
     Raises:
       Unread: For an `-a`, `-e`, `-p` or `--backup` that cannot be read.
     """
-    from hmz.model import SpecError
-    from hmz.model.budget import parse_budget, parse_params
+    from hmz.cli._internal.model import SpecError
+    from hmz.cli._internal.model.budget import parse_budget, parse_params
 
     params: tuple[str, ...] = tuple(call.params or ())
     try:

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from hmz.model.accounts import AUTO, SWARM, Way
+from hmz.coganchor._internal.model.accounts import AUTO, SWARM, Way
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

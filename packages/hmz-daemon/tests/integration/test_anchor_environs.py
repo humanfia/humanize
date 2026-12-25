@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor.machines import AnchoredConfig, store
+from hmz.daemon._internal.model import machines
 from hmz.envdrivers.sharing import HOST, PID, PROVIDER
 from hmz.flows import (
     EnvCommandTimeout,
@@ -33,7 +34,6 @@ from hmz.flows import (
     EnvUnavailable,
     ResourceUnmet,
 )
-from hmz.model import machines
 from hmz.runtime.flowing.environing import MachineEnvDriver
 from hmz.runtime.flowing.environments import local_env, open_env, probe
 from hmz.runtime.flowing.specs import parse_envs

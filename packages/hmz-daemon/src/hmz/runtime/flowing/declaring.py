@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, ForwardRef, cast
 
 import typing_extensions
 
+from hmz.daemon._internal.model import BUDGET
 from hmz.flows import (
     HARNESS_AGENTS,
     REFLECTIVE_MODES,
@@ -54,7 +55,6 @@ from hmz.flows import (
     ReflectiveTool,
     collecting,
 )
-from hmz.model import BUDGET
 
 from .manifest import NAME
 from .spi import AGENT_CAPABILITIES, ENV_CAPABILITIES, capabilities_of, nowhere

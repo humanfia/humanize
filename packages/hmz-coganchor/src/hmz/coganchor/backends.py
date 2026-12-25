@@ -30,7 +30,8 @@ import urllib.parse
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import settings
+from hmz.coganchor._internal import settings
+from hmz.coganchor._internal.model.accounts import AUTO, Asked, Way
 from hmz.coganchor.profile import (
     ALIKE,
     UNSAID,
@@ -41,7 +42,6 @@ from hmz.coganchor.profile import (
     Sign,
     alike,
 )
-from hmz.model.accounts import AUTO, Asked, Way
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -1298,7 +1298,7 @@ def read(spec: str) -> tuple[str, Profile, str, str, str]:
     # are `provider/id` -- and colons -- MiniMax Code's are `custom_provider:name/id` --
     # while a CLI and an effort never do. So the effort is what follows the last `:` only
     # where that is spelled as one, and left off it is no rung at all.
-    from hmz.model.agents import parted
+    from hmz.coganchor._internal.model.agents import parted
 
     backend, slash, said = spec.partition("/")
     model, effort = parted(said)

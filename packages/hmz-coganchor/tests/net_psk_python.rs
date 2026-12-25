@@ -1,4 +1,4 @@
-//! TLS-PSK between this crate and Python's `hmz.trust.psk`, both ways round: each end's
+//! TLS-PSK between this crate and Python's `hmz.daemon._internal.trust.psk`, both ways round: each end's
 //! handshake must complete with the other's, under the same secret, and carry bytes after.
 //!
 //! Runs only where `uv` finds the repository's Python package `hmz`; on a developer's machine
@@ -22,7 +22,13 @@ fn repository() -> PathBuf {
 async fn python(script: &str, args: &[&str]) -> Option<tokio::process::Child> {
     let probe = Command::new("uv")
         .current_dir(repository())
-        .args(["run", "--frozen", "python", "-c", "import hmz.trust.psk"])
+        .args([
+            "run",
+            "--frozen",
+            "python",
+            "-c",
+            "import hmz.daemon._internal.trust.psk",
+        ])
         .output()
         .await;
     if !probe.as_ref().is_ok_and(|out| out.status.success()) {
@@ -32,9 +38,9 @@ async fn python(script: &str, args: &[&str]) -> Option<tokio::process::Child> {
         };
         assert!(
             std::env::var_os("CI").is_none(),
-            "uv cannot import hmz.trust.psk in CI: these tests must run there, not skip: {why}"
+            "uv cannot import hmz.daemon._internal.trust.psk in CI: these tests must run there, not skip: {why}"
         );
-        eprintln!("skipped: uv cannot import hmz.trust.psk here: {why}");
+        eprintln!("skipped: uv cannot import hmz.daemon._internal.trust.psk here: {why}");
         return None;
     }
     Some(
@@ -52,8 +58,8 @@ async fn python(script: &str, args: &[&str]) -> Option<tokio::process::Child> {
 /// Python dials with the secret it is handed, says `ping`, and prints what comes back.
 const DIALLING: &str = r#"
 import socket, sys
-from hmz.trust import psk
-from hmz.trust.secrets import Secret
+from hmz.daemon._internal.trust import psk
+from hmz.daemon._internal.trust.secrets import Secret
 pipe = socket.create_connection(("127.0.0.1", int(sys.argv[1])))
 session = psk.dial(pipe, Secret.read(sys.argv[2]), "rust")
 session.sendall(b"ping")
@@ -71,8 +77,8 @@ session.close()
 /// bytes.
 const ANSWERING: &str = r#"
 import socket, sys
-from hmz.trust import psk
-from hmz.trust.secrets import Secret
+from hmz.daemon._internal.trust import psk
+from hmz.daemon._internal.trust.secrets import Secret
 held = Secret.read(sys.argv[1])
 ear = socket.create_server(("127.0.0.1", 0))
 print(ear.getsockname()[1], flush=True)

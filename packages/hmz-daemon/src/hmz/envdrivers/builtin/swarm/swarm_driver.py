@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import Field, JsonValue, model_validator
 
+from hmz.daemon._internal.model import machines
 from hmz.envdrivers import (
     Check,
     Config,
@@ -68,7 +69,6 @@ from hmz.envdrivers.sharing import (
     here,
     stale,
 )
-from hmz.model import machines
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping, Sequence

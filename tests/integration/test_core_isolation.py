@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import hmz.places
+import hmz.daemon._internal.places as _hmz_places
 from tests.support.homes import QUIET, home_of
 
 if TYPE_CHECKING:
@@ -23,17 +23,22 @@ if TYPE_CHECKING:
 def test_a_tests_home_and_temporary_directory_are_undone_to_the_suites(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    homes = (hmz.places.config, hmz.places.data, hmz.places.state, hmz.places.cache)
+    homes = (
+        _hmz_places.config,
+        _hmz_places.data,
+        _hmz_places.state,
+        _hmz_places.cache,
+    )
     assert [one() for one in homes] == [
         home_of(tmp_path) / kind / "hmz"
         for kind in ("config", "data", "state", "cache")
     ]
-    mine = hmz.places.machine()
+    mine = _hmz_places.machine()
 
     # As the end of the test does it, for whatever of it is still going.
     monkeypatch.undo()
 
-    suite = hmz.places.data()
+    suite = _hmz_places.data()
     assert suite.parent.parent.name == "home"
     assert not suite.is_relative_to(tmp_path)
     between = Path(os.environ["TMPDIR"])
@@ -42,7 +47,7 @@ def test_a_tests_home_and_temporary_directory_are_undone_to_the_suites(
     # The suite's runtime directory beside its home and `TMPDIR`, apart from both.
     run = Path(os.environ["XDG_RUNTIME_DIR"])
     assert (run.name, run.parent) == ("run", between.parent)
-    assert hmz.places.machine() == run / mine.name
+    assert _hmz_places.machine() == run / mine.name
     kept = (suite.parent.parent / "config" / "hmz" / "settings.toml").read_text()
     assert kept == QUIET
 
@@ -61,7 +66,10 @@ def test_a_tests_home_directory_and_path_are_undone_to_the_suites(
     # found.
     nobody = Path.home()
     assert nobody not in (mine, Path(THEIRS["HOME"]))
-    assert (nobody.name, nobody.parent) == ("nobody", hmz.places.data().parents[2])
+    assert (nobody.name, nobody.parent) == (
+        "nobody",
+        _hmz_places.data().parents[2],
+    )
     legacy = Path("~/.hmz").expanduser().resolve()
     theirs = Path(THEIRS["HOME"]).resolve()
     assert (

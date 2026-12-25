@@ -10,13 +10,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hmz.rpc import Code, RpcError
+from hmz.daemon._internal.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from contextlib import AbstractContextManager
 
-    from hmz.rpc import Call, Handler
+    from hmz.daemon._internal.rpc import Call, Handler
     from hmz.runtime.harnessdriving import Package
 
 __all__ = ["METHODS", "described", "listed"]
@@ -35,7 +35,7 @@ def _loads(one: Package) -> str:
 
 def described(one: Package) -> dict[str, Any]:
     """One harness driver package, as every method answers it."""
-    from hmz.model.verses import plain
+    from hmz.daemon._internal.model.verses import plain
     from hmz.runtime.harnessdriving import site_of
 
     said = one.manifest
@@ -142,7 +142,7 @@ def _within(workspace: str | None) -> AbstractContextManager[None]:
 
     The home directory's for a call that names none, as the flowverses' calls take it.
     """
-    from hmz.places import working_in
+    from hmz.daemon._internal.places import working_in
 
     from .workspaces import place
 

@@ -10,7 +10,7 @@ from . import Family
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from hmz.model.kinds import AgentSpec, EnvSpec
+    from hmz.sdk._internal.model.kinds import AgentSpec, EnvSpec
 
 __all__ = [
     "Account",
@@ -487,7 +487,12 @@ class Flows(Family):
         """
         from pathlib import PurePosixPath
 
-        from hmz.model.kinds import AgentSpec, EnvDriverKind, EnvSpec, HarnessKind
+        from hmz.sdk._internal.model.kinds import (
+            AgentSpec,
+            EnvDriverKind,
+            EnvSpec,
+            HarnessKind,
+        )
 
         said = self._call(
             "flows.parse", workspace=workspace, agents=list(agents), envs=list(envs)

@@ -7,16 +7,16 @@ from unittest import mock
 
 import pytest
 
-import hmz.reach.local
+import hmz.sdk._internal.reach.local as _hmz_reach_local
 from hmz.sdk.daemons import Daemons
 
 
 @pytest.fixture
 def daemon(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
-    """`hmz.reach.local`'s three ways of finding runs, mocked."""
+    """`hmz.sdk._internal.reach.local`'s three ways of finding runs, mocked."""
     held = mock.Mock()
     for name in ("running", "daemons", "host"):
-        monkeypatch.setattr(hmz.reach.local, name, getattr(held, name))
+        monkeypatch.setattr(_hmz_reach_local, name, getattr(held, name))
     return held
 
 

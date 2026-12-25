@@ -26,31 +26,29 @@ PROT = ROOT / "protocol"
 #: The sources of every program hmz ships, as source files of each language they are in, each
 #: with the units of `protocol/` that program is.
 PROGRAMS = {
-    ROOT / "packages" / "hmz-core" / "src" / "hmz": (
-        "daemon",
-        "connector",
-        "cli",
-        "tui",
-        "web",
-        "flow",
-        "sdk",
-        "envdriver",
-        "harnessdriver",
-    ),
+    ROOT / "packages" / "hmz-flowrt" / "src" / "hmz": ("flow",),
     ROOT / "packages" / "hmz-daemon" / "src" / "hmz": (
         "daemon",
+        "connector",
         "envdriver",
         "harnessdriver",
+        "sdk",
     ),
     ROOT / "packages" / "hmz-coganchor" / "src" / "hmz": ("coganchor", "daemon"),
     ROOT / "packages" / "hmz-connector" / "src": ("connector",),
-    ROOT / "packages" / "hmz-net" / "src": ("connector", "coganchor"),
-    ROOT / "packages" / "hmz-cli" / "src" / "hmz": ("cli", "daemon"),
-    ROOT / "packages" / "hmz-tui" / "src" / "hmz": ("tui", "web"),
-    ROOT / "packages" / "hmz-sdk-python" / "src" / "hmz": ("sdk",),
-    ROOT / "packages" / "hmz-web" / "src" / "hmz": ("web",),
-    # The page `hmz web` serves, a unit of its own beside the package.
-    ROOT / "packages" / "hmz-web-ui" / "static": ("web",),
+    ROOT / "packages" / "hmz-cli" / "src" / "hmz": ("cli", "daemon", "connector"),
+    ROOT / "packages" / "hmz-tui" / "src" / "hmz": (
+        "tui",
+        "web",
+        "daemon",
+        "connector",
+    ),
+    ROOT / "packages" / "hmz-sdk-python" / "src" / "hmz": (
+        "sdk",
+        "daemon",
+        "connector",
+    ),
+    ROOT / "packages" / "hmz-web" / "src" / "hmz": ("web", "daemon", "connector"),
     ROOT / "packages" / "hmz-coganchor" / "src": ("coganchor",),
     ROOT / "packages" / "hmz-desktop" / "src-tauri" / "src": ("desktop",),
 }
@@ -58,10 +56,7 @@ SOURCES = tuple(PROGRAMS)
 SUFFIXES = {".py", ".rs", ".cjs", ".js"}
 
 #: What is not a program's code: libraries vendored as they are.
-SKIPPED = (
-    ROOT / "packages" / "hmz-web-ui" / "static" / "vendor",
-    ROOT / "packages" / "hmz-web" / "src" / "hmz" / "web" / "static",
-)
+SKIPPED = (ROOT / "packages" / "hmz-web" / "src" / "hmz" / "web" / "static" / "vendor",)
 
 #: The six surfaces every manifest states, each with the keys it holds.
 SURFACES = {

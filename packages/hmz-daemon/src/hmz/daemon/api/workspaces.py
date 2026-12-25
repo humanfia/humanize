@@ -12,13 +12,13 @@ import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hmz import where
-from hmz.rpc import Code, RpcError
+from hmz.daemon._internal import where
+from hmz.daemon._internal.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
 
-    from hmz.rpc import Call, Handler
+    from hmz.daemon._internal.rpc import Call, Handler
 
 __all__ = ["METHODS", "going", "left", "listed", "place", "statuses"]
 
@@ -58,7 +58,7 @@ def statuses() -> dict[str, dict[str, Any]]:
       and slot; a host that would not answer is left out.
     """
     from hmz.daemon import routing
-    from hmz.reach import local
+    from hmz.daemon._internal.reach import local
 
     said: dict[str, dict[str, Any]] = {}
     if routing.serving is not None:

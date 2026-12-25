@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from hmz import cli
-from hmz.words import t
+from hmz.cli._internal.words import t
 
 from . import tree
 

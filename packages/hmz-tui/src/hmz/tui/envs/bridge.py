@@ -10,8 +10,8 @@ import sys
 import threading
 from typing import TYPE_CHECKING, cast
 
+from hmz.tui._internal.words import t
 from hmz.tui.pick.accounts import handed_over
-from hmz.words import t
 
 from .model import _decoded, _encoded
 from .reach import Credit, Escape, Inbox

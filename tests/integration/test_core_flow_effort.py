@@ -12,7 +12,7 @@ import pydantic
 import pytest
 
 from hmz.coganchor import models, nous
-from hmz.coganchor.agents import ReflectiveTool
+from hmz.daemon._internal.model.accounts import Model
 from hmz.flows import (
     Agent,
     CapabilityNotGranted,
@@ -20,6 +20,7 @@ from hmz.flows import (
     HarnessMissing,
     Outworlder,
     Permission,
+    ReflectiveTool,
     SessionError,
     SessionStartHookParams,
     SessionStartHookResult,
@@ -28,7 +29,6 @@ from hmz.flows import (
     UserPromptSubmitHookResult,
     flow,
 )
-from hmz.model.accounts import Model
 from hmz.runtime.flowing import harnesses
 from hmz.runtime.flowing.fakes import (
     FakeAgentDriver,

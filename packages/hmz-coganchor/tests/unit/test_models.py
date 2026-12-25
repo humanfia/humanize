@@ -21,8 +21,8 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 
 from hmz.coganchor import backends, launch, models
-from hmz.model.accounts import STALE, Model
-from hmz.places import machine
+from hmz.coganchor._internal.model.accounts import STALE, Model
+from hmz.coganchor._internal.places import machine
 
 if TYPE_CHECKING:
     from collections.abc import Callable

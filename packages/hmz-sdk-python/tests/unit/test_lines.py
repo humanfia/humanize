@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING, Any, Self, cast
 
 import pytest
 
-from hmz.flows import Budget
-from hmz.model.kinds import EnvDriverKind, EnvSpec
 from hmz.sdk import Hmz, Refused
 from hmz.sdk import client as client_module
+from hmz.sdk._internal.model.budget import Budget
+from hmz.sdk._internal.model.kinds import EnvDriverKind, EnvSpec
 from hmz.sdk.families.flows import Flows as FlowsFamily
 from hmz.sdk.lines import Line
 

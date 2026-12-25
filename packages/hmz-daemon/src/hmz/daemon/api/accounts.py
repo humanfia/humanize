@@ -14,15 +14,15 @@ from __future__ import annotations
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from hmz.model.accounts import Provider, asks
-from hmz.rpc import Code, RpcError
+from hmz.daemon._internal.model.accounts import Provider, asks
+from hmz.daemon._internal.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from hmz.coganchor.harnessed import Accounting
-    from hmz.model.accounts import Way
-    from hmz.rpc import Handler
+    from hmz.daemon._internal.model.accounts import Way
+    from hmz.daemon._internal.rpc import Handler
 
 __all__ = [
     "METHODS",

@@ -50,7 +50,7 @@ _PORTS = range(1, 65536)
 
 def _port_file() -> Path:
     """`<state>/web-port`, the port the last `hmz web` of this home listened on."""
-    from hmz.places import state
+    from hmz.web._internal.places import state
 
     return state() / "web-port"
 
@@ -153,7 +153,7 @@ def _keeps(port: int) -> None:
     """Writes the port listened on, by atomic replacement, where it has changed."""
     if kept_port() == port:
         return
-    from hmz import atomic
+    from hmz.web._internal import atomic
 
     at = _port_file()
     with contextlib.suppress(OSError):
@@ -208,7 +208,7 @@ def _reaches() -> None:
     """
     import errno
 
-    from hmz.reach import local
+    from hmz.web._internal.reach import local
 
     try:
         local.start()
@@ -278,7 +278,7 @@ def serve(
         shown(site.address)
         page: Path | None = None
         if opened is not None:
-            from hmz.places import machine
+            from hmz.web._internal.places import machine
 
             page = machine() / f"web-{site.port}.html"
             # Before it is written: one stopped while writing it leaves none behind either.

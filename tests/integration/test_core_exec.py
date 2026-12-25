@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from hmz.cli import main
-from hmz.model import Refused as ModelRefused
+from hmz.daemon._internal.model import Refused as ModelRefused
 from hmz.runtime.epic import ACCOUNTING, epics
 from hmz.runtime.runner import Runner
 from hmz.sdk import Hmz, Refused, Run
@@ -341,7 +341,7 @@ import time
 from types import SimpleNamespace
 from unittest import mock
 
-import hmz.migration
+import hmz.daemon._internal.migration as _hmz_migration
 import hmz.sdk
 from hmz.cli import main
 
@@ -403,7 +403,7 @@ line = SimpleNamespace(
 )
 held = mock.Mock(**{"read.return_value": line, "run.return_value": Run()})
 hmz.sdk.Hmz = mock.Mock(return_value=held)
-hmz.migration.notice = mock.Mock()
+_hmz_migration.notice = mock.Mock()
 sys.exit(main(["run", "x"]))
 """
 
@@ -804,8 +804,8 @@ def test_a_virtual_entry_pin_does_not_hide_an_unpriced_fallback(
     tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from hmz.coganchor import models, nous
-    from hmz.model.accounts import Model
-    from hmz.model.nous import Nous, chain
+    from hmz.daemon._internal.model.accounts import Model
+    from hmz.daemon._internal.model.nous import Nous, chain
 
     def listed(*_args: object, **_kwargs: object) -> tuple[Model, ...]:
         return (Model(MODEL, ("low",)), Model("plain", ("low",)))
@@ -842,7 +842,7 @@ def test_strict_cost_caps_refuse_a_fallback_nobody_prices_and_a_harness_that_can
     project: Path,
 ) -> None:
     from hmz.coganchor import nous, prices
-    from hmz.model.nous import Nous, chain
+    from hmz.daemon._internal.model.nous import Nous, chain
 
     priced(MODEL, "gpt-5.4")
     kept = prices.where()
@@ -1299,7 +1299,7 @@ def test_the_check_says_what_would_hold_each_route_of_a_balance(
     tmp_path: Path, project: Path
 ) -> None:
     from hmz.coganchor import nous
-    from hmz.model.nous import Graph, Node, Nous
+    from hmz.daemon._internal.model.nous import Graph, Node, Nous
 
     balanced = (("qwen/qwen3-coder-plus", 1), ("litellm/openai/gpt-5", 2))
     pool = Node("pool", balance="least-busy", among=balanced)

@@ -16,6 +16,7 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 
+from hmz.coganchor.types import Model
 from hmz.harnessdrivers import Listing, Profile
 from hmz.harnessdrivers.engine import (
     AgentBase,
@@ -23,7 +24,6 @@ from hmz.harnessdrivers.engine import (
     CommandSessionBase,
     Event,
 )
-from hmz.model.accounts import Model
 
 if TYPE_CHECKING:
     import os

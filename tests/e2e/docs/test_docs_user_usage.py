@@ -27,7 +27,7 @@ import pytest
 from playwright.sync_api import expect
 
 from hmz.coganchor import prices
-from hmz.rpc.errors import RpcError
+from hmz.daemon._internal.rpc.errors import RpcError
 from hmz.runtime.kept import Runs
 from tests.e2e.docs import shots
 from tests.e2e.docs.conftest import AGENT, MODEL

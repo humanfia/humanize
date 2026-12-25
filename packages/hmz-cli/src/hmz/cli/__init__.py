@@ -47,6 +47,11 @@ _FORCING = 5.0
 _LOOKING = 0.5
 
 
+def _is_flow_error(why: BaseException, name: str) -> bool:
+    """Whether `why` is an instance of a flow exception hierarchy class named `name`."""
+    return any(cls.__name__ == name for cls in type(why).__mro__)
+
+
 def many(count: int | str, thing: str) -> str:
     """How many of something there are, said as English says it.
 
@@ -124,7 +129,7 @@ def _runs(argv: list[str]) -> int:
     """
     import asyncio
 
-    from hmz.model import Refused
+    from hmz.cli._internal.model import Refused
     from hmz.sdk import Hmz
 
     from .output import Out, Shown, unreached
@@ -138,7 +143,7 @@ def _runs(argv: list[str]) -> int:
     # Only now that the line is known to name a flow: `--help` has already exited inside the
     # reading above, and a line that runs nothing must not pay for a validation library to
     # learn the name of what a run that spent its budget raises.
-    from hmz.model.budget import BudgetExceeded, FlowException
+    from hmz.cli._internal.model.budget import BudgetExceeded, FlowException
 
     with Out(as_json=line.as_json) as out, Shown(out) as shown:
         with _before():
@@ -183,26 +188,38 @@ def _runs(argv: list[str]) -> int:
         except (KeyboardInterrupt, SystemExit):
             # Somebody stopping a run is not a run that went wrong.
             raise
-        except BudgetExceeded as why:
-            # Nor is a run that spent what it was allowed. It is the ordinary end of a
-            # budgeted loop -- a flow with no exit of its own runs until its budget is gone,
-            # which is what having one is for -- so it is said in a line rather than reported
-            # as a crash and printed as a traceback nobody has anything to do about.
-            out.aside(f"hmz run: stopped -- {why}")
-        except (RuntimeError, asyncio.CancelledError, FlowException) as why:
-            # Before `OSError`: what the epic ended with is the flow API's class, and a
-            # spent duration or an environment's failing is an `OSError` as well.
+        except asyncio.CancelledError as why:
             if ended:
                 # Nor is one an interrupt, a terminate or a hangup stopped, once it has let go
                 # of what it made: it exits as the signal would have had it.
                 raise SystemExit(128 + ended[0]) from None
-            # What the epic's host said of how it failed -- the exception, or the traceback,
-            # which the host has reported where reporting was answered yes -- said as it was.
             out.aside(str(why) or type(why).__name__)
             return 1
-        except OSError as error:
-            print(unreached(error), file=sys.stderr)
-            raise SystemExit(1) from error
+        except Exception as why:
+            if isinstance(why, BudgetExceeded) or _is_flow_error(why, "BudgetExceeded"):
+                # Nor is a run that spent what it was allowed. It is the ordinary end of a
+                # budgeted loop -- a flow with no exit of its own runs until its budget is gone,
+                # which is what having one is for -- so it is said in a line rather than reported
+                # as a crash and printed as a traceback nobody has anything to do about.
+                out.aside(f"hmz run: stopped -- {why}")
+            elif isinstance(why, (RuntimeError, FlowException)) or _is_flow_error(
+                why, "FlowException"
+            ):
+                # Before `OSError`: what the epic ended with is the flow API's class, and a
+                # spent duration or an environment's failing is an `OSError` as well.
+                if ended:
+                    # Nor is one an interrupt, a terminate or a hangup stopped, once it has let go
+                    # of what it made: it exits as the signal would have had it.
+                    raise SystemExit(128 + ended[0]) from None
+                # What the epic's host said of how it failed -- the exception, or the traceback,
+                # which the host has reported where reporting was answered yes -- said as it was.
+                out.aside(str(why) or type(why).__name__)
+                return 1
+            elif isinstance(why, OSError):
+                print(unreached(why), file=sys.stderr)
+                raise SystemExit(1) from why
+            else:
+                raise
         finally:
             # Not after a signal, on which it exits as soon as the epic has ended.
             if not ended:
@@ -220,7 +237,7 @@ def _before() -> Generator[None]:
     else the daemon refuses -- is a command line that was wrong before anything ran, so it
     exits as argparse's own rejections do. What the flow raises for itself is the flow's.
     """
-    from hmz.model import Refused
+    from hmz.cli._internal.model import Refused
 
     from .output import unreached
 
@@ -247,8 +264,8 @@ def _backs_up(running: Run, say: Callable[[str], object]) -> None:
     """
     import time
 
-    from hmz.model import Refused
-    from hmz.reach import dial
+    from hmz.cli._internal.model import Refused
+    from hmz.cli._internal.reach import dial
     from hmz.sdk.client import Client
     from hmz.sdk.running import BACKING, backed
 
@@ -518,7 +535,7 @@ def summaries() -> dict[str, str]:
     Returns:
       Each command's summary by its name.
     """
-    from hmz.words import t
+    from hmz.cli._internal.words import t
 
     from . import tree
 
@@ -532,7 +549,7 @@ def summaries() -> dict[str, str]:
 
 def opens(humanize: Callable[..., Any]) -> int:
     """Opens the terminal interface as a frontend of this machine's controller."""
-    from hmz.reach import local
+    from hmz.cli._internal.reach import local
 
     from .output import Out
 
@@ -587,7 +604,7 @@ COMMANDS = {
 
 def _overview() -> int:
     """Prints concise help and installed plugin overview for bare `hmz`."""
-    from hmz.reach import connector as connector_bin
+    from hmz.cli._internal.reach import connector as connector_bin
 
     from .commands.help import top
 
@@ -607,7 +624,7 @@ def main(argv: list[str] | None = None) -> int:
       The command's exit status.
     """
     if argv is None:
-        from hmz import memory
+        from hmz.cli._internal import memory
 
         memory.withheld()
     arguments = sys.argv[1:] if argv is None else argv

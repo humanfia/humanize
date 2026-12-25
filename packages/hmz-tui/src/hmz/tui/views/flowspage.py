@@ -30,12 +30,12 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
+from hmz.tui._internal.words import t
 from hmz.tui.flows import menu, questions, shelf, wording
 from hmz.tui.pick.calls import LOCAL_DAEMON
 from hmz.tui.pick.flowsetup import declaration, declared_of, forget_declared, why_not
 from hmz.tui.pick.marks import bad, iffy
 from hmz.tui.shell import Hints, View
-from hmz.words import t
 
 from . import newepic
 
@@ -107,8 +107,8 @@ def _fetched(one: Flowverse) -> str:
     """
     from pathlib import Path
 
-    from hmz.model.verses import fetched_at
-    from hmz.places import data
+    from hmz.tui._internal.model.verses import fetched_at
+    from hmz.tui._internal.places import data
 
     source = one.source or shelf.source_of(one.url)
     if source not in (shelf.GIT, shelf.ARCHIVE):
@@ -739,7 +739,7 @@ class FlowsPage(Screen[None]):
         held = self._shelf.installs().get((verse, flow))
         if (held is not None and held.version == version) or self._refused():
             return
-        from hmz.model.verses import called
+        from hmz.tui._internal.model.verses import called
 
         self._does(
             t(
@@ -753,7 +753,7 @@ class FlowsPage(Screen[None]):
     @work
     async def _takes_away(self) -> None:
         """Uninstalls a flow or removes a flowverse, once asked whether to, by name."""
-        from hmz.model.verses import called
+        from hmz.tui._internal.model.verses import called
 
         if self._page == VERSES:
             one = self._flowverse(self._row())
@@ -789,7 +789,7 @@ class FlowsPage(Screen[None]):
     @work
     async def _adds(self) -> None:
         """Asks where a flowverse is and what to call it here, and fetches it."""
-        from hmz.model.verses import plain
+        from hmz.tui._internal.model.verses import plain
 
         said = await self._interface().push_screen_wait(questions.Fetches())
         if said is None:
@@ -834,7 +834,7 @@ class FlowsPage(Screen[None]):
 
     async def _done(self, how: Callable[[], str]) -> None:
         """Waits for what :meth:`_does` started, and says what came of it."""
-        from hmz.model.verses import plain
+        from hmz.tui._internal.model.verses import plain
 
         app = self._interface()
         try:

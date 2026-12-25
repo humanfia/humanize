@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from hmz.coganchor.machines import store
+from hmz.daemon._internal.model import machines
 from hmz.envdrivers import Check
 from hmz.envdrivers import Resources as Has
 from hmz.flows import EnvUnavailable
-from hmz.model import machines
 from hmz.runtime import Runtimes
 from hmz.runtime.doing.runtimes import Checked, Described, Discovered, checked
 from hmz.runtime.envdriving import finding, hosting

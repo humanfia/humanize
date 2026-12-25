@@ -24,6 +24,9 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor import nous
+from hmz.coganchor._internal.model.accounts import Provider
+from hmz.coganchor._internal.model.reflective import ReflectiveCommand, ReflectiveTool
+from hmz.coganchor._internal.rpc.errors import Code, RpcError
 from hmz.coganchor.agents import AcpAgentConfig
 from hmz.coganchor.agents.allowance import Allowance, Ledger
 from hmz.coganchor.agents.base import (
@@ -55,9 +58,6 @@ from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.opened import TargetError
 from hmz.coganchor.providers import at
-from hmz.model.accounts import Provider
-from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
-from hmz.rpc.errors import Code, RpcError
 from tests.support.coganchor.doubles_controller import controlled
 from tests.support.coganchor.doubles_core import (
     PromptGoal,

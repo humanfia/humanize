@@ -24,7 +24,7 @@ from .store import ENV, add, filled, find, ready, swaps, ways
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from hmz.model.accounts import Provider, Way
+    from hmz.coganchor._internal.model.accounts import Provider, Way
 
 __all__ = ["kept", "make", "signing", "way_of"]
 

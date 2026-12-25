@@ -189,7 +189,7 @@ def spawnable(argv: Sequence[str]) -> list[str]:
         spec["cog"] = cog
     # The controller this process reaches, whatever the spawned process's environment says:
     # an SDK may hand it another `TMPDIR`, or none.
-    from hmz.places import machine
+    from hmz.coganchor._internal.places import machine
 
     spec["machine"] = str(machine())
     return [sys.executable, "-Pm", "hmz.coganchor.launch", json.dumps(spec)]
@@ -659,7 +659,7 @@ def _refused() -> Generator[None]:
     An `OSError`, as `Popen` raises one: whoever starts or signals a launch handles it as it
     handles a command's, and none of the controller's protocol reaches it.
     """
-    from hmz.rpc import RpcError
+    from hmz.coganchor._internal.rpc import RpcError
 
     try:
         yield
@@ -749,7 +749,7 @@ def main(argv: Sequence[str]) -> int:
     (spec,) = argv
     said = json.loads(spec)
     if isinstance(at := said.get("machine"), str):
-        from hmz import places
+        from hmz.coganchor._internal import places
 
         places._INSTEAD["machine"] = Path(at)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     cog = said.get("cog")
@@ -772,7 +772,7 @@ def main(argv: Sequence[str]) -> int:
 
 
 if __name__ == "__main__":
-    from hmz import memory
+    from hmz.coganchor._internal import memory
 
     memory.withheld()
     sys.exit(main(sys.argv[1:]))

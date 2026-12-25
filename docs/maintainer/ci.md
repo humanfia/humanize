@@ -18,11 +18,11 @@ Three entrypoint workflows call it with a `mode` (`pr`, `main`, or `release`):
 | --- | --- | --- |
 | `plan` | validates `mode` and decides what the rest runs | always |
 | `pr-policy` | checks that the PR title follows Conventional Commits | always (on PRs) |
-| `static` | every pre-commit hook, the specs of `protocol/` through their validators, then the 11 Python wheels and sdists built as a release builds them and checked with `twine`, plus isolated-install verification (`hmz-sdk` without `hmz-daemon`/`hmz-coganchor`, default `hmz` without optional extras) | always |
+| `static` | every pre-commit hook, the specs of `protocol/` through their validators, then the 8 Python wheels and sdists built as a release builds them and checked with `twine`, plus isolated-install verification (`hmz-sdk` and `hmz-flowrt` standalone, default `hmz` without optional extras) | always |
 | `coganchor-debug (<os>)` | builds the debug `coganchor` once per system and writes its cache before any non-unit test shard starts | whenever a non-unit shard of `tests` runs |
 | `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time (`packages/<pkg>/tests/unit`), `pkg-<pkg>` (`packages/<pkg>/tests/integration`), and cross-package topics (`tests/integration/test_<topic>_*.py`). Four shards on Linux and two on macOS, laid out in `_suite.yml` by the time of each suite | that package, or what that suite's tests import; or, for every shard, `.github/scripts/build-coganchor-debug.sh` |
-| `js` | the web page and JS SDK modules, by `node --test` | `packages/hmz-web-ui/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
-| `vendor` | `packages/hmz-web-ui/static/vendor/` is what `packages/hmz-web-ui/vendor/` builds, byte for byte | either, `packages/hmz-web-ui/package.json`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
+| `js` | the web page and JS SDK modules, by `node --test` | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
+| `vendor` | `packages/hmz-web/src/hmz/web/static/vendor/` is what `packages/hmz-web/vendor/` builds, byte for byte | either, `packages/hmz-web/package.json`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
 | `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `packages/hmz/pyproject.toml`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
 | `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `packages/hmz-coganchor/`, the workspace's `Cargo.toml` or `Cargo.lock`, or `protocol/coganchor/node.proto` |
 | `landlock (<kernel>)` | the real Landlock ABI in QEMU: on Linux 5.15 that a fence on paths is refused; on 6.8, 6.10, 6.12 and 7.1 its path (truncation included), TCP, signal and abstract Unix socket behaviour | never: `main` and `release` modes only |
@@ -30,7 +30,7 @@ Three entrypoint workflows call it with a `mode` (`pr`, `main`, or `release`):
 
 In `pr-check.yml`, `plan` reads the filters written in `_suite.yml`: a job runs only where the
 change could alter its result. `pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`,
-a file directly in `packages/hmz-core/src/hmz/`, `tests/support/homes.py`, `tests/support/integration.py`,
+`tests/support/homes.py`, `tests/support/integration.py`,
 or root `conftest.py` run every package and topic. A change to `_suite.yml` runs a job only where it changed that
 job's own definition (its `if` aside), and every job where it changed the `env`, `permissions`
 or inputs all of them share; its filters run nothing but the `core` topic, whose

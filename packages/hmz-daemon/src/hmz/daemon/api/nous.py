@@ -12,13 +12,13 @@ import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-from hmz.model.nous import Nous
-from hmz.rpc import Code, RpcError
+from hmz.daemon._internal.model.nous import Nous
+from hmz.daemon._internal.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from hmz.rpc import Handler
+    from hmz.daemon._internal.rpc import Handler
 
 __all__ = ["METHODS", "check", "clear", "listed", "rename", "scan", "scans", "write"]
 
@@ -151,7 +151,7 @@ def scans() -> None:
     On a thread of its own, one harness at a time, so that nothing the daemon serves waits
     on it; the setting `scan_harnesses` set to `false` turns it off.
     """
-    from hmz import settings
+    from hmz.daemon._internal import settings
 
     if not settings.switch(SCAN, otherwise=True):
         return

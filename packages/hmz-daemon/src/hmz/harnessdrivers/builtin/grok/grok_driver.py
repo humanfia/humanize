@@ -16,6 +16,7 @@ import os
 import urllib.parse
 from typing import TYPE_CHECKING
 
+from hmz.daemon._internal.model.accounts import Asked, Model, Way
 from hmz.harnessdrivers import (
     Adoption,
     Flowing,
@@ -27,7 +28,6 @@ from hmz.harnessdrivers import (
 )
 from hmz.harnessdrivers.builtin.claude.claude_profile import CLAUDE_HOOK_HANDLER
 from hmz.harnessdrivers.engine import mapping
-from hmz.model.accounts import Asked, Model, Way
 
 from . import hosted, reader
 from .agent import GrokBuildAgent, GrokBuildAgentConfig

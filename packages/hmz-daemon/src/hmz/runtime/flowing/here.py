@@ -32,8 +32,8 @@ import threading
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
+from hmz.daemon._internal.places import state
 from hmz.flows import EnvDriverKind, EnvError, EnvUnavailable, TempCloneBusy
-from hmz.places import state
 
 from .environing import (
     GPU_QUERY,

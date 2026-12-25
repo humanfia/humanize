@@ -30,6 +30,7 @@ import signal
 import sys
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.cli._internal.words import t
 from hmz.cli.tree import (
     REFUSED,
     WORKSPACE,
@@ -43,7 +44,6 @@ from hmz.cli.tree import (
     table,
     workspace,
 )
-from hmz.words import t
 
 from ._aside import ASIDE
 

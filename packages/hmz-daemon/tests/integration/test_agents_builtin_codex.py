@@ -29,6 +29,9 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.base import KEEPING
 from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.machines import AnchoredConfig
+from hmz.daemon._internal.model.accounts import Model
+from hmz.daemon._internal.model.budget import Billing, Counting, Strictness
+from hmz.daemon._internal.model.nous import Graph, Node, Nous
 from hmz.harnessdrivers.builtin.codex.agent import (
     CodexAgent,
     CodexSession,
@@ -36,9 +39,6 @@ from hmz.harnessdrivers.builtin.codex.agent import (
     turning,
 )
 from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
-from hmz.model.accounts import Model
-from hmz.model.budget import Billing, Counting, Strictness
-from hmz.model.nous import Graph, Node, Nous
 from tests.support import standing
 from tests.support.coganchor.doubles_controller import controlled
 from tests.support.coganchor.doubles_u4 import Process, Spawner, fenceable, offering
@@ -2527,11 +2527,11 @@ def test_a_path_is_not_a_command(
 def test_goal_fallback_skips_accounted_codex(
     server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from hmz.daemon._internal.model.accounts import Provider
     from hmz.harnessdrivers.builtin.claude.claude_agent import (
         ClaudeCodeAgent,
         ClaudeCodeAgentConfig,
     )
-    from hmz.model.accounts import Provider
 
     gateway = Provider(
         cli="codex",

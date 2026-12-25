@@ -43,9 +43,9 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
    release runs at a time, queued in its own concurrency group rather than waiting on
    `full-check.yml`.
 3. **builds**: `coganchor` for Linux and macOS on x86-64 and arm64; wheels and sdists for all
-   11 Python packages under `packages/` (embedding the four `coganchor` binaries only in
-   `hmz-coganchor`, `@humanfia/hmz-web-ui` only in `hmz-web`, and `protocol/daemon/openrpc.json` in
-   `hmz-core`, all checked with `twine check --strict`); and the attested apps,
+   8 Python packages under `packages/` (embedding the four `coganchor` binaries only in
+   `hmz-coganchor`, `hmz-web`'s bundled frontend in `hmz-web`, and `protocol/daemon/openrpc.json` in
+   `hmz-daemon`, all checked with `twine check --strict`); and the attested apps,
    `humanize-X.Y.Z-macos-universal.dmg` and `humanize-X.Y.Z-windows-x64-setup.exe`, with their
    updates.
 4. **assemble**: every file of the GitHub release, `latest.json` checked against the version,
@@ -134,10 +134,9 @@ A run uses the `publish.yml` and `.github/scripts/` of the commit it releases, s
 before a change to either needs those commits backported in a pull request against `release/X.Y`.
 
 **Checking the package without releasing**: copy in what `publish.yml` copies
-(`rm -rf packages/hmz-web/src/hmz/web/static && cp -R packages/hmz-web-ui/static packages/hmz-web/src/hmz/web/static`
-and `cp protocol/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/`), build the workspace packages
+(`cp protocol/daemon/openrpc.json packages/hmz-daemon/src/hmz/daemon/_internal/rpc/`), build the workspace packages
 with `uv build --all-packages --no-sources`, then check with
-`uvx --find-links dist --from hmz hmz version`, and remove both copies again.
+`uvx --find-links dist --from hmz hmz version`, and remove the staged copy again.
 
 ## Yanking
 

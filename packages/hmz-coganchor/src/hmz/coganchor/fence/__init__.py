@@ -464,7 +464,7 @@ def _private_paths() -> Iterable[str]:
       OSError: Where one of a private daemon's could not be looked at
         (:func:`hmz.places.private_roots`): the stores a fence keeps out are not guessed at.
     """
-    from hmz.places import private_roots
+    from hmz.coganchor._internal.places import private_roots
 
     private: list[tuple[str, Path]] = []
     for kind, root, error in private_roots():
@@ -492,7 +492,7 @@ def stores() -> tuple[str, ...]:
     Returns:
       Their paths, each once.
     """
-    from hmz.places import machine_path, private_roots
+    from hmz.coganchor._internal.places import machine_path, private_roots
 
     # One of a private daemon's that could not be looked at as well: whoever judges tells.
     private = [(kind, root) for kind, root, _ in private_roots()]
@@ -507,7 +507,7 @@ def _roots(private: Iterable[tuple[str, Path]]) -> list[tuple[str, Path]]:
     Args:
       private: Those a private daemon of this process keeps (:func:`hmz.places.private_roots`).
     """
-    from hmz.places import cache, config, data, former_homes, state
+    from hmz.coganchor._internal.places import cache, config, data, former_homes, state
 
     roots = [
         ("config", config()),
@@ -1379,7 +1379,7 @@ def natives() -> frozenset[str]:
 
 def _sandbox() -> dict[str, Any]:
     """`sandbox` out of this machine's settings, or nothing where it is not a mapping."""
-    from hmz import settings
+    from hmz.coganchor._internal import settings
 
     said = settings.read().get("sandbox")
     return cast("dict[str, Any]", said) if isinstance(said, dict) else {}

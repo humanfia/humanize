@@ -39,13 +39,13 @@ import pytest
 import hmz.coganchor.backends
 import hmz.coganchor.models
 import hmz.runtime.flowing.verses
-from hmz import telemetry
+from hmz.daemon._internal import telemetry
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator
 
+    from hmz.daemon._internal.model.accounts import Model
     from hmz.daemon.private import Private
-    from hmz.model.accounts import Model
 
 #: Asking a backend what it runs, kept so that `asking` can give it back.
 _ASKS = hmz.coganchor.models.ask
@@ -441,6 +441,10 @@ def _humanize_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{tmp_path / 'no-github'}/.insteadOf")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
     telemetry.again()
+    for mod_name in ("hmz.sdk._internal.telemetry", "hmz.tui._internal.telemetry"):
+        mod = sys.modules.get(mod_name)
+        if mod is not None and hasattr(mod, "again"):
+            mod.again()
 
 
 @pytest.fixture(autouse=True)
@@ -617,7 +621,7 @@ def _sockets(_temporary: Path) -> Iterator[Path]:
     A fence that writes `/tmp` is then refused by Landlock while a machine directory is in it,
     which `apart` reads as it does of the homes: `HMZ_TEST_HOMES` names a short place apart.
     """
-    from hmz.reach.unix import LONGEST
+    from hmz.daemon._internal.reach.unix import LONGEST
 
     if len(os.fsencode(_temporary)) + _SOCKET_TAIL <= LONGEST:
         yield _temporary
@@ -982,9 +986,9 @@ def daemon(_machine_temp: None, _humanize_home: None) -> Iterator[Private]:
     """
     import socket
 
-    from hmz import where
+    from hmz.daemon._internal import where
+    from hmz.daemon._internal.rpc import PROTOCOL
     from hmz.daemon.private import Private
-    from hmz.rpc import PROTOCOL
     from hmz.runtime import Holding
 
     at = where.at()

@@ -10,11 +10,17 @@ requires-python = ">=3.13"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
-    "hmz-core",
+    "cryptography>=49",
+    "pydantic>=2.13.5",
     "pyfiglet>=1.0",
     "pyte>=0.8.2",
+    "pyyaml>=6.0.3",
     "rich>=15",
+    "semver>=3.0.4",
+    "sentry-sdk>=2.71.0",
     "textual[syntax]>=8.2.8",
+    "tomlkit>=0.15.1",
+    "typing-extensions>=4.13",
 ]
 
 [project.entry-points."hmz.commands"]

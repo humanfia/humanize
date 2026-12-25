@@ -20,9 +20,18 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 import pytest
 from jsonschema import Draft7Validator, ValidationError
 
+from hmz.daemon._internal.places import config
+from hmz.daemon._internal.rpc import (
+    PROTOCOL,
+    Call,
+    Dispatcher,
+    Peer,
+    RpcError,
+    admit,
+    document,
+    hello,
+)
 from hmz.daemon.methods import families as daemon_families
-from hmz.places import config
-from hmz.rpc import PROTOCOL, Call, Dispatcher, Peer, RpcError, admit, document, hello
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -308,7 +317,7 @@ def test_req_daemon_009_deprecated_runtimes_alias_forwarding(
 # INV-DAEMON-004
 def test_inv_daemon_004_opt_in_auto_default_pbt() -> None:
     """INV-DAEMON-004 (PBT, 120 trials): omitted/non-true auto never opts into auto-selection."""
-    from hmz.settings import machines_in
+    from hmz.daemon._internal.settings import machines_in
 
     rng = random.Random(20261224)  # noqa: S311
     alphabet = string.ascii_lowercase + string.digits

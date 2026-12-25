@@ -7,25 +7,25 @@ from unittest import mock
 
 import pytest
 
-import hmz.reach.daemons
-import hmz.reach.local
-import hmz.rpc.pipe
-from hmz import where
+import hmz.sdk._internal.reach.daemons as _hmz_reach_daemons
+import hmz.sdk._internal.reach.local as _hmz_reach_local
+import hmz.sdk._internal.rpc.pipe as _hmz_rpc_pipe
+from hmz.sdk._internal import where
 from hmz.sdk.client import Client
 
 
 def test_the_client_is_the_one_every_frontend_holds() -> None:
-    assert issubclass(Client, hmz.reach.daemons.Client)
+    assert issubclass(Client, _hmz_reach_daemons.Client)
 
 
 @pytest.fixture
 def reached(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     """Starting the daemon, its socket and a session over it, each a stand-in."""
     held = mock.Mock()
-    monkeypatch.setattr(hmz.reach.local, "start", held.start)
+    monkeypatch.setattr(_hmz_reach_local, "start", held.start)
     monkeypatch.setattr(where, "at", held.at)
     monkeypatch.setattr(where, "connects", held.connects)
-    monkeypatch.setattr(hmz.rpc.pipe, "SocketPipe", held.pipe)
+    monkeypatch.setattr(_hmz_rpc_pipe, "SocketPipe", held.pipe)
     monkeypatch.setattr(Client, "over", held.over)
     return held
 

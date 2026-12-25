@@ -61,9 +61,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.coganchor._internal.model.accounts import AUTO
 from hmz.coganchor.beneath import Resolved
 from hmz.coganchor.launch import popen
-from hmz.model.accounts import AUTO
 
 from .background import BackgroundWait
 from .base import AgentBase, SessionBase, _within
@@ -1425,8 +1425,8 @@ class AcpAgent(AgentBase):
         """
         if fence.online or fence.hosts:
             return ""
-        from hmz import settings
         from hmz.coganchor import backends
+        from hmz.coganchor._internal import settings
 
         cli = getattr(self.config, "cli", "") or self.backend
         if backends.declared(cli)[0]:

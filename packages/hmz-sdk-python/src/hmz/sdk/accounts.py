@@ -14,8 +14,8 @@ import contextlib
 import os
 from typing import TYPE_CHECKING
 
-from hmz.model import Refused
-from hmz.model.accounts import overdue
+from hmz.sdk._internal.model import Refused
+from hmz.sdk._internal.model.accounts import overdue
 
 from .families.accounts import Account
 from .families.flows import Model

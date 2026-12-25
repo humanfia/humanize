@@ -31,7 +31,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from hmz.places import machine
+from hmz.daemon._internal.places import machine
 from hmz.runtime.epic import BACKED, chatted, journal, note
 from hmz.runtime.exporting import MANIFEST, placed, plain, unpacked
 from hmz.runtime.settings import Settings

@@ -20,8 +20,9 @@ from rich.markup import escape
 from rich.padding import Padding
 from textual import work
 
-from hmz.model.agents import NativeCommand, written
-from hmz.model.figures import short
+from hmz.tui._internal.model.agents import NativeCommand, written
+from hmz.tui._internal.model.figures import short
+from hmz.tui._internal.words import t
 from hmz.tui.asking import Asks, blocks, fields, summary
 from hmz.tui.envs.model import used
 from hmz.tui.envs.pages import opens_env
@@ -30,7 +31,6 @@ from hmz.tui.monitoring.model import BoardSeen
 from hmz.tui.pick.calls import _UNREACHED, LOCAL_DAEMON, _rpc, remotes
 from hmz.tui.pick.runs import ran_of
 from hmz.tui.selecting import Transcript
-from hmz.words import t
 
 from .prompt import _PREFERS, _SAID, _YOU, _Prompt
 from .state import _DOT, _HOME, _OUTWORLDER, _escaped, _RunSeen
@@ -39,8 +39,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from typing import Any
 
-    from hmz.model.epics import Ran
-    from hmz.reach.link import Link
+    from hmz.tui._internal.model.epics import Ran
+    from hmz.tui._internal.reach.link import Link
 
 __all__ = ["_Hosts"]
 
@@ -181,10 +181,10 @@ class _Hosts(_Prompt):
           The link, attached as an interface.
         """
         if afar is not None:
-            from hmz.reach.link import remote
+            from hmz.tui._internal.reach.link import remote
 
             return remote(remotes(), afar[0], afar[1], slot, figures=True)
-        from hmz.reach.local import attach
+        from hmz.tui._internal.reach.local import attach
 
         return attach("tui", workspace=there or Path.cwd(), slot=slot, figures=True)
 
@@ -1230,7 +1230,7 @@ class _Hosts(_Prompt):
         Args:
           task: Its first message, or the message that carries it on, already on the screen.
         """
-        from hmz import where
+        from hmz.tui._internal import where
 
         resume, self._continuing = self._continuing, None
         if resume is None and self._chat_runs is None:
@@ -1466,7 +1466,7 @@ class _Hosts(_Prompt):
             return self._web[1]
         from urllib.parse import quote
 
-        from hmz.places import state
+        from hmz.tui._internal.places import state
 
         # `<state>/web-port`, as the last `hmz web` here wrote it.
         try:

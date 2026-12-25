@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from hmz.coganchor import backends
 
 if TYPE_CHECKING:
-    from hmz.model.accounts import Provider
+    from hmz.coganchor._internal.model.accounts import Provider
 
 __all__ = ["credentials", "prefix", "spelled"]
 

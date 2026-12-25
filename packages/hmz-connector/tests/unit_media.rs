@@ -5,12 +5,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use hmz_connector::net::Secret;
+use hmz_connector::net::psk;
 use hmz_connector::p2p::board::{self, Board};
 use hmz_connector::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
 use hmz_connector::p2p::racing::{Serving, dial};
 use hmz_connector::route::{Route, parse_host_port};
-use hmz_net::Secret;
-use hmz_net::psk;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{Mutex, Notify};
 

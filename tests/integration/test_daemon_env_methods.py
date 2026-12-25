@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import where
-from hmz.reach.local import host
-from hmz.rpc import PROTOCOL, Lines, encode
+from hmz.daemon._internal import where
+from hmz.daemon._internal.reach.local import host
+from hmz.daemon._internal.rpc import PROTOCOL, Lines, encode
 from tests.support.doubles_daemon import WAITS, hosting, project, until, written
 
 if TYPE_CHECKING:

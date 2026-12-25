@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePath
 from typing import IO, TYPE_CHECKING, Any
 
-from hmz.model.figures import KINDS
+from hmz.coganchor._internal.model.figures import KINDS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence

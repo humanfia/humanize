@@ -19,15 +19,15 @@ from urllib.parse import unquote
 
 from textual.widgets import Label
 
-from hmz.model.figures import lasting, money, thousands
-from hmz.words import t
+from hmz.tui._internal.model.figures import lasting, money, thousands
+from hmz.tui._internal.words import t
 
 from .calls import _ASKING, _READING, LOCAL_DAEMON, _idem, _rpc, _session
 from .flowsetup import named_as
 from .form import Form, Question
 
 if TYPE_CHECKING:
-    from hmz.model.epics import Ran
+    from hmz.tui._internal.model.epics import Ran
 
 __all__ = [
     "RESUMES",
@@ -324,7 +324,7 @@ class Exporting(Form[str]):
 
     def asked(self) -> list[Question]:
         """Where it goes."""
-        from hmz.model.epics import BUNDLE
+        from hmz.tui._internal.model.epics import BUNDLE
 
         return [
             Question(
@@ -387,7 +387,7 @@ class ImportingEpic(Form[str]):
 
     def asked(self) -> list[Question]:
         """Which file."""
-        from hmz.model.epics import BUNDLE
+        from hmz.tui._internal.model.epics import BUNDLE
 
         return [
             Question(
@@ -521,7 +521,7 @@ def _lands_at(name: str, to: str) -> Path:
     Raises:
       RuntimeError: If it starts from a home directory there is not.
     """
-    from hmz.model.epics import BUNDLE
+    from hmz.tui._internal.model.epics import BUNDLE
 
     asked = Path(to).expanduser().absolute()
     # A trailing separator as well as a directory that is already there: `out/` where `out/`
@@ -642,8 +642,8 @@ def ran_of(said: Mapping[str, Any]) -> Ran:
     Returns:
       The run.
     """
-    from hmz.model.epics import FLOW, Called, Drove, Session
-    from hmz.model.epics import Ran as Run
+    from hmz.tui._internal.model.epics import FLOW, Called, Drove, Session
+    from hmz.tui._internal.model.epics import Ran as Run
 
     def text(one: Mapping[str, Any], key: str) -> str:
         return str(one.get(key) or "")

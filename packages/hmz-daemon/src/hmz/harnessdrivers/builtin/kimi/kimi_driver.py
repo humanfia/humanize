@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from hmz.daemon._internal.model.accounts import Asked, Model, Way
 from hmz.harnessdrivers import (
     Adoption,
     Flowing,
@@ -31,7 +32,6 @@ from hmz.harnessdrivers import (
     Tallying,
 )
 from hmz.harnessdrivers.engine import loaded, mapping, rungs
-from hmz.model.accounts import Asked, Model, Way
 
 from . import kimi_traces
 from .kimi_agent import KimiCodeCLIAgent, KimiCodeCLIAgentConfig

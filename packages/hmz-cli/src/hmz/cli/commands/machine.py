@@ -12,8 +12,8 @@ import argparse
 import json
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.cli._internal.words import t
 from hmz.cli.tree import Arg, Command, Example, Exit, Field, table, whole
-from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence

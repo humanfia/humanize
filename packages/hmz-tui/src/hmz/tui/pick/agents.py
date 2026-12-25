@@ -15,11 +15,11 @@ from textual import on, work
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.model.accounts import SWARM
-from hmz.model.accounts import written as effort_written
-from hmz.model.agents import Runs, parted
+from hmz.tui._internal.model.accounts import SWARM
+from hmz.tui._internal.model.accounts import written as effort_written
+from hmz.tui._internal.model.agents import Runs, parted
+from hmz.tui._internal.words import t
 from hmz.tui.dropdown import Value
-from hmz.words import t
 
 from .accounts import (
     _CLI,
@@ -41,8 +41,8 @@ if TYPE_CHECKING:
 
     from textual.app import App
 
-    from hmz.model.accounts import Model
-    from hmz.model.flows import AgentRole
+    from hmz.tui._internal.model.accounts import Model
+    from hmz.tui._internal.model.flows import AgentRole
 
     from .accounts import Kept
     from .sheet import Action

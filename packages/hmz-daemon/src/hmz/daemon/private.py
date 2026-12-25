@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from hmz.rpc import Call, Pipe
+    from hmz.daemon._internal.rpc import Call, Pipe
     from hmz.runtime import Holding
 
 __all__ = ["Private"]
@@ -61,9 +61,9 @@ class _Held(Hosts):
     ) -> Hosted:
         """Holds a host on a thread of this process, and links it; `env` is the process's."""
         del env
+        from hmz.daemon._internal.rpc import Peer
+        from hmz.daemon._internal.rpc.pipe import SocketPipe
         from hmz.daemon.carrying import serves
-        from hmz.rpc import Peer
-        from hmz.rpc.pipe import SocketPipe
         from hmz.runtime import Host
 
         ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -130,7 +130,7 @@ class Private(Router):
 
     def paired(self) -> Pipe:
         """A trusted session's pipe to this daemon, over a socket pair: the client's end."""
-        from hmz.rpc.pipe import SocketPipe
+        from hmz.daemon._internal.rpc.pipe import SocketPipe
 
         ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
         self.admit(SocketPipe(theirs, trusted=True))

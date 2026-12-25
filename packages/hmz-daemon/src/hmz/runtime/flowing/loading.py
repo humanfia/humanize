@@ -55,6 +55,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
+from hmz.daemon._internal.model.verses import AT, split
 from hmz.flows import (
     FlowDefinitionError,
     FlowException,
@@ -62,7 +63,6 @@ from hmz.flows import (
     FlowNotFound,
     FlowRefError,
 )
-from hmz.model.verses import AT, split
 
 from .engine import FlowImpl, current
 from .finding import ENTRY, placed
@@ -916,8 +916,8 @@ def located(flow: object) -> str | None:
         function, one of `__main__`, with no file or in no flow's directory -- one whose
         `hmz.toml` cannot be read or is no flow's, and one it declares no entry point of.
     """
-    from hmz.model import Refused
-    from hmz.places import imported_from
+    from hmz.daemon._internal.model import Refused
+    from hmz.daemon._internal.places import imported_from
 
     if type(flow) is not FlowImpl:
         return None
@@ -1158,7 +1158,7 @@ _FETCHING_LOCK = threading.Lock()
 
 def _pins(url: str) -> Path:
     """Where the checkouts of one repository, one per commit, are kept."""
-    from hmz.places import machine
+    from hmz.daemon._internal.places import machine
 
     return (
         machine() / "pinned" / hashlib.blake2b(url.encode(), digest_size=8).hexdigest()

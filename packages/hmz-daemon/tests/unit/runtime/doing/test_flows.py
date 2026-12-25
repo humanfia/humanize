@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.model import verses as model_verses
-from hmz.model.verses import LOCAL, USER
+from hmz.daemon._internal.model import verses as model_verses
+from hmz.daemon._internal.model.verses import LOCAL, USER
 from hmz.runtime import Flows, Flowverses, flowing
 from hmz.runtime.flowing import index, verses
 

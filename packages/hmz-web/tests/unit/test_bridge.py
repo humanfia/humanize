@@ -11,7 +11,7 @@ import secrets
 import threading
 from typing import TYPE_CHECKING
 
-import hmz.reach
+import hmz.web._internal.reach as _hmz_reach
 from hmz.web.bridge import WebSocket, rpc
 from tests.support import held
 
@@ -116,7 +116,7 @@ def test_what_either_end_says_is_held_no_longer_than_it_is_carried_and_never_log
     def dialled(*_said: object, **_named: object) -> _Daemon:
         return daemon
 
-    monkeypatch.setattr(hmz.reach, "dial", dialled)
+    monkeypatch.setattr(_hmz_reach, "dial", dialled)
     # Every logger enabled down to DEBUG, as a program may set it.
     caplog.set_level(logging.DEBUG)
     request = _Request()
@@ -161,7 +161,7 @@ def test_what_the_page_said_is_let_go_of_once_the_carrying_stops_short_of_it(
     def dialled(*_said: object, **_named: object) -> _Daemon:
         return daemon
 
-    monkeypatch.setattr(hmz.reach, "dial", dialled)
+    monkeypatch.setattr(_hmz_reach, "dial", dialled)
     request = _Request()
     socket_ = WebSocket.accepted(request, {})  # pyright: ignore[reportArgumentType]
     assert socket_ is not None

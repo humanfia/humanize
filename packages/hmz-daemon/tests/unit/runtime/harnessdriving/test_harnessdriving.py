@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor import harnessed
-from hmz.places import cache, data
+from hmz.daemon._internal.places import cache, data
 from hmz.runtime import harnessdriving
 from hmz.runtime.envdriving import site
 from hmz.runtime.flowing.manifest import (

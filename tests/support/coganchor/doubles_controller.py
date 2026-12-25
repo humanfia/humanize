@@ -20,7 +20,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from hmz.coganchor import controller
-from hmz.rpc.errors import Code, RpcError
+from hmz.coganchor._internal.rpc.errors import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable

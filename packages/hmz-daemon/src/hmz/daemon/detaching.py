@@ -23,7 +23,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from hmz.places import location_environment
+from hmz.daemon._internal.places import location_environment
 
 __all__ = ["path_kept_absolute", "settles"]
 

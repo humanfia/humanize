@@ -16,9 +16,9 @@ from unittest import mock
 import pytest
 
 from hmz.coganchor.agents import BetweenTurns
+from hmz.daemon._internal.model import Refused
+from hmz.daemon._internal.rpc import PROTOCOL
 from hmz.flows import BudgetExceeded, FlowNotFound
-from hmz.model import Refused
-from hmz.rpc import PROTOCOL
 from hmz.runtime import Host, flowing
 from hmz.runtime.doing import hosting
 from hmz.runtime.doing.hosting import record
@@ -2774,7 +2774,7 @@ def test_an_aside_about_an_earlier_runs_session_is_kept_apart_until_it_closes(
     host: Host,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from hmz import places
+    from hmz.daemon._internal import places
 
     made = Recalling(forking_fails=forking_fails)
     _recalling(monkeypatch, made)
@@ -2797,7 +2797,7 @@ def test_an_aside_about_an_earlier_runs_session_is_kept_apart_until_it_closes(
 def test_an_aside_that_cannot_be_opened_leaves_nothing_behind(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import places
+    from hmz.daemon._internal import places
 
     _recalling(monkeypatch, Recalling(refuses=OSError("no claude here")))
 
@@ -2812,7 +2812,7 @@ def test_an_aside_that_cannot_be_opened_leaves_nothing_behind(
 def test_a_fresh_aside_about_a_live_session_is_kept_apart_from_the_runs_sessions(
     host: Host, where: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz import places
+    from hmz.daemon._internal import places
 
     _unflowing(monkeypatch)
     alice = Told(host, "alice")

@@ -32,9 +32,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.atomic import synced
-from hmz.model.budget import Counting
-from hmz.model.epics import Liveness
+from hmz.daemon._internal.atomic import synced
+from hmz.daemon._internal.model.budget import Counting
+from hmz.daemon._internal.model.epics import Liveness
 
 from .replay import LOST, framed
 from .spend import Spent, dollars, owed
@@ -1126,7 +1126,7 @@ def claims(epic: Path, name: str) -> bool:
     Raises:
       OSError: Where the claim cannot be made.
     """
-    from hmz import atomic
+    from hmz.daemon._internal import atomic
 
     try:
         atomic.creates(epic / TAKEN, f"{name}\n", mode=0o600)

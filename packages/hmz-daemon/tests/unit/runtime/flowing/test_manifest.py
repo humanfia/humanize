@@ -113,7 +113,7 @@ def write(archive: Path, files: Mapping[str, bytes]) -> Path:
 @pytest.fixture(autouse=True)
 def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     kept = tmp_path / "cache"
-    monkeypatch.setattr("hmz.places.cache", lambda: kept)
+    monkeypatch.setattr("hmz.daemon._internal.places.cache", lambda: kept)
     return kept
 
 

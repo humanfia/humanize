@@ -33,12 +33,12 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.allowance import MILLION, Allowance, Ledger
 from hmz.coganchor.fence import Fence
+from hmz.daemon._internal.model.budget import Billing, Counting
+from hmz.daemon._internal.model.chat import resolve
 from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
-from hmz.model.budget import Billing, Counting
-from hmz.model.chat import resolve
 from tests.support.daemon.agents_helpers import CLAUDE
 from tests.support.doubles_agents import Standins, kinds, standins
 from tests.support.homes import setting

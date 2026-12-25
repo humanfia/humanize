@@ -14,8 +14,8 @@ harness's name -- an added CLI's among them -- is no virtual nous.
 
 from __future__ import annotations
 
-from hmz.model.agents import Runs, written
-from hmz.model.agents import read_back as _read_back
+from hmz.daemon._internal.model.agents import Runs, written
+from hmz.daemon._internal.model.agents import read_back as _read_back
 
 __all__ = ["Runs", "read_back", "written"]
 

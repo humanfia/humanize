@@ -12,7 +12,7 @@ import contextlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from hmz.model.notices import KINDS
+from hmz.sdk._internal.model.notices import KINDS
 
 from . import Family, Subscription
 
@@ -150,7 +150,7 @@ class Notices(Family):
         Raises:
           ConnectionError: Once the session has ended, with nothing more to hear.
         """
-        from hmz.model import Refused
+        from hmz.sdk._internal.model import Refused
 
         heard, last = self._subscribed(after)
         if after is None:

@@ -7,8 +7,8 @@ from typing import Any, Self
 
 import pytest
 
-from hmz.model import Refused
-from hmz.model.nous import Graph, Node, Nous
+from hmz.sdk._internal.model import Refused
+from hmz.sdk._internal.model.nous import Graph, Node, Nous
 from hmz.sdk.families.nous import Nous as Family
 from hmz.sdk.nous import NousBook
 

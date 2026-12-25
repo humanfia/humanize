@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 import pytest
 from textual.app import App
 
-from hmz.model.watching import Figures
 from hmz.tui import Humanize
+from hmz.tui._internal.model.watching import Figures
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.monitoring.sheets import Details, Halts
 from tests.support.doubles_tui import (

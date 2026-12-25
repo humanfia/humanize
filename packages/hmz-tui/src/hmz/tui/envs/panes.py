@@ -16,8 +16,8 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
+from hmz.tui._internal.words import t
 from hmz.tui.shell import Zone
-from hmz.words import t
 
 from .editor import Editing
 from .model import _DOT, _STAGED, CHUNK, _sized

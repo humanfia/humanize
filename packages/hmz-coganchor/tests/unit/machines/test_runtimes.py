@@ -7,7 +7,18 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import settings
+from hmz.coganchor._internal import settings
+from hmz.coganchor._internal.model.machines import (
+    APPLE_CONTAINER,
+    DOCKER,
+    IMPORTED,
+    SLURM,
+    SSH,
+    SWARM,
+    TYPED,
+    Runtime,
+    new,
+)
 from hmz.coganchor.machines.store import (
     add,
     daemon_of,
@@ -23,17 +34,6 @@ from hmz.coganchor.machines.store import (
     write,
 )
 from hmz.coganchor.transport import Endpoint
-from hmz.model.machines import (
-    APPLE_CONTAINER,
-    DOCKER,
-    IMPORTED,
-    SLURM,
-    SSH,
-    SWARM,
-    TYPED,
-    Runtime,
-    new,
-)
 
 if TYPE_CHECKING:
     from pathlib import Path

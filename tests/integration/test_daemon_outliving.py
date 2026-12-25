@@ -18,14 +18,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import where
 from hmz.daemon import carrying, linked
+from hmz.daemon._internal import where
+from hmz.daemon._internal.reach import local
+from hmz.daemon._internal.reach.pipes import StreamPipe
+from hmz.daemon._internal.rpc import PROTOCOL, Peer, hello
 from hmz.daemon.routing import Router
-from hmz.model import Refused
-from hmz.reach import local
-from hmz.reach.pipes import StreamPipe
-from hmz.rpc import PROTOCOL, Peer, hello
 from hmz.runtime import Holding, Host, epic
+from hmz.sdk import Refused
 from hmz.sdk.client import Client
 from tests.support.doubles_core import AGENT
 from tests.support.doubles_daemon import (

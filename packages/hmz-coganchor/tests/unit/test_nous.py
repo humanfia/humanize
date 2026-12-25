@@ -9,10 +9,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz import settings
 from hmz.coganchor import backends, nous, prices
-from hmz.coganchor.nous import Run, Wait
-from hmz.model.nous import (
+from hmz.coganchor._internal import settings
+from hmz.coganchor._internal.model.nous import (
     ANY,
     DEFAULT,
     POLICIES,
@@ -25,6 +24,7 @@ from hmz.model.nous import (
     named,
     shown,
 )
+from hmz.coganchor.nous import Run, Wait
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence

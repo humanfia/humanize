@@ -11,16 +11,16 @@ from typing import TYPE_CHECKING
 
 from rich.markup import escape
 
+from hmz.tui._internal.words import t
 from hmz.tui.pick.flowsetup import spent, why_not
 from hmz.tui.pick.marks import _INFORCE, _shade, bad, iffy
-from hmz.words import t
 
 from .shelf import GIT, newer, source_of
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from hmz.model.budget import Budget
+    from hmz.tui._internal.model.budget import Budget
 
     from .shelf import Flowverse, Index, Installed, Listed, Shelf, Skipped, Version
 

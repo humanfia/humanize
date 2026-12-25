@@ -41,7 +41,7 @@ class Store:
 
 def store(monkeypatch: pytest.MonkeyPatch, held: dict[str, Any] | None = None) -> Store:
     """Puts a :class:`Store` where `hmz.settings` is read and written."""
-    from hmz import settings
+    from hmz.daemon._internal import settings
 
     made = Store(held)
     monkeypatch.setattr(settings, "read", made.read)

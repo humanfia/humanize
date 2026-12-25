@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
+from hmz.daemon._internal.rpc import RpcError
 from hmz.daemon.api import runtimes
-from hmz.rpc import RpcError
 
 
 @dataclass(frozen=True)

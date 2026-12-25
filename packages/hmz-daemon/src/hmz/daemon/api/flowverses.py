@@ -14,12 +14,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from hmz.rpc import Code, RpcError
+from hmz.daemon._internal.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from hmz.rpc import Call, Handler
+    from hmz.daemon._internal.rpc import Call, Handler
 
 __all__ = ["METHODS", "changed", "fetches", "index", "indexed", "listed"]
 
@@ -95,7 +95,7 @@ def listed(hmz: Any) -> dict[str, Any]:
 
 def _installed(one: Any) -> dict[str, Any]:
     """One installed flow, as `installed` lists it: what it is called and what it came from."""
-    from hmz.model.verses import plain
+    from hmz.daemon._internal.model.verses import plain
 
     return {
         "flow": one.called,
@@ -115,7 +115,7 @@ def index(hmz: Any, name: str) -> dict[str, Any]:
     Raises:
       RpcError: 404, if there is no such flowverse.
     """
-    from hmz.model.verses import plain
+    from hmz.daemon._internal.model.verses import plain
 
     verses = hmz.flows.verses
     one = verses.find(name)

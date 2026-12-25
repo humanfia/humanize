@@ -21,7 +21,7 @@ from textual.widget import Widget
 from textual.widgets import Static
 
 from hmz.tui import humanfia
-from hmz.words import t
+from hmz.tui._internal.words import t
 
 from .model import _decoded, _encoded
 from .panes import Pane

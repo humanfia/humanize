@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from hmz import places
 from hmz.coganchor import beneath
+from hmz.coganchor._internal import places
 from hmz.coganchor.beneath import Resolved, unlinked
 
 

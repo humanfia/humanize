@@ -16,7 +16,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, cast
 
-from hmz.model.agents import Found
+from hmz.daemon._internal.model.agents import Found
 
 __all__ = ["DATABASE", "FILE_GLOB", "listed", "open_readonly"]
 

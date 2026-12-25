@@ -10,8 +10,8 @@ from unittest import mock
 
 import pytest
 
-from hmz.model.epics import Called, Drove, Ran, Session
 from hmz.sdk import Epics, Hmz, Refused
+from hmz.sdk._internal.model.epics import Called, Drove, Ran, Session
 from hmz.sdk.client import Client
 from hmz.sdk.epics import Backups, Standing
 from hmz.sdk.families.backups import Backups as BackupsFamily

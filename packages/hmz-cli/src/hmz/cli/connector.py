@@ -9,7 +9,7 @@ import subprocess
 import sys
 from typing import Final
 
-from hmz.reach import connector as connector_bin
+from hmz.cli._internal.reach import connector as connector_bin
 
 from .tree import DONE, MISSING, UNREAD
 

@@ -16,11 +16,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import where
 from hmz.coganchor.fence import BWRAP, able
-from hmz.places import config, data
-from hmz.rpc import PROTOCOL, Peer
-from hmz.rpc.pipe import SocketPipe
+from hmz.daemon._internal import where
+from hmz.daemon._internal.places import config, data
+from hmz.daemon._internal.rpc import PROTOCOL, Peer
+from hmz.daemon._internal.rpc.pipe import SocketPipe
 from tests.support.doubles_core import AGENT, install
 from tests.support.doubles_daemon import Heard, hosting, until
 from tests.support.homes import QUIET
@@ -89,8 +89,8 @@ def _said(user: Peer, made: dict[str, Any]) -> str:
 def test_ai_chan_calls_the_daemon_through_her_tools_over_her_link(
     project: Path,
 ) -> None:
-    from hmz.reach import local
-    from hmz.rpc import RpcError
+    from hmz.daemon._internal.reach import local
+    from hmz.daemon._internal.rpc import RpcError
 
     del project
     local.start()
@@ -187,7 +187,7 @@ def test_ai_chan_calls_the_daemon_through_her_tools_over_her_link(
 def test_ai_chans_side_question_reaches_the_side_copy_told_what_it_is(
     project: Path,
 ) -> None:
-    from hmz.reach import local
+    from hmz.daemon._internal.reach import local
 
     local.start()
     # A chat of the workspace that has answered once: the session she asks about.
@@ -252,8 +252,8 @@ def test_an_ai_chan_conversation_is_said_to_and_asked_as_a_chat_is(
     project: Path,
 ) -> None:
     """What a frontend drawing her conversation as a chat asks, `chat.*` on her slot, is served."""
-    from hmz.reach import local
-    from hmz.rpc import RpcError
+    from hmz.daemon._internal.reach import local
+    from hmz.daemon._internal.rpc import RpcError
 
     del project
     local.start()
@@ -359,8 +359,8 @@ def test_an_ai_chan_conversation_is_said_to_and_asked_as_a_chat_is(
 def test_ai_chans_conversation_is_not_carried_on_as_a_chat_of_its_workspace(
     project: Path,
 ) -> None:
-    from hmz.reach import local
-    from hmz.rpc import RpcError
+    from hmz.daemon._internal.reach import local
+    from hmz.daemon._internal.rpc import RpcError
 
     local.start()
     user = _session()
@@ -411,7 +411,7 @@ def test_ai_chans_conversation_is_not_carried_on_as_a_chat_of_its_workspace(
 def test_ai_chan_keeps_her_nous_and_the_workspaces_chat_agent(
     project: Path, tmp_path: Path, line: str
 ) -> None:
-    from hmz.reach import local
+    from hmz.daemon._internal.reach import local
 
     # The stand-in lists its commands as Claude Code does, so its catalog holds both lines.
     fake = tmp_path / "bin" / "claude"
@@ -470,7 +470,7 @@ def test_a_conversation_whose_host_went_is_carried_on_by_attaching_to_it_again(
     project: Path, restarted: bool
 ) -> None:
     """Opened again from the list: its host starts, waits, and takes what is said next."""
-    from hmz.reach import local
+    from hmz.daemon._internal.reach import local
 
     del project
     local.start()

@@ -30,7 +30,7 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
-from hmz.model.board import ANYONE, FLOW, WHOSE
+from hmz.coganchor._internal.model.board import ANYONE, FLOW, WHOSE
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable

@@ -34,7 +34,7 @@ def _check_packages() -> dict[str, Any]:
 
 
 def _check_connectors() -> dict[str, Any]:
-    from hmz.reach import connector as connector_bin
+    from hmz.cli._internal.reach import connector as connector_bin
 
     binary = connector_bin.found()
     if binary is not None:
@@ -54,7 +54,7 @@ def _check_connectors() -> dict[str, Any]:
 
 
 def _check_sockets() -> dict[str, Any]:
-    from hmz import places, where
+    from hmz.cli._internal import places, where
 
     runtime_dir = places.machine()
     daemon_sock = where.at()
@@ -101,7 +101,7 @@ def _check_service() -> dict[str, Any]:
     if sys.platform == "darwin":
         at = Path.home() / "Library" / "LaunchAgents" / "ai.humanfia.hmz.daemon.plist"
     elif sys.platform.startswith("linux"):
-        from hmz.where import configured, unit_path
+        from hmz.cli._internal.where import configured, unit_path
 
         at = unit_path(configured())
     else:

@@ -70,6 +70,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.daemon._internal.model.accounts import AUTO, SWARM
 from hmz.harnessdrivers.engine import (
     BACKGROUND_CLEANUP as _DEFAULT_BACKGROUND_CLEANUP,
 )
@@ -97,7 +98,6 @@ from hmz.harnessdrivers.engine import (
     say,
     signalled,
 )
-from hmz.model.accounts import AUTO, SWARM
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping

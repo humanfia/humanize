@@ -217,7 +217,7 @@ class Journal:
         if past is not None and past.root is None:
             # Asked to go on from what is not there: refused, never started afresh.
             raise ValueError(f"{path} holds no call to go on from")
-        from hmz import atomic
+        from hmz.daemon._internal import atomic
 
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic.writes(

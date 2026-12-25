@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
+from hmz.daemon._internal.rpc import RpcError
 from hmz.daemon.api import accounts
-from hmz.rpc import RpcError
 
 #: A key, which a client must never be handed.
 _SECRET = "sk-live-0123456789"

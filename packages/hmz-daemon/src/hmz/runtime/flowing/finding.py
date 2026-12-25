@@ -29,9 +29,18 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from hmz.model.verses import AT, FLOWS, LOCAL, MINE, USER, called, renamed, split
-from hmz.places import FLOW_ENTRY as ENTRY
-from hmz.places import data, here, placed
+from hmz.daemon._internal.model.verses import (
+    AT,
+    FLOWS,
+    LOCAL,
+    MINE,
+    USER,
+    called,
+    renamed,
+    split,
+)
+from hmz.daemon._internal.places import FLOW_ENTRY as ENTRY
+from hmz.daemon._internal.places import data, here, placed
 
 from .manifest import Flow, ManifestError, Ref, Skipped, opened, scan
 from .verses import flowverses, holds, named, nearest, pathed
@@ -199,7 +208,7 @@ def beside(at_: Path, name: str) -> Path | None:
       flow in no place, one named by its path -- of a flow directory of that id beside it.
       None where there is neither.
     """
-    from hmz.places import cache
+    from hmz.daemon._internal.places import cache
 
     real = Path(os.path.realpath(at_))
     for verse in flowverses():
@@ -602,7 +611,7 @@ def fork(named_: str, into: str | os.PathLike[str] | None = None) -> tuple[str, 
     import shutil
     import tempfile
 
-    from hmz.migration import earlier_workspace
+    from hmz.daemon._internal.migration import earlier_workspace
 
     from .index import RECORD
     from .manifest import read

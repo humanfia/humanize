@@ -30,8 +30,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hmz.model import Refused
-    from hmz.model.asks import Ask
+    from hmz.sdk._internal.model import Refused
+    from hmz.sdk._internal.model.asks import Ask
     from hmz.sdk.accounts import Accounts
     from hmz.sdk.envdrivers import EnvDrivers
     from hmz.sdk.epics import Epics
@@ -63,7 +63,7 @@ __all__ = [
 #: `Hmz` needs rather than every layer Humanize has.
 _WRITTEN = {
     "Accounts": "hmz.sdk.accounts",
-    "Ask": "hmz.model.asks",
+    "Ask": "hmz.sdk._internal.model.asks",
     "EnvDrivers": "hmz.sdk.envdrivers",
     "Epics": "hmz.sdk.epics",
     "Flows": "hmz.sdk.flows",
@@ -72,7 +72,7 @@ _WRITTEN = {
     "Hmz": "hmz.sdk.running",
     "Machines": "hmz.sdk.machines",
     "NousBook": "hmz.sdk.nous",
-    "Refused": "hmz.model",
+    "Refused": "hmz.sdk._internal.model",
     "Run": "hmz.sdk.running",
     "Runtimes": "hmz.sdk.runtimes",
 }

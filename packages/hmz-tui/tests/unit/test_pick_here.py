@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from hmz.model.accounts import Model
+from hmz.tui._internal.model.accounts import Model
 from hmz.tui.pick.calls import agents_here, kept_here
 
 if TYPE_CHECKING:
@@ -44,9 +44,9 @@ def _daemon(answer: object) -> Generator[mock.MagicMock]:
     peer = mock.MagicMock()
     peer.call.return_value = answer
     with (
-        mock.patch("hmz.reach.local.start"),
-        mock.patch("hmz.where.at"),
-        mock.patch("hmz.reach.link.dialed", return_value=(peer, None)),
+        mock.patch("hmz.tui._internal.reach.local.start"),
+        mock.patch("hmz.tui._internal.where.at"),
+        mock.patch("hmz.tui._internal.reach.link.dialed", return_value=(peer, None)),
     ):
         yield peer
 

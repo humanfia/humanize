@@ -13,8 +13,8 @@ import sys
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Final
 
+from hmz.cli._internal.words import t
 from hmz.cli.tree import Arg, Command, Example, Field, table
-from hmz.words import t
 
 if TYPE_CHECKING:
     from hmz.cli.tree import Call

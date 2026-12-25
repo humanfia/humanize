@@ -196,12 +196,12 @@ WHEN a caller supplies an explicit `flow_env`, `-e`, or `-a` override, the daemo
 
 ### Requirement: REQ-DAEMON-014 Automatic remote flow_env worker bootstrap
 
-WHEN a flow resolves to a remote `flow_env`, the daemon SHALL provision an isolated Python virtual environment containing `hmz-core`, `hmz.flows`, and flow dependencies under `~/.cache/hmz/flow-workers/` on the target machine and launch the worker via `coganchor node --cap flow` with zero direct connection back to `hmz daemon`.
+WHEN a flow resolves to a remote `flow_env`, the daemon SHALL provision an isolated Python virtual environment containing `hmz-flowrt`, `hmz.flows`, and flow dependencies under `~/.cache/hmz/flow-workers/` on the target machine and launch the worker via `coganchor node --cap flow` with zero direct connection back to `hmz daemon`.
 
 #### Scenario: Provisioning and launching a remote flow worker
 - **GIVEN** a flow whose resolved `flow_env` is a reachable remote machine
 - **WHEN** the epic starts
-- **THEN** the daemon ensures an isolated Python virtual environment with `hmz-core`, `hmz.flows`, and the flow's dependencies under `~/.cache/hmz/flow-workers/` on the target machine and launches the worker through `coganchor node --cap flow`
+- **THEN** the daemon ensures an isolated Python virtual environment with `hmz-flowrt`, `hmz.flows`, and the flow's dependencies under `~/.cache/hmz/flow-workers/` on the target machine and launches the worker through `coganchor node --cap flow`
 
 #### Scenario: Reusing a cached remote flow worker virtual environment
 - **GIVEN** a remote target machine already holding a valid cached worker virtual environment matching the lock digest under `~/.cache/hmz/flow-workers/`

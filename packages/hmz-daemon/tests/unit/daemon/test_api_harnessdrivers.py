@@ -10,8 +10,8 @@ from typing import Any
 import pytest
 
 import hmz.runtime.harnessdriving
+from hmz.daemon._internal.rpc import Code, RpcError
 from hmz.daemon.api import harnessdrivers
-from hmz.rpc import Code, RpcError
 from hmz.runtime.envdriving import Installed
 from hmz.runtime.flowing.manifest import HarnessDriver, Skipped
 from hmz.runtime.harnessdriving import Found, Package

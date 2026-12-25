@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING, NamedTuple
 from rich.cells import get_character_cell_size, set_cell_size
 from rich.markup import escape
 
-from hmz.model.figures import thousands
-from hmz.words import t
+from hmz.tui._internal.model.figures import thousands
+from hmz.tui._internal.words import t
 
 if TYPE_CHECKING:
     from typing import Any

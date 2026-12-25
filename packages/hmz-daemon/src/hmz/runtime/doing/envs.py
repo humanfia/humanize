@@ -91,8 +91,8 @@ def browsed(env: str, at: str) -> tuple[str, list[tuple[str, bool]]] | None:
         for a directory that is not there; 409 for a runtime whose directories cannot be
         listed from here, and for a host that cannot be reached.
     """
+    from hmz.daemon._internal.model import SpecError
     from hmz.flows import EnvDriverKind, EnvFileNotFound, FlowException
-    from hmz.model import SpecError
     from hmz.runtime.flowing import open_env
     from hmz.runtime.flowing.specs import parse_envs
 

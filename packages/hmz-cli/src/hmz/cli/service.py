@@ -121,7 +121,7 @@ def _service_path() -> tuple[Path, str] | None:
             "launchd",
         )
     if sys.platform.startswith("linux"):
-        from hmz.where import configured, unit_path
+        from hmz.cli._internal.where import configured, unit_path
 
         return (unit_path(configured()), "systemd")
     return None
@@ -138,7 +138,7 @@ def _manage(*, install: bool, as_json: bool) -> int:
         )
         render = _plist
     elif sys.platform.startswith("linux"):
-        from hmz.where import UNIT, configured, unit_path
+        from hmz.cli._internal.where import UNIT, configured, unit_path
 
         at = unit_path(configured())
         steps = (
@@ -167,7 +167,7 @@ def _manage(*, install: bool, as_json: bool) -> int:
         return REFUSED
 
     if install:
-        from hmz.places import location_environment
+        from hmz.cli._internal.places import location_environment
 
         try:
             definition = render(_hmz(), location_environment())
@@ -235,7 +235,7 @@ def _status(*, as_json: bool) -> int:
             )
             active = ran.returncode == 0
         else:
-            from hmz.where import UNIT
+            from hmz.cli._internal.where import UNIT
 
             ran = subprocess.run(
                 ["systemctl", "--user", "is-active", UNIT],

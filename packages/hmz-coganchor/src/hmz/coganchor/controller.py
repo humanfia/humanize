@@ -35,7 +35,7 @@ import time
 import weakref
 from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, Self, cast
 
-from hmz.rpc import Closed, Code, RpcError
+from hmz.coganchor._internal.rpc import Closed, Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -162,7 +162,7 @@ def ensure(mdir: Path | None = None) -> Path:
 
 
 def _machine() -> Path:
-    from hmz.places import machine
+    from hmz.coganchor._internal.places import machine
 
     return machine()
 
@@ -176,9 +176,9 @@ def _starts(at: Path, sock: Path, record: Path) -> None:
     """
     import json
 
-    from hmz import settings
     from hmz.coganchor import binary
-    from hmz.reach import ssh
+    from hmz.coganchor._internal import settings
+    from hmz.coganchor._internal.reach import ssh
 
     servers = settings.read().get("ice_servers")
     told = json.dumps({"ice_servers": servers if isinstance(servers, list) else []})
@@ -266,10 +266,10 @@ def _dials(mdir: Path | None) -> Dial:
     def dial(told: Callable[[_Told], None]) -> _Peer:
         import socket
 
-        from hmz import where
-        from hmz.reach import unix
-        from hmz.rpc.peer import Peer
-        from hmz.rpc.pipe import SocketPipe
+        from hmz.coganchor._internal import where
+        from hmz.coganchor._internal.reach import unix
+        from hmz.coganchor._internal.rpc.peer import Peer
+        from hmz.coganchor._internal.rpc.pipe import SocketPipe
 
         ends = time.monotonic() + _PATIENCE
         while True:
@@ -578,7 +578,7 @@ class Controller:
 
         Only a handle opened on `peer`, the session the call came on, answers it.
         """
-        from hmz.rpc import RpcError as Refused
+        from hmz.coganchor._internal.rpc import RpcError as Refused
 
         params = cast("dict[str, Any]", call.params)
         with self._lock:
@@ -599,7 +599,7 @@ class Controller:
 
     def _flow_called(self, peer: _Peer, call: Any) -> None:
         """Answers one bounded `flows.callback` (max 65536 bytes), on a thread of its own."""
-        from hmz.rpc import RpcError as Refused
+        from hmz.coganchor._internal.rpc import RpcError as Refused
 
         params = cast("dict[str, Any]", call.params)
         line = str(params.get("line", ""))

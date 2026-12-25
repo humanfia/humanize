@@ -69,10 +69,30 @@ def _around(before: str, after: str, *, line: bool = False) -> str:
 PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
     "daemon": (
         Stated(
-            "packages/hmz-core/src/hmz/rpc/hello.py",
+            "packages/hmz-daemon/src/hmz/daemon/_internal/rpc/hello.py",
             _around('PROTOCOL = "', '"', line=True),
         ),
         (
+            Stated(
+                "packages/hmz-sdk-python/src/hmz/sdk/_internal/rpc/hello.py",
+                _around('PROTOCOL = "', '"', line=True),
+            ),
+            Stated(
+                "packages/hmz-cli/src/hmz/cli/_internal/rpc/hello.py",
+                _around('PROTOCOL = "', '"', line=True),
+            ),
+            Stated(
+                "packages/hmz-tui/src/hmz/tui/_internal/rpc/hello.py",
+                _around('PROTOCOL = "', '"', line=True),
+            ),
+            Stated(
+                "packages/hmz-web/src/hmz/web/_internal/rpc/hello.py",
+                _around('PROTOCOL = "', '"', line=True),
+            ),
+            Stated(
+                "packages/hmz-coganchor/src/hmz/coganchor/_internal/rpc/hello.py",
+                _around('PROTOCOL = "', '"', line=True),
+            ),
             Stated(
                 "protocol/daemon/openrpc.json",
                 _around('"title": "Humanize daemon",\n    "version": "', '"'),
@@ -91,6 +111,10 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
             ),
             Stated(
                 "packages/hmz-sdk-javascript/src/client.js",
+                _around("export const PROTOCOL = '", "'", line=True),
+            ),
+            Stated(
+                "packages/hmz-web/src/hmz/web/static/rpc/client.js",
                 _around("export const PROTOCOL = '", "'", line=True),
             ),
             Stated(

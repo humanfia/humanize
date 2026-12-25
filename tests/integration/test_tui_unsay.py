@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from textual.widgets import OptionList
@@ -48,7 +48,7 @@ async def test_tui_unsay_numbers_pins_hides_when_empty_and_restores_into_editor(
     host: Host, waiting_flow: None
 ) -> None:
     del waiting_flow
-    app = Humanize(link=linked(host))
+    app = Humanize(link=cast("Any", linked(host)))
     async with app.run_test(size=SIZE) as pilot:
         await shows(pilot, "waits")
 

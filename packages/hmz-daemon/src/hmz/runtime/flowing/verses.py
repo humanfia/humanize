@@ -50,7 +50,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import IO, TYPE_CHECKING, Literal
 
-from hmz.model.verses import (
+from hmz.daemon._internal.model.verses import (
     KEPT,
     LOCAL,
     MINE,
@@ -65,7 +65,7 @@ from hmz.model.verses import (
     tilded,
     url_key,
 )
-from hmz.places import data, here
+from hmz.daemon._internal.places import data, here
 
 from .manifest import (
     ARCHIVES,

@@ -19,16 +19,16 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hmz import where
 from hmz.daemon import hosts, reach
+from hmz.daemon._internal import where
+from hmz.daemon._internal.rpc import Code, RpcError
 from hmz.daemon.api import runs, workspaces
-from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping
 
-    from hmz.model.epics import Ran
-    from hmz.rpc import Call, Handler
+    from hmz.daemon._internal.model.epics import Ran
+    from hmz.daemon._internal.rpc import Call, Handler
     from hmz.runtime.doing.adopting import Found
 
 __all__ = ["CHATS", "METHODS", "detail", "hosted", "listed", "row", "state"]

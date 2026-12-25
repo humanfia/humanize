@@ -15,7 +15,7 @@ from textual import work
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.words import t
+from hmz.tui._internal.words import t
 
 from .accounts import _CALLED
 from .calls import _UNREACHED, LOCAL_DAEMON, _registered, _rpc, remotes
@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
     from textual.app import App
 
-    from hmz.reach.routes import Route
+    from hmz.tui._internal.reach.routes import Route
 
 __all__ = ["_stands"]
 
@@ -61,7 +61,7 @@ _MODE, _ROUTES, _SECRET = "mode", "routes", "secret"
 
 def _aliases() -> list[str]:
     """Every host of the ssh config, or none where it cannot be read."""
-    from hmz.reach import sshconfig
+    from hmz.tui._internal.reach import sshconfig
 
     try:
         return sshconfig.aliases()
@@ -71,7 +71,7 @@ def _aliases() -> list[str]:
 
 def _ssh(one: Mapping[str, Any] | None) -> Route | None:
     """The `ssh` route a daemon is reached by alone, or None where it is not one."""
-    from hmz.reach.routes import Route
+    from hmz.tui._internal.reach.routes import Route
 
     routes: list[str] = list((one or {}).get("routes") or [])
     if len(routes) != 1:
@@ -92,7 +92,7 @@ def _untrusted(said: str) -> Route | None:
     Returns:
       It, or None where every route that reads as one is trusted.
     """
-    from hmz.reach.routes import Route
+    from hmz.tui._internal.reach.routes import Route
 
     def parsed(one: str) -> Route | None:
         try:
@@ -291,7 +291,7 @@ class Daemoning(Form["dict[str, Any] | str"]):
         Raises:
           ValueError: Saying what is wrong with them.
         """
-        from hmz.reach.routes import Route
+        from hmz.tui._internal.reach.routes import Route
 
         if typed[_MODE] == _SSH_CONFIG:
             if not typed[_ALIAS]:
@@ -1071,7 +1071,7 @@ def _carried(pages: Sequence[str]) -> list[tuple[str, dict[str, Any]]]:
       LookupError, OSError, RuntimeError, ValueError: If this machine's daemon was not
         reached or refused, saying why.
     """
-    from hmz.reach.daemons import carried
+    from hmz.tui._internal.reach.daemons import carried
 
     def asked(method: str, *wanted: str) -> Any:
         return _rpc(LOCAL_DAEMON, method) if set(wanted) & set(pages) else {}

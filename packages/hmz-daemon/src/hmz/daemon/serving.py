@@ -30,7 +30,7 @@ def listener(said: str) -> str:
     Raises:
       ValueError: `<spec> is not a listener.`
     """
-    from hmz.reach import routes
+    from hmz.daemon._internal.reach import routes
 
     routes.listener(said)
     return said
@@ -64,8 +64,8 @@ def serve(listen: Sequence[str] = ()) -> int:
     import os
     import signal
 
-    from hmz import where
     from hmz.daemon import routing
+    from hmz.daemon._internal import where
     from hmz.daemon.detaching import settles
 
     del listen

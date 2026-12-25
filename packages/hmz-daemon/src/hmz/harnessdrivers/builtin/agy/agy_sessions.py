@@ -15,7 +15,7 @@ import sqlite3
 import urllib.parse
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.model.agents import Found
+from hmz.daemon._internal.model.agents import Found
 
 from .agy_traces import CONVERSATIONS, SUMMARIES
 

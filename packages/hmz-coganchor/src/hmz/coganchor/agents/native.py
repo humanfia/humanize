@@ -23,6 +23,6 @@ but text: a flow that writes `/compact` into a prompt is talking about compactio
 
 from __future__ import annotations
 
-from hmz.model.agents import How, NativeCommand, Sigil
+from hmz.coganchor._internal.model.agents import How, NativeCommand, Sigil
 
 __all__ = ["How", "NativeCommand", "Sigil"]

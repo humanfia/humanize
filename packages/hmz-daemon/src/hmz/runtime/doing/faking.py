@@ -16,7 +16,7 @@ import threading
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Protocol
 
-from hmz.model import Refused
+from hmz.daemon._internal.model import is_refused
 from hmz.runtime.flowing.fakes import (
     Answer,
     Command,
@@ -33,8 +33,8 @@ from hmz.runtime.flowing.fakes import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from hmz.daemon._internal.model.asks import OutworlderDriver
     from hmz.flows import Flow, FlowParams
-    from hmz.model.asks import OutworlderDriver
     from hmz.runtime.flowing import AgentDriver, EnvDriver
     from hmz.runtime.flowing.engine import FlowImpl
     from hmz.runtime.flowing.pooling import EnvSource
@@ -184,8 +184,8 @@ async def run_fake(
     )
     try:
         return await asyncio.shield(worker)
-    except Refused:
-        if not begun.is_set():
+    except Exception as why:
+        if is_refused(why) and not begun.is_set():
             # Refused before the flow was called, which a daemon says as a sentence: the
             # flow API's own exception for it is raised, by the check the engine makes of
             # the same. What the flow raised for itself is the flow's.

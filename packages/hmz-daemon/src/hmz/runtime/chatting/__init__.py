@@ -39,8 +39,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
-from hmz.model.budget import Counting
-from hmz.model.chat import resolve
+from hmz.daemon._internal.model.budget import Counting
+from hmz.daemon._internal.model.chat import resolve
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -49,9 +49,9 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents.base import AgentBase, SessionBase
     from hmz.coganchor.agents.native import NativeCommand
     from hmz.coganchor.launch import Launch
+    from hmz.daemon._internal.model.chat import Prefer, Resolved
+    from hmz.daemon._internal.model.epics import Drove, Ran
     from hmz.flows import AskUserHookResult, Permission, ReflectiveTool, Usage
-    from hmz.model.chat import Prefer, Resolved
-    from hmz.model.epics import Drove, Ran
     from hmz.runtime.backing import Keeping
     from hmz.runtime.epic import Epic
     from hmz.runtime.flowing import AgentDriver, EnvDriver, SessionHandle
@@ -359,8 +359,8 @@ class Chat:
             runtime it is placed on says of the grant.
           ValueError: For anything but a preset.
         """
+        from hmz.daemon._internal.model import Refused
         from hmz.flows import Permission
-        from hmz.model import Refused
         from hmz.runtime.flowing.harnesses import FlowHarness
 
         grant = Permission(preset=preset(permission), network=True)
@@ -491,8 +491,8 @@ class Chat:
             open cannot be carried on in, one where nothing could hold the assistant to the
             permission it is to have there, an Ai-chan conversation, and a chat not going.
         """
+        from hmz.daemon._internal.model import Refused
         from hmz.flows import FlowException
-        from hmz.model import Refused
 
         if self.spec.role is not None:
             raise ValueError(_KEPT_PLACE)
@@ -677,8 +677,8 @@ class Chat:
           HarnessError: Where the first turn of a chat that is not carried on fails, with what
             the harness said; the chat is ended failed first.
         """
+        from hmz.daemon._internal.model import Refused
         from hmz.flows import FlowException
-        from hmz.model import Refused
         from hmz.runtime.backing import Keeping, chosen
         from hmz.runtime.epic import Epic
         from hmz.runtime.flowing import local_env
@@ -1159,8 +1159,8 @@ class _Talk:
         As the chat's agent from then on: recorded in the chat as a `set` and remembered for the
         workspace's next chat.
         """
-        from hmz.model.accounts import AUTO
-        from hmz.model.epics import Drove
+        from hmz.daemon._internal.model.accounts import AUTO
+        from hmz.daemon._internal.model.epics import Drove
         from hmz.runtime.kept import Runs
         from hmz.runtime.settings import Settings
 
@@ -1353,8 +1353,8 @@ class _Talk:
         Returns:
           Whether it now runs as `wanted`; where not, it is left as it ran.
         """
+        from hmz.daemon._internal.model.accounts import AUTO
         from hmz.flows import HarnessError
-        from hmz.model.accounts import AUTO
 
         _, model, effort = _at(wanted)
         lines = [f"/model {model}"] if model != self._as[1] else []
@@ -1386,7 +1386,7 @@ class _Talk:
         chat with the model and effort it had, its record saying so again, and says why. As
         :meth:`_carried` returns.
         """
-        from hmz.model.epics import Drove
+        from hmz.daemon._internal.model.epics import Drove
         from hmz.runtime.epic import read
 
         chat, had = self._chat, self._driver
@@ -1554,7 +1554,7 @@ def _assistant(agent: str) -> AgentSpec:
     Raises:
       Refused: For a spec that cannot be read, or that names an account nobody saved.
     """
-    from hmz.model import Refused, SpecError
+    from hmz.daemon._internal.model import Refused, SpecError
     from hmz.runtime.flowing.specs import parse_agents
     from hmz.runtime.runner import saved
 
@@ -1576,7 +1576,7 @@ def _drove(said: AgentSpec, name: str) -> Drove:
 
 def _at(runs: Drove) -> tuple[str, str, str]:
     """An assistant's CLI, model and effort, the effort spelt as a line names it."""
-    from hmz.model.accounts import written
+    from hmz.daemon._internal.model.accounts import written
 
     return runs.backend, runs.model, written(runs.effort)
 
@@ -1587,7 +1587,7 @@ def _running(handle: SessionHandle) -> tuple[str, str] | None:
     What the conversation runs at, which is the agent's only where the CLI's command moved
     the agent: Codex's moves the conversation alone.
     """
-    from hmz.model.accounts import written
+    from hmz.daemon._internal.model.accounts import written
 
     agent = getattr(handle, "agent", None)
     if agent is None:
@@ -1648,8 +1648,8 @@ def _carried(resume: Path | None, workspace: Path) -> tuple[Path | None, Ran | N
         whose record cannot be read now (503), and for one that cannot be continued here:
         another workspace's.
     """
-    from hmz.model import Refused
-    from hmz.model.epics import Liveness
+    from hmz.daemon._internal.model import Refused
+    from hmz.daemon._internal.model.epics import Liveness
     from hmz.runtime.epic import CHATTED, historical, journal, liveness, read
 
     if resume is None:
@@ -1932,7 +1932,7 @@ def _held(
       Refused: Where nothing could hold it there: what its CLI, or this machine, says of the
         grant.
     """
-    from hmz.model import Refused
+    from hmz.daemon._internal.model import Refused
     from hmz.runtime.flowing.environments import afar, here, rooted, unfenced
     from hmz.runtime.flowing.harnesses import FlowHarness
     from hmz.runtime.flowing.specs import parse_envs, spelled

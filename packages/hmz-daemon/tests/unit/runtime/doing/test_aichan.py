@@ -12,8 +12,8 @@ from unittest import mock
 import pydantic
 import pytest
 
+from hmz.daemon._internal.reach import unix
 from hmz.flows import Access, HarnessSandboxed
-from hmz.reach import unix
 from hmz.runtime.doing import aichan
 
 if TYPE_CHECKING:
@@ -120,8 +120,12 @@ def test_a_daemon_scope_names_no_workspace_where_she_names_none(
     # The daemon starts her chat with the workspace of her host, <home>/ai/<machine> for the
     # scope `daemon`; that is where she runs, not a workspace of her scope.
     monkeypatch.setattr(aichan, "linked", mock.Mock(name="linked"))
-    monkeypatch.setattr("hmz.rpc.pipe.SocketPipe", mock.Mock(name="SocketPipe"))
-    monkeypatch.setattr("hmz.reach.daemons.Client.over", mock.Mock(return_value=client))
+    monkeypatch.setattr(
+        "hmz.daemon._internal.rpc.pipe.SocketPipe", mock.Mock(name="SocketPipe")
+    )
+    monkeypatch.setattr(
+        "hmz.daemon._internal.reach.daemons.Client.over", mock.Mock(return_value=client)
+    )
     client.call.return_value = {"runs": []}
 
     def listed(reach: aichan.Reach) -> Any:

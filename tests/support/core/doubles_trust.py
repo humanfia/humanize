@@ -65,7 +65,7 @@ def pipe() -> tuple[End, End]:
 
 def plain_writes(monkeypatch: pytest.MonkeyPatch) -> None:
     """Puts a plain write where `hmz.atomic.writes` is."""
-    from hmz import atomic
+    from hmz.daemon._internal import atomic
 
     def writes(
         at: Path, said: str | bytes | Iterable[bytes], *, mode: int | None = None

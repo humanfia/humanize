@@ -21,6 +21,7 @@ import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, cast
 
+from hmz.daemon._internal.model.accounts import Model
 from hmz.harnessdrivers import (
     Adoption,
     Flowing,
@@ -30,7 +31,6 @@ from hmz.harnessdrivers import (
     Tallying,
 )
 from hmz.harnessdrivers.engine import loaded, rungs
-from hmz.model.accounts import Model
 
 from . import runtime, traces
 from .agent import CodexAgent

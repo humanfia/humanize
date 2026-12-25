@@ -15,7 +15,7 @@ from textual.binding import Binding
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.words import t
+from hmz.tui._internal.words import t
 
 from .calls import LOCAL_DAEMON, _registered, _rpc, remotes
 from .daemons import _stands
@@ -645,7 +645,7 @@ class RemoteEpics(Sheet[Doing]):
         """
         import asyncio
 
-        from hmz.model.figures import sized
+        from hmz.tui._internal.model.figures import sized
 
         showing = cast(
             "App[None]",

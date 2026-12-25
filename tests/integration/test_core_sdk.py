@@ -194,7 +194,7 @@ def test_a_flow_made_inside_a_function_is_refused(project: Path) -> None:
 
 def test_an_object_that_is_no_flow_is_refused(project: Path) -> None:
     with pytest.raises(Refused, match="is not a flow"):
-        Hmz(project).run(42, "win", budget={"cost": 1})  # pyright: ignore[reportArgumentType]
+        Hmz(project).run(42, "win", budget={"cost": 1})
 
 
 def test_ralph_loop_opens_a_fresh_session_every_round(project: Path) -> None:

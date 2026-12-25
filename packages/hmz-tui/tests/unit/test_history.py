@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.places import state
+from hmz.tui._internal.places import state
 from hmz.tui.history import History
 
 if TYPE_CHECKING:

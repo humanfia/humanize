@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import settings
-from hmz.model import Refused
+from hmz.daemon._internal import settings
+from hmz.daemon._internal.model import Refused
 from hmz.runtime.chatting import Chat, ChatSpec
 from hmz.runtime.envdriving import install as install_driver
 from hmz.runtime.envdriving import loaded

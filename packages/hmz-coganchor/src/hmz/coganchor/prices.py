@@ -56,8 +56,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import atomic
-from hmz.places import machine
+from hmz.coganchor._internal import atomic
+from hmz.coganchor._internal.places import machine
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -1058,7 +1058,7 @@ def _waiting(asked: tuple[str, str], now: float) -> bool:
 
 def _whence() -> str:
     """The source, which the setting `prices` may point elsewhere or turn off entirely."""
-    from hmz import settings
+    from hmz.coganchor._internal import settings
 
     return settings.source(WHENCE, otherwise=SOURCE)
 

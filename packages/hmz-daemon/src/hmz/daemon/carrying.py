@@ -42,14 +42,14 @@ import time
 import traceback
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import where
 from hmz.coganchor import __version__
+from hmz.daemon._internal import where
 
 if TYPE_CHECKING:
     import socket
     from collections.abc import Callable
 
-    from hmz.rpc import Call, Peer
+    from hmz.daemon._internal.rpc import Call, Peer
     from hmz.runtime import Host
 
 __all__ = [
@@ -149,7 +149,7 @@ class Carrier:
         ).start()
 
     def _carries(self, call: Call) -> None:
-        from hmz.rpc import RpcError
+        from hmz.daemon._internal.rpc import RpcError
 
         try:
             call.answer(self._answers(call.method, call.params, call.peer))
@@ -199,7 +199,7 @@ class Carrier:
 
 def _told(link: Peer, tag: str, message: dict[str, Any]) -> None:
     """Hands one message for one frontend down its link, on that frontend's thread."""
-    from hmz.rpc import Closed
+    from hmz.daemon._internal.rpc import Closed
 
     with contextlib.suppress(Closed):
         link.notify("told", {"tag": tag, "message": message})
@@ -298,8 +298,8 @@ def serves(
       slot: Which of the workspace's hosts this is: "" for its own, `chat:<hex>` for a chat's,
         `exec:<hex>` for an `hmz run`'s.
     """
-    from hmz.rpc import PROTOCOL, Peer
-    from hmz.rpc.pipe import SocketPipe
+    from hmz.daemon._internal.rpc import PROTOCOL, Peer
+    from hmz.daemon._internal.rpc.pipe import SocketPipe
 
     said: dict[str, Any] = {
         "pid": os.getpid(),
@@ -370,8 +370,8 @@ class _Dialing:
         """
         from semver import Version
 
-        from hmz.rpc import Closed, Code, Peer, RpcError, hello
-        from hmz.rpc.pipe import SocketPipe
+        from hmz.daemon._internal.rpc import Closed, Code, Peer, RpcError, hello
+        from hmz.daemon._internal.rpc.pipe import SocketPipe
 
         wait = self._next - time.monotonic()
         if wait > 0:
