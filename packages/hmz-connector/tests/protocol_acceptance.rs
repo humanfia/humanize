@@ -270,6 +270,129 @@ async fn req_con_001_inv_con_001_stdio_sigterm_while_stdin_open() {
     server.await.unwrap();
 }
 
+/// REQ-CON-001, INV-CON-001: Starting a detached local daemon on demand must not inherit extra
+/// file descriptors >= 3 (such as shell redirection duplicates of stdout), so stdout reaches EOF
+/// immediately when `hmz-connector stdio` exits while the detached daemon remains running.
+#[test]
+fn req_con_001_inv_con_001_stdio_detached_daemon_does_not_inherit_extra_fds() {
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
+    use std::os::unix::fs::PermissionsExt;
+
+    struct KillOnDrop(Option<Pid>);
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            if let Some(pid) = self.0.take() {
+                let _ = kill(pid, Signal::SIGKILL);
+            }
+        }
+    }
+
+    let tmp = tempfile::Builder::new()
+        .prefix("hmz-fd-")
+        .tempdir()
+        .unwrap();
+    let runtime_dir = tmp.path().join("r");
+    let hmz_dir = runtime_dir.join("hmz");
+    std::fs::create_dir_all(&hmz_dir).unwrap();
+    let sock_path = hmz_dir.join("daemon.sock");
+    let pid_file = tmp.path().join("daemon.pid");
+
+    let fake_python = tmp.path().join("fake-python");
+    std::fs::write(
+        &fake_python,
+        r#"#!/usr/bin/env python3
+import os, socket, time
+
+sock_path = os.environ["TEST_DAEMON_SOCK"]
+pid_file = os.environ["TEST_DAEMON_PID"]
+os.makedirs(os.path.dirname(sock_path), exist_ok=True)
+with open(pid_file, "w") as f:
+    f.write(str(os.getpid()))
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind(sock_path)
+srv.listen(4)
+conn, _ = srv.accept()
+# Stay alive well past the connector's SIGTERM so any leaked stdout FD keeps the pipe open.
+time.sleep(30)
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_python, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let mut cmd = Command::new(bin());
+    cmd.args(["stdio"])
+        .env("XDG_RUNTIME_DIR", &runtime_dir)
+        .env("HMZ_PYTHON", &fake_python)
+        .env("TEST_DAEMON_SOCK", &sock_path)
+        .env("TEST_DAEMON_PID", &pid_file)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Simulate a parent shell (such as macOS /bin/sh bash 3.2) leaving a non-CLOEXEC duplicate
+    // of stdout's write-end pipe open on a descriptor >= 3 across exec.
+    // SAFETY: `dup2` is async-signal-safe (POSIX.1-2008) and clears `FD_CLOEXEC` on target fd 10.
+    unsafe {
+        cmd.pre_exec(|| {
+            if nix::libc::dup2(1, 10) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+
+    let mut child = cmd.spawn().unwrap();
+    let _stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+
+    let mut banner = String::new();
+    reader.read_line(&mut banner).unwrap();
+    assert_eq!(banner, "{\"hmz\":\"stdio/1\"}\n");
+
+    let daemon_pid = Pid::from_raw(
+        std::fs::read_to_string(&pid_file)
+            .expect("detached fake daemon should have written its pid")
+            .trim()
+            .parse::<i32>()
+            .unwrap(),
+    );
+    let _daemon_guard = KillOnDrop(Some(daemon_pid));
+
+    // Terminate `hmz-connector stdio`; it must exit 0 promptly.
+    let connector_pid = Pid::from_raw(child.id() as i32);
+    kill(connector_pid, Signal::SIGTERM).unwrap();
+    let began = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "hmz-connector stdio did not exit within 2s of SIGTERM"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(status.code(), Some(0));
+
+    // While the detached daemon is STILL running, stdout must reach EOF immediately.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut trailing = Vec::new();
+        let res = reader.read_to_end(&mut trailing).map(|_| trailing);
+        let _ = tx.send(res);
+    });
+
+    let trailing = rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("stdout did not reach EOF after hmz-connector exited (detached daemon inherited an extra stdout FD)")
+        .unwrap();
+    assert!(
+        trailing.is_empty(),
+        "unexpected trailing stdout bytes: {trailing:?}"
+    );
+}
+
 /// REQ-CON-002, INV-CON-001: Refusal, missing secret, and usage errors produce zero stdout bytes.
 #[test]
 fn req_con_002_stdio_refusal_malformed_secret_and_usage_error() {
