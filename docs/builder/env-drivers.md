@@ -10,7 +10,8 @@ An env driver is the kind of `Machine` an environment (`Env`) is brought up on: 
 (and ad-hoc `<driver>@[<address>][/<workdir>]`) names before the `@`. This machine, an ssh host, a
 container on a docker daemon and a job on a Slurm cluster are each one, and so is a sandbox
 platform of your own. A driver is shipped the way a flow is, as a directory or an archive with
-an `hmz.toml` at its root, and is written in Python against `hmz.envdrivers`.
+an `hmz.toml` at its root. This guide writes one in Python against `hmz.envdrivers`;
+[a driver that is a program](#a-driver-that-is-a-program) may be written in any language.
 
 A driver does one thing: it brings a machine up for a role of a run, says how to reach it, and
 takes it down again. Everything done on the machine afterwards -- commands, files, terminals, an
@@ -42,14 +43,14 @@ address = '[a-z0-9-]+'                 # -e box=sandbox@[<address>]/<path>
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `format` | yes | `"0"`, as a string. |
+| `format` | yes | `"0"`, as a string, for a driver in Python. |
 | `type` | yes | `"env-driver"`. |
 | `id` | yes | What `-e` and `runtimes.<id>` name it by. Matches `[a-z][a-z0-9-]*`. |
 | `name` | yes | What it is shown as. |
 | `description` | no | One line about it. |
 | `url` | no | Where it is published: `git+<scheme>://<repository>[@<ref>][#<dir>]`, or an `https://` URL of an archive. |
 | `dependencies` | no | [PEP 508](https://peps.python.org/pep-0508/) requirements its module imports beyond the standard library, pydantic and hmz. |
-| `requires-python` | no | The Python versions it runs on. A driver that excludes the Python hmz runs on is skipped, and refused when installed. |
+| `requires-python` | no | The Python versions it runs on. A driver that excludes the Python hmz runs drivers on is skipped, and refused when installed. |
 | `driver.object` | yes | `<module>:<attr>`, the module a dotted path from the package's root: an `EnvDriver`, or a class whose instance made with no arguments is one. |
 | `driver.env-mixins` | no | The machine mixins of `hmz.flows` a role on it may declare: `cpu` (`CPUEnvMixin`), `memory` (`MemoryEnvMixin`), `gpu` (`GPUEnvMixin`), `image` (`ImageEnvMixin`). `ComputeEnvMixin` needs `cpu` and `memory`, `AcceleratedEnvMixin` those and `gpu`. Default none. |
 | `driver.pool` | no | The pool roles it fills: `accelerated` for those of `AcceleratedEnvPoolMixin` and below, `compute` for those of `ComputeEnvPoolMixin` and below, `none` for none. Default `none`. |
@@ -102,8 +103,8 @@ predicts `start` for that role.
   whichever thread asks, not on the driver's loop. hmz asks it before any machine of the
   runtime is up, where the runtime is written down, and again as each session is placed on
   one; for a machine named in brackets only then, of the config `address` read it as.
-- hmz may import and make the driver only to ask it, so a check of an epic naming it may load
-  your package into the daemon: keep making it cheap. It never waits to ask: a driver whose
+- hmz may start and make the driver only to ask it, so a check of an epic naming it may load
+  your package: keep making it cheap. It never waits to ask: a driver whose
   `dependencies` are not installed yet, or that is being made meanwhile, declares nothing.
   So on the first run, whose start installs them, its sessions are refused only as they are
   placed.
@@ -243,16 +244,22 @@ returns.
 
 ## How hmz runs a driver
 
-A driver is imported into each process of hmz's that opens environments of it -- the daemon,
-a run, a worker -- the first time that process asks something of it, as a harness driver is.
-There is no process of its own: what the driver prints goes to that process's output, so
-report how opening goes with `req.progress`, and anything else with `logging`, never `print`.
+A driver runs in a process of its own, never inside the daemon: hmz starts it the first time a
+workspace, a chat or a command asks something of the driver, speaks JSON-RPC 2.0 with it over
+its standard input and output, and ends it with whatever asked. What the driver prints goes to
+that process's log, so report how opening goes with `req.progress`, and anything else with
+`logging`, never `print`. A process that dies fails the calls it had not answered, and the next
+call starts another.
+
+A package of format `"0"`, as in this guide, is imported by hmz's own Python driver host. One of
+format `"1"` names a program instead, in any language, that speaks the same calls:
+see [A driver that is a program](#a-driver-that-is-a-program).
 
 - Its top-level module is imported from its own directory, and that directory and the site its
   `dependencies` are installed into go last on the module path, after hmz's own: nothing a
   driver ships hides a module hmz imports. Name your modules after the driver
-  (`sandbox_driver`, not `driver`): a driver whose top-level module is already imported from
-  somewhere else is refused. hmz's own drivers, modules of hmz named whole, put nothing on it.
+  (`sandbox_driver`, not `driver`). hmz's own drivers, modules of hmz named whole, put nothing
+  on it.
 - `dependencies` are installed with `uv pip install --target` into a site of the driver's own
   under `~/.cache/hmz/envdrivers/<id>/`, once per set of requirements and Python. `uv` must be
   on the daemon's `PATH`. `hmz driver env install` prepares them. If missing, they are
@@ -261,12 +268,40 @@ report how opening goes with `req.progress`, and anything else with `logging`, n
   called on one event loop of hmz's, on a thread of its own: a lock or a subprocess your
   driver makes in one call is the same loop's in the next. It may remember what it brought
   up, but must not rely on it: `close` may be called on a machine another process opened.
-- A driver that loaded is kept for as long as the process runs. Edit it, or install it again,
-  and the daemon says once in its log that it is called as it was until hmz is restarted.
+- A driver that loaded is kept for as long as its process runs. Edit it, or install it again,
+  and a run under way goes on with the driver as it was.
 - A `CanExec` driver's machines are reached through its *bridge*: a process coganchor runs
   for every command there, which loads the driver again and calls `exec`. The host passes
   the selected package and its dependency site, the runtime name and the handle. Python
   starts with `-P` so it does not prepend the working directory to the module search path.
+
+### A driver that is a program
+
+With `format = "1"`, `[exec] command` names the program that is the driver. hmz starts it in the
+package's directory and writes to its standard input, one JSON object a line, the calls that
+[`protocol/envdriver/openrpc.json`](https://github.com/humanfia/humanize/blob/main/protocol/envdriver/openrpc.json)
+states: `driver.hello` first, then `env.open`, `env.close`, `env.check` and the rest. It
+answers on its standard output, and logs on its standard error.
+
+```toml [hmz.toml]
+format = "1"
+type = "env-driver"
+id = "sandbox"
+name = "My sandbox"
+
+[exec]
+command = ["./bin/sandbox-driver"]
+setup = ["make", "build"]              # run once, as it is installed
+
+[driver]
+env-mixins = ["cpu", "memory"]
+pool = "compute"
+```
+
+It has no `object`, `dependencies` or `requires-python`. A driver whose machine no command line
+reaches also gives `[exec] exec-command`, which hmz starts as
+`<exec-command...> <handle> -- <argv...>` for each command there. Everything else in this guide
+holds for it as well, method for method.
 
 ## Sharing a runtime between runs
 
@@ -984,7 +1019,7 @@ A project can keep sources in `.hmz/envdrivers/`. Listing reads their manifests 
 shows them as skipped. Review the code before running
 `hmz driver env install ./.hmz/envdrivers/ID`. This installs an independent copy
 for all projects. It must contain no symbolic links or local dependency references.
-Reinstall after edits and restart any process that loaded the previous copy.
+Reinstall after edits: what is running already goes on with the previous copy.
 
 Active drivers are found in three places. Of two drivers of one id, the nearer wins:
 
@@ -1025,7 +1060,7 @@ A ref's versions are its repository's `v<semver>` tags, as a ref to a flow has t
 ## Read hmz's own
 
 hmz's own drivers are short reads, in
-[`hmz/src/hmz/envdrivers/builtin/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/envdrivers/builtin):
+[`packages/hmz-drivers/src/hmz/envdrivers/builtin/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers/src/hmz/envdrivers/builtin):
 
 | Driver | Read it for |
 | --- | --- |
