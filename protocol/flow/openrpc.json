@@ -3,120 +3,4401 @@
   "info": {
     "title": "Humanize Flow Worker Wire Protocol",
     "version": "1.0.0",
-    "description": "Language-agnostic JSON-RPC 2.0 protocol between hmz-daemon (or coganchor node --cap flow) and a standalone format = \"1\" flow worker process. Control callbacks travel over HMZ_FLOW_CALLBACK (<= 65536 bytes per line); bulk data travels over NodeFlow data edges.",
+    "description": "JSON-RPC 2.0 between the process a flow runs in (the worker) and hmz-daemon, over the socket HMZ_FLOW_CALLBACK names (transport: asyncapi.yaml). The worker is the only side that asks: `methods` are served by the daemon, and `x-calls` are the daemon's own calls, which worker.take hands out and worker.done answers. The process is hmz's Python host (python -Pm hmz.flows.worker) for a format 0 flow, and [exec].command for a format 1 flow.\n\nLines: at most 65536 bytes with the LF, both ways; each side checks before it sends. Any string or JSON value within params, result or error.data, at any depth, may be replaced by a Blob: the schemas here describe the message with every blob put back. The blob of a string holds its UTF-8 text, of Bytes the bytes themselves, of any other value its JSON text, which is not searched for further blobs. A value of the flow's that is itself an object whose one key is $blob goes as a blob. One blob may be named by many messages. A call naming a blob that is not whole, or is not what its hash says, is refused as Conflict and does nothing. A lone surrogate in a string travels as U+FFFD. An infinity or NaN travels as the string Infinity, -Infinity or NaN, also in the value a flow returns, a Schema and a Block.\n\nThe worker uses an id once in its life, whatever the connection. rpc.cancel may overtake the call it names, which goes on another connection: the daemon keeps one whose id it has not seen, and gives that call up as it arrives. The worker undoes what it gave up and got all the same: a pool.acquire by env.release, a session.open by session.close, a call.begin by call.end. A method with x-sync backs a member of hmz.flows that is no coroutine, or carries a blob of one: the daemon answers it without waiting for a call to the worker.\n\nEvery error is {code, message, data: ErrorData}. The receiver decides by data.kind. x-kinds lists the kinds of a method beyond InvalidRequest, InvalidParams, MethodNotFound, InternalError, TooLarge and Cancelled, which any may answer, NotFound, for an id the daemon did not make, and Conflict, for a blob. x-codes gives the code of each kind.",
     "license": {
       "name": "Apache-2.0"
     }
   },
   "methods": [
     {
-      "name": "flow.describe",
-      "summary": "Describe all declared flow entries, params JSON Schemas, hard role requirements, and soft defaults.",
+      "name": "worker.take",
+      "summary": "Wait for calls from the daemon.",
+      "description": "Answers as soon as there is a call, or empty after wait seconds. Each call is handed out once, in the order the daemon made them, as many as one line carries. The worker holds at most one worker.take at a time. A lost answer is not sent again: a worker whose worker.take connection closes cancels its flow and exits with a status other than 0, and the daemon takes it for dead. stop is answered only where no call handed out is unanswered; after it the worker takes nothing more and exits 0.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "entry", "required": false, "schema": { "type": ["string", "null"] } }
-      ],
-      "result": {
-        "name": "description",
-        "schema": { "$ref": "#/components/schemas/FlowDescription" }
-      }
-    },
-    {
-      "name": "flow.run",
-      "summary": "Execute one flow entry against bound agent, env, and pool handles.",
-      "paramStructure": "by-name",
-      "params": [
-        { "name": "entry", "required": true, "schema": { "type": "string" } },
-        { "name": "task", "required": true, "schema": { "type": "string" } },
-        { "name": "params", "required": false, "schema": { "type": "object", "default": {} } },
-        { "name": "agents", "required": false, "schema": { "type": "object", "default": {} } },
-        { "name": "envs", "required": false, "schema": { "type": "object", "default": {} } },
-        { "name": "pools", "required": false, "schema": { "type": "object", "default": {} } },
-        { "name": "context", "required": true, "schema": { "type": "object" } },
-        { "name": "resumed_state", "required": false, "schema": { "type": ["object", "null"] } }
-      ],
-      "result": {
-        "name": "outcome",
-        "schema": { "$ref": "#/components/schemas/FlowOutcome" }
-      }
-    },
-    {
-      "name": "flow.cancel",
-      "summary": "Request cooperative cancellation of the currently running flow entry.",
-      "paramStructure": "by-name",
-      "params": [
-        { "name": "reason", "required": false, "schema": { "type": "string", "default": "" } }
-      ],
-      "result": {
-        "name": "cancelled",
-        "schema": { "type": "object" }
-      }
-    }
-  ],
-  "x-callbacks": [
-    "agent.session.open",
-    "agent.session.fork",
-    "agent.session.resume",
-    "agent.session.close",
-    "agent.run",
-    "agent.steer",
-    "agent.spawn",
-    "agent.derive",
-    "env.exec",
-    "env.read",
-    "env.write",
-    "env.git",
-    "env.subdir",
-    "env.scratch",
-    "env.worktree",
-    "env.release",
-    "pool.acquire",
-    "pool.release",
-    "outworlder.run",
-    "outworlder.show",
-    "state.get",
-    "state.set",
-    "state.delete",
-    "artifact.put",
-    "artifact.get",
-    "artifact.list",
-    "progress.emit",
-    "subflow.call"
-  ],
-  "components": {
-    "schemas": {
-      "FlowEntrySpec": {
-        "type": "object",
-        "required": ["name", "params_schema", "agents", "envs", "pools"],
-        "properties": {
-          "name": { "type": "string" },
-          "description": { "type": "string", "default": "" },
-          "resumable": { "type": "boolean", "default": false },
-          "params_schema": { "type": "object" },
-          "flow_env": { "type": ["object", "null"] },
-          "agents": { "type": "object" },
-          "envs": { "type": "object" },
-          "pools": { "type": "object" }
+        {
+          "name": "protocol",
+          "required": true,
+          "schema": {
+            "const": "1"
+          }
+        },
+        {
+          "name": "wait",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60,
+            "default": 25
+          }
         }
-      },
-      "FlowDescription": {
-        "type": "object",
-        "required": ["id", "entries"],
-        "properties": {
-          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
-          "entries": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/FlowEntrySpec" }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "calls",
+            "stop"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "calls": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "jsonrpc",
+                      "method",
+                      "params"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "$ref": "#/components/schemas/RequestId"
+                      },
+                      "method": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "params": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "stop": {
+              "type": "boolean"
+            }
           }
         }
       },
-      "FlowOutcome": {
+      "errors": [
+        {
+          "$ref": "#/components/errors/E426"
+        }
+      ],
+      "x-kinds": [
+        "ProtocolMismatch"
+      ]
+    },
+    {
+      "name": "worker.done",
+      "summary": "Answer a call worker.take handed out.",
+      "description": "Exactly one of result and error, once per id.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        },
+        {
+          "name": "result",
+          "required": false,
+          "schema": {
+            "description": "As the method in x-calls states."
+          }
+        },
+        {
+          "name": "error",
+          "required": false,
+          "schema": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "data"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "data": {
+                "$ref": "#/components/schemas/ErrorData"
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E404"
+        }
+      ],
+      "x-kinds": [
+        "NotFound"
+      ]
+    },
+    {
+      "name": "blob.create",
+      "summary": "Start a blob of this size and hash.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "size",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "sha256",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "FlowRuntimeError"
+      ],
+      "x-sync": true
+    },
+    {
+      "name": "blob.write",
+      "summary": "Write one piece.",
+      "description": "A piece holds at most 45056 bytes, which is 60076 characters of base64. Pieces come in any order and do not overlap.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "blob",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "offset",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Bytes"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E404"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "NotFound",
+        "Conflict"
+      ],
+      "x-sync": true
+    },
+    {
+      "name": "blob.read",
+      "summary": "Read one piece of a blob either side made.",
+      "description": "Shorter than length at the end alone.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "blob",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "offset",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "length",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45056
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/components/schemas/Bytes"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E404"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "NotFound",
+        "Conflict"
+      ],
+      "x-sync": true
+    },
+    {
+      "name": "blob.close",
+      "summary": "Let go of a blob.",
+      "description": "What named it before is unaffected. A blob nobody closes goes as the worker ends.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "blob",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "x-sync": true
+    },
+    {
+      "name": "flow.resolve",
+      "summary": "Find the flow a ref names, for `load`.",
+      "description": "Answers a directory on the worker's machine, holding the flow's files as this epic first found them; the daemon has put them there, fetched and unpacked. A ref is answered alike for the whole epic. The worker imports it. :KEY and a flow defined beside its caller need no call. A git+ ref, which load does not fetch, is asked for when the flow is first called or a property of it first read; any other ref in load itself.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "from",
+          "required": true,
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The directory of the calling flow, null for none."
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "at",
+            "entry"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "type": "string",
+              "minLength": 1
+            },
+            "entry": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E400"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        }
+      ],
+      "x-kinds": [
+        "FlowRefError",
+        "FlowNotFound",
+        "FlowDefinitionError"
+      ],
+      "x-sync": true
+    },
+    {
+      "name": "driver.get",
+      "summary": "What an installed driver states, for HARNESS_AGENTS, REFLECTIVE_MODES and role types bound to a driver.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "type",
+          "required": true,
+          "schema": {
+            "enum": [
+              "harness",
+              "env"
+            ]
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "agent_mixins",
+                "reflective",
+                "environment"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "agent_mixins": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "reflective": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Mode"
+                  }
+                },
+                "environment": {
+                  "type": "boolean",
+                  "description": "Whether its turns take an env."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "env_mixins",
+                "pool"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "env_mixins": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "cpu",
+                      "memory",
+                      "gpu",
+                      "image"
+                    ]
+                  }
+                },
+                "pool": {
+                  "enum": [
+                    "accelerated",
+                    "compute",
+                    "none"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E404"
+        }
+      ],
+      "x-kinds": [
+        "NotFound"
+      ],
+      "x-sync": true
+    },
+    {
+      "name": "call.begin",
+      "summary": "Begin a flow call: check what it is given, journal it, and hand over its roles.",
+      "description": "Answered before any code of the callee runs. Where it fails, nothing ran and nothing was spent. FlowDefinitionError: a skill a role names is not there or cannot be fetched.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "parent",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The calling call; for the top call, the call flow.run names."
+          }
+        },
+        {
+          "name": "flow",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/FlowSpec"
+          }
+        },
+        {
+          "name": "task",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "digest",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "description": "What a resumed call is found by: REQ-FLOW-022. Left out for the top call, which a resumed epic always picks up. An agent's line is <role>=<harness>@<provider>/<model>:<effort>|<permission>|<skills, joined by commas>; the role of one of a sequence role is <role>[<index>]; an outworlder's line is <role>=outworlder, or <role>=outworlder:new for one the worker made. Permission and skills are those the callee's role declares, not what the caller's agent has. <permission> is json.dumps of {\"preset\", \"network\", \"granular\": [[path, access], ...]} in that order, with separators (',', ':'), so that what is not ASCII is escaped. An env's line is <role>=<chain>. A LocalEnv role given nothing has the chain of the flow_env given to the nearest call around it, this one included, else that of the epic's workspace, which is the top call's default_env. A role given nothing otherwise has no line. A lone surrogate is encoded as Python's surrogatepass encodes it."
+          }
+        },
+        {
+          "name": "agents",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GivenAgent"
+            }
+          }
+        },
+        {
+          "name": "envs",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        },
+        {
+          "name": "pools",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        },
+        {
+          "name": "budget",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Budget"
+          }
+        },
+        {
+          "name": "flow_env",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "default_env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The caller's current_env()."
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "call",
+            "resumed",
+            "state",
+            "agents",
+            "envs",
+            "pools",
+            "default_env"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "call": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "resumed": {
+              "type": "boolean"
+            },
+            "state": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonText"
+              },
+              "description": "The state as it stands, null for a flow that is not resumable."
+            },
+            "agents": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/HandedAgent"
+              }
+            },
+            "envs": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/EnvHandle"
+              }
+            },
+            "pools": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/components/schemas/PoolHandle"
+              }
+            },
+            "default_env": {
+              "$ref": "#/components/schemas/EnvHandle",
+              "description": "What current_env answers outside every `with env:`; it carries no capabilities."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E400"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "TypeError",
+        "RequirementError",
+        "MissingRole",
+        "CapabilityMissing",
+        "PermissionTooNarrow",
+        "HarnessMismatch",
+        "ResourceUnmet",
+        "FlowDepthExceeded",
+        "FlowCancelled",
+        "FlowRuntimeError",
+        "FlowDefinitionError"
+      ]
+    },
+    {
+      "name": "call.end",
+      "summary": "End a flow call, as its function returned or raised.",
+      "description": "Sent for every call begun, once its function has returned or raised, and before its caller goes on. What it derived and acquired goes once it and every call under it have ended: the last of them to end waits for that, for 30 seconds at most, after which it is answered and the cleanup goes on. For a resumable epic, what is to be kept is kept.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "call",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "ok",
+          "required": true,
+          "schema": {
+            "type": "boolean",
+            "description": "Whether it returned."
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "FlowRuntimeError"
+      ]
+    },
+    {
+      "name": "call.status",
+      "summary": "ctx.budget and ctx.usage.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "call",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "budget",
+            "usage"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "budget": {
+              "$ref": "#/components/schemas/Budget"
+            },
+            "usage": {
+              "$ref": "#/components/schemas/Usage"
+            }
+          }
+        }
+      },
+      "x-sync": true
+    },
+    {
+      "name": "call.check",
+      "summary": "Refuse where a limit over this call, or the budget of one turn, is spent.",
+      "description": "For a turn no driver takes: one of an outworlder the worker made.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "call",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "budget",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Budget"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "BudgetExceeded",
+        "DurationExceeded",
+        "CostExceeded",
+        "OutputTokensExceeded",
+        "CostUnknown",
+        "FlowCancelled"
+      ]
+    },
+    {
+      "name": "call.progress",
+      "summary": "ctx.progress.",
+      "description": "total left out keeps the one last reported.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "call",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "done",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Num"
+          }
+        },
+        {
+          "name": "total",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Num"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [],
+      "x-sync": true
+    },
+    {
+      "name": "state.set",
+      "summary": "Keep a value; it is durable once answered.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "call",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "value",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/JsonText"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "FlowRuntimeError",
+        "FlowCancelled"
+      ],
+      "x-sync": true
+    },
+    {
+      "name": "state.delete",
+      "summary": "Delete a key; it is durable once answered.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "call",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "key",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "FlowRuntimeError",
+        "FlowCancelled"
+      ],
+      "x-sync": true
+    },
+    {
+      "name": "artifact.add",
+      "summary": "ctx.artifacts.add.",
+      "description": "The limits are those hmz.flows.Artifacts states.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "call",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Bytes"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "FlowRuntimeError",
+        "FlowCancelled"
+      ],
+      "x-sync": true
+    },
+    {
+      "name": "agent.derive",
+      "summary": "Agent.derive.",
+      "description": "null keeps what the agent has.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "permission",
+          "required": true,
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Permission"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "skills",
+          "required": true,
+          "schema": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/AgentHandle"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E403"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted"
+      ],
+      "x-sync": true
+    },
+    {
+      "name": "agent.hook",
+      "summary": "Say whether a hook hangs on one moment of an agent.",
+      "description": "An agent and every one derived from it, at any remove, share their hooks and their sessions, whichever of them is named. The daemon fires only what hangs.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "hook",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Hook"
+          }
+        },
+        {
+          "name": "hung",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E403"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted"
+      ],
+      "x-sync": true
+    },
+    {
+      "name": "session.open",
+      "summary": "Agent.spawn, Agent.fork, or a session read out of a state.",
+      "description": "At most one of fork_of and kept. The harness starts with the session's first turn, and what fails in starting it fails agent.run. The session runs under the permission and skills of the agent named here, whichever agent sharing it takes a turn.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "fork_of",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "kept",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Kept"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "session"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "session": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "SessionError",
+        "FlowCancelled"
+      ]
+    },
+    {
+      "name": "session.close",
+      "summary": "Close a session the flow let go of.",
+      "description": "Answered after its session_end hook. A session closed already is no error. The worker keeps a session open while a fork of it has not taken its first turn.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      }
+    },
+    {
+      "name": "session.status",
+      "summary": "Session.usage.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "usage"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "usage": {
+              "$ref": "#/components/schemas/Usage"
+            }
+          }
+        }
+      },
+      "x-sync": true
+    },
+    {
+      "name": "session.keep",
+      "summary": "Keep a session's conversation as it stands, to put it in a state.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "call",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The call whose state it goes in."
+          }
+        },
+        {
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Kept"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E400"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "StateNotSerializable",
+        "FlowCancelled"
+      ],
+      "x-sync": true
+    },
+    {
+      "name": "agent.run",
+      "summary": "Take one turn.",
+      "description": "Answers the agent's last message; the worker reads an output_schema's instance out of it, or raises OutputSchemaError. Where a hook raised, the error carries its raised token.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "prompt",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "env",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Id",
+            "description": "As the flow gave it."
+          }
+        },
+        {
+          "name": "default_env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id",
+            "description": "current_env(), used where env is left out."
+          }
+        },
+        {
+          "name": "harness_env",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "output_schema",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Schema"
+          }
+        },
+        {
+          "name": "budget",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Budget"
+          }
+        },
+        {
+          "name": "effort",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E-32603"
+        },
+        {
+          "$ref": "#/components/errors/E400"
+        },
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        },
+        {
+          "$ref": "#/components/errors/E502"
+        },
+        {
+          "$ref": "#/components/errors/E503"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "TypeError",
+        "ValueError",
+        "SessionError",
+        "UnsupportedOperation",
+        "FlowDefinitionError",
+        "FlowCancelled",
+        "FlowRuntimeError",
+        "Raised",
+        "HarnessError",
+        "EnvError",
+        "EnvUnavailable",
+        "EnvConnectionError",
+        "BudgetExceeded",
+        "DurationExceeded",
+        "CostExceeded",
+        "OutputTokensExceeded",
+        "CostUnknown",
+        "HarnessNotInstalled",
+        "HarnessContended",
+        "HarnessThrottled",
+        "HarnessRefused",
+        "ModelUnavailable",
+        "HarnessMissing",
+        "HarnessSandboxed",
+        "HarnessKilled",
+        "HarnessDropped",
+        "HarnessUnrecoverable"
+      ]
+    },
+    {
+      "name": "agent.steer",
+      "summary": "Put a prompt into the turn under way.",
+      "description": "Answered once the turn under way has the prompt; with queued false, the harness is cut off and goes on with it. SessionError where no turn of the session is under way.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "prompt",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "queued",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "SessionError",
+        "UnsupportedOperation",
+        "FlowCancelled"
+      ]
+    },
+    {
+      "name": "env.status",
+      "summary": "Env.available.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "available"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "available": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "x-sync": true
+    },
+    {
+      "name": "env.exec",
+      "summary": "exec, shell, and the `env -0` getenv and environ read.",
+      "description": "Exactly one of argv and script; a script is run as bash -c. The worker raises EnvCommandFailed itself, for check, and ValueError for an empty argv and a timeout that is negative or NaN; an infinite timeout is sent as 0. EnvFileNotFound: there is no such program.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "argv",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          }
+        },
+        {
+          "name": "script",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "timeout",
+          "required": false,
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "Seconds, 0 for none."
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ExecResult"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        },
+        {
+          "$ref": "#/components/errors/E502"
+        },
+        {
+          "$ref": "#/components/errors/E503"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "FlowCancelled",
+        "EnvCommandTimeout",
+        "EnvError",
+        "EnvUnavailable",
+        "EnvConnectionError",
+        "EnvFileNotFound",
+        "EnvPermissionDenied"
+      ]
+    },
+    {
+      "name": "env.setenv",
+      "summary": "Give a variable to every later env.exec, or unset it.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "value",
+          "required": true,
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E400"
+        },
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "ValueError",
+        "FlowCancelled"
+      ]
+    },
+    {
+      "name": "env.read",
+      "summary": "Read a file whole.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/components/schemas/Bytes"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        },
+        {
+          "$ref": "#/components/errors/E502"
+        },
+        {
+          "$ref": "#/components/errors/E503"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "FlowCancelled",
+        "EnvFileNotFound",
+        "EnvPermissionDenied",
+        "EnvError",
+        "EnvUnavailable",
+        "EnvConnectionError"
+      ]
+    },
+    {
+      "name": "env.write",
+      "summary": "Replace a file whole, making the directories above it.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Bytes"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        },
+        {
+          "$ref": "#/components/errors/E502"
+        },
+        {
+          "$ref": "#/components/errors/E503"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "FlowCancelled",
+        "EnvFileNotFound",
+        "EnvPermissionDenied",
+        "EnvError",
+        "EnvUnavailable",
+        "EnvConnectionError"
+      ]
+    },
+    {
+      "name": "env.derive",
+      "summary": "derive_subdir, derive_worktree, derive_temp_clone or derive_scratch.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "how",
+          "required": true,
+          "schema": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "subdir"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "subdir"
+                  },
+                  "subdir": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "worktree"
+                  },
+                  "ref": {
+                    "type": "string"
+                  },
+                  "dir": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "temp_clone"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "scratch"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "capabilities": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The env mixins of as_, where given."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/EnvHandle"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E400"
+        },
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        },
+        {
+          "$ref": "#/components/errors/E502"
+        },
+        {
+          "$ref": "#/components/errors/E503"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "CapabilityMissing",
+        "ValueError",
+        "FlowCancelled",
+        "EnvPermissionDenied",
+        "WorktreeError",
+        "TempCloneBusy",
+        "ScratchError",
+        "EnvError",
+        "EnvUnavailable",
+        "EnvConnectionError",
+        "EnvFileNotFound"
+      ]
+    },
+    {
+      "name": "env.destroy",
+      "summary": "destroy_temp_clone or destroy_scratch.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "enum": [
+              "temp_clone",
+              "scratch"
+            ]
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        },
+        {
+          "$ref": "#/components/errors/E502"
+        },
+        {
+          "$ref": "#/components/errors/E503"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "FlowCancelled",
+        "ScratchError",
+        "EnvError",
+        "EnvUnavailable",
+        "EnvConnectionError",
+        "EnvFileNotFound",
+        "EnvPermissionDenied"
+      ]
+    },
+    {
+      "name": "env.release",
+      "summary": "Env.release.",
+      "description": "Released already is no error.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        },
+        {
+          "$ref": "#/components/errors/E502"
+        },
+        {
+          "$ref": "#/components/errors/E503"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "ResourceUnmet",
+        "EnvError",
+        "EnvUnavailable",
+        "EnvConnectionError"
+      ]
+    },
+    {
+      "name": "env.snapshot",
+      "summary": "RewindableEnvMixin.snapshot.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "name",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "ref"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ref": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        },
+        {
+          "$ref": "#/components/errors/E502"
+        },
+        {
+          "$ref": "#/components/errors/E503"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "FlowCancelled",
+        "RewindError",
+        "EnvError",
+        "EnvUnavailable",
+        "EnvConnectionError",
+        "EnvFileNotFound",
+        "EnvPermissionDenied"
+      ]
+    },
+    {
+      "name": "env.rewind",
+      "summary": "RewindableEnvMixin.rewind.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "ref",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        },
+        {
+          "$ref": "#/components/errors/E502"
+        },
+        {
+          "$ref": "#/components/errors/E503"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "FlowCancelled",
+        "RewindError",
+        "EnvError",
+        "EnvUnavailable",
+        "EnvConnectionError",
+        "EnvFileNotFound",
+        "EnvPermissionDenied"
+      ]
+    },
+    {
+      "name": "env.snapshots",
+      "summary": "RewindableEnvMixin.snapshots.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "refs"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "refs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        },
+        {
+          "$ref": "#/components/errors/E502"
+        },
+        {
+          "$ref": "#/components/errors/E503"
+        }
+      ],
+      "x-kinds": [
+        "CapabilityNotGranted",
+        "FlowCancelled",
+        "RewindError",
+        "EnvError",
+        "EnvUnavailable",
+        "EnvConnectionError",
+        "EnvFileNotFound",
+        "EnvPermissionDenied"
+      ]
+    },
+    {
+      "name": "pool.acquire",
+      "summary": "EnvPool.acquire.",
+      "description": "Answers once the caps hold with it and the environment is up. Cancelled, it leaves nothing held.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "call",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "pool",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "amounts",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Amounts"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/EnvHandle"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E400"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        },
+        {
+          "$ref": "#/components/errors/E502"
+        },
+        {
+          "$ref": "#/components/errors/E503"
+        }
+      ],
+      "x-kinds": [
+        "ValueError",
+        "CapabilityMissing",
+        "ResourceUnmet",
+        "FlowCancelled",
+        "EnvError",
+        "EnvUnavailable",
+        "EnvConnectionError",
+        "ScratchError"
+      ]
+    },
+    {
+      "name": "outworlder.open",
+      "summary": "Outworlder.spawn.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "outworlder",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "face",
+          "required": false,
+          "schema": {
+            "type": "object",
+            "required": [
+              "html",
+              "title",
+              "hash"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "html": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "session"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "session": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "FlowCancelled"
+      ]
+    },
+    {
+      "name": "outworlder.run",
+      "summary": "Ask a person.",
+      "description": "Answers text without output_schema and value with it, or away: the worker then returns \"\" or the schema's defaults, or raises OutworlderAway. Each value given is put to answer.check first.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "outworlder",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "prompt",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "context",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            }
+          }
+        },
+        {
+          "name": "output_schema",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Schema"
+          }
+        },
+        {
+          "name": "budget",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Budget"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {}
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "away"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "away": {
+                  "const": true
+                }
+              }
+            }
+          ]
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E400"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "SessionError",
+        "ValueError",
+        "FlowCancelled",
+        "BudgetExceeded",
+        "DurationExceeded",
+        "CostExceeded",
+        "OutputTokensExceeded",
+        "CostUnknown"
+      ]
+    },
+    {
+      "name": "outworlder.show",
+      "summary": "Outworlder.show.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "outworlder",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "context",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E400"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "SessionError",
+        "ValueError",
+        "FlowCancelled"
+      ]
+    },
+    {
+      "name": "outworlder.status",
+      "summary": "Outworlder.away.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "outworlder",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "away"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "away": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "x-sync": true
+    },
+    {
+      "name": "profile.write",
+      "summary": "Hand over what profile_flow sampled, before flow.run is answered.",
+      "description": "A long profile goes as a blob. Where it fails, the run goes on as if none had been asked for.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "samples",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "t",
+                "dt",
+                "stack"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "t": {
+                  "type": "number",
+                  "description": "When it began, in seconds since the epoch, by the worker's clock."
+                },
+                "dt": {
+                  "type": "number",
+                  "description": "How long it was, in seconds."
+                },
+                "stack": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Outermost first, each `<function> <file>:<line>`."
+                }
+              }
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E409"
+        }
+      ],
+      "x-kinds": [
+        "FlowRuntimeError"
+      ]
+    }
+  ],
+  "x-notifications": [
+    {
+      "name": "rpc.cancel",
+      "summary": "Worker to daemon: give one call up.",
+      "description": "Sent on another connection than the call's own. id is the id of a call not yet answered; one answered already is ignored. The callee stops the work and answers that id once: Cancelled, or its result where the work was done already. An id not seen yet is kept and its call given up as it arrives. A call.end given up is answered, and its cleanup goes on.",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        }
+      ]
+    }
+  ],
+  "x-calls": [
+    {
+      "name": "flow.describe",
+      "summary": "What one entry of a flow declares.",
+      "description": "Imports the flow.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "at",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The directory of the flow's hmz.toml on the worker's machine."
+          }
+        },
+        {
+          "name": "entry",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FlowSpec"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E400"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        }
+      ],
+      "x-kinds": [
+        "FlowNotFound",
+        "FlowDefinitionError"
+      ]
+    },
+    {
+      "name": "flow.params",
+      "summary": "Read params as FlowParams states, a failing string read once more as JSON.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "at",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The directory of the flow's hmz.toml on the worker's machine."
+          }
+        },
+        {
+          "name": "entry",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "params"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "params": {
+              "type": "object",
+              "description": "As the model writes them."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E400"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        }
+      ],
+      "x-kinds": [
+        "FlowNotFound",
+        "FlowDefinitionError",
+        "ParamsError"
+      ]
+    },
+    {
+      "name": "flow.run",
+      "summary": "Run one entry as the top call of an epic.",
+      "description": "The worker begins the top call with call.begin and ends it with call.end, as it does a nested one, then ends the tasks the flow left behind (REQ-FLOW-032), and then answers. The epic's budget is the daemon's to hold: it is on the call named here, and the top call has none of its own. A flow ending by asyncio.CancelledError answers Cancelled. The ids here are only given on to call.begin, which answers the roles' handles. value: what the flow returned, through json.dumps(value, default=str), or str(value) where that fails.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "at",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The directory of the flow's hmz.toml on the worker's machine."
+          }
+        },
+        {
+          "name": "entry",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "call",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The parent the top call names."
+          }
+        },
+        {
+          "name": "attempt",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "description": "ctx.attempt."
+          }
+        },
+        {
+          "name": "task",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "description": "As they were given to the epic, not as flow.params answered them: the worker validates them again."
+          }
+        },
+        {
+          "name": "agents",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GivenAgent"
+            }
+          }
+        },
+        {
+          "name": "envs",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        },
+        {
+          "name": "pools",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        },
+        {
+          "name": "flow_env",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "default_env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "profile",
+          "required": true,
+          "schema": {
+            "type": "boolean",
+            "description": "Sample the run, for profile_flow."
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "value": {}
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E-32603"
+        },
+        {
+          "$ref": "#/components/errors/E400"
+        },
+        {
+          "$ref": "#/components/errors/E403"
+        },
+        {
+          "$ref": "#/components/errors/E404"
+        },
+        {
+          "$ref": "#/components/errors/E409"
+        },
+        {
+          "$ref": "#/components/errors/E502"
+        },
+        {
+          "$ref": "#/components/errors/E503"
+        }
+      ],
+      "x-kinds": [
+        "Raised",
+        "FlowRefError",
+        "FlowDefinitionError",
+        "ParamsError",
+        "StateNotSerializable",
+        "OutputSchemaError",
+        "CapabilityNotGranted",
+        "HarnessRefused",
+        "EnvPermissionDenied",
+        "FlowNotFound",
+        "ModelUnavailable",
+        "EnvFileNotFound",
+        "FlowException",
+        "FlowRuntimeError",
+        "FlowLoadConflict",
+        "RequirementError",
+        "MissingRole",
+        "CapabilityMissing",
+        "PermissionTooNarrow",
+        "ResourceUnmet",
+        "HarnessMismatch",
+        "FlowDepthExceeded",
+        "BudgetExceeded",
+        "DurationExceeded",
+        "CostExceeded",
+        "OutputTokensExceeded",
+        "CostUnknown",
+        "FlowCancelled",
+        "OutworlderAway",
+        "HarnessContended",
+        "HarnessSandboxed",
+        "SessionError",
+        "UnsupportedOperation",
+        "WorktreeError",
+        "TempCloneBusy",
+        "RewindError",
+        "HarnessError",
+        "HarnessNotInstalled",
+        "HarnessMissing",
+        "HarnessKilled",
+        "HarnessDropped",
+        "HarnessUnrecoverable",
+        "EnvError",
+        "EnvCommandFailed",
+        "EnvCommandTimeout",
+        "ScratchError",
+        "HarnessThrottled",
+        "EnvUnavailable",
+        "EnvConnectionError"
+      ]
+    },
+    {
+      "name": "hook.fire",
+      "summary": "Run a hook on the flow's event loop.",
+      "description": "A moment from inside the harness's own turn (pre_tool_use, permission_request, notification, subagent_start, subagent_stop) is given up by rpc.cancel after 900 seconds, and the daemon goes on as if no hook hung. The others are waited for without limit. Fails with any kind, raised set.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "moment",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Moment"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Verdict"
+        }
+      },
+      "x-kinds": [
+        "*"
+      ]
+    },
+    {
+      "name": "tool.call",
+      "summary": "Run an mcp tool of the flow.",
+      "description": "Answers what the agent reads: text, or with failed `<type>: <message>`.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "tool",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "arguments",
+          "required": true,
+          "schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "text",
+            "failed"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "failed": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E404"
+        }
+      ],
+      "x-kinds": [
+        "NotFound"
+      ]
+    },
+    {
+      "name": "cli.run",
+      "summary": "Run a cli tool of the flow: ReflectiveTool.run.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "tool",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "argv",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "code",
+            "out",
+            "err"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "type": "integer"
+            },
+            "out": {
+              "type": "string"
+            },
+            "err": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E404"
+        }
+      ],
+      "x-kinds": [
+        "NotFound"
+      ]
+    },
+    {
+      "name": "answer.check",
+      "summary": "Validate an answer a person gave, before it is taken.",
+      "description": "No errors: outworlder.run is answered with it. Otherwise it is refused to whoever gave it with these, and the ask stays open.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "ask",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/RequestId",
+            "description": "The id of the outworlder.run."
+          }
+        },
+        {
+          "name": "value",
+          "required": true,
+          "schema": {}
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "errors"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "errors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Fault"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/E404"
+        }
+      ],
+      "x-kinds": [
+        "NotFound"
+      ]
+    }
+  ],
+  "x-call-notifications": [
+    {
+      "name": "rpc.cancel",
+      "summary": "Daemon to worker: give one call up.",
+      "description": "id is the id of a call not yet answered; one answered already is ignored. The worker cancels the task running it, waits for its end and answers that id once: Cancelled, or its result where the work was done already. Of flow.run: the epic is stopped.",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        }
+      ]
+    },
+    {
+      "name": "call.expire",
+      "summary": "Daemon to worker: the deadline of a flow call has passed.",
+      "description": "The worker cancels that call and the calls under it, and the call raises DurationExceeded with this message in its caller. One naming a call whose call.begin is not answered yet, on its own connection, is held until it is; one naming a call that has ended is ignored. For the epic's own deadline, call is the one flow.run named.",
+      "params": [
+        {
+          "name": "call",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "message",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "x-codes": {
+    "InvalidRequest": -32600,
+    "MethodNotFound": -32601,
+    "InvalidParams": -32602,
+    "InternalError": -32603,
+    "Raised": -32603,
+    "Cancelled": -32800,
+    "FlowRefError": 400,
+    "FlowDefinitionError": 400,
+    "ParamsError": 400,
+    "StateNotSerializable": 400,
+    "OutputSchemaError": 400,
+    "ValueError": 400,
+    "TypeError": 400,
+    "CapabilityNotGranted": 403,
+    "HarnessRefused": 403,
+    "EnvPermissionDenied": 403,
+    "NotFound": 404,
+    "FlowNotFound": 404,
+    "ModelUnavailable": 404,
+    "EnvFileNotFound": 404,
+    "Conflict": 409,
+    "FlowException": 409,
+    "FlowRuntimeError": 409,
+    "FlowLoadConflict": 409,
+    "RequirementError": 409,
+    "MissingRole": 409,
+    "CapabilityMissing": 409,
+    "PermissionTooNarrow": 409,
+    "ResourceUnmet": 409,
+    "HarnessMismatch": 409,
+    "FlowDepthExceeded": 409,
+    "BudgetExceeded": 409,
+    "DurationExceeded": 409,
+    "CostExceeded": 409,
+    "OutputTokensExceeded": 409,
+    "CostUnknown": 409,
+    "FlowCancelled": 409,
+    "OutworlderAway": 409,
+    "HarnessContended": 409,
+    "HarnessSandboxed": 409,
+    "SessionError": 409,
+    "UnsupportedOperation": 409,
+    "WorktreeError": 409,
+    "TempCloneBusy": 409,
+    "RewindError": 409,
+    "TooLarge": 413,
+    "ProtocolMismatch": 426,
+    "HarnessError": 502,
+    "HarnessNotInstalled": 502,
+    "HarnessMissing": 502,
+    "HarnessKilled": 502,
+    "HarnessDropped": 502,
+    "HarnessUnrecoverable": 502,
+    "EnvError": 502,
+    "EnvCommandFailed": 502,
+    "EnvCommandTimeout": 502,
+    "ScratchError": 502,
+    "HarnessThrottled": 503,
+    "EnvUnavailable": 503,
+    "EnvConnectionError": 503
+  },
+  "components": {
+    "schemas": {
+      "ErrorKind": {
+        "description": "The exception class of hmz.flows, or the built-in one, the receiver raises again. For an exception of a flow's own class, the most derived class of hmz.flows it is, within BudgetExceeded where it is one; raised then gives the object itself back to the worker. Raised is an exception that is no FlowException, a built-in one included. ValueError and TypeError are the daemon's refusals of an argument. InvalidRequest, MethodNotFound, InvalidParams, InternalError, Cancelled, NotFound, Conflict, TooLarge and ProtocolMismatch are faults of the conversation itself, raised as FlowRuntimeError where a flow has to see one, save Cancelled.",
+        "enum": [
+          "InvalidRequest",
+          "MethodNotFound",
+          "InvalidParams",
+          "InternalError",
+          "Raised",
+          "Cancelled",
+          "FlowRefError",
+          "FlowDefinitionError",
+          "ParamsError",
+          "StateNotSerializable",
+          "OutputSchemaError",
+          "ValueError",
+          "TypeError",
+          "CapabilityNotGranted",
+          "HarnessRefused",
+          "EnvPermissionDenied",
+          "NotFound",
+          "FlowNotFound",
+          "ModelUnavailable",
+          "EnvFileNotFound",
+          "Conflict",
+          "FlowException",
+          "FlowRuntimeError",
+          "FlowLoadConflict",
+          "RequirementError",
+          "MissingRole",
+          "CapabilityMissing",
+          "PermissionTooNarrow",
+          "ResourceUnmet",
+          "HarnessMismatch",
+          "FlowDepthExceeded",
+          "BudgetExceeded",
+          "DurationExceeded",
+          "CostExceeded",
+          "OutputTokensExceeded",
+          "CostUnknown",
+          "FlowCancelled",
+          "OutworlderAway",
+          "HarnessContended",
+          "HarnessSandboxed",
+          "SessionError",
+          "UnsupportedOperation",
+          "WorktreeError",
+          "TempCloneBusy",
+          "RewindError",
+          "TooLarge",
+          "ProtocolMismatch",
+          "HarnessError",
+          "HarnessNotInstalled",
+          "HarnessMissing",
+          "HarnessKilled",
+          "HarnessDropped",
+          "HarnessUnrecoverable",
+          "EnvError",
+          "EnvCommandFailed",
+          "EnvCommandTimeout",
+          "ScratchError",
+          "HarnessThrottled",
+          "EnvUnavailable",
+          "EnvConnectionError"
+        ]
+      },
+      "ErrorData": {
+        "description": "data of every error. The fields after kind are the class's own: one is there where the kind has it and the exception holds a value of the type stated.",
         "type": "object",
-        "required": ["status"],
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
         "properties": {
-          "status": { "enum": ["ok", "failed", "cancelled", "budget_exceeded"] },
-          "output": {},
-          "error": { "type": ["string", "null"] }
+          "kind": {
+            "$ref": "#/components/schemas/ErrorKind"
+          },
+          "message": {
+            "type": "string",
+            "description": "The whole message, where error.message was cut to 8192 characters."
+          },
+          "type": {
+            "type": "string",
+            "description": "Of Raised: the qualified name of the exception's class."
+          },
+          "raised": {
+            "type": "string",
+            "description": "Of an exception the worker holds: a token of the worker's. A daemon failing a call because of it hands the token back, and the worker raises the very object."
+          },
+          "traceback": {
+            "type": "string",
+            "description": "Of flow.run failing by an exception that is no FlowException: Python's traceback, which the record of the epic says."
+          },
+          "own": {
+            "type": "boolean",
+            "description": "Of BudgetExceeded and its three subclasses."
+          },
+          "returncode": {
+            "type": "integer",
+            "description": "Of EnvCommandFailed."
+          },
+          "stdout": {
+            "type": "string",
+            "description": "Of EnvCommandFailed and EnvCommandTimeout."
+          },
+          "stderr": {
+            "type": "string",
+            "description": "Of EnvCommandFailed and EnvCommandTimeout."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Fault"
+            },
+            "description": "Of ParamsError: each value refused."
+          }
+        }
+      },
+      "Fault": {
+        "description": "One value refused, as pydantic states it.",
+        "type": "object",
+        "required": [
+          "path",
+          "message"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "Nothing": {
+        "description": "No answer beyond the fact of it.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "Blob": {
+        "description": "Stands in place of a string or JSON value kept as a blob.",
+        "type": "object",
+        "required": [
+          "$blob"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "$blob": {
+            "type": "object",
+            "required": [
+              "id",
+              "size",
+              "sha256"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "An opaque id the daemon made, good until the worker ends."
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      },
+      "Bytes": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "description": "Bytes in base64. As a blob: the bytes themselves."
+      },
+      "Id": {
+        "type": "string",
+        "minLength": 1,
+        "description": "An opaque id the daemon made, good until the worker ends."
+      },
+      "Num": {
+        "description": "A number; one JSON has no way to write is a string.",
+        "oneOf": [
+          {
+            "type": "number"
+          },
+          {
+            "enum": [
+              "Infinity",
+              "-Infinity",
+              "NaN"
+            ]
+          }
+        ]
+      },
+      "RequestId": {
+        "type": [
+          "string",
+          "integer"
+        ]
+      },
+      "JsonText": {
+        "type": "string",
+        "description": "One JSON value as text: json.dumps(value, ensure_ascii=False, separators=(',', ':')), infinities and NaN as Infinity, -Infinity and NaN. A string with a lone surrogate has none: the worker raises StateNotSerializable. Kept and returned byte for byte. A session within it is {\"\\u0000session\": Kept}."
+      },
+      "Schema": {
+        "type": "object",
+        "description": "A JSON Schema, draft 2020-12, as pydantic writes one."
+      },
+      "Mode": {
+        "enum": [
+          "mcp",
+          "cli"
+        ]
+      },
+      "Permission": {
+        "description": "hmz.flows.Permission.",
+        "type": "object",
+        "required": [
+          "preset",
+          "network",
+          "granular"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "preset": {
+            "enum": [
+              "read-only",
+              "workspace-write",
+              "danger-full-access"
+            ]
+          },
+          "network": {
+            "type": "boolean"
+          },
+          "granular": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "access"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "access": {
+                  "enum": [
+                    "none",
+                    "read",
+                    "write"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Budget": {
+        "description": "hmz.flows.Budget. A limit left out is no limit.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "duration": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Seconds."
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Num"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "graceful": {
+            "type": "object",
+            "required": [
+              "duration",
+              "cost",
+              "output_tokens"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "duration": {
+                "type": "boolean"
+              },
+              "cost": {
+                "type": "boolean"
+              },
+              "output_tokens": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "Usage": {
+        "description": "hmz.flows.Usage.",
+        "type": "object",
+        "required": [
+          "duration",
+          "cost",
+          "output_tokens",
+          "cost_complete",
+          "cost_accounted",
+          "api_equivalent"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "duration": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Seconds."
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Num"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cost_complete": {
+            "type": "boolean"
+          },
+          "cost_accounted": {
+            "type": "boolean"
+          },
+          "api_equivalent": {
+            "$ref": "#/components/schemas/Num"
+          }
+        }
+      },
+      "Amounts": {
+        "description": "Of a machine; memory in bytes, gpu_memory per GPU.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cpu_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "memory": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "gpu_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "gpu_memory": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Tool": {
+        "description": "A ReflectiveTool as a harness is told of it. Its function stays in the worker.",
+        "type": "object",
+        "required": [
+          "name",
+          "about",
+          "mode"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "about": {
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "takes": {
+            "$ref": "#/components/schemas/Schema",
+            "description": "Of an mcp tool: the schema of `takes`, or of an object without properties."
+          }
+        }
+      },
+      "AgentRole": {
+        "description": "One role of an AgentCollection.",
+        "type": "object",
+        "required": [
+          "name",
+          "required",
+          "multiple",
+          "outworlder",
+          "capabilities",
+          "permission",
+          "skills",
+          "tools"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "multiple": {
+            "type": "boolean",
+            "description": "A sequence role."
+          },
+          "outworlder": {
+            "type": "boolean"
+          },
+          "harness": {
+            "type": "string",
+            "description": "The harness it is bound to, where it is."
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true,
+            "description": "The agent mixins declared, by class name in hmz.flows."
+          },
+          "permission": {
+            "$ref": "#/components/schemas/Permission"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tool"
+            }
+          },
+          "default_agent": {
+            "type": "string"
+          }
+        }
+      },
+      "EnvRole": {
+        "description": "One role of an EnvCollection, the env type of a pool, or a flow_env.",
+        "type": "object",
+        "required": [
+          "name",
+          "required",
+          "local",
+          "capabilities"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "local": {
+            "type": "boolean",
+            "description": "A LocalEnv role."
+          },
+          "driver": {
+            "type": "string",
+            "description": "The env driver it is bound to, where it is."
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true,
+            "description": "The env mixins declared, by class name in hmz.flows."
+          },
+          "amounts": {
+            "$ref": "#/components/schemas/Amounts"
+          },
+          "image": {
+            "type": "string"
+          },
+          "default_env": {
+            "type": "string"
+          }
+        }
+      },
+      "PoolRole": {
+        "description": "One role of an EnvPoolCollection.",
+        "type": "object",
+        "required": [
+          "name",
+          "required",
+          "env"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "env": {
+            "$ref": "#/components/schemas/EnvRole"
+          },
+          "max": {
+            "$ref": "#/components/schemas/Amounts"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Amounts"
+          }
+        }
+      },
+      "FlowSpec": {
+        "description": "What a flow declares: all the daemon needs to show it, fill its roles and check a call of it.",
+        "type": "object",
+        "required": [
+          "ref",
+          "name",
+          "description",
+          "hidden",
+          "resumable",
+          "at",
+          "params",
+          "agents",
+          "envs",
+          "pools"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "<id>:<KEY>, or <name> for a flow no hmz.toml describes."
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "description": "\"\" where it states none."
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "resumable": {
+            "type": "boolean"
+          },
+          "at": {
+            "type": "string",
+            "description": "The directory of its files on the worker's machine; its skills are under it."
+          },
+          "params": {
+            "$ref": "#/components/schemas/Schema"
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentRole"
+            }
+          },
+          "envs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvRole"
+            }
+          },
+          "pools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PoolRole"
+            }
+          },
+          "flow_env": {
+            "$ref": "#/components/schemas/EnvRole"
+          }
+        }
+      },
+      "AgentHandle": {
+        "description": "An agent handed to one call. Every property an Agent states without asking.",
+        "type": "object",
+        "required": [
+          "agent",
+          "role",
+          "harness",
+          "provider",
+          "model",
+          "effort",
+          "capabilities",
+          "permission",
+          "skills"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1
+          },
+          "harness": {
+            "type": "string",
+            "minLength": 1
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "permission": {
+            "$ref": "#/components/schemas/Permission"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "OutworlderHandle": {
+        "description": "An outworlder handed to one call. made: the worker's own (Outworlder.new()), answered by its hook in the worker; outworlder is then null.",
+        "type": "object",
+        "required": [
+          "outworlder",
+          "role",
+          "made"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "outworlder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1
+          },
+          "made": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Handed": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AgentHandle"
+          },
+          {
+            "$ref": "#/components/schemas/OutworlderHandle"
+          }
+        ]
+      },
+      "EnvHandle": {
+        "description": "An environment handed to one call, acquired or derived.",
+        "type": "object",
+        "required": [
+          "env",
+          "role",
+          "workdir",
+          "machine",
+          "chain",
+          "capabilities"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "env": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "role": {
+            "type": "string"
+          },
+          "workdir": {
+            "type": "string",
+            "minLength": 1
+          },
+          "machine": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque: equal exactly where the machines are."
+          },
+          "chain": {
+            "type": "string",
+            "description": "How it was derived and from what, as the digest of a call names it."
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PoolHandle": {
+        "description": "A pool handed to one call. capabilities: what an environment of it is granted. The caps are the role's, held to the top call's.",
+        "type": "object",
+        "required": [
+          "pool",
+          "role",
+          "capabilities",
+          "max",
+          "total"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "pool": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "max": {
+            "$ref": "#/components/schemas/Amounts"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Amounts"
+          }
+        }
+      },
+      "Given": {
+        "description": "What a caller gives one role: an id of its own, or an outworlder the worker made.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Id"
+          },
+          {
+            "type": "object",
+            "required": [
+              "made"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "made": {
+                "const": true
+              }
+            }
+          }
+        ]
+      },
+      "GivenAgent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Given"
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Given"
+            }
+          }
+        ]
+      },
+      "HandedAgent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Handed"
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Handed"
+            }
+          }
+        ]
+      },
+      "Kept": {
+        "description": "A conversation kept in a state.",
+        "type": "object",
+        "required": [
+          "harness",
+          "id",
+          "at",
+          "role"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "harness": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "at": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "ExecResult": {
+        "description": "Output decoded as UTF-8, with replacement.",
+        "type": "object",
+        "required": [
+          "returncode",
+          "stdout",
+          "stderr"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "returncode": {
+            "type": "integer"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          }
+        }
+      },
+      "Block": {
+        "type": "object",
+        "description": "One context block of hmz.flows, dumped: Markdown, Code, Diff, Table, Image, Json or Chart.",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string"
+          }
+        }
+      },
+      "Moment": {
+        "description": "What a hook is given, by hook: the fields of its <Moment>HookParams.",
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "hook"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "session_start"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "prompt"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "user_prompt_submit"
+              },
+              "prompt": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "tool",
+              "input"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "pre_tool_use"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "tool",
+              "input"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "permission_request"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "message"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "notification"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "said",
+              "again"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "stop"
+              },
+              "said": {
+                "type": "string"
+              },
+              "again": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "session_end"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "subagent",
+              "task"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "subagent_start"
+              },
+              "subagent": {
+                "type": "string"
+              },
+              "task": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "subagent",
+              "said"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "subagent_stop"
+              },
+              "subagent": {
+                "type": "string"
+              },
+              "said": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "question",
+              "options"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "ask_user"
+              },
+              "question": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Verdict": {
+        "description": "What a hook returned, by hook: the fields of its <Moment>HookResult.",
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "context"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "session_start"
+              },
+              "context": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "block",
+              "reason",
+              "context"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "user_prompt_submit"
+              },
+              "block": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "context": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "block",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "pre_tool_use"
+              },
+              "block": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "allow",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "permission_request"
+              },
+              "allow": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "notification"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "block",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "stop"
+              },
+              "block": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "session_end"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "context"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "subagent_start"
+              },
+              "context": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "block",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "subagent_stop"
+              },
+              "block": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "answer"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "ask_user"
+              },
+              "answer": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "Hook": {
+        "enum": [
+          "session_start",
+          "user_prompt_submit",
+          "pre_tool_use",
+          "permission_request",
+          "notification",
+          "stop",
+          "session_end",
+          "subagent_start",
+          "subagent_stop",
+          "ask_user"
+        ],
+        "description": "HookKind, without outworlder_run, which is answered in the worker."
+      }
+    },
+    "errors": {
+      "E-32600": {
+        "code": -32600,
+        "message": "<why>",
+        "data": {
+          "kind": "InvalidRequest"
+        }
+      },
+      "E-32601": {
+        "code": -32601,
+        "message": "<why>",
+        "data": {
+          "kind": "MethodNotFound"
+        }
+      },
+      "E-32602": {
+        "code": -32602,
+        "message": "<why>",
+        "data": {
+          "kind": "InvalidParams"
+        }
+      },
+      "E-32603": {
+        "code": -32603,
+        "message": "<why>",
+        "data": {
+          "kind": "<one of x-kinds with code -32603>"
+        }
+      },
+      "E-32800": {
+        "code": -32800,
+        "message": "<why>",
+        "data": {
+          "kind": "Cancelled"
+        }
+      },
+      "E400": {
+        "code": 400,
+        "message": "<why>",
+        "data": {
+          "kind": "<one of x-kinds with code 400>"
+        }
+      },
+      "E403": {
+        "code": 403,
+        "message": "<why>",
+        "data": {
+          "kind": "<one of x-kinds with code 403>"
+        }
+      },
+      "E404": {
+        "code": 404,
+        "message": "<why>",
+        "data": {
+          "kind": "<one of x-kinds with code 404>"
+        }
+      },
+      "E409": {
+        "code": 409,
+        "message": "<why>",
+        "data": {
+          "kind": "<one of x-kinds with code 409>"
+        }
+      },
+      "E413": {
+        "code": 413,
+        "message": "<why>",
+        "data": {
+          "kind": "TooLarge"
+        }
+      },
+      "E426": {
+        "code": 426,
+        "message": "<why>",
+        "data": {
+          "kind": "ProtocolMismatch"
+        }
+      },
+      "E502": {
+        "code": 502,
+        "message": "<why>",
+        "data": {
+          "kind": "<one of x-kinds with code 502>"
+        }
+      },
+      "E503": {
+        "code": 503,
+        "message": "<why>",
+        "data": {
+          "kind": "<one of x-kinds with code 503>"
         }
       }
     }

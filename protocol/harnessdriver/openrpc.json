@@ -3,349 +3,4359 @@
   "info": {
     "title": "Humanize HarnessDriver Wire Protocol",
     "version": "1.0.0",
-    "description": "Bidirectional language-agnostic JSON-RPC 2.0 over stdio NDJSON protocol between hmz-daemon and a standalone format = \"1\" harness-driver process.",
+    "description": "JSON-RPC 2.0, one object per line, that hmz and a harness-driver process speak over the process's standard input and output (transport: asyncapi.yaml). The owner -- the hmz process that drives agents of the harness -- starts the process. `x-direction` says who calls each method: `owner-to-driver`, or `driver-to-owner` for what a turn needs of the flow and the run. The process is the `[exec].command` of a format 1 package, or hmz's Python driver host for a format 0 package, and speaks this document alike in both cases. The driver starts the CLI itself through the coganchor controller (protocol/coganchor/openrpc.json). Every error is {code, message, data} with data.kind one of ErrorKind; a caller decides by kind and data, never by code or message.",
     "license": {
       "name": "Apache-2.0"
     }
   },
   "methods": [
     {
-      "name": "driver.describe",
-      "summary": "Return the harness Profile, declared capabilities, agent mixins, reflective modes, and ordering.",
+      "name": "driver.hello",
+      "summary": "Open the conversation: say who owns this process and which package it serves.",
+      "description": "MUST be the first call and is sent once; any other call before it, and a second one, is refused InvalidRequest. A protocol other than `1` is refused ProtocolMismatch. Loads and installs nothing, so a package that cannot be loaded is refused by the first call that needs it, HarnessUnrecoverable `the harness driver <id> cannot be loaded: <why>`. A package is loaded once; one that would not load is tried again by a later call once its hmz.toml has changed.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "protocol",
+          "required": true,
+          "schema": {
+            "const": "1"
+          },
+          "description": "The wire this caller speaks, whichever format the package has."
+        },
+        {
+          "name": "owner",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Owner"
+          }
+        },
+        {
+          "name": "plugin",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Plugin"
+          }
+        }
+      ],
+      "result": {
+        "name": "hello",
+        "schema": {
+          "type": "object",
+          "required": [
+            "protocol"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "protocol": {
+              "const": "1"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/ProtocolMismatch"
+        }
+      ],
+      "x-direction": "owner-to-driver"
+    },
+    {
+      "name": "driver.prepare",
+      "summary": "Install what the package's `dependencies` name, where they are not installed yet.",
+      "description": "Called while a package is installed, before it is moved into place. Imports none of the driver's code. A package naming no dependencies answers at once. Refused HarnessUnrecoverable, saying why, where `uv` is missing or cannot install them. Every method below that needs the driver does the same on its own before it loads it. They are installed in `${XDG_CACHE_HOME}/hmz/harnessdrivers/<id>/<digest>/site`, the `site` of harnessdrivers.list, there whole or not at all, digest being made as driver.prepare of protocol/envdriver/openrpc.json states.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
-        "name": "description",
-        "schema": { "$ref": "#/components/schemas/DriverDescription" }
-      }
+        "name": "prepared",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
+    },
+    {
+      "name": "driver.info",
+      "summary": "What the harness is and what else its driver can do.",
+      "description": "Loads the driver. One whose profile's name is not the id of the package is one that cannot be loaded.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "info",
+        "schema": {
+          "$ref": "#/components/schemas/DriverInfo"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
       "name": "install.check",
-      "summary": "Report whether this harness CLI/runtime is installed and ready in a workspace.",
+      "summary": "Whether the harness is installed here and may be chosen.",
+      "description": "CanInstall. Looks for modules, and asks no CLI anything.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "workspace", "required": false, "schema": { "type": ["string", "null"] } }
+        {
+          "name": "workspace",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        }
       ],
       "result": {
         "name": "status",
-        "schema": { "$ref": "#/components/schemas/InstallStatus" }
-      }
+        "schema": {
+          "type": "object",
+          "required": [
+            "installed",
+            "missing",
+            "ready"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "installed": {
+              "type": "boolean"
+            },
+            "missing": {
+              "type": "string",
+              "description": "What is missing, in words; empty where nothing is."
+            },
+            "ready": {
+              "type": "boolean",
+              "description": "Whether it may be chosen without anybody choosing it."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
       "name": "account.check",
-      "summary": "Report account creation ways and whether a supplied account is usable.",
+      "summary": "Whether a turn of the harness could run under an account.",
+      "description": "CanAccount.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "account", "required": false, "schema": { "type": ["object", "null"] } }
+        {
+          "name": "account",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Account"
+          }
+        }
       ],
       "result": {
-        "name": "result",
-        "schema": { "$ref": "#/components/schemas/AccountCheck" }
-      }
+        "name": "check",
+        "schema": {
+          "type": "object",
+          "required": [
+            "usable"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "usable": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
       "name": "models.list",
-      "summary": "List available models and effort rungs for an account.",
+      "summary": "Ask the harness which models it runs under an account.",
+      "description": "CanListModels. As a turn of the account would run: asks the endpoint the account's `profile.endpoint` variable points at, where it does, and runs the CLI where there is none or it does not answer with a list. The owner caches the answer, and offers DriverInfo.models.advisory until there is one.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "account", "required": false, "schema": { "type": ["object", "null"] } }
+        {
+          "name": "account",
+          "required": true,
+          "schema": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Account"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Null: as the CLI is signed in outside Humanize."
+        },
+        {
+          "name": "kept",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": "Whether the owner has an answer of this account already, which the CLI's own list must not replace where the endpoint does not answer."
+        }
       ],
       "result": {
         "name": "models",
         "schema": {
           "type": "object",
-          "required": ["models"],
+          "required": [
+            "models"
+          ],
+          "additionalProperties": false,
           "properties": {
-            "models": { "type": "array", "items": { "type": "object" } },
-            "advisory": { "type": "array", "items": { "type": "string" }, "default": [] }
+            "models": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Model"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Each name once. Null only with `kept`: the endpoint did not answer, and what the owner has stands."
+            }
           }
         }
-      }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        },
+        {
+          "$ref": "#/components/errors/HarnessError"
+        },
+        {
+          "$ref": "#/components/errors/HarnessNotInstalled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessContended"
+        },
+        {
+          "$ref": "#/components/errors/HarnessThrottled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessRefused"
+        },
+        {
+          "$ref": "#/components/errors/ModelUnavailable"
+        },
+        {
+          "$ref": "#/components/errors/HarnessMissing"
+        },
+        {
+          "$ref": "#/components/errors/HarnessSandboxed"
+        },
+        {
+          "$ref": "#/components/errors/HarnessKilled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessDropped"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
       "name": "skills.list",
-      "summary": "List skills loaded by this harness in the given workspace path.",
+      "summary": "The skills the harness would load working in a directory, in its order.",
+      "description": "CanListSkills. For a harness without it the owner reads its profile's `skills` globs.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "workspace", "required": true, "schema": { "type": "string" } }
+        {
+          "name": "workspace",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        }
       ],
       "result": {
         "name": "skills",
         "schema": {
           "type": "object",
-          "required": ["skills"],
+          "required": [
+            "skills"
+          ],
+          "additionalProperties": false,
           "properties": {
-            "skills": { "type": "array", "items": { "$ref": "#/components/schemas/Skill" } }
+            "skills": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Skill"
+              }
+            }
           }
         }
-      }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
       "name": "traces.collect",
-      "summary": "Collect trace sessions from the CLI home directory within a time window.",
+      "summary": "Read the harness's own logs as trace sessions.",
+      "description": "CanReadTraces. Reads files under `home` through no link.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "home", "required": true, "schema": { "type": "string" } },
-        { "name": "workspace", "required": false, "schema": { "type": ["string", "null"] } },
-        { "name": "sessions", "required": false, "schema": { "type": ["array", "null"], "items": { "type": "string" } } },
-        { "name": "window", "required": true, "schema": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } }
+        {
+          "name": "home",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^/",
+            "description": "The CLI's home, its links followed."
+          }
+        },
+        {
+          "name": "workspace",
+          "required": true,
+          "schema": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^/"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Only sessions of it; null for every one."
+        },
+        {
+          "name": "sessions",
+          "required": true,
+          "schema": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Only these `<harness>:<id>` keys; null for every one."
+        },
+        {
+          "name": "window",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "description": "Epoch seconds, both ends included."
+        }
       ],
       "result": {
         "name": "traces",
         "schema": {
           "type": "object",
-          "required": ["sessions"],
+          "required": [
+            "sessions"
+          ],
+          "additionalProperties": false,
           "properties": {
-            "sessions": { "type": "array", "items": { "type": "object" } }
+            "sessions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/TraceSession"
+              }
+            }
           }
         }
-      }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
       "name": "sessions.adopt.list",
-      "summary": "Discover existing CLI sessions available for chat adoption.",
+      "summary": "The sessions a person had of the harness in a workspace, for a chat to carry one on.",
+      "description": "CanAdopt. The owner copies the files of one by the profile's `sessions` globs and carries it on with session.open `carry_on`.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "home", "required": true, "schema": { "type": "string" } },
-        { "name": "workspace", "required": false, "schema": { "type": ["string", "null"] } }
+        {
+          "name": "home",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^/",
+            "description": "The CLI's home."
+          }
+        },
+        {
+          "name": "workspace",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^/"
+          },
+          "description": "Matched as named and as its links resolve, since a CLI logs whichever it was run under."
+        }
       ],
       "result": {
         "name": "adoptable",
         "schema": {
           "type": "object",
-          "required": ["sessions"],
+          "required": [
+            "sessions"
+          ],
+          "additionalProperties": false,
           "properties": {
-            "sessions": { "type": "array", "items": { "type": "object" } }
+            "sessions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Adoptable"
+              }
+            }
           }
         }
-      }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
-      "name": "mirror.inspect",
-      "summary": "Return local state paths, runtime program stores, and launched executable prefixes.",
+      "name": "mirror.programs",
+      "summary": "The programs of the harness's own runtime beside the one started.",
+      "description": "CanMirror. With an empty program, for a CLI not installed here, every store the CLI may keep.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "program", "required": false, "schema": { "type": "string", "default": "" } },
-        { "name": "shebang", "required": false, "schema": { "type": "array", "items": { "type": "string" }, "default": [] } }
+        {
+          "name": "program",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "description": "The program's resolved path, or empty."
+          }
+        },
+        {
+          "name": "shebang",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The command its `#!` line names."
+        }
       ],
       "result": {
-        "name": "mirror",
+        "name": "programs",
         "schema": {
           "type": "object",
-          "required": ["state_paths", "programs", "launched"],
+          "required": [
+            "programs"
+          ],
+          "additionalProperties": false,
           "properties": {
-            "state_paths": { "type": "array", "items": { "type": "string" } },
-            "programs": { "type": "array", "items": { "type": "string" } },
-            "launched": { "type": "array", "items": { "type": "string" } }
+            "programs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^/"
+              }
+            }
           }
         }
-      }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
       "name": "tally.parse",
-      "summary": "Parse raw harness log rows into spend entries.",
+      "summary": "What rows of the harness's own log say was spent, one entry per row.",
+      "description": "CanTally.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "rows", "required": true, "schema": { "type": "array", "items": { "type": "object" } } }
-      ],
-      "result": {
-        "name": "parsed",
-        "schema": {
-          "type": "object",
-          "required": ["entries", "everywhere"],
-          "properties": {
-            "entries": { "type": "array", "items": { "type": "object" } },
-            "everywhere": { "type": "boolean" }
+        {
+          "name": "rows",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
           }
         }
-      }
+      ],
+      "result": {
+        "name": "entries",
+        "schema": {
+          "type": "object",
+          "required": [
+            "entries"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "entries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/TallyEntry"
+              },
+              "description": "In the order of `rows`, one for each."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
+    },
+    {
+      "name": "agent.check",
+      "summary": "Admission: whether an agent can be configured so, counts what it spends, and could be held to a permission.",
+      "description": "Starts no session and spends nothing. Refused HarnessUnrecoverable for a model, effort or account the harness cannot be configured at.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "agent",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Agent"
+          }
+        },
+        {
+          "name": "permission",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Permission"
+          }
+        },
+        {
+          "name": "dirs",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^/"
+            }
+          },
+          "description": "The directories of this machine it may work in."
+        },
+        {
+          "name": "elsewhere",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether it may work on another machine."
+        },
+        {
+          "name": "fenceless",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether every machine it may work on says it cannot fence."
+        },
+        {
+          "name": "probe",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Whether to ask this machine what it can put up; without, `unheld` holds the CLI's own refusal alone."
+        }
+      ],
+      "result": {
+        "name": "check",
+        "schema": {
+          "type": "object",
+          "required": [
+            "counting",
+            "uncounted",
+            "unheld",
+            "prediction"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "counting": {
+              "$ref": "#/components/schemas/Counting",
+              "description": "How well what its turns spend can be known, before any is taken."
+            },
+            "uncounted": {
+              "type": "string",
+              "description": "Why the agent's strictness cannot take that, or empty."
+            },
+            "unheld": {
+              "type": "string",
+              "description": "Why nothing could hold a session of it to the permission, or empty."
+            },
+            "prediction": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Prediction"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Null where something other than its holder refuses the session first."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/HarnessNotInstalled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
       "name": "session.open",
-      "summary": "Open a new harness conversation session.",
+      "summary": "Open a session: fresh, forked from an open one, or carrying a kept conversation on.",
+      "description": "Starts the CLI, or leaves that to the first turn, as the harness needs. The conversation of a fork or a carried one is the CLI's own copy: what it goes on to say never reaches the original. Failed or cancelled, it leaves no process and no session.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "config", "required": true, "schema": { "type": "object" } },
-        { "name": "cwd", "required": true, "schema": { "type": "string" } },
-        { "name": "fence", "required": false, "schema": { "type": ["object", "null"] } },
-        { "name": "hooks", "required": false, "schema": { "type": "array", "items": { "type": "string" }, "default": [] } },
-        { "name": "tools", "required": false, "schema": { "type": "array", "items": { "type": "object" }, "default": [] } },
-        { "name": "strictness", "required": false, "schema": { "enum": ["off", "accounted", "exact"], "default": "off" } }
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "agent",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Agent"
+          }
+        },
+        {
+          "name": "placement",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Placement"
+          },
+          "description": "A fork or a kept conversation is refused UnsupportedOperation where its CLI would run on another machine than its conversation is on, and a fork in another directory where the driver's mixins do not name `fork`."
+        },
+        {
+          "name": "permission",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Permission"
+          },
+          "description": "Drawn by the driver into the fence it hands coganchor, or held by the CLI's own sandbox."
+        },
+        {
+          "name": "skills",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "pattern": "^/",
+                  "description": "The directory holding its SKILL.md."
+                }
+              }
+            }
+          },
+          "description": "What the session is given beside the user's own."
+        },
+        {
+          "name": "hooks",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HookKind"
+            },
+            "uniqueItems": true
+          },
+          "description": "Which of these the owner has hooks hung at: they decide how the CLI is started. The other moments are always sent. pre_tool_use and permission_request are refused UnsupportedOperation for a CLI run on another machine."
+        },
+        {
+          "name": "tools",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "about",
+                "takes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "about": {
+                  "type": "string"
+                },
+                "takes": {
+                  "type": "object",
+                  "description": "The JSON Schema of its arguments."
+                }
+              }
+            }
+          },
+          "description": "The role's mcp-mode tools."
+        },
+        {
+          "name": "clis",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]+$"
+            }
+          },
+          "description": "The names of the role's cli-mode tools, put on the agent's PATH."
+        },
+        {
+          "name": "sessions",
+          "required": true,
+          "schema": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^/"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Where the run keeps its sessions, a directory per CLI; null where it keeps none and the CLI's own home does."
+        },
+        {
+          "name": "prices",
+          "required": true,
+          "schema": {
+            "type": "object"
+          },
+          "description": "The price list the run is priced by, in the form of https://openllmprices.com/data/prices.json: what Usage.tiered is marked by. Sent as a Blob."
+        },
+        {
+          "name": "fork_of",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "description": "An open session of this process that has landed a turn, else SessionError; it may be closed afterwards. Never with carry_on. `agent` names the same harness and account and `sessions` is the same, else InvalidParams; its model and effort, and the permission and skills, may differ. The copy is made by the fork's first turn, which is refused SessionError where the original has taken a turn since this call."
+        },
+        {
+          "name": "carry_on",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Kept"
+          },
+          "description": "A conversation session.keep or an adoption copied, or one session.record named and no process has open any more -- an ended chat's, or that of a driver process that is gone. It is carried on in a copy its first turn makes; the kept one stays as it is. Another harness's is refused UnsupportedOperation, as is one a harness that forks only in place would carry on in a mirror of another machine's work, and one not at its place SessionError."
+        }
       ],
       "result": {
-        "name": "session",
-        "schema": { "$ref": "#/components/schemas/SessionInfo" }
-      }
+        "name": "opened",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/SessionError"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        },
+        {
+          "$ref": "#/components/errors/HarnessError"
+        },
+        {
+          "$ref": "#/components/errors/HarnessNotInstalled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessContended"
+        },
+        {
+          "$ref": "#/components/errors/HarnessThrottled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessRefused"
+        },
+        {
+          "$ref": "#/components/errors/ModelUnavailable"
+        },
+        {
+          "$ref": "#/components/errors/HarnessMissing"
+        },
+        {
+          "$ref": "#/components/errors/HarnessSandboxed"
+        },
+        {
+          "$ref": "#/components/errors/HarnessKilled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessDropped"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
-      "name": "session.fork",
-      "summary": "Fork an existing conversation session into a distinct session id.",
+      "name": "session.move",
+      "summary": "Have the session's next turns work somewhere else.",
+      "description": "Between turns. Refused, leaving the session where it was, as a fork there would be: onto another machine, into another directory a harness that forks only in place, or where its CLI, once it took a turn, would run somewhere else than it did. Answers whether the conversation there is a new one, whose history the CLI takes along as a fork of itself; the session then has no id until the CLI names it again. One that has taken no turn starts afresh there.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "session_id", "required": true, "schema": { "type": "string" } }
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "placement",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Placement"
+          }
+        }
       ],
       "result": {
-        "name": "session",
-        "schema": { "$ref": "#/components/schemas/SessionInfo" }
-      }
+        "name": "moved",
+        "schema": {
+          "type": "object",
+          "required": [
+            "renamed"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "renamed": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/SessionError"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        },
+        {
+          "$ref": "#/components/errors/HarnessError"
+        },
+        {
+          "$ref": "#/components/errors/HarnessNotInstalled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessContended"
+        },
+        {
+          "$ref": "#/components/errors/HarnessThrottled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessRefused"
+        },
+        {
+          "$ref": "#/components/errors/ModelUnavailable"
+        },
+        {
+          "$ref": "#/components/errors/HarnessMissing"
+        },
+        {
+          "$ref": "#/components/errors/HarnessSandboxed"
+        },
+        {
+          "$ref": "#/components/errors/HarnessKilled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessDropped"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
-      "name": "session.resume",
-      "summary": "Resume an existing CLI conversation by external session id.",
+      "name": "session.keep",
+      "summary": "Copy the conversation as it stands, for a session of this run or a later one to carry on.",
+      "description": "Between turns. The copy is a directory of its own under `<sessions>/<cli>/.kept/`, holding the conversation's own files and no credential. Refused UnsupportedOperation where the harness cannot carry one into a later run, and SessionError where the CLI has not named it or keeps nothing of it.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "session_id", "required": true, "schema": { "type": "string" } },
-        { "name": "external_id", "required": true, "schema": { "type": "string" } }
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "sessions",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        }
       ],
       "result": {
-        "name": "session",
-        "schema": { "$ref": "#/components/schemas/SessionInfo" }
-      }
+        "name": "kept",
+        "schema": {
+          "$ref": "#/components/schemas/Kept"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/SessionError"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        }
+      ],
+      "x-direction": "owner-to-driver"
+    },
+    {
+      "name": "session.natives",
+      "summary": "The native input the harness takes in a chat.",
+      "description": "The catalogue a person's prompt line is completed from; empty for none.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "natives",
+        "schema": {
+          "type": "object",
+          "required": [
+            "commands"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "commands": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/NativeCommand"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-direction": "owner-to-driver"
+    },
+    {
+      "name": "session.fence",
+      "summary": "The fence the session's agent works in, for a `!` command a person runs beside it.",
+      "description": "The command itself is run by the owner, through coganchor.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "fence",
+        "schema": {
+          "type": "object",
+          "required": [
+            "fence"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "fence": {
+              "oneOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What protocol/coganchor/openrpc.json's `turns.start` takes as `fence` (its Wrap schema); null where the agent is held to nothing."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/HarnessSandboxed"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
       "name": "session.close",
-      "summary": "Close a session and release any underlying transport process.",
+      "summary": "End a session and what it runs.",
+      "description": "Idempotent: closing one that is not open answers the same. A turn in flight is answered Cancelled first.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "session_id", "required": true, "schema": { "type": "string" } }
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
       ],
       "result": {
         "name": "closed",
-        "schema": { "type": "object" }
-      }
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
       "name": "turn.start",
-      "summary": "Execute one prompt turn in an open session, streaming turn.event and turn.usage notifications.",
+      "summary": "Take one attempt of a turn, and answer once it is over.",
+      "description": "One attempt at the session's own route: the driver neither retries nor goes elsewhere, and a failed one leaves the conversation open to the next turn.start. After a failure of fault `dropped` or `killed` it has let go of the CLI's process, and the next attempt resumes the conversation in a new one. rpc.cancel of this call is the interrupt: the CLI is stopped, every hook.invoke and tool.invoke of the turn still unanswered is cancelled and its tool refused, the call is answered Cancelled, and what the agent did stays in the conversation. One turn of a session is in flight at a time, else Conflict.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "session_id", "required": true, "schema": { "type": "string" } },
-        { "name": "prompt", "required": true, "schema": { "type": "string" } },
-        { "name": "effort", "required": false, "schema": { "type": ["string", "null"] } },
-        { "name": "output_schema", "required": false, "schema": { "type": ["object", "null"] } },
-        { "name": "strictly_capped", "required": false, "schema": { "type": "boolean", "default": false } },
-        { "name": "env_vars", "required": false, "schema": { "type": "object", "additionalProperties": { "type": "string" }, "default": {} } }
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "turn_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "prompt",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "goal",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": "The prompt is the objective of the harness's own goal command (without `/goal `), and the call answers once the goal is over. A prompt beginning `/loop ` is the harness's own loop command."
+        },
+        {
+          "name": "native",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": "The prompt is a line a person typed in a chat, read as the harness's own prompt reads it: `/model` and `/effort` change the conversation, and a steer may be one too."
+        },
+        {
+          "name": "onward",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": "It goes on with the turn before it: a steer that cut that one off, or a retry."
+        },
+        {
+          "name": "effort",
+          "required": false,
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "description": "This turn's rung, empty for the harness's default; null for the session's. One the model does not take is refused HarnessMissing, fault `missing`, before the prompt is sent."
+        },
+        {
+          "name": "hooks",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HookKind"
+            },
+            "uniqueItems": true
+          },
+          "description": "As in session.open, now, in place of those said before; the CLI is started again before the prompt where that takes it."
+        },
+        {
+          "name": "output_schema",
+          "required": false,
+          "schema": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "default": null
+          },
+          "description": "The JSON Schema the agent is asked to answer in. The answer is its text as the agent gave it, which the flow's own model reads."
+        },
+        {
+          "name": "strictly_capped",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": "A strict cost cap is on: a turn whose spending cannot be counted as the agent's strictness takes is refused HarnessUnrecoverable before the prompt is sent."
+        }
       ],
       "result": {
-        "name": "result",
-        "schema": { "$ref": "#/components/schemas/TurnResult" }
-      }
+        "name": "landed",
+        "schema": {
+          "$ref": "#/components/schemas/TurnResult"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/SessionError"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        },
+        {
+          "$ref": "#/components/errors/HarnessError"
+        },
+        {
+          "$ref": "#/components/errors/HarnessNotInstalled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessContended"
+        },
+        {
+          "$ref": "#/components/errors/HarnessThrottled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessRefused"
+        },
+        {
+          "$ref": "#/components/errors/ModelUnavailable"
+        },
+        {
+          "$ref": "#/components/errors/HarnessMissing"
+        },
+        {
+          "$ref": "#/components/errors/HarnessSandboxed"
+        },
+        {
+          "$ref": "#/components/errors/HarnessKilled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessDropped"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
       "name": "turn.steer",
-      "summary": "Inject steering text mid-turn for harnesses supporting the steering mixin.",
+      "summary": "Put a word into the turn in flight.",
+      "description": "Answered once the CLI has accepted it, which may be after the turn itself was answered; a `took` event says the model has it. Refused SessionError with data.refusal where the word was not taken -- the owner may then send it with another turn.start, `onward` -- and UnsupportedOperation where the harness cannot be steered.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "session_id", "required": true, "schema": { "type": "string" } },
-        { "name": "text", "required": true, "schema": { "type": "string" } }
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "turn_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "description": "The turn the word is for: it never lands in a later one."
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
       ],
       "result": {
         "name": "steered",
-        "schema": { "type": "object" }
-      }
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/SessionError"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        }
+      ],
+      "x-direction": "owner-to-driver"
     },
     {
-      "name": "turn.cancel",
-      "summary": "Cancel the active turn on a session.",
+      "name": "hook.invoke",
+      "summary": "A hooked moment arose inside the CLI: call the flow's hook and answer its verdict.",
+      "description": "The CLI waits for the answer. pre_tool_use is sent only while `hooks` names it; every other moment is sent whenever it arises, and the owner answers one no hook hangs at with the verdict that changes nothing -- allow, no block, answer null -- so a hook hung in the middle of a turn has the rest of it. The driver waits 900 seconds and then goes on as if so answered, but for ask_user, which it waits for without limit. A question sends the `asks` event, then a notification moment, then ask_user. A verdict changes something only where the driver's mixins name the hook; a refusal's reason reaches the agent also where the CLI's own refusal carries none. Where the hook raised, the owner answers InternalError and cancels the turn; a tool then waiting is refused.",
       "paramStructure": "by-name",
       "params": [
-        { "name": "session_id", "required": true, "schema": { "type": "string" } }
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "turn_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "moment",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Moment"
+          }
+        }
       ],
       "result": {
-        "name": "cancelled",
-        "schema": { "type": "object" }
-      }
+        "name": "verdict",
+        "schema": {
+          "$ref": "#/components/schemas/Verdict"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-direction": "driver-to-owner"
+    },
+    {
+      "name": "tool.invoke",
+      "summary": "The agent called one of the role's tools, or ran one of its programs.",
+      "description": "The driver waits without limit, and cancels the call where the CLI gave it up.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "turn_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "call",
+          "required": true,
+          "schema": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "mode",
+                  "tool",
+                  "arguments"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "mode": {
+                    "const": "mcp"
+                  },
+                  "tool": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "mode",
+                  "tool",
+                  "argv"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "mode": {
+                    "const": "cli"
+                  },
+                  "tool": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "argv": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "After the program's name, unparsed."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "answer",
+        "schema": {
+          "oneOf": [
+            {
+              "type": "object",
+              "description": "For mcp.",
+              "required": [
+                "text",
+                "failed"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "failed": {
+                  "type": "boolean",
+                  "description": "The tool raised, `text` saying why: the agent is told so, and the turn goes on."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "description": "For cli.",
+              "required": [
+                "code",
+                "out",
+                "err"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "integer"
+                },
+                "out": {
+                  "type": "string"
+                },
+                "err": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-direction": "driver-to-owner"
+    },
+    {
+      "name": "session.record",
+      "summary": "The CLI named the conversation, or what holds it changed: write it into the run's record.",
+      "description": "Sent as soon as either is known, and the driver goes on once it is answered. A name the owner could not write is sent again before the turn lands, which fails HarnessUnrecoverable where that is refused too: a conversation the run lost cannot be resumed. A holder it could not write is sent again as the next attempt ends, and fails nothing.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "conversation",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What the CLI calls it."
+          }
+        },
+        {
+          "name": "holder",
+          "required": true,
+          "schema": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Holder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Null while it cannot be said."
+        }
+      ],
+      "result": {
+        "name": "recorded",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-direction": "driver-to-owner"
+    },
+    {
+      "name": "blob.create",
+      "summary": "Start a blob of this size and hash.",
+      "description": "As protocol/flow/openrpc.json states blobs, but for the size of a piece and how long one is kept. Both sides' blobs are the owner's. One that params name is gone once that call is answered; one a result names, once its reader closed it; every one, with the process.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "size",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Bytes."
+          }
+        },
+        {
+          "name": "sha256",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ],
+      "x-direction": "driver-to-owner"
+    },
+    {
+      "name": "blob.write",
+      "summary": "Write one piece.",
+      "description": "Pieces come in any order and do not overlap.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "blob",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "offset",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "At most 8388608 bytes."
+          }
+        }
+      ],
+      "result": {
+        "name": "written",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "x-direction": "driver-to-owner"
+    },
+    {
+      "name": "blob.read",
+      "summary": "Read one piece of a blob either side made.",
+      "description": "Refused Conflict while it is not whole, or where what was written is not what its hash says.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "blob",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "offset",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "name": "length",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8388608
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "description": "Shorter than length at the end alone."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "x-direction": "driver-to-owner"
+    },
+    {
+      "name": "blob.close",
+      "summary": "Let go of a blob.",
+      "description": "Idempotent.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "blob",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "closed",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        }
+      ],
+      "x-direction": "driver-to-owner"
     }
   ],
-  "x-callbacks": [
-    "host.turn.start",
-    "host.turn.stdin",
-    "host.turn.signal",
-    "host.turn.resize",
-    "host.turn.stop",
-    "host.proc.run",
-    "host.file.fetch",
-    "hook.invoke",
-    "tool.invoke"
+  "x-notifications": [
+    {
+      "name": "rpc.cancel",
+      "summary": "Either side: give one call of one's own up.",
+      "description": "id is the id of a call not yet answered; any other is ignored. The callee stops the work and answers that id once: Cancelled, or its result where the work was done already.",
+      "params": [
+        {
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "turn.event",
+      "summary": "Driver to owner: one thing the agent said in a turn.",
+      "description": "In the order said, each before the answer of its turn.start.",
+      "params": [
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "turn_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "enum": [
+              "text",
+              "reasoning",
+              "tool",
+              "took",
+              "asks",
+              "subagent",
+              "subagent-ends",
+              "notice"
+            ],
+            "description": "text: talking. reasoning: thinking aloud. tool: using one. took: a steered word is now in front of the model, `text` being that word. asks: it asked its user something. subagent, subagent-ends: an agent of its own began and ended, `whose` being its id. notice: the driver speaking. The kinds begins, ends, result and failed bracket a turn and are the owner's, from turn.start and its answer."
+          }
+        },
+        {
+          "name": "text",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "description": "Ready to be shown."
+          }
+        },
+        {
+          "name": "whose",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "default": "",
+            "description": "The CLI's id of the subagent; empty for the rest."
+          }
+        }
+      ]
+    },
+    {
+      "name": "turn.usage",
+      "summary": "Driver to owner: what an attempt has spent so far.",
+      "description": "Sent whenever it changes, and before the answer of its turn.start for all the CLI had reported by then. One the CLI reports later is sent after that answer, still under the turn that spent it. Before a cancelled turn is answered whose CLI may go on spending, one says counting unknown. An attempt none is sent for spent nothing it knows of, and the owner takes one a dead process left as unknown.",
+      "params": [
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "turn_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "models",
+          "required": true,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Usage"
+            },
+            "description": "By model, as the harness names it."
+          }
+        },
+        {
+          "name": "counting",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Counting"
+          }
+        },
+        {
+          "name": "billing",
+          "required": true,
+          "schema": {
+            "enum": [
+              "metered",
+              "subscribed"
+            ],
+            "description": "subscribed: verified to run under a subscription, so its price is an API equivalent. Never metered again once subscribed."
+          }
+        }
+      ]
+    }
   ],
   "components": {
     "schemas": {
-      "Counting": {
-        "type": "string",
-        "enum": ["unknown", "accounted", "exact"]
+      "ErrorKind": {
+        "enum": [
+          "ParseError",
+          "InvalidRequest",
+          "MethodNotFound",
+          "InvalidParams",
+          "InternalError",
+          "Cancelled",
+          "TooLarge",
+          "ProtocolMismatch",
+          "NotFound",
+          "Conflict",
+          "HarnessError",
+          "HarnessNotInstalled",
+          "HarnessContended",
+          "HarnessThrottled",
+          "HarnessRefused",
+          "ModelUnavailable",
+          "HarnessMissing",
+          "HarnessSandboxed",
+          "HarnessKilled",
+          "HarnessDropped",
+          "HarnessUnrecoverable",
+          "SessionError",
+          "UnsupportedOperation"
+        ],
+        "description": "From HarnessError on, the exception classes of hmz.flows of those names (HarnessError and its leaves, SessionError, UnsupportedOperation), which the owner raises again with the error's message. The others are faults of the conversation itself."
       },
-      "DriverDescription": {
+      "ErrorData": {
         "type": "object",
-        "required": ["id", "profile", "capabilities", "agent_mixins", "reflective", "environment"],
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
-          "profile": { "type": "object" },
-          "capabilities": {
+          "kind": {
+            "$ref": "#/components/schemas/ErrorKind"
+          },
+          "fault": {
+            "enum": [
+              "contended",
+              "spent",
+              "throttled",
+              "refused",
+              "unlisted",
+              "retired",
+              "missing",
+              "sandboxed",
+              "unmirrored",
+              "fenced",
+              "killed",
+              "dropped"
+            ],
+            "description": "Turn failures: what went wrong, by the profile's signs, the exit status or the CLI's journal; by it the owner decides whether to retry, wait, or go on to another route of the nous. It gives `kind`: contended HarnessContended; throttled, spent HarnessThrottled; refused HarnessRefused; unlisted, retired ModelUnavailable; missing HarnessMissing, or HarnessNotInstalled where it exited 127; sandboxed HarnessSandboxed; killed HarnessKilled; dropped HarnessDropped; unmirrored, fenced HarnessUnrecoverable. Absent: unclassified, and HarnessUnrecoverable unless another kind says it better."
+          },
+          "fix": {
+            "type": "string",
+            "description": "What the person can do about it, in one line, where the driver knows. Not for `unlisted`, which the owner words from the catalogue it keeps."
+          },
+          "returncode": {
+            "type": "integer",
+            "description": "What the CLI exited with, where it exited."
+          },
+          "final": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether taking the turn again at the same route cannot help: the engine's Unrecoverable."
+          },
+          "said": {
+            "type": "string",
+            "description": "Turn failures and an interrupted turn: what the agent had said by then."
+          },
+          "refusal": {
+            "enum": [
+              "no-turn",
+              "between-turns",
+              "refused"
+            ],
+            "description": "SessionError of turn.steer alone. no-turn: turn_id is not in flight. between-turns: it is, but the CLI has none open to take a word. Nothing was sent in either case. refused: the CLI, or a strict cost cap, would not have it, the message saying why; where the turn ended meanwhile, the word may have reached the conversation all the same."
+          }
+        }
+      },
+      "Nothing": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "Owner": {
+        "type": "object",
+        "description": "The process that started this one. Its death makes what it left behind sweepable.",
+        "required": [
+          "pid",
+          "started"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "pid": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "started": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When that process started, UTC to the second, as its host record says it."
+          },
+          "run": {
+            "type": "string",
+            "description": "The run it holds, where it holds one; for the driver's log."
+          }
+        }
+      },
+      "Plugin": {
+        "type": "object",
+        "required": [
+          "id",
+          "root",
+          "format"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "root": {
+            "type": "string",
+            "pattern": "^/",
+            "description": "The directory holding hmz.toml."
+          },
+          "format": {
+            "enum": [
+              "0",
+              "1"
+            ]
+          },
+          "object": {
+            "type": "string",
+            "description": "[driver] object, `<module>:<attr>`, as hmz.toml says it: a module under root, or for one of Humanize's own drivers a module of hmz named whole. Sent for format 0 alone."
+          }
+        },
+        "if": {
+          "required": [
+            "format"
+          ],
+          "properties": {
+            "format": {
+              "const": "0"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "object"
+          ]
+        }
+      },
+      "Id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "description": "An id its sender chose, unused in this process before."
+      },
+      "Blob": {
+        "type": "object",
+        "description": "A string or JSON value too large for its line, kept by the owner (blob.create). It may stand wherever this document states a string or JSON value inside params or a result; read back, UTF-8 text stands for a string, and JSON text for any other value.",
+        "required": [
+          "$blob"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "$blob": {
+            "type": "object",
+            "required": [
+              "id",
+              "size",
+              "sha256"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Bytes."
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      },
+      "Model": {
+        "type": "object",
+        "required": [
+          "name",
+          "efforts"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "efforts": {
             "type": "array",
-            "uniqueItems": true,
             "items": {
-              "enum": ["list_models", "read_traces", "adopt", "tally", "mirror", "harness_flows", "install", "account", "list_skills"]
+              "type": "string"
+            },
+            "description": "The rungs it takes, hardest first."
+          },
+          "swarms": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "Way": {
+        "type": "object",
+        "description": "One way an account is made (hmz.harnessdrivers.profile, Profile.ways).",
+        "required": [
+          "name",
+          "about"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "about": {
+            "type": "string"
+          },
+          "argv": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "asks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "env",
+                "about"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "env": {
+                  "type": "string"
+                },
+                "about": {
+                  "type": "string"
+                },
+                "secret": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "keep": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "fixed": {
+                  "type": "string",
+                  "default": ""
+                }
+              }
+            },
+            "default": []
+          },
+          "sets": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "default": [],
+            "description": "(variable, value) pairs."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "stdin": {
+            "type": "string",
+            "default": ""
+          }
+        }
+      },
+      "Account": {
+        "type": "object",
+        "description": "One account of the harness, as the owner's store holds it. Its credential files are in `directory`; `env` may hold secrets, which are never logged. An agent on no account of Humanize's names none: null.",
+        "required": [
+          "cli",
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "cli": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "way": {
+            "type": "string",
+            "default": "env"
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {}
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "made": {
+            "type": "string",
+            "default": ""
+          },
+          "directory": {
+            "type": "string",
+            "pattern": "^/",
+            "description": "The account's own directory."
+          }
+        }
+      },
+      "Profile": {
+        "type": "object",
+        "description": "sdk/hmz/harnessdrivers/profile.pyi, Profile, field by field: what each is for is said there.",
+        "required": [
+          "name",
+          "aliases",
+          "home_var",
+          "home_dir",
+          "logs",
+          "efforts"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The id and every alias."
+          },
+          "home_var": {
+            "type": "string"
+          },
+          "home_dir": {
+            "type": "string"
+          },
+          "logs": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
-          "agent_mixins": { "type": "array", "items": { "type": "string" } },
-          "reflective": { "type": "array", "items": { "enum": ["cli", "mcp"] } },
-          "environment": { "type": "boolean" },
-          "order": { "type": "integer", "minimum": 0, "default": 1000 }
+          "efforts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Hardest first."
+          },
+          "home_in": {
+            "type": "string",
+            "default": ""
+          },
+          "encodes": {
+            "type": "boolean",
+            "default": false
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "told": {
+            "type": "boolean",
+            "default": false
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "shared": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "config": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "works": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "rewrites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "outside": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "default": [],
+            "description": "(path under the CLI's home, path under the user's home) pairs."
+          },
+          "lodges": {
+            "type": "string",
+            "default": ""
+          },
+          "secures": {
+            "type": "string",
+            "default": ""
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "default": [],
+            "description": "(database glob, table, column) triples."
+          },
+          "home_flag": {
+            "type": "string",
+            "default": ""
+          },
+          "beyond": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "swarms": {
+            "type": "boolean",
+            "default": false
+          },
+          "searches": {
+            "type": "boolean",
+            "default": false
+          },
+          "silence": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Seconds."
+          },
+          "restarts": {
+            "type": "boolean",
+            "default": true
+          },
+          "resumes": {
+            "type": "boolean",
+            "default": true
+          },
+          "shares": {
+            "type": "boolean",
+            "default": false
+          },
+          "forks": {
+            "type": "boolean",
+            "default": false
+          },
+          "hooks": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "seam",
+                  "name"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "seam": {
+                    "enum": [
+                      "flag",
+                      "env",
+                      "config"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preloads": {
+            "type": "string",
+            "default": ""
+          },
+          "bundles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "says"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "says": {
+                  "type": "string",
+                  "description": "A regular expression over bytes, written in Latin-1."
+                },
+                "digest": {
+                  "type": "string",
+                  "default": ""
+                }
+              }
+            },
+            "default": []
+          },
+          "creds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "ways": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Way"
+            },
+            "default": []
+          },
+          "ambient": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "endpoint": {
+            "type": "string",
+            "default": ""
+          },
+          "signs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "fault",
+                "says"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "fault": {
+                  "enum": [
+                    "contended",
+                    "spent",
+                    "throttled",
+                    "refused",
+                    "unlisted",
+                    "retired",
+                    "missing",
+                    "sandboxed",
+                    "unmirrored",
+                    "fenced",
+                    "killed",
+                    "dropped"
+                  ]
+                },
+                "says": {
+                  "type": "string",
+                  "description": "A regular expression."
+                }
+              }
+            },
+            "default": []
+          },
+          "journal": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "installs": {
+            "type": "string",
+            "default": ""
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "launchers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "default": []
+                }
+              }
+            },
+            "default": []
+          }
         }
       },
-      "InstallStatus": {
+      "DriverInfo": {
         "type": "object",
-        "required": ["installed", "ready"],
+        "description": "What the harness is and what else its driver answers. A field that is null, or false, is a capability protocol of sdk/hmz/harnessdrivers/__init__.pyi the driver does not implement; the method it names is then refused UnsupportedOperation. The id, mixins, reflective modes, environment and order are the manifest's and are not said again.",
+        "required": [
+          "profile",
+          "models",
+          "accounts",
+          "mirror",
+          "adoption",
+          "tally",
+          "install",
+          "traces",
+          "skills"
+        ],
+        "additionalProperties": false,
         "properties": {
-          "installed": { "type": "boolean" },
-          "ready": { "type": "boolean" },
-          "programless": { "type": "boolean", "default": false },
-          "missing": { "type": "string", "default": "" },
-          "install_hint": { "type": "string", "default": "" }
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "models": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "advisory"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "advisory": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The models offered before the harness has ever been asked."
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CanListModels: models.list."
+          },
+          "accounts": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "ways",
+                  "local",
+                  "unaccounted"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "ways": {
+                    "enum": [
+                      "own",
+                      "any"
+                    ]
+                  },
+                  "local": {
+                    "type": "string"
+                  },
+                  "unaccounted": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CanAccount: account.check."
+          },
+          "mirror": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "state_paths",
+                  "launched"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "state_paths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "launched": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CanMirror: mirror.programs."
+          },
+          "adoption": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "carried",
+                  "package"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "carried": {
+                    "type": "boolean",
+                    "description": "Whether a session of it can be carried on in a chat."
+                  },
+                  "package": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CanAdopt: sessions.adopt.list."
+          },
+          "tally": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "kinds",
+                  "everywhere"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kinds": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "description": "(kind, field of the log) pairs."
+                  },
+                  "everywhere": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CanTally: tally.parse."
+          },
+          "install": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "requirement",
+                  "programless"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "requirement": {
+                    "type": "string"
+                  },
+                  "programless": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "CanInstall: install.check."
+          },
+          "traces": {
+            "type": "boolean",
+            "description": "CanReadTraces: traces.collect."
+          },
+          "skills": {
+            "type": "boolean",
+            "description": "CanListSkills: skills.list."
+          }
         }
       },
-      "AccountCheck": {
+      "Agent": {
         "type": "object",
-        "required": ["usable", "ways"],
+        "description": "The one route a turn is taken at: hmz.harnessdrivers.engine.AgentConfig without what the driver derives from the placement and permission. A nous is walked by the owner, which opens a session per route.",
+        "required": [
+          "name",
+          "harness",
+          "model",
+          "effort",
+          "account",
+          "strictness"
+        ],
+        "additionalProperties": false,
         "properties": {
-          "usable": { "type": "boolean" },
-          "ways": { "enum": ["own", "any"] },
-          "local": { "type": "string", "default": "" },
-          "unaccounted": { "type": "string", "default": "" }
+          "name": {
+            "type": "string",
+            "description": "What the run calls the agent."
+          },
+          "harness": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The CLI, by its id; for one added by hand, the name it was added under."
+          },
+          "command": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "description": "For a CLI added by hand alone: the command it was added with."
+          },
+          "model": {
+            "type": "string"
+          },
+          "effort": {
+            "type": "string",
+            "description": "One of the harness's rungs; empty for its default."
+          },
+          "service_tier": {
+            "type": "string",
+            "default": "default"
+          },
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Account"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goals": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether the harness's goal command is left on."
+          },
+          "memory": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the CLI's own cross-session memory is left as its user set it up."
+          },
+          "memory_dir": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^/"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the role's scoped memory lives; null keeps memory as `memory` says."
+          },
+          "fence_backend": {
+            "enum": [
+              "",
+              "landlock",
+              "bwrap"
+            ],
+            "default": "",
+            "description": "Empty: as this machine's settings choose."
+          },
+          "strictness": {
+            "enum": [
+              "off",
+              "accounted",
+              "exact"
+            ],
+            "description": "What the run's cost caps take: spending that is counted this well, or any."
+          },
+          "offered": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Model"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The models the owner last had for this account, or the advisory ones: `effort` is checked against the row of `model`. Null: the owner has none. A model not among them is refused only where the harness needs its row to name it."
+          }
         }
       },
-      "Skill": {
+      "Placement": {
         "type": "object",
-        "required": ["name", "description", "scope"],
+        "description": "Where a session works, as the env driver and coganchor resolved it.",
+        "required": [
+          "driver",
+          "provider",
+          "workdir",
+          "anchor"
+        ],
+        "additionalProperties": false,
         "properties": {
-          "name": { "type": "string" },
-          "description": { "type": "string" },
-          "scope": { "enum": ["yours", "this project"] }
+          "driver": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "The env driver's id."
+          },
+          "provider": {
+            "type": "string",
+            "description": "Which of its machines; empty for this one."
+          },
+          "workdir": {
+            "type": "string",
+            "description": "Absolute, or `~` or `~/...` on that machine."
+          },
+          "anchor": {
+            "oneOf": [
+              {
+                "type": "object",
+                "description": "What protocol/coganchor/openrpc.json's `turns.start` is given of the machine, in `cog`. Exactly one of workspace and remote_path.",
+                "required": [
+                  "target"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "target": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A coganchor target."
+                  },
+                  "workspace": {
+                    "type": "string",
+                    "description": "The directory there, mirrored here."
+                  },
+                  "remote_path": {
+                    "type": "string",
+                    "description": "The directory there, where its home is not known."
+                  },
+                  "shadow": {
+                    "type": "string",
+                    "pattern": "^/",
+                    "description": "Where the mirror is kept here."
+                  },
+                  "target_paths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "default": [],
+                    "description": "Directories put ahead of the target's PATH for native CLIs."
+                  }
+                },
+                "oneOf": [
+                  {
+                    "required": [
+                      "workspace"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "remote_path"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for this machine."
+          },
+          "env": {
+            "type": "string",
+            "default": "",
+            "description": "The environment role of the flow, or empty."
+          },
+          "harness": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "auto",
+                  "env"
+                ],
+                "description": "auto: on the work machine where the CLI is installed, fenceable and hook-compatible there, else here. env: on `on`, or on the work machine where that is null."
+              },
+              "on": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Placement"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "env_vars": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "default": {},
+                "description": "Set in the CLI's environment; null unsets."
+              }
+            }
+          },
+          "unfenced": {
+            "type": "boolean",
+            "description": "What the machine's runtime declares: true, it cannot fence; false, it can. Absent: nothing is declared."
+          },
+          "machine_id": {
+            "type": "string",
+            "description": "With uid, the machine's identity across routes."
+          },
+          "uid": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       },
-      "SessionInfo": {
+      "Permission": {
         "type": "object",
-        "required": ["session_id", "counting", "attributes"],
+        "description": "hmz.flows.Permission.",
+        "required": [
+          "preset",
+          "network"
+        ],
+        "additionalProperties": false,
         "properties": {
-          "session_id": { "type": "string" },
-          "external_id": { "type": ["string", "null"] },
-          "counting": { "$ref": "#/components/schemas/Counting" },
-          "attributes": { "type": "boolean" },
-          "uncounted": { "type": "string", "default": "" }
+          "preset": {
+            "enum": [
+              "read-only",
+              "workspace-write",
+              "danger-full-access"
+            ]
+          },
+          "network": {
+            "type": "boolean"
+          },
+          "granular": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "access"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "access": {
+                  "enum": [
+                    "none",
+                    "read",
+                    "write"
+                  ]
+                }
+              }
+            },
+            "default": [],
+            "description": "In order, after what the preset expands to; the deeper path decides."
+          }
+        }
+      },
+      "HookKind": {
+        "enum": [
+          "pre_tool_use",
+          "permission_request",
+          "ask_user"
+        ],
+        "description": "The hooks of hmz.flows.HookKind whose being hung decides how a CLI is started: gating its tools, or able to ask."
+      },
+      "Moment": {
+        "description": "What a hook is given: the Moment of protocol/flow/openrpc.json, for these hooks.",
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "tool",
+              "input"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "pre_tool_use"
+              },
+              "tool": {
+                "type": "string",
+                "description": "As the harness names it."
+              },
+              "input": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "tool",
+              "input"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "permission_request"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "message"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "notification"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "subagent",
+              "task"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "subagent_start"
+              },
+              "subagent": {
+                "type": "string"
+              },
+              "task": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "subagent",
+              "said"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "subagent_stop"
+              },
+              "subagent": {
+                "type": "string"
+              },
+              "said": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "question",
+              "options"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "ask_user"
+              },
+              "question": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What the agent offered; an answer is not held to them."
+              }
+            }
+          }
+        ]
+      },
+      "Verdict": {
+        "description": "What it answered: the Verdict of protocol/flow/openrpc.json, for the same hook.",
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "block",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "pre_tool_use"
+              },
+              "block": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string",
+                "description": "What the agent is told."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "allow",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "permission_request"
+              },
+              "allow": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "notification"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "context"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "subagent_start"
+              },
+              "context": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "block",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "subagent_stop"
+              },
+              "block": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hook",
+              "answer"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "hook": {
+                "const": "ask_user"
+              },
+              "answer": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Null: nobody answered."
+              }
+            }
+          }
+        ]
+      },
+      "Kept": {
+        "type": "object",
+        "description": "A conversation on disk, for session.open to carry on.",
+        "required": [
+          "harness",
+          "id",
+          "at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "harness": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "What the CLI called it."
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^/",
+            "description": "Where its files are, laid out as the CLI lays out its home: the copy, or the CLI's directory under the `sessions` it was opened with."
+          }
+        }
+      },
+      "Usage": {
+        "type": "object",
+        "description": "Tokens by kind. A kind the CLI does not report is absent, which is not zero.",
+        "required": [
+          "kinds"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kinds": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "pattern": "^[a-z_]+$"
+            },
+            "description": "input, output, cache_read, cache_write, reasoning, or a kind of the CLI's own."
+          },
+          "hour": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "How many of cache_write went to a one-hour cache."
+          },
+          "tiered": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "minimum": 0
+            },
+            "default": {},
+            "description": "Which of the tokens a dearer price applies to -- past a model's long-context line, or served at a dearer tier -- by the names hmz's price list gives them."
+          }
+        }
+      },
+      "Counting": {
+        "enum": [
+          "exact",
+          "accounted",
+          "unknown"
+        ],
+        "description": "exact: every token, at the model that served it. accounted: from the backend's own per-response records under controls verified for the session. unknown: some of it cannot be said."
+      },
+      "Charge": {
+        "type": "object",
+        "description": "Everything one attempt has been charged so far: it replaces the charge sent before it for the same turn_id, and may be less.",
+        "required": [
+          "session_id",
+          "turn_id",
+          "models",
+          "counting",
+          "billing"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "turn_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "models": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Usage"
+            },
+            "description": "By model, as the harness names it."
+          },
+          "counting": {
+            "$ref": "#/components/schemas/Counting"
+          },
+          "billing": {
+            "enum": [
+              "metered",
+              "subscribed"
+            ],
+            "description": "subscribed: verified to run under a subscription, so its price is an API equivalent. Never metered again once subscribed."
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "description": "One thing the agent said, whole: never a fragment of it.",
+        "required": [
+          "session_id",
+          "turn_id",
+          "kind",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "turn_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "reasoning",
+              "tool",
+              "took",
+              "asks",
+              "subagent",
+              "subagent-ends",
+              "notice"
+            ],
+            "description": "text: talking. reasoning: thinking aloud. tool: using one. took: a steered word is now in front of the model, `text` being that word. asks: it asked its user something. subagent, subagent-ends: an agent of its own began and ended, `whose` being its id. notice: the driver speaking. The kinds begins, ends, result and failed bracket a turn and are the owner's, from turn.start and its answer."
+          },
+          "text": {
+            "type": "string",
+            "description": "Ready to be shown."
+          },
+          "whose": {
+            "type": "string",
+            "default": "",
+            "description": "The CLI's id of the subagent; empty for the rest."
+          }
         }
       },
       "TurnResult": {
         "type": "object",
-        "required": ["outcome", "counting"],
+        "description": "How one attempt landed.",
+        "required": [
+          "text",
+          "model",
+          "effort"
+        ],
+        "additionalProperties": false,
         "properties": {
-          "outcome": { "enum": ["ok", "failed", "stopped", "unrecoverable"] },
-          "external_id": { "type": ["string", "null"] },
-          "text": { "type": "string", "default": "" },
-          "structured": {},
-          "counting": { "$ref": "#/components/schemas/Counting" },
-          "subscribed": { "type": "boolean", "default": false },
-          "usage": { "type": "object", "default": {} },
-          "error": { "type": ["string", "null"] }
+          "text": {
+            "type": "string",
+            "description": "The answer."
+          },
+          "cut": {
+            "type": "string",
+            "default": "",
+            "description": "Why the CLI cut the turn short of its own accord, or empty."
+          },
+          "model": {
+            "type": "string",
+            "description": "What the conversation runs at now, which its own command may have changed."
+          },
+          "effort": {
+            "type": "string",
+            "description": "The same; empty for the harness's default."
+          }
+        }
+      },
+      "NativeCommand": {
+        "type": "object",
+        "description": "One line the harness's own prompt takes.",
+        "required": [
+          "sigil",
+          "name",
+          "about",
+          "how"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "sigil": {
+            "enum": [
+              "/",
+              "$",
+              "!",
+              "@"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Empty for a sigil that takes anything."
+          },
+          "about": {
+            "type": "string"
+          },
+          "how": {
+            "enum": [
+              "pass",
+              "call",
+              "emulate",
+              "refuse"
+            ],
+            "description": "pass: sent to the CLI as typed. call: the driver does it through the CLI's interface. emulate: hmz does it. refuse: not possible as hmz drives it."
+          }
+        }
+      },
+      "Holder": {
+        "type": "object",
+        "description": "What holds the session to its permission, as the run's record says it.",
+        "required": [
+          "kind",
+          "limitations"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "none",
+              "native",
+              "fence",
+              "supervised"
+            ]
+          },
+          "backend": {
+            "type": "string",
+            "description": "What put up the fence around the CLI."
+          },
+          "there": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "supervised: what fenced each command on the work machine, in the order first said."
+          },
+          "limitations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "where"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "local-endpoints",
+                    "host-network",
+                    "cli-sandbox"
+                  ]
+                },
+                "where": {
+                  "enum": [
+                    "here",
+                    "there"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Skill": {
+        "type": "object",
+        "required": [
+          "name",
+          "about",
+          "whose"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "about": {
+            "type": "string",
+            "description": "On one line."
+          },
+          "whose": {
+            "enum": [
+              "yours",
+              "this project"
+            ]
+          }
+        }
+      },
+      "Action": {
+        "type": "object",
+        "required": [
+          "name",
+          "category",
+          "start",
+          "end"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "turn",
+              "llm",
+              "tool",
+              "message",
+              "event"
+            ]
+          },
+          "start": {
+            "type": "number",
+            "description": "Epoch seconds."
+          },
+          "end": {
+            "type": "number",
+            "description": "Epoch seconds."
+          },
+          "args": {
+            "type": "object",
+            "default": {}
+          },
+          "spawn": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The key of the session it started."
+          }
+        }
+      },
+      "TraceSession": {
+        "type": "object",
+        "description": "One conversation on a trace, or one of its subagents'.",
+        "required": [
+          "key",
+          "backend",
+          "ident",
+          "label",
+          "title",
+          "actions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[^:]+:"
+          },
+          "backend": {
+            "type": "string"
+          },
+          "ident": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "type": "string",
+            "default": ""
+          },
+          "args": {
+            "type": "object",
+            "default": {}
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Action"
+            }
+          }
+        }
+      },
+      "Adoptable": {
+        "type": "object",
+        "description": "A session a person had of the CLI outside Humanize.",
+        "required": [
+          "ident",
+          "title",
+          "began",
+          "updated",
+          "cwd",
+          "model",
+          "log"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ident": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "began": {
+            "type": "number",
+            "description": "Epoch seconds."
+          },
+          "updated": {
+            "type": "number",
+            "description": "Epoch seconds."
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string",
+            "description": "Empty where it is not said."
+          },
+          "log": {
+            "type": "string",
+            "pattern": "^/",
+            "description": "Its log or database."
+          }
+        }
+      },
+      "TallyEntry": {
+        "type": "object",
+        "description": "One row of the harness's log.",
+        "required": [
+          "model",
+          "tokens",
+          "kinds",
+          "request",
+          "written",
+          "hour",
+          "tier"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "0: the row is no request."
+          },
+          "kinds": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "request": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which request it is."
+          },
+          "written": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Epoch seconds."
+          },
+          "hour": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "One-hour cache writes among them; 0 where the log never says."
+          },
+          "tier": {
+            "type": "string",
+            "description": "Empty for the standard tier."
+          }
+        }
+      },
+      "Prediction": {
+        "type": "object",
+        "description": "What would hold a session, as far as it is known without probing this machine.",
+        "required": [
+          "holder",
+          "why"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "holder": {
+            "enum": [
+              "none",
+              "native",
+              "refused",
+              "placement",
+              "start"
+            ],
+            "description": "placement: the machine it is given decides. start: this machine decides as the session opens."
+          },
+          "why": {
+            "type": "string",
+            "description": "Why the CLI refuses the permission; else empty."
+          }
+        }
+      }
+    },
+    "errors": {
+      "ParseError": {
+        "code": -32700,
+        "message": "Send JSON.",
+        "data": {
+          "kind": "ParseError"
+        }
+      },
+      "InvalidRequest": {
+        "code": -32600,
+        "message": "Not a JSON-RPC 2.0 request, a batch, or a call before driver.hello.",
+        "data": {
+          "kind": "InvalidRequest"
+        }
+      },
+      "MethodNotFound": {
+        "code": -32601,
+        "message": "There is no method <method>.",
+        "data": {
+          "kind": "MethodNotFound"
+        }
+      },
+      "InvalidParams": {
+        "code": -32602,
+        "message": "Parameters not as this document states.",
+        "data": {
+          "kind": "InvalidParams"
+        }
+      },
+      "InternalError": {
+        "code": -32603,
+        "message": "<type>: <why>",
+        "data": {
+          "kind": "InternalError"
+        }
+      },
+      "Cancelled": {
+        "code": -32800,
+        "message": "The call was cancelled.",
+        "data": {
+          "kind": "Cancelled"
+        }
+      },
+      "TooLarge": {
+        "code": 413,
+        "message": "More than one line here may carry.",
+        "data": {
+          "kind": "TooLarge"
+        }
+      },
+      "ProtocolMismatch": {
+        "code": 426,
+        "message": "This driver speaks protocol 1, not <protocol>.",
+        "data": {
+          "kind": "ProtocolMismatch"
+        }
+      },
+      "NotFound": {
+        "code": 404,
+        "message": "There is no <session, turn or blob> <id>.",
+        "data": {
+          "kind": "NotFound"
+        }
+      },
+      "Conflict": {
+        "code": 409,
+        "message": "<what is in the way>",
+        "data": {
+          "kind": "Conflict"
+        }
+      },
+      "HarnessError": {
+        "code": 502,
+        "message": "<why>",
+        "data": {
+          "kind": "HarnessError"
+        }
+      },
+      "HarnessNotInstalled": {
+        "code": 502,
+        "message": "<why>",
+        "data": {
+          "kind": "HarnessNotInstalled"
+        }
+      },
+      "HarnessContended": {
+        "code": 409,
+        "message": "<why>",
+        "data": {
+          "kind": "HarnessContended"
+        }
+      },
+      "HarnessThrottled": {
+        "code": 503,
+        "message": "<why>",
+        "data": {
+          "kind": "HarnessThrottled"
+        }
+      },
+      "HarnessRefused": {
+        "code": 403,
+        "message": "<why>",
+        "data": {
+          "kind": "HarnessRefused"
+        }
+      },
+      "ModelUnavailable": {
+        "code": 404,
+        "message": "<why>",
+        "data": {
+          "kind": "ModelUnavailable"
+        }
+      },
+      "HarnessMissing": {
+        "code": 502,
+        "message": "<why>",
+        "data": {
+          "kind": "HarnessMissing"
+        }
+      },
+      "HarnessSandboxed": {
+        "code": 409,
+        "message": "<why>",
+        "data": {
+          "kind": "HarnessSandboxed"
+        }
+      },
+      "HarnessKilled": {
+        "code": 502,
+        "message": "<why>",
+        "data": {
+          "kind": "HarnessKilled"
+        }
+      },
+      "HarnessDropped": {
+        "code": 502,
+        "message": "<why>",
+        "data": {
+          "kind": "HarnessDropped"
+        }
+      },
+      "HarnessUnrecoverable": {
+        "code": 502,
+        "message": "<why>",
+        "data": {
+          "kind": "HarnessUnrecoverable"
+        }
+      },
+      "SessionError": {
+        "code": 409,
+        "message": "<why>",
+        "data": {
+          "kind": "SessionError"
+        }
+      },
+      "UnsupportedOperation": {
+        "code": 409,
+        "message": "<why>",
+        "data": {
+          "kind": "UnsupportedOperation"
         }
       }
     }

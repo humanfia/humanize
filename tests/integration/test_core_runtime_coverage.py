@@ -34,8 +34,8 @@ PROGRAMS = {
         "harnessdriver",
         "sdk",
     ),
-    # The coganchor library is imported by the driver host, whose files and variables the
-    # daemon declares until the drivers' own manifests do.
+    # The library and the driver host still hold code that only the daemon ran, such as
+    # fetching the price list, which its manifest states.
     ROOT / "packages" / "hmz-drivers" / "src": (
         "daemon",
         "envdriver",
@@ -56,7 +56,11 @@ PROGRAMS = {
         "connector",
     ),
     ROOT / "packages" / "hmz-web" / "src" / "hmz": ("web", "daemon", "connector"),
-    ROOT / "packages" / "hmz-coganchor" / "src": ("coganchor", "daemon"),
+    ROOT / "packages" / "hmz-coganchor" / "src": (
+        "coganchor",
+        "daemon",
+        "harnessdriver",
+    ),
     ROOT / "packages" / "hmz-desktop" / "src-tauri" / "src": ("desktop",),
 }
 SOURCES = tuple(PROGRAMS)

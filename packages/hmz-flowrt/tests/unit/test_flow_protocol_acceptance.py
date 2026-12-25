@@ -7,8 +7,10 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FLOW_PROTOCOL = REPO_ROOT / "protocol" / "flow"
@@ -25,13 +27,32 @@ def test_req_flow_001_002_012_inv_flow_001_002_manifest_and_namespace() -> None:
     assert hasattr(hmz.flows, "Env")
     assert hasattr(hmz.flows, "LocalEnv")
 
-    flow_schema = json.loads(
-        (FLOW_PROTOCOL / "schemas" / "flow.schema.json").read_text()
-    )
-    ref_schema = json.loads((FLOW_PROTOCOL / "schemas" / "ref.schema.json").read_text())
-    assert flow_schema["properties"]["format"]["const"] == "1"
-    assert ref_schema["properties"]["format"]["const"] == "1"
-    assert "exec" in flow_schema["required"]
+    for schema, written in (("flow", "0"), ("flow", "1"), ("ref", "0"), ("ref", "1")):
+        assert _takes(schema, _manifest(schema, written))
+        assert not _takes(schema, _manifest(schema, "2"))
+
+    python = _manifest("flow", "0")
+    assert not _takes("flow", {**python, "entries": {"go": {}}})
+    executable = _manifest("flow", "1")
+    del executable["exec"]
+    assert not _takes("flow", executable)
+
+
+def _manifest(kind: str, written: str) -> dict[str, Any]:
+    """A valid `hmz.toml` of a flow or a ref, in one format or the other."""
+    if kind == "ref":
+        ref = {"of": "flow", "url": "git+https://example.com/flows#one"}
+        return {"format": written, "type": "ref", "ref": ref}
+    said = {"format": written, "type": "flow", "id": "one", "name": "One"}
+    if written == "0":
+        return {**said, "entries": {"go": {"function": "__init__:go"}}}
+    return {**said, "exec": {"command": ["./worker"]}, "entries": {"go": {}}}
+
+
+def _takes(kind: str, manifest: dict[str, Any]) -> bool:
+    schema = json.loads((FLOW_PROTOCOL / "schemas" / f"{kind}.schema.json").read_text())
+    validator: Any = Draft202012Validator(schema)
+    return validator.is_valid(manifest)
 
 
 def test_req_flow_003_to_011_inv_flow_003_004_005_machine_and_placement_pbt() -> None:

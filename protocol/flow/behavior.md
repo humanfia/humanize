@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provide the public `hmz.flows` Python authoring API (`protocol/flow/sdk/hmz/**/*.pyi`) and flow reference manifest schema (`protocol/flow/schemas/ref.schema.json`) that user flows import to declare agents, steps, budgets, and outputs without performing side effects outside the declared contract.
+Provide the public `hmz.flows` Python authoring API (`protocol/flow/sdk/hmz/**/*.pyi`), the flow and ref manifest schemas (`protocol/flow/schemas/`), and the JSON-RPC 2.0 wire protocol between a flow worker process and the daemon (`protocol/flow/openrpc.json`).
 
 ## Out of Scope
 
@@ -171,28 +171,449 @@ WHEN a flow invokes a subflow via `Flow.__call__`, the flow engine SHALL inherit
 - **WHEN** the caller passes that object as `flow_env` to `Flow.__call__`
 - **THEN** `Flow.__call__` raises `TypeError` before running the subflow
 
-### Requirement: REQ-FLOW-012 Format-1 flow manifest schema validation
+### Requirement: REQ-FLOW-012 Flow manifest schema validation
 
-IF a `hmz.toml` flow manifest fails validation against `protocol/flow/schemas/flow.schema.json` (`format = "1"`), THEN the loader SHALL reject the manifest before spawning any worker process.
+IF a `hmz.toml` with `type = "flow"` fails validation against `protocol/flow/schemas/flow.schema.json`, THEN the loader SHALL reject it before starting any worker process.
 
-#### Scenario: Rejecting a legacy format-0 or incomplete flow manifest
-- **GIVEN** a flow directory whose `hmz.toml` declares `format = "0"` or omits `[exec].command`
-- **WHEN** the flow manifest is validated
-- **THEN** validation fails with a schema error and zero worker processes are spawned
+#### Scenario: Format 0 flow
+- **GIVEN** a flow directory whose `hmz.toml` has `format = "0"`, `type`, `id`, `name`, one entry with a `function`, and no `[exec]`
+- **WHEN** the manifest is validated
+- **THEN** it is accepted
 
-### Requirement: REQ-FLOW-013 Standalone flow worker wire protocol and callback bound
+#### Scenario: Format 0 entry without a function
+- **GIVEN** a `format = "0"` manifest whose only entry has no `function`
+- **WHEN** the manifest is validated
+- **THEN** it is rejected and no worker process is started
 
-WHEN a flow worker executes `flow.describe` or `flow.run`, the worker SHALL speak `protocol/flow/openrpc.json` over its control transport while rejecting any `HMZ_FLOW_CALLBACK` control frame exceeding `65536` bytes without opening direct connections to `hmz-daemon`.
+#### Scenario: Format 1 flow without a command
+- **GIVEN** a `format = "1"` manifest without `[exec].command`
+- **WHEN** the manifest is validated
+- **THEN** it is rejected and no worker process is started
 
-#### Scenario: Describing flow entries and placement requirements via flow.describe
-- **GIVEN** a `format = "1"` flow worker started via `[exec].command`
-- **WHEN** the daemon sends `flow.describe`
-- **THEN** the worker returns its declared entries, JSON Schema `params`, and role hard requirements and soft defaults
+#### Scenario: Unknown format
+- **GIVEN** a manifest with `format = "2"`
+- **WHEN** the manifest is validated
+- **THEN** it is rejected and no worker process is started
 
-#### Scenario: Rejecting an oversized control callback frame
-- **GIVEN** an active flow worker connected to `HMZ_FLOW_CALLBACK`
-- **WHEN** the flow attempts to send a control callback payload larger than `65536` bytes
-- **THEN** the worker client refuses the frame locally with a payload-too-large error without transmitting it
+#### Scenario: Unknown key
+- **GIVEN** a valid manifest of either format with an additional key `later`
+- **WHEN** the manifest is validated
+- **THEN** it is accepted
+
+### Requirement: REQ-FLOW-013 Flow worker process and its one channel
+
+WHEN the daemon describes or runs a flow, it SHALL do so through a flow worker process that speaks `protocol/flow/openrpc.json` only over the socket named by `HMZ_FLOW_CALLBACK`: hmz's Python worker for `format = "0"`, `[exec].command` for `format = "1"`.
+
+#### Scenario: Format 0 flow
+- **GIVEN** an installed format 0 flow that worked with hmz at 3c92922b0
+- **WHEN** an epic of it starts
+- **THEN** `python -Pm hmz.flows.worker` is started, takes `flow.run`, and no module of the flow is imported by the daemon
+
+#### Scenario: Format 1 flow
+- **GIVEN** an installed format 1 flow
+- **WHEN** an epic of it starts
+- **THEN** its `[exec].command` is started in the flow's directory and takes `flow.run`
+
+#### Scenario: Worker on another machine
+- **GIVEN** a flow whose `flow_env` is another machine
+- **WHEN** an epic of it starts
+- **THEN** the worker there exchanges the same lines, relayed by coganchor, and opens no connection to `hmz-daemon`
+
+#### Scenario: Worker that prints
+- **GIVEN** a flow that calls `print("hello")`
+- **WHEN** it runs
+- **THEN** `hello` is written to the worker's log and no message of the protocol is affected
+
+#### Scenario: Describing a flow
+- **WHEN** a worker takes `flow.describe` naming one entry
+- **THEN** it answers the `FlowSpec` of that entry, with the JSON Schema of its params and all its roles
+
+#### Scenario: Worker that dies
+- **GIVEN** a flow under way
+- **WHEN** its worker exits before answering `flow.run`
+- **THEN** the epic ends as failed, its harnesses are stopped, and what its calls derived and acquired is released as `call.end` does
+
+### Requirement: REQ-FLOW-014 Connections to the callback socket
+
+WHEN a flow worker opens a connection to the socket named by `HMZ_FLOW_CALLBACK`, it SHALL send `callback.hello` with the token as the first line and then hold at most one unanswered call on that connection.
+
+#### Scenario: Two turns at once
+- **GIVEN** a flow awaiting two `agent.run` calls together
+- **WHEN** both are under way
+- **THEN** each is on a connection of its own, and `worker.take` is on a third
+
+#### Scenario: Wrong token
+- **GIVEN** a worker holding a token that is not its socket's
+- **WHEN** it sends `callback.hello`
+- **THEN** the connection is closed without a byte
+
+#### Scenario: Connection lost under a call
+- **GIVEN** an `env.exec` that has been sent and not answered
+- **WHEN** its connection closes
+- **THEN** the call raises `FlowRuntimeError` in the flow and is not sent again
+
+### Requirement: REQ-FLOW-015 Calls from the daemon
+
+WHEN the daemon has a call for a flow worker, it SHALL hand that call out once, as an item of a `worker.take` answer.
+
+#### Scenario: Running a flow
+- **GIVEN** a worker with a `worker.take` under way
+- **WHEN** the epic starts
+- **THEN** that `worker.take` is answered with one `flow.run`
+- **AND** the worker answers it with one `worker.done` carrying the same id
+
+#### Scenario: Nothing to do
+- **WHEN** `worker.take` is called with `wait` 25 and no call arrives for 25 seconds
+- **THEN** it is answered `{"calls": [], "stop": false}`
+
+#### Scenario: Unknown protocol
+- **WHEN** the first `worker.take` carries `protocol` `"2"`
+- **THEN** it is answered with error 426 and `data.kind` `ProtocolMismatch`, and the epic does not start
+
+### Requirement: REQ-FLOW-016 End of a flow worker
+
+WHEN `worker.take` answers `stop` true, the flow worker SHALL exit with status 0.
+
+#### Scenario: Epic over
+- **GIVEN** a worker whose `flow.run` has been answered
+- **WHEN** its `worker.take` is answered `{"calls": [], "stop": true}`
+- **THEN** the process exits with status 0 and none of its connections stays open
+
+#### Scenario: Calls still under way
+- **GIVEN** a `hook.fire` handed out and not answered
+- **WHEN** the daemon is to stop the worker
+- **THEN** `stop` stays false until that `hook.fire` is answered
+
+#### Scenario: Daemon gone
+- **GIVEN** a flow under way
+- **WHEN** the connection of `worker.take` closes before `stop`
+- **THEN** the worker cancels the flow and exits with a status other than 0
+
+### Requirement: REQ-FLOW-017 Cancelled calls
+
+WHEN the caller of an unanswered call sends `rpc.cancel` with its id, the callee SHALL stop the work and answer that id once, with error `-32800` or, where the work was done already, with its result.
+
+#### Scenario: Flow gives up a turn
+- **GIVEN** a flow whose task awaiting `agent.run` is cancelled
+- **WHEN** the worker sends `rpc.cancel` on another connection
+- **THEN** the harness is interrupted, the `agent.run` is answered with error `-32800`, and the task ends with `asyncio.CancelledError`
+
+#### Scenario: Epic stopped
+- **GIVEN** a flow under way
+- **WHEN** `worker.take` hands out `rpc.cancel` naming the `flow.run`
+- **THEN** the worker cancels the flow, ends its calls with `call.end`, and answers `worker.done` with error `-32800`
+
+#### Scenario: Pool request given up
+- **WHEN** a waiting `pool.acquire` is cancelled
+- **THEN** it leaves no environment up and frees what it counted against the caps
+
+#### Scenario: Answered already
+- **WHEN** `rpc.cancel` names an id already answered
+- **THEN** nothing is sent and nothing changes, and no later call has that id
+
+#### Scenario: Cancel that arrives first
+- **GIVEN** an `agent.run` and the `rpc.cancel` naming it, on two connections
+- **WHEN** the daemon reads the `rpc.cancel` first
+- **THEN** the `agent.run` is answered with error `-32800` as it arrives, and no turn is taken
+
+#### Scenario: Result that crosses the cancel
+- **GIVEN** a `pool.acquire` answered with an environment as its `rpc.cancel` is sent
+- **WHEN** the worker reads that answer
+- **THEN** it sends `env.release` for the environment, and the flow sees `asyncio.CancelledError`
+
+#### Scenario: End of a call given up
+- **GIVEN** a `call.end` waiting for a temporary copy to be removed
+- **WHEN** it is cancelled
+- **THEN** it is answered, and the copy is removed all the same
+
+### Requirement: REQ-FLOW-018 Payloads over the line limit
+
+IF a message to or from a flow worker would exceed 65536 bytes, THEN its sender SHALL replace strings or JSON values in it by `$blob` references until it fits.
+
+#### Scenario: Long prompt
+- **GIVEN** a prompt of 1 MiB
+- **WHEN** the flow calls `agent.run`
+- **THEN** the worker sends it with `blob.create` and `blob.write`, and the harness is given the prompt byte for byte
+
+#### Scenario: Large file
+- **GIVEN** a file of 200 MiB
+- **WHEN** the flow awaits `env.read`
+- **THEN** the answer names a blob, and `Env.read` returns the file's bytes
+
+#### Scenario: Incomplete blob
+- **GIVEN** a blob made with `size` 100000 of which 45056 bytes were written
+- **WHEN** a call names it
+- **THEN** the call is answered with error 409 and `data.kind` `Conflict`, and does nothing
+
+### Requirement: REQ-FLOW-019 Errors rebuilt as their class
+
+IF a call of a flow worker is answered with an error, THEN the worker SHALL raise the exception class `data.kind` names, with the error's message and that class's fields.
+
+#### Scenario: Budget of one turn spent
+- **WHEN** `agent.run` is answered with `data` `{"kind": "CostExceeded", "own": true}`
+- **THEN** `Agent.run` raises `hmz.flows.CostExceeded` whose `own` is `True`
+
+#### Scenario: What a command wrote before its time was up
+- **WHEN** `env.exec` is answered with `data` `{"kind": "EnvCommandTimeout", "stdout": "1\n", "stderr": ""}`
+- **THEN** the `EnvCommandTimeout` raised has `stdout` `"1\n"` and `stderr` `""`
+
+#### Scenario: Exception derived from one of hmz.flows
+- **GIVEN** a flow raising its own `class Stuck(HarnessError)`
+- **WHEN** `flow.run` is answered
+- **THEN** `data.kind` is `HarnessError` and the message is that of the exception
+
+#### Scenario: Built-in base class
+- **WHEN** `env.read` is answered with `data.kind` `EnvFileNotFound`
+- **THEN** the exception raised is caught by `except FileNotFoundError`
+
+#### Scenario: The flow's own exception
+- **GIVEN** a `STOP` hook raising an exception class of the flow's
+- **WHEN** `hook.fire` answers `data` `{"kind": "Raised", "raised": "7"}`
+- **THEN** `agent.run` is answered with the same `raised`, and `Agent.run` raises the very object the hook raised
+
+### Requirement: REQ-FLOW-020 Subflows run in their caller's worker
+
+WHEN a flow calls a flow it loaded, the worker SHALL run the callee's function in its own process and pass its return value or exception to the caller unchanged.
+
+#### Scenario: Value that is not JSON
+- **GIVEN** a subflow returning an object of a class of its own
+- **WHEN** the caller awaits it
+- **THEN** the caller receives that object
+
+#### Scenario: Subflow of format 1
+- **GIVEN** a format 1 flow whose entry `main` has a `function`
+- **WHEN** a Python flow loads `other:main` and calls it
+- **THEN** the function runs in the caller's worker and `[exec].command` is not started
+
+#### Scenario: Flow in a repository
+- **GIVEN** a flow whose module loads `git+https://example.com/flows#check` and calls it only on failure
+- **WHEN** the flow succeeds
+- **THEN** no `flow.resolve` is sent for it and nothing is fetched
+
+#### Scenario: Entry without a function
+- **GIVEN** a format 1 flow whose entry `main` has no `function`
+- **WHEN** a Python flow loads `other:main`
+- **THEN** `load` raises `FlowDefinitionError`
+
+### Requirement: REQ-FLOW-021 A flow call begins before its callee's code
+
+WHEN a flow call starts, the worker SHALL await `call.begin` before running any code of the callee's function.
+
+#### Scenario: Requirement not met
+- **GIVEN** a callee whose env role declares `GitEnvMixin`, and an environment without it
+- **WHEN** the caller calls it
+- **THEN** `call.begin` is answered with `data.kind` `CapabilityMissing`, no code of the callee runs, and nothing is spent
+
+#### Scenario: Too deep
+- **GIVEN** 64 flow calls nested in each other
+- **WHEN** the innermost calls another flow
+- **THEN** `call.begin` is answered with `data.kind` `FlowDepthExceeded`
+
+### Requirement: REQ-FLOW-022 Digest of a flow call
+
+WHEN a flow worker begins a call another flow made, it SHALL send as `digest` the lowercase hex BLAKE2b of 16 bytes over the UTF-8 of the callee's ref, the task and one line per role given or filled, joined by NUL, then a NUL, then the params as their model writes them in JSON. The lines are those `call.begin` states in `protocol/flow/openrpc.json`.
+
+#### Scenario: Epic journaled before this change
+- **GIVEN** an epic of a resumable flow journaled by hmz at 3c92922b0
+- **WHEN** it is resumed and makes the same nested calls
+- **THEN** each nested call sends the digest its journal holds, and `call.begin` answers `resumed` true
+
+#### Scenario: Lines of the roles
+- **GIVEN** an agent role `coder` and an env role `repo`
+- **WHEN** the digest is computed
+- **THEN** `coder=claude@main/opus:high|{"preset":"workspace-write","network":true,"granular":[["docs","read"]]}|review,lint` precedes `repo=<chain>`, and roles of a kind are in order of their names
+
+#### Scenario: Top call
+- **WHEN** the worker begins the top call
+- **THEN** `call.begin` has no `digest`, and `resumed` is true where the epic is a resumed one
+
+### Requirement: REQ-FLOW-023 Durable state
+
+WHEN `state.set` or `state.delete` is answered, the daemon SHALL have written that change to the epic's journal on disk.
+
+#### Scenario: Daemon killed after a write
+- **GIVEN** a flow whose `ctx.state["n"] = 3` has returned
+- **WHEN** the daemon is killed and the epic resumed
+- **THEN** `call.begin` answers `state` `{"n": "3"}`
+
+#### Scenario: Journal that cannot be written
+- **GIVEN** a full disk
+- **WHEN** the flow sets a key
+- **THEN** `state.set` is answered with `data.kind` `FlowRuntimeError`, and the assignment raises it
+
+#### Scenario: Value that is not JSON
+- **WHEN** the flow sets a key to a `set`
+- **THEN** the assignment raises `StateNotSerializable` and no `state.set` is sent
+
+### Requirement: REQ-FLOW-024 Members that are no coroutine
+
+WHEN the daemon receives a method marked `x-sync` in `protocol/flow/openrpc.json`, it SHALL answer it without waiting for the answer of any call to that worker.
+
+#### Scenario: Usage read inside a hook
+- **GIVEN** a hook that reads `params.ctx.usage`
+- **WHEN** `call.status` is sent while that `hook.fire` is unanswered
+- **THEN** `call.status` is answered and the hook goes on
+
+### Requirement: REQ-FLOW-025 Hooks
+
+WHEN a moment a hook hangs on is reached, the daemon SHALL send `hook.fire` and hold that moment until it is answered, for at most 900 seconds where the moment is `pre_tool_use`, `permission_request`, `notification`, `subagent_start` or `subagent_stop`.
+
+#### Scenario: Tool refused
+- **GIVEN** a `PRE_TOOL_USE` hook that blocks with `reason` `"no"`, on a harness serving `BlockingPreToolUseHookAgentMixin`
+- **WHEN** the agent reaches for a tool
+- **THEN** the tool does not run and the agent is told `no`
+
+#### Scenario: Hook that does not return
+- **GIVEN** a `PRE_TOOL_USE` hook that has run for 900 seconds
+- **WHEN** the time is up
+- **THEN** the daemon sends `rpc.cancel` for it and goes on as if no hook were hung
+
+#### Scenario: Slow check as a turn ends
+- **GIVEN** a `STOP` hook that runs a test suite for 40 minutes and then blocks
+- **WHEN** the agent stops
+- **THEN** the turn waits those 40 minutes and goes on with the hook's `reason`
+
+#### Scenario: Moment without a hook
+- **GIVEN** an agent for which `agent.hook` never said `notification`
+- **WHEN** its harness notifies
+- **THEN** no `hook.fire` is sent
+
+### Requirement: REQ-FLOW-026 Reflective tools
+
+WHEN an agent uses a reflective tool of its role, the daemon SHALL have the worker run it, by `tool.call` for an `mcp` tool and by `cli.run` for a `cli` one, and give the agent the answer.
+
+#### Scenario: Tool that raises
+- **GIVEN** an `mcp` tool raising `ValueError("no such row")`
+- **WHEN** the agent calls it
+- **THEN** `tool.call` answers `{"text": "ValueError: no such row", "failed": true}`, and the turn goes on
+
+#### Scenario: Command line refused
+- **WHEN** a `cli` tool is run with an option it does not take
+- **THEN** `cli.run` answers `code` 2 with usage and an error in `err`, and the program exits 2
+
+### Requirement: REQ-FLOW-027 Params checked by the flow's own model
+
+WHEN `flow.params` is called, the worker SHALL validate the params with the entry's `FlowParams` model and answer them as that model writes them.
+
+#### Scenario: Number given as text
+- **GIVEN** a model with a field `rounds: list[int]`
+- **WHEN** `flow.params` is called with `{"rounds": "[1, 2]"}`
+- **THEN** it answers `{"params": {"rounds": [1, 2]}}`
+
+#### Scenario: Secret in the params
+- **GIVEN** a model with a field `key: SecretStr`
+- **WHEN** an epic is started with `{"key": "abc"}`
+- **THEN** `flow.run` carries `{"key": "abc"}` and not the masked text `flow.params` answers
+
+#### Scenario: Undeclared key
+- **WHEN** `flow.params` is called with a key the model does not declare
+- **THEN** it is answered with `data.kind` `ParamsError`, whose `errors` hold the path and the message of that key
+
+### Requirement: REQ-FLOW-028 Answers of a person checked by the flow's own model
+
+WHEN a person answers an `outworlder.run` that has an `output_schema`, the daemon SHALL take the answer only once `answer.check` finds no errors in it.
+
+#### Scenario: Answer that does not fit
+- **GIVEN** an ask whose model has a validator refusing negative numbers
+- **WHEN** a person answers `{"n": -1}`
+- **THEN** the answer is refused to that person with the path and message of the error, and the ask stays open
+
+#### Scenario: Nobody there
+- **GIVEN** an away outworlder and a schema with a field without a default
+- **WHEN** the flow calls `Outworlder.run`
+- **THEN** `outworlder.run` answers `{"away": true}` and the worker raises `OutworlderAway`
+
+### Requirement: REQ-FLOW-029 Deadline of a flow call
+
+WHEN the `duration` of a flow call's budget has passed, the daemon SHALL send `call.expire` for that call, unless a call around it has a deadline that is no later.
+
+#### Scenario: Subflow over time
+- **GIVEN** a subflow called with a budget of 60 seconds, awaiting `asyncio.sleep`
+- **WHEN** 60 seconds have passed
+- **THEN** the worker cancels it and its caller sees `DurationExceeded`
+
+#### Scenario: Turn under way
+- **GIVEN** the same subflow in a turn, with `graceful` true
+- **WHEN** 60 seconds have passed
+- **THEN** `call.expire` is sent once no turn under that subflow is under way
+
+#### Scenario: Deadline that arrives first
+- **GIVEN** a `call.begin` whose answer the worker has not read
+- **WHEN** `worker.take` hands out the `call.expire` of that call
+- **THEN** the worker keeps it, and cancels the call as the answer of `call.begin` is read
+
+#### Scenario: Deadline of a call that has ended
+- **WHEN** `call.expire` names a call whose function has returned
+- **THEN** nothing is cancelled and its value reaches the caller
+
+### Requirement: REQ-FLOW-030 End of a flow call
+
+WHEN a flow call and every call under it have ended, the daemon SHALL close the call's sessions, release what it acquired and remove its temporary copies and scratch directories, save those a resumable epic keeps, and only then, or once 30 seconds have passed, answer the last `call.end` of them.
+
+#### Scenario: Hook at the end
+- **GIVEN** an agent with a `SESSION_END` hook and one session
+- **WHEN** the call ends
+- **THEN** `hook.fire` for `session_end` is answered before `call.end` is
+
+#### Scenario: Subflow that goes on after its caller
+- **GIVEN** a flow that returns while a subflow it started as a task still works in a temporary copy of the flow's
+- **WHEN** the flow's `call.end` is received
+- **THEN** it is answered with the copy still there, and the copy is removed as the subflow's `call.end` is received
+
+#### Scenario: Slow release
+- **GIVEN** a container that takes 50 seconds to go
+- **WHEN** the call that acquired it ends
+- **THEN** `call.end` is answered after 30 seconds, and the container goes 20 seconds later
+
+#### Scenario: Handle used after the end
+- **GIVEN** an environment handed to a call that has ended
+- **WHEN** `env.exec` names it
+- **THEN** it is answered with `data.kind` `FlowCancelled`
+
+### Requirement: REQ-FLOW-031 Profile of a flow
+
+WHERE `flow.run` carries `profile` true, the worker SHALL sample the run and send the samples with `profile.write` before answering `flow.run`.
+
+#### Scenario: Profile asked for
+- **GIVEN** the setting `profile_flow` is on
+- **WHEN** a flow ends, by returning or by raising
+- **THEN** one `profile.write` precedes the `worker.done` of its `flow.run`
+
+#### Scenario: Profile not asked for
+- **WHEN** `flow.run` carries `profile` false
+- **THEN** no `profile.write` is sent and the run is not sampled
+
+#### Scenario: Profile that cannot be kept
+- **WHEN** `profile.write` is answered with an error
+- **THEN** `flow.run` is answered as it would have been without a profile
+
+### Requirement: REQ-FLOW-032 Tasks a flow leaves behind
+
+WHEN the function of the top call has ended, the worker SHALL cancel every task the flow started that is still running, and wait for them for at most 30 seconds, before answering `flow.run`.
+
+#### Scenario: State written on the way out
+- **GIVEN** a resumable flow that returned and left a task whose `finally` sets `ctx.state["done"] = True`
+- **WHEN** the worker cancels that task
+- **THEN** `state.set` is taken although its call has ended, and `flow.run` is answered after it
+
+#### Scenario: Task that does not end
+- **GIVEN** a task that catches every cancel
+- **WHEN** 30 seconds have passed
+- **THEN** `flow.run` is answered, and each later call of that task is answered with `data.kind` `FlowCancelled`
+
+### Requirement: REQ-FLOW-033 Prompt for a turn that has ended
+
+IF no turn of the session is under way when `agent.steer` is received, THEN the daemon SHALL answer it with `data.kind` `SessionError` and give its prompt to no later turn.
+
+#### Scenario: Turn ends first
+- **GIVEN** a turn whose last message has been taken
+- **WHEN** `agent.steer` for its session is received
+- **THEN** `Agent.steer` raises `SessionError`, and the next `agent.run` of that session has its own prompt alone
+
+#### Scenario: Turn takes it
+- **GIVEN** a turn under way that is not cancelled and spends no budget out
+- **WHEN** `agent.steer` with `queued` true is answered without an error
+- **THEN** the harness is given the prompt before that `agent.run` is answered
 
 ## Invariants
 
@@ -226,8 +647,26 @@ WHEN `harness_env` is distinct from `work_env`, the flow engine SHALL NOT create
 
 The flow engine SHALL reject every main flow or subflow execution whose resolved `flow_env` violates any hard requirement mixin declared by the flow before running flow body code.
 
-### Invariant: INV-FLOW-006 Bounded control-plane callback frame size
+### Invariant: INV-FLOW-006 Bounded callback line size
 - **Category:** `boundary`
 - **Verification:** `pbt`
 
-The flow worker callback transport SHALL enforce a UTF-8 byte length less than or equal to `65536` bytes including the trailing newline on every `HMZ_FLOW_CALLBACK` JSON-RPC line.
+The flow worker and the daemon SHALL send on `HMZ_FLOW_CALLBACK` only JSON-RPC lines, requests and answers alike, of at most `65536` UTF-8 bytes including the trailing newline.
+
+### Invariant: INV-FLOW-007 State value round trip
+- **Category:** `integrity`
+- **Verification:** `pbt`
+
+The flow worker SHALL read back from a state, in the same epic and in one resuming it, a value with the same JSON text as the one set, for every JSON value, infinities and NaN included.
+
+### Invariant: INV-FLOW-008 Every exception has a kind
+- **Category:** `integrity`
+- **Verification:** `contract`
+
+The `ErrorKind` enum of `protocol/flow/openrpc.json` SHALL contain the name of every exception class `hmz.flows.__all__` exports.
+
+### Invariant: INV-FLOW-009 Blob integrity
+- **Category:** `integrity`
+- **Verification:** `pbt`
+
+The receiver of a `$blob` reference SHALL use it only as the bytes whose length and SHA-256 are the `size` and `sha256` it states.
