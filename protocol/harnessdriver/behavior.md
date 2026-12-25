@@ -2,33 +2,24 @@
 
 ## Purpose
 
-Provide the `hmz.harnessdrivers` Python API (`protocol/harnessdriver/sdk/hmz/harnessdrivers/**/*.pyi`) and manifest schema (`protocol/harnessdriver/schemas/harness-driver.schema.json`) for declaring, loading, and executing agent harness drivers and profiles.
+Provide the language-agnostic `format = "1"` `hmz.toml` manifest schema (`protocol/harnessdriver/schemas/harness-driver.schema.json`) and bidirectional stdio NDJSON JSON-RPC 2.0 wire protocol (`protocol/harnessdriver/openrpc.json`, `protocol/harnessdriver/asyncapi.yaml`) for standalone agent harness driver processes.
 
 ## Out of Scope
 
-- `OOS-001`: Exposing undocumented public symbols in `hmz.harnessdrivers` absent from `protocol/harnessdriver/sdk/hmz/harnessdrivers/`.
-- `OOS-002`: Importing untrusted workspace harness drivers automatically during discovery without explicit installation.
+- `OOS-001`: Serving JSON-RPC methods or fields absent from `protocol/harnessdriver/openrpc.json`.
+- `OOS-002`: Spawning or executing untrusted workspace harness drivers automatically during discovery without explicit installation.
 - `OOS-003`: Performing outbound side effects outside `protocol/harnessdriver/effects.yaml`.
 
 ## Requirements
 
-### Requirement: REQ-HRNDRV-001 Public stub parity for hmz.harnessdrivers
-
-The `hmz.harnessdrivers` package SHALL match every public symbol, class, and function signature declared in `protocol/harnessdriver/sdk/hmz/harnessdrivers/__init__.pyi`, `engine.pyi`, and `profile.pyi`.
-
-#### Scenario: Verifying hmz.harnessdrivers runtime against stubs
-- **GIVEN** the installed `hmz.harnessdrivers` package and `protocol/harnessdriver/sdk/hmz/`
-- **WHEN** `mypy.stubtest hmz.harnessdrivers` runs against `protocol/harnessdriver/sdk`
-- **THEN** `stubtest` exits with status `0`
-
 ### Requirement: REQ-HRNDRV-002 Harness driver manifest schema validation
 
-IF a harness driver `hmz.toml` manifest fails validation against `protocol/harnessdriver/schemas/harness-driver.schema.json`, THEN the driver loader SHALL reject the manifest before importing driver code.
+IF a harness driver `hmz.toml` manifest fails validation against `protocol/harnessdriver/schemas/harness-driver.schema.json` (`format = "1"`), THEN the driver loader SHALL reject the manifest before spawning any driver process.
 
-#### Scenario: Rejecting malformed harness driver manifest
-- **GIVEN** a harness driver directory containing a `hmz.toml` that omits required fields from `harness-driver.schema.json`
+#### Scenario: Rejecting malformed or legacy format-0 harness driver manifest
+- **GIVEN** a harness driver directory containing a `hmz.toml` with `format = "0"` or omitting `[exec].command`
 - **WHEN** the manifest is validated
-- **THEN** validation fails with a schema error and zero driver code is imported
+- **THEN** validation fails with a schema error and zero processes are spawned
 
 ### Requirement: REQ-HRNDRV-003 Managed MiniMax Code registration
 
@@ -115,10 +106,35 @@ WHEN an OpenCode family session is resumed, forked or read back, the driver SHAL
 - **WHEN** a turn asks to continue a session that does not exist
 - **THEN** the driver reports the missing session without submitting the prompt or starting a new conversation
 
+### Requirement: REQ-HRNDRV-008 Bidirectional stdio NDJSON JSON-RPC wire protocol compliance
+
+WHEN the daemon starts a `harness-driver` process via `[exec].command`, the driver SHALL serve `driver.describe` and all declared capability and session methods over stdin and stdout conforming to `protocol/harnessdriver/openrpc.json` and `protocol/harnessdriver/asyncapi.yaml`.
+
+#### Scenario: Describing driver profile and capabilities
+- **GIVEN** a running `format = "1"` harness-driver process
+- **WHEN** the daemon sends `driver.describe`
+- **THEN** the driver replies with a valid `Profile` matching its `hmz.toml` `id` and `aliases`, plus its capability flags and `agent_mixins`
+
+#### Scenario: Streaming turn events, usage accounting, and bidirectional hooks
+- **GIVEN** an open session on a running harness-driver process
+- **WHEN** the daemon invokes `turn.start` with a prompt and active hooks
+- **THEN** the driver executes the turn via `host.turn.*` callbacks, invokes `hook.invoke` / `tool.invoke` when triggered, streams `turn.event` and `turn.usage` notifications with `Counting` classification, and returns a final `TurnResult`
+
+#### Scenario: Rejecting undeclared methods or invalid parameters
+- **GIVEN** a running harness-driver process
+- **WHEN** the daemon sends an unknown method or invalid parameter object
+- **THEN** the driver replies with JSON-RPC error code `-32601` or `-32602` without terminating the session
+
 ## Invariants
 
 ### Invariant: INV-HRNDRV-001 Manifest-only discovery safety
 - **Category:** `security`
 - **Verification:** `contract`
 
-The harness driver discovery process SHALL read `hmz.toml` manifests alone without importing or executing untrusted workspace driver code.
+The harness driver discovery process SHALL read `hmz.toml` manifests alone without spawning or executing untrusted workspace driver executables.
+
+### Invariant: INV-HRNDRV-002 Monotonic attempt counting degradation
+- **Category:** `ordering`
+- **Verification:** `pbt`
+
+The harness driver usage accounting protocol SHALL ensure that within any single attempt, `Counting` quality (`exact` > `accounted` > `unknown`) never increases once downgraded.

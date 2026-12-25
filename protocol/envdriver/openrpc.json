@@ -1,0 +1,214 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "Humanize EnvDriver Wire Protocol",
+    "version": "1.0.0",
+    "description": "Language-agnostic JSON-RPC 2.0 over stdio NDJSON protocol between hmz-daemon and a standalone format = \"1\" env-driver process.",
+    "license": {
+      "name": "Apache-2.0"
+    }
+  },
+  "methods": [
+    {
+      "name": "driver.info",
+      "summary": "Return driver metadata, machine config JSON Schema (with UI hints), and optional capabilities.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "info",
+        "schema": { "$ref": "#/components/schemas/DriverInfo" }
+      }
+    },
+    {
+      "name": "env.open",
+      "summary": "Bring up or reuse a sandbox for an OpenRequest, optionally emitting env.progress notifications.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "config", "required": true, "schema": { "type": "object" } },
+        { "name": "request", "required": true, "schema": { "$ref": "#/components/schemas/OpenRequest" } }
+      ],
+      "result": {
+        "name": "sandbox",
+        "schema": { "$ref": "#/components/schemas/Sandbox" }
+      }
+    },
+    {
+      "name": "env.close",
+      "summary": "Idempotently tear down a managed sandbox or leave an unmanaged sandbox running.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "sandbox", "required": true, "schema": { "$ref": "#/components/schemas/Sandbox" } }
+      ],
+      "result": {
+        "name": "closed",
+        "schema": { "type": "object" }
+      }
+    },
+    {
+      "name": "env.check",
+      "summary": "Check whether a machine configuration is usable without bringing up a sandbox.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "config", "required": true, "schema": { "type": "object" } }
+      ],
+      "result": {
+        "name": "check",
+        "schema": { "$ref": "#/components/schemas/Check" }
+      }
+    },
+    {
+      "name": "env.sweep",
+      "summary": "Optional capability (sweep): tear down orphaned sandboxes left by dead runs on this host.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "config", "required": true, "schema": { "type": "object" } }
+      ],
+      "result": {
+        "name": "swept",
+        "schema": { "type": "object" }
+      }
+    },
+    {
+      "name": "env.discover",
+      "summary": "Optional capability (discover): discover machine configs already configured on this machine.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "source", "required": false, "schema": { "type": "string", "default": "" } }
+      ],
+      "result": {
+        "name": "found",
+        "schema": {
+          "type": "object",
+          "required": ["machines"],
+          "properties": {
+            "machines": { "type": "array", "items": { "type": "object" } }
+          }
+        }
+      }
+    },
+    {
+      "name": "env.address",
+      "summary": "Optional capability (address): parse a bracketed ad-hoc address into a machine config.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "address", "required": true, "schema": { "type": "string" } }
+      ],
+      "result": {
+        "name": "config",
+        "schema": { "type": "object" }
+      }
+    },
+    {
+      "name": "env.unfenced",
+      "summary": "Optional capability (unfenced): report whether machines of a config cannot fence (true/false/null).",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "config", "required": true, "schema": { "type": "object" } }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": ["unfenced"],
+          "properties": {
+            "unfenced": { "type": ["boolean", "null"] }
+          }
+        }
+      }
+    }
+  ],
+  "components": {
+    "schemas": {
+      "DriverInfo": {
+        "type": "object",
+        "required": ["id", "config_schema", "capabilities"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+          "config_schema": { "type": "object" },
+          "capabilities": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "enum": ["sweep", "discover", "address", "unfenced", "exec"] }
+          }
+        }
+      },
+      "Resources": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cpu_count": { "type": "integer", "minimum": 0, "default": 1 },
+          "memory": { "type": "integer", "minimum": 0, "default": 0 },
+          "gpu_count": { "type": "integer", "minimum": 0, "default": 0 },
+          "gpu_memory": { "type": "integer", "minimum": 0, "default": 0 }
+        }
+      },
+      "OpenRequest": {
+        "type": "object",
+        "required": ["name", "role", "workdir"],
+        "anyOf": [
+          { "required": ["machine"] },
+          { "required": ["runtime"] }
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "machine": { "type": "string" },
+          "runtime": { "type": "string", "deprecated": true },
+          "role": { "type": "string" },
+          "workdir": { "type": "string" },
+          "cpu_count": { "type": "integer", "minimum": 0, "default": 0 },
+          "memory": { "type": "integer", "minimum": 0, "default": 0 },
+          "gpu_count": { "type": "integer", "minimum": 0, "default": 0 },
+          "gpu_memory": { "type": "integer", "minimum": 0, "default": 0 },
+          "image": { "type": "string", "default": "" },
+          "needs": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "enum": ["ptrace"] },
+            "default": []
+          },
+          "labels": {
+            "type": "object",
+            "additionalProperties": { "type": "string" },
+            "default": {}
+          }
+        }
+      },
+      "Sandbox": {
+        "type": "object",
+        "required": ["handle", "target", "workdir"],
+        "additionalProperties": false,
+        "properties": {
+          "handle": { "type": "string" },
+          "target": { "type": "string" },
+          "workdir": { "type": "string" },
+          "resources": { "$ref": "#/components/schemas/Resources" },
+          "managed": { "type": "boolean", "default": true },
+          "mirrored": { "type": "boolean", "default": false },
+          "path": {
+            "type": "array",
+            "items": { "type": "string" },
+            "default": []
+          }
+        }
+      },
+      "Check": {
+        "type": "object",
+        "required": ["ok"],
+        "additionalProperties": false,
+        "properties": {
+          "ok": { "type": "boolean" },
+          "message": { "type": "string", "default": "" },
+          "resources": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/Resources" },
+              { "type": "null" }
+            ]
+          },
+          "details": { "type": "object", "default": {} }
+        }
+      }
+    }
+  }
+}

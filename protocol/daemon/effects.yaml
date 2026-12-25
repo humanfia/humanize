@@ -230,32 +230,35 @@ subprocess:
     - mktemp  # the private file for the csh/tcsh stdio carrier
     - rm  # unlink that file on its destination
     - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination
-    - "{python}"  # the installed version check (`-Pc`), the daemon itself (`hmz ctl`) and its detached flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json)
+    - hmz-daemon  # self-exec for detached per-host `runner` processes
+    - hmz-envdriver-builtin  # built-in format-1 pure-protocol env driver binary
+    - hmz-harnessdriver-builtin  # built-in format-1 pure-protocol harness driver binary
+    - "{plugin:exec}"  # user/flowverse format-1 plugin [exec].command executable
     - coganchor
-    - "{harness:program}"  # each harness's CLI, as its driver's profile names it (protocol/harnessdriver/effects.yaml names each built-in one's): started for a turn by the engine, and asked its version
-    - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell
+    - "{harness:program}"  # each harness's CLI, as its driver's profile names it
+    - env
     - ssh
     - docker
     - container
     - sbatch
     - srun
     - squeue
-    - sinfo  # the slurm env driver's check
-    - "{target:argv}"  # the first word of an exec:// target's argv, a command run on it
+    - sinfo
+    - "{target:argv}"  # the first word of an exec:// target's argv
     - scancel
     - git
-    - nvidia-smi  # this machine's GPUs, where an environment here is asked for them
-    - uv  # `uv pip install --target`, for an env driver's dependencies
+    - nvidia-smi
     - wslpath
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # a flow runner dials it, says `runners.hello`, and redials once the daemon has gone
-    - "pipe://{python}"  # a flow runner says on a pipe that it runs, or why it could not
-    - signal://0  # an env driver's sharing.stale, to a machine's humanize.pid label: whether that process still exists, nothing sent
-    - signal://SIGTERM  # to a flow runner's process group, not gone 20 s after it was closed
-    - signal://SIGKILL  # to a flow runner's process group, not gone 20 s after that; to the ssh env driver's check's ssh, where it outlives its time or is cancelled
-    - signal://SIGHUP  # ignored
-    - pipe://ssh  # the ssh env driver's check's output, read; and `ssh -G`'s, which connection sharing reads
+    - "pipe://hmz-daemon"  # readiness pipe for detached daemon and runner startup
+    - "pipe://plugin"  # stdio NDJSON JSON-RPC pipes to format-1 plugin processes
+    - signal://0
+    - signal://SIGTERM
+    - signal://SIGKILL
+    - signal://SIGHUP
+    - pipe://ssh
 
 system:
   clock: true

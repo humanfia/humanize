@@ -194,24 +194,57 @@ WHEN a caller supplies an explicit `flow_env`, `-e`, or `-a` override, the daemo
 - **WHEN** `epic.start` validates placement
 - **THEN** the daemon refuses placement with `ResourceUnmet` or `CapabilityMissing` without falling back to auto-selection
 
-### Requirement: REQ-DAEMON-014 Automatic remote flow_env worker bootstrap
+### Requirement: REQ-DAEMON-014 Unified pure-protocol flow_env worker execution
 
-WHEN a flow resolves to a remote `flow_env`, the daemon SHALL provision an isolated Python virtual environment containing `hmz-flowrt`, `hmz.flows`, and flow dependencies under `~/.cache/hmz/flow-workers/` on the target machine and launch the worker via `coganchor node --cap flow` with zero direct connection back to `hmz daemon`.
+WHEN a flow executes on a local or remote `flow_env`, the daemon SHALL launch the flow's `format = "1"` `[exec].command` worker with `HMZ_FLOW_CALLBACK` set to an ephemeral token and Unix socket, routing remote worker callbacks exclusively through `coganchor node --cap flow` and `coganchor controller` with zero direct connection back to `hmz-daemon`.
 
-#### Scenario: Provisioning and launching a remote flow worker
-- **GIVEN** a flow whose resolved `flow_env` is a reachable remote machine
+#### Scenario: Launching a local format-1 flow worker
+- **GIVEN** an installed `format = "1"` flow whose resolved `flow_env` is local
 - **WHEN** the epic starts
-- **THEN** the daemon ensures an isolated Python virtual environment with `hmz-flowrt`, `hmz.flows`, and the flow's dependencies under `~/.cache/hmz/flow-workers/` on the target machine and launches the worker through `coganchor node --cap flow`
+- **THEN** the runner spawns `[exec].command` with `HMZ_FLOW_CALLBACK=<token>:<socket>`, invokes `flow.run`, and serves bounded control callbacks over that Unix socket
 
-#### Scenario: Reusing a cached remote flow worker virtual environment
-- **GIVEN** a remote target machine already holding a valid cached worker virtual environment matching the lock digest under `~/.cache/hmz/flow-workers/`
-- **WHEN** a subsequent epic starts with the same dependency digest on that machine
-- **THEN** the daemon reuses the cached virtual environment without reinstalling packages
+#### Scenario: Launching a remote format-1 flow worker through coganchor
+- **GIVEN** an installed `format = "1"` flow whose resolved `flow_env` is a reachable remote machine
+- **WHEN** the epic starts
+- **THEN** the daemon launches `[exec].command` via `coganchor node --cap flow` and receives control callbacks exclusively via `coganchor controller` `flows.callback`
 
-#### Scenario: Failing cleanly when remote worker bootstrap fails
-- **GIVEN** a remote target machine where Python environment provisioning or dependency installation fails
+#### Scenario: Failing cleanly when flow worker startup fails
+- **GIVEN** a flow whose `[exec].command` executable is missing or exits non-zero before handshake
 - **WHEN** the epic starts
 - **THEN** the daemon aborts the epic start with a structured error without leaving an orphaned running flow worker
+
+### Requirement: REQ-DAEMON-015 Standalone hmz-daemon CLI contract
+
+WHEN `hmz-daemon` is invoked with `run`, `daemon`, `runner`, or `--version`, the executable SHALL conform to `protocol/daemon/hmz-daemon.1.scd` for flags, readiness signaling, socket ownership, and exit codes.
+
+#### Scenario: Running foreground daemon with hmz-daemon run
+- **GIVEN** an isolated machine directory with no running daemon
+- **WHEN** `hmz-daemon run` starts in the foreground
+- **THEN** it binds mode-0600 `daemon.sock` and `ingress.sock`, writes `daemon.json`, and serves `session.hello` and `rpc.discover`
+
+#### Scenario: Starting detached daemon with readiness descriptor
+- **GIVEN** a caller opens a readiness pipe write descriptor `N`
+- **WHEN** `hmz-daemon daemon --ready-fd N` starts
+- **THEN** the daemon detaches into a new session, writes a `listening` line to descriptor `N` once sockets accept connections, and exits `0` in the parent process
+
+#### Scenario: Rejecting unknown CLI flags
+- **GIVEN** an invalid flag passed to `hmz-daemon`
+- **WHEN** `hmz-daemon --unknown-flag` executes
+- **THEN** the process exits with status `2` without creating sockets or writing `daemon.json`
+
+### Requirement: REQ-DAEMON-016 Pure-protocol format-1 plugin execution
+
+WHEN the daemon invokes any `env-driver`, `harness-driver`, or `flow` package, the daemon SHALL spawn the standalone executable declared in `hmz.toml` `format = "1"` `[exec].command` and communicate exclusively via its declared wire protocol.
+
+#### Scenario: Rejecting legacy format-0 in-process plugin manifest
+- **GIVEN** a plugin directory whose `hmz.toml` declares `format = "0"` with `[driver] object`
+- **WHEN** the daemon scans or installs the package
+- **THEN** the daemon rejects the manifest with a validation error and spawns zero plugin processes
+
+#### Scenario: Supervising a format-1 plugin process
+- **GIVEN** an installed `format = "1"` plugin package declaring `[exec].command`
+- **WHEN** the daemon invokes a driver or flow operation
+- **THEN** the daemon spawns `[exec].command` in an isolated child process, exchanges NDJSON JSON-RPC 2.0 frames over its protocol channel, and terminates the child cleanly on cancellation or shutdown
 
 ## Invariants
 
@@ -250,3 +283,9 @@ The daemon SHALL never auto-select any machine whose `auto` field is `false` or 
 - **Verification:** `contract`
 
 The daemon SHALL accept remote `flow_env` worker control callbacks exclusively through `coganchor controller` and reject any direct connection from a remote flow worker.
+
+### Invariant: INV-DAEMON-007 Zero in-process plugin code execution
+- **Category:** `security`
+- **Verification:** `contract`
+
+The `hmz-daemon` executable SHALL never dynamically load or execute plugin code inside the daemon or runner address space and SHALL interact with plugins solely across OS process boundaries via declared wire protocols.

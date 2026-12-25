@@ -1,0 +1,149 @@
+asyncapi: 3.0.0
+info:
+  title: Humanize HarnessDriver Bidirectional Stdio Transport
+  version: 1.0.0
+  description: |
+    Bidirectional NDJSON JSON-RPC 2.0 transport between hmz-daemon and a standalone format = "1"
+    harness-driver process over stdin and stdout. Both peers may send JSON-RPC requests and
+    notifications; stdout carries protocol frames only while stderr carries diagnostics.
+  license:
+    name: Apache-2.0
+
+defaultContentType: application/json
+
+servers:
+  stdio:
+    host: localhost
+    protocol: stdio
+    description: Inherited stdin/stdout pipes of the spawned [exec].command process.
+
+channels:
+  rpc:
+    address: null
+    description: Bidirectional JSON-RPC 2.0 channel carrying daemon calls, driver callbacks, and turn notifications.
+    messages:
+      call:
+        $ref: '#/components/messages/Call'
+      response:
+        $ref: '#/components/messages/Response'
+      turnEvent:
+        $ref: '#/components/messages/TurnEvent'
+      turnUsage:
+        $ref: '#/components/messages/TurnUsage'
+      hostTurnOutput:
+        $ref: '#/components/messages/HostTurnOutput'
+
+operations:
+  serveDaemonCall:
+    action: receive
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/call'
+    reply:
+      channel:
+        $ref: '#/channels/rpc'
+      messages:
+        - $ref: '#/channels/rpc/messages/response'
+  invokeHostCallback:
+    action: send
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/call'
+    reply:
+      channel:
+        $ref: '#/channels/rpc'
+      messages:
+        - $ref: '#/channels/rpc/messages/response'
+  emitTurnNotification:
+    action: send
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/turnEvent'
+      - $ref: '#/channels/rpc/messages/turnUsage'
+  receiveHostTurnOutput:
+    action: receive
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/hostTurnOutput'
+
+components:
+  messages:
+    Call:
+      name: call
+      payload:
+        type: object
+        required: [jsonrpc, id, method]
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer] }
+          method: { type: string }
+          params: { type: object }
+    Response:
+      name: response
+      payload:
+        type: object
+        required: [jsonrpc, id]
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer, 'null'] }
+          result: {}
+          error:
+            type: object
+            required: [code, message]
+            properties:
+              code: { type: integer }
+              message: { type: string }
+              data: { type: object }
+    TurnEvent:
+      name: turn.event
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: turn.event }
+          params:
+            type: object
+            required: [session_id, kind]
+            properties:
+              session_id: { type: string }
+              kind: { type: string }
+              text: { type: string }
+              data: { type: object }
+    TurnUsage:
+      name: turn.usage
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: turn.usage }
+          params:
+            type: object
+            required: [session_id, counting]
+            properties:
+              session_id: { type: string }
+              model: { type: string }
+              counting: { enum: [unknown, accounted, exact] }
+              subscribed: { type: boolean }
+              usage: { type: object }
+    HostTurnOutput:
+      name: host.turn.output
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: host.turn.output }
+          params:
+            type: object
+            required: [turn_id, stream, data_b64]
+            properties:
+              turn_id: { type: string }
+              stream: { enum: [stdout, stderr, exited] }
+              data_b64: { type: string }
+              status: { type: integer }

@@ -26,9 +26,7 @@ filesystem:
   read:
     - ${HOME}/.minimax-code/install.json  # local managed mcode prefix; never through links
     - ${HOME}/.minimax-code/.mcode-active/  # check the registration directory itself
-    - "{driver:root}/hmz.toml"  # [driver] object, and the stamp a driver is reloaded by
-    - "{driver:root}/**"  # the driver's modules, imported
-    - "{driver:site}/**"  # what it depends on, imported, and the .pth files there
+    - "{driver:root}/hmz.toml"  # manifest metadata read by standalone harness driver process
     - "{harness:home}/**"  # used by hmz's built-in drivers, each its own home, read for a trace, a chat's list, its models, its sessions and grok's requirements.toml: claude ~/.claude and ~/.claude.json, codex ~/.codex, dsh ~/.dsh, grok ~/.grok, kimi ~/.kimi-code, pi ~/.pi/agent, omp ~/.omp/agent, qwen ~/.qwen, opencode ~/.local/share/opencode, mimo ~/.local/share/mimocode, devin ~/.local/share/devin, cursor-agent ~/.cursor, mcode ~/.minimax, agy ~/.gemini/antigravity-cli (its conversations, their summaries and the workspaces they were opened in, read-only)
     - /Library/Application Support/Devin/system.json  # used by hmz's built-in devin driver: the managed system policy Devin CLI runs under, read for enterprise_host and never written
     - ${PROGRAMDATA}/Devin/system.json  # used by hmz's built-in devin driver: the same, on Windows

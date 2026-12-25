@@ -1,0 +1,115 @@
+asyncapi: 3.0.0
+info:
+  title: Humanize EnvDriver Stdio Transport
+  version: 1.0.0
+  description: |
+    NDJSON JSON-RPC 2.0 transport between hmz-daemon and a standalone format = "1" env-driver
+    process over stdin and stdout. One compact UTF-8 JSON object per line terminated by LF
+    (max 33554432 bytes). Standard error carries diagnostics only; stdout is reserved exclusively
+    for protocol frames.
+  license:
+    name: Apache-2.0
+
+defaultContentType: application/json
+
+servers:
+  stdio:
+    host: localhost
+    protocol: stdio
+    description: Inherited stdin/stdout pipes of the spawned [exec].command process.
+
+channels:
+  rpc:
+    address: null
+    description: Bidirectional JSON-RPC 2.0 request/response/notification stream over stdio.
+    messages:
+      call:
+        $ref: '#/components/messages/Call'
+      cancel:
+        $ref: '#/components/messages/Cancel'
+      response:
+        $ref: '#/components/messages/Response'
+      progress:
+        $ref: '#/components/messages/Progress'
+
+operations:
+  serveCall:
+    action: receive
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/call'
+    reply:
+      channel:
+        $ref: '#/channels/rpc'
+      messages:
+        - $ref: '#/channels/rpc/messages/response'
+  receiveCancel:
+    action: receive
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/cancel'
+  sendProgress:
+    action: send
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/progress'
+
+components:
+  messages:
+    Call:
+      name: call
+      payload:
+        type: object
+        required: [jsonrpc, id, method]
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer] }
+          method: { type: string }
+          params: { type: object }
+    Cancel:
+      name: session.cancel
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: session.cancel }
+          params:
+            type: object
+            required: [id]
+            properties:
+              id: { type: [string, integer] }
+    Response:
+      name: response
+      payload:
+        type: object
+        required: [jsonrpc, id]
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer, 'null'] }
+          result: {}
+          error:
+            type: object
+            required: [code, message]
+            properties:
+              code: { type: integer }
+              message: { type: string }
+              data: { type: object }
+    Progress:
+      name: env.progress
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: env.progress }
+          params:
+            type: object
+            required: [request_id, line]
+            additionalProperties: false
+            properties:
+              request_id: { type: [string, integer] }
+              line: { type: string }

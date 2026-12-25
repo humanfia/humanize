@@ -1,0 +1,112 @@
+asyncapi: 3.0.0
+info:
+  title: Humanize Flow Worker Control and Callback Transport
+  version: 1.0.0
+  description: |
+    Transport contract for format = "1" standalone flow workers. Worker lifecycle calls
+    (`flow.describe`, `flow.run`, `flow.cancel`) travel as NDJSON JSON-RPC 2.0 over stdio;
+    bounded control-plane callbacks (`<= 65536` UTF-8 bytes per line including LF) travel over
+    the local Unix socket named by `HMZ_FLOW_CALLBACK=<token>:<socket>`.
+  license:
+    name: Apache-2.0
+
+defaultContentType: application/json
+
+servers:
+  stdio:
+    host: localhost
+    protocol: stdio
+    description: Inherited stdin/stdout pipes of the spawned [exec].command flow worker.
+  callback:
+    host: localhost
+    pathname: /{socket}
+    protocol: unix
+    description: Ephemeral local Unix socket named by HMZ_FLOW_CALLBACK=<token>:<socket>.
+    variables:
+      socket:
+        description: Absolute Unix socket path provided in HMZ_FLOW_CALLBACK.
+
+channels:
+  worker:
+    address: null
+    servers:
+      - $ref: '#/servers/stdio'
+    messages:
+      call:
+        $ref: '#/components/messages/Call'
+      response:
+        $ref: '#/components/messages/Response'
+  callback:
+    address: null
+    servers:
+      - $ref: '#/servers/callback'
+    messages:
+      callbackCall:
+        $ref: '#/components/messages/CallbackCall'
+      response:
+        $ref: '#/components/messages/Response'
+
+operations:
+  serveWorkerCall:
+    action: receive
+    channel:
+      $ref: '#/channels/worker'
+    messages:
+      - $ref: '#/channels/worker/messages/call'
+    reply:
+      channel:
+        $ref: '#/channels/worker'
+      messages:
+        - $ref: '#/channels/worker/messages/response'
+  sendControlCallback:
+    action: send
+    channel:
+      $ref: '#/channels/callback'
+    messages:
+      - $ref: '#/channels/callback/messages/callbackCall'
+    reply:
+      channel:
+        $ref: '#/channels/callback'
+      messages:
+        - $ref: '#/channels/callback/messages/response'
+
+components:
+  messages:
+    Call:
+      name: call
+      payload:
+        type: object
+        required: [jsonrpc, id, method]
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer] }
+          method: { type: string }
+          params: { type: object }
+    CallbackCall:
+      name: callback.call
+      summary: Bounded control callback (<= 65536 bytes UTF-8 including LF) carrying ephemeral token.
+      payload:
+        type: object
+        required: [jsonrpc, id, method, token]
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer] }
+          method: { type: string }
+          token: { type: string, minLength: 1 }
+          params: { type: object }
+    Response:
+      name: response
+      payload:
+        type: object
+        required: [jsonrpc, id]
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer, 'null'] }
+          result: {}
+          error:
+            type: object
+            required: [code, message]
+            properties:
+              code: { type: integer }
+              message: { type: string }
+              data: { type: object }

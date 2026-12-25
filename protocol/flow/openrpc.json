@@ -1,0 +1,124 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "Humanize Flow Worker Wire Protocol",
+    "version": "1.0.0",
+    "description": "Language-agnostic JSON-RPC 2.0 protocol between hmz-daemon (or coganchor node --cap flow) and a standalone format = \"1\" flow worker process. Control callbacks travel over HMZ_FLOW_CALLBACK (<= 65536 bytes per line); bulk data travels over NodeFlow data edges.",
+    "license": {
+      "name": "Apache-2.0"
+    }
+  },
+  "methods": [
+    {
+      "name": "flow.describe",
+      "summary": "Describe all declared flow entries, params JSON Schemas, hard role requirements, and soft defaults.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "entry", "required": false, "schema": { "type": ["string", "null"] } }
+      ],
+      "result": {
+        "name": "description",
+        "schema": { "$ref": "#/components/schemas/FlowDescription" }
+      }
+    },
+    {
+      "name": "flow.run",
+      "summary": "Execute one flow entry against bound agent, env, and pool handles.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "entry", "required": true, "schema": { "type": "string" } },
+        { "name": "task", "required": true, "schema": { "type": "string" } },
+        { "name": "params", "required": false, "schema": { "type": "object", "default": {} } },
+        { "name": "agents", "required": false, "schema": { "type": "object", "default": {} } },
+        { "name": "envs", "required": false, "schema": { "type": "object", "default": {} } },
+        { "name": "pools", "required": false, "schema": { "type": "object", "default": {} } },
+        { "name": "context", "required": true, "schema": { "type": "object" } },
+        { "name": "resumed_state", "required": false, "schema": { "type": ["object", "null"] } }
+      ],
+      "result": {
+        "name": "outcome",
+        "schema": { "$ref": "#/components/schemas/FlowOutcome" }
+      }
+    },
+    {
+      "name": "flow.cancel",
+      "summary": "Request cooperative cancellation of the currently running flow entry.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "reason", "required": false, "schema": { "type": "string", "default": "" } }
+      ],
+      "result": {
+        "name": "cancelled",
+        "schema": { "type": "object" }
+      }
+    }
+  ],
+  "x-callbacks": [
+    "agent.session.open",
+    "agent.session.fork",
+    "agent.session.resume",
+    "agent.session.close",
+    "agent.run",
+    "agent.steer",
+    "agent.spawn",
+    "agent.derive",
+    "env.exec",
+    "env.read",
+    "env.write",
+    "env.git",
+    "env.subdir",
+    "env.scratch",
+    "env.worktree",
+    "env.release",
+    "pool.acquire",
+    "pool.release",
+    "outworlder.run",
+    "outworlder.show",
+    "state.get",
+    "state.set",
+    "state.delete",
+    "artifact.put",
+    "artifact.get",
+    "artifact.list",
+    "progress.emit",
+    "subflow.call"
+  ],
+  "components": {
+    "schemas": {
+      "FlowEntrySpec": {
+        "type": "object",
+        "required": ["name", "params_schema", "agents", "envs", "pools"],
+        "properties": {
+          "name": { "type": "string" },
+          "description": { "type": "string", "default": "" },
+          "resumable": { "type": "boolean", "default": false },
+          "params_schema": { "type": "object" },
+          "flow_env": { "type": ["object", "null"] },
+          "agents": { "type": "object" },
+          "envs": { "type": "object" },
+          "pools": { "type": "object" }
+        }
+      },
+      "FlowDescription": {
+        "type": "object",
+        "required": ["id", "entries"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+          "entries": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/FlowEntrySpec" }
+          }
+        }
+      },
+      "FlowOutcome": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": { "enum": ["ok", "failed", "cancelled", "budget_exceeded"] },
+          "output": {},
+          "error": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

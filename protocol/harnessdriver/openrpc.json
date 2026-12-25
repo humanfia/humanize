@@ -1,0 +1,353 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "Humanize HarnessDriver Wire Protocol",
+    "version": "1.0.0",
+    "description": "Bidirectional language-agnostic JSON-RPC 2.0 over stdio NDJSON protocol between hmz-daemon and a standalone format = \"1\" harness-driver process.",
+    "license": {
+      "name": "Apache-2.0"
+    }
+  },
+  "methods": [
+    {
+      "name": "driver.describe",
+      "summary": "Return the harness Profile, declared capabilities, agent mixins, reflective modes, and ordering.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "description",
+        "schema": { "$ref": "#/components/schemas/DriverDescription" }
+      }
+    },
+    {
+      "name": "install.check",
+      "summary": "Report whether this harness CLI/runtime is installed and ready in a workspace.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "workspace", "required": false, "schema": { "type": ["string", "null"] } }
+      ],
+      "result": {
+        "name": "status",
+        "schema": { "$ref": "#/components/schemas/InstallStatus" }
+      }
+    },
+    {
+      "name": "account.check",
+      "summary": "Report account creation ways and whether a supplied account is usable.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "account", "required": false, "schema": { "type": ["object", "null"] } }
+      ],
+      "result": {
+        "name": "result",
+        "schema": { "$ref": "#/components/schemas/AccountCheck" }
+      }
+    },
+    {
+      "name": "models.list",
+      "summary": "List available models and effort rungs for an account.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "account", "required": false, "schema": { "type": ["object", "null"] } }
+      ],
+      "result": {
+        "name": "models",
+        "schema": {
+          "type": "object",
+          "required": ["models"],
+          "properties": {
+            "models": { "type": "array", "items": { "type": "object" } },
+            "advisory": { "type": "array", "items": { "type": "string" }, "default": [] }
+          }
+        }
+      }
+    },
+    {
+      "name": "skills.list",
+      "summary": "List skills loaded by this harness in the given workspace path.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "workspace", "required": true, "schema": { "type": "string" } }
+      ],
+      "result": {
+        "name": "skills",
+        "schema": {
+          "type": "object",
+          "required": ["skills"],
+          "properties": {
+            "skills": { "type": "array", "items": { "$ref": "#/components/schemas/Skill" } }
+          }
+        }
+      }
+    },
+    {
+      "name": "traces.collect",
+      "summary": "Collect trace sessions from the CLI home directory within a time window.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "home", "required": true, "schema": { "type": "string" } },
+        { "name": "workspace", "required": false, "schema": { "type": ["string", "null"] } },
+        { "name": "sessions", "required": false, "schema": { "type": ["array", "null"], "items": { "type": "string" } } },
+        { "name": "window", "required": true, "schema": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } }
+      ],
+      "result": {
+        "name": "traces",
+        "schema": {
+          "type": "object",
+          "required": ["sessions"],
+          "properties": {
+            "sessions": { "type": "array", "items": { "type": "object" } }
+          }
+        }
+      }
+    },
+    {
+      "name": "sessions.adopt.list",
+      "summary": "Discover existing CLI sessions available for chat adoption.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "home", "required": true, "schema": { "type": "string" } },
+        { "name": "workspace", "required": false, "schema": { "type": ["string", "null"] } }
+      ],
+      "result": {
+        "name": "adoptable",
+        "schema": {
+          "type": "object",
+          "required": ["sessions"],
+          "properties": {
+            "sessions": { "type": "array", "items": { "type": "object" } }
+          }
+        }
+      }
+    },
+    {
+      "name": "mirror.inspect",
+      "summary": "Return local state paths, runtime program stores, and launched executable prefixes.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "program", "required": false, "schema": { "type": "string", "default": "" } },
+        { "name": "shebang", "required": false, "schema": { "type": "array", "items": { "type": "string" }, "default": [] } }
+      ],
+      "result": {
+        "name": "mirror",
+        "schema": {
+          "type": "object",
+          "required": ["state_paths", "programs", "launched"],
+          "properties": {
+            "state_paths": { "type": "array", "items": { "type": "string" } },
+            "programs": { "type": "array", "items": { "type": "string" } },
+            "launched": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    {
+      "name": "tally.parse",
+      "summary": "Parse raw harness log rows into spend entries.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "rows", "required": true, "schema": { "type": "array", "items": { "type": "object" } } }
+      ],
+      "result": {
+        "name": "parsed",
+        "schema": {
+          "type": "object",
+          "required": ["entries", "everywhere"],
+          "properties": {
+            "entries": { "type": "array", "items": { "type": "object" } },
+            "everywhere": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    {
+      "name": "session.open",
+      "summary": "Open a new harness conversation session.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "config", "required": true, "schema": { "type": "object" } },
+        { "name": "cwd", "required": true, "schema": { "type": "string" } },
+        { "name": "fence", "required": false, "schema": { "type": ["object", "null"] } },
+        { "name": "hooks", "required": false, "schema": { "type": "array", "items": { "type": "string" }, "default": [] } },
+        { "name": "tools", "required": false, "schema": { "type": "array", "items": { "type": "object" }, "default": [] } },
+        { "name": "strictness", "required": false, "schema": { "enum": ["off", "accounted", "exact"], "default": "off" } }
+      ],
+      "result": {
+        "name": "session",
+        "schema": { "$ref": "#/components/schemas/SessionInfo" }
+      }
+    },
+    {
+      "name": "session.fork",
+      "summary": "Fork an existing conversation session into a distinct session id.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "session_id", "required": true, "schema": { "type": "string" } }
+      ],
+      "result": {
+        "name": "session",
+        "schema": { "$ref": "#/components/schemas/SessionInfo" }
+      }
+    },
+    {
+      "name": "session.resume",
+      "summary": "Resume an existing CLI conversation by external session id.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "session_id", "required": true, "schema": { "type": "string" } },
+        { "name": "external_id", "required": true, "schema": { "type": "string" } }
+      ],
+      "result": {
+        "name": "session",
+        "schema": { "$ref": "#/components/schemas/SessionInfo" }
+      }
+    },
+    {
+      "name": "session.close",
+      "summary": "Close a session and release any underlying transport process.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "session_id", "required": true, "schema": { "type": "string" } }
+      ],
+      "result": {
+        "name": "closed",
+        "schema": { "type": "object" }
+      }
+    },
+    {
+      "name": "turn.start",
+      "summary": "Execute one prompt turn in an open session, streaming turn.event and turn.usage notifications.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "session_id", "required": true, "schema": { "type": "string" } },
+        { "name": "prompt", "required": true, "schema": { "type": "string" } },
+        { "name": "effort", "required": false, "schema": { "type": ["string", "null"] } },
+        { "name": "output_schema", "required": false, "schema": { "type": ["object", "null"] } },
+        { "name": "strictly_capped", "required": false, "schema": { "type": "boolean", "default": false } },
+        { "name": "env_vars", "required": false, "schema": { "type": "object", "additionalProperties": { "type": "string" }, "default": {} } }
+      ],
+      "result": {
+        "name": "result",
+        "schema": { "$ref": "#/components/schemas/TurnResult" }
+      }
+    },
+    {
+      "name": "turn.steer",
+      "summary": "Inject steering text mid-turn for harnesses supporting the steering mixin.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "session_id", "required": true, "schema": { "type": "string" } },
+        { "name": "text", "required": true, "schema": { "type": "string" } }
+      ],
+      "result": {
+        "name": "steered",
+        "schema": { "type": "object" }
+      }
+    },
+    {
+      "name": "turn.cancel",
+      "summary": "Cancel the active turn on a session.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "session_id", "required": true, "schema": { "type": "string" } }
+      ],
+      "result": {
+        "name": "cancelled",
+        "schema": { "type": "object" }
+      }
+    }
+  ],
+  "x-callbacks": [
+    "host.turn.start",
+    "host.turn.stdin",
+    "host.turn.signal",
+    "host.turn.resize",
+    "host.turn.stop",
+    "host.proc.run",
+    "host.file.fetch",
+    "hook.invoke",
+    "tool.invoke"
+  ],
+  "components": {
+    "schemas": {
+      "Counting": {
+        "type": "string",
+        "enum": ["unknown", "accounted", "exact"]
+      },
+      "DriverDescription": {
+        "type": "object",
+        "required": ["id", "profile", "capabilities", "agent_mixins", "reflective", "environment"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+          "profile": { "type": "object" },
+          "capabilities": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": ["list_models", "read_traces", "adopt", "tally", "mirror", "harness_flows", "install", "account", "list_skills"]
+            }
+          },
+          "agent_mixins": { "type": "array", "items": { "type": "string" } },
+          "reflective": { "type": "array", "items": { "enum": ["cli", "mcp"] } },
+          "environment": { "type": "boolean" },
+          "order": { "type": "integer", "minimum": 0, "default": 1000 }
+        }
+      },
+      "InstallStatus": {
+        "type": "object",
+        "required": ["installed", "ready"],
+        "properties": {
+          "installed": { "type": "boolean" },
+          "ready": { "type": "boolean" },
+          "programless": { "type": "boolean", "default": false },
+          "missing": { "type": "string", "default": "" },
+          "install_hint": { "type": "string", "default": "" }
+        }
+      },
+      "AccountCheck": {
+        "type": "object",
+        "required": ["usable", "ways"],
+        "properties": {
+          "usable": { "type": "boolean" },
+          "ways": { "enum": ["own", "any"] },
+          "local": { "type": "string", "default": "" },
+          "unaccounted": { "type": "string", "default": "" }
+        }
+      },
+      "Skill": {
+        "type": "object",
+        "required": ["name", "description", "scope"],
+        "properties": {
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "scope": { "enum": ["yours", "this project"] }
+        }
+      },
+      "SessionInfo": {
+        "type": "object",
+        "required": ["session_id", "counting", "attributes"],
+        "properties": {
+          "session_id": { "type": "string" },
+          "external_id": { "type": ["string", "null"] },
+          "counting": { "$ref": "#/components/schemas/Counting" },
+          "attributes": { "type": "boolean" },
+          "uncounted": { "type": "string", "default": "" }
+        }
+      },
+      "TurnResult": {
+        "type": "object",
+        "required": ["outcome", "counting"],
+        "properties": {
+          "outcome": { "enum": ["ok", "failed", "stopped", "unrecoverable"] },
+          "external_id": { "type": ["string", "null"] },
+          "text": { "type": "string", "default": "" },
+          "structured": {},
+          "counting": { "$ref": "#/components/schemas/Counting" },
+          "subscribed": { "type": "boolean", "default": false },
+          "usage": { "type": "object", "default": {} },
+          "error": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

@@ -24,9 +24,7 @@ unit: envdriver
 
 filesystem:
   read:
-    - "{arg:package}/hmz.toml"  # the process importing the driver and the bridge, for [driver] object
-    - "{arg:package}/**"  # the driver's modules, imported
-    - "{arg:site}/**"  # what it depends on, imported, and the .pth files there
+    - "{arg:package}/hmz.toml"  # manifest metadata read by driver process
     - ${HOME}/.ssh/config  # used by hmz's built-in ssh driver: discover, and the files it includes; never an identity file
     - "{rpc:source}"  # used by hmz's built-in ssh driver: the ssh config discover is given, and the files it includes
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # used by hmz's built-in ssh driver: ssh_reuse, whether check's ssh shares a connection; used by hmz's built-in swarm driver: the saved ssh runtimes a manager or a node is reached by; used by hmz's built-in docker driver: the ssh runtime an ssh:<name> endpoint names, and the setting coganchor

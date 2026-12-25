@@ -171,6 +171,29 @@ WHEN a flow invokes a subflow via `Flow.__call__`, the flow engine SHALL inherit
 - **WHEN** the caller passes that object as `flow_env` to `Flow.__call__`
 - **THEN** `Flow.__call__` raises `TypeError` before running the subflow
 
+### Requirement: REQ-FLOW-012 Format-1 flow manifest schema validation
+
+IF a `hmz.toml` flow manifest fails validation against `protocol/flow/schemas/flow.schema.json` (`format = "1"`), THEN the loader SHALL reject the manifest before spawning any worker process.
+
+#### Scenario: Rejecting a legacy format-0 or incomplete flow manifest
+- **GIVEN** a flow directory whose `hmz.toml` declares `format = "0"` or omits `[exec].command`
+- **WHEN** the flow manifest is validated
+- **THEN** validation fails with a schema error and zero worker processes are spawned
+
+### Requirement: REQ-FLOW-013 Standalone flow worker wire protocol and callback bound
+
+WHEN a flow worker executes `flow.describe` or `flow.run`, the worker SHALL speak `protocol/flow/openrpc.json` over its control transport while rejecting any `HMZ_FLOW_CALLBACK` control frame exceeding `65536` bytes without opening direct connections to `hmz-daemon`.
+
+#### Scenario: Describing flow entries and placement requirements via flow.describe
+- **GIVEN** a `format = "1"` flow worker started via `[exec].command`
+- **WHEN** the daemon sends `flow.describe`
+- **THEN** the worker returns its declared entries, JSON Schema `params`, and role hard requirements and soft defaults
+
+#### Scenario: Rejecting an oversized control callback frame
+- **GIVEN** an active flow worker connected to `HMZ_FLOW_CALLBACK`
+- **WHEN** the flow attempts to send a control callback payload larger than `65536` bytes
+- **THEN** the worker client refuses the frame locally with a payload-too-large error without transmitting it
+
 ## Invariants
 
 ### Invariant: INV-FLOW-001 Pure zero-effect library surface
@@ -202,3 +225,9 @@ WHEN `harness_env` is distinct from `work_env`, the flow engine SHALL NOT create
 - **Verification:** `pbt`
 
 The flow engine SHALL reject every main flow or subflow execution whose resolved `flow_env` violates any hard requirement mixin declared by the flow before running flow body code.
+
+### Invariant: INV-FLOW-006 Bounded control-plane callback frame size
+- **Category:** `boundary`
+- **Verification:** `pbt`
+
+The flow worker callback transport SHALL enforce a UTF-8 byte length less than or equal to `65536` bytes including the trailing newline on every `HMZ_FLOW_CALLBACK` JSON-RPC line.
