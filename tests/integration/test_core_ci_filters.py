@@ -1,7 +1,7 @@
 """CI runs a suite when what its tests import changed, as `docs/maintainer/ci.md` says.
 
-`.github/workflows/_suite.yml`'s `plan` job lists, a suite at a time, the paths a change has to
-touch for:
+`.github/workflows/pr-check.yml`'s `dispatch` job lists, a suite at a time, the paths a change has
+to touch for:
 - `packages/<pkg>/tests/unit/` (`unit-<pkg>`)
 - `packages/<pkg>/tests/integration/` (`pkg-<pkg>`)
 - `tests/integration/test_<topic>_*.py` (`integration-<topic>`)
@@ -13,6 +13,9 @@ filter leaves out is a change that merges with the suite's tests never run on it
 Every package-local test under `packages/<pkg>/tests/{unit,integration}/` is also held to that
 package's declared dependency boundary in `packages/<pkg>/pyproject.toml`: it may import only
 `hmz.*` modules owned by `<pkg>` or its transitive declared dependencies.
+
+`.github/workflows/full-check.yml`'s `dispatch` job is likewise checked so every package, topic,
+and platform check is assigned across its Ubuntu, macOS, and Windows runtimes.
 """
 
 from __future__ import annotations
@@ -33,8 +36,11 @@ ROOT = Path(__file__).resolve().parents[2]
 #: The cross-package integration tests.
 HERE = Path(__file__).parent
 
-#: The workflow that holds both the path filters and the shard layouts.
-SUITE = ROOT / ".github/workflows/_suite.yml"
+#: The standalone PR check workflow holding path filters and 1-to-1 PR inventory.
+PR_CHECK = ROOT / ".github/workflows/pr-check.yml"
+
+#: The full cross-platform verification workflow holding the configurable runtime map.
+FULL_CHECK = ROOT / ".github/workflows/full-check.yml"
 
 #: Cross-package integration topics, as `tests/integration/test_<topic>_*.py` names them.
 TOPICS = tuple(sorted({p.name.split("_")[1] for p in HERE.glob("test_*_*.py")}))
@@ -93,9 +99,11 @@ def _globs(listed: Any) -> list[str]:
 
 @cache
 def _filters() -> dict[str, list[re.Pattern[str]]]:
-    """Every filter of the `plan` job, by name."""
-    workflow = yaml.safe_load(SUITE.read_text())
-    step = next(s for s in workflow["jobs"]["plan"]["steps"] if s.get("id") == "filter")
+    """Every filter of `pr-check.yml`'s `dispatch` job, by name."""
+    workflow = yaml.safe_load(PR_CHECK.read_text())
+    step = next(
+        s for s in workflow["jobs"]["dispatch"]["steps"] if s.get("id") == "filter"
+    )
     filters = cast("dict[str, Any]", yaml.safe_load(step["with"]["filters"]))
     return {
         name: [_pattern(glob) for glob in _globs(listed)]
@@ -343,29 +351,117 @@ def test_a_package_runs_when_the_prot_its_tests_read_changed(package: str) -> No
 
 
 def test_the_page_runs_when_the_prot_its_tests_read_changed() -> None:
-    files = set((ROOT / "packages/hmz-web/tests").glob("*.mjs")) | set(
-        (ROOT / "packages/hmz-sdk-javascript/tests").glob("*.mjs")
+    web_skipped = _unheld(
+        set((ROOT / "packages/hmz-web/tests").glob("*.mjs")),
+        _filters()["js-hmz-web"],
+    )
+    sdk_skipped = _unheld(
+        set((ROOT / "packages/hmz-sdk-javascript/tests").glob("*.mjs")),
+        _filters()["js-hmz-sdk-javascript"],
     )
 
-    skipped = _unheld(files, _filters()["js"])
-
-    assert not skipped, f"a change to {skipped} would not run the JS node tests"
-
-
-def test_every_suite_runs_in_one_shard() -> None:
-    workflow = yaml.safe_load(SUITE.read_text())
-    step = next(s for s in workflow["jobs"]["plan"]["steps"] if s.get("id") == "run")
-    layouts = yaml.safe_load(step["env"]["TEST_SHARDS"])
-    # `plan` reads a Linux shard's suites as the keys of a map of their times, and a macOS
-    # shard's as a list of their names.
-    assert all(isinstance(shard, dict) for shard in layouts["shards"]), (
-        "a shard is not a map"
-    )
-    assert all(isinstance(shard, list) for shard in layouts["macos"]), (
-        "a shard is not a list"
+    assert not web_skipped, f"a change to {web_skipped} would not run js-hmz-web"
+    assert not sdk_skipped, (
+        f"a change to {sdk_skipped} would not run js-hmz-sdk-javascript"
     )
 
-    expected = sorted({"unit", *TOPICS, *(f"pkg-{p}" for p in PKG_INTEGRATION)})
-    for shards in (layouts["shards"], layouts["macos"]):
-        placed = [suite for shard in shards for suite in shard]
-        assert sorted(placed) == expected
+
+def test_every_package_and_topic_belongs_to_pr_inventory() -> None:
+    workflow = yaml.safe_load(PR_CHECK.read_text())
+    step = next(
+        s for s in workflow["jobs"]["dispatch"]["steps"] if s.get("id") == "plan"
+    )
+    inventory = yaml.safe_load(step["env"]["PR_INVENTORY"])
+
+    raw_pkg_python = inventory["pkg_python"]
+    raw_pkg_dedicated = inventory["pkg_dedicated"]
+    assert isinstance(raw_pkg_python, list)
+    assert isinstance(raw_pkg_dedicated, list)
+    pkg_python = cast("list[str]", raw_pkg_python)
+    pkg_dedicated = cast("list[str]", raw_pkg_dedicated)
+    all_pkgs = [*pkg_python, *pkg_dedicated]
+    assert len(all_pkgs) == len(set(all_pkgs)), "duplicate package in PR_INVENTORY"
+
+    expected_py_pkgs = sorted({*UNIT_PACKAGES, *PKG_INTEGRATION})
+    missing_pkgs = sorted(set(expected_py_pkgs) - set(all_pkgs))
+    assert not missing_pkgs, f"packages missing from PR_INVENTORY: {missing_pkgs}"
+
+    raw_topics = inventory["topics"]
+    assert isinstance(raw_topics, list)
+    topics = cast("list[str]", raw_topics)
+    assert len(topics) == len(set(topics)), "duplicate topic in PR_INVENTORY"
+    assert sorted(topics) == sorted(TOPICS)
+
+
+def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
+    workflow = yaml.safe_load(FULL_CHECK.read_text())
+    assert list(workflow["jobs"].keys()) == ["dispatch", "run", "analyze"]
+
+    step = next(
+        s for s in workflow["jobs"]["dispatch"]["steps"] if s.get("id") == "plan"
+    )
+    raw_runtimes = yaml.safe_load(step["env"]["RUNTIMES"])
+    assert isinstance(raw_runtimes, list)
+    runtimes = cast("list[dict[str, Any]]", raw_runtimes)
+    assert runtimes
+
+    ids = [str(r["id"]) for r in runtimes]
+    assert len(ids) == len(set(ids)), f"duplicate runtime ids: {ids}"
+
+    allowed_runners = {"ubuntu-latest", "hmz-macos", "windows-latest"}
+    for rt in runtimes:
+        assert rt["os"] in allowed_runners, (
+            f"unexpected runner {rt['os']} in {rt['id']}"
+        )
+
+    def _normalize_pkgs(tasks: list[str]) -> set[str]:
+        out: set[str] = set()
+        for t in tasks:
+            if t == "hmz-web-py":
+                out.add("hmz-web")
+            elif t == "hmz-coganchor-py":
+                out.add("hmz-coganchor")
+            elif t.startswith("hmz-"):
+                out.add(t)
+        return out
+
+    def _normalize_topics(tasks: list[str]) -> set[str]:
+        return {
+            t.removeprefix("integration/")
+            for t in tasks
+            if t.startswith("integration/")
+        }
+
+    ubuntu_tasks = [
+        str(t)
+        for r in runtimes
+        if str(r["id"]).startswith("ubuntu")
+        for t in r["tasks"]
+    ]
+    macos_tasks = [
+        str(t) for r in runtimes if str(r["id"]).startswith("macos") for t in r["tasks"]
+    ]
+    windows_tasks = [
+        str(t)
+        for r in runtimes
+        if str(r["id"]).startswith("windows")
+        for t in r["tasks"]
+    ]
+
+    expected_py_pkgs = set(UNIT_PACKAGES) | set(PKG_INTEGRATION)
+    assert not (expected_py_pkgs - _normalize_pkgs(ubuntu_tasks))
+    assert not (set(TOPICS) - _normalize_topics(ubuntu_tasks))
+    assert not (expected_py_pkgs - _normalize_pkgs(macos_tasks))
+    assert not (set(TOPICS) - _normalize_topics(macos_tasks))
+
+    for required in (
+        "static",
+        "docs",
+        "hmz-connector",
+        "hmz-sdk-javascript",
+        "runtime/linux-landlock",
+    ):
+        assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
+    for required in ("runtime/macos-rust", "runtime/macos-desktop"):
+        assert required in macos_tasks, f"{required} missing from macos runtimes"
+    assert "runtime/windows-desktop" in windows_tasks

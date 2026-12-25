@@ -5,11 +5,11 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
+use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::process::Command;
-use tokio::signal::unix::{SignalKind, signal as unix_signal};
 
 use crate::net::psk;
 use crate::net::secret::Secret;
@@ -56,6 +56,53 @@ async fn connect_unix(path: &Path) -> anyhow::Result<UnixStream> {
         .with_context(|| format!("connecting to {}", path.display()))
 }
 
+/// Marks all file descriptors >= 3 as `FD_CLOEXEC` so the detached daemon cannot inherit any
+/// caller-owned descriptors (such as saved shell redirection duplicates of `stdin`/`stdout`).
+///
+/// Using `FD_CLOEXEC` instead of `close(2)` preserves `std::process::Command`'s internal
+/// CLOEXEC exec-error pipe until `execve` succeeds, while ensuring the kernel atomically closes
+/// every inherited descriptor >= 3 upon `execve`.
+///
+/// SAFETY: Must only use async-signal-safe operations because it is invoked inside `pre_exec`.
+fn set_cloexec_inherited_fds() {
+    #[cfg(target_os = "linux")]
+    {
+        const CLOSE_RANGE_CLOEXEC: nix::libc::c_uint = 1 << 2;
+        // SAFETY: `close_range` with `CLOSE_RANGE_CLOEXEC` is a single async-signal-safe
+        // Linux syscall (5.11+) that only sets `FD_CLOEXEC` on open descriptors >= 3.
+        let rc = unsafe {
+            nix::libc::syscall(
+                nix::libc::SYS_close_range,
+                3 as nix::libc::c_uint,
+                nix::libc::c_uint::MAX,
+                CLOSE_RANGE_CLOEXEC,
+            )
+        };
+        if rc == 0 {
+            return;
+        }
+    }
+
+    // SAFETY: `getrlimit` and `fcntl(F_SETFD, FD_CLOEXEC)` are async-signal-safe (POSIX.1-2008).
+    unsafe {
+        let mut rl = nix::libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        let limit = if nix::libc::getrlimit(nix::libc::RLIMIT_NOFILE, &mut rl) == 0
+            && rl.rlim_cur != nix::libc::RLIM_INFINITY
+            && rl.rlim_cur > 0
+        {
+            rl.rlim_cur.clamp(1024, 65536) as nix::libc::c_int
+        } else {
+            4096
+        };
+        for fd in 3..limit {
+            let _ = nix::libc::fcntl(fd, nix::libc::F_SETFD, nix::libc::FD_CLOEXEC);
+        }
+    }
+}
+
 async fn ensure_local_daemon() -> anyhow::Result<UnixStream> {
     let sock = paths::daemon_socket_path();
     if let Ok(stream) = connect_unix(&sock).await {
@@ -77,6 +124,18 @@ async fn ensure_local_daemon() -> anyhow::Result<UnixStream> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // Detach the local daemon into its own session and mark all inherited FDs >= 3 close-on-exec
+    // so it outlives this stdio connector without keeping stdio pipes open.
+    // SAFETY: `setsid` and `set_cloexec_inherited_fds` are async-signal-safe (POSIX.1-2008).
+    unsafe {
+        cmd.pre_exec(|| {
+            if nix::libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            set_cloexec_inherited_fds();
+            Ok(())
+        });
+    }
     let _child = cmd.spawn();
 
     let deadline = tokio::time::Instant::now() + DAEMON_START_TIMEOUT;
@@ -236,6 +295,49 @@ async fn run_inner(route: Route) -> anyhow::Result<i32> {
     }
 }
 
+extern "C" fn handle_sigint(_: nix::libc::c_int) {
+    // SAFETY: `_exit` is async-signal-safe (POSIX.1-2008).
+    unsafe {
+        nix::libc::_exit(130);
+    }
+}
+
+extern "C" fn handle_sigterm(_: nix::libc::c_int) {
+    // SAFETY: `_exit` is async-signal-safe (POSIX.1-2008).
+    unsafe {
+        nix::libc::_exit(0);
+    }
+}
+
+fn install_signal_handlers() -> nix::Result<()> {
+    // Preserve inherited SIG_IGN on SIGINT without opening any window where SIGINT is caught.
+    let mut old: nix::libc::sigaction = unsafe { std::mem::zeroed() };
+    // SAFETY: Querying SIGINT with a null new-action pointer does not alter signal disposition.
+    let queried = unsafe { nix::libc::sigaction(nix::libc::SIGINT, std::ptr::null(), &mut old) };
+    if queried != 0 || old.sa_sigaction != nix::libc::SIG_IGN {
+        let sigint_action = SigAction::new(
+            SigHandler::Handler(handle_sigint),
+            SaFlags::empty(),
+            SigSet::empty(),
+        );
+        // SAFETY: `handle_sigint` only invokes async-signal-safe `_exit(130)`.
+        unsafe {
+            sigaction(Signal::SIGINT, &sigint_action)?;
+        }
+    }
+
+    let sigterm_action = SigAction::new(
+        SigHandler::Handler(handle_sigterm),
+        SaFlags::empty(),
+        SigSet::empty(),
+    );
+    // SAFETY: `handle_sigterm` only invokes async-signal-safe `_exit(0)`.
+    unsafe {
+        sigaction(Signal::SIGTERM, &sigterm_action)?;
+    }
+    Ok(())
+}
+
 pub async fn run(route_arg: Option<&str>) -> i32 {
     let route = match route_arg {
         Some(raw) => match Route::parse(raw) {
@@ -248,31 +350,16 @@ pub async fn run(route_arg: Option<&str>) -> i32 {
         None => Route::Unix { path: None },
     };
 
-    let mut sigint = match unix_signal(SignalKind::interrupt()) {
-        Ok(s) => s,
-        Err(_) => return 1,
-    };
-    let mut sigterm = match unix_signal(SignalKind::terminate()) {
-        Ok(s) => s,
-        Err(_) => return 1,
-    };
+    if let Err(why) = install_signal_handlers() {
+        eprintln!("hmz: failed to install signal handlers: {why}");
+        return 1;
+    }
 
-    tokio::select! {
-        _ = sigint.recv() => {
-            // Exit 130 immediately on SIGINT without blocking on stdin.
-            std::process::exit(130);
-        }
-        _ = sigterm.recv() => {
-            0
-        }
-        res = run_inner(route) => {
-            match res {
-                Ok(code) => code,
-                Err(why) => {
-                    eprintln!("hmz: the daemon cannot be reached: {why:#}");
-                    1
-                }
-            }
+    match run_inner(route).await {
+        Ok(code) => code,
+        Err(why) => {
+            eprintln!("hmz: the daemon cannot be reached: {why:#}");
+            1
         }
     }
 }

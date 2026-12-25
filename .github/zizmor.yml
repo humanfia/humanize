@@ -2,8 +2,8 @@ rules:
   self-repository:
     # zizmor recommends `$/...`, which actionlint 1.7.12 rejects.
     disable: true
-  dangerous-triggers:
-    # _alert.yml reports on full-check.yml via the API from a sparse checkout of main,
-    # checking out nothing from the triggered run.
+  cache-poisoning:
+    # full-check.yml runs verification tests on release/* branches and never publishes release
+    # artifacts (publish.yml disables all caches in its build jobs).
     ignore:
-      - _alert.yml
+      - full-check.yml
