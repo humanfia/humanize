@@ -1,0 +1,8 @@
+format = "1"
+type = "harness-driver"
+id = "claude"
+name = "Claude Code"
+description = "Anthropic Claude Code CLI harness driver"
+
+[exec]
+command = ["hmz-harnessdriver-builtin", "claude"]

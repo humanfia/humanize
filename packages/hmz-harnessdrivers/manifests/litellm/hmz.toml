@@ -1,0 +1,8 @@
+format = "1"
+type = "harness-driver"
+id = "litellm"
+name = "LiteLLM Direct"
+description = "Direct LLM HTTP API harness driver"
+
+[exec]
+command = ["hmz-harnessdriver-builtin", "litellm"]

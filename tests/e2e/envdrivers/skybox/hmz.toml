@@ -1,12 +1,13 @@
-format = "0"
+format = "1"
 type = "env-driver"
 id = "skybox"
 name = "Skybox"
 description = "Sandboxes of a platform only its SDK talks to, each command run through the SDK."
-# A real driver names its platform's SDK here, installed into a site of its own:
-# dependencies = ["e2b>=1.5"]
+
+[exec]
+command = ["python3", "skybox_driver.py"]
+exec-command = ["python3", "skybox_driver.py", "exec"]
 
 [driver]
-object = "skybox_driver:SkyboxDriver"
 env-mixins = []
 pool = "none"

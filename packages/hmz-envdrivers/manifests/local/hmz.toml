@@ -1,0 +1,9 @@
+format = "1"
+type = "env-driver"
+id = "local"
+name = "Local"
+description = "Local workstation workspace environment"
+
+[exec]
+command = ["hmz-envdriver-builtin", "local"]
+exec-command = ["hmz-envdriver-builtin", "local", "exec"]

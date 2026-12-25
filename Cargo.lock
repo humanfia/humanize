@@ -2402,19 +2402,11 @@ name = "hmz-envdrivers"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "clap",
- "hex",
- "libc",
- "nix 0.32.0",
- "rand 0.10.5",
- "regex",
  "serde",
  "serde_json",
  "tempfile",
- "tokio",
  "toml 0.8.23",
- "tracing",
- "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -2422,22 +2414,10 @@ name = "hmz-harnessdrivers"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "base64 0.23.1",
- "clap",
- "glob",
- "nix 0.32.0",
- "rand 0.10.5",
- "regex",
- "reqwest 0.12.28",
- "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "tempfile",
- "tokio",
  "toml 0.8.23",
- "tracing",
- "tracing-subscriber",
  "uuid",
 ]
 

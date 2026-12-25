@@ -1,0 +1,8 @@
+format = "1"
+type = "harness-driver"
+id = "dsh"
+name = "DSH"
+description = "DSH CLI harness driver"
+
+[exec]
+command = ["hmz-harnessdriver-builtin", "dsh"]

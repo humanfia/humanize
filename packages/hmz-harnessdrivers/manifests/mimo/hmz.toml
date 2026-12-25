@@ -1,0 +1,8 @@
+format = "1"
+type = "harness-driver"
+id = "mimo"
+name = "MiMo Code"
+description = "MiMo Code (OpenCode family) CLI harness driver"
+
+[exec]
+command = ["hmz-harnessdriver-builtin", "mimo"]

@@ -1,11 +1,13 @@
-format = "0"
+format = "1"
 type = "flow"
 id = "continue_loop"
 name = "Continue loop"
 description = "The continue loop: the task once, then \"continue\" in the same session until the budget is spent."
 url = "git+https://github.com/humanfia/flows#continue_loop"
 
+[exec]
+command = ["hmz-flowrt-worker", "--package", "."]
+
 [entries.continue_loop]
-function = "__init__:continue_loop"
 name = "Continue loop"
 description = "Send the task once, then keep nudging \"continue\" until the budget is spent."

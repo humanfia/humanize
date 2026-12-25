@@ -1,0 +1,8 @@
+format = "1"
+type = "harness-driver"
+id = "qwen"
+name = "Qwen Code"
+description = "Qwen Code CLI harness driver"
+
+[exec]
+command = ["hmz-harnessdriver-builtin", "qwen"]

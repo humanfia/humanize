@@ -1,0 +1,9 @@
+format = "1"
+type = "env-driver"
+id = "docker"
+name = "Docker"
+description = "OCI container environment managed via Docker CLI"
+
+[exec]
+command = ["hmz-envdriver-builtin", "docker"]
+exec-command = ["hmz-envdriver-builtin", "docker", "exec"]
