@@ -12,8 +12,8 @@
 //! which in TLS 1.3 make an external PSK whose hash is SHA-256: what Python's `ssl` does too.
 //!
 //! ```no_run
-//! # async fn f(tcp: tokio::net::TcpStream, secret: hmz_net::secret::Secret) -> std::io::Result<()> {
-//! use hmz_net::psk;
+//! # async fn f(tcp: tokio::net::TcpStream, secret: hmz_connector::net::secret::Secret) -> std::io::Result<()> {
+//! use hmz_connector::net::psk;
 //! let session = psk::dial(tcp, &secret).await?;
 //! # Ok(()) }
 //! ```

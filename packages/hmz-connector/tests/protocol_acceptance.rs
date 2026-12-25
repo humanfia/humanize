@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use hmz_net::Secret;
+use hmz_connector::net::Secret;
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader as TokioBufReader};
 use tokio::net::{TcpStream, UnixListener};
@@ -157,7 +157,11 @@ async fn req_con_003_004_006_tcp_tls_psk_preamble_lifecycle_and_signals() {
     // Invalid PSK must be rejected with zero bytes written to ingress.sock.
     let wrong_secret = Secret::generate();
     let bad_stream = TcpStream::connect(&addr).await.unwrap();
-    assert!(hmz_net::psk::dial(bad_stream, &wrong_secret).await.is_err());
+    assert!(
+        hmz_connector::net::psk::dial(bad_stream, &wrong_secret)
+            .await
+            .is_err()
+    );
 
     // Valid PSK via `hmz-connector stdio --route tcp://...` must emit preamble first on ingress.sock.
     let ingress_task = tokio::spawn(async move {

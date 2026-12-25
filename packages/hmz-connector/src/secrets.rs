@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use hmz_net::Secret;
-use hmz_net::secret::{find as find_secret, is_name};
 use serde::Deserialize;
 
+use crate::net::Secret;
+use crate::net::secret::{find as find_secret, is_name};
 use crate::paths;
 
 #[derive(Deserialize)]

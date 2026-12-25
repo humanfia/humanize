@@ -44,7 +44,6 @@ PROGRAMS = {
     ),
     ROOT / "packages" / "hmz-coganchor" / "src" / "hmz": ("coganchor", "daemon"),
     ROOT / "packages" / "hmz-connector" / "src": ("connector",),
-    ROOT / "packages" / "hmz-net" / "src": ("connector", "coganchor"),
     ROOT / "packages" / "hmz-cli" / "src" / "hmz": ("cli", "daemon"),
     ROOT / "packages" / "hmz-tui" / "src" / "hmz": ("tui", "web"),
     ROOT / "packages" / "hmz-sdk-python" / "src" / "hmz": ("sdk",),

@@ -6,13 +6,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail};
 use futures_util::stream;
-use hmz_net::p2p::{
-    IceServer, IceServers, P2pStream, Signal, answer as webrtc_answer, offer as webrtc_offer,
-};
-use hmz_net::secret::Secret;
 use tokio::sync::{Mutex, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::net::p2p::{
+    IceServer, IceServers, P2pStream, Signal, answer as webrtc_answer, offer as webrtc_offer,
+};
+use crate::net::secret::Secret;
 use crate::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn, default_media};
 use crate::p2p::signals::{offer_id, seal, signal};
 

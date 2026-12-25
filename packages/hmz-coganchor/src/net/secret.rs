@@ -177,7 +177,7 @@ mod tests {
     fn derives_as_python_does() {
         let secret = Secret::new(std::array::from_fn(|i| i as u8));
         let want: serde_json::Value =
-            serde_json::from_str(include_str!("../tests/fixtures/secret_vectors.json")).unwrap();
+            serde_json::from_str(include_str!("../../tests/fixtures/secret_vectors.json")).unwrap();
         for case in want.as_array().unwrap() {
             let secret = match case["raw"].as_str() {
                 Some(raw) => Secret::new(hex::decode(raw).unwrap().try_into().unwrap()),

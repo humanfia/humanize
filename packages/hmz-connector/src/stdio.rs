@@ -5,14 +5,14 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
-use hmz_net::psk;
-use hmz_net::secret::Secret;
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::process::Command;
 use tokio::signal::unix::{SignalKind, signal as unix_signal};
 
+use crate::net::psk;
+use crate::net::secret::Secret;
 use crate::p2p::racing as p2p_racing;
 use crate::paths;
 use crate::route::Route;

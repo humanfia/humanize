@@ -18,7 +18,6 @@ name = "coganchor"
 path = "src/main.rs"
 
 [dependencies]
-hmz-net = { path = "../hmz-net" }
 # Every unit of the port builds against this list: a dependency is added here, once, and not
 # in the pull request that first needs it.
 anyhow = "1"

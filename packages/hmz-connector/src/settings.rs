@@ -3,9 +3,9 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use hmz_net::p2p::IceServer;
 use serde::Deserialize;
 
+use crate::net::p2p::IceServer;
 use crate::paths;
 
 #[derive(Deserialize, Default)]

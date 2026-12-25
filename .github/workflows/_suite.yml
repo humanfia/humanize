@@ -154,7 +154,6 @@ jobs:
               - *shared
               - packages/hmz-core/src/hmz/{reach,rpc,trust}/**
               - packages/hmz-coganchor/**
-              - packages/hmz-net/**
               - Cargo.toml
               - Cargo.lock
               - protocol/coganchor/openrpc.json
@@ -171,7 +170,6 @@ jobs:
               - packages/hmz-daemon/tests/integration/**
               - packages/hmz-core/src/hmz/{migration,reach,rpc,trust}/**
               - packages/hmz-connector/**
-              - packages/hmz-net/**
               - packages/hmz-coganchor/**
               - Cargo.toml
               - Cargo.lock
@@ -198,7 +196,6 @@ jobs:
               # The standalone Rust connector that `hmz serve` supervises beside `hmz ctl`.
               - packages/hmz-cli/src/hmz/cli/**
               - packages/hmz-connector/**
-              - packages/hmz-net/**
               - packages/hmz-daemon/src/hmz/daemon/**
               - packages/hmz-core/src/hmz/{migration,reach,rpc,trust}/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
@@ -257,7 +254,6 @@ jobs:
               - tests/integration/stubtest_allowlist_*.txt
               - packages/hmz-coganchor/src/**
               - packages/hmz-connector/src/**
-              - packages/hmz-net/src/**
               - packages/hmz-desktop/src-tauri/src/**
               - tools/cli_reference.py
               # test_core_protocol_versions.py holds every copy of a protocol's version to what
@@ -312,7 +308,6 @@ jobs:
               - packages/hmz-daemon/src/hmz/daemon/**
               - packages/hmz-core/src/hmz/{reach,rpc,trust}/**
               - packages/hmz-connector/**
-              - packages/hmz-net/**
               # hmz.rpc serves rpc.discover and checks every call against it.
               - protocol/daemon/openrpc.json
               - tests/integration/*_reach*.py
@@ -337,7 +332,6 @@ jobs:
             coganchor:
               - packages/hmz-coganchor/**
               - packages/hmz-connector/**
-              - packages/hmz-net/**
               # The Cargo workspace it is built in.
               - Cargo.toml
               - Cargo.lock
@@ -615,7 +609,7 @@ jobs:
           path: |
             target/debug/coganchor
             target/debug/hmz-connector
-          key: coganchor-debug-${{ runner.os == 'Linux' && 'static-' || '' }}${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-net/Cargo.toml', 'packages/hmz-net/src/**', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
+          key: coganchor-debug-${{ runner.os == 'Linux' && 'static-' || '' }}${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.coganchor-built.outputs.cache-hit != 'true'
@@ -666,7 +660,7 @@ jobs:
           path: |
             target/debug/coganchor
             target/debug/hmz-connector
-          key: coganchor-debug-${{ runner.os == 'Linux' && 'static-' || '' }}${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-net/Cargo.toml', 'packages/hmz-net/src/**', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
+          key: coganchor-debug-${{ runner.os == 'Linux' && 'static-' || '' }}${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ matrix.suites != 'unit' && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -906,17 +900,17 @@ jobs:
         run: cargo build --locked -p coganchor -p hmz-connector
 
       - name: cargo fmt --check
-        run: cargo fmt --check -p hmz-net -p coganchor -p hmz-connector
+        run: cargo fmt --check -p coganchor -p hmz-connector
 
       - name: cargo clippy
-        run: cargo clippy --locked -p hmz-net -p coganchor -p hmz-connector --all-targets -- -D warnings
+        run: cargo clippy --locked -p coganchor -p hmz-connector --all-targets -- -D warnings
 
       # The Landlock fence tests that check a fence's pseudo-terminals, Linux's alone, require
       # here a fence with none of its own: the runner's AppArmor holds user namespaces back.
       - name: cargo test
         env:
           HMZ_LANDLOCK_TERMINALS: withheld
-        run: cargo test --locked -p hmz-net -p coganchor -p hmz-connector
+        run: cargo test --locked -p coganchor -p hmz-connector
 
       # Those tests again where an ordinary user may make namespaces, requiring a devpts of the
       # fence's own: a sysctl that did not take fails them.
