@@ -1,0 +1,242 @@
+//! The double does what the controller does, and what is written over it does too.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use super::anchor::{Anchor, Start};
+use super::failure::{errno, is_gone};
+use super::fake::{Does, FakeController};
+use super::flows::{Starting, Worker};
+use super::running::{Status, Stream};
+use super::turns::{Taking, Turn};
+use super::*;
+use crate::seam::env::EntryKind;
+use crate::seam::reach::{Answers, Asked};
+
+async fn opened(far: &Arc<FakeController>) -> (Arc<dyn ControllerSession>, Anchor) {
+    let session = far.open().await.unwrap();
+    let anchor = Anchor::open(
+        &session,
+        "ssh://far",
+        &[("/", "/"), ("/work", "/a/b")],
+        None,
+    );
+    let anchor = anchor.await.unwrap();
+    (session, anchor)
+}
+
+fn echoes() -> Arc<FakeController> {
+    FakeController::new(|_| Does::Echoes)
+}
+
+/// Lets everything spawned do what it can.
+async fn settles() {
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+async fn files_are_kept_as_a_machine_keeps_them() {
+    let far = echoes();
+    far.puts("/a/b/one", b"1");
+    let (_session, anchor) = opened(&far).await;
+    assert_eq!(anchor.read("/work/one").await.unwrap(), b"1");
+    assert_eq!(anchor.read("/a/b/one").await.unwrap(), b"1");
+    let whole = vec![7; CHUNK * 2 + 3];
+    anchor.write("/work/deep/two", &whole, None).await.unwrap();
+    assert_eq!(far.called("fs.write"), 3);
+    assert_eq!(far.holds("/a/b/deep/two"), Some(whole));
+    anchor.symlink("/work/link", "/a/b/one").await.unwrap();
+    anchor.write("/work/link", b"2", None).await.unwrap();
+    assert_eq!(far.holds("/a/b/one"), Some(b"2".to_vec()));
+    assert_eq!(
+        anchor.stat("/work/link").await.unwrap().kind,
+        EntryKind::Link
+    );
+    anchor.chmod("/work/one", 0o600).await.unwrap();
+    assert_eq!(anchor.stat("/work/one").await.unwrap().mode, 0o600);
+    let names = anchor.list("/work").await.unwrap();
+    let names: Vec<_> = names.into_iter().map(|one| one.0).collect();
+    assert_eq!(names, ["deep", "link", "one"]);
+    anchor
+        .rename("/work/deep", "/work/moved", false)
+        .await
+        .unwrap();
+    assert!(far.holds("/a/b/moved/two").is_some());
+
+    let refused = |said: Result<(), Failure>| errno(&said.unwrap_err());
+    let over = anchor.rename("/work/link", "/work/one", false).await;
+    assert_eq!(refused(over), Some(libc::EEXIST));
+    assert_eq!(refused(anchor.unlink("/work/no").await), Some(libc::ENOENT));
+    assert_eq!(
+        refused(anchor.rmdir("/work/one").await),
+        Some(libc::ENOTDIR)
+    );
+    assert_eq!(
+        refused(anchor.rmdir("/work/moved").await),
+        Some(libc::ENOTEMPTY)
+    );
+    assert_eq!(
+        refused(anchor.mkdir("/work/x/y", false).await),
+        Some(libc::ENOENT)
+    );
+    anchor.mkdir("/work/x/y", true).await.unwrap();
+    anchor.rmdir("/work/x/y").await.unwrap();
+    let why = Failure::new("EnvError", "the disk is full");
+    far.fails("fs.write", why.clone());
+    assert_eq!(anchor.write("/work/one", b"", None).await, Err(why));
+}
+
+#[tokio::test]
+async fn a_file_two_write_at_once_is_one_of_theirs() {
+    let far = echoes();
+    let (_session, anchor) = opened(&far).await;
+    let both = [vec![1; CHUNK * 2], vec![2; CHUNK * 3]];
+    let writes = both
+        .each_ref()
+        .map(|one| anchor.write("/work/one", one, None));
+    let [first, second] = writes;
+    let (first, second) = tokio::join!(first, second);
+    first.unwrap();
+    second.unwrap();
+    assert!(both.contains(&far.holds("/a/b/one").unwrap()));
+}
+
+#[tokio::test]
+async fn commands_do_as_the_script_says() {
+    let far = FakeController::new(|run| match run.argv[0].as_str() {
+        "where" => Does::Ends(2, run.cwd.clone().into_bytes(), run.env["A"].clone().into()),
+        "cat" => Does::Echoes,
+        _ => Does::Fails(libc::ENOENT),
+    });
+    let (session, anchor) = opened(&far).await;
+    let mut start = Start::new(["where"], "/work/in");
+    start.env = [("A".to_owned(), "b".to_owned())].into();
+    let said = anchor.start(start).await.unwrap().collect(b"", 100).await;
+    let said = said.unwrap();
+    assert_eq!(
+        (said.status, said.stdout),
+        (Status::Exited(2), b"/a/b/in".to_vec())
+    );
+    assert_eq!(said.stderr, b"b");
+    let missing = anchor.start(Start::new(["no"], "/")).await.err().unwrap();
+    assert_eq!(errno(&missing), Some(libc::ENOENT));
+
+    let running = anchor.start(Start::new(["cat"], "/")).await.unwrap();
+    running.write(b"hello").await.unwrap();
+    assert_eq!(running.read().await, Some((Stream::Out, b"hello".to_vec())));
+    running.signal(15).await.unwrap();
+    assert_eq!(running.wait().await, Status::Signaled(15));
+    assert_eq!(running.read().await, None);
+
+    let running = anchor.start(Start::new(["cat"], "/")).await.unwrap();
+    let tunnel = anchor.tunnel("localhost", 80).await.unwrap();
+    tunnel.send(b"back").await.unwrap();
+    assert_eq!(tunnel.receive().await.unwrap(), Some(b"back".to_vec()));
+    far.cuts();
+    assert_eq!(running.wait().await, Status::Lost);
+    assert!(is_gone(&tunnel.receive().await.unwrap_err()));
+    let why = session.call("fence.able", serde_json::json!({})).await;
+    assert!(is_gone(&why.unwrap_err()));
+}
+
+// What it wrote is held at a mebibyte unread and let go on at half, and never held once killed.
+#[tokio::test]
+async fn a_command_is_held_while_what_it_wrote_waits() {
+    let far = echoes();
+    let (_session, anchor) = opened(&far).await;
+    let running = anchor.start(Start::new(["cat"], "/")).await.unwrap();
+    let some = vec![0; CHUNK / 4];
+    let held = || {
+        let calls = far.calls().into_iter().filter(|one| one.0 == "exec.hold");
+        calls.map(|one| one.1["held"] == true).collect::<Vec<_>>()
+    };
+    for _ in 0..4 {
+        running.write(&some).await.unwrap();
+    }
+    settles().await;
+    assert_eq!(held(), [] as [bool; 0]);
+    running.write(b"more").await.unwrap();
+    settles().await;
+    assert_eq!(held(), [true]);
+    running.read().await.unwrap();
+    settles().await;
+    assert_eq!(held(), [true]);
+    for _ in 0..2 {
+        running.read().await.unwrap();
+    }
+    settles().await;
+    assert_eq!(held(), [true, false]);
+    for _ in 0..4 {
+        running.write(&some).await.unwrap();
+    }
+    settles().await;
+    assert_eq!(held(), [true, false, true]);
+    running.kill().await.unwrap();
+    settles().await;
+    assert_eq!(held().last(), Some(&false));
+}
+
+#[tokio::test]
+async fn what_is_dropped_is_ended_and_what_is_given_up_too() {
+    let far = echoes();
+    let (session, anchor) = opened(&far).await;
+    drop(anchor.start(Start::new(["cat"], "/")).await.unwrap());
+    settles().await;
+    assert_eq!(far.called("exec.signal"), 1);
+    // Given up before its answer: it is started, and then ended.
+    tokio::select! {
+        biased;
+        _ = anchor.start(Start::new(["cat"], "/")) => panic!("it was answered at once"),
+        () = std::future::ready(()) => {}
+    }
+    settles().await;
+    assert_eq!(
+        (far.called("exec.start"), far.called("exec.signal")),
+        (2, 2)
+    );
+    drop(anchor);
+    settles().await;
+    assert_eq!(far.called("anchors.close"), 1);
+    let turn = Turn::start(&session, Taking::default()).await.unwrap();
+    drop(turn);
+    settles().await;
+    assert_eq!(far.called("turns.signal"), 1);
+}
+
+/// Counts what it is asked, and answers how many that makes.
+struct Counts(AtomicUsize);
+
+#[async_trait]
+impl Answers for Counts {
+    async fn answer(&self, asked: Asked) -> Result<Option<String>, Failure> {
+        let count = self.0.fetch_add(1, Ordering::Relaxed) + 1;
+        Ok(Some(format!("{} {} {count}", asked.of, asked.kind)))
+    }
+}
+
+#[tokio::test]
+async fn a_worker_is_answered_until_its_callbacks_are_closed() {
+    let far = echoes();
+    let (session, anchor) = opened(&far).await;
+    let counts = Arc::new(Counts(AtomicUsize::new(0)));
+    let callbacks = session.answers(counts).await.unwrap();
+    let starting = Starting {
+        target: "ssh://far".into(),
+        token: None,
+        argv: vec!["worker".into()],
+        cwd: None,
+        env: None,
+        fence: serde_json::json!({}),
+        callbacks: callbacks.clone(),
+    };
+    let worker = Worker::start(&session, starting).await.unwrap();
+    let said = far.asks(&callbacks, worker.id(), "flow", "x").await;
+    assert_eq!(said.unwrap(), Some(format!("{} flow 1", worker.id())));
+    assert_eq!(worker.grant(&anchor).await.unwrap().authority, "authority");
+    worker.stop().await.unwrap();
+    assert_eq!(worker.wait().await, Status::Stopped);
+    let params = serde_json::json!({ "callbacks": callbacks });
+    session.call("callbacks.close", params).await.unwrap();
+    assert!(far.asks(&callbacks, "", "flow", "x").await.is_err());
+}

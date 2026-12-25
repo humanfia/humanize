@@ -23,7 +23,7 @@ use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::session::{Session, lock};
 
-pub use starting::{holding, recorded};
+pub use starting::{holding, recorded, running};
 pub use subscription::Subscription;
 
 /// How long a daemon coming up waits for the runners left running to dial it again.
