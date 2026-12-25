@@ -1,0 +1,310 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "no flow is running, so no env is open"
+   },
+   "method": "hosts.env.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope is not a slot."
+   },
+   "method": "hosts.env.list",
+   "params": {
+    "slot": "nope",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "no flow is running, so no env is open"
+   },
+   "method": "hosts.env.read",
+   "params": {
+    "env": "a",
+    "path": "b",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope is not a slot."
+   },
+   "method": "hosts.env.read",
+   "params": {
+    "env": "a",
+    "path": "b",
+    "slot": "nope",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "no flow is running, so no env is open"
+   },
+   "method": "hosts.env.write",
+   "params": {
+    "env": "a",
+    "path": "b",
+    "text": "c",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope is not a slot."
+   },
+   "method": "hosts.env.write",
+   "params": {
+    "env": "a",
+    "path": "b",
+    "slot": "nope",
+    "text": "c",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "no flow is running, so no env is open"
+   },
+   "method": "hosts.env.exec",
+   "params": {
+    "argv": [
+     "touch",
+     "ran"
+    ],
+    "env": "a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope is not a slot."
+   },
+   "method": "hosts.env.exec",
+   "params": {
+    "argv": [
+     "touch",
+     "ran"
+    ],
+    "env": "a",
+    "slot": "nope",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "no flow is running, so no env is open"
+   },
+   "method": "hosts.env.grep",
+   "params": {
+    "env": "a",
+    "pattern": "b",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope is not a slot."
+   },
+   "method": "hosts.env.grep",
+   "params": {
+    "env": "a",
+    "pattern": "b",
+    "slot": "nope",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not here."
+   },
+   "method": "hosts.env.list",
+   "params": {
+    "workspace": "here"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "no flow is running, so no env is open"
+   },
+   "method": "hosts.env.list",
+   "params": {
+    "workspace": "<root>/project/gone"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "hosts.env.exec needs argv."
+   },
+   "method": "hosts.env.exec",
+   "params": {
+    "env": "a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 410,
+    "message": "There is no subscription s9."
+   },
+   "method": "env.list",
+   "params": {
+    "env": "a",
+    "path": ".",
+    "sub": "s9"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no environment 1:local."
+   },
+   "method": "env.list",
+   "params": {
+    "env": "1:local",
+    "path": ".",
+    "sub": "s1"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "env.read needs path."
+   },
+   "method": "env.read",
+   "params": {
+    "env": "1:local",
+    "sub": "s1"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "env.git.stage takes paths as array."
+   },
+   "method": "env.git.stage",
+   "params": {
+    "env": "1:local",
+    "paths": "a",
+    "sub": "s1"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no environment 1:local."
+   },
+   "method": "env.term.open",
+   "params": {
+    "cols": 80,
+    "env": "1:local",
+    "rows": 24,
+    "sub": "s1"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no terminal t1."
+   },
+   "method": "env.term.input",
+   "params": {
+    "data": "",
+    "sub": "s1",
+    "term": "t1"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "no flow is running, so no env is open"
+   },
+   "method": "hosts.env.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "case": "left",
+   "found": []
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

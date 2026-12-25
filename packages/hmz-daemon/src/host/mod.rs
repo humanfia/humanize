@@ -20,12 +20,13 @@ mod runs;
 mod status;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
+use crate::desk::Desk;
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
@@ -128,6 +129,7 @@ pub struct Host {
     pub places: Places,
     runs: Arc<dyn Runs>,
     state: Mutex<State>,
+    desk: Desk,
 }
 
 struct State {
@@ -247,10 +249,11 @@ impl Host {
         state.snap_usage(0, None, Value::Null);
         state.snap("board", json!({"items": null}));
         state.snap("envs", json!({"envs": []}));
-        let host = Arc::new(Self {
+        let host = Arc::new_cyclic(|host: &Weak<Self>| Self {
             places,
             runs,
             state: Mutex::new(state),
+            desk: Desk::new(host.clone()),
         });
         let looks = Arc::downgrade(&host);
         tokio::spawn(async move {
@@ -382,7 +385,8 @@ impl Host {
                 }
             }
         };
-        let _ = tokio::time::timeout(LETTING_GO, ends).await;
+        let ends = tokio::time::timeout(LETTING_GO, ends);
+        let _ = tokio::join!(self.desk.closes(), ends);
     }
 
     /// Says what is open, what is running and what it spent, as it changes.
@@ -397,6 +401,7 @@ impl Host {
         state.folds();
         drop(state);
         self.lists_envs();
+        self.desk.ticks();
     }
 }
 

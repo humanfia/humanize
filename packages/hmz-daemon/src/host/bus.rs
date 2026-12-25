@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use super::{Done, Host, State, members};
+use super::{Host, State, members};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::seam::money::Usage;
 use crate::session::lock;
@@ -87,6 +87,13 @@ pub(super) fn spending(usage: Option<Usage>) -> Map<String, Value> {
 }
 
 impl State {
+    /// Says something to one frontend alone, and keeps none of it.
+    pub fn tells(&self, client: &str, message: Value) {
+        if let Some(one) = self.frontends.values().find(|one| one.client == client) {
+            (one.heard)(message);
+        }
+    }
+
     fn tells_all(&self, message: &Value, but: Option<u64>) {
         for (id, one) in &self.frontends {
             if Some(*id) != but {
@@ -239,14 +246,24 @@ impl Host {
         if let Some(id) = found.map(|one| *one.0) {
             state.lets_go(id, "let go");
         }
+        drop(state);
+        self.desk.lets_go(client);
     }
 
     /// Lets every frontend go, and answers how many there were.
     pub fn detach_all(&self) -> usize {
         let mut state = lock(&self.state);
-        let every: Vec<u64> = state.frontends.keys().copied().collect();
-        for id in &every {
+        let every: Vec<_> = state
+            .frontends
+            .iter()
+            .map(|(id, one)| (*id, one.client.clone()))
+            .collect();
+        for (id, _) in &every {
             state.lets_go(*id, "let go");
+        }
+        drop(state);
+        for (_, client) in &every {
+            self.desk.lets_go(client);
         }
         every.len()
     }
@@ -257,9 +274,5 @@ impl Host {
         if !state.closed {
             state.records("printed", json!({ "text": text }));
         }
-    }
-
-    pub(super) fn env_unfinished(does: &str) -> Done {
-        Err(crate::rpc::RpcError::unfinished(does).into())
     }
 }

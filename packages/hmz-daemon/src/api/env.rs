@@ -3,7 +3,11 @@
 use serde_json::Value;
 
 use super::Ask;
-use crate::rpc::RpcResult;
+use crate::rpc::{RpcError, RpcResult};
+use crate::store::settings::read_settings_json;
+
+const NO_TERMINALS: &str = "Terminals are off for sessions authenticated by a secret; turn on \
+                            envs.paired_terminals.";
 
 methods! {
     "env.list" => asks,
@@ -15,8 +19,8 @@ methods! {
     "env.mkdir" => asks,
     "env.rename" => asks,
     "env.remove" => asks,
-    "env.term.open" => asks,
-    "env.term.input" => asks,
+    "env.term.open" => types,
+    "env.term.input" => types,
     "env.term.resize" => asks,
     "env.term.ack" => asks,
     "env.term.close" => asks,
@@ -30,6 +34,19 @@ methods! {
     "env.git.commit" => asks,
     "env.git.snapshots" => asks,
     "env.git.rewind" => asks,
+}
+
+/// Asks what runs whatever is typed, which a session admitted by a secret may only where its user
+/// says so.
+async fn types(ask: Ask) -> RpcResult {
+    ask.session.subscription(ask.text("sub"))?;
+    if !ask.session.trusted() {
+        let settings = read_settings_json(&ask.app.places.settings_toml())?;
+        if settings["envs"]["paired_terminals"] != true {
+            return Err(RpcError::conflict(NO_TERMINALS));
+        }
+    }
+    asks(ask).await
 }
 
 /// Asks the host attached, by the method's whole name.
