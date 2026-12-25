@@ -25,6 +25,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use hmz_wire::harness::{Account, ErrorKind, Owner, Permission, Preset};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Kind, find_plugin};
@@ -170,6 +172,21 @@ impl Harnesses {
         let driving = Arc::new(Driving::start(plugin, &self.owner).await?);
         *held = Some(driving.clone());
         Ok(driving)
+    }
+
+    /// Asks the driver of a harness something of no session, or answers None where there is no
+    /// such harness.
+    pub async fn asks<T: DeserializeOwned>(
+        &self,
+        harness: &str,
+        method: &'static str,
+        params: &impl Serialize,
+    ) -> Result<Option<T>, Failure> {
+        let Some(plugin) = find_plugin(&self.places, Kind::Harness, harness) else {
+            return Ok(None);
+        };
+        let driving = self.driving(&plugin).await?;
+        driving.call(method, params).await.map(Some)
     }
 
     /// Ends every process.

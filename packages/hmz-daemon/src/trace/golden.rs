@@ -1,0 +1,199 @@
+//! What the Python daemon read of records made at random, and the documents it drew of sessions
+//! made alike, done again. `tests/golden/record.py` made them.
+
+use std::path::PathBuf;
+
+use hmz_wire::flow::Sample;
+use hmz_wire::harness::TraceSession;
+use hmz_wire::pyjson::{Style, dumps};
+use serde_json::{Value, json};
+
+use super::profile::{Program, Thread};
+use super::record::{Called, Opened, Ran};
+use super::{chrome, record, runs, timeline};
+use crate::epic::Agent;
+
+fn text(of: &Value, name: &str) -> String {
+    of[name].as_str().unwrap().to_owned()
+}
+
+fn each<T>(of: &Value, read: impl FnMut(&Value) -> T) -> Vec<T> {
+    of.as_array().unwrap().iter().map(read).collect()
+}
+
+fn session(said: &Value) -> TraceSession {
+    let mut said = said.clone();
+    // Where a driver says nothing, Python says null.
+    let gone = |one: &mut Value, name| {
+        if one[name].is_null() {
+            one.as_object_mut().unwrap().shift_remove(name);
+        }
+    };
+    gone(&mut said, "parent");
+    for action in said["actions"].as_array_mut().unwrap() {
+        gone(action, "spawn");
+    }
+    serde_json::from_value(said).unwrap()
+}
+
+fn program(said: &Value) -> Program {
+    let number = |of: &Value| of.as_f64().unwrap();
+    Program {
+        pid: said["pid"].as_i64().unwrap(),
+        ppid: said["ppid"].as_i64().unwrap(),
+        name: text(said, "name"),
+        argv: each(&said["argv"], |one| one.as_str().unwrap().to_owned()),
+        began: number(&said["began"]),
+        seen: number(&said["seen"]),
+        ended: number(&said["ended"]),
+        threads: each(&said["threads"], |one| Thread {
+            tid: one["tid"].as_i64().unwrap(),
+            began: number(&one["began"]),
+            ended: number(&one["ended"]),
+            cpu: number(&one["cpu"]),
+        }),
+    }
+}
+
+fn called(said: &Value) -> Called {
+    Called {
+        flow: text(said, "flow"),
+        task: text(said, "task"),
+        record: text(said, "record"),
+        began: text(said, "began"),
+        ended: text(said, "ended"),
+        how: text(said, "how"),
+        calls: each(&said["calls"], called),
+    }
+}
+
+fn epic(said: &Value) -> Ran {
+    Ran {
+        at: PathBuf::from("/epics").join(text(said, "name")),
+        flow: text(said, "flow"),
+        task: text(said, "task"),
+        began: text(said, "began"),
+        ended: text(said, "ended"),
+        how: text(said, "how"),
+        agents: each(&said["agents"], |one| Agent {
+            role: text(one, "agent"),
+            name: text(one, "name"),
+            ..Agent::default()
+        }),
+        sessions: each(&said["sessions"], |one| Opened {
+            ident: text(one, "ident"),
+            agent: text(one, "agent"),
+            record: text(one, "record"),
+            ..Opened::default()
+        }),
+    }
+}
+
+/// Every case of a kind, out of the directory `HMZ_GOLDEN` names where more were made.
+fn cases(name: &str) -> Vec<Value> {
+    let kept = || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+    let at = std::env::var_os("HMZ_GOLDEN").map_or_else(kept, PathBuf::from);
+    let held = std::fs::read_to_string(at.join(name)).unwrap();
+    let read = |line| serde_json::from_str(line).unwrap();
+    let held: Vec<Value> = held.lines().map(read).collect();
+    assert!(held.len() > 20);
+    held
+}
+
+#[test]
+fn records_are_read_as_python_read_them() {
+    let made = tempfile::tempdir().unwrap();
+    let root = made.path().to_str().unwrap();
+    let data = made.path().join("data/hmz");
+    for (number, case) in cases("records.jsonl").iter().enumerate() {
+        let epic = data.join(format!("epics/w/e{number}"));
+        std::fs::create_dir_all(&epic).unwrap();
+        for (name, text) in case["files"].as_object().unwrap() {
+            let text = text
+                .as_str()
+                .unwrap()
+                .replace("\"/data/", &format!("\"{root}/data/"));
+            std::fs::write(epic.join(name), text).unwrap();
+        }
+        let ran = match record::read(&epic) {
+            Ok(Some(ran)) => ran,
+            Ok(None) => {
+                assert_eq!(case["none"], true, "case {number}");
+                continue;
+            }
+            Err(why) => {
+                assert_eq!(case["unread"], record::reason(&why), "case {number}");
+                continue;
+            }
+        };
+        let place = |one: PathBuf| {
+            let one = one.to_str().unwrap().replace(epic.to_str().unwrap(), "");
+            one.replace(root, "")
+        };
+        let mut kept: Vec<String> = ran.kept(&data).into_iter().map(place).collect();
+        kept.sort();
+        let agents: Vec<_> = ran
+            .agents
+            .iter()
+            .map(|one| [&one.role, &one.name])
+            .collect();
+        let sessions: Vec<_> = ran
+            .sessions
+            .iter()
+            .map(|one| [&one.agent, &one.backend, &one.ident, &one.record])
+            .collect();
+        let read = json!({
+            "files": case["files"], "flow": ran.flow, "task": ran.task, "began": ran.began,
+            "ended": ran.ended, "how": ran.how, "agents": agents, "sessions": sessions,
+            "opened": ran.opened(), "tree": tree(&epic),
+            "kept": kept,
+        });
+        assert_eq!(read, *case, "case {number}");
+    }
+}
+
+fn tree(epic: &std::path::Path) -> Vec<Value> {
+    fn said(one: &Called) -> Value {
+        json!({
+            "flow": one.flow, "task": one.task, "record": one.record, "began": one.began,
+            "ended": one.ended, "how": one.how,
+            "calls": one.calls.iter().map(said).collect::<Vec<_>>(),
+        })
+    }
+    record::tree(epic).iter().map(said).collect()
+}
+
+/// REQ-DAEMON-038: byte for byte.
+#[test]
+fn documents_are_drawn_as_python_drew_them() {
+    for (at, case) in cases("traces.jsonl").iter().enumerate() {
+        let same = |name: &str, drawn: &Value| {
+            let (drawn, held) = (dumps(drawn, Style::TEXT), case[name].as_str().unwrap());
+            if drawn != held {
+                let begins = drawn.bytes().zip(held.bytes());
+                let to = begins.take_while(|(one, other)| one == other).count();
+                let from = to.saturating_sub(200);
+                let part = |of: &str| {
+                    let end = of.len().min(to + 200);
+                    String::from_utf8_lossy(&of.as_bytes()[from..end]).into_owned()
+                };
+                panic!("case {at}, {name}:\n{}\nnot\n{}", part(&drawn), part(held));
+            }
+        };
+        let sessions = each(&case["sessions"], session);
+        let programs = each(&case["programs"], program);
+        let samples: Vec<Sample> = serde_json::from_value(case["samples"].clone()).unwrap();
+        let names = each(&case["names"], |one| one.as_str().unwrap().to_owned());
+        let drawn = chrome::build(&sessions, &names, &programs, &samples);
+        same("chrome", &drawn);
+        same("transcribed", &runs::transcribed(&drawn));
+        let (epic, calls) = (epic(&case["epic"]), each(&case["calls"], called));
+        let laid = timeline::build(&sessions, &epic, &calls, &programs, &samples);
+        same("timeline", &laid.document);
+        for (at, span) in each(&case["spans"], Value::clone).iter().enumerate() {
+            let drawn = dumps(&laid.span(at * 3).unwrap(), Style::TEXT);
+            assert_eq!(drawn, span.as_str().unwrap());
+        }
+        assert!(laid.span(usize::MAX).is_none());
+    }
+}

@@ -72,7 +72,7 @@ impl Agent {
         })
     }
 
-    fn read(said: &Value) -> Self {
+    pub fn read(said: &Value) -> Self {
         let text = |name: &str| text(said.get(name));
         Self {
             role: text("agent"),
