@@ -30,15 +30,14 @@ import signal
 import stat
 import sys
 import tempfile
-import unittest.mock
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Iterator
     import subprocess
+    from collections.abc import Generator, Iterable, Iterator
 
 #: Asking a backend what it runs, kept so that `asking` can give it back.
 
@@ -385,10 +384,7 @@ def pytest_report_header(config: pytest.Config) -> list[str]:
     refusing the fence.
     """
     said: list[str] = []
-    coganchor_bin = (
-        os.environ.get("HUMANIZE_COGANCHOR")
-        or shutil.which("coganchor")
-    )
+    coganchor_bin = os.environ.get("HUMANIZE_COGANCHOR") or shutil.which("coganchor")
     if coganchor_bin is None:
         root = Path(__file__).resolve().parents[2]
         for profile in ("release", "debug"):
@@ -837,9 +833,9 @@ def _leaves_the_signals_as_it_found_them() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def _nothing_running_yet() -> Iterator[None]:
+def _nothing_running_yet() -> None:
     """No flow running and no flow module held, before and after each test."""
-    yield
+    return
 
 
 #: Sign-ins that refresh themselves: the variable moving the CLI's home, its default, the file.
@@ -917,9 +913,9 @@ def _elsewhere(url: str) -> bool:
 
 
 @pytest.fixture(autouse=True, scope="session")
-def _clones_nothing_elsewhere() -> Iterator[None]:
+def _clones_nothing_elsewhere() -> None:
     """Session-scoped guard (remote git clones are handled by the standalone Rust daemon)."""
-    yield
+    return
 
 
 @pytest.fixture(autouse=True)
@@ -935,7 +931,9 @@ def asking(_asks_nothing: None, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def daemon(_machine_temp: None, _humanize_home: None) -> Iterator[subprocess.Popen[bytes]]:
+def daemon(
+    _machine_temp: None, _humanize_home: None
+) -> Iterator[subprocess.Popen[bytes]]:
     """Spawns the standalone Rust `hmz-daemon` binary on the test's isolated socket."""
     import socket
     import subprocess

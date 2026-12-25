@@ -52,8 +52,7 @@ struct Stores {
 }
 
 static STORES: LazyLock<Stores> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../hmz/coganchor/fence/private.json"))
-        .expect("the bundled list of private stores")
+    serde_json::from_str(include_str!("private.json")).expect("the bundled list of private stores")
 });
 
 /// What a store is, as the catalogue names its kinds.

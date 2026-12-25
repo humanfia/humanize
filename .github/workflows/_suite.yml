@@ -496,15 +496,10 @@ jobs:
             npx --yes "@asyncapi/cli@$ASYNCAPI" validate "$doc"
           done
 
-      # As publish.yml stages it: where hmz-daemon's RPC layer reads the daemon's methods in an install.
-      - name: Stage the daemon's OpenRPC document
-        if: ${{ !cancelled() }}
-        run: cp protocol/daemon/openrpc.json packages/hmz-daemon/src/hmz/daemon/_internal/rpc/openrpc.json
-
       - name: Build the wheels and the sdists
         if: ${{ !cancelled() }}
         run: |
-          for pkg in hmz hmz-flowrt hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
+          for pkg in hmz hmz-flowrt hmz-cli hmz-tui hmz-sdk hmz-web; do
             uv build --package "$pkg" --no-sources --out-dir dist
           done
 
@@ -515,10 +510,6 @@ jobs:
           for file in index.html vendor/codemirror.js i18n/en.json; do
             grep -qx "hmz/web/static/$file" <<< "$listed"
           done
-
-      - name: The daemon wheel carries the daemon's OpenRPC document
-        if: ${{ !cancelled() }}
-        run: grep -qx "hmz/daemon/_internal/rpc/openrpc.json" < <(unzip -Z1 dist/hmz_daemon-*.whl)
 
       - name: PyPI will render the description
         if: ${{ !cancelled() }}

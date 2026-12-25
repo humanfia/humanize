@@ -144,7 +144,9 @@ def test_ctl_run_status_stop_and_runners(
 
     monkeypatch.setattr(os, "execve", fake_execve)
     assert main(["ctl", "run"]) == 0
-    assert execd == [("/usr/local/bin/hmz-daemon", ["/usr/local/bin/hmz-daemon", "run"])]
+    assert execd == [
+        ("/usr/local/bin/hmz-daemon", ["/usr/local/bin/hmz-daemon", "run"])
+    ]
 
     # ctl run exits 4 when hmz-daemon is absent.
     monkeypatch.setattr(daemon_bin, "found", lambda: None)

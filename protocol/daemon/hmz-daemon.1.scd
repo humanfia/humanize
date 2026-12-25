@@ -24,7 +24,7 @@ processes and *format = "1"* pure-protocol plugin processes (*env-driver*,
 
 It listens exclusively on local mode-0600 Unix-domain sockets inside the
 machine directory (_MDIR_/daemon.sock, _MDIR_/ingress.sock, and
-_MDIR_/ai-*.sock) and never binds public network listeners directly.
+_MDIR_/ai-\*.sock) and never binds public network listeners directly.
 
 *run*
 	Starts the daemon control plane in the foreground until *SIGINT* or
@@ -86,7 +86,7 @@ _MDIR_/ai-*.sock) and never binds public network listeners directly.
 	directory _MDIR_.
 
 *TMPDIR*, *TEMP*, *TMP*
-	Fallback directory for _MDIR_ (*_TMPDIR_/hmz-_UID_*) when *XDG_RUNTIME_DIR*
+	Fallback directory for _MDIR_ (_TMPDIR_/hmz-_UID_) when *XDG_RUNTIME_DIR*
 	is unset or not an absolute directory owned by the caller.
 
 *HOME*, *PATH*, *SHELL*, *USER*, *LOGNAME*
@@ -95,7 +95,7 @@ _MDIR_/ai-*.sock) and never binds public network listeners directly.
 
 # FILES
 
-_MDIR_/daemon.sock, _MDIR_/ingress.sock, _MDIR_/ai-*.sock
+_MDIR_/daemon.sock, _MDIR_/ingress.sock, _MDIR_/ai-\*.sock
 	Mode-0600 Unix-domain stream sockets served by *hmz-daemon*.
 
 _MDIR_/daemon.json, _MDIR_/daemon.lock

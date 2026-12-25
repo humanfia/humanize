@@ -17,10 +17,10 @@ import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Awaitable, Mapping, Sequence
 
 MAX_CALLBACK_BYTES: int = 65_536
 
@@ -31,7 +31,10 @@ class CallbackPayloadTooLargeError(ValueError):
 
 @dataclass(frozen=True)
 class MachineId:
-    """Canonical machine equivalence identity keyed by `(machine_id, uid)` (`REQ-FLOW-008`, `INV-FLOW-003`)."""
+    """Canonical machine equivalence identity keyed by `(machine_id, uid)`.
+
+    Enforces `REQ-FLOW-008` and `INV-FLOW-003`.
+    """
 
     machine_id: str
     uid: int
@@ -63,7 +66,10 @@ def encode_callback(
     method: str,
     params: Mapping[str, Any],
 ) -> bytes:
-    """Encode one `HMZ_FLOW_CALLBACK` NDJSON line and enforce the 65,536-byte cap (`INV-FLOW-006`)."""
+    """Encode one `HMZ_FLOW_CALLBACK` NDJSON line and enforce the 65,536-byte cap.
+
+    Enforces `INV-FLOW-006`.
+    """
     frame = {
         "jsonrpc": "2.0",
         "id": req_id,
@@ -122,14 +128,21 @@ def _load_manifest_and_entries(pkg_dir: Path) -> dict[str, Any]:
         raise FileNotFoundError(msg)
     data = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
     if data.get("format") != "1" or data.get("type") != "flow":
-        msg = f"Expected format = \"1\" type = \"flow\" in `{manifest_path}`."
+        msg = f'Expected format = "1" type = "flow" in `{manifest_path}`.'
         raise ValueError(msg)
     flow_id = str(data["id"])
-    raw_entries = data.get("entries") or {}
-    entries = [
+    raw_entries_obj: Any = data.get("entries")
+    raw_entries: dict[str, Any] = (
+        cast("dict[str, Any]", raw_entries_obj)
+        if isinstance(raw_entries_obj, dict)
+        else {}
+    )
+    entries: list[dict[str, str]] = [
         {
-            "name": name,
-            "description": str(meta.get("description", "")) if isinstance(meta, dict) else "",
+            "name": str(name),
+            "description": str(cast("dict[str, Any]", meta).get("description", ""))
+            if isinstance(meta, dict)
+            else "",
         }
         for name, meta in raw_entries.items()
     ]
@@ -163,6 +176,10 @@ def _load_entry_callable(pkg_dir: Path, entry_name: str) -> Any:
     return fn
 
 
+async def _await_outcome(awaitable: Awaitable[Any]) -> Any:
+    return await awaitable
+
+
 def _serve_stdio(pkg_dir: Path) -> int:
     cancelled = False
     try:
@@ -191,7 +208,10 @@ def _serve_stdio(pkg_dir: Path) -> int:
 
         req_id = req.get("id")
         method = req.get("method", "")
-        params = req.get("params") or {}
+        raw_params: Any = req.get("params")
+        params: dict[str, Any] = (
+            cast("dict[str, Any]", raw_params) if isinstance(raw_params, dict) else {}
+        )
 
         try:
             if method == "flow.describe":
@@ -201,13 +221,13 @@ def _serve_stdio(pkg_dir: Path) -> int:
                 result = {"cancelled": True}
             elif method == "flow.run":
                 entry_name = str(params.get("entry") or "main")
-                task = params.get("task", "")
+                task: Any = params.get("task", "")
                 cb_spec = os.environ.get("HMZ_FLOW_CALLBACK")
                 ctx: Any = CallbackClient(cb_spec) if cb_spec else {}
                 fn = _load_entry_callable(pkg_dir, entry_name)
-                outcome = fn(task, ctx)
+                outcome: Any = fn(task, ctx)
                 if inspect.isawaitable(outcome):
-                    outcome = asyncio.run(outcome)
+                    outcome = asyncio.run(_await_outcome(outcome))
                 result = {"output": outcome, "cancelled": cancelled}
             else:
                 if req_id is not None:
@@ -215,11 +235,14 @@ def _serve_stdio(pkg_dir: Path) -> int:
                         {
                             "jsonrpc": "2.0",
                             "id": req_id,
-                            "error": {"code": -32601, "message": f"Method `{method}` not found."},
+                            "error": {
+                                "code": -32601,
+                                "message": f"Method `{method}` not found.",
+                            },
                         }
                     )
                 continue
-        except Exception as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             if req_id is not None:
                 _emit(
                     {
@@ -245,7 +268,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse CLI arguments for the standalone format-1 flow worker."""
     parser = argparse.ArgumentParser(
         prog="hmz-flowrt-worker",
-        description="Standalone format-1 flow worker speaking protocol/flow/ over stdio JSON-RPC 2.0.",
+        description=(
+            "Standalone format-1 flow worker speaking protocol/flow/ over stdio JSON-RPC 2.0."
+        ),
     )
     parser.add_argument(
         "--package",

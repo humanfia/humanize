@@ -10,7 +10,6 @@ integration test of a harness driver's agent run against stand-in processes appl
 from __future__ import annotations
 
 import io
-import subprocess
 from typing import TYPE_CHECKING, Any
 
 from hmz.cli._internal.reach import ssh
@@ -75,7 +74,7 @@ class _Nowhere:
     ) -> Any:
         del params, timeout
         if method == "session.hello":
-            return {"version": "coganchor 0", "protocol": controller.PROTOCOL, "pid": 0}
+            return {"version": "coganchor 0", "protocol": "2.5.0", "pid": 0}
         if method == "callbacks.open":
             # A handle, for a turn whose callbacks nothing will ever make.
             return {"callbacks": "callbacks-0"}

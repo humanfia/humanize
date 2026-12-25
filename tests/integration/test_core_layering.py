@@ -726,14 +726,20 @@ _HANDOFF_TARGET = "hmz.tui"
         # An import statement of the same module beside it.
         (
             "hmz.cli.tui",
-            f"import importlib\nimport {_HANDOFF_TARGET}\nimportlib.import_module('{_HANDOFF_TARGET}')",
+            (
+                f"import importlib\nimport {_HANDOFF_TARGET}\n"
+                f"importlib.import_module('{_HANDOFF_TARGET}')"
+            ),
             {_HANDOFF_TARGET},
         ),
         # `__import__`, which is no hand-off, alone and beside one.
         ("hmz.cli.tui", f"__import__('{_HANDOFF_TARGET}')", {_HANDOFF_TARGET}),
         (
             "hmz.cli.tui",
-            f"import importlib\nimportlib.import_module('{_HANDOFF_TARGET}')\n__import__('{_HANDOFF_TARGET}')",
+            (
+                f"import importlib\nimportlib.import_module('{_HANDOFF_TARGET}')\n"
+                f"__import__('{_HANDOFF_TARGET}')"
+            ),
             {_HANDOFF_TARGET},
         ),
         # Another module of the same layer.
@@ -1032,9 +1038,7 @@ def test_importing_a_layer_loads_no_other_layer(front: str) -> None:
     """Every cross-layer import is made inside the call that needs it, not at import."""
     loaded = _loaded(f"import {front}")
     assert front in loaded, "the probe imported nothing, so this checks nothing"
-    assert loaded <= {"hmz"} | {
-        one for one in loaded if _covers(front, one)
-    }, loaded
+    assert loaded <= {"hmz"} | {one for one in loaded if _covers(front, one)}, loaded
 
 
 def test_reading_a_run_line_loads_neither_the_interface_nor_the_daemon() -> None:

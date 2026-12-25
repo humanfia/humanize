@@ -25,7 +25,9 @@ def test_req_flow_001_002_012_inv_flow_001_002_manifest_and_namespace() -> None:
     assert hasattr(hmz.flows, "Env")
     assert hasattr(hmz.flows, "LocalEnv")
 
-    flow_schema = json.loads((FLOW_PROTOCOL / "schemas" / "flow.schema.json").read_text())
+    flow_schema = json.loads(
+        (FLOW_PROTOCOL / "schemas" / "flow.schema.json").read_text()
+    )
     ref_schema = json.loads((FLOW_PROTOCOL / "schemas" / "ref.schema.json").read_text())
     assert flow_schema["properties"]["format"]["const"] == "1"
     assert ref_schema["properties"]["format"]["const"] == "1"
@@ -33,7 +35,9 @@ def test_req_flow_001_002_012_inv_flow_001_002_manifest_and_namespace() -> None:
 
 
 def test_req_flow_003_to_011_inv_flow_003_004_005_machine_and_placement_pbt() -> None:
-    """REQ-FLOW-003, REQ-FLOW-004, REQ-FLOW-005, REQ-FLOW-006, REQ-FLOW-007,
+    """Machine identity equivalence and hard placement requirements.
+
+    REQ-FLOW-003, REQ-FLOW-004, REQ-FLOW-005, REQ-FLOW-006, REQ-FLOW-007,
     REQ-FLOW-008, REQ-FLOW-009, REQ-FLOW-010, REQ-FLOW-011,
     INV-FLOW-003, INV-FLOW-004, INV-FLOW-005.
     """
@@ -49,8 +53,8 @@ def test_req_flow_003_to_011_inv_flow_003_004_005_machine_and_placement_pbt() ->
         a = MachineId(mid, uid)
         b = MachineId(mid, uid)
         c = MachineId(f"node-{(i + 1) % 17}", uid)
-        assert a == a
-        assert a == b and b == a
+        assert a == b
+        assert b == a
         assert hash(a) == hash(b)
         assert (a == c) == (mid == c.machine_id)
 
@@ -69,7 +73,11 @@ def test_req_flow_013_inv_flow_006_worker_wire_protocol_and_callback_bound_pbt(
     tmp_path: Path,
 ) -> None:
     """REQ-FLOW-013, INV-FLOW-006: Standalone flow worker stdio RPC and 65536-byte callback cap."""
-    from hmz.flows.worker import MAX_CALLBACK_BYTES, CallbackPayloadTooLargeError, encode_callback
+    from hmz.flows.worker import (
+        MAX_CALLBACK_BYTES,
+        CallbackPayloadTooLargeError,
+        encode_callback,
+    )
 
     # INV-FLOW-006 PBT (>= 100 trials): strict 65536-byte UTF-8 frame limit
     for i in range(100):
@@ -77,7 +85,13 @@ def test_req_flow_013_inv_flow_006_worker_wire_protocol_and_callback_bound_pbt(
         payload = {"blob": "a" * size}
         encoded_try = (
             json.dumps(
-                {"jsonrpc": "2.0", "id": 1, "method": "progress.emit", "token": "t", "params": payload},
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "progress.emit",
+                    "token": "t",
+                    "params": payload,
+                },
                 separators=(",", ":"),
             )
             + "\n"
@@ -93,7 +107,13 @@ def test_req_flow_013_inv_flow_006_worker_wire_protocol_and_callback_bound_pbt(
     flow_dir = tmp_path / "sample_flow"
     flow_dir.mkdir()
     (flow_dir / "hmz.toml").write_text(
-        'format = "1"\ntype = "flow"\nid = "sample_flow"\n[exec]\ncommand = ["hmz-flowrt-worker", "--package", "."]\n[entries.main]\ndescription = "Sample"\n'
+        'format = "1"\n'
+        'type = "flow"\n'
+        'id = "sample_flow"\n'
+        "[exec]\n"
+        'command = ["hmz-flowrt-worker", "--package", "."]\n'
+        "[entries.main]\n"
+        'description = "Sample"\n'
     )
     (flow_dir / "__init__.py").write_text(
         "from hmz.flows import flow\n\n@flow\nasync def main(task, ctx):\n    return task\n"
@@ -108,9 +128,12 @@ def test_req_flow_013_inv_flow_006_worker_wire_protocol_and_callback_bound_pbt(
         env={**os.environ},
     )
     try:
-        assert proc.stdin is not None and proc.stdout is not None
+        assert proc.stdin is not None
+        assert proc.stdout is not None
         proc.stdin.write(
-            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "flow.describe", "params": {}})
+            json.dumps(
+                {"jsonrpc": "2.0", "id": 1, "method": "flow.describe", "params": {}}
+            )
             + "\n"
         )
         proc.stdin.flush()
