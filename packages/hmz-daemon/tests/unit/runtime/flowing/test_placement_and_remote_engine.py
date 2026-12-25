@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -304,10 +305,7 @@ def test_parse_callback_env() -> None:
             parse_callback_env(bad)
 
 
-async def test_remote_engine_bounded_callback_and_data_edge_isolation(
-    tmp_path: Path,
-) -> None:
-    sock_path = tmp_path / "s"
+async def test_remote_engine_bounded_callback_and_data_edge_isolation() -> None:
     received: list[dict[str, Any]] = []
 
     async def handle_client(
@@ -322,45 +320,51 @@ async def test_remote_engine_bounded_callback_and_data_edge_isolation(
         writer.close()
         await writer.wait_closed()
 
-    server = await asyncio.start_unix_server(handle_client, path=str(sock_path))
-    try:
-        edge = _FakeDataEdge()
-        client = CallbackClient(
-            CallbackSpec(token="tok-128bit", socket_path=str(sock_path))
-        )
-        default_env = DataEdgeEnv(grant="grant-1", workdir="/srv/work", transport=edge)
-        engine = RemoteEngine(callback=client, data_edge=edge, default_env=default_env)
-
-        # Bounded control callback traverses HMZ_FLOW_CALLBACK Unix socket.
-        res = await engine.send_callback("flow.progress", {"done": 1, "total": 4})
-        assert res == {"ok": True}
-        assert len(received) == 1
-        assert received[0]["token"] == "tok-128bit"
-        assert received[0]["method"] == "flow.progress"
-
-        # Oversized control callback (> 65536 bytes) is strictly rejected before hitting socket.
-        with pytest.raises(CallbackPayloadTooLargeError):
-            await engine.send_callback(
-                "flow.state.set", {"blob": "x" * (MAX_CALLBACK_BYTES + 1)}
+    with tempfile.TemporaryDirectory(prefix="hmz-", dir="/tmp") as sock_dir:
+        sock_path = Path(sock_dir) / "s"
+        server = await asyncio.start_unix_server(handle_client, path=str(sock_path))
+        try:
+            edge = _FakeDataEdge()
+            client = CallbackClient(
+                CallbackSpec(token="tok-128bit", socket_path=str(sock_path))
             )
-        assert len(received) == 1  # untouched
+            default_env = DataEdgeEnv(
+                grant="grant-1", workdir="/srv/work", transport=edge
+            )
+            engine = RemoteEngine(
+                callback=client, data_edge=edge, default_env=default_env
+            )
 
-        # Bulk env.write / env.read / env.exec (> 65536 bytes) traverse ONLY DataEdgeTransport.
-        big_payload = b"B" * (MAX_CALLBACK_BYTES * 2)
-        env = engine.current_env()
-        assert env is default_env
-        await default_env.write("large.bin", big_payload)
-        assert await default_env.read("large.bin") == big_payload
-        exec_res = await default_env.exec(["ls", "-la"])
-        assert exec_res.returncode == 0
-        assert edge.execs == [("grant-1", ("ls", "-la"))]
-        assert len(received) == 1  # zero bulk data over control callback!
+            # Bounded control callback traverses HMZ_FLOW_CALLBACK Unix socket.
+            res = await engine.send_callback("flow.progress", {"done": 1, "total": 4})
+            assert res == {"ok": True}
+            assert len(received) == 1
+            assert received[0]["token"] == "tok-128bit"
+            assert received[0]["method"] == "flow.progress"
 
-        # Revoking the grant immediately blocks further data-edge calls.
-        default_env.revoke()
-        assert default_env.available is False
-        with pytest.raises(EnvError):
-            await default_env.read("large.bin")
-    finally:
-        server.close()
-        await server.wait_closed()
+            # Oversized control callback (> 65536 bytes) is strictly rejected before hitting socket.
+            with pytest.raises(CallbackPayloadTooLargeError):
+                await engine.send_callback(
+                    "flow.state.set", {"blob": "x" * (MAX_CALLBACK_BYTES + 1)}
+                )
+            assert len(received) == 1  # untouched
+
+            # Bulk env.write / env.read / env.exec (> 65536 bytes) traverse ONLY DataEdgeTransport.
+            big_payload = b"B" * (MAX_CALLBACK_BYTES * 2)
+            env = engine.current_env()
+            assert env is default_env
+            await default_env.write("large.bin", big_payload)
+            assert await default_env.read("large.bin") == big_payload
+            exec_res = await default_env.exec(["ls", "-la"])
+            assert exec_res.returncode == 0
+            assert edge.execs == [("grant-1", ("ls", "-la"))]
+            assert len(received) == 1  # zero bulk data over control callback!
+
+            # Revoking the grant immediately blocks further data-edge calls.
+            default_env.revoke()
+            assert default_env.available is False
+            with pytest.raises(EnvError):
+                await default_env.read("large.bin")
+        finally:
+            server.close()
+            await server.wait_closed()

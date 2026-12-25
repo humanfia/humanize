@@ -1,9 +1,10 @@
 //! Black-box acceptance and property-based tests derived strictly from `protocol/connector/`.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hmz_connector::net::Secret;
 use tempfile::TempDir;
@@ -80,6 +81,192 @@ async fn req_con_001_stdio_unix_ndjson_forwarding_and_inv_con_001_stdout_purity(
     drop(stdin);
     let status = child.wait().unwrap();
     assert_eq!(status.code(), Some(0));
+    server.await.unwrap();
+}
+
+/// REQ-CON-001, INV-CON-001: SIGINT exits 130 even when racing with immediate stdin EOF,
+/// and inherited SIG_IGN on SIGINT is preserved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn req_con_001_inv_con_001_stdio_sigint_race_and_sig_ign_preservation() {
+    use nix::sys::signal::{SigHandler, Signal, kill, signal};
+    use nix::unistd::Pid;
+
+    let tmp = TempDir::new().unwrap();
+    let sock_path = tmp.path().join("daemon.sock");
+    let listener = UnixListener::bind(&sock_path).unwrap();
+
+    let server = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 256];
+                while let Ok(n) = tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+
+    let route = format!("unix:{}", sock_path.display());
+
+    // Repeat multiple iterations to deterministically catch any race between SIGINT and stdin EOF.
+    for iter in 0..10 {
+        let mut child = Command::new(bin())
+            .args(["stdio", "--route", &route])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let mut stderr = child.stderr.take().unwrap();
+        let mut reader = BufReader::new(stdout);
+
+        let mut banner = String::new();
+        reader.read_line(&mut banner).unwrap();
+        assert_eq!(banner, "{\"hmz\":\"stdio/1\"}\n");
+
+        // Send SIGINT and immediately close stdin (simulating Popen.send_signal(SIGINT); communicate()).
+        let pid = Pid::from_raw(child.id() as i32);
+        kill(pid, Signal::SIGINT).unwrap();
+        drop(stdin);
+
+        let mut trailing_stdout = Vec::new();
+        reader.read_to_end(&mut trailing_stdout).unwrap();
+        let mut stderr_bytes = Vec::new();
+        stderr.read_to_end(&mut stderr_bytes).unwrap();
+        let status = child.wait().unwrap();
+
+        assert_eq!(
+            status.code(),
+            Some(130),
+            "iteration {iter}: expected exit 130 on SIGINT + stdin EOF, got {status:?} (stderr={:?})",
+            String::from_utf8_lossy(&stderr_bytes)
+        );
+        assert!(
+            trailing_stdout.is_empty(),
+            "iteration {iter}: unexpected non-protocol stdout bytes: {:?}",
+            String::from_utf8_lossy(&trailing_stdout)
+        );
+        assert!(
+            stderr_bytes.is_empty(),
+            "iteration {iter}: expected empty stderr on SIGINT, got {:?}",
+            String::from_utf8_lossy(&stderr_bytes)
+        );
+    }
+
+    // Inherited SIG_IGN on SIGINT must be preserved: SIGINT is ignored and stdin EOF exits 0.
+    let mut cmd = Command::new(bin());
+    cmd.args(["stdio", "--route", &route])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // SAFETY: `signal(SIGINT, SIG_IGN)` is async-signal-safe.
+    unsafe {
+        cmd.pre_exec(|| {
+            signal(Signal::SIGINT, SigHandler::SigIgn).map_err(std::io::Error::from)?;
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().unwrap();
+    let stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+
+    let mut banner = String::new();
+    reader.read_line(&mut banner).unwrap();
+    assert_eq!(banner, "{\"hmz\":\"stdio/1\"}\n");
+
+    let pid = Pid::from_raw(child.id() as i32);
+    kill(pid, Signal::SIGINT).unwrap();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "hmz-connector stdio must preserve inherited SIG_IGN on SIGINT"
+    );
+
+    drop(stdin);
+    let mut trailing_stdout = Vec::new();
+    reader.read_to_end(&mut trailing_stdout).unwrap();
+    let mut stderr_bytes = Vec::new();
+    stderr.read_to_end(&mut stderr_bytes).unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(0));
+    assert!(trailing_stdout.is_empty());
+    assert!(stderr_bytes.is_empty());
+
+    server.abort();
+}
+
+/// REQ-CON-001, INV-CON-001: SIGTERM exits 0 promptly with clean stdout EOF while stdin stays open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn req_con_001_inv_con_001_stdio_sigterm_while_stdin_open() {
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
+
+    let tmp = TempDir::new().unwrap();
+    let sock_path = tmp.path().join("daemon.sock");
+    let listener = UnixListener::bind(&sock_path).unwrap();
+
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 256];
+        while let Ok(n) = tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await {
+            if n == 0 {
+                break;
+            }
+        }
+    });
+
+    let mut child = Command::new(bin())
+        .args(["stdio", "--route", &format!("unix:{}", sock_path.display())])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    // Keep stdin open for the duration of the SIGTERM shutdown.
+    let _stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+
+    let mut banner = String::new();
+    reader.read_line(&mut banner).unwrap();
+    assert_eq!(banner, "{\"hmz\":\"stdio/1\"}\n");
+
+    let began = Instant::now();
+    let pid = Pid::from_raw(child.id() as i32);
+    kill(pid, Signal::SIGTERM).unwrap();
+
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "hmz-connector stdio did not exit within 2s of SIGTERM while stdin remained open"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+
+    let mut trailing_stdout = Vec::new();
+    reader.read_to_end(&mut trailing_stdout).unwrap();
+    let mut stderr_bytes = Vec::new();
+    stderr.read_to_end(&mut stderr_bytes).unwrap();
+
+    assert_eq!(status.code(), Some(0));
+    assert!(trailing_stdout.is_empty());
+    assert!(stderr_bytes.is_empty());
+    drop(_stdin);
     server.await.unwrap();
 }
 

@@ -5,11 +5,11 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
+use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::process::Command;
-use tokio::signal::unix::{SignalKind, signal as unix_signal};
 
 use crate::net::psk;
 use crate::net::secret::Secret;
@@ -77,6 +77,16 @@ async fn ensure_local_daemon() -> anyhow::Result<UnixStream> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // Detach the local daemon into its own session so it outlives this stdio connector.
+    // SAFETY: `setsid` is async-signal-safe (POSIX.1-2008).
+    unsafe {
+        cmd.pre_exec(|| {
+            if nix::libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
     let _child = cmd.spawn();
 
     let deadline = tokio::time::Instant::now() + DAEMON_START_TIMEOUT;
@@ -236,6 +246,49 @@ async fn run_inner(route: Route) -> anyhow::Result<i32> {
     }
 }
 
+extern "C" fn handle_sigint(_: nix::libc::c_int) {
+    // SAFETY: `_exit` is async-signal-safe (POSIX.1-2008).
+    unsafe {
+        nix::libc::_exit(130);
+    }
+}
+
+extern "C" fn handle_sigterm(_: nix::libc::c_int) {
+    // SAFETY: `_exit` is async-signal-safe (POSIX.1-2008).
+    unsafe {
+        nix::libc::_exit(0);
+    }
+}
+
+fn install_signal_handlers() -> nix::Result<()> {
+    // Preserve inherited SIG_IGN on SIGINT without opening any window where SIGINT is caught.
+    let mut old: nix::libc::sigaction = unsafe { std::mem::zeroed() };
+    // SAFETY: Querying SIGINT with a null new-action pointer does not alter signal disposition.
+    let queried = unsafe { nix::libc::sigaction(nix::libc::SIGINT, std::ptr::null(), &mut old) };
+    if queried != 0 || old.sa_sigaction != nix::libc::SIG_IGN {
+        let sigint_action = SigAction::new(
+            SigHandler::Handler(handle_sigint),
+            SaFlags::empty(),
+            SigSet::empty(),
+        );
+        // SAFETY: `handle_sigint` only invokes async-signal-safe `_exit(130)`.
+        unsafe {
+            sigaction(Signal::SIGINT, &sigint_action)?;
+        }
+    }
+
+    let sigterm_action = SigAction::new(
+        SigHandler::Handler(handle_sigterm),
+        SaFlags::empty(),
+        SigSet::empty(),
+    );
+    // SAFETY: `handle_sigterm` only invokes async-signal-safe `_exit(0)`.
+    unsafe {
+        sigaction(Signal::SIGTERM, &sigterm_action)?;
+    }
+    Ok(())
+}
+
 pub async fn run(route_arg: Option<&str>) -> i32 {
     let route = match route_arg {
         Some(raw) => match Route::parse(raw) {
@@ -248,31 +301,16 @@ pub async fn run(route_arg: Option<&str>) -> i32 {
         None => Route::Unix { path: None },
     };
 
-    let mut sigint = match unix_signal(SignalKind::interrupt()) {
-        Ok(s) => s,
-        Err(_) => return 1,
-    };
-    let mut sigterm = match unix_signal(SignalKind::terminate()) {
-        Ok(s) => s,
-        Err(_) => return 1,
-    };
+    if let Err(why) = install_signal_handlers() {
+        eprintln!("hmz: failed to install signal handlers: {why}");
+        return 1;
+    }
 
-    tokio::select! {
-        _ = sigint.recv() => {
-            // Exit 130 immediately on SIGINT without blocking on stdin.
-            std::process::exit(130);
-        }
-        _ = sigterm.recv() => {
-            0
-        }
-        res = run_inner(route) => {
-            match res {
-                Ok(code) => code,
-                Err(why) => {
-                    eprintln!("hmz: the daemon cannot be reached: {why:#}");
-                    1
-                }
-            }
+    match run_inner(route).await {
+        Ok(code) => code,
+        Err(why) => {
+            eprintln!("hmz: the daemon cannot be reached: {why:#}");
+            1
         }
     }
 }

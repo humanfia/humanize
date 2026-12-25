@@ -975,6 +975,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: cargo fmt --check
@@ -993,17 +997,24 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --filter @humanfia/hmz-desktop...
 
-      # Laid out by Finder, which the bundler skips where CI is set unless told not to: the
-      # disk image without its .DS_Store is a bare folder, with no background and small icons.
+      # Laid out via dmgbuild (.DS_Store + .background.tiff) without Finder AppleEvents, which
+      # time out on headless macOS runners.
       - name: Build the app and the disk image
-        env:
-          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
         run: |
-          pnpm tauri build --debug --bundles app,dmg
+          pnpm tauri build --debug --bundles app
           named=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' ../../target/debug/bundle/macos/*.app/Contents/Info.plist)
           test "$named" = Humanize || { echo "::error::The menu bar names the app $named, not Humanize."; exit 1; }
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" ../../target/debug/bundle/dmg/*.dmg
+          dmg_out="$RUNNER_TEMP/Humanize Desktop.dmg"
+          uv run scripts/build-dmg.py \
+            --app "../../target/debug/bundle/macos/Humanize Desktop.app" \
+            --output "$dmg_out"
+          trap 'hdiutil detach "$RUNNER_TEMP/dmg" -force >/dev/null 2>&1 || true' EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$dmg_out"
           test -f "$RUNNER_TEMP/dmg/.DS_Store" || { echo "::error::The disk image was not laid out."; exit 1; }
+          test -f "$RUNNER_TEMP/dmg/.background.tiff" || { echo "::error::The disk image has no background."; exit 1; }
+          test -d "$RUNNER_TEMP/dmg/Humanize Desktop.app" || { echo "::error::The disk image is missing the app."; exit 1; }
+          test -L "$RUNNER_TEMP/dmg/Applications" || { echo "::error::The disk image is missing the Applications symlink."; exit 1; }
+          hdiutil detach "$RUNNER_TEMP/dmg"
 
   # The Windows app in packages/hmz-desktop/, whose hmz runs in WSL: the same checks, and its
   # installer as a release builds it, but unoptimised.

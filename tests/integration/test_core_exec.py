@@ -332,7 +332,7 @@ CALLS = ("drafted", "reviewed", "watched")
 #: `paused`: as `done`, its terminal taking no more writes before the second interrupt, as
 #: one stopped by ctrl+s, which is said in the file `$PAUSED` names once it is so, with the
 #: time of that interrupt.
-#: The time of the second interrupt is said on stderr just before it.
+#: Otherwise the time of the second interrupt is written to stderr just before it.
 LINGERS = """
 import signal
 import sys
@@ -366,7 +366,6 @@ class Run:
         if how == "terminated":
             time.sleep(1)
             return
-        print(time.monotonic(), file=sys.stderr, flush=True)
         if how == "paused":
             import fcntl
             import os
@@ -387,6 +386,8 @@ class Run:
             # And when the second interrupt comes, which is what the deadline counts from.
             with open(os.environ["PAUSED"], "w") as said:
                 said.write(f"paused {time.monotonic()}")
+        else:
+            print(time.monotonic(), file=sys.stderr, flush=True)
         signal.raise_signal(signal.SIGINT)
         ended.wait()
 
@@ -651,14 +652,13 @@ def test_a_forced_end_takes_the_clock_off_the_terminal_where_it_can(
             os.close(follower)
 
     assert status == 128 + signal.SIGINT
-    (printed,) = re.findall(rb"(\d+\.\d+)\r\n", drawn)
-    second = float(printed)
     if how == "paused":
-        # Said once the terminal took no more writes, just before the second interrupt.
-        word, said = paused.read_text().split()
+        # Stopping output can leave even a flushed timestamp unread in the terminal.
+        word, timestamp = paused.read_text().split()
         assert word == "paused"
-        second = float(said)
-    took = gone - second
+    else:
+        (timestamp,) = re.findall(rb"(\d+\.\d+)\r\n", drawn)
+    took = gone - float(timestamp)
     if how == "done":
         assert took < 4.5
     else:

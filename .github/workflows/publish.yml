@@ -379,6 +379,11 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: false
+
       - name: Install
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -397,8 +402,6 @@ jobs:
           SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           SECRET_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           SECRET_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Laid out by Finder, background and icons, which the bundler skips where CI is set.
-          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
         run: |
           # Only the ones set: the bundler reads an empty one as one given.
           for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
@@ -411,21 +414,36 @@ jobs:
           version="${TAG#v}"
           # The update only where its key is held: the bundler refuses to make it unsigned.
           updater="$([[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]] && echo true || echo false)"
-          # Signed with a Developer ID, the disk image says nothing on how to open it unsigned.
-          # The window is its background and Finder's 28-point title bar.
-          dmg='{}'
-          if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
-            dmg='{"background": "dmg/background-signed.tiff", "windowSize": {"width": 720, "height": 484}}'
-          fi
           config="$(jq -nc --arg v "$version" --arg b "${version%%-*}" --argjson u "$updater" \
-            --argjson d "$dmg" \
-            '{version: $v, bundle: {createUpdaterArtifacts: $u, macOS: {bundleVersion: $b, dmg: $d}}}')"
-          pnpm tauri build --target universal-apple-darwin --bundles app,dmg --config "$config" -- --profile desktop
+            '{version: $v, bundle: {createUpdaterArtifacts: $u, macOS: {bundleVersion: $b}}}')"
+          pnpm tauri build --target universal-apple-darwin --bundles app --config "$config" -- --profile desktop
           bundle=../../target/universal-apple-darwin/desktop/bundle
           mkdir -p ../../dist
-          mv "$bundle"/dmg/*.dmg "../../dist/humanize-$version-macos-universal.dmg"
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "../../dist/humanize-$version-macos-universal.dmg"
+          dmg_out="../../dist/humanize-$version-macos-universal.dmg"
+          dmg_args=(
+            --app "$bundle/macos/Humanize Desktop.app"
+            --output "$dmg_out"
+          )
+          # Signed with a Developer ID, the disk image says nothing on how to open it unsigned.
+          # The window is its background and Finder's 28-point title bar.
+          if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
+            dmg_args+=(
+              --background src-tauri/dmg/background-signed.tiff
+              --window-width 720
+              --window-height 484
+              --sign-identity "$APPLE_SIGNING_IDENTITY"
+            )
+            if [[ -n "${APPLE_ID:-}" && -n "${APPLE_PASSWORD:-}" && -n "${APPLE_TEAM_ID:-}" ]]; then
+              dmg_args+=(--notarize)
+            fi
+          fi
+          uv run scripts/build-dmg.py "${dmg_args[@]}"
+          trap 'hdiutil detach "$RUNNER_TEMP/dmg" -force >/dev/null 2>&1 || true' EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$dmg_out"
           test -f "$RUNNER_TEMP/dmg/.DS_Store" || { echo "::error::The disk image was not laid out."; exit 1; }
+          test -f "$RUNNER_TEMP/dmg/.background.tiff" || { echo "::error::The disk image has no background."; exit 1; }
+          test -d "$RUNNER_TEMP/dmg/Humanize Desktop.app" || { echo "::error::The disk image is missing the app."; exit 1; }
+          test -L "$RUNNER_TEMP/dmg/Applications" || { echo "::error::The disk image is missing the Applications symlink."; exit 1; }
           hdiutil detach "$RUNNER_TEMP/dmg"
           if [[ "$updater" == false ]]; then
             echo "::warning::No TAURI_SIGNING_PRIVATE_KEY: no update for the installed apps."
