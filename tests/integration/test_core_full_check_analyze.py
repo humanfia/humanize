@@ -79,9 +79,15 @@ if (method, route) == ("GET", "issues"):
     body = [shown(i) for i in world["issues"] if i["state"] == asks.get("state", "open")]
     if slurp:
         body = [body]
-elif method == "GET" and parts[0] == "issues" and len(parts) == 2 and parts[1] in issues:
+elif method == "GET" and parts[0] == "issues" and parts[1:] == [parts[1]] and parts[1] in issues:
     body = shown(issues[parts[1]])
-elif method == "GET" and parts[0] == "issues" and len(parts) == 3 and parts[2] == "comments" and parts[1] in issues:
+elif (
+    method == "GET"
+    and parts[0] == "issues"
+    and len(parts) == 3
+    and parts[2] == "comments"
+    and parts[1] in issues
+):
     body = issues[parts[1]]["comments"]
     if slurp:
         body = [body]
@@ -90,7 +96,13 @@ elif (method, route) == ("POST", "issues"):
     world["issues"].append({"number": num, "title": fields["title"], "body": fields["body"],
                             "user": bot, "state": "open", "comments": []})
     body = {}
-elif method == "POST" and parts[0] == "issues" and len(parts) == 3 and parts[2] == "comments" and parts[1] in issues:
+elif (
+    method == "POST"
+    and parts[0] == "issues"
+    and len(parts) == 3
+    and parts[2] == "comments"
+    and parts[1] in issues
+):
     issues[parts[1]]["comments"].append({"user": bot, "body": fields["body"]})
     body = {}
 elif method == "PATCH" and parts[0] == "issues" and len(parts) == 2 and parts[1] in issues:
@@ -244,7 +256,9 @@ def _ok(task_id: str, duration_s: int = 5) -> dict[str, Any]:
     }
 
 
-def _fail(task_id: str, *, exit_code: int = 1, log_tail: str = "boom") -> dict[str, Any]:
+def _fail(
+    task_id: str, *, exit_code: int = 1, log_tail: str = "boom"
+) -> dict[str, Any]:
     return {
         "id": task_id,
         "status": "failed",
@@ -279,7 +293,9 @@ def test_all_green_exits_zero_writes_summary_and_closes_bot_issue(
         _issue(1, "human issue", by="someone"),
         _issue(2, "previous red (run 111 attempt 1)"),
     ]
-    harness.write_result("ubuntu-0", "ubuntu-latest", [_ok("static"), _ok("topic/core")])
+    harness.write_result(
+        "ubuntu-0", "ubuntu-latest", [_ok("static"), _ok("topic/core")]
+    )
     harness.write_result("macos-0", "macos-latest", [_ok("runtime/macos-rust")])
 
     res = harness.run()
@@ -300,7 +316,9 @@ def test_close_retry_after_patch_failure_does_not_double_comment(
     harness: AnalyzeHarness,
 ) -> None:
     harness.issues = [_issue(1, "previous red")]
-    harness.write_result("ubuntu-0", "ubuntu-latest", [_ok("static"), _ok("topic/core")])
+    harness.write_result(
+        "ubuntu-0", "ubuntu-latest", [_ok("static"), _ok("topic/core")]
+    )
     harness.write_result("macos-0", "macos-latest", [_ok("runtime/macos-rust")])
     harness.fails = [r"^PATCH "]
 
@@ -356,7 +374,10 @@ def test_missing_or_corrupt_runtime_artifact_is_reported_and_fails(
     assert res.returncode == 1
     assert res.posted == []
     assert "| `macos-0` | `macos-latest` | `missing` | 0/1 passed |" in res.summary
-    assert "`ubuntu-0` / `topic/core` (`missing` — not reported in artifact)" in res.summary
+    assert (
+        "`ubuntu-0` / `topic/core` (`missing` — not reported in artifact)"
+        in res.summary
+    )
     assert "1/3 passed, 0 failed, 2 missing" in res.summary
 
 
@@ -394,7 +415,9 @@ def test_sanitizes_mentions_ansi_backticks_and_code_fences(
 def test_invalid_core_fields_refuse_to_post_and_fail(
     harness: AnalyzeHarness, run_id: str, run_attempt: str, sha: str
 ) -> None:
-    harness.write_result("ubuntu-0", "ubuntu-latest", [_ok("static"), _ok("topic/core")])
+    harness.write_result(
+        "ubuntu-0", "ubuntu-latest", [_ok("static"), _ok("topic/core")]
+    )
     harness.write_result("macos-0", "macos-latest", [_ok("runtime/macos-rust")])
 
     res = harness.run(run_id=run_id, run_attempt=run_attempt, sha=sha)
@@ -408,7 +431,9 @@ def test_post_issue_false_never_calls_gh_even_when_red(
     harness: AnalyzeHarness,
 ) -> None:
     harness.fails = [".*"]
-    harness.write_result("ubuntu-0", "ubuntu-latest", [_ok("static"), _fail("topic/core")])
+    harness.write_result(
+        "ubuntu-0", "ubuntu-latest", [_ok("static"), _fail("topic/core")]
+    )
     harness.write_result("macos-0", "macos-latest", [_ok("runtime/macos-rust")])
 
     res = harness.run(post_issue=False)

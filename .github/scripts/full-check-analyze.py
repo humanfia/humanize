@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Aggregate `full-check.yml` runtime result artifacts, write step summary, and manage `main` alerts.
+"""Aggregate `full-check.yml` runtime artifacts, write step summary, and manage `main` alerts.
 
 Stage 3 (`analyze`) of `.github/workflows/full-check.yml`:
 - Reconciles downloaded `<runtime_id>.json` result artifacts against `dispatch`'s expected runtime
   and task inventory so timed-out, cancelled, or runner-less runtimes are surfaced explicitly.
-- Writes a Markdown summary table and bounded, sanitized failure log tails to `$GITHUB_STEP_SUMMARY`.
+- Writes a Markdown summary table and sanitized failure log tails to `$GITHUB_STEP_SUMMARY`.
 - When `--post-issue true` (runs on `main`, excluding `workflow_call`), manages the single
   `main is red: full-check.yml did not pass` issue opened by `github-actions[bot]`:
   - On red: opens the issue or comments on the open issue once per `(run <id> attempt <attempt>)`.
@@ -101,14 +101,28 @@ def sanitize_block(raw: str, limit: int = MAX_TAIL_CHARS) -> str:
     return cleaned
 
 
+SECONDS_PER_MINUTE = 60
+
+
 def format_duration(seconds: int | None) -> str:
     """Render a duration in seconds as a compact human string."""
     if seconds is None:
         return "—"
-    if seconds < 60:
+    if seconds < SECONDS_PER_MINUTE:
         return f"{seconds}s"
-    mins, secs = divmod(seconds, 60)
+    mins, secs = divmod(seconds, SECONDS_PER_MINUTE)
     return f"{mins}m {secs}s"
+
+
+def _load_runtime_artifact(artifact_path: Path) -> tuple[dict[str, Any], list[Any]]:
+    """Read and minimally validate a `<runtime_id>.json` artifact."""
+    payload = json.loads(artifact_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise TypeError("top-level JSON must be an object")
+    raw_tasks = payload.get("tasks")
+    if not isinstance(raw_tasks, list):
+        raise TypeError("'tasks' must be a list")
+    return payload, raw_tasks
 
 
 def reconcile_results(
@@ -147,12 +161,7 @@ def reconcile_results(
             continue
 
         try:
-            payload = json.loads(artifact_path.read_text(encoding="utf-8"))
-            if not isinstance(payload, dict):
-                raise ValueError("top-level JSON must be an object")
-            raw_tasks = payload.get("tasks")
-            if not isinstance(raw_tasks, list):
-                raise ValueError("'tasks' must be a list")
+            payload, raw_tasks = _load_runtime_artifact(artifact_path)
         except (OSError, ValueError, TypeError) as exc:
             tasks = tuple(
                 TaskOutcome(
@@ -283,14 +292,14 @@ def build_report_markdown(
     lines.append("")
     lines.append("| Runtime | OS | Status | Tasks | Duration |")
     lines.append("| --- | --- | --- | --- | --- |")
-    for runtime in outcomes:
-        lines.append(
-            f"| `{sanitize_inline(runtime.runtime_id, 60)}` "
-            f"| `{sanitize_inline(runtime.os_name, 60)}` "
-            f"| `{runtime.status}` "
-            f"| {runtime.passed_count}/{len(runtime.tasks)} passed "
-            f"| {format_duration(runtime.duration_s)} |"
-        )
+    lines.extend(
+        f"| `{sanitize_inline(runtime.runtime_id, 60)}` "
+        f"| `{sanitize_inline(runtime.os_name, 60)}` "
+        f"| `{runtime.status}` "
+        f"| {runtime.passed_count}/{len(runtime.tasks)} passed "
+        f"| {format_duration(runtime.duration_s)} |"
+        for runtime in outcomes
+    )
 
     unsuccessful_runtimes = [r for r in outcomes if r.status != "passed"]
     if unsuccessful_runtimes:
@@ -312,17 +321,22 @@ def build_report_markdown(
                         f"- `{safe_rt}` / `{safe_task}` (`missing` — not reported in artifact)"
                     )
                     continue
-                rc_note = f"exit {task.exit_code}" if task.exit_code is not None else "failed"
-                lines.append(
-                    f"- `{safe_rt}` / `{safe_task}` (`{rc_note}`, {format_duration(task.duration_s)})"
+                rc_note = (
+                    f"exit {task.exit_code}" if task.exit_code is not None else "failed"
                 )
+                dur = format_duration(task.duration_s)
+                lines.append(f"- `{safe_rt}` / `{safe_task}` (`{rc_note}`, {dur})")
                 if task.log_tail and shown_logs < MAX_TAIL_TASKS:
                     shown_logs += 1
                     safe_tail = sanitize_block(task.log_tail)
+                    summary_tag = (
+                        f"<details><summary>Log tail: "
+                        f"<code>{safe_rt} / {safe_task}</code></summary>"
+                    )
                     lines.extend(
                         [
                             "",
-                            f"<details><summary>Log tail: <code>{safe_rt} / {safe_task}</code></summary>",
+                            summary_tag,
                             "",
                             "````text",
                             safe_tail,
@@ -485,6 +499,7 @@ def manage_main_issue(
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
+    """Parse CLI arguments for the analyze script."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--expected-json",
@@ -511,10 +526,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Entrypoint for `full-check.yml`'s `analyze` stage."""
     args = parse_args(sys.argv[1:] if argv is None else argv)
     expected = json.loads(Path(args.expected_json).read_text(encoding="utf-8"))
     if not isinstance(expected, list) or not expected:
-        print("::error::Expected runtime list is empty or malformed.", file=sys.stderr)
+        sys.stderr.write("::error::Expected runtime list is empty or malformed.\n")
         return 1
 
     results_dir = Path(args.results_dir)
@@ -568,7 +584,7 @@ def main(argv: list[str] | None = None) -> int:
                 sha=sha,
             )
         except (ValueError, RuntimeError) as exc:
-            print(f"::error::Issue management failed: {exc}", file=sys.stderr)
+            sys.stderr.write(f"::error::Issue management failed: {exc}\n")
             return 1
 
     return 0 if all_passed else 1

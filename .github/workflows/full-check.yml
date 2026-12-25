@@ -352,6 +352,7 @@ jobs:
           set -euo pipefail
           tasks=()
           while IFS= read -r task; do
+            task="${task%$'\r'}"
             [[ -n "$task" ]] && tasks+=("$task")
           done < <(jq -r '.[]' <<< "$TASKS_JSON")
           .github/scripts/ci-run-task.sh report \

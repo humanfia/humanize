@@ -373,10 +373,12 @@ def test_every_package_and_topic_belongs_to_pr_inventory() -> None:
     )
     inventory = yaml.safe_load(step["env"]["PR_INVENTORY"])
 
-    pkg_python = inventory["pkg_python"]
-    pkg_dedicated = inventory["pkg_dedicated"]
-    assert isinstance(pkg_python, list)
-    assert isinstance(pkg_dedicated, list)
+    raw_pkg_python = inventory["pkg_python"]
+    raw_pkg_dedicated = inventory["pkg_dedicated"]
+    assert isinstance(raw_pkg_python, list)
+    assert isinstance(raw_pkg_dedicated, list)
+    pkg_python = cast("list[str]", raw_pkg_python)
+    pkg_dedicated = cast("list[str]", raw_pkg_dedicated)
     all_pkgs = [*pkg_python, *pkg_dedicated]
     assert len(all_pkgs) == len(set(all_pkgs)), "duplicate package in PR_INVENTORY"
 
@@ -384,8 +386,9 @@ def test_every_package_and_topic_belongs_to_pr_inventory() -> None:
     missing_pkgs = sorted(set(expected_py_pkgs) - set(all_pkgs))
     assert not missing_pkgs, f"packages missing from PR_INVENTORY: {missing_pkgs}"
 
-    topics = inventory["topics"]
-    assert isinstance(topics, list)
+    raw_topics = inventory["topics"]
+    assert isinstance(raw_topics, list)
+    topics = cast("list[str]", raw_topics)
     assert len(topics) == len(set(topics)), "duplicate topic in PR_INVENTORY"
     assert sorted(topics) == sorted(TOPICS)
 

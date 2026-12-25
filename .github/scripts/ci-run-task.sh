@@ -41,12 +41,12 @@ ensure_linux_userns_open() {
 }
 
 task_static() {
-  local dist_dir openrpc_dst
-  dist_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/hmz-dist.XXXXXX")"
-  openrpc_dst="packages/hmz-daemon/src/hmz/daemon/_internal/rpc/openrpc.json"
+  _STATIC_DIST_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/hmz-dist.XXXXXX")"
+  _STATIC_OPENRPC_DST="packages/hmz-daemon/src/hmz/daemon/_internal/rpc/openrpc.json"
   cleanup_static() {
-    rm -rf "$dist_dir"
-    rm -f "$openrpc_dst"
+    trap - RETURN
+    rm -rf "${_STATIC_DIST_DIR:-}"
+    rm -f "${_STATIC_OPENRPC_DST:-}"
   }
   trap cleanup_static RETURN
 
@@ -68,21 +68,21 @@ task_static() {
   done
 
   # Stage the daemon OpenRPC document exactly as publish.yml does before building wheels.
-  cp protocol/daemon/openrpc.json "$openrpc_dst"
+  cp protocol/daemon/openrpc.json "$_STATIC_OPENRPC_DST"
 
   for pkg in hmz hmz-flowrt hmz-coganchor hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
-    uv build --package "$pkg" --no-sources --out-dir "$dist_dir"
+    uv build --package "$pkg" --no-sources --out-dir "$_STATIC_DIST_DIR"
   done
 
   local listed
-  listed="$(unzip -Z1 "$dist_dir"/hmz_web-*.whl)"
+  listed="$(unzip -Z1 "$_STATIC_DIST_DIR"/hmz_web-*.whl)"
   for file in index.html vendor/codemirror.js i18n/en.json; do
     grep -qx "hmz/web/static/$file" <<< "$listed"
   done
 
-  grep -qx "hmz/daemon/_internal/rpc/openrpc.json" < <(unzip -Z1 "$dist_dir"/hmz_daemon-*.whl)
+  grep -qx "hmz/daemon/_internal/rpc/openrpc.json" < <(unzip -Z1 "$_STATIC_DIST_DIR"/hmz_daemon-*.whl)
 
-  uvx twine@7.0.0 check --strict "$dist_dir"/*
+  uvx twine@7.0.0 check --strict "$_STATIC_DIST_DIR"/*
 }
 
 task_docs() {
@@ -157,12 +157,12 @@ task_pkg_coganchor() {
   local run_unit="${RUN_UNIT:-true}"
   local run_int="${RUN_INT:-true}"
   local run_musl_release="${RUN_MUSL_RELEASE:-false}"
-  local orig_userns=""
-  orig_userns="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true)"
+  _COGANCHOR_ORIG_USERNS="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true)"
 
   restore_coganchor_env() {
-    if [[ -n "$orig_userns" ]]; then
-      sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$orig_userns" >/dev/null 2>&1 || true
+    trap - RETURN
+    if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
+      sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_COGANCHOR_ORIG_USERNS" >/dev/null 2>&1 || true
     fi
     restore_musl_debug_bins
   }
@@ -173,8 +173,8 @@ task_pkg_coganchor() {
     cargo clippy --locked -p coganchor --all-targets -- -D warnings
 
     # Landlock fence tests while AppArmor holds user namespaces back (no devpts of its own).
-    if [[ -n "$orig_userns" ]]; then
-      sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$orig_userns" >/dev/null 2>&1 || true
+    if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
+      sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_COGANCHOR_ORIG_USERNS" >/dev/null 2>&1 || true
     fi
     HMZ_LANDLOCK_TERMINALS=withheld cargo test --locked -p coganchor
 
@@ -208,8 +208,8 @@ task_pkg_coganchor() {
     test -x target/debug/coganchor && test -x target/debug/hmz-connector
 
     # Landlock fences once while AppArmor still holds unprivileged user namespaces back.
-    if [[ -n "$orig_userns" ]]; then
-      sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$orig_userns" >/dev/null 2>&1 || true
+    if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
+      sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_COGANCHOR_ORIG_USERNS" >/dev/null 2>&1 || true
     fi
     uv run --frozen --all-extras pytest packages/hmz-coganchor/tests/integration/test_fence_landlock.py
 
@@ -329,7 +329,7 @@ task_runtime_windows_desktop() {
 }
 
 dispatch_task() {
-  local task="$1"
+  local task="${1%$'\r'}"
   case "$task" in
     static) task_static ;;
     docs) task_docs ;;
@@ -388,6 +388,7 @@ cmd_report() {
 
   local task task_start task_end duration rc status log_file log_tail
   for task in "$@"; do
+    task="${task%$'\r'}"
     log_file="$log_dir/$(printf '%s' "$task" | tr '/ ' '__').log"
     task_start="$(date +%s)"
     echo "::group::$task"
