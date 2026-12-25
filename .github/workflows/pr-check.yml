@@ -99,7 +99,11 @@ jobs:
               - *unit
               - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-flowrt/tests/unit/**
+              - tests/support/core/doubles_callback.py
+              - tests/support/core/doubles_drivers.py
               - tests/support/core/doubles_flows.py
+              - protocol/flow/**
+              - docs/**/*.md
             unit-hmz-drivers:
               - *unit
               - packages/hmz-drivers/src/hmz/**
