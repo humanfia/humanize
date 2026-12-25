@@ -231,11 +231,10 @@ file beyond its own stays in its layer. The test also holds that:
 
 - **No two layers name each other**, and no import, however lazy, closes a cycle across
   layers. `flows` hands `flow`, `load`, `current_env` and `Outworlder.new` to an engine it
-  only declares, the `Engine` protocol of `flows/engine.py`; `runtime.flowing.engine`
-  registers itself there when it is imported. `flows` imports nothing of `runtime`, not even
-  inside a function; a program that defines a flow before anything imported the engine has
-  it imported by name, `DEFAULT` in `flows/engine.py`, the one place `flows` reaches above
-  itself. Harness drivers are the same shape: `coganchor.harnessed` declares the
+  only declares, the `Engine` protocol of `flows/engine.py`; `flows._internal.engine`, which
+  runs flows in a worker process of the daemon's, registers itself there when it is imported:
+  by name, `DEFAULT` in `flows/engine.py`, the first time one is needed. `flows` imports nothing
+  of `runtime`, not even inside a function. Harness drivers are the same shape: `coganchor.harnessed` declares the
   `HarnessDriver` interface and its `Can*` capabilities, and a `Registry` it only declares;
   `runtime.harnessdriving`, which finds drivers by reading `hmz.toml` files, registers itself
   there when it is imported, and the first ask before anything imported it imports it by name,
@@ -300,8 +299,7 @@ and `hmz-cli` (optional extras: `tui`, `web`, `dsh`, `kimi`, `litellm`, `all`). 
 imports only its own layers and its declared `DEPENDS` (`daemon -> {flowrt, coganchor}`,
 `cli -> {sdk}`), with zero cross-package `_internal` imports and `EDGES == {}`. Optional
 distributions above are reached lazily via `HANDOFFS`
-(`hmz.flows.engine -> hmz.runtime.flowing.engine`,
-`hmz.coganchor.harnessed -> hmz.runtime.harnessdriving`,
+(`hmz.coganchor.harnessed -> hmz.runtime.harnessdriving`,
 `hmz.cli.tui -> hmz.tui`, `hmz.cli.web -> hmz.web`, `hmz.cli.ctl -> hmz.daemon.serving`,
 `hmz.cli.service -> hmz.daemon.serving`), CLI entry points (`hmz.commands`) fail fast with exit
 code `4` and an install hint when an extra is absent, and `hmz connector` delegates to the
@@ -310,7 +308,7 @@ standalone Rust `hmz-connector` binary (exiting `4` with a GitHub Release downlo
 | Distribution | Package directory | Ships |
 | --- | --- | --- |
 | `hmz` (meta) | `packages/hmz/` | CLI entry point, default install (`hmz-daemon`, `hmz-coganchor`, `hmz-cli`), and optional extras |
-| `hmz-flowrt` (`flowrt`) | `packages/hmz-flowrt/` | `flows` (`hmz.flows` public Flow API + `hmz.flows.worker` remote flow worker; zero internal `hmz-*` deps) |
+| `hmz-flowrt` (`flowrt`) | `packages/hmz-flowrt/` | `flows` (`hmz.flows` public Flow API + `hmz.flows.worker`, the process the daemon runs a flow in; zero internal `hmz-*` deps) |
 | `hmz-coganchor` (`coganchor`) | `packages/hmz-coganchor/` | `coganchor`, `harnessdrivers.profile`, its private `_internal` helpers, and the 4 static `coganchor` binaries |
 | `hmz-daemon` (`daemon`) | `packages/hmz-daemon/` | `daemon` (Unix-socket-only `hmz ctl`: `daemon.sock` + `ingress.sock` downgrade preamble), `runtime`, `envdrivers`, `harnessdrivers`, and its private `_internal` helpers (including staged `openrpc.json`) |
 | `hmz-connector` (Rust binary) | `packages/hmz-connector/` | Standalone `hmz-connector` binary (`stdio`, `tcp`, `p2p`), published to GitHub Releases for 4 Unix targets |

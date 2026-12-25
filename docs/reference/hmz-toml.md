@@ -35,7 +35,7 @@ url = "git+https://github.com/humanfia/flows#ralph_loop"
 command = ["hmz-flowrt-worker", "--package", "."]
 
 [entries.ralph_loop]
-target = "__init__:ralph_loop"
+function = "__init__:ralph_loop"
 name = "Ralph loop"
 description = "The task again and again, a fresh session every round."
 ```
@@ -54,7 +54,7 @@ Each `[entries.<key>]`:
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `<key>` | table name | yes | What the entry point is called in `<id>:<key>`. Matches `[A-Za-z0-9_][A-Za-z0-9_.-]*`. |
-| `target` | string | no | Worker-specific target identifier passed to `flow.run` (for `hmz-flowrt-worker`, `<module>:<function>`). |
+| `function` | string | no | The flow's function, `<module>:<function>`: what `hmz-flowrt-worker` runs, and what another flow that loads this one calls. |
 | `name` | string | no | Shown instead of the entry's own name. Default `""`. |
 | `description` | string | no | Shown instead of the entry's docstring. Default `""`. |
 
