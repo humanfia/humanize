@@ -1,0 +1,190 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "lines"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "lines"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32600,
+     "message": "That is not a JSON-RPC 2.0 request."
+    },
+    "id": null,
+    "jsonrpc": "2.0"
+   },
+   "line": "null",
+   "session": "lines"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32600,
+     "message": "Send one request a line."
+    },
+    "id": null,
+    "jsonrpc": "2.0"
+   },
+   "line": "[]",
+   "session": "lines"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32600,
+     "message": "That is not a JSON-RPC 2.0 request."
+    },
+    "id": null,
+    "jsonrpc": "2.0"
+   },
+   "line": "{}",
+   "session": "lines"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32600,
+     "message": "That is not a JSON-RPC 2.0 request."
+    },
+    "id": null,
+    "jsonrpc": "2.0"
+   },
+   "line": "{\"jsonrpc\": \"1.0\", \"id\": 1, \"method\": \"hosts.list\"}",
+   "session": "lines"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32600,
+     "message": "That is not a JSON-RPC 2.0 request."
+    },
+    "id": null,
+    "jsonrpc": "2.0"
+   },
+   "line": "{\"jsonrpc\": \"2.0\", \"id\": 1.5, \"method\": \"hosts.list\"}",
+   "session": "lines"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32600,
+     "message": "That is not a JSON-RPC 2.0 request."
+    },
+    "id": null,
+    "jsonrpc": "2.0"
+   },
+   "line": "{\"jsonrpc\": \"2.0\", \"id\": null, \"method\": \"hosts.list\"}",
+   "session": "lines"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32600,
+     "message": "That is not a JSON-RPC 2.0 request."
+    },
+    "id": "a",
+    "jsonrpc": "2.0"
+   },
+   "line": "{\"jsonrpc\": \"2.0\", \"id\": \"a\", \"method\": 5}",
+   "session": "lines"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32600,
+     "message": "That is not a JSON-RPC 2.0 request."
+    },
+    "id": "a",
+    "jsonrpc": "2.0"
+   },
+   "line": "{\"jsonrpc\": \"2.0\", \"id\": \"a\", \"method\": \"hosts.list\", \"params\": []}",
+   "session": "lines"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32601,
+     "message": "There is no method session.cancel."
+    },
+    "id": "a",
+    "jsonrpc": "2.0"
+   },
+   "line": "{\"jsonrpc\": \"2.0\", \"id\": \"a\", \"method\": \"session.cancel\", \"params\": {\"id\": 1}}",
+   "session": "lines"
+  },
+  {
+   "answer": {
+    "error": {
+     "code": -32601,
+     "message": "There is no method epic.event."
+    },
+    "id": "a",
+    "jsonrpc": "2.0"
+   },
+   "line": "{\"jsonrpc\": \"2.0\", \"id\": \"a\", \"method\": \"epic.event\", \"params\": {}}",
+   "session": "lines"
+  },
+  {
+   "answer": {
+    "id": "a",
+    "jsonrpc": "2.0",
+    "result": {
+     "held": []
+    }
+   },
+   "line": "{\"jsonrpc\": \"2.0\", \"id\": \"a\", \"method\": \"hosts.list\"}",
+   "session": "lines"
+  },
+  {
+   "method": "hosts.list",
+   "params": {},
+   "result": {
+    "held": []
+   },
+   "session": "lines"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

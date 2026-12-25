@@ -12,12 +12,13 @@ mod subscription;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use hmz_wire::peer::CallError;
 use hmz_wire::{Call, Peer};
 use serde_json::{Map, Value, json};
 use tokio::sync::{oneshot, watch};
+use tokio::time::Instant;
 
 use crate::places::Places;
 use crate::rpc::RpcError;

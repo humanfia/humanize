@@ -5,28 +5,32 @@
 //! one `sub`, which go one after another in the order sent. A write that carries `idem` is
 //! carried out once per device.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+mod idems;
+mod lanes;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use hmz_wire::{Call, Peer, PeerConfig, Serve};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{oneshot, watch};
+use tokio::time::Instant;
 
 use crate::api::{Ask, DaemonApp, served};
 use crate::hosts::{Hosted, Subscription};
-use crate::rpc::{RpcError, RpcResult, catalog, validate_params};
+use crate::rpc::{RpcError, catalog, validate_params};
+use idems::Idems;
+use lanes::Lanes;
 
 /// How much may wait to be sent a session before it is too far behind.
 const BEHIND: usize = 64 << 20;
 const TOO_FAR: &str = "too far behind; attach again";
 const TOO_FAR_NOTICES: &str = "too far behind; subscribe again";
 
-/// How long an idempotent write's answer is kept, and how many of one device's are.
-const KEPT: Duration = Duration::from_secs(600);
-const KEPT_MOST: usize = 1024;
+/// How long an `idem` may be, in characters.
+const IDEM_MOST: usize = 64;
 
 pub(crate) fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
@@ -77,8 +81,7 @@ pub struct Session {
     /// then on is the runner's link, which no method serves.
     pub runner: OnceLock<Arc<Hosted>>,
     count: AtomicU64,
-    /// Of each `sub` a call names, when the last one naming it is over.
-    lanes: Mutex<HashMap<String, oneshot::Receiver<()>>>,
+    lanes: Lanes,
 }
 
 impl Session {
@@ -156,6 +159,13 @@ impl Session {
         if let Err(why) = validate_params(spec, &call.params) {
             return Some(why);
         }
+        let idem = call.params.get("idem").and_then(Value::as_str);
+        if idem.is_some_and(|key| !(1..=IDEM_MOST).contains(&key.chars().count())) {
+            return Some(RpcError::invalid_params(format!(
+                "{} takes idem as 1 to {IDEM_MOST} characters.",
+                call.method
+            )));
+        }
         if self.reach.is_some() && spec.reach_scope == "never" {
             return Some(RpcError::forbidden(format!(
                 "{} is out of Ai-chan's reach.",
@@ -178,33 +188,31 @@ impl Session {
             return call.fail(why.into());
         };
         let apart = call.method == "epic.aside" || call.method.starts_with("env.");
-        let lane = call.params.get("sub").and_then(Value::as_str);
-        let lane = lane.filter(|_| !apart).map(|sub| {
-            let (over, next) = oneshot::channel::<()>();
-            let before = lock(&self.lanes).insert(sub.to_owned(), next);
-            (sub.to_owned(), before, over)
-        });
+        let sub = call.params.get("sub").and_then(Value::as_str);
+        let mut lane = sub.filter(|_| !apart).map(|sub| self.lanes.enter(sub));
         let session = self.clone();
         tokio::spawn(async move {
-            let over = match lane {
-                Some((sub, before, over)) => {
-                    if let Some(before) = before {
-                        let _ = before.await;
+            let cancelled = call.cancelled.clone();
+            let mut call = Some(call);
+            if let Some(lane) = &mut lane {
+                tokio::select! {
+                    biased;
+                    () = lane.comes() => {}
+                    () = cancelled.cancelled() => {
+                        given_up(call.take());
+                        // Those behind it still go after those before it.
+                        lane.comes().await;
                     }
-                    Some((sub, over))
                 }
-                None => None,
-            };
-            session.answers(app, does, call).await;
-            if let Some((sub, over)) = over {
-                // Closed under the lock: the last of a lane takes the lane with it.
-                let mut lanes = lock(&session.lanes);
-                drop(over);
-                if let Some(next) = lanes.get_mut(&sub)
-                    && next.try_recv() == Err(oneshot::error::TryRecvError::Closed)
-                {
-                    lanes.remove(&sub);
-                }
+            }
+            if cancelled.is_cancelled() {
+                given_up(call.take());
+            }
+            if let Some(call) = call {
+                session.answers(app, does, call).await;
+            }
+            if let Some(lane) = lane {
+                session.lanes.leave(lane);
             }
         });
     }
@@ -234,7 +242,7 @@ impl Session {
             Some(key) => {
                 app.sessions
                     .idems
-                    .once(&self.device, &key, &call.method, doing)
+                    .once(&self.device, &key, &call.method, &call.cancelled, doing)
                     .await
             }
             None => doing.await,
@@ -251,6 +259,13 @@ impl Session {
         if let Some(sub) = opens.and_then(|sub| lock(&self.subs).get(&sub).cloned()) {
             sub.opened();
         }
+    }
+}
+
+/// Answers a call of which nothing was carried out yet, given up or its session closed.
+fn given_up(call: Option<Call>) {
+    if let Some(call) = call {
+        call.fail(RpcError::cancelled().into());
     }
 }
 
@@ -272,7 +287,7 @@ impl Serve for Served {
                 let _ = session.peer.set(call.peer.clone());
                 session.carries(app, call);
             }
-            None => call.fail(hmz_wire::Fault::cancelled()),
+            None => call.fail(RpcError::cancelled().into()),
         }
     }
 
@@ -363,7 +378,7 @@ impl Sessions {
             notices: Mutex::default(),
             runner: OnceLock::new(),
             count: AtomicU64::new(0),
-            lanes: Mutex::default(),
+            lanes: Lanes::default(),
         });
         app.sessions.keep(session.clone());
         if !admitted() {
@@ -422,65 +437,5 @@ impl Sessions {
         let (since, ever) = *lock(&self.since);
         let alone = lock(&self.held).is_empty().then(|| since.elapsed());
         (alone, ever)
-    }
-}
-
-type Outcome = watch::Receiver<Option<RpcResult>>;
-
-/// The answers of the writes that carried `idem`, each kept 600 seconds, the latest 1,024 of a
-/// device's.
-#[derive(Default)]
-pub struct Idems(Mutex<HashMap<String, Vec<Kept>>>);
-
-struct Kept {
-    key: String,
-    method: String,
-    at: Instant,
-    outcome: Outcome,
-}
-
-impl Idems {
-    /// Carries a write out once per device and key; each repeat is answered as the first was,
-    /// waiting for it where it is still going.
-    pub async fn once(
-        &self,
-        device: &str,
-        key: &str,
-        method: &str,
-        doing: impl Future<Output = RpcResult>,
-    ) -> RpcResult {
-        let (settles, mut outcome) = {
-            let mut kept = lock(&self.0);
-            let kept = kept.entry(device.to_owned()).or_default();
-            kept.retain(|one| one.at.elapsed() <= KEPT);
-            if let Some(one) = kept.iter().find(|one| one.key == key) {
-                if one.method != method {
-                    let why = "That idem key was used for another method.";
-                    return Err(RpcError::conflict(why));
-                }
-                (None, one.outcome.clone())
-            } else {
-                let (settles, outcome) = watch::channel(None);
-                kept.push(Kept {
-                    key: key.to_owned(),
-                    method: method.to_owned(),
-                    at: Instant::now(),
-                    outcome: outcome.clone(),
-                });
-                if kept.len() > KEPT_MOST {
-                    kept.remove(0);
-                }
-                (Some(settles), outcome)
-            }
-        };
-        if let Some(settles) = settles {
-            let said = doing.await;
-            let _ = settles.send(Some(said.clone()));
-            return said;
-        }
-        match outcome.wait_for(Option::is_some).await {
-            Ok(said) => said.clone().expect("waited for"),
-            Err(_) => Err(RpcError::internal("the first call of it was given up")),
-        }
     }
 }

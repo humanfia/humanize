@@ -30,7 +30,7 @@ use crate::epic::Making;
 use crate::harness::Harnesses;
 use crate::host::{Host, answered};
 use crate::hosts::{holding, recorded};
-use crate::places::{Places, atomic_write, ensure_private_dir};
+use crate::places::{Places, atomic_write, ensure_private_dir, reached};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::seam::Failure;
 use crate::seam::reach::{Parts, SystemClock};
@@ -388,7 +388,8 @@ impl Link {
 
     /// Dials once: refused with what to write down, or None where no daemon answered.
     async fn dials(&self, carrier: &Arc<Carrier>) -> Result<Peer, Option<String>> {
-        let stream = UnixStream::connect(&self.sock).await.map_err(|_| None)?;
+        let sock = reached(&self.sock).map_err(|_| None)?;
+        let stream = UnixStream::connect(&sock.at).await.map_err(|_| None)?;
         let own = nix::unistd::getuid().as_raw();
         if !stream.peer_cred().is_ok_and(|one| one.uid() == own) {
             return Err(Some(
