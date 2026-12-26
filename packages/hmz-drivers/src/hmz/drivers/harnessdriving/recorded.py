@@ -8,7 +8,7 @@ from hmz.drivers._internal.peer import LostError
 from hmz.flows.wire import Fault
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from hmz.coganchor.agents import AgentBase
@@ -24,10 +24,18 @@ class Record:
     its turn lands, which fails the turn, and a holder as the next attempt ends.
     """
 
-    def __init__(self, peer: Peer, session: str, sessions: Path | None) -> None:
+    def __init__(
+        self,
+        peer: Peer,
+        session: str,
+        sessions: Path | None,
+        ran: Callable[[AgentBase], str | None],
+    ) -> None:
         self._peer = peer
         self._session = session
         self._sessions = sessions
+        #: Where an agent runs its CLI, or None where the placement it was opened at says it.
+        self._ran = ran
 
     @property
     def keeps(self) -> Path:
@@ -43,22 +51,25 @@ class Record:
         holder: Mapping[str, Any] | None = None,
     ) -> None:
         """Writes down what the CLI calls the conversation."""
-        del agent, parent
-        self._says(session, holder)
+        del parent
+        self._says(agent, session, holder)
 
     def held(self, agent: AgentBase, session: str, holder: Mapping[str, Any]) -> None:
         """Writes down what holds it now."""
-        del agent
-        self._says(session, holder)
+        self._says(agent, session, holder)
 
-    def _says(self, conversation: str, holder: Mapping[str, Any] | None) -> None:
+    def _says(
+        self, agent: AgentBase, conversation: str, holder: Mapping[str, Any] | None
+    ) -> None:
         said = None if holder is None else dict(holder)
+        ran = self._ran(agent)
         try:
             self._peer.call(
                 "session.record",
                 session_id=self._session,
                 conversation=conversation,
                 holder=said,
+                **({} if ran is None else {"harness": ran}),
             )
         except (Fault, LostError) as why:
             raise OSError(str(why)) from why

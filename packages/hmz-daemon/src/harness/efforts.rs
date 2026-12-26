@@ -89,7 +89,7 @@ impl Driver {
         let at_once = routes.len().max(1);
         let plans = stream::iter(routes).map(async |route| {
             let plan = who.plan(&route, begins.as_deref()).await;
-            plan.map(|plan| (route, plan))
+            plan.ok().map(|plan| (route, plan))
         });
         let mut plans = pin!(plans.buffered(at_once));
         while let Some(made) = plans.next().await {

@@ -17,7 +17,7 @@ from tests.support import doubles_core
 from tests.support.daemon.agents_helpers import MCODE
 from tests.support.doubles_agents import Standins, standins
 from tests.support.harness_owner import BUILTIN, Owner
-from tests.support.harness_talk import Talk, agent, opening
+from tests.support.harness_talk import Talk, agent, opening, placement
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -165,6 +165,46 @@ def test_a_harness_that_makes_copies_makes_none_of_the_lost_conversation_it_rega
     now = kept.read_text(encoding="utf-8")
     assert now.startswith(was)
     assert len(now) > len(was)
+
+
+def test_a_lost_conversation_is_forked_and_moves_before_its_next_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-028."""
+    work, sessions = doubles_core.install(tmp_path, monkeypatch), tmp_path / "run"
+    (tmp_path / "home").mkdir()
+    over: dict[str, Any] = {
+        "agent": agent(harness="claude", model=doubles_core.MODEL),
+        "sessions": str(sessions),
+    }
+    owner = Owner(BUILTIN / "claude")
+    Talk(owner, work, **over).turn(prompt="one")
+    lost(owner)
+    (id_,) = {one["conversation"] for one in owner.of("session.record")}
+    (kept,) = sessions.glob("claude/projects/*/*.jsonl")
+    was = kept.read_text(encoding="utf-8")
+
+    with Owner(BUILTIN / "claude") as another:
+        carry_on = {"harness": "claude", "id": id_, "at": str(sessions / "claude")}
+        talk = Talk(another, work, **over, carry_on=carry_on, regain=True)
+        fork = Talk(another, work, "s2", **over, fork_of="s1")
+        for name in ("there", "further"):
+            (tmp_path / name).mkdir()
+            moves = {"session_id": "s1", "placement": placement(tmp_path / name)}
+            assert another.call("session.move", **moves) == {"renamed": True}
+        for each in (fork, talk):
+            assert each.turn(prompt="two")["text"] == "did: two"
+        named = {
+            one["session_id"]: one["conversation"]
+            for one in another.of("session.record")
+        }
+
+    # Each is a copy of its own, and what both are of is as it was.
+    assert len({id_, *named.values()}) == 3
+    for one in named.values():
+        (copied,) = sessions.glob(f"claude/projects/*/{one}.jsonl")
+        assert "one" in copied.read_text(encoding="utf-8")
+    assert kept.read_text(encoding="utf-8") == was
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux says a parent died")
