@@ -251,7 +251,20 @@ task_pkg_daemon() {
   ensure_linux_userns_open
   # They run the `coganchor` beside the daemon, whichever build of it is there.
   [[ -x target/debug/coganchor ]] || cargo build --locked -p coganchor
-  cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon
+  # The golden records mostly wait, so they are gone through beside every other test.
+  cargo test --locked --no-run -p hmz-wire -p hmz-daemon
+  local golden status=0 goldens=0 told
+  told="$(mktemp)"
+  cargo test --locked -p hmz-wire -p hmz-daemon --test golden >"$told" 2>&1 &
+  golden=$!
+  cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon -- --exact --skip every_golden_is_met || status=$?
+  wait "$golden" || goldens=$?
+  cat "$told"
+  rm -f "$told"
+  if ((status != 0 || goldens != 0)); then
+    echo "::error::the golden records ended with $goldens, every other test with $status" >&2
+    return 1
+  fi
   if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
     searches_without_rg
   fi
