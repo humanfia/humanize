@@ -490,3 +490,249 @@ fn req_daemon_003_what_a_key_is_kept_with() {
     client.does("secrets.revoke", json!({"name": "phone", "idem": most}));
     assert_eq!(client.does("secrets.list", json!({})), json!([]));
 }
+
+/// Lets no file a daemon writes grow past so many bytes from now on, as a disk that is full; or
+/// lets it write again.
+#[cfg(target_os = "linux")]
+fn has_room_for(daemon: &DaemonGuard, bytes: libc::rlim_t) {
+    let room = libc::rlimit {
+        rlim_cur: bytes,
+        rlim_max: libc::RLIM_INFINITY,
+    };
+    let pid = i32::try_from(daemon.0.id()).unwrap();
+    // SAFETY: a plain system call on a process of this test's.
+    let set = unsafe { libc::prlimit(pid, libc::RLIMIT_FSIZE, &room, std::ptr::null_mut()) };
+    assert_eq!(set, 0);
+}
+
+/// A daemon that is told of a disk that is full rather than ended by it.
+#[cfg(target_os = "linux")]
+fn fills(env: &IsolatedEnv) -> DaemonGuard {
+    use std::os::unix::process::CommandExt;
+    let mut command = env.cmd();
+    command
+        .arg("run")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: one async-signal-safe call between the fork and the exec.
+    unsafe {
+        command.pre_exec(|| {
+            libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+            Ok(())
+        });
+    }
+    started(env, command)
+}
+
+/// REQ-DAEMON-003, INV-DAEMON-002: a write that fails part way leaves the file as it was with
+/// nothing beside it, and its failure, which nobody foresaw, is what a repeat of it is answered.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_daemon_003_a_write_that_fails_part_way() {
+    let env = IsolatedEnv::new();
+    let daemon = fills(&env);
+    let mut client = local(&env);
+    client.does("secrets.generate", json!({"name": "phone"}));
+    let at = env.data.join("hmz/secrets.json");
+    let was = std::fs::read(&at).unwrap();
+    let beside = || {
+        let all = std::fs::read_dir(at.parent().unwrap()).unwrap();
+        let mut all: Vec<_> = all.map(|one| one.unwrap().file_name()).collect();
+        all.sort();
+        all
+    };
+    let all = beside();
+
+    has_room_for(&daemon, was.len() as libc::rlim_t);
+    let made = json!({"name": "laptop", "idem": "k"});
+    let refused = client.call("secrets.generate", made.clone());
+    assert_eq!(refused["error"]["code"], -32603, "{refused}");
+    let why = refused["error"]["message"].as_str().unwrap();
+    assert!(why.contains("File too large"), "{why}");
+    assert_eq!(std::fs::read(&at).unwrap(), was);
+    assert_eq!(beside(), all);
+
+    has_room_for(&daemon, libc::RLIM_INFINITY);
+    let again = client.call("secrets.generate", made);
+    assert_eq!(again["error"], refused["error"], "it was carried out again");
+    assert_eq!(std::fs::read(&at).unwrap(), was);
+    client.does("secrets.generate", json!({"name": "laptop"}));
+}
+
+/// asyncapi.yaml, Lines: a line of the longest a reader accepts, 33,554,432 bytes and its line
+/// feed, is a call like any other.
+#[test]
+fn a_line_as_long_as_may_be_is_carried_out() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    let mut line = request("long", "hosts.list", json!({}));
+    line.push_str(&" ".repeat(33_554_432 - line.len()));
+    client.send_raw(&line);
+    let said = client.read_json();
+    assert_eq!(
+        (&said["id"], &said["error"]),
+        (&json!("long"), &Value::Null)
+    );
+}
+
+/// asyncapi.yaml, Lines: an answer that would not go in a line is 413 for its call, and the
+/// session goes on.
+#[test]
+fn an_answer_too_long_for_a_line_is_refused_alone() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    let look = format!("[tui]\ntheme = \"{}\"\n", "x".repeat(33_554_432));
+    std::fs::write(env.settings_toml(), look).unwrap();
+    let said = client.call("settings.get", json!({}));
+    let why = "That is more than an answer here may carry.";
+    assert_eq!(said["error"], json!({"code": 413, "message": why}));
+    std::fs::write(env.settings_toml(), "[tui]\ntheme = \"x\"\n").unwrap();
+    let said = client.does("settings.get", json!({}));
+    assert_eq!(said["look"]["theme"], "x");
+}
+
+/// asyncapi.yaml, Lines and `Call`: an empty line, bytes that are not UTF-8 and a token JSON has
+/// not are no JSON; an id that is neither text nor a whole number makes no request. Each is
+/// refused with no id, and the session goes on.
+#[test]
+fn a_line_of_no_json_and_an_id_of_no_call() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    let mut stream = client.reader.get_ref().try_clone().unwrap();
+    let nan = br#"{"jsonrpc": "2.0", "id": 1, "method": "notices.list", "params": {"after": NaN}}"#;
+    for line in [b"".as_slice(), b"\"\xff\"", nan] {
+        stream.write_all(line).unwrap();
+        stream.write_all(b"\n").unwrap();
+        let refused = json!({"code": -32700, "message": "Send JSON."});
+        let expected = json!({"jsonrpc": "2.0", "id": null, "error": refused});
+        assert_eq!(client.read_json(), expected, "{line:?}");
+    }
+    for id in [json!(true), json!(1.5), json!([]), Value::Null] {
+        client.send_raw(&request(id.clone(), "hosts.list", json!({})));
+        let why = "That is not a JSON-RPC 2.0 request.";
+        let refused = json!({"code": -32600, "message": why});
+        let expected = json!({"jsonrpc": "2.0", "id": null, "error": refused});
+        assert_eq!(client.read_json(), expected, "{id}");
+    }
+    client.does("hosts.list", json!({}));
+}
+
+/// asyncapi.yaml, Lines: a message is UTF-8 with no escapes but those JSON needs, on one line.
+#[test]
+fn what_is_not_ascii_is_written_as_itself() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    client.send_raw(&request("é", "secrets.rotate", json!({"name": "ключ\n☃"})));
+    let said = client.read_text();
+    assert!(
+        said.contains("\"é\"") && said.contains("ключ\\n☃"),
+        "{said}"
+    );
+    assert_eq!(said.matches('\n').count(), 1, "{said}");
+}
+
+/// REQ-DAEMON-002: every parameter a method does not take is named, in the order sent; and
+/// neither a float that is whole nor a truth is a whole number.
+#[test]
+fn req_daemon_002_parameters_too_many_and_of_another_type() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    let said = client.call("hosts.list", json!({"zeta": 1, "alpha": 2, "mid": 3}));
+    let why = "hosts.list takes no zeta, alpha, mid.";
+    assert_eq!(said["error"], json!({"code": -32602, "message": why}));
+    for offset in [json!(0.0), json!(1.0), json!(true), json!(false)] {
+        let given = json!({"handle": "none", "offset": offset, "length": 1});
+        let said = client.call("files.read", given);
+        let why = "files.read takes offset as integer.";
+        assert_eq!(said["error"], json!({"code": -32602, "message": why}));
+    }
+    let given = json!({"handle": "none", "offset": 0, "length": 1});
+    assert_eq!(client.call("files.read", given)["error"]["code"], 404);
+}
+
+/// REQ-DAEMON-001: `rpc.discover` answers the document published, whole.
+#[test]
+fn req_daemon_001_the_document_answered_is_the_one_published() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let published = include_str!("../../../protocol/daemon/openrpc.json");
+    let published: Value = serde_json::from_str(published).unwrap();
+    let said = local(&env).does("rpc.discover", json!({}));
+    assert!(said == published, "it is another document");
+}
+
+/// openrpc.json, `session.hello`, `daemon`: the same of one store and one machine directory each
+/// time it is started, and another of another of either.
+#[test]
+fn a_daemon_is_named_by_its_store_and_its_machine_directory() {
+    let env = IsolatedEnv::new();
+    let named = |change: &dyn Fn(&mut Command)| {
+        let mut command = env.cmd();
+        change(&mut command);
+        let _daemon = env.spawns(command);
+        let hello = RpcClient::connect(&env.sock()).hello();
+        hello["result"]["daemon"].as_str().unwrap().to_owned()
+    };
+    let one = named(&|_| ());
+    assert_eq!(named(&|_| ()), one);
+    let store = env.tmp.path().join("store");
+    let other = named(&|command| {
+        command.env("XDG_DATA_HOME", &store);
+    });
+    assert_ne!(other, one);
+    // The same place, but not the directory that was there.
+    std::fs::remove_dir_all(env.runtime().join("hmz")).unwrap();
+    assert_ne!(named(&|_| ()), one);
+    std::fs::remove_dir_all(env.runtime().join("hmz")).unwrap();
+}
+
+/// effects.yaml: the directories of a daemon, those of its home and the machine's, are for its
+/// user alone however few modes are masked, and so is the name of the machine directory, which
+/// is left with nothing beside it.
+#[test]
+fn every_directory_of_a_daemon_is_private() {
+    use std::os::unix::process::CommandExt;
+    let env = IsolatedEnv::new();
+    let user = nix::unistd::getuid();
+    let runtime = env.runtime().join("hmz");
+    let temporary = env.tmp.path().join(format!("hmz-{user}"));
+    for (machine, runs) in [(runtime, true), (temporary, false)] {
+        let mut command = env.cmd();
+        command
+            .arg("run")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if !runs {
+            command.env_remove("XDG_RUNTIME_DIR");
+        }
+        // SAFETY: one async-signal-safe call between the fork and the exec.
+        unsafe {
+            command.pre_exec(|| {
+                libc::umask(0);
+                Ok(())
+            });
+        }
+        let mut daemon = DaemonGuard(command.spawn().unwrap());
+        let at = machine.join("daemon.sock");
+        daemon.comes_up(&at);
+        assert!(RpcClient::connect(&at).hello().get("result").is_some());
+        let mode = |at: &Path| std::fs::metadata(at).unwrap().permissions().mode() & 0o777;
+        let of_home = [&env.config, &env.data, &env.state].map(|one| one.join("hmz"));
+        let hosts = machine.join("hosts");
+        for one in of_home.iter().chain([&machine, &hosts]) {
+            assert_eq!(mode(one), 0o700, "{}", one.display());
+        }
+        let name = machine.join("name");
+        assert_eq!(mode(&name), 0o600);
+        let named = std::fs::read_dir(&machine).unwrap();
+        let named = named
+            .map(|one| one.unwrap().file_name().into_string().unwrap())
+            .filter(|one| one.contains("name"));
+        assert_eq!(named.collect::<Vec<_>>(), ["name"]);
+    }
+}

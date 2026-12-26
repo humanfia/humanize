@@ -46,7 +46,7 @@ def desk(world: World) -> Generator[Page]:
         width=DESK[0],
         height=DESK[1],
         user_agent=shots.APP,
-        init=shots.GATE,
+        init=shots.INIT,
     ) as page:
         page.get_by_text(PROJECT, exact=True).first.wait_for()
         yield page
@@ -56,6 +56,6 @@ def desk(world: World) -> Generator[Page]:
 def phone(world: World) -> Generator[Page]:
     """The web page on a phone, at the stage's size: take it with no window around it."""
     with opened(
-        world.site, width=PHONE[0], height=PHONE[1], touch=True, init=shots.GATE
+        world.site, width=PHONE[0], height=PHONE[1], touch=True, init=shots.INIT
     ) as page:
         yield page

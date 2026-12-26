@@ -74,7 +74,7 @@ def _installs_skills(world: World) -> None:
 def _reads_its_skills() -> None:
     """Teaches the stand-in `claude` to find its skills where Claude Code finds them.
 
-    The conftest's stand-in lists no commands and no skills. A real Claude Code lists, in
+    The conftest's stand-in lists one command and no skills. A real Claude Code lists, in
     its `system/init`, the skills under its own home's `skills/` -- the home it was started
     in, which is the one Humanize built for it -- and under the project's `.claude/skills/`:
     so does this one, by reading those directories. A tool a line scripts with `runs` is a
@@ -87,16 +87,21 @@ def _reads_its_skills() -> None:
     claude = Path(found)
     source = claude.read_text()
     init = 'out({"type": "system", "subtype": "init",'
+    listed = '"slash_commands": ["compact"]'
     skip = '    if said.get("type") != "user":\n        continue\n'
     result = '        time.sleep(tool.get("takes", 0))\n'
     assert source.count(init) == 1
+    assert source.count(listed) == 1
     assert source.count(skip) == 1
     assert source.count(result) == 1
     source = source.replace(
         init,
         "carried = sorted({one.parent.name for root in (home / 'skills',"
         " pathlib.Path('.claude/skills')) for one in root.glob('*/SKILL.md')})\n    "
-        f'{init} "slash_commands": {_COMMANDS!r} + carried, "skills": carried,',
+        + init,
+    )
+    source = source.replace(
+        listed, f'"slash_commands": {_COMMANDS!r} + carried, "skills": carried'
     )
     source = source.replace(
         skip,

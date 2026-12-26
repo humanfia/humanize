@@ -138,7 +138,7 @@ def test_a_call_that_hands_on_too_little_is_refused_before_it_starts(
     assert _PLAIN != _SHIPPED
     _own(world, _PLAIN)
     world.says(_SAYS)
-    shots.cli(_exec(), f"{_PAGE}-refused")
+    shots.cli(_exec(), f"{_PAGE}-refused", status=1)
 
 
 def test_the_calls_are_branches_of_the_epic_in_the_app(world: World) -> None:

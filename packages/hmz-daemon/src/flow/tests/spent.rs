@@ -172,13 +172,14 @@ async fn a_called_flow_is_recorded_by_what_its_worker_says_it_ended_by() {
     }
 }
 
-/// A budget reached is spent for good, though the harness then says less was; of one never
-/// reached, there is left what the corrected sum leaves.
+/// A budget reached is spent for good, though the harness then says less was, and its flow is told
+/// that it has no more than it spent; of one never reached, there is left what the corrected sum
+/// leaves.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cost_once_reached_stays_spent() {
     for (spends, left) in [([1.0, -0.6], None), ([0.5, -0.25], Some(0.75))] {
-        let spends = spends.map(|one| usage(one, 0)).to_vec();
-        let mut bench = takes([Takes::Spends(spends)]);
+        let turn = spends.map(|one| usage(one, 0)).to_vec();
+        let mut bench = takes([Takes::Spends(turn)]);
         bench.launch.budget.cost = limit(1.0, true);
         let spec = bench.launch.spec.clone();
         let ran = bench.runs(|wire: Wire| async move {
@@ -186,6 +187,13 @@ async fn a_cost_once_reached_stays_spent() {
             let worker = &top["agents"]["worker"]["agent"];
             let session = wire.opens(worker).await?;
             wire.turns(&top, (worker, &session), json!(null)).await?;
+            let status = wire.call("call.status", json!({"call": top["call"]}));
+            let status = status.await?;
+            let spent = &status["usage"]["cost"];
+            let most = json!(1.0);
+            let most = if left.is_some() { &most } else { spent };
+            assert_eq!(&status["budget"]["cost"], most, "{status}");
+            assert_eq!(spent.as_f64(), Some(spends[0] + spends[1]));
             let next = wire.turns(&top, (worker, &session), json!(null)).await;
             match left {
                 Some(_) => drop(next?),
@@ -429,6 +437,41 @@ async fn a_turn_out_of_its_own_budget_is_told_from_one_out_of_the_flows() {
         });
         ran.await.unwrap();
     }
+}
+
+/// What of a cost is API-equivalent is counted up the calls of a flow as the cost is, and told of
+/// each beside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_accounted_is_kept_apart_up_the_calls() {
+    let accounted = Usage {
+        counting: Counting::Accounted,
+        api_equivalent: 0.25,
+        ..usage(1.0, 5)
+    };
+    let bench = takes((0..3).map(|_| Takes::Spends(vec![accounted])));
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let worker = &top["agents"]["worker"]["agent"];
+        let flow = json!({"agents": [agent("a", json!(null))]});
+        let given = json!({"agents": {"a": worker}});
+        let sub = wire.call("call.begin", begins(&top, flow, given)).await?;
+        let own = &sub["agents"]["a"]["agent"];
+        for (of, by) in [(&top, worker), (&sub, own), (&sub, own)] {
+            let session = wire.opens(by).await?;
+            wire.turns(of, (by, &session), json!(null)).await?;
+        }
+        for (of, turns) in [(&top, 3.0), (&sub, 2.0)] {
+            let status = wire.call("call.status", json!({"call": of["call"]}));
+            let usage = &status.await?["usage"];
+            let said = ["cost", "api_equivalent"].map(|name| usage[name].as_f64());
+            assert_eq!(said, [Some(turns), Some(turns * 0.25)], "{usage}");
+            let known = ["cost_complete", "cost_accounted"].map(|name| &usage[name]);
+            assert_eq!(known, [&json!(false), &json!(true)]);
+        }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
 }
 
 /// A limit is graceful to a flow only where every budget around it that sets it is; how one that

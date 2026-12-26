@@ -20,11 +20,14 @@ from hmz.coganchor.agents import (
     Stopped,
     Unfenced,
     Unrecoverable,
+    Usage,
     Verdict,
 )
 from hmz.coganchor.anchor import NotInstalled
+from hmz.coganchor.types import Billing, Counting
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.harnessdriving import faults, fencing, params
+from hmz.drivers.harnessdriving.channel import Channel
 from hmz.drivers.harnessdriving.moments import Moments
 from hmz.drivers.harnessdriving.waiting import Late, Turnstile, waited
 from hmz.flows.wire import Fault
@@ -342,6 +345,30 @@ def test_the_fence_is_the_permission_s_rules_around_the_workdir(
         },
     ]
     assert asked == [(profile, {"K": "V"})]
+
+
+# ------------------------------------------------------------------------------- charges
+
+
+@pytest.mark.parametrize("best", [Counting.UNKNOWN, Counting.ACCOUNTED])
+def test_an_attempt_is_known_no_better_than_its_agent_can_say(best: Counting) -> None:
+    told: list[dict[str, Any]] = []
+
+    def notify(_method: str, **said: Any) -> None:
+        told.append(said)
+
+    peer: Any = SimpleNamespace(notify=notify)
+    channel = Channel(peer, "s", "t")
+
+    charge = channel.attempts(best)
+    # Of an agent that never says whose its tokens are, before anything is spent.
+    assert [one["counting"] for one in told] == (
+        ["unknown"] if best is Counting.UNKNOWN else []
+    )
+    charge({"m": Usage(output=3)}, Counting.EXACT, Billing.METERED)
+
+    assert told[-1]["counting"] == best.name.lower()
+    assert told[-1]["models"]["m"]["kinds"] == {"output": 3}
 
 
 # --------------------------------------------------------------------------------- waits

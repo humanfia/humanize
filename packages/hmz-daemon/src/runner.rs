@@ -95,6 +95,10 @@ impl Runs for Runner {
         self.epics.grounds.flows.offered(workspace).await
     }
 
+    async fn readies(&self, spec: EpicSpec) {
+        self.epics.readies(spec).await;
+    }
+
     async fn epic(
         &self,
         spec: EpicSpec,

@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use super::calls::REAP;
 use super::epic::Epic;
 use super::tree::{Call, Releasable};
 use crate::lifecycle::logs;
@@ -62,6 +63,40 @@ impl Epic {
             let _reaped = Reaped(me);
             work.await;
         })
+    }
+
+    /// Ends every call still going, and waits for what they made to be let go of and for their
+    /// turns, whose spending is not all known before.
+    pub async fn settles(&self) {
+        let root = self.root.get().expect("begun");
+        lock(&root.live).ended = true;
+        root.moved.notify_waiters();
+        self.ending.cancel();
+        for call in self.going() {
+            if self.ended(&call) {
+                self.closes_out(&call, false, None);
+                let me = self.own();
+                self.reaps(async move { me.over(&call).await });
+            }
+        }
+        self.changed();
+        let reaped = async {
+            loop {
+                let reaped = self.reaped.notified();
+                tokio::pin!(reaped);
+                reaped.as_mut().enable();
+                if *lock(&self.reaping) == 0 && *lock(&self.turning) == 0 {
+                    return;
+                }
+                reaped.await;
+            }
+        };
+        tokio::select! {
+            () = reaped => {}
+            () = self.parts.clock.sleep(REAP) => {
+                logs("cleaning up after a run took longer than 30 s");
+            }
+        }
     }
 
     /// Lets go of something, whether or not this is waited for.

@@ -1,38 +1,28 @@
-"""The pictures of `docs/tutorials/review-loop.md`: an actor and a reviewer, built under test.
+"""The pictures of `docs/tutorials/review-loop.md`: an actor and a reviewer, in a loop.
 
-The page's own flow and its own test are staged in the project as the page prints them: the
-test is run red against the flow's first body and green against its loop, then the flow is
-run from the command line and looked at in the app. Run it by naming it:
+The page's own flow is staged in the project as the page prints it, tested as the page tests
+it, run from the command line and looked at in the app. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_tutorials_review_loop.py`.
 
-Two things are stood in for here, and only here:
-
-- `uvx`, which would fetch `hmz` and pytest: a script of that name runs this checkout's
-  pytest on the arguments after `pytest`, so the picture is of the page's own line and of
-  what pytest really printed for the page's own test;
-- the reviewer's second verdict: the stand-in agent answers a schema the same way each time
-  it is asked, so the scene changes what it is scripted to answer once the actor's second
-  turn has written its file.
+The reviewer's second verdict is stood in for here, and only here: the stand-in agent answers a
+schema the same way each time it is asked, so the scene changes what it is scripted to answer
+once the actor's second turn has written its file.
 """
 
 from __future__ import annotations
 
 import contextlib
-import os
-import sys
 import threading
 from typing import TYPE_CHECKING
 
 from playwright.sync_api import expect
 
 from tests.e2e.docs import shots
-from tests.e2e.docs.conftest import AGENT, write_flow
+from tests.e2e.docs.conftest import AGENT, printed, pytested, write_flow
 from tests.e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
     from collections.abc import Generator
-
-    import pytest
 
     from tests.e2e.docs.conftest import World
 
@@ -41,9 +31,8 @@ _PAGE = "tutorials-review-loop"
 
 _TASK = "Add a coupon code to checkout"
 
-#: The flow as the page first writes it: its roles and its verdict, and one turn.
-_HEAD = '''# .hmz/flows/review_loop/__init__.py
-import pydantic
+#: The flow as the page leaves it, its loop written.
+_FLOW = '''import pydantic
 
 from hmz.flows import (
     Agent,
@@ -72,7 +61,7 @@ class Actor(Agent, GoalCommandAgentMixin):
 class Reviewer(Agent):
     """Reads the work and changes nothing."""
 
-    _permission = Permission("read-only")
+    permission = Permission("read-only")
 
 
 class Agents(AgentCollection):
@@ -88,23 +77,11 @@ class Params(FlowParams):
     rounds: int = 3
 
 
-@flow(agents=Agents, envs=Envs, params=Params)
-async def review_loop(
-    task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
-) -> bool:
-    """An actor works on a goal until a reviewer approves it."""
-'''
-
-_FIRST = """    actor = agents["actor"]
-    await actor.run(f"/goal {task}", session=await actor.spawn())
-    return False
-"""
-
-#: And the body the page replaces that turn with: the loop.
-_LOOP = """    actor, reviewer = agents["actor"], agents["reviewer"]
+async def reviewed(task: str, actor: Actor, reviewer: Reviewer, rounds: int) -> bool:
+    """Has the actor work until the reviewer approves, and says whether it did."""
     work = await actor.spawn()
     prompt = f"/goal {task}"
-    for _ in range(params.rounds):
+    for _ in range(rounds):
         await actor.run(prompt, session=work)
         verdict = await reviewer.run(
             f"Review the change in this repository. The goal: {task}",
@@ -115,58 +92,15 @@ _LOOP = """    actor, reviewer = agents["actor"], agents["reviewer"]
             return True
         prompt = verdict.notes
     return False
-"""
-
-#: The page's test of it.
-_TEST = """# .hmz/tests/test_review_loop.py
-from hmz.sdk import fakes
 
 
-async def test_notes_go_back_until_approved() -> None:
-    actor = fakes.FakeAgentDriver()
-    reviewer = fakes.FakeAgentDriver(
-        reply=[
-            {"approved": False, "notes": "cover the empty cart"},
-            {"approved": True, "notes": ""},
-        ]
-    )
-
-    approved = await fakes.run_fake(
-        "@local/review_loop", "add a coupon", agents={"actor": actor, "reviewer": reviewer}
-    )
-
-    assert approved is True
-    assert actor.prompts == ["/goal add a coupon", "cover the empty cart"]
-    assert len(reviewer.sessions) == 2
-
-
-async def test_it_gives_up_after_its_rounds() -> None:
-    reviewer = fakes.FakeAgentDriver(reply={"approved": False, "notes": "not yet"})
-
-    approved = await fakes.run_fake(
-        "@local/review_loop",
-        "add a coupon",
-        agents={"reviewer": reviewer},
-        params={"rounds": 2},
-    )
-
-    assert approved is False
-    assert len(reviewer.prompts) == 2
-"""
-
-#: The line the page runs its tests with.
-_PYTEST = [
-    "uvx",
-    "--with",
-    "hmz",
-    "--with",
-    "pytest-asyncio",
-    "pytest",
-    "-q",
-    "-o",
-    "asyncio_mode=auto",
-    ".hmz/tests",
-]
+@flow(agents=Agents, envs=Envs, params=Params)
+async def review_loop(
+    task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
+) -> bool:
+    """An actor works on a goal until a reviewer approves it."""
+    return await reviewed(task, agents["actor"], agents["reviewer"], params.rounds)
+'''
 
 _CHECKOUT = '''"""Paying for a cart."""
 
@@ -251,29 +185,11 @@ _EXEC = [
 ]
 
 
-def _flow(world: World, body: str) -> None:
-    """Writes the page's flow in the project, with one body or the other."""
+def _flow(world: World) -> None:
+    """Writes the page's flow in the project."""
     flow = world.workspace / ".hmz" / "flows" / "review_loop"
     flow.mkdir(parents=True, exist_ok=True)
-    write_flow(flow, _HEAD + body)
-
-
-def _uvx(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Puts a `uvx` on the path that runs this checkout's pytest, fetching nothing."""
-    tools = world.home.parent / "tools"
-    tools.mkdir()
-    uvx = tools / "uvx"
-    uvx.write_text(
-        f"#!{sys.executable}\n"
-        "import os, sys\n"
-        "argv = sys.argv[1:]\n"
-        "argv = argv[argv.index('pytest') + 1:]\n"
-        "os.environ['PYTHONDONTWRITEBYTECODE'] = '1'\n"
-        "os.execv(sys.executable, [sys.executable, '-m', 'pytest', '-p',"
-        " 'no:cacheprovider', *argv])\n"
-    )
-    uvx.chmod(0o755)
-    monkeypatch.setenv("PATH", os.pathsep.join((str(tools), os.environ["PATH"])))
+    write_flow(flow, _FLOW)
 
 
 @contextlib.contextmanager
@@ -301,30 +217,42 @@ def _reviewed_twice(world: World) -> Generator[None]:
         watching.join()
 
 
-def test_the_test_fails_then_passes(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _uvx(world, monkeypatch)
+def test_the_test_fails_then_passes(world: World) -> None:
+    """As the page has its reader do it: the test first, and then the loop. No picture of it."""
+    page = "tutorials/review-loop"
+    flow = world.workspace / ".hmz" / "flows" / "review_loop"
     tests = world.workspace / ".hmz" / "tests"
-    tests.mkdir(parents=True)
-    (tests / "test_review_loop.py").write_text(_TEST)
-    _flow(world, _FIRST)
-    shots.cli(_PYTEST, f"{_PAGE}-red")
-    reel = shots.Reel(f"{_PAGE}-test")
-    reel.cli(_PYTEST, rows=20, hold=2.6, frames=2)
-    _flow(world, _LOOP)
-    reel.cli(_PYTEST, rows=20, hold=3.4, frames=2)
-    reel.save()
+    for one in (flow, tests):
+        one.mkdir(parents=True)
+    stub = printed(page, ".hmz/flows/review_loop/__init__.py")
+    (flow / "__init__.py").write_text(stub)
+    (flow / "hmz.toml").write_text(printed(page, ".hmz/flows/review_loop/hmz.toml"))
+    (tests / "test_review_loop.py").write_text(
+        printed(page, "# .hmz/tests/test_review_loop.py")
+    )
+    line = ("-o", "pythonpath=.hmz/flows", ".hmz/tests")
+    red = pytested(world, *line)
+    for one in ("approved - assert False is True", "rounds - assert 0 == 2"):
+        assert one in red, red
+    assert "2 failed" in red, red
+    # The loop takes the place of the stub's one function, which the flow follows.
+    loop = printed(page, "async def reviewed(")
+    begins, ends = stub.index("async def reviewed("), stub.index("@flow(")
+    whole = f"{stub[:begins]}{loop}\n\n{stub[ends:]}"
+    assert whole == _FLOW, "the scenes run another flow than the page's"
+    (flow / "__init__.py").write_text(whole)
+    green = pytested(world, *line)
+    assert "2 passed" in green, green
 
 
 def test_the_flow_is_run_from_the_command_line(world: World) -> None:
-    _flow(world, _LOOP)
+    _flow(world)
     with _reviewed_twice(world):
         shots.cli(_EXEC, f"{_PAGE}-exec")
 
 
 def test_the_epic_is_read_in_the_app(world: World) -> None:
-    _flow(world, _LOOP)
+    _flow(world)
     with _reviewed_twice(world):
         name = world.epic("@local/review_loop", _TASK, budget={"output_tokens": 20000})
     with world.page(desktop=True) as page:
