@@ -2,6 +2,8 @@
 
 pub mod adopting;
 mod changing;
+#[cfg(test)]
+mod doubles;
 pub mod figures;
 #[cfg(test)]
 mod golden;
@@ -110,6 +112,16 @@ fn named(places: &Places, said: &str) -> Result<(String, Spec), String> {
     };
     read.harness = canonical(places, &read.harness);
     Ok((nous, read))
+}
+
+/// What an agent is told apart from another by, however it was spelled: the virtual nous it names,
+/// which is another agent than the one it starts at, or the agent; as said where it is neither.
+pub fn told_by(places: &Places, said: &str) -> String {
+    match named(places, said) {
+        Ok((nous, _)) if !nous.is_empty() => nous,
+        Ok((_, read)) => read.recorded(ASSISTANT, "").spec(),
+        Err(_) => said.to_owned(),
+    }
 }
 
 /// As [`named`] reads one, refused where it names an account nobody saved.
@@ -267,12 +279,9 @@ fn migrated(name: &str) -> String {
 
 /// Has a new chat of a workspace talk to an agent, from now on.
 pub fn remember(places: &Places, workspace: &Path, agent: &str) -> Result<(), RpcError> {
-    let (nous, read) = named(places, agent).map_err(RpcError::bad_request)?;
-    let agent = match nous.as_str() {
-        "" => read.recorded(ASSISTANT, "").spec(),
-        // By its name, so that the next chat is had at it too, and not at where it starts.
-        _ => nous,
-    };
+    // Never by a nous's name, which names nothing once that nous is renamed or cleared.
+    let agent = assistant(places, agent).map_err(RpcError::bad_request)?;
+    let agent = agent.recorded(ASSISTANT, "").spec();
     update_settings(&places.settings_toml(), |held| {
         let mut at = held;
         for key in ["workspaces", &workspace.to_string_lossy(), "chat"] {

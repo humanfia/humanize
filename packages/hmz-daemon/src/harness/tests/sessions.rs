@@ -91,6 +91,32 @@ async fn req_hrndrv_017_a_conversation_is_forked() {
     assert_eq!(refused.message, "the session to fork is closed");
 }
 
+/// REQ-HRNDRV-017: a copy of an agent forks the sessions of the one it is a copy of, and goes on
+/// in that fork.
+#[tokio::test]
+async fn req_hrndrv_017_a_copy_forks_the_sessions_of_its_agent() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let how = How {
+        name: "beside".into(),
+        copies: true,
+        ..How::default()
+    };
+    let copy = bench.harnesses().open("double/m:high", how).await.unwrap();
+    let fork = Opening {
+        fork_of: Some(session.clone()),
+        ..bench.opening()
+    };
+    let fork = copy.open(fork).await.unwrap();
+    for said in ["b", "c"] {
+        assert_eq!(bench.turn(&fork, &format!("echo {said}")).await, text(said));
+    }
+    let opened = bench.asked("double", "session.open");
+    assert_eq!(opened.len(), 2);
+    assert_eq!(opened[1]["fork_of"], opened[0]["session_id"]);
+}
+
 /// REQ-HRNDRV-017: a fork of what was had elsewhere is of the conversation there.
 #[tokio::test]
 async fn req_hrndrv_017_a_fork_is_of_what_answered_last() {

@@ -110,7 +110,7 @@ Any other parameter must have a default value. The function's return value becom
 | `agents`, `envs`, `params`, `pools` | Optional. The collections and params model, as described above. |
 | `name` | The name the flow is shown under when its entry point in `hmz.toml` gives none. Defaults to the function name. Allows letters, digits, `_`, `.`, and `-`, and cannot start with `.` or `-`. |
 | `description` | The summary shown in flow pickers when the entry point in `hmz.toml` gives none. Defaults to the first line of the function docstring. |
-| `hidden` | `True` marks a helper flow: a module you import yourself, outside any flow's directory, never stands for it (see [Test a flow](testing.md#what-run-fake-takes)). Pickers list only the entry points `hmz.toml` declares, whatever this says. Defaults to `False`. |
+| `hidden` | `True` marks a helper flow: a module you import yourself, outside any flow's directory, never stands for it. Pickers list only the entry points `hmz.toml` declares, whatever this says. Defaults to `False`. |
 | `resumable` | `True` allows resuming a stopped run and gives the flow persistent state. Defaults to `False`. See [Resumable flows](resumable.md). |
 
 The decorator returns a `Flow` object exposing `description`, `expected_agents`, `expected_envs`, `expected_params`, `expected_pools`, and `resumable`. Other flows can call this object directly; see [Call another flow](calling-flows.md).

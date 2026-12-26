@@ -33,6 +33,8 @@ pub struct Driving {
     /// The price list its run goes by to its end, set before a session of it is opened; or None
     /// for the one kept as it is opened.
     pub prices: Option<Arc<OnceLock<Arc<dyn Prices>>>>,
+    /// Whether it is a copy of another agent opened here, whose sessions it may fork then.
+    pub copies: bool,
 }
 
 /// Opens agents.
@@ -76,6 +78,11 @@ pub trait Envs: Send + Sync {
         _moved: &(dyn Fn(String) + Send + Sync),
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
         self.open(spec).await
+    }
+    /// Whether no machine that a driver's settings, saved under a name, bring up can fence what
+    /// runs there; None where the driver does not say. Nothing is brought up for it.
+    async fn unfenced(&self, _driver: &str, _name: &str, _saved: &Value) -> Option<bool> {
+        None
     }
 }
 

@@ -12,6 +12,7 @@ use super::bench::{Bench, Wire};
 use super::controller::{Opens, Reaches};
 use super::ending::until;
 use super::far::afar;
+use crate::seam::record::Ending;
 use crate::seam::run::Outcome;
 use crate::session::lock;
 
@@ -58,7 +59,15 @@ async fn a_start_there_that_hangs_gives_way() {
                 reaches.called("closed").len() == 1
             })
             .await;
-            assert!(lock(&bench.kept.made).is_empty());
+            // One that was stopped is there as such, and one that never started is not.
+            let ended: Vec<_> = lock(&bench.kept.made)
+                .iter()
+                .map(|one| one.ended())
+                .collect();
+            match how {
+                "wait" => assert!(ended.is_empty()),
+                _ => assert_eq!(ended, [Some(Ending::Stopped)]),
+            }
         }
     }
 }
