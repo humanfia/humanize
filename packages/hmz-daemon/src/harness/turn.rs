@@ -185,6 +185,11 @@ impl Flight {
         why
     }
 
+    /// Whether an agent had its prompt, in whichever round, and may have acted on it.
+    pub fn is_asked(&self) -> bool {
+        !lock(&self.attempts).is_empty()
+    }
+
     /// Whether an attempt is one of it.
     pub fn attempted(&self, turn_id: &str) -> bool {
         lock(&self.attempts).contains(turn_id)

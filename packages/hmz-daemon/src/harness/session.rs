@@ -380,11 +380,15 @@ impl Talk {
                 }
             }))
         });
-        let said = self.rounds(&flight, &request).await;
+        let asked = |why| Failure {
+            asked: flight.is_asked(),
+            ..why
+        };
+        let said = self.rounds(&flight, &request).await.map_err(asked);
         self.lands(&flight);
         let over = self.meter.ends();
         if let Some(why) = flight.answers() {
-            return Err(why);
+            return Err(asked(why));
         }
         over?;
         if flight.is_interrupted() {

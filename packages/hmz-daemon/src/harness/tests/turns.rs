@@ -79,7 +79,7 @@ async fn req_hrndrv_032_the_process_of_a_turn_is_the_runs_until_it_is_answered()
     }
 }
 
-fn stop(reason: &str) -> Verdict {
+pub(super) fn stop(reason: &str) -> Verdict {
     Verdict::Stop {
         block: true,
         reason: reason.into(),

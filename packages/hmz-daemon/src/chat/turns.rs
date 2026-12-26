@@ -476,9 +476,9 @@ impl Chat {
                         .and_then(|lost| lost.went.as_deref().cloned());
                     return Err(went.unwrap_or(why));
                 }
-                Err(why) if carrying && why.kind == "SessionError" => {
+                Err(why) if carrying && why.kind == "SessionError" && !why.asked => {
                     // Only one that cannot be carried on is put down for a new one: a turn that
-                    // failed otherwise is said instead.
+                    // failed otherwise, or that an agent had, is said instead.
                     unkept = restarted(&why.message);
                     self.closes(&session).await;
                     session = self.goes_anew().await?;

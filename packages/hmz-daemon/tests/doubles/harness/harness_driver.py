@@ -32,9 +32,10 @@ is regained where it was had, which a line of `had.jsonl` beside this file says 
 is a file `afar` there, one had on another machine is carried on in no copy, and while there is one
 `sole`, none is carried on at all. While there is one `missing`, a session that carries one on finds
 that it is not there only as it is to take a turn, and so does a fork of one; where that file names
-another, it is left beside this one as that is said. Where its manifest says that it works in no
-environment, it runs nowhere it is asked to; where that is left to it, on another machine, it says
-what a file `ran` there does of where that was.
+another, it is left beside this one as that is said. While there is one `elsewhere`, another process
+has any that a session carries on. Where its manifest says that it works in no environment, it runs
+nowhere it is asked to; where that is left to it, on another machine, it says what a file `ran`
+there does of where that was.
 
 Its efforts are those a file `efforts.json` beside this one lists, or four of its own. Its CLI
 reports the kinds of token `counts.json` lists, or those it says nothing of.
@@ -487,6 +488,9 @@ def start(number: object, params: dict) -> dict:
     whose = (params["session_id"], params["turn_id"])
     words = going[whose]
     try:
+        if session["carries"] and Path(__file__).with_name("elsewhere").exists():
+            why = f"{session['carries']} is already in use"
+            raise RefusedError("SessionError", why)
         missing = Path(__file__).with_name("missing")
         if (gone := session["carries"] or session["cut_from"]) and missing.exists():
             if leaves := missing.read_text():
