@@ -395,7 +395,7 @@ fn a_push_another_came_before_is_made_again() {
 
 /// `effects.yaml`, `env.read`, and REQ-DAEMON-052: git, whether it backs an epic up or looks at the
 /// workspace of one, is told what it reaches a repository and finds a sign-in by, and nothing else
-/// of what the daemon was told; and whose the commits are, for a backup.
+/// of what the daemon was told; and whose the commits are, for a backup, whose ssh asks nobody.
 #[test]
 fn git_is_told_nothing_but_what_reaches_a_repository() {
     use std::os::unix::fs::PermissionsExt;
@@ -487,6 +487,9 @@ fn git_is_told_nothing_but_what_reaches_a_repository() {
     let runs = std::fs::Permissions::from_mode(0o755);
     std::fs::set_permissions(programs.join("git"), runs).unwrap();
     let mut daemon = home.env.cmd();
+    for name in ["GIT_SSH", "GIT_SSH_COMMAND"] {
+        daemon.env_remove(name);
+    }
     daemon.env("PATH", format!("{}:{path}", programs.display()));
     for name in TOLD.iter().chain(&WHOSE).chain(&OWN) {
         daemon.env(name, given(name));
@@ -516,6 +519,11 @@ fn git_is_told_nothing_but_what_reaches_a_repository() {
         let backs_up = asked.contains("commit.gpgSign=false");
         let whose = WHOSE.iter().filter(has).count();
         assert_eq!(whose, if backs_up { WHOSE.len() } else { 0 }, "{asked}");
+        let ssh = one
+            .lines()
+            .find(|line| line.starts_with("GIT_SSH_COMMAND="));
+        let asks = "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=20";
+        assert_eq!(ssh, backs_up.then_some(asks), "{asked}");
     }
     assert_eq!(went[0]["ok"], true, "{went:?}");
     assert_eq!(row["foreign"], "");

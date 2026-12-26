@@ -1,13 +1,16 @@
 //! The environments an epic is brought up with: which one a role goes to, and what comes of one
 //! that cannot hold it.
 
+use std::time::Duration;
+
 use serde_json::json;
 
 use super::bench::{Bench, Wire, env};
-use super::ending::none_is_left;
+use super::ending::{none_is_left, until};
 use super::envs::count;
 use crate::seam::env::Hardware;
 use crate::seam::record::{Ending, Record};
+use crate::seam::run::Outcome;
 use crate::session::lock;
 
 /// REQ-DAEMON-012: a role nobody gave an environment has the first of those there are for it that
@@ -112,6 +115,30 @@ async fn a_role_nobody_gave_anything_passes_over_what_cannot_hold_it() {
     );
     assert_eq!(count(&bench.envs.log(), "opened good"), 1);
     assert_eq!(lock(&bench.kept.made).len(), 1, "no epic is made of these");
+}
+
+/// REQ-DAEMON-012: what fell short of its role is closed to its end though the run is stopped
+/// meanwhile, and the run does not end before it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_fell_short_is_closed_though_the_run_is_stopped() {
+    let mut bench = Bench::new(json!({"envs": [env("one", &["ShellEnvMixin"], json!({}))]}));
+    bench.launch.envs[0].1 = "lingers".to_owned();
+    bench.launch.admitted.others = vec![("one".to_owned(), vec!["good".to_owned()])];
+    lock(&bench.envs.bare).push("lingers");
+    let holds = bench.envs.holds();
+    let running = bench.loads().await.unwrap();
+    let mut ran = tokio::spawn(running.clone().run(bench.told.clone()));
+    let closing = || count(&bench.envs.log(), "closing lingers") == 1;
+    until("it is being closed", closing).await;
+    running.stop();
+    let early = tokio::time::timeout(Duration::from_millis(500), &mut ran).await;
+    assert!(early.is_err(), "it ended with an environment open");
+    holds.cancel();
+    let ran = tokio::time::timeout(Duration::from_secs(20), ran).await;
+    assert_eq!(ran.unwrap().unwrap().unwrap(), Outcome::Stopped);
+    let log = bench.envs.log();
+    assert_eq!(count(&log, "opened"), count(&log, "closed"), "{log:?}");
+    assert_eq!(count(&log, "closing lingers"), 1, "{log:?}");
 }
 
 /// What is recorded of where a role is: what it was given, word for word, where that holds it, and
