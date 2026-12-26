@@ -116,9 +116,16 @@ impl From<RpcError> for Failure {
             Some(Value::Object(data)) => data,
             _ => Map::new(),
         };
+        // Below zero are the codes of what went wrong, rather than of what was refused.
+        let kind = if why.code < 0 {
+            "InternalError"
+        } else {
+            "Refused"
+        };
         Self {
             fields: Box::new(fields),
-            ..Self::refused(why.code, why.message)
+            code: Some(why.code),
+            ..Self::new(kind, why.message)
         }
     }
 }

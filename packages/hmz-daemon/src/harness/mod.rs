@@ -1,5 +1,6 @@
 //! The coding agents: each a session in the process of its harness driver.
 
+mod check;
 mod names;
 mod process;
 mod session;
@@ -23,7 +24,8 @@ use crate::seam::reach::{Agents, Driving as How, Prices};
 use crate::seam::record::SessionLine;
 use crate::session::lock;
 
-use names::codename;
+pub use check::Asking;
+pub use names::codename;
 use process::Driving;
 use session::{Made, Talk};
 use spec::Spec;

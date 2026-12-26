@@ -24,6 +24,8 @@ use crate::host::Host;
 use crate::hosts::{holding, recorded};
 use crate::places::{Places, atomic_write, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
+use crate::run::epic::Epics;
+use crate::run::parts::epics;
 use crate::runner_link::{Carrier, Link};
 use crate::seam::Failure;
 use crate::seam::reach::{Parts, SystemClock};
@@ -46,6 +48,7 @@ const HOST_LOG: &str = "host.log";
 struct Runner {
     places: Places,
     parts: Parts,
+    epics: Epics,
 }
 
 #[async_trait]
@@ -61,10 +64,10 @@ impl Runs for Runner {
 
     async fn epic(
         &self,
-        _spec: EpicSpec,
-        _outworlder: Arc<dyn Outworlder>,
+        spec: EpicSpec,
+        outworlder: Arc<dyn Outworlder>,
     ) -> Result<Arc<dyn Running>, Failure> {
-        Err(crate::rpc::RpcError::unfinished("epic.start").into())
+        self.epics.epic(spec, outworlder).await
     }
 }
 
@@ -154,6 +157,7 @@ async fn carries(
             records: Arc::new(Making(places.clone())),
             clock: Arc::new(SystemClock),
         },
+        epics: epics(places, workspace, &harnesses),
     };
     let named = workspace.to_string_lossy().into_owned();
     let host = Host::new(places.clone(), &named, slot, Arc::new(runs));
