@@ -36,6 +36,7 @@ mod socket;
 mod speaker;
 mod spending;
 mod starting;
+mod steps;
 mod talk;
 mod there;
 mod tools;
