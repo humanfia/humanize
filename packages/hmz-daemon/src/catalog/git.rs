@@ -695,8 +695,13 @@ pub mod tests {
             assert_eq!(brings(), before, "{name}: of one at work");
             assert!(at.exists(), "{name}: of one at work");
 
+            // What is started here has all that is open here until it runs, whoever starts it.
             drop(works);
-            assert_eq!(brings(), after, "{name}: of one that is gone");
+            let until = std::time::Instant::now() + Duration::from_secs(20);
+            while brings() != after {
+                let is_late = std::time::Instant::now() > until;
+                assert!(!is_late, "{name}: of one that is gone");
+            }
             assert!(!at.exists(), "{name}: of one that is gone");
         }
     }
