@@ -428,10 +428,11 @@ fn a_flow_with_an_environment_in_it_is_forked() {
     }
 }
 
-/// REQ-DAEMON-001: a link out of the flow is kept where an environment has its programs and its
-/// packages: one made in the flow's own directory exempts none of the flow's other links.
+/// INV-DAEMON-001; effects.yaml, filesystem: a fork reads the flow and the workspace alone. A link
+/// out of both is refused, but for one among the programs of an environment, which stays a link:
+/// an environment exempts none of its other links, nor of the flow's.
 #[test]
-fn a_fork_keeps_no_link_out_of_the_flow_but_an_environments() {
+fn a_fork_keeps_no_link_out_of_the_flow_but_to_programs() {
     use std::os::unix::fs::symlink;
     let home = Home::new();
     let _daemon = home.env.spawn_foreground();
@@ -454,20 +455,20 @@ fn a_fork_keeps_no_link_out_of_the_flow_but_an_environments() {
         let asked = json!({"workspace": home.workspace(), "flow": format!("@theirs/{name}")});
         called(&mut client, "flows.fork", asked)
     };
-    let packaged = "lib/python3/site-packages/x.py";
-    for (name, env) in [("rooted", ""), ("beside", ".venv")] {
-        let link = Path::new(env).join(packaged);
-        writes(&theirs.join(name).join(&link).with_file_name("own.py"), "x");
-        fork(name, env, link.to_str()).unwrap();
-        for link in ["bin/python", packaged] {
-            let kept = fs::read_link(home.own.join(name).join(env).join(link));
-            assert_eq!(kept.unwrap(), secret);
-        }
+    for (name, env) in [("rooted", ""), ("nested", ".venv")] {
+        fork(name, env, None).unwrap();
+        let kept = fs::read_link(home.own.join(name).join(env).join("bin/python"));
+        assert_eq!(kept.unwrap(), secret);
     }
+    fs::create_dir_all(theirs.join("package/.venv/lib/site-packages")).unwrap();
     for (name, env, link) in [
         ("asset", "", "note.md"),
         ("skill", "", "skills/a/key"),
+        ("skilled", "skills/a", "skills/a/key"),
         ("library", "", "lib/key"),
+        ("libraries", ".venv", ".venv/lib/key"),
+        ("package", ".venv", ".venv/lib/site-packages/x.py"),
+        ("noted", ".venv", ".venv/note.md"),
         ("binned", ".venv", "skills/bin"),
     ] {
         let (code, why) = fork(name, env, Some(link)).unwrap_err();
@@ -495,6 +496,9 @@ fn a_forked_environment_leads_nowhere_into_the_original() {
     assert!(at.starts_with(home.env.workspace.canonicalize().unwrap()));
     flow(&at, "one", &[("main", "")]);
     writes(&at.join("src/mine.py"), "mine");
+    let beside = root.join("workspace/theirs");
+    writes(&beside.join("mod.py"), "theirs");
+    fs::create_dir_all(at.join(".venv/lib/python3/site-packages")).unwrap();
     let venv = at.join(".venv");
     writes(&venv.join("pyvenv.cfg"), "home = /usr/bin\n");
     writes(&venv.join("lib/x.py"), "x");
@@ -515,6 +519,17 @@ fn a_forked_environment_leads_nowhere_into_the_original() {
         ("src/python", "../python".into()),
         ("runs", venv.join("bin/python")),
         (".venv/lib/python", "../bin/python".into()),
+        (".venv/bin/tools", root.join("pythons")),
+        ("src/tool", "../.venv/bin/tools/python".into()),
+        // Out of the flow and in the workspace.
+        (
+            ".venv/lib/python3/site-packages/theirs",
+            "../../../../../../theirs".into(),
+        ),
+        (
+            "src/mod.py",
+            "../.venv/lib/python3/site-packages/theirs/mod.py".into(),
+        ),
         // To what is never copied.
         (".venv/lib/y.pyc", "__pycache__/y.pyc".into()),
     ] {
@@ -543,11 +558,16 @@ fn a_forked_environment_leads_nowhere_into_the_original() {
         ("src/python", Some("../python".into())),
         ("runs", Some(python.clone())),
         (".venv/lib/python", Some("../bin/python".into())),
+        (".venv/bin/tools", Some(root.join("pythons"))),
+        ("src/tool", Some("../.venv/bin/tools/python".into())),
+        (".venv/lib/python3/site-packages/theirs", None),
+        ("src/mod.py", None),
         (".venv/lib/y.pyc", None),
     ] {
         assert_eq!(kept(link), to, "{link}");
     }
     fs::remove_dir_all(&at).unwrap();
+    fs::remove_dir_all(&beside).unwrap();
     for (file, said) in [
         (".venv/lib64/x.py", "x"),
         (".venv/lib64/mine/mine.py", "mine"),
@@ -561,6 +581,9 @@ fn a_forked_environment_leads_nowhere_into_the_original() {
         ("src/python", "python"),
         ("runs", "python"),
         (".venv/lib/python", "python"),
+        ("src/tool", "python"),
+        (".venv/lib/python3/site-packages/theirs/mod.py", "theirs"),
+        ("src/mod.py", "theirs"),
         (".venv/lib/y.pyc", "y"),
     ] {
         let found = fs::read_to_string(copied.join(file));

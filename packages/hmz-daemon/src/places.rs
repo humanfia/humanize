@@ -228,12 +228,15 @@ fn named(machine: &Path) -> Result<String> {
         .open(&beside)
         .with_context(|| beside.display().to_string())?;
     let name = uuid::Uuid::new_v4().simple().to_string();
-    let linked = writeln!(file, "{name}").and_then(|()| match fs::hard_link(&beside, &at) {
-        Err(why) if why.kind() == ErrorKind::AlreadyExists => Ok(()),
-        said => said,
+    let written = writeln!(file, "{name}").with_context(|| beside.display().to_string());
+    let linked = written.and_then(|()| match fs::hard_link(&beside, &at) {
+        Err(why) if why.kind() != ErrorKind::AlreadyExists => {
+            Err(why).with_context(|| at.display().to_string())
+        }
+        _ => Ok(()),
     });
     let _ = fs::remove_file(&beside);
-    linked.with_context(|| at.display().to_string())?;
+    linked?;
     let said = fs::read_to_string(&at).with_context(|| at.display().to_string())?;
     Ok(said.trim().to_owned())
 }

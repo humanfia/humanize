@@ -394,6 +394,48 @@ fn a_daemon_that_cannot_be_named_says_the_whole_of_why() {
     refused(&mut others[2], why);
 }
 
+/// The same where its name cannot be written down: it says what was being written.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_daemon_whose_name_cannot_be_written_says_to_what() {
+    use std::os::unix::process::CommandExt;
+    let env = IsolatedEnv::new();
+    let mut command = env.cmd();
+    command
+        .arg("run")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: one async-signal-safe call between the fork and the exec.
+    unsafe {
+        command.pre_exec(|| {
+            libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+            Ok(())
+        });
+    }
+    let daemon = started(&env, command);
+    let mut client = RpcClient::connect(&env.sock());
+    // It answers, so what it writes as it starts is written.
+    assert_eq!(
+        client.call("hosts.list", json!({}))["error"]["code"],
+        -32600
+    );
+    // As a disk that is full: no file grows past a few bytes from now on.
+    let few = libc::rlimit {
+        rlim_cur: 8,
+        rlim_max: 8,
+    };
+    let pid = i32::try_from(daemon.0.id()).unwrap();
+    // SAFETY: a plain system call on a process of this test's.
+    let set = unsafe { libc::prlimit(pid, libc::RLIMIT_FSIZE, &few, std::ptr::null_mut()) };
+    assert_eq!(set, 0);
+    let refused = client.hello();
+    let why = refused["error"]["message"].as_str().unwrap();
+    let machine = env.runtime().join("hmz");
+    let begins = format!("Something went wrong here: {}/.name.", machine.display());
+    assert!(why.starts_with(&begins), "{why}");
+    assert!(why.ends_with(".new: File too large (os error 27)"), "{why}");
+}
+
 /// REQ-DAEMON-003: a refusal is replayed as an answer is, another device's key is its own, and a
 /// key the contract does not allow is refused with nothing carried out.
 #[test]
