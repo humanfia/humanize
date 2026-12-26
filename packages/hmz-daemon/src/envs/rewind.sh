@@ -205,12 +205,13 @@ wrote() {
   GIT_INDEX_FILE=$part.whose $git update-index -z --force-remove --stdin <"$part.theirs"
   GIT_INDEX_FILE=$part.whose $git -c core.quotePath=true ls-files -s >"$part.ours"
 }
-# Has both indexes have what the rewind that left $1 wrote where git ignores it now. One whose end is
+# Has both indexes have what the rewind that left $1 wrote and they are without, or it would stay where
+# git ignores it, now or by the rules this one puts back, or where a submodule was. One whose end is
 # not known, as where the machine went down, may have written none of it: it is all spared then.
 disowns() {
   case $1 in *.ended.kept) ;; *) return 0 ;; esac
   for by in "$held" "$seen"; do
-    lists "$by" ls-files -o -i --exclude-standard
+    lists "$by" ls-files -o
     [ "$seen" != "$held" ] || break
   done >"$part.loose"
   wrote "$1" "$part.loose"
@@ -272,7 +273,8 @@ enters() {
   cat "$part.still" >>"$part.others"
 }
 # The submodules that were never made and whose directories have something in them all the same.
-# Git says nothing of that, whether it is ignored or not, so no snapshot has it, and all is spared.
+# Git says nothing of that, whether it is ignored or not, so no snapshot has it, and all is spared:
+# the directory as one, whatever is in it.
 unmade() {
   GIT_INDEX_FILE=$held $git ls-files -s >"$part.raw"
   grep -q '^160000 ' "$part.raw" || return 0
@@ -335,6 +337,7 @@ pipes() {
     ' "$part.odd" >"$part.raw" &&
     awk '{ sub(/^.*\t/, ""); sub(/^"/, ""); sub(/"$/, ""); sub(/^\.\//, ""); print }' "$part.raw"
 }
+sorted() { LC_ALL=C sort -ru "$1"; }
 # As an index has $1, any object will do for what is named to be left alone, and a directory is as
 # a submodule is.
 as_entries='
@@ -386,7 +389,8 @@ if [ -z "$lacks" ]; then
         while (sub("/[^/]*$", "", name)) if (name in unmade) { if (!is_own($0)) print; next }
       }
     ' "$part.unmade" "$part.loose"
-    cat "$part.apart" >>"$part.found"
+    keeps "$part.homes" sorts '!is_own($0) { print $0 "/" }' "$part.unmade"
+    cat "$part.homes" >>"$part.found"
   fi
   # An edit to a file git was told not to look at is in no commit but a snapshot.
   : >"$part.mine"
@@ -417,12 +421,14 @@ if [ -z "$lacks" ]; then
   fi
 
   # By an index of what is here and stays, all that git would remove. It has the directories as few
-  # as they can be, so what is ignored is not gone through.
+  # as they can be, so what is ignored is not gone through; and of two names of which one is within
+  # the other, that other, as it comes last.
+  keeps "$part.spared" sorted "$part.found"
   keeps "$part.stays" awk -v id="$sha" "$as_entries"'
     FILENAME == ARGV[1] { gone[$0]; next }
     FILENAME == ARGV[2] { if (!($0 in gone)) now[$0]; next }
     FILENAME == ARGV[4] || $0 in now { entry($0) }
-  ' "$part.gone" "$part.now" "$part.then" "$part.found"
+  ' "$part.gone" "$part.now" "$part.then" "$part.spared"
   GIT_INDEX_FILE=$part.stay $git $any update-index --index-info <"$part.stays" 2>/dev/null
   keeps "$part.stayed" lists "$part.stay" ls-files
   unnamed=$(awk '
@@ -456,7 +462,7 @@ if [ -z "$lacks" ]; then
     for one in "$@"; do adopts "$one"; done
     cat "$part.again" >>"$part.found"
   fi
-  LC_ALL=C sort -ru "$part.found" >"$part.spared"
+  keeps "$part.spared" sorted "$part.found"
 
   # Of the other files to be there, those that would be written over what $1 names, or below it.
   crosses() {
@@ -523,9 +529,11 @@ fi
 }
 
 # There is nothing to tell the next where nothing is ignored, nor will be: what is written would be by
-# the rules there are, or by a file of them that comes or goes.
+# the rules there are, or by a file of them that comes or goes. But git, whose index is the one there was
+# until the end, says nothing of what is written where that has a submodule.
 GIT_INDEX_FILE=$cleans $git ls-files -c -i --exclude-standard >"$part.raw"
-if [ -s "$part.ignored" ] || [ -s "$part.raw" ] ||
+$git ls-files -s >"$part.linked"
+if [ -s "$part.ignored" ] || [ -s "$part.raw" ] || grep -q '^160000 ' "$part.linked" ||
   cat "$part.then" "$part.now" "$part.status" | grep -qiE '(^|[/ "])\.gitignore"?$'
 then
   { echo "$staged $tree"; cat "$part.ignored"; } >"$part.telling"
