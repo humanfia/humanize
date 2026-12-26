@@ -7,10 +7,14 @@ all it starts inherits.
 
 from __future__ import annotations
 
+import contextlib
+import os
+import signal
 import sys
 from typing import TYPE_CHECKING
 
 from hmz.sdk._internal.reach import daemon
+from tests.support.daemons import of_this_test
 from tests.support.doubles_daemon import hosting
 from tests.support.homes import setting
 
@@ -56,7 +60,8 @@ os.execv({daemon!r}, [{daemon!r}, *sys.argv[1:]])
 def cannot_fence(at: Path) -> None:
     """Has this machine unable to fence from here on.
 
-    Its daemon is ended, and any started after finds neither Landlock nor user namespaces.
+    Its daemon is ended, and the controllers it left; any started after finds neither Landlock
+    nor user namespaces.
 
     Args:
       at: Where the program that starts it so is written.
@@ -71,3 +76,7 @@ def cannot_fence(at: Path) -> None:
     setting("daemon", value=str(program))
     with hosting():
         pass
+    for pid, name in of_this_test(os.environ["XDG_RUNTIME_DIR"]):
+        if name.startswith("coganchor"):
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)

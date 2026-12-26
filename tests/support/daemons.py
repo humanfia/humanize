@@ -95,8 +95,11 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.xfail(strict=True, reason=why))
 
 
-def _of_this_test(runtime: str) -> list[tuple[int, str]]:
-    """Every other process whose runtime directory is this one, and the program each runs."""
+def of_this_test(runtime: str) -> list[tuple[int, str]]:
+    """Every other process whose runtime directory is this one, and the program each runs.
+
+    Read out of `/proc`, and so none but on Linux.
+    """
     mine = f"XDG_RUNTIME_DIR={runtime}".encode()
     found: list[tuple[int, str]] = []
     for one in Path("/proc").glob("[0-9]*"):
@@ -118,7 +121,7 @@ def _daemons_end_with_their_test(
     yield
     if not {"integration", "e2e"} & set(request.path.parts):
         return
-    left = _of_this_test(runtime)
+    left = of_this_test(runtime)
     for pid, _ in left:
         with contextlib.suppress(OSError):
             os.kill(pid, signal.SIGKILL)
