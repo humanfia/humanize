@@ -10,7 +10,7 @@ use tokio::task::spawn_blocking;
 
 use super::finding::{Place, about};
 use super::forking;
-use super::given::{parse_agents, parse_envs};
+use super::given::{EnvSpec, parse_agents, parse_envs};
 use super::known::{HERE, Here, Known};
 use super::naming::{plain, stripped};
 use super::package::{self, Kind};
@@ -23,7 +23,7 @@ use crate::placement::{Nous, holds_flow_env, read_flow_env};
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
-use crate::seam::flow::{Declares, Flows, Found};
+use crate::seam::flow::{Both, Declares, Flows, Found};
 use crate::store::settings::read_settings_json;
 
 /// The coding agents of this machine.
@@ -313,16 +313,41 @@ impl Serving {
         let flow_env = read_flow_env(&known, flow_env).map_err(RpcError::bad_request)?;
         let given = said.get("params").and_then(Value::as_object);
         let given = given.cloned().unwrap_or_default();
-        let described = async {
-            let found = self.flows.find(workspace, flow, None).await?;
-            let both = (self.declares)(workspace).both(&found, given).await?;
-            Ok::<_, Failure>((found, both))
+        let refused = |why: Failure| RpcError::bad_request(why.message);
+        let found = self.flows.find(workspace, flow, None).await;
+        let found = found.map_err(refused)?;
+        let declares = (self.declares)(workspace);
+        let checks = |both| {
+            self.checked_as(
+                workspace,
+                said,
+                admission,
+                (found.clone(), both),
+                flow_env.as_ref(),
+            )
         };
-        let (found, (spec, params)) = described
-            .await
-            .map_err(|why| RpcError::bad_request(why.message))?;
+        if let Some(both) = declares.told(&found, &given).await
+            && let Ok(answer) = checks(both).await
+        {
+            return Ok(answer);
+        }
+        // It may declare otherwise by now for what changed where nobody looks.
+        let both = declares.both(&found, given).await.map_err(refused)?;
+        checks(both).await
+    }
+
+    /// The same, of a flow that declares this.
+    async fn checked_as(
+        &self,
+        workspace: &Path,
+        said: &Map<String, Value>,
+        admission: &dyn Admission,
+        (found, (spec, params)): (Found, Both),
+        flow_env: Option<&EnvSpec>,
+    ) -> Result<Value, RpcError> {
+        let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
         let loaded = (found, spec);
-        if let (Some(role), Some(given)) = (&loaded.1.flow_env, &flow_env) {
+        if let (Some(role), Some(given)) = (&loaded.1.flow_env, flow_env) {
             holds_flow_env(flow, role, given).map_err(RpcError::bad_request)?;
         }
         let start = Start {

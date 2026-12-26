@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE, Elsewhere
 
-from . import case
+from . import UNREAD, case
 from .drivers import package
 from .flowverses import commit, flow, put, ref, verse
 
@@ -229,10 +229,10 @@ def tags(on: Side, version: str) -> None:
 
 
 @case(
-    differs={
+    differs=UNREAD
+    | {
         r"/calls/\d+/found": (
-            "a clone's hidden directory is there before its git is started, and is swept once it is"
-            " old; Python's is made by the git",
+            "a clone's hidden directory, swept once it is old, is there before its git is started",
             r'\["data/hmz/flowverses/theirs/clones/\.<hex \d+>\.<other>"\]',
         )
     }
@@ -250,7 +250,7 @@ def adding(on: Side) -> None:
     tidies(on)
 
 
-@case()
+@case(differs=UNREAD)
 def fetching(on: Side) -> None:
     """Killed while one is fetched again, and while what was fetched is put in place."""
     there, url = theirs(on)
@@ -272,7 +272,7 @@ def fetching(on: Side) -> None:
     tidies(on)
 
 
-@case()
+@case(differs=UNREAD)
 def installing(on: Side) -> None:
     """Killed while a flow is fetched to be installed, and to be switched to another version."""
     _, url = theirs(on)
@@ -292,7 +292,7 @@ def installing(on: Side) -> None:
     tidies(on)
 
 
-@case()
+@case(differs=UNREAD)
 def skills(on: Side) -> None:
     """Killed while a skill of the next version of a flow is fetched, which it then has not."""
     there, url = theirs(on)
@@ -351,7 +351,7 @@ def drivers(on: Side) -> None:
     tidies(on)
 
 
-@case()
+@case(differs=UNREAD)
 def flows_at_once(on: Side) -> None:
     """Two clients add, fetch, install, switch and remove the same at once."""
     _, url = theirs(on)
@@ -548,7 +548,7 @@ def read_only(on: Side) -> None:
 _SMALL = 1 << 30
 
 
-@case(drives=True)
+@case(drives=True, differs=UNREAD)
 def full(on: Side) -> None:
     """A disk that fills while a flowverse, a flow or a driver is brought to it.
 

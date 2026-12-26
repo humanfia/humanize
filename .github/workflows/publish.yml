@@ -772,12 +772,12 @@ jobs:
         include:
           - packages: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web
             after: ""
-          - packages: hmz-drivers hmz-cli
+          - packages: hmz-daemon hmz-cli
             after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web
-          - packages: hmz-daemon
-            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web hmz-drivers hmz-cli
+          - packages: hmz-drivers
+            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web hmz-daemon hmz-cli
           - packages: hmz
-            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web hmz-drivers hmz-cli hmz-daemon
+            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web hmz-daemon hmz-cli hmz-drivers
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
