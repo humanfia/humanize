@@ -158,35 +158,6 @@
     "workspace": "<root>/project"
    },
    "session": "test"
-  },
-  {
-   "error": {
-    "code": -32602,
-    "message": "flows.check takes no task."
-   },
-   "method": "flows.check",
-   "params": {
-    "flow": "@local/one",
-    "task": "t",
-    "workspace": "<root>/project"
-   },
-   "session": "test"
-  },
-  {
-   "error": {
-    "code": -32602,
-    "message": "flows.check takes no task."
-   },
-   "method": "flows.check",
-   "params": {
-    "agents": [
-     "x=claude"
-    ],
-    "flow": "@local/one",
-    "task": "t",
-    "workspace": "<root>/project"
-   },
-   "session": "test"
   }
  ],
  "files": {

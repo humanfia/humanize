@@ -1,0 +1,12 @@
+format = "1"
+type = "harness-driver"
+id = "logger"
+name = "Logger"
+description = "A coding agent that writes a log of each session, for tests."
+
+[exec]
+command = ["python3", "logging_driver.py"]
+
+[driver]
+aliases = ["lgr"]
+agent-mixins = []

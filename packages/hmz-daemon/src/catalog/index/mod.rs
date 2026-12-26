@@ -70,6 +70,17 @@ impl Catalog {
     /// Reads what a flowverse lists, as it was last fetched. The repositories its refs name are
     /// asked for their tags, once to a fetch of it, and nothing else is reached for.
     pub fn index(&self, verse: &Flowverse) -> Index {
+        self.indexed(verse, true)
+    }
+
+    /// Whether a flowverse lists a flow, as far as that is known without asking any repository.
+    pub fn lists(&self, verse: &Flowverse, id: &str) -> bool {
+        let index = self.indexed(verse, false);
+        index.flows.iter().any(|one| one.id == id)
+    }
+
+    /// `ask` where repositories may be asked for the tags that are not known yet.
+    fn indexed(&self, verse: &Flowverse, ask: bool) -> Index {
         if verse.is_mine() {
             let mut skipped = self.held(&verse.at, true).skipped;
             let passed = self.passed_over().into_iter();
@@ -100,7 +111,7 @@ impl Catalog {
         let mut seen = HashMap::<(bool, String), PathBuf>::new();
         // Of a directory of somebody's own, what is written there is not only what is committed.
         let commit = match verse.kind() {
-            "git" => git::standing(&verse.at),
+            "git" if ask => git::standing(&verse.at),
             _ => String::new(),
         };
         for one in found {
@@ -112,7 +123,7 @@ impl Catalog {
                     (listed.kind == DRIVER, listed)
                 }
                 Manifest::Ref(to) => {
-                    let listed = self.referred(&one.at, &to, &mut tags, &mut index.skipped);
+                    let listed = self.referred(&one.at, &to, &mut tags, &mut index.skipped, ask);
                     let Some(listed) = listed else { continue };
                     (to.of == DRIVER, listed)
                 }
@@ -147,6 +158,7 @@ impl Catalog {
         to: &Ref,
         tags: &mut Tags,
         skipped: &mut Vec<Skipped>,
+        ask: bool,
     ) -> Option<Listed> {
         let id = to.source.tail();
         let driver = to.of == DRIVER;
@@ -178,7 +190,7 @@ impl Catalog {
                 }
                 None => {
                     let url = plain(&of.url);
-                    let all = match tags.of(&of.url, true) {
+                    let all = match tags.of(&of.url, ask) {
                         Ok(all) => all,
                         Err(why) => {
                             skipped.push(Skipped::new(at, format!("the tags of {url}: {why}")));
@@ -196,7 +208,7 @@ impl Catalog {
                         }
                     }
                     let listed = versions::listed(&good, prefix(&to.source));
-                    if listed.is_empty() {
+                    if listed.is_empty() && ask {
                         let why = format!("{url} has no tags to install");
                         skipped.push(Skipped::new(at, why));
                         return None;

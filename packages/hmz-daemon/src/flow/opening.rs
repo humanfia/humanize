@@ -13,6 +13,11 @@ use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
 use crate::session::lock;
 
+/// Whether an environment came up and is not what its role asks for.
+fn is_short(why: &Failure) -> bool {
+    ["ResourceUnmet", "CapabilityMissing"].contains(&why.kind.as_str())
+}
+
 /// What an epic runs with, every one of them up.
 pub struct Opened {
     /// The environment of each role that is no pool's.
@@ -33,7 +38,8 @@ impl Epic {
         // All at once: bringing one up may be waiting on a queue.
         let opening = launch.envs.iter().filter_map(|(name, given)| {
             let role = spec.envs.iter().find(|one| one.name == *name)?;
-            Some(async move { Ok::<_, Failure>((name.clone(), self.opened(given, role).await?)) })
+            let opened = self.first_opened(name, given, role);
+            Some(async move { Ok::<_, Failure>((name.clone(), opened.await?)) })
         });
         let envs = try_join_all(opening).await?;
         let flow_env = match (&launch.flow_env, &spec.flow_env) {
@@ -48,7 +54,8 @@ impl Epic {
                     image: None,
                     default_env: None,
                 };
-                Some(self.opened(given, role.as_ref().unwrap_or(&any)).await?)
+                let role = role.as_ref().unwrap_or(&any);
+                Some(self.first_opened("flow_env", given, role).await?)
             }
             (None, Some(role)) => {
                 serves(canonical, role, &*workspace)?;
@@ -64,13 +71,36 @@ impl Epic {
         })
     }
 
+    /// The environment of a role, or, where nobody gave it one and what it was put on falls short
+    /// of what it asks for, the first of the others there are that does not.
+    async fn first_opened(
+        &self,
+        name: &str,
+        given: &str,
+        role: &EnvRole,
+    ) -> Result<Arc<dyn EnvDriver>, Failure> {
+        let others = self.launch.admitted.others.iter();
+        let others = others.filter(|one| one.0 == name).flat_map(|one| &one.1);
+        let mut opened = self.opened(given, role).await;
+        for one in others {
+            match &opened {
+                Err(why) if is_short(why) => opened = self.opened(one, role).await,
+                _ => break,
+            }
+        }
+        opened
+    }
+
     async fn opened(&self, given: &str, role: &EnvRole) -> Result<Arc<dyn EnvDriver>, Failure> {
         let canonical = self.canonical();
         let env = self.opens_for(canonical, given, role).await?;
         lock(&self.brought).push(env.clone());
-        serves(canonical, role, &*env)?;
-        meets(canonical, role, &*env)?;
-        Ok(env)
+        let held = serves(canonical, role, &*env).and_then(|()| meets(canonical, role, &*env));
+        if held.is_err() {
+            lock(&self.brought).retain(|one| !Arc::ptr_eq(one, &env));
+            env.close().await;
+        }
+        held.map(|()| env)
     }
 
     /// What it runs with. Nothing asks before its flow is run.

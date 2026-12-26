@@ -1,0 +1,150 @@
+//! Programs run to their end, for so long at most.
+
+use std::ffi::{OsStr, OsString};
+use std::io::{self, ErrorKind, Read};
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use crate::session::lock;
+
+/// How often a program is asked whether it ended.
+const ASKED: Duration = Duration::from_millis(5);
+
+/// How long what a program that ended wrote is waited for: something it left running may hold
+/// its output open for good.
+const TRAILING: Duration = Duration::from_secs(1);
+
+/// What has git look elsewhere than in the directory it is run in, set where this process was
+/// started in a hook.
+const ELSEWHERE: [&str; 6] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+];
+
+/// One program to run, told nothing on its input.
+pub struct Program(Command);
+
+/// How a program ended, and what it wrote: to its output, then to its errors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ended {
+    Done(Vec<u8>, Vec<u8>),
+    Failed(Vec<u8>, Vec<u8>),
+}
+
+impl Program {
+    pub fn new(program: impl AsRef<OsStr>) -> Self {
+        let mut command = Command::new(program);
+        // A group of its own, so that what it started goes with it.
+        command.process_group(0).stdin(Stdio::null());
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        Self(command)
+    }
+
+    /// Git, run in a directory.
+    pub fn git(at: &Path) -> Self {
+        let git = Self::new("git").args([Path::new("-C"), at]);
+        git.without(&ELSEWHERE)
+    }
+
+    pub fn args(mut self, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Self {
+        self.0.args(args);
+        self
+    }
+
+    pub fn env(mut self, name: &str, value: impl Into<OsString>) -> Self {
+        self.0.env(name, value.into());
+        self
+    }
+
+    /// Runs it without some of the variables this process has.
+    fn without(mut self, names: &[&str]) -> Self {
+        for name in names {
+            self.0.env_remove(name);
+        }
+        self
+    }
+
+    /// Runs it, and kills it with all it started once `most` has passed.
+    pub fn runs(mut self, most: Duration) -> io::Result<Ended> {
+        let until = Instant::now() + most;
+        let mut child = self.0.spawn()?;
+        let group = nix::unistd::Pid::from_raw(child.id().cast_signed());
+        let reads = [reads(child.stdout.take()), reads(child.stderr.take())];
+        let mut ended = child.try_wait()?;
+        while ended.is_none() && Instant::now() < until {
+            std::thread::sleep(ASKED);
+            ended = child.try_wait()?;
+        }
+        let Some(ended) = ended else {
+            let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
+            let _ = child.wait();
+            let why = format!("it took more than {} seconds", most.as_secs());
+            return Err(io::Error::new(ErrorKind::TimedOut, why));
+        };
+        let trails = Instant::now() + TRAILING;
+        while reads.iter().any(|(_, one)| !one.is_finished()) && Instant::now() < trails {
+            std::thread::sleep(ASKED);
+        }
+        let [output, errors] = reads.map(|(said, _)| std::mem::take(&mut *lock(&said)));
+        Ok(if ended.success() {
+            Ended::Done(output, errors)
+        } else {
+            Ended::Failed(output, errors)
+        })
+    }
+}
+
+/// Reads a pipe to its end, or for as long as somebody holds it open.
+fn reads(pipe: Option<impl Read + Send + 'static>) -> (Arc<Mutex<Vec<u8>>>, JoinHandle<()>) {
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let kept = said.clone();
+    let reading = std::thread::spawn(move || {
+        let Some(mut pipe) = pipe else { return };
+        let mut some = [0; 64 * 1024];
+        loop {
+            match pipe.read(&mut some) {
+                Ok(0) => return,
+                Ok(many) => lock(&kept).extend_from_slice(&some[..many]),
+                Err(why) if why.kind() == ErrorKind::Interrupted => {}
+                Err(_) => return,
+            }
+        }
+    });
+    (said, reading)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sh(said: &str) -> Program {
+        Program::new("/bin/sh").args(["-c", said])
+    }
+
+    #[test]
+    fn a_program_is_run_for_so_long_at_most() {
+        let long = Duration::from_secs(30);
+        let said = sh("echo $A; echo no >&2").env("A", "yes").runs(long);
+        let expected = Ended::Done(b"yes\n".to_vec(), b"no\n".to_vec());
+        assert_eq!(said.unwrap(), expected);
+        let failed = sh("exit 3").runs(long).unwrap();
+        assert_eq!(failed, Ended::Failed(Vec::new(), Vec::new()));
+        assert!(Program::new("/no/such").runs(long).is_err());
+        let began = Instant::now();
+        // What it started holds its output open, and goes with it.
+        let late = sh("sleep 60 & sleep 60").runs(Duration::from_millis(100));
+        assert_eq!(late.unwrap_err().kind(), ErrorKind::TimedOut);
+        // One that ended is not waited for by what it left running.
+        let left = sh("echo yes; sleep 60 &").runs(long);
+        assert_eq!(left.unwrap(), Ended::Done(b"yes\n".to_vec(), Vec::new()));
+        assert!(began.elapsed() < Duration::from_secs(20));
+    }
+}

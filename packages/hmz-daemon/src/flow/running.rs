@@ -141,7 +141,11 @@ impl Flowing {
     /// the flow made of that.
     fn uncounted(&self) -> Option<Failure> {
         let epic = &self.epic;
-        let cost = epic.launch.budget.cost.filter(|one| one.most.is_finite())?;
+        let cost = epic
+            .launch
+            .may_spend()
+            .cost
+            .filter(|one| one.most.is_finite())?;
         if epic.strict == Counting::Unknown || epic.usage().counting >= epic.strict {
             return None;
         }
@@ -331,7 +335,7 @@ impl Running for Flowing {
     }
 
     fn budget(&self) -> Option<Value> {
-        Some(self.epic.launch.admitted.budgets[1].clone())
+        Some(self.epic.launch.told())
     }
 
     fn usage(&self) -> Usage {

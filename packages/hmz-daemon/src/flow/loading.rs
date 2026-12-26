@@ -48,15 +48,11 @@ impl Epics {
     ) -> Result<Vec<(String, Vec<Arc<dyn AgentDriver>>)>, Failure> {
         let spec = &launch.spec;
         // Told before anything it runs is asked what it costs.
-        let strictness = launch
-            .strictly_capped
-            .then_some(if launch.admitted.accounted {
-                Strictness::Accounted
-            } else {
-                Strictness::Exact
-            });
+        let admitted = &launch.admitted;
         let driving = Driving {
-            strictness,
+            strictness: Some(admitted.cap.level).filter(|_| launch.strictly_capped),
+            nous: admitted.nous.clone(),
+            prices: Some(admitted.prices.clone()),
             ..Driving::default()
         };
         let mut agents = Vec::new();

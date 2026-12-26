@@ -18,6 +18,13 @@ _OWN = {
         "Humanize's own drivers are in the package of each side"
     ),
 }
+#: What the listings of harness drivers differ in besides.
+_LOADED = _OWN | {
+    r"/calls/\d+/result/((harness_drivers/\d+|touched)/)?error": (
+        "why a driver does not load is said by its process, which has no exception's name first"
+    ),
+    r"/calls/3/result/at": "one of Humanize's own is asked for by its id",
+}
 
 
 def package(
@@ -88,9 +95,7 @@ def refusals(on: Side) -> None:
     client.call("envdrivers.get", id="none")
 
 
-@case(
-    drives=True, differs=_OWN, due="the driver host, which says whether a driver loads"
-)
+@case(drives=True, differs=_LOADED)
 def harness(on: Side) -> None:
     """One harness driver whose code raises, among Humanize's own."""
     one = on.root / "one"
