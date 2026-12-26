@@ -500,10 +500,11 @@ fn a_scan_asks_every_account_of_every_harness_here() {
         json!(["one/a", "one@work/said", "two/b:x:auto"])
     );
     let failed = found["failed"].as_array().unwrap();
-    assert_eq!(
-        (failed.len(), &failed[0]["cli"], &failed[0]["account"]),
-        (1, &json!("one"), &json!("work"))
-    );
+    let why = failed[0]["why"].as_str().unwrap();
+    assert!(why.ends_with("*** is no key"), "{why}");
+    let expected = json!([{"cli": "one", "account": "work", "why": why}]);
+    assert_eq!(found["failed"], expected);
+    assert_eq!(found["scanning"], false);
     assert!(!found.to_string().contains("hush-hush"));
 
     // One whose program, or whose driver's own needs, are not here is not asked.
@@ -538,6 +539,15 @@ fn scans_wait_for_the_one_going() {
     assert_eq!(client.does("nous.list", json!({}))["scanning"], false);
 }
 
+/// Has what a harness runs be known to have been asked at `asked`.
+fn keeps(env: &IsolatedEnv, cli: &str, asked: &str) {
+    let at = env.runtime().join("hmz/models").join(cli);
+    std::fs::create_dir_all(&at).unwrap();
+    std::fs::set_permissions(env.runtime().join("hmz"), PermissionsExt::from_mode(0o700)).unwrap();
+    let said = json!({"asked": asked, "models": []});
+    std::fs::write(at.join("_local.json"), said.to_string()).unwrap();
+}
+
 /// REQ-DAEMON-045: a daemon asks, as it starts, what was never asked or too long ago, and answers
 /// its calls meanwhile.
 #[test]
@@ -551,16 +561,8 @@ fn a_daemon_that_starts_asks_what_is_stale() {
         driver.says("models.json", &models);
     }
     std::fs::write(new.0.join(".wait"), "").unwrap();
-    let keeps = |cli: &str, asked: &str| {
-        let at = env.runtime().join("hmz/models").join(cli);
-        std::fs::create_dir_all(&at).unwrap();
-        std::fs::set_permissions(env.runtime().join("hmz"), PermissionsExt::from_mode(0o700))
-            .unwrap();
-        let said = json!({"asked": asked, "models": []});
-        std::fs::write(at.join("_local.json"), said.to_string()).unwrap();
-    };
-    keeps("one", "2020-01-01T00:00:00Z");
-    keeps("two", "2999-01-01T00:00:00Z");
+    keeps(&env, "one", "2020-01-01T00:00:00Z");
+    keeps(&env, "two", "2999-01-01T00:00:00Z");
     let _daemon = daemon(&env);
     let until = Instant::now() + Duration::from_secs(5);
     while new.asked("models.list").is_empty() {
@@ -582,15 +584,41 @@ fn a_daemon_that_starts_asks_what_is_stale() {
     assert_eq!(listed["concrete"], json!(["new/m", "one/m"]));
 }
 
+/// REQ-DAEMON-045 (No network): told not to, a daemon that starts asks no harness for its models,
+/// which a scan that is asked for does all the same.
+#[test]
+fn req_daemon_045_a_daemon_told_not_to_asks_nobody() {
+    let env = IsolatedEnv::new();
+    let one = Driver::install(&env, "one", 1, &[], json!({}));
+    one.says("models.json", &json!({"": [{"name": "m", "efforts": []}]}));
+    settings(&env, "");
+    let _daemon = daemon(&env);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        assert_eq!(client.does("nous.list", json!({}))["scanning"], false);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(one.asked("models.list").is_empty());
+    let found = client.does("nous.scan", json!({}));
+    assert_eq!(found["concrete"], json!(["one/m"]));
+}
+
 /// `nous.scan`: the asking of a daemon that starts is no scan of everything, which one asked for
 /// meanwhile still is.
 #[test]
 fn a_scan_asked_for_while_the_stale_are_asks_everyone_after() {
     let env = IsolatedEnv::new();
     let one = Driver::install(&env, "one", 1, &[], json!({}));
+    let two = Driver::install(&env, "two", 2, &[], json!({}));
     let models = json!({"": [{"name": "m", "efforts": []}]});
-    one.says("models.json", &models);
+    for driver in [&one, &two] {
+        driver.says("models.json", &models);
+    }
     std::fs::write(one.0.join(".wait"), "").unwrap();
+    // One the daemon passes over as it starts, its answer being fresh.
+    keeps(&env, "two", "2999-01-01T00:00:00Z");
     let _daemon = daemon(&env);
     let until = Instant::now() + Duration::from_secs(5);
     while one.asked("models.list").is_empty() {
@@ -605,7 +633,9 @@ fn a_scan_asked_for_while_the_stale_are_asks_everyone_after() {
     let found = scan.join().unwrap();
     assert_eq!(
         (&found["failed"], &found["concrete"]),
-        (&json!([]), &json!(["one/m"]))
+        (&json!([]), &json!(["one/m", "two/m"]))
     );
+    assert_eq!(found["scanning"], false);
     assert_eq!(one.asked("models.list").len(), 2);
+    assert_eq!(two.asked("models.list").len(), 1);
 }

@@ -298,6 +298,25 @@ fn kept_agents_are_read_alike() {
     });
 }
 
+/// How settings keep an agent whose model holds a colon, a slash or a space, or says no effort.
+#[test]
+fn an_agent_is_kept_with_its_whole_model() {
+    let machine = Machine::new();
+    for (said, kept) in [
+        ("claude/a:b-", Some("claude/a:b-:auto")),
+        (
+            "claude/provider/model:7",
+            Some("claude/provider/model:7:auto"),
+        ),
+        ("claude/m: ", Some("claude/m:auto")),
+        ("claude/m:high", Some("claude/m:high")),
+        ("", None),
+        ("2fast", None),
+    ] {
+        assert_eq!(given::kept_agent(&machine, said).as_deref(), kept, "{said}");
+    }
+}
+
 #[test]
 fn kept_environments_are_respelled_alike() {
     let saved =
