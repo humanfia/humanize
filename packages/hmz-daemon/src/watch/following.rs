@@ -123,14 +123,11 @@ impl Following {
         tokio::spawn(async move {
             loop {
                 let over = tokio::time::timeout(EVERY, counting.over.cancelled()).await;
-                // Once more as it ends, for what the last turn wrote on its way out.
                 if over.is_ok() {
-                    tally.asks_again();
+                    // Once more, for what the last turn wrote on its way out.
+                    return tally.ends(&*logs, &counting.bill, mono).await;
                 }
                 tally.reads(&*logs, &counting.bill, mono).await;
-                if over.is_ok() {
-                    return;
-                }
             }
         });
     }
@@ -317,6 +314,10 @@ fn spends(state: &mut State, said: &Value, agent: &str, session: Option<&str>, n
         lock(&state.bill).told(&model, count, kinds, now);
     }
 }
+
+#[cfg(test)]
+#[path = "failing_tests.rs"]
+mod failing;
 
 #[cfg(test)]
 #[path = "following_tests.rs"]
