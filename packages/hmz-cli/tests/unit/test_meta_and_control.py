@@ -124,6 +124,19 @@ def test_doctor_fails_a_storage_directory_that_cannot_be_written(
 
 
 @pytest.mark.usefixtures("controller")
+@pytest.mark.parametrize("kind", ["data", "run"])
+def test_doctor_fails_a_storage_directory_that_leads_nowhere(
+    kind: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    at = tmp_path / kind / "hmz"
+    at.parent.mkdir(exist_ok=True)
+    at.symlink_to(tmp_path / "gone")
+    storage = _checks(capsys, status=1)["storage"]
+    assert storage["status"] == "fail"
+    assert str(at) in storage["summary"]
+
+
+@pytest.mark.usefixtures("controller")
 def test_doctor_warns_of_a_storage_directory_others_can_write(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
