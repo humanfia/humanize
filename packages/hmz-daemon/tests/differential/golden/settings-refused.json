@@ -2476,7 +2476,7 @@
  ],
  "files": {
   "config/hmz/settings.toml": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[workspaces.\"/other\"]  # somebody else's\nflow = \"x\"\n\n[backup]\ndefaults = [\"box\", \"none\", \"box\"]\n[[backup.targets]]\nname = \"box\"\nurl = \"https://me:pass@git.example/a\"   # mine\npolicies = [\"end\", \"end\"]\n[[backup.targets]]\nname = \"not one word\"\nurl = \"u\"\n[[backup.targets]]\nname = \"often\"\nurl = \" git@host:x \"\nevery = 5\n\n[[ice_servers]]\nurls = [\"turn:a\", \"stun:b\"]\nusername = \"u\"\ncredential = \"secret\"\n[[ice_servers]]\nurls = \"stun:c\"\n\n[notifications]\nkinds.done = false\nsystem = \"no\"\n\n[tui]\ntheme = \"nord\"\nappearance = \"sideways\"\nextra = 1\n"
   }
  },

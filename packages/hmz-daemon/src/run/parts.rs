@@ -17,6 +17,7 @@ use crate::accounts::Accounts;
 use crate::api::{DaemonApp, Part};
 use crate::catalogue::PriceList;
 use crate::flow::{self, Declaring};
+use crate::flow_names::finding::Finding;
 use crate::flow_names::serving::Serving;
 use crate::harness::{Asking, Harnesses, Means};
 use crate::nous::reading::Reader;
@@ -43,7 +44,7 @@ impl Shelf {
         let accounts = Arc::new(Accounts::over(places.clone()));
         Self {
             places: places.clone(),
-            flows: Serving::new(places).flows,
+            flows: Arc::new(Finding::new(places)),
             nous: Arc::new(Reader::over(accounts.clone(), Arc::new(SystemClock))),
             accounts,
             prices: PriceList::new(places.clone(), Arc::new(SystemClock)),

@@ -87,12 +87,15 @@ mod tests {
             [clis.whole]
             command = ["whole", "acp"]
             hosts = ["api.example.com"]
+            [clis.slip]
+            command = ["x"]
+            hots = "y"
             [clis.typo]
             command = ["x"]
-            hots = ["y"]
+            colour = ["y"]
             [clis.host]
             command = ["x"]
-            hosts = "y"
+            hosts = 3
         "#;
         std::fs::write(&at, said).unwrap();
         let read = |name: &str| added(&places, name);
@@ -100,6 +103,8 @@ mod tests {
         assert_eq!(read("mine"), words(&["my-agent", "--acp"]));
         assert_eq!(read("whole"), words(&["whole", "acp"]));
         assert_eq!(read("other"), Ok(None));
+        // What has one obvious fix is read as fixed.
+        assert_eq!(read("slip"), words(&["x"]));
         for (name, why) in [
             ("word", "command must be a list"),
             ("none", "command must be a non-empty list"),
@@ -113,7 +118,7 @@ mod tests {
             ),
             (
                 "typo",
-                "unknown key 'hots'; expected command, hosts and state",
+                "unknown key 'colour'; expected command, hosts and state",
             ),
             ("host", "hosts must be a list"),
         ] {

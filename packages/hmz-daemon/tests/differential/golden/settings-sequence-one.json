@@ -576,7 +576,7 @@
    "text": ""
   },
   "config/hmz/settings.toml": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\nspelling = 2\nice_servers = []\nharness_sessions = false\ndetails = false\nai_chan = \"claude/opus:max\"\n\n[machines.ssh.lab]\nhost = \"lab.example\"\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n\n[workspaces.\"<root>/project/d e\".chat]\nagent = \"claude@work/x:high\"\n\n[notifications]\nsystem = false\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n"
   }
  },

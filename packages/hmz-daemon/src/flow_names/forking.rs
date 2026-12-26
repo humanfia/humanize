@@ -173,7 +173,8 @@ impl Copying {
                     continue;
                 }
                 SFlag::S_IFLNK => {
-                    real = fs::canonicalize(&real)?;
+                    real = fs::canonicalize(&real)
+                        .map_err(|why| refused(&format!("leads nowhere: {why}")))?;
                     let within = real.strip_prefix(&self.root);
                     self.opened(within.map_err(|_| refused("is a link out of the flow"))?)
                 }
