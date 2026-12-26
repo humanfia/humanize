@@ -224,8 +224,8 @@ async fn an_epic_to_pick_up_is_refused_with_what_it_is() {
 
 /// Each of the agents a role of several is given is held to what the role asks, and one that has
 /// no shell may have a role whose tools need none.
-#[test]
-fn every_agent_of_a_role_is_held_to_what_it_asks() {
+#[tokio::test]
+async fn every_agent_of_a_role_is_held_to_what_it_asks() {
     let tool = |mode: &str| json!([{"name": "t", "about": "", "mode": mode}]);
     let of = |more: &Value| {
         let mut spec = bench().flows[1].clone();
@@ -237,7 +237,7 @@ fn every_agent_of_a_role_is_held_to_what_it_asks() {
         spec
     };
     let home = Home::new();
-    let given = |more: &Value, all: [&str; 2]| {
+    let given = async |more: &Value, all: [&str; 2]| {
         let binding = Binding {
             workspace: home.work(),
             named: "many",
@@ -247,7 +247,8 @@ fn every_agent_of_a_role_is_held_to_what_it_asks() {
             accounts: &*home.bench,
             machines: &Machines::default(),
         };
-        binding.agents(json!({"crew": all}).as_object().unwrap())
+        let agents = json!({"crew": all});
+        binding.agents(agents.as_object().unwrap()).await
     };
     for (more, good, bad, says) in [
         (
@@ -269,14 +270,16 @@ fn every_agent_of_a_role_is_held_to_what_it_asks() {
             "has no shell",
         ),
     ] {
-        given(&more, [good, good]).unwrap();
+        given(&more, [good, good]).await.unwrap();
         for all in [[good, bad], [bad, good]] {
-            let why = given(&more, all).unwrap_err();
+            let why = given(&more, all).await.unwrap_err();
             assert_eq!(why.code, Some(409));
             assert!(why.message.contains(says), "{why}");
         }
     }
-    given(&json!({"tools": tool("mcp")}), ["litellm/m", "claude/m"]).unwrap();
+    given(&json!({"tools": tool("mcp")}), ["litellm/m", "claude/m"])
+        .await
+        .unwrap();
 }
 
 /// A flow kept on another machine is left to the host to check, once it has fetched it.

@@ -1,6 +1,7 @@
 use super::*;
 use crate::catalog::index::{Index, Listed};
 use crate::catalog::installing::{Installed, RECORD, recorded};
+use crate::catalog::verses::TAGS;
 use crate::plugins::Kind;
 
 fn index(held: &Fixture) -> Index {
@@ -116,6 +117,10 @@ fn a_repository_is_asked_for_its_tags_once_a_fetch() {
             .map(|one| one.why)
             .collect::<Vec<_>>()
     };
+    // Nobody is asked only to say that a flow is listed.
+    let verse = held.catalog.flowverse("theirs").unwrap();
+    assert!(held.catalog.lists(&verse, "x") && !held.catalog.lists(&verse, "y"));
+    assert!(!held.catalog.kept("theirs").join(TAGS).exists());
     let first = whys(index(&held));
     assert!(
         first[0].starts_with("the tags of file:///nowhere/gone: "),
@@ -347,6 +352,86 @@ fn a_flow_is_not_switched_to_another_source() {
     refused(held.catalog.install("@theirs/x", ""), "no usable source");
     assert!(held.catalog.uninstall("@theirs/x").unwrap());
     held.catalog.install("@theirs/x", "").unwrap();
+}
+
+/// The directory of a flow installed out of `theirs` at `v1.0.0`, with the record it was given.
+fn installs(held: &Fixture, id: &str, url: &str, commit: &str) -> (PathBuf, Installed) {
+    let at = held.catalog.kept("theirs").join("installed").join(id);
+    flow(&at, id);
+    let record = Installed {
+        verse: "theirs".into(),
+        id: id.into(),
+        version: "v1.0.0".into(),
+        commit: commit.into(),
+        url: url.into(),
+        path: String::new(),
+        skills: Default::default(),
+    };
+    fs::write(at.join(RECORD), serde_json::to_vec(&record).unwrap()).unwrap();
+    (at, record)
+}
+
+/// Each installed flow is told of by itself, and one that somebody else signs in at is of the
+/// same source. No repository named here is there to be asked.
+#[test]
+fn one_flow_of_another_source_hides_no_update_of_the_rest() {
+    let held = Fixture::new();
+    let theirs = held.theirs();
+    let commit = "a".repeat(40);
+    let mut tags = serde_json::Map::new();
+    for id in ["moved", "odd", "x"] {
+        let url = format!("https://second@127.0.0.1:1/{id}");
+        refers(&theirs.join(id), &format!("git+{url}"), "flow");
+        let all = serde_json::json!({ "tags": [["v1.0.0", commit], ["v1.1.0", commit]] });
+        tags.insert(url, all);
+    }
+    let kept = held.catalog.kept("theirs");
+    installs(&held, "moved", "git+https://127.0.0.1:1/before", &commit);
+    installs(&held, "odd", "./flows", &commit);
+    let url = "git+https://first@127.0.0.1:1/x";
+    let (_, x) = installs(&held, "x", url, &commit);
+    let tags = serde_json::to_vec(&tags).unwrap();
+    fs::write(kept.join(TAGS), tags).unwrap();
+    let updates: Vec<(String, String)> = held
+        .catalog
+        .updates()
+        .into_iter()
+        .map(|one| (one.installed.called(), one.version))
+        .collect();
+    assert_eq!(updates, [("@theirs/x".to_owned(), "v1.1.0".to_owned())]);
+    // The version there is already is not fetched, and another is.
+    let install = |version: &str| held.catalog.install("@theirs/x", version);
+    assert_eq!(install("v1.0.0").unwrap(), x);
+    let why = format!("https://***@127.0.0.1:1/x@{commit} could not be fetched: ");
+    refused(install("v1.1.0"), &why);
+    assert_eq!(held.catalog.installed().len(), 3);
+}
+
+/// What does not say that it is a flow installed there is none, as one made by hand.
+#[test]
+fn a_record_that_is_of_no_flow_there_is_no_install() {
+    let held = Fixture::new();
+    held.theirs();
+    let url = held.at("theirs").display().to_string();
+    let (at, record) = installs(&held, "x", &url, "");
+    assert_eq!(held.catalog.installed(), std::slice::from_ref(&record));
+    let of = |verse: &str, id: &str| Installed {
+        verse: verse.into(),
+        id: id.into(),
+        ..record.clone()
+    };
+    let said = |one: &Installed| serde_json::to_vec(one).unwrap();
+    for text in [
+        b"{".to_vec(),
+        b"{\"id\": \"x\"}".to_vec(),
+        said(&of("others", "x")),
+        said(&of("theirs", "y")),
+    ] {
+        fs::write(at.join(RECORD), &text).unwrap();
+        let text = String::from_utf8(text).unwrap();
+        assert!(held.catalog.installed().is_empty(), "{text}");
+        assert!(held.catalog.updates().is_empty(), "{text}");
+    }
 }
 
 #[test]

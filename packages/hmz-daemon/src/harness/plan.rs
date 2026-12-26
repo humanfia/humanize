@@ -35,6 +35,12 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The harness by its driver's id, which is what a flow is told: that of the protocol for one
+    /// added by hand.
+    pub fn id(&self) -> &str {
+        &self.plugin.manifest.id
+    }
+
     fn words(&self, name: &str) -> Option<BTreeSet<String>> {
         let said = self.plugin.manifest.words(name)?;
         Some(said.into_iter().map(str::to_owned).collect())
@@ -147,8 +153,9 @@ impl Who {
 
     /// The route made out: this agent's own, another, or None where nothing here can take a turn
     /// there.
-    pub fn plan(&self, route: &Route) -> Option<Arc<Plan>> {
-        let (plugin, command, harness) = self.harnesses.finds(&route.harness).ok()??;
+    pub async fn plan(&self, route: &Route) -> Option<Arc<Plan>> {
+        let found = self.harnesses.finds(&route.harness).await;
+        let (plugin, command, harness) = found.ok()??;
         let route = Route {
             harness,
             ..route.clone()
@@ -188,8 +195,8 @@ impl Who {
     }
 
     async fn profile(&self, of: &Plan) -> Option<Profile> {
-        let driving = self.harnesses.driving(&of.plugin).await.ok()?;
-        Some(driving.info().await.ok()?.profile.clone())
+        let info = self.harnesses.info(&of.plugin).await?;
+        Some(info.profile.clone())
     }
 
     /// The agent as a harness driver is told of it, at a route, a model and a rung.

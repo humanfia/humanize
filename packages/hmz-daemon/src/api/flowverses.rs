@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
-use tokio_util::sync::CancellationToken;
 
 use super::{Ask, DaemonApp, workspace};
 use crate::catalog::index::Listed;
@@ -14,6 +13,7 @@ use crate::catalog::program::{during, wanted};
 use crate::catalog::scan::Skipped;
 use crate::catalog::verses::Flowverse;
 use crate::catalog::{Catalog, offloaded};
+use crate::going::Going;
 use crate::rpc::{RpcError, RpcResult};
 
 methods! {
@@ -130,12 +130,13 @@ async fn changed(
     does: impl FnOnce(&Catalog) -> Result<Value, String> + Send + 'static,
 ) -> RpcResult {
     let catalog = catalog(ask)?;
+    let stopping = ask.app.part::<Going>().stopping();
     let done = offloaded(&ask.cancelled, move || {
         let Value::Object(mut said) = does(&catalog)? else {
             unreachable!("every change says an object");
         };
         // The change is made, so that it is answered in full, whoever gave the call up by now.
-        said.extend(during(CancellationToken::new(), || listed(&catalog)));
+        said.extend(during(stopping, || listed(&catalog)));
         Ok(Value::Object(said))
     });
     done.await.map_err(|why| unmade(ask, why))

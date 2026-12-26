@@ -13,7 +13,6 @@ use tokio::runtime::Handle;
 
 use super::failing::failure;
 use super::scan;
-use crate::places::atomic_write;
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -263,6 +262,22 @@ struct Writing {
     lost: String,
 }
 
+/// Writes a file whole, read by whom the umask lets, as every other of an epic is.
+fn written(at: &Path, held: &[u8]) -> io::Result<()> {
+    let beside = format!(".{RESUME}.{}.hmz-tmp", uuid::Uuid::new_v4().simple());
+    let beside = at.with_file_name(beside);
+    let made = File::create_new(&beside)
+        .and_then(|mut to| {
+            to.write_all(held)?;
+            to.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&beside, at));
+    if made.is_err() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    made
+}
+
 fn synced(directory: &Path) -> io::Result<()> {
     File::open(directory)?.sync_all()
 }
@@ -272,7 +287,7 @@ impl Journal {
     pub fn open(epic: &Path, past: Option<&Past>) -> io::Result<Arc<Self>> {
         let path = epic.join(RESUME);
         let held = format!("{HEADER}\n{}", past.map_or(String::new(), Past::compacted));
-        atomic_write(&path, held.as_bytes(), 0o600).map_err(io::Error::other)?;
+        written(&path, held.as_bytes())?;
         synced(epic)?;
         let file = OpenOptions::new().append(true).open(&path)?;
         Ok(Arc::new_cyclic(|me| Self {
@@ -422,6 +437,8 @@ fn strerror(why: &io::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     /// What is no state of a flow is on disk soon after, though the flow sets none: a process
@@ -444,6 +461,20 @@ mod tests {
         written.expect("it is written though nothing else is");
         let past = Past::read(&read()).unwrap();
         assert_eq!(past.call(1).unwrap().notes.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_journal_is_read_by_whom_the_umask_lets() {
+        let at = tempfile::tempdir().unwrap();
+        Journal::open(at.path(), None).unwrap().close();
+        File::create(at.path().join("other")).unwrap();
+        let mode = |name: &str| {
+            let of = std::fs::metadata(at.path().join(name)).unwrap();
+            of.permissions().mode() & 0o777
+        };
+        assert_eq!(mode(RESUME), mode("other"));
+        let left = std::fs::read_dir(at.path()).unwrap();
+        assert_eq!(left.count(), 2, "nothing is left beside it");
     }
 
     /// REQ-FLOW-023: a journal that cannot be written.

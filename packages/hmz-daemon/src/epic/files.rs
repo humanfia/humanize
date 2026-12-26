@@ -25,7 +25,7 @@ pub fn strerror(why: &io::Error) -> String {
 }
 
 /// An error as Python says it whole, the file it is of after it.
-pub(super) fn whole(why: &io::Error, at: &Path) -> String {
+pub fn whole(why: &io::Error, at: &Path) -> String {
     match why.raw_os_error() {
         Some(number) => {
             let at = quoted(&at.to_string_lossy());

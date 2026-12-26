@@ -77,6 +77,87 @@ fn req_daemon_028_an_epic_ends_as_its_flow_does() {
     leaves(&env, &mut client);
 }
 
+/// REQ-DAEMON-012: an epic runs on a CLI somebody added, which its records have under its own name
+/// and its flow under the harness of the protocol it speaks; and what it kept is gone on with by
+/// the epic that picks it up.
+#[test]
+fn an_epic_runs_on_a_cli_somebody_added() {
+    let env = IsolatedEnv::new();
+    let clis = "[clis]\nmine = [\"mine\", \"--acp\"]\n";
+    common::drivers::settings(&env, clis);
+    let mut given = tasked(&env, &json!(null), "raise");
+    given["agents"]["worker"] = json!("mine/m");
+    let (at, drivers) = (
+        env.workspace.join("tasked"),
+        env.data.join("hmz/harnessdrivers"),
+    );
+    std::fs::rename(drivers.join("double"), drivers.join("acp")).unwrap();
+    let manifest = drivers.join("acp/hmz.toml");
+    let said = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&manifest, said.replace("id = \"double\"", "id = \"acp\"")).unwrap();
+    let reads = |at: PathBuf| std::fs::read_to_string(at).unwrap();
+    let spec = reads(at.join("spec.json"));
+    let spec = spec.replace("\"resumable\":false", "\"resumable\":true");
+    std::fs::write(at.join("spec.json"), spec).unwrap();
+    for mark in ["efforts", "keeps"] {
+        std::fs::write(at.join(mark), "").unwrap();
+    }
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let workspace = env.workspace.to_string_lossy().into_owned();
+    given["sub"] = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
+    let mut runs = |given: &Value| {
+        let number = client.does("epic.start", given.clone())["run"].clone();
+        let epic = loop {
+            let run = hears(&mut client, "run");
+            if run["run"] == number
+                && let Some(name) = run["epic"].as_str().filter(|one| !one.is_empty())
+            {
+                break name.to_owned();
+            }
+        };
+        (epic, hears(&mut client, "ended")["how"].clone())
+    };
+    let json = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+    let kept_under = |epic: &str, name: &str| {
+        let all = std::fs::read_dir(env.data.join("hmz/epics")).unwrap();
+        let mut all = all.map(|one| one.unwrap().path().join(epic).join(name));
+        reads(all.find(|one| one.is_file()).unwrap())
+    };
+
+    let (first, how) = runs(&given);
+    assert_eq!(how, "crashed");
+    let journal = kept_under(&first, "resume.jsonl");
+    let session = journal.lines().map(json);
+    let mut session = session.filter(|one| one["t"] == "session");
+    let session = session.next_back().unwrap();
+    assert_eq!(session["harness"], "acp", "{session}");
+    let began = &record(&env, &first)[0];
+    assert_eq!(began["agents"][0]["backend"], "mine", "{began}");
+    let agent = json(&reads(at.join("agent.json")));
+    assert_eq!(agent["harness"], "acp", "{agent}");
+    let refused = json(&reads(at.join("effort.json")));
+    let why = "worker: no per-turn reasoning effort";
+    assert_eq!(refused["error"]["message"], why, "{refused}");
+    let kept = json(&reads(at.join("kept.json")));
+    assert_eq!(kept["harness"], "acp", "{kept}");
+
+    (given["task"], given["resume"]) = (json!("return"), json!(first));
+    let (second, how) = runs(&given);
+    assert_eq!(how, "done", "{:?}", record(&env, &second));
+    let heard = reads(drivers.join("acp/heard.jsonl"));
+    let opened = heard.lines().map(json);
+    let mut opened = opened.filter(|one| one["method"] == "session.open");
+    let opened = opened.next_back().unwrap()["params"].clone();
+    assert_eq!(opened["agent"]["harness"], "mine");
+    assert_eq!(
+        (&opened["carry_on"]["harness"], &opened["carry_on"]["id"]),
+        (&json!("mine"), &kept["id"])
+    );
+    leaves(&env, &mut client);
+}
+
 /// REQ-DAEMON-014: a flow is loaded once by the daemon that checks its start and once by the
 /// runner, which runs it in the worker that said what it declares.
 #[test]
