@@ -5,7 +5,7 @@ description: "Find your way around `hmz`, the full-screen terminal interface: it
 
 # The terminal interface
 
-Run `hmz` in a project folder to open the terminal interface. It opens on a new chat with the folder's last agent. You do everything from one prompt: type a line to talk, or type a `/` command to open a menu.
+Run `hmz tui` in a project folder to open the terminal interface, which [installing `hmz[tui]`](install.md#install-the-cli) installs. It opens on a new chat with the folder's last agent. You do everything from one prompt: type a line to talk, or type a `/` command to open a menu.
 
 ![The terminal interface as it opens: the banner, an agent line above the prompt, and the status line with its key hints](/shots/user-terminal-home.svg)
 
