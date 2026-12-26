@@ -5,7 +5,7 @@
 mod common;
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
@@ -104,21 +104,22 @@ impl Drop for Detached {
 
 /// `daemon --ready-fd N`: how the parent ended, and all that was written to the descriptor.
 fn readied(mut command: Command) -> (ExitStatus, String) {
-    let mut ends = [0; 2];
-    // SAFETY: a plain system call, whose descriptors are owned here alone.
-    let (reading, writing) = unsafe {
-        assert_eq!(libc::pipe(ends.as_mut_ptr()), 0);
-        (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1]))
-    };
+    // Closed in what other tests start meanwhile, which would hold it open.
+    let (mut reading, writing) = std::io::pipe().unwrap();
     let fd = writing.as_raw_fd();
     command.args(["daemon", "--ready-fd", &fd.to_string()]);
     command.stdin(Stdio::null()).stdout(Stdio::null());
+    // SAFETY: one async-signal-safe call between the fork and the exec.
+    unsafe {
+        command.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
+            0 => Ok(()),
+            _ => Err(std::io::Error::last_os_error()),
+        });
+    }
     let status = command.stderr(Stdio::null()).status().unwrap();
     drop(writing);
     let mut said = String::new();
-    std::fs::File::from(reading)
-        .read_to_string(&mut said)
-        .unwrap();
+    reading.read_to_string(&mut said).unwrap();
     (status, said)
 }
 

@@ -25,17 +25,22 @@ pub struct Places {
 }
 
 impl Places {
-    /// Places of a test's own, each a directory of `root`.
+    /// Places of a test's own, each a directory of `root`; the machine directory is made, as a
+    /// daemon has it before it serves anybody.
     #[cfg(any(test, feature = "fakes"))]
     pub fn under(root: &Path) -> Self {
         let at = |name: &str| root.join(name).join("hmz");
-        Self {
+        let places = Self {
             config: at("config"),
             data: at("data"),
             state: at("state"),
             cache: at("cache"),
             machine: at("run"),
-        }
+        };
+        let mut makes = fs::DirBuilder::new();
+        let made = makes.recursive(true).mode(0o700).create(&places.machine);
+        made.expect("a test's machine directory");
+        places
     }
 
     pub fn resolve() -> Self {
@@ -207,13 +212,13 @@ impl Places {
 /// What a machine directory is called, named at random by whoever asks first. Linked into place,
 /// so that of two that ask at once both read the name of one.
 fn named(machine: &Path) -> Result<String> {
+    ensure_own_dir(machine)?;
     let at = machine.join("name");
     if let Ok(said) = fs::read_to_string(&at)
         && !said.trim().is_empty()
     {
         return Ok(said.trim().to_owned());
     }
-    ensure_private_dir(machine)?;
     let made = uuid::Uuid::new_v4().simple().to_string();
     let beside = machine.join(format!(".name.{}.new", &made[..16]));
     let mut file = OpenOptions::new()
@@ -391,6 +396,32 @@ mod tests {
         atomic_write(&file, b"new", 0o600).unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"new");
         assert_eq!(file.metadata().unwrap().mode() & 0o777, 0o600);
+    }
+
+    /// openrpc.json, `session.hello`, `daemon`: a daemon goes by the name of a machine directory
+    /// only this user can write, looked at each time it is asked for.
+    #[test]
+    fn a_machine_directory_others_can_write_names_no_daemon() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let named = places.daemon_id().unwrap();
+        let mode = |to: u32| {
+            let to = fs::Permissions::from_mode(to);
+            fs::set_permissions(&places.machine, to).unwrap();
+        };
+        let refused = || {
+            let why = places.daemon_id().unwrap_err().to_string();
+            let said = "is not a directory only this user can write; remove it";
+            assert!(why.ends_with(said), "{why}");
+        };
+        mode(0o777);
+        refused();
+        mode(0o700);
+        assert_eq!(places.daemon_id().unwrap(), named);
+        let elsewhere = root.path().join("elsewhere");
+        fs::rename(&places.machine, &elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &places.machine).unwrap();
+        refused();
     }
 
     #[test]
