@@ -7,9 +7,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use hmz_wire::Fault;
 use hmz_wire::harness::{
-    Charge, ErrorKind, Event, GivenSkill, HookInvokeParams, Kept, Nothing, SessionCloseParams,
-    SessionMoveParams, SessionMoveResult, SessionOpenParams, SessionRecordParams, ToolInvokeParams,
-    ToolInvokeResult, TurnResult, TurnStartParams, Verdict, method,
+    self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, Holder, HolderKind, HookInvokeParams,
+    Kept, Nothing, SessionCloseParams, SessionMoveParams, SessionMoveResult, SessionOpenParams,
+    SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnResult, TurnStartParams, Verdict,
+    method,
 };
 use serde_json::{Map, Value, json};
 
@@ -111,6 +112,39 @@ pub(super) fn session_error(why: impl Into<String>) -> Failure {
 
 fn closed() -> Failure {
     session_error("the session is closed")
+}
+
+/// Where a session's harness runs, as its record says it, where its work or its harness is on
+/// another machine: `env` on the machine of its work, `local` here, or the machine it was put on,
+/// `<driver>[@<provider>]`. "" where neither is, and where only its driver knows which of the two
+/// it took: it says nothing of that but by what holds the session.
+pub(super) fn ran_at(work: &harness::Placement, holder: Option<&Holder>) -> String {
+    let is_away = |at: &harness::Placement| at.anchor.is_some();
+    let of = |at: &harness::Placement| {
+        let anchor = at.anchor.as_ref().map(|one| one.target.clone());
+        (at.driver.clone(), at.provider.clone(), anchor)
+    };
+    let is_same = |at: &harness::Placement| match (&work.machine_id, &at.machine_id) {
+        (Some(one), Some(other)) => one == other && work.uid == at.uid,
+        _ => of(work) == of(at),
+    };
+    let asked = work.harness.as_ref();
+    let asked = asked.filter(|one| one.kind == HarnessAt::Env);
+    let said = match asked.map(|one| one.on.as_deref()) {
+        Some(Some(on)) if is_away(on) && !is_same(on) => {
+            return match &*on.provider {
+                "" => on.driver.clone(),
+                provider => format!("{}@{provider}", on.driver),
+            };
+        }
+        _ if !is_away(work) => "",
+        Some(Some(on)) if !is_away(on) => "local",
+        Some(_) => "env",
+        // Its commands alone are fenced there: the harness is here.
+        None if holder.is_some_and(|one| one.kind == HolderKind::Supervised) => "local",
+        None => "",
+    };
+    said.to_owned()
 }
 
 impl Seat {
@@ -411,6 +445,7 @@ impl Route for Seat {
             backend: self.plan.harness.clone(),
             provider: self.plan.provider.clone(),
             holder: record.holder.as_ref().map(|one| json!(one)),
+            harness: ran_at(&talk.opening.placement.wire, record.holder.as_ref()),
             ident: record.conversation,
             ..SessionLine::default()
         };

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use hmz_wire::harness::ErrorKind;
 
 use super::plan::Who;
-use super::seat::{Seat, absent, session_error};
+use super::seat::{Seat, absent, ran_at, session_error};
 use super::session::Talk;
 use super::walk::admits;
 use crate::seam::Failure;
@@ -205,7 +205,7 @@ impl AgentDriver for Driver {
             kept: super::kept(&opening.sessions)
                 .map_or(String::new(), |one| super::said(&one.join(&own.harness))),
             placement: Some(opening.placement.clone()),
-            harness: String::new(),
+            harness: ran_at(&opening.placement.wire, None),
             permission: Some(opening.permission.clone()),
         };
         let watch = opening.watch.clone();

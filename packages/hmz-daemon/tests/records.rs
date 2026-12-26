@@ -470,6 +470,18 @@ const LINKS: &[i64] = &[libc::SYS_linkat];
 /// call does anything.
 #[cfg(target_os = "linux")]
 fn goes_at(calls: &[i64]) {
+    meets(calls, libc::SECCOMP_RET_KILL_PROCESS);
+}
+
+/// Has the kernel fail each of these calls this thread makes from now on, as a broken disk would.
+#[cfg(target_os = "linux")]
+fn fails_at(calls: &[i64]) {
+    meets(calls, libc::SECCOMP_RET_ERRNO | libc::EIO as u32);
+}
+
+/// Has the kernel answer so whenever this thread makes one of these calls.
+#[cfg(target_os = "linux")]
+fn meets(calls: &[i64], answer: u32) {
     let does = |code: u32, jt: usize, k: u32| libc::sock_filter {
         code: code as u16,
         jt: jt as u8,
@@ -482,7 +494,7 @@ fn goes_at(calls: &[i64]) {
         let equal = libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K;
         filter.push(does(equal, calls.len() - at, *call as u32));
     }
-    for answer in [libc::SECCOMP_RET_ALLOW, libc::SECCOMP_RET_KILL_PROCESS] {
+    for answer in [libc::SECCOMP_RET_ALLOW, answer] {
         filter.push(does(libc::BPF_RET | libc::BPF_K, 0, answer));
     }
     let program = libc::sock_fprog {
@@ -531,6 +543,18 @@ fn does_as_told() {
             goes_at(if does == "rename" { RENAMES } else { LINKS });
             let made = machine.resumes(of);
             says(&made.map_or_else(|why| why.to_string(), |one| name(one.path())));
+        }
+        #[cfg(target_os = "linux")]
+        "unmoved" => {
+            fails_at(RENAMES);
+            says(&refused(machine.resumes(of)).to_string());
+        }
+        #[cfg(target_os = "linux")]
+        "untold" => {
+            fails_at(&[libc::SYS_name_to_handle_at]);
+            let made = machine.epic(machine.begins()).unwrap();
+            says(&name(made.path()));
+            says(&refused(machine.resumes(of)).to_string());
         }
         "note" => {
             for at in 0..50 {
@@ -814,6 +838,148 @@ fn a_pick_up_that_cannot_claim_leaves_nothing() {
     assert_eq!(kept.count(), 2, "the epic and the lock of the directory");
     fs::set_permissions(&epic, fs::Permissions::from_mode(0o755)).unwrap();
     machine.resumes(&epic).unwrap();
+}
+
+/// REQ-DAEMON-029: a pick-up that fails half way, its process living on, leaves no epic and that
+/// one to another; or, where it was claimed already, the epic the claim names, and that alone.
+#[test]
+fn a_pick_up_that_fails_half_way_leaves_one_epic_to_go_on_from() {
+    for claimed in [false, true] {
+        let machine = Machine::new();
+        let epic = machine.saved();
+        let kept = epic.parent().unwrap().to_owned();
+        let before = machine.files();
+        let unsynced = if claimed { &epic } else { &kept };
+        let may = |mode| fs::set_permissions(unsynced, fs::Permissions::from_mode(mode)).unwrap();
+        let begins = EpicBegins {
+            resumes: Some(epic.clone()),
+            ..machine.begins()
+        };
+        let made = Making(machine.places.clone()).epic_where(begins, |_| {
+            // Written in, and not opened to be put on disk.
+            may(0o300);
+            Ok(())
+        });
+        let opens = fs::read_dir(unsynced).is_ok();
+        may(0o755);
+        if opens {
+            eprintln!("not asked: whoever runs this may read anywhere");
+            return;
+        }
+        let why = refused(made);
+        assert_eq!(why.code, Some(409), "{why:?}");
+        let said = "the epic going on from it could not be made (Permission denied)";
+        assert!(why.message.contains(said), "{why}");
+        let beside = fs::read_dir(&kept).unwrap().count();
+        if !claimed {
+            assert!(before == machine.files());
+            assert_eq!(beside, 2, "the epic and the lock of the directory");
+            machine.resumes(&epic).unwrap();
+            continue;
+        }
+        assert_eq!(beside, 3, "the epic that goes on from it too");
+        let made = other(&machine, &[&epic]).unwrap();
+        let claim = fs::read_to_string(epic.join(".taken")).unwrap();
+        assert_eq!(claim, format!("{}\n", name(&made)));
+        let why = refused(machine.resumes(&epic));
+        assert!(why.message.contains("picked up already by"), "{why}");
+        machine.resumes(&made).unwrap();
+    }
+}
+
+/// REQ-DAEMON-029: one whose epic cannot be moved into its place claims nothing and leaves none.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pick_up_not_put_in_place_leaves_nothing() {
+    let machine = Machine::new();
+    let epic = machine.saved();
+    let before = machine.files();
+    let mut going = told(&machine, &format!("unmoved {}", epic.display()));
+    let why = said_by(&mut going);
+    assert!(why.contains("(Input/output error)"), "{why}");
+    assert!(going.wait().unwrap().success());
+    assert!(before == machine.files());
+    let kept = fs::read_dir(epic.parent().unwrap()).unwrap();
+    assert_eq!(kept.count(), 2, "the epic and the lock of the directory");
+    machine.resumes(&epic).unwrap();
+}
+
+/// REQ-DAEMON-029: an epic made where nothing says which file its lock is has none, and says so;
+/// one that would go on from another is refused, and that one is left to be picked up.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_epic_whose_lock_cannot_be_told_goes_on_from_none() {
+    let machine = Machine::new();
+    let epic = machine.saved();
+    // Its own lock is told by its number alone, so that what is refused is not of that one.
+    began_again(&epic, |began| {
+        began["held"].as_object_mut().unwrap().remove("handle");
+    });
+    let mut going = told(&machine, &format!("untold {}", epic.display()));
+    let said = std::io::read_to_string(going.stdout.take().unwrap()).unwrap();
+    going.wait().unwrap();
+    let said = said.lines().filter_map(|one| one.split_once("said "));
+    let said: Vec<&str> = said.map(|one| one.1).collect();
+    let [made, why] = said[..] else {
+        panic!("{said:?}");
+    };
+    let made = epic.with_file_name(made);
+    assert!(!made.join(".held").exists());
+    assert_eq!(recorded(&made)[0].get("held"), None);
+    assert!(why.contains("cannot hold its lock"), "{why}");
+    assert_eq!(other(&machine, &[&epic, &made]), None);
+    assert!(!epic.join(".taken").exists());
+    machine.resumes(&epic).unwrap();
+}
+
+/// REQ-DAEMON-029: progress that is there and cannot be read now is not progress there is none
+/// of: the epic is left for when it can be.
+#[test]
+fn an_epic_whose_progress_cannot_be_read_now_is_picked_up_later() {
+    let machine = Machine::new();
+    let epic = machine.saved();
+    let progress = epic.join("resume.jsonl");
+    let before = machine.files();
+    let may = |mode| fs::set_permissions(&progress, fs::Permissions::from_mode(mode)).unwrap();
+    may(0o000);
+    if fs::read(&progress).is_ok() {
+        eprintln!("not asked: whoever runs this may read anywhere");
+        return;
+    }
+    let why = refused(machine.resumes(&epic));
+    may(0o644);
+    assert_eq!((why.code, why.fields.get("unsaved")), (Some(409), None));
+    let said = "its saved progress cannot be read (Permission denied)";
+    assert!(why.message.contains(said), "{why}");
+    assert!(before == machine.files());
+    machine.resumes(&epic).unwrap();
+}
+
+/// REQ-DAEMON-029: an epic says its line's spend is counted by the rule only where that of every
+/// epic before it is.
+#[test]
+fn a_line_is_counted_by_the_rule_only_where_all_of_it_is() {
+    let machine = Machine::new();
+    let (ruled, old) = (machine.saved(), machine.saved());
+    began_again(&old, |began| {
+        began.as_object_mut().unwrap().remove("cost_accounting");
+    });
+    let says = |from: &Path| {
+        let made = machine.resumes(from).unwrap();
+        recorded(made.path())[0].get("cost_accounting").cloned()
+    };
+    assert!(says(&ruled).is_some());
+    assert_eq!(says(&old), None);
+}
+
+/// Writes an epic's first line again, changed.
+fn began_again(epic: &Path, changes: impl FnOnce(&mut Value)) {
+    let record = epic.join("epic.jsonl");
+    let said = fs::read_to_string(&record).unwrap();
+    let (began, rest) = said.split_once('\n').unwrap();
+    let mut began: Value = serde_json::from_str(began).unwrap();
+    changes(&mut began);
+    fs::write(&record, format!("{began}\n{rest}")).unwrap();
 }
 
 /// A machine an epic cannot be written down on turned nothing down: its epic did not go wrong as
@@ -1108,21 +1274,34 @@ fn a_session_is_reached_through_a_directory_that_cannot_be_read() {
     assert_eq!(fs::read(kept).unwrap(), b"x");
 }
 
-fn chats(machine: &Machine) -> Arc<dyn Record> {
-    let begins = ChatBegins {
+fn chatting(machine: &Machine) -> ChatBegins {
+    ChatBegins {
         task: "hello".into(),
         workspace: machine.workspace.clone(),
         agent: json!({"agent": "chat", "backend": "claude", "name": "ada"}),
         ..ChatBegins::default()
-    };
-    Making(machine.places.clone()).chat(begins).unwrap()
+    }
 }
 
-/// A fork has sessions of its own, wherever the chat it is of keeps them.
+fn chats(machine: &Machine) -> Arc<dyn Record> {
+    let making = Making(machine.places.clone());
+    making.chat(chatting(machine)).unwrap()
+}
+
+/// A fork has sessions of its own, wherever the chat it is of keeps them, and is held as that
+/// chat is.
 #[test]
 fn a_fork_shares_no_session_with_its_chat() {
     let machine = Machine::new();
-    let chat = chats(&machine);
+    let begins = ChatBegins {
+        prefer: Some("quality".into()),
+        permission: Some("read-only".into()),
+        workdir: "sub".into(),
+        env: "local".into(),
+        backup: vec!["own".into()],
+        ..chatting(&machine)
+    };
+    let chat = Making(machine.places.clone()).chat(begins).unwrap();
     let session = SessionLine {
         agent: "ada".into(),
         backend: "claude".into(),
@@ -1141,6 +1320,14 @@ fn a_fork_shares_no_session_with_its_chat() {
     let fork = epic::forked(chat.path()).unwrap();
     fs::write(fork.join("sessions/claude/s1.jsonl"), "two\n").unwrap();
     assert_eq!(fs::read(moved.join("claude/s1.jsonl")).unwrap(), b"one\n");
+    let began = |at: &Path| -> Value {
+        let said = fs::read_to_string(at.join("chat.jsonl")).unwrap();
+        serde_json::from_str(said.lines().next().unwrap()).unwrap()
+    };
+    let (was, is) = (began(chat.path()), began(&fork));
+    for held in ["prefer", "permission", "workdir", "env", "backup", "agents"] {
+        assert!(!is[held].is_null() && is[held] == was[held], "{held}: {is}");
+    }
 }
 
 /// Asking whether a chat goes, and adding to it from outside, keep nobody from going on in it.
