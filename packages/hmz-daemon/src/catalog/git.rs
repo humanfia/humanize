@@ -30,9 +30,11 @@ const ROADS: &str = "https:ssh:file";
 
 /// What a git at work in a repository that was fetched is told first. Where the user's settings have
 /// it look for hooks among a repository's own files, whoever may push there would run what they
-/// like here; and it leaves none to watch the files. It keeps the log that [`is_untouched`] reads,
-/// also where the user's settings have git keep none.
-const OWN: [&str; 6] = [
+/// like here; and it leaves none to watch the files. One that only looks takes no lock, which would
+/// have another that takes the clone on to what it fetched give up. It keeps the log that
+/// [`is_untouched`] reads, also where the user's settings have git keep none.
+const OWN: [&str; 7] = [
+    "--no-optional-locks",
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -516,6 +518,8 @@ fn stands_at(patience: Duration, url: &str, of: Option<&str>) -> Result<Option<S
 
 #[cfg(test)]
 pub mod tests {
+    use std::os::unix::fs::MetadataExt;
+
     use super::super::program::during;
     use super::*;
 
@@ -600,6 +604,28 @@ pub mod tests {
             [("v1".to_owned(), first.clone())]
         );
         assert_eq!(standing(root.path()), "");
+    }
+
+    /// REQ-DAEMON-045: whoever looks at a clone keeps nobody from taking it on: the lock of its index
+    /// is not taken to write down there what a look found.
+    #[test]
+    fn a_look_at_a_clone_leaves_its_index_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        theirs.write("a", "1");
+        theirs.commit();
+        let to = root.path().join("clone");
+        clone(&theirs.url(), &to, None).unwrap();
+        let index = || {
+            let of = fs::metadata(to.join(".git/index")).unwrap();
+            (of.ino(), of.mtime(), of.mtime_nsec())
+        };
+        let was = index();
+        // Written again as it was, so that the index no longer says how the file is.
+        fs::remove_file(to.join("a")).unwrap();
+        fs::write(to.join("a"), "1").unwrap();
+        assert!(!is_edited(&to) && is_untouched(&to));
+        assert_eq!(index(), was);
     }
 
     /// REQ-DAEMON-045: a clone is somebody's once they wrote into it or committed there, and not for

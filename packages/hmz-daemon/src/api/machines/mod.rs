@@ -349,8 +349,9 @@ mod tests {
         let places = Places::under(root.path());
         let at = places.data.join("envdrivers/mute");
         std::fs::create_dir_all(&at).unwrap();
+        // It ends as its input does, whatever becomes of who asked it.
         let manifest = "format = \"1\"\ntype = \"env-driver\"\nid = \"mute\"\nname = \"Mute\"\n\
-                        [exec]\ncommand = [\"sleep\", \"600\"]\n";
+                        [exec]\ncommand = [\"sh\", \"-c\", \"exec cat > /dev/null\"]\n";
         std::fs::write(at.join("hmz.toml"), manifest).unwrap();
         std::fs::create_dir_all(&places.config).unwrap();
         std::fs::write(places.settings_toml(), "[machines.mute.box]\n").unwrap();

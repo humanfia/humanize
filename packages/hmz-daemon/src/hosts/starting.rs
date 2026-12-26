@@ -1,5 +1,6 @@
 //! The runner of a host: started apart from this daemon, found again, and settled once ended.
 
+use std::collections::BTreeSet;
 use std::collections::hash_map::Entry;
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
@@ -94,6 +95,18 @@ pub fn recorded(record: &Path) -> Value {
         .ok()
         .and_then(|said| serde_json::from_slice(&said).ok())
         .unwrap_or(Value::Null)
+}
+
+/// Every record there is, by what was listed of their directory. A runner may have replaced its own
+/// meanwhile, which is then listed under no name; the lock beside it is never replaced.
+pub(super) fn records(listed: impl Iterator<Item = PathBuf>) -> BTreeSet<PathBuf> {
+    let is = |one: &Path, kind: &str| one.extension().is_some_and(|its| its == kind);
+    let of = |one: PathBuf| match is(&one, "lock") {
+        true => one.with_extension(""),
+        false => one,
+    };
+    let records = listed.map(of).filter(|one| is(one, "json"));
+    records.filter(|one| one.exists()).collect()
 }
 
 fn beside(record: &Path) -> PathBuf {
@@ -297,10 +310,9 @@ impl Hosts {
     /// itself, and is waited for a few seconds; what one that ended left is settled.
     pub async fn adopted(self: &Arc<Self>) {
         let hosts = self.places.machine.join("hosts");
-        let records = fs::read_dir(&hosts).into_iter().flatten().flatten();
-        let (expected, ended): (Vec<_>, Vec<_>) = records
-            .map(|one| one.path())
-            .filter(|one| one.extension().is_some_and(|kind| kind == "json"))
+        let listed = fs::read_dir(&hosts).into_iter().flatten().flatten();
+        let (expected, ended): (Vec<_>, Vec<_>) = records(listed.map(|one| one.path()))
+            .into_iter()
             .partition(|one| running(one));
         for record in ended {
             let hosts = self.clone();

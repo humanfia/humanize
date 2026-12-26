@@ -276,7 +276,7 @@ async fn what_a_call_made_goes_once_every_call_under_it_is_over() {
         let sub = json!({"envs": [env("e", &["ShellEnvMixin"], json!({}))]});
         let given = json!({"envs": {"e": clone["env"]}});
         let sub = wire.call("call.begin", begins(&top, sub, given)).await?;
-        let works = "touch begun; while test ! -e go; do sleep 0.02; done";
+        let works = "touch begun; while test -d \"$PWD\" && test ! -e go; do sleep 0.02; done";
         let works = json!({"env": sub["envs"]["e"]["env"], "argv": ["/bin/sh", "-c", works]});
         let at = std::path::PathBuf::from(clone["workdir"].as_str().unwrap());
         let gone = "destroyed temp_clone copy".to_owned();

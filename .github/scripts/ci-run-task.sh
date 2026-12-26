@@ -251,13 +251,54 @@ task_pkg_daemon() {
   ensure_linux_userns_open
   # They run the `coganchor` beside the daemon, whichever build of it is there.
   [[ -x target/debug/coganchor ]] || cargo build --locked -p coganchor
-  cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon
+  # The golden records mostly wait, so they are gone through beside every other test.
+  cargo test --locked --no-run -p hmz-wire -p hmz-daemon
+  local golden status=0 goldens=0 homes left
+  # Every home of these tests, and nobody else's, of a path short enough for the sockets in it.
+  homes="$(mktemp -d /tmp/hmz.XXXXXX)"
+  TMPDIR="$homes" cargo test --locked -p hmz-wire -p hmz-daemon --test golden >"$homes/golden.log" 2>&1 &
+  golden=$!
+  TMPDIR="$homes" cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon -- --exact --skip every_golden_is_met || status=$?
+  wait "$golden" || goldens=$?
+  cat "$homes/golden.log"
+  left="$(strays "$homes")"
+  rm -rf "$homes" || true
+  if ((status != 0 || goldens != 0)); then
+    echo "::error::the golden records ended with $goldens, every other test with $status" >&2
+    return 1
+  fi
+  if [[ -n "$left" ]]; then
+    printf '%s\n' "$left" >&2
+    echo "::error::a test ends what it started, and these were left" >&2
+    return 1
+  fi
   if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
     searches_without_rg
   fi
   if [[ "${GITHUB_ACTIONS:-}" == true && "$(uname -s)" == Linux ]]; then
     installs_on_a_full_disk
   fi
+}
+
+# Every process started with a directory in its arguments or its environment that still runs once
+# those that end by themselves have had ten seconds to.
+strays() {
+  local all left turn
+  for turn in {1..10}; do
+    left=
+    if [[ -d /proc/self ]]; then
+      for all in $(grep -lsF -- "$1" /proc/[0-9]*/{cmdline,environ} | cut -d/ -f3 | sort -un); do
+        left+="$(ps -ww -o pid=,ppid=,args= -p "$all" || true)"$'\n'
+      done
+    else
+      all="$(ps -AEww -o pid=,ppid=,command=)"
+      left="$(grep -F -- "$1" <<<"$all" || true)"
+    fi
+    left="$(sed '/^$/d' <<<"$left")"
+    [[ -n "$left" ]] || return 0
+    sleep 1
+  done
+  printf '%s\n' "$left"
 }
 
 # Tests above need ripgrep, and the searches recorded without it are skipped where there is one: on
