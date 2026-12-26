@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE, Elsewhere
 
-from . import case
+from . import UNREAD, case
 from .drivers import package
 from .flowverses import commit, flow, put, ref, verse
 
@@ -157,21 +157,21 @@ def at_once(on: Side, *calls: tuple[Session, str, dict[str, Any]]) -> None:
     )
 
 
-def tidies(on: Side, killed: bool = False) -> None:
-    """Takes away what is hidden beside a place, and says what it was: of one that was killed too.
+def tidies(on: Side) -> None:
+    """Takes away what is hidden beside a place, and says what it was, with no name of chance in it.
 
     With it goes what is in a clone, of which it is only compared where it stands.
     """
     found = []
     for base in (on.data / "hmz", on.root / "cache/hmz"):
         for at in sorted(base.rglob(".*")):
-            if at.name == ".git":
+            if at.name == ".git" and at.is_dir():
                 shutil.rmtree(at)
             elif at.is_dir() and at.name != ".downloads":
-                found.append(f"{at.parent.relative_to(on.root)}/{at.name}")
+                name = re.sub(r"\.(\w{8}|[0-9a-f]{32})$", ".<other>", at.name)
+                found.append(f"{at.parent.relative_to(on.root)}/{name}")
                 shutil.rmtree(at)
-    if not killed:
-        on.says("left beside", found)
+    on.says("left beside", found)
 
 
 def held_by(on: Side, *names: str) -> None:
@@ -228,7 +228,15 @@ def tags(on: Side, version: str) -> None:
     commit(held, f"v{version}")
 
 
-@case()
+@case(
+    differs=UNREAD
+    | {
+        r"/calls/\d+/found": (
+            "a clone's hidden directory, swept once it is old, is there before its git is started",
+            r'\["data/hmz/flowverses/theirs/clones/\.<hex \d+>\.<other>"\]',
+        )
+    }
+)
 def adding(on: Side) -> None:
     """Killed while a flowverse is cloned for the first time."""
     _, url = theirs(on)
@@ -239,10 +247,10 @@ def adding(on: Side) -> None:
     client.call("flowverses.add", url=url)
     client.call("flowverses.get", name="theirs")
     client.call("flowverses.install", flow="@theirs/x")
-    tidies(on, killed=True)
+    tidies(on)
 
 
-@case()
+@case(differs=UNREAD)
 def fetching(on: Side) -> None:
     """Killed while one is fetched again, and while what was fetched is put in place."""
     there, url = theirs(on)
@@ -261,10 +269,10 @@ def fetching(on: Side) -> None:
         time.sleep(0.5)
         client.call("flowverses.fetch", name="theirs")
         client.call("flowverses.get", name="theirs")
-    tidies(on, killed=True)
+    tidies(on)
 
 
-@case()
+@case(differs=UNREAD)
 def installing(on: Side) -> None:
     """Killed while a flow is fetched to be installed, and to be switched to another version."""
     _, url = theirs(on)
@@ -281,10 +289,10 @@ def installing(on: Side) -> None:
         held_by(on, "version")
         client.call("flowverses.install", **what)
     held_by(on, "version")
-    tidies(on, killed=True)
+    tidies(on)
 
 
-@case()
+@case(differs=UNREAD)
 def skills(on: Side) -> None:
     """Killed while a skill of the next version of a flow is fetched, which it then has not."""
     there, url = theirs(on)
@@ -308,7 +316,7 @@ def skills(on: Side) -> None:
     client.call("flowverses.fetch", name="theirs")
     client.call("flowverses.install", **what)
     client.call("flowverses.list")
-    tidies(on, killed=True)
+    tidies(on)
 
 
 @case(drives=True)
@@ -340,10 +348,10 @@ def drivers(on: Side) -> None:
         held_by(on, "half.py", "whole.py")
         drives(on, client, f"{kind}drivers.remove", id="one")
         drives(on, client, f"{kind}drivers.get", id="one")
-    tidies(on, killed=True)
+    tidies(on)
 
 
-@case()
+@case(differs=UNREAD)
 def flows_at_once(on: Side) -> None:
     """Two clients add, fetch, install, switch and remove the same at once."""
     _, url = theirs(on)
@@ -540,7 +548,7 @@ def read_only(on: Side) -> None:
 _SMALL = 1 << 30
 
 
-@case(drives=True)
+@case(drives=True, differs=UNREAD)
 def full(on: Side) -> None:
     """A disk that fills while a flowverse, a flow or a driver is brought to it.
 

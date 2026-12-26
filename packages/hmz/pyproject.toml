@@ -25,6 +25,7 @@ classifiers = [
 ]
 dependencies = [
     "hmz-daemon",
+    "hmz-drivers",
     "hmz-coganchor",
     "hmz-cli",
 ]
@@ -32,9 +33,9 @@ dependencies = [
 [project.optional-dependencies]
 tui = ["hmz-tui"]
 web = ["hmz-web"]
-dsh = ["hmz-daemon[dsh]"]
-kimi = ["hmz-daemon[kimi]"]
-litellm = ["hmz-daemon[litellm]"]
+dsh = ["hmz-drivers[dsh]"]
+kimi = ["hmz-drivers[kimi]"]
+litellm = ["hmz-drivers[litellm]"]
 all = ["hmz[tui,web,dsh,kimi,litellm]"]
 
 [project.urls]
@@ -45,7 +46,8 @@ Source = "https://github.com/humanfia/humanize"
 Issues = "https://github.com/humanfia/humanize/issues"
 
 [project.scripts]
-hmz = "hmz.cli:main"
+# By way of `hmz` itself, which can say what is missing of the others.
+hmz = "hmz.__main__:main"
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]

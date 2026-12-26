@@ -323,6 +323,19 @@ def test_an_interrupted_turn_leaves_its_conversation(owner: Owner, work: Path) -
     assert [one["conversation"] for one in owner.of("session.record")] == ["conv"]
 
 
+def test_a_turn_cut_off_before_a_word_says_whether_its_cli_had_it(
+    owner: Owner, work: Path
+) -> None:
+    """REQ-HRNDRV-012, REQ-HRNDRV-014: that it spent nothing is said of one that was sent."""
+    going = Talk(owner, work).start(["name", "conv"], ["wait"])
+    owner.waits(lambda: owner.of("session.record"))
+    going.cancel()
+    assert going.refused().kind == "Cancelled"
+    (said,) = owner.of("turn.usage")
+    assert (said["models"], said["counting"]) == ({}, "exact")
+    assert {kind for kind, _ in owner.events("s1-t1")} <= {"notice"}
+
+
 def test_a_cli_that_does_not_stop_may_go_on_spending(work: Path) -> None:
     """REQ-HRNDRV-014."""
     short = "from hmz.drivers.harnessdriving import turn; turn.DRAIN_SECONDS = 0.3"
@@ -361,6 +374,7 @@ def test_what_a_turn_given_up_still_does_is_not_the_next_one_s(work: Path) -> No
         waits = talk.start(prompt="never")
         waits.cancel()
         assert waits.refused(timeout=2).kind == "Cancelled"
+        assert not owner.of("turn.usage", turn_id=talk.turn_id)
         after = talk.start(["say", "mine"])
         why = owner.refused(
             "turn.steer", session_id="s1", turn_id=talk.turn_id, text="a word"

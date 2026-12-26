@@ -134,7 +134,8 @@ def test_a_refused_connection_is_said_where_it_happened(
     project: Path, engine: str
 ) -> None:
     with served() as site, opened(site, engine=engine) as page:
-        kept(page, _BOX)
+        # With a secret, without which a daemon reached so is not asked at all.
+        kept(page, {**_BOX, "secret": "hmz_" + "0" * 32})
         go(page, "/settings/daemons")
         row = page.locator("[data-hmz=daemon][data-name=box]")
         row.get_by_role("button", name="Connect").click()
@@ -504,7 +505,7 @@ def test_a_runtime_falls_back_to_one_picked_of_any_driver_and_is_saved(
             "button", name="Save", exact=True
         ).click()
         expect(page.locator("#runtime-name")).to_have_value("")
-        saved = wire.params("runtimes.set")[-1]
+        saved = wire.params("machines.set")[-1]
         assert saved["fallback"] == ["docker:box"]
         kept_as = page.evaluate(
             "async () => (await (await import('/api.js')).call('runtimes.list'))"
@@ -539,7 +540,7 @@ def test_a_runtime_is_written_on_the_form_its_drivers_schema_draws(
         row = page.locator("[data-hmz=runtime][data-name=box]")
         expect(row).to_contain_text("Memory 16 GiB")
         expect(row.locator("td").first).to_have_text("Docker container")
-        saved = wire.params("runtimes.set")[-1]
+        saved = wire.params("machines.set")[-1]
         assert saved["config"]["memory"] == 16 * 2**30
         assert saved["config"]["gpus"] == ["0"]
         # Every field the form has, as the form before it wrote each: the same settings.
@@ -667,7 +668,7 @@ def test_a_runtime_of_a_driver_of_the_users_own_is_written_and_checked(
         expect(row.locator("td").first).to_have_text("Toy cloud")
         expect(row).to_contain_text("Region north")
         expect(row).not_to_contain_text("s3cret")
-        assert wire.params("runtimes.set")[-1]["config"] == {
+        assert wire.params("machines.set")[-1]["config"] == {
             "region": "north",
             "slots": 2,
             "fast": True,
@@ -683,7 +684,7 @@ def test_a_runtime_of_a_driver_of_the_users_own_is_written_and_checked(
         form.locator("#runtime-slots").fill("5")
         form.get_by_role("button", name="Save", exact=True).click()
         expect(row).to_contain_text("Slots 5")
-        assert wire.params("runtimes.set")[-1]["config"]["token"] == "s3cret"
+        assert wire.params("machines.set")[-1]["config"]["token"] == "s3cret"
 
 
 def test_runtimes_a_driver_finds_are_brought_in(

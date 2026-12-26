@@ -14,11 +14,12 @@ use super::Catalog;
 use super::index::{Index, Listed, prefix, versions};
 use super::manifest::{Manifest, read, reason};
 use super::names::{OFFICIAL, called, is_name, plain, quoted};
-use super::placing::{Holding, Links, Turn, copied, put};
+use super::placing::{Holding, Links, Turn, copied, keeps_private, put};
 use super::program::{run_whole, told};
 use super::source::{Source, key, name_of};
 use super::verses::{INSTALLED, away, directories};
 use crate::epic::whole;
+use crate::lifecycle::apart;
 use crate::plugins::{self, Kind, PluginManifest};
 
 /// What an installed flow's or driver's directory holds that says what it was installed from.
@@ -203,6 +204,7 @@ impl Catalog {
             &[".git", "__pycache__", RECORD],
             Links::Kept,
         )?;
+        keeps_private(&held)?;
         if let Manifest::Package(flow) = read(&held)? {
             setup(&held, &flow)?;
         }
@@ -257,6 +259,7 @@ pub fn setup(held: &Path, manifest: &PluginManifest) -> Result<(), String> {
     let failed = |why: String| format!("{id} could not be set up by {program}: {why}");
     let (started, args) = plugins::started(held, said).map_err(failed)?;
     let mut command = Command::new(started);
+    apart(&mut command);
     told(&mut command, &TOLD).args(args).current_dir(held);
     let ran = run_whole(&mut command, SETTING_UP).map_err(|why| failed(reason(&why)))?;
     let told: Vec<&str> = ran.err.trim().lines().rev().take(3).collect();

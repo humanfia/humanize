@@ -24,6 +24,7 @@ type Outcome = Result<Arc<Ended>, Failure>;
 
 /// One command running there.
 pub struct FarRun {
+    asked: CancellationToken,
     killed: CancellationToken,
     ended: watch::Receiver<Option<Outcome>>,
 }
@@ -59,9 +60,11 @@ impl FarRun {
         } else {
             argv.to_vec()
         };
-        let (killed, (tells, ended)) = (CancellationToken::new(), watch::channel(None));
+        let (asked, killed) = (CancellationToken::new(), CancellationToken::new());
+        let (tells, ended) = watch::channel(None);
         let (ready, started) = oneshot::channel();
         let run = Self {
+            asked: asked.clone(),
             killed: killed.clone(),
             ended,
         };
@@ -93,7 +96,7 @@ impl FarRun {
             if ready.send(Ok(())).is_err() {
                 killed.cancel();
             }
-            let ended = waited.waits(exec, &over, &killed).await;
+            let ended = waited.waits(exec, &over, (&asked, &killed)).await;
             let _ = tells.send(Some(ended));
         });
         let doing = format!("could not run {}", words::repr(&argv[0]));
@@ -122,10 +125,10 @@ impl Waited {
         &self,
         (exec, mut heard): (Exec, Heard),
         over: &Arc<Anchor>,
-        killed: &CancellationToken,
+        (asked, killed): (&CancellationToken, &CancellationToken),
     ) -> Outcome {
         let mut wrote = Ended::default();
-        let mut deadline: Option<Instant> = None;
+        let (mut deadline, mut is_asked) = (None::<Instant>, false);
         let exec = Arc::new(exec);
         let ending = exec.clone();
         // Not waited for: a machine that stalls keeps its answers for as long as it does.
@@ -135,8 +138,14 @@ impl Waited {
                 biased;
                 () = killed.cancelled(), if deadline.is_none() => {
                     let exec = exec.clone();
-                    tokio::spawn(async move { exec.kills().await });
+                    tokio::spawn(async move { exec.signals(libc::SIGKILL).await });
                     deadline = Some(Instant::now() + KILLED_WITHIN);
+                    continue;
+                }
+                () = asked.cancelled(), if !is_asked => {
+                    let exec = exec.clone();
+                    tokio::spawn(async move { exec.signals(libc::SIGTERM).await });
+                    is_asked = true;
                     continue;
                 }
                 said = next(&mut heard) => said,
@@ -183,6 +192,10 @@ impl Running for FarRun {
         let said = ended.wait_for(Option::is_some).await;
         let said = said.ok().and_then(|one| one.clone());
         said.unwrap_or_else(|| Err(error("a command was let go of before it ended")))
+    }
+
+    fn asks(&self) {
+        self.asked.cancel();
     }
 
     fn kills(&self) {

@@ -14,10 +14,11 @@ use walkdir::WalkDir;
 
 use super::digest::blake2b;
 use super::names::plain;
-use super::placing::{Holding, Turn, put, unmoved};
+use super::placing::{Holding, Turn, keeps_private, put, unmoved};
 use super::program::{run, told};
 use super::source::{host_of, protects_skills, unprotected};
 use crate::epic::whole;
+use crate::lifecycle::apart;
 
 /// How long one command is given. A repository of text files takes seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -104,6 +105,7 @@ enum By<'a> {
 impl By<'_> {
     fn git(self) -> Command {
         let mut command = Command::new("git");
+        apart(&mut command);
         let mut names = TOLD.to_vec();
         match self {
             Self::User => names.extend(GITHUB.iter().chain(&ANSWERS)),
@@ -329,6 +331,8 @@ pub fn refresh(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> 
 }
 
 fn refreshed(by: By<'_>, clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    // One that an earlier release made is as the umask had it.
+    keeps_private(clone)?;
     let to = to.unwrap_or("HEAD");
     let fetches = ["fetch", "--depth", "1", "--", url, to];
     said(by, PATIENCE, &at(clone, &fetches))?;
@@ -394,6 +398,7 @@ fn cloned(by: By<'_>, url: &str, to: &Path, of: Option<&str>) -> Result<(), Stri
     let mut asked = words(&asked);
     asked.push(made.as_os_str());
     said(by, PATIENCE, &asked)?;
+    keeps_private(&made)?;
     if direct.is_some() {
         refreshed(by, &made, url, direct)?;
     }
@@ -476,6 +481,7 @@ fn checkout(patience: Duration, kept: &Path, url: &str, of: &str) -> Result<Path
     let mut said = words(&said);
     said.push(made.as_os_str());
     within(patience, &said)?;
+    keeps_private(&made)?;
     let said = ["checkout", "--quiet", "--detach", of, "--"];
     within(patience, &at(&made, &said))?;
     let commit = within(patience, &at(&made, &["rev-parse", "HEAD"]))?;
@@ -951,6 +957,8 @@ pub mod tests {
         let at = pinned(&under, &theirs.url(), None).unwrap();
         assert!(at.ends_with(&first));
         assert_eq!(kept(&under, &theirs.url(), &first), Some(at.clone()));
+        let mode = std::os::unix::fs::PermissionsExt::mode(&at.metadata().unwrap().permissions());
+        assert_eq!(mode & 0o777, 0o700, "its URL is kept there whole");
         fs::write(at.join("mark"), "").unwrap();
         theirs.write("a", "2");
         let second = theirs.commit();

@@ -74,11 +74,15 @@ impl Places {
         }
     }
 
-    /// Makes the directories of this machine. One of the home is made by whoever first writes
-    /// there, and one that is there is never changed.
+    /// Makes the directories of this machine, and that of the data, which only this user may look
+    /// into. Any other of the home is made by whoever first writes there, and one that is there is
+    /// never changed.
     pub fn ensure_dirs(&self) -> Result<()> {
         ensure_own_dir(&self.machine)?;
-        ensure_own_dir(&self.hosts_dir())
+        ensure_own_dir(&self.hosts_dir())?;
+        // Where it cannot be made nothing can be kept, which whoever has something to keep is told.
+        let _ = make_private_dir(&self.data);
+        Ok(())
     }
 
     fn hosts_dir(&self) -> PathBuf {

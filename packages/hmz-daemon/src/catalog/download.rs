@@ -25,10 +25,16 @@ const MOST: u64 = 1 << 30;
 /// Downloads an archive to a file, in place of what is there. It waits, so that it is called where
 /// that may block, on a thread of a runtime.
 pub fn download(url: &str, to: &Path) -> Result<(), String> {
-    fetched(url, to, "https", MOST)
+    fetched(url, to, "https", MOST, PATIENCE)
 }
 
-fn fetched(url: &str, to: &Path, scheme: &'static str, most: u64) -> Result<(), String> {
+fn fetched(
+    url: &str,
+    to: &Path,
+    scheme: &'static str,
+    most: u64,
+    patience: Duration,
+) -> Result<(), String> {
     let shown = plain(url);
     if !url.starts_with(&format!("{scheme}://")) {
         return Err(format!("{shown} is not an {scheme}:// URL"));
@@ -40,7 +46,7 @@ fn fetched(url: &str, to: &Path, scheme: &'static str, most: u64) -> Result<(), 
     let cancelled = cancelled();
     let more = Handle::current().block_on(async {
         tokio::select! {
-            more = taken(url, &made, scheme, most) => more,
+            more = taken(url, &made, scheme, most, patience) => more,
             () = cancelled.cancelled() => Err(Fault::Ours(GIVEN_UP.to_owned())),
         }
     });
@@ -69,7 +75,13 @@ impl From<io::Error> for Fault {
 }
 
 /// Writes what a URL answers to a file. Whether there was more of it than there may be.
-async fn taken(url: &str, to: &Path, scheme: &'static str, most: u64) -> Result<bool, Fault> {
+async fn taken(
+    url: &str,
+    to: &Path,
+    scheme: &'static str,
+    most: u64,
+    patience: Duration,
+) -> Result<bool, Fault> {
     let followed = Policy::custom(move |asked| {
         if asked.url().scheme() != scheme {
             let to = plain(asked.url().as_str());
@@ -80,14 +92,19 @@ async fn taken(url: &str, to: &Path, scheme: &'static str, most: u64) -> Result<
     let client = Client::builder()
         .no_proxy()
         .redirect(followed)
-        .connect_timeout(PATIENCE)
-        .read_timeout(PATIENCE)
+        // The shorter, as that of an answer runs from before there is a connection: which of the two
+        // it was that took too long is said.
+        .connect_timeout(patience * 9 / 10)
+        .read_timeout(patience)
         .user_agent("hmz")
         .build()
         .map_err(|why| Fault::Theirs(said(&why)))?;
     let url = Url::parse(url).map_err(|why| Fault::Theirs(why.to_string()))?;
     let got = client.get(url).send().await;
-    let mut got = got.map_err(|why| Fault::Theirs(format!("<urlopen error {}>", said(&why))))?;
+    let mut got = got.map_err(|why| match why.is_connect() || why.is_redirect() {
+        true => Fault::Theirs(format!("<urlopen error {}>", said(&why))),
+        false => lost(&why),
+    })?;
     let status = got.status();
     if !status.is_success() {
         let why = status.canonical_reason().unwrap_or("");
@@ -97,7 +114,7 @@ async fn taken(url: &str, to: &Path, scheme: &'static str, most: u64) -> Result<
     let into = tokio::fs::File::create(to).await;
     let mut into = into.map_err(|why| Fault::Ours(whole(&why, to)))?;
     let mut total = 0;
-    while let Some(chunk) = got.chunk().await.map_err(|why| Fault::Theirs(said(&why)))? {
+    while let Some(chunk) = got.chunk().await.map_err(|why| lost(&why))? {
         total += chunk.len() as u64;
         if total > most {
             return Ok(true);
@@ -136,6 +153,21 @@ fn unnamed(why: &io::Error) -> String {
 }
 
 /// The cause at the bottom of an error, which is the one that says anything.
+fn bottom(why: &reqwest::Error) -> &(dyn Error + 'static) {
+    let mut why: &(dyn Error + 'static) = why;
+    loop {
+        // One of the system's that TLS passes on is held in another, which does not name it as its
+        // source.
+        let held = why.downcast_ref::<io::Error>();
+        let held = held.and_then(|why| why.get_ref()?.downcast_ref::<io::Error>());
+        match held.map(|held| held as _).or_else(|| why.source()) {
+            Some(under) => why = under,
+            None => return why,
+        }
+    }
+}
+
+/// What is said of an error.
 fn said(why: &reqwest::Error) -> String {
     if why.is_timeout() {
         return match why.is_connect() {
@@ -144,20 +176,27 @@ fn said(why: &reqwest::Error) -> String {
         }
         .to_owned();
     }
-    let mut why: &dyn Error = why;
-    while let Some(under) = why.source() {
-        why = under;
-    }
+    let why = bottom(why);
     match why.downcast_ref::<io::Error>() {
         Some(why) => unnamed(why),
         None => plain(&why.to_string()),
     }
 }
 
+/// Why no answer came of a server that was asked, or not all of it. What the system says of the
+/// connection is said alone.
+fn lost(why: &reqwest::Error) -> Fault {
+    let system = bottom(why).downcast_ref::<io::Error>();
+    match system.is_some_and(|why| why.raw_os_error().is_some()) {
+        true => Fault::Ours(said(why)),
+        false => Fault::Theirs(said(why)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
     use std::path::PathBuf;
 
     use super::*;
@@ -185,7 +224,7 @@ mod tests {
     }
 
     async fn asked(url: String, to: PathBuf, most: u64) -> Result<(), String> {
-        let does = move || fetched(&url, &to, "http", most);
+        let does = move || fetched(&url, &to, "http", most, PATIENCE);
         tokio::task::spawn_blocking(does).await.unwrap()
     }
 
@@ -221,23 +260,84 @@ mod tests {
         assert_eq!(left(), 1);
     }
 
+    /// Why nothing comes of a server that takes a connection and does this with it.
+    async fn failed(scheme: &'static str, does: fn(TcpStream)) -> String {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("{scheme}://{}/x.zip", server.local_addr().unwrap());
+        std::thread::spawn(move || does(server.accept().unwrap().0));
+        let root = tempfile::tempdir().unwrap();
+        let to = root.path().join("x.zip");
+        let (from, patience) = (url.clone(), Duration::from_secs(2));
+        let asks = move || fetched(&from, &to, scheme, 99, patience);
+        let why = tokio::task::spawn_blocking(asks).await.unwrap();
+        why.unwrap_err().replace(&url, "URL")
+    }
+
+    /// Resets a connection once something is asked on it.
+    fn resets(asked: TcpStream) {
+        asked.peek(&mut [0]).unwrap();
+        let at_once = libc::linger {
+            l_onoff: 1,
+            l_linger: 0,
+        };
+        nix::sys::socket::setsockopt(&asked, nix::sys::socket::sockopt::Linger, &at_once).unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_what_keeps_a_server_from_being_asked_is_an_error_of_opening_its_url() {
+        let hangs = |asked: TcpStream| {
+            std::thread::sleep(Duration::from_secs(5));
+            drop(asked);
+        };
+        let slow = "URL could not be downloaded: ";
+        let said = failed("http", hangs).await;
+        assert_eq!(said, format!("{slow}The read operation timed out"));
+        let said = failed("https", hangs).await;
+        assert_eq!(said, format!("{slow}<urlopen error timed out>"));
+
+        let reset = unnamed(&io::Error::from_raw_os_error(libc::ECONNRESET));
+        assert_eq!(failed("http", resets).await, reset);
+        let said = failed("https", resets).await;
+        assert_eq!(said, format!("{slow}<urlopen error {reset}>"));
+        let cut = |mut asked: TcpStream| {
+            asked.peek(&mut [0]).unwrap();
+            let _ = asked.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\nhel");
+            // What was sent is read before it is lost to the reset.
+            std::thread::sleep(Duration::from_millis(500));
+            resets(asked);
+        };
+        assert_eq!(failed("http", cut).await, reset);
+    }
+
     #[tokio::test]
     async fn one_path_is_downloaded_to_by_one_at_a_time() {
         use std::sync::Arc;
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.local_addr().unwrap());
         let (going, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let (counts, highest) = (going, most.clone());
+        // Whether one is answered only once there is another.
+        let together = Arc::new(AtomicBool::new(false));
+        let joins = together.clone();
         std::thread::spawn(move || {
             for asked in server.incoming() {
                 let (counts, highest) = (counts.clone(), highest.clone());
+                let joins = joins.clone();
                 std::thread::spawn(move || {
                     let mut asked = asked.unwrap();
                     let _ = asked.read(&mut [0; 4096]);
                     let now = counts.fetch_add(1, Ordering::SeqCst) + 1;
                     highest.fetch_max(now, Ordering::SeqCst);
-                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    std::thread::sleep(Duration::from_millis(200));
+                    let until = Instant::now() + Duration::from_secs(20);
+                    while joins.load(Ordering::SeqCst)
+                        && highest.load(Ordering::SeqCst) < 2
+                        && Instant::now() < until
+                    {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
                     counts.fetch_sub(1, Ordering::SeqCst);
                     let _ = asked.write_all(&answer("200 OK", "", b"held"));
                 });
@@ -248,6 +348,7 @@ mod tests {
         let (one, other) = tokio::join!(to("x.zip"), to("x.zip"));
         one.and(other).unwrap();
         assert_eq!(most.load(Ordering::SeqCst), 1);
+        together.store(true, Ordering::SeqCst);
         let (one, other) = tokio::join!(to("a.zip"), to("b.zip"));
         one.and(other).unwrap();
         assert_eq!(most.load(Ordering::SeqCst), 2);

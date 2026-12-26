@@ -85,10 +85,10 @@ When `/resume` or `Resume epic` cannot run, it shows one of these messages:
 | --- | --- |
 | `No flow has run here, so there is nothing to resume.` | No epic in this directory. |
 | `No epic here was of a flow that can be resumed, so there is nothing to resume.` | Every epic here is of a flow that is not resumable. |
-| `<flow> does not support resuming, so <epic> cannot be resumed` | The flow is not currently resumable. |
+| `<flow> does not support resuming, so <epic> cannot be resumed.` | The flow is not currently resumable. |
 | `<epic> cannot be resumed: <why>` | The flow can no longer be loaded. |
 | `<epic> cannot be read, so there is nothing to resume.` | The epic's record is unreadable. |
-| `<epic> has no saved state to resume: enter a task to start the flow from the beginning` | The run ended before saving state. |
+| `<epic> has no saved state to resume; enter a task to start the flow from the beginning.` | The run ended before saving state. |
 | `<epic> cannot be resumed here: <why>` | An imported epic whose folder or commit is not on this machine. |
 | `<epic> cannot be resumed: it was picked up already by <epic>; the newest epic of its line is <epic>` | An epic resumed it already. Resume the newest epic of its line. |
 | `<epic> cannot be resumed: it was picked up already by <epic>, which is not here: take away <path> to pick it up again` | The epic that resumed it was deleted. Delete the `.taken` file the message names to resume it again. |
@@ -106,7 +106,7 @@ When `/resume` or `Resume epic` cannot run, it shows one of these messages:
 | `<epic> cannot be resumed: its line was counted under an older rule than Humanize counts spend by now, so cost=<cost> cannot hold it; resume it with budget.cost=inf` | With [strict cost caps](budgets.md#strict) on, an epic of its line was written by an earlier Humanize, which counted what it could not price as $0, priced a fast request at standard rates, or kept no mark on an accounted cost, so what the line spent cannot be trusted. Without strict cost caps, such a line resumes and its recorded cost counts. |
 | `<epic> cannot be resumed: some of what its line spent is accounted rather than exact, which strict cost caps that take only what is exact cannot hold under cost=<cost>; resume it with budget.cost=inf, or with strict_cost_caps = "accounted"` | With `strict_cost_caps = true`, an epic of its line kept an accounted cost (see [Strict cost caps](budgets.md#strict)). Under `"accounted"`, or without strict cost caps, such a line resumes and its recorded cost counts. |
 | `An epic cannot be resumed while a flow is running; press ctrl+c twice to stop it first.` | An epic is running. See [Stop a run](stopping.md). In `/epics` the message is `a flow is running; press ctrl+c twice to stop it before resuming another`. |
-| `/resume takes no arguments: it resumes the last epic here; use /epics to choose another epic` | You passed an argument to `/resume`. |
+| `` `/resume` takes no arguments; it resumes the last epic here, and `/epics` chooses another. `` | You passed an argument to `/resume`. |
 
 On the command line, `hmz run --resume` prints `hmz run: error: <flow> does not support resuming, so there is no run to resume`, `hmz run: error: <flow> has no run to resume here: none saved any progress`, or, where the newest epic of a line is still running, `hmz run: error: <flow> has no run to resume here: <epic>, the newest epic of its line, is still going`.
 

@@ -129,7 +129,8 @@ def test_none_at_all_is_said_with_what_installs_it(
     """hmz-ctl(1): the hint is one that can be followed.
 
     It is into the environment the client looks in, and of the client's own release: any other
-    speaks another protocol, and the newest there is may be an earlier one.
+    speaks another protocol, and the newest there is may be an earlier one. The drivers with
+    it, without which it runs no flow, and which it does not bring itself.
     """
     _released(monkeypatch, version, pip=pip)
     with pytest.raises(FileNotFoundError) as refused:
@@ -140,7 +141,8 @@ def test_none_at_all_is_said_with_what_installs_it(
         else f"uv pip install --python {none} --reinstall"
     )
     assert str(refused.value) == (
-        f"hmz-daemon is not installed; install it with: {installs} hmz-daemon=={version}"
+        f"hmz-daemon is not installed; install it with: {installs} hmz-daemon=={version} "
+        f"hmz-drivers=={version}"
     )
 
 

@@ -1,5 +1,7 @@
 //! Black-box tests of what the assistant of Ai-chan's conversations is told ahead of what is said,
-//! and what it is offered.
+//! and what it is offered. She runs on Linux alone, under bubblewrap.
+
+#![cfg(target_os = "linux")]
 
 mod chatting;
 mod common;

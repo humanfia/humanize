@@ -64,7 +64,7 @@ fn refused(env: &IsolatedEnv) -> (Option<i32>, String) {
     let mut command = env.cmd();
     command.arg("run").stdout(Stdio::piped());
     let mut daemon = DaemonGuard(command.stderr(Stdio::piped()).spawn().unwrap());
-    let status = ended(&mut daemon.0, Duration::from_secs(5));
+    let status = ended(&mut daemon.0, HELD * 5);
     let mut why = String::new();
     let mut said = daemon.0.stdout.take().unwrap();
     said.read_to_string(&mut why).unwrap();
@@ -72,6 +72,13 @@ fn refused(env: &IsolatedEnv) -> (Option<i32>, String) {
     let mut said = daemon.0.stderr.take().unwrap();
     said.read_to_string(&mut why).unwrap();
     (status.code(), why)
+}
+
+/// Whom the record of a home names; 0 where there is none.
+fn recorded(env: &IsolatedEnv) -> i64 {
+    let record = std::fs::read_to_string(env.daemon_json()).unwrap_or_default();
+    let record: Value = serde_json::from_str(&record).unwrap_or_default();
+    record["pid"].as_i64().unwrap_or(0)
 }
 
 /// A detached daemon, ended with its home.
@@ -88,10 +95,8 @@ impl Detached {
         change(&mut command);
         let (status, said) = readied(command);
         assert_eq!(status.code(), Some(0));
-        let record = std::fs::read_to_string(env.daemon_json()).unwrap_or_default();
-        let record: Value = serde_json::from_str(&record).unwrap_or_default();
         Self {
-            pid: record["pid"].as_i64().unwrap_or(0),
+            pid: recorded(env),
             said,
             started: Instant::now(),
         }
@@ -325,6 +330,82 @@ fn req_daemon_015_a_lock_that_stays_held() {
     assert_eq!(status.code(), Some(0));
 }
 
+/// Says the lock of a home to be this program's own, as a daemon does that has it, or no longer.
+#[cfg(target_os = "linux")]
+fn owns(lock: &std::fs::File, how: libc::c_int) {
+    let whole = libc::flock {
+        l_type: how as libc::c_short,
+        l_whence: libc::SEEK_SET as libc::c_short,
+        l_start: 0,
+        l_len: 0,
+        l_pid: 0,
+    };
+    nix::fcntl::fcntl(lock, nix::fcntl::FcntlArg::F_SETLK(&whole)).unwrap();
+}
+
+/// REQ-DAEMON-015: a daemon that has bound its socket and not written its record yet is one that
+/// is still starting. Whoever starts another meanwhile looks for that record as soon as it is
+/// told so, and would take the machine to have none.
+#[test]
+#[cfg(target_os = "linux")]
+fn req_daemon_015_one_that_starts_is_waited_for_until_its_record_is_there() {
+    let env = IsolatedEnv::new();
+    let lock = held(&env);
+    owns(&lock, libc::F_WRLCK);
+    let record = std::fs::read(env.daemon_json()).unwrap();
+    std::fs::remove_file(env.daemon_json()).unwrap();
+    let _listener = std::os::unix::net::UnixListener::bind(env.sock()).unwrap();
+    let mut command = env.cmd();
+    command.arg("run").stdout(Stdio::null());
+    let mut daemon = DaemonGuard(command.stderr(Stdio::piped()).spawn().unwrap());
+    tries_again(&env);
+    // One that went before left its own, which says nothing of who listens now.
+    let left = json!({"pid": 1, "started": "2026-01-02T03:04:05Z", "kind": "daemon"});
+    std::fs::write(env.daemon_json(), left.to_string()).unwrap();
+    tries_again(&env);
+    assert_eq!(daemon.0.try_wait().unwrap(), None);
+    std::fs::write(env.daemon_json(), record).unwrap();
+    let status = ended(&mut daemon.0, HELD);
+    assert_eq!(status.code(), Some(1));
+    let mut why = String::new();
+    let mut said = daemon.0.stderr.take().unwrap();
+    said.read_to_string(&mut why).unwrap();
+    let pid = std::process::id();
+    let said = format!("hmz-daemon: a daemon is already running (pid {pid})\n");
+    assert_eq!(why, said);
+}
+
+/// REQ-DAEMON-015: of several started at the same moment, each finds the record of the one that
+/// serves as soon as it has been told that there is one.
+#[test]
+fn req_daemon_015_all_started_at_once_find_the_one() {
+    for _ in 0..5 {
+        let env = IsolatedEnv::new();
+        let gate = std::sync::Barrier::new(8);
+        let found: Vec<_> = std::thread::scope(|scope| {
+            let one = || {
+                gate.wait();
+                let (status, said) = readied(env.cmd());
+                (status.code(), recorded(&env), said)
+            };
+            let all: Vec<_> = (0..8).map(|_| scope.spawn(one)).collect();
+            all.into_iter().map(|one| one.join().unwrap()).collect()
+        });
+        let daemon = Detached {
+            pid: recorded(&env),
+            said: String::new(),
+            started: Instant::now(),
+        };
+        let pid = daemon.pid;
+        let found_it = |one: &(_, i64, _)| one.0 == Some(0) && one.1 == pid;
+        assert!(pid > 1 && found.iter().all(found_it), "{found:?}");
+        let is_said = |said: &str| found.iter().filter(|one| one.2 == said).count();
+        assert_eq!(is_said("listening\n"), 1, "{found:?}");
+        let running = format!("a daemon is already running (pid {pid})\n");
+        assert_eq!(is_said(&running), 7);
+    }
+}
+
 /// REQ-DAEMON-015: the lock of a daemon that went only after a while may stay held for a moment
 /// too, by what it was starting, and is waited for as long as that of one that went at once.
 #[test]
@@ -332,16 +413,7 @@ fn req_daemon_015_a_lock_that_stays_held() {
 fn req_daemon_015_one_that_was_slow_to_go_does_not_keep_the_next_from_starting() {
     let env = IsolatedEnv::new();
     let lock = held(&env);
-    let owns = |how: libc::c_int| {
-        let whole = libc::flock {
-            l_type: how as libc::c_short,
-            l_whence: libc::SEEK_SET as libc::c_short,
-            l_start: 0,
-            l_len: 0,
-            l_pid: 0,
-        };
-        nix::fcntl::fcntl(&*lock, nix::fcntl::FcntlArg::F_SETLK(&whole)).unwrap();
-    };
+    let owns = |how| owns(&lock, how);
     owns(libc::F_WRLCK);
     let mut command = env.cmd();
     command.arg("run").stdout(Stdio::null());

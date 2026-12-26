@@ -1,5 +1,7 @@
 //! Turns whose attempts fail, walked along the nous of their agent.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use super::*;
 use crate::seam::reach::Clock as _;
 
@@ -111,6 +113,58 @@ async fn req_daemon_043_a_turn_goes_on_at_another_route() {
     assert_eq!([&onward[0]["onward"], &onward[1]["onward"]], [false, false]);
 }
 
+/// The accounts there are, until they are removed.
+#[derive(Default)]
+struct Removable(AtomicBool);
+
+impl Accounts for Removable {
+    fn find(&self, harness: &str, name: &str) -> Result<Option<Account>, Failure> {
+        let is_there = !self.0.load(Ordering::Relaxed);
+        Ok(Saved.find(harness, name)?.filter(|_| is_there))
+    }
+}
+
+/// REQ-DAEMON-043: an account removed after an agent took a turn as it is still that agent's, there
+/// as at its own route, and no other's.
+#[tokio::test]
+async fn req_daemon_043_an_agent_goes_on_as_an_account_removed_since() {
+    let steps = [take(HERE), take("other@work/n:low")];
+    let mut bench = Bench::new().walked(book(&[(HERE, &steps)]));
+    let accounts = Arc::new(Removable::default());
+    bench.means.accounts = Some(accounts.clone());
+    bench.installs("other", |said| said);
+    let script = json!({"double": [failing("refused")], "other": [{"say": "from there"}]});
+    let prompt = does(script);
+    let agent = bench.agent(HERE).await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, &prompt).await, text("from there"));
+
+    accounts.0.store(true, Ordering::Relaxed);
+    assert_eq!(bench.turn(&session, &prompt).await, text("from there"));
+    assert_eq!(bench.asked("other", "session.open").len(), 1);
+    let another = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&another, &prompt).await, text("from there"));
+    let opened = bench.asked("other", "session.open").pop().unwrap();
+    assert_eq!(opened["agent"]["account"]["name"], "work");
+
+    // A copy of it that goes on from its conversation does so there too, as a side question does.
+    let forks = Opening {
+        fork_of: Some(session.clone()),
+        ..bench.opening()
+    };
+    let fork = session.copies("a copy").open(forks).await.unwrap();
+    assert_eq!(bench.turn(&fork, &prompt).await, text("from there"));
+    let opened = bench.asked("other", "session.open").pop().unwrap();
+    assert_eq!(opened["agent"]["account"]["name"], "work");
+    assert!(opened["fork_of"].is_string());
+
+    let later = bench.agent(HERE).await;
+    let later = later.open(bench.opening()).await.unwrap();
+    let failed = bench.turn(&later, &prompt).await.unwrap_err();
+    assert_eq!(failed.fields["fault"], "refused");
+    assert_eq!(bench.prompts("other").len(), 4);
+}
+
 /// What the fence of a session takes away is said of it once, not at each route again, and again
 /// where it is moved to.
 #[tokio::test]
@@ -208,8 +262,13 @@ async fn req_daemon_043_a_wait_ends_with_the_time_there_was() {
     };
     let taken = bench.takes(&session, asked, "notice").await;
     bench.clock.passes(Duration::from_secs(59));
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    assert!(!taken.is_finished());
+    // Nor by what the time of day is set to, which is no time that passed.
+    for wall in [400, 0] {
+        let wall = Duration::from_secs(wall * 86400);
+        bench.clock.sets(std::time::UNIX_EPOCH + wall);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(!taken.is_finished());
+    }
     bench.clock.passes(Duration::from_secs(1));
     let ended = tokio::time::timeout(Duration::from_secs(20), taken).await;
     let ended = ended.expect("it waits no longer than it may").unwrap();
@@ -254,6 +313,37 @@ async fn req_daemon_043_a_route_that_cannot_take_the_turn_is_passed_over() {
     let told: Vec<_> = lock(&told).iter().map(|one| one.1).collect();
     assert_eq!(told, skipped);
     assert!(bench.prompts("plain").is_empty() && bench.prompts("other").is_empty());
+}
+
+/// REQ-DAEMON-043: a route whose harness is not installed is one the turn fails at, said as it goes
+/// on from it, and the last failure where it goes on nowhere.
+#[tokio::test]
+async fn req_daemon_043_a_harness_not_installed_fails_the_turn_there() {
+    let steps = [take(HERE), take("other/absent:high"), take("other/n:low")];
+    for steps in [&steps[..], &steps[..2]] {
+        let book = book(&[(HERE, steps)]);
+        let told = book.told.clone();
+        let bench = Bench::new().walked(book);
+        bench.installs("other", |said| said);
+        let session = bench.session().await;
+        let script = json!({"double": [failing("refused")], "other": [{"say": "there"}]});
+        let landed = bench.turn(&session, &does(script)).await;
+        let moves = bench.said("notice");
+        assert!(
+            moves[0].ends_with("; carrying on as other/absent:high"),
+            "{moves:?}"
+        );
+        if steps.len() == 3 {
+            assert_eq!(landed, text("there"));
+            let onward = "other is not installed here; carrying on as other/n:low";
+            assert_eq!(moves[1], onward);
+        } else {
+            let failed = landed.unwrap_err();
+            assert_eq!(failed.kind, "HarnessNotInstalled");
+            assert_eq!(failed.message, "other is not installed here");
+        }
+        assert_eq!(lock(&told)[2], ("missing".to_owned(), false));
+    }
 }
 
 /// A nous that comes to no agent at all fails as a harness that is missing.

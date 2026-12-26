@@ -687,9 +687,11 @@ impl UsageSink for Spent {
 pub struct FakeClock {
     began: (Instant, SystemTime),
     passed: Mutex<Duration>,
+    /// What the time of day is set to beside that, where somebody set it.
+    set: Mutex<Option<SystemTime>>,
     moved: Notify,
-    /// How long each who waits on it is to wait.
-    waited: Mutex<Vec<Duration>>,
+    /// How long each who waits on it is to wait, and until when.
+    waited: Mutex<Vec<(Duration, Duration)>>,
     /// Whether a wait is over at once, the clock moving on by it.
     pub skips: bool,
 }
@@ -699,6 +701,7 @@ impl FakeClock {
         Arc::new(Self {
             began: (Instant::now(), SystemTime::UNIX_EPOCH),
             passed: Mutex::default(),
+            set: Mutex::default(),
             moved: Notify::new(),
             waited: Mutex::default(),
             skips,
@@ -711,14 +714,29 @@ impl FakeClock {
         self.moved.notify_waiters();
     }
 
+    /// Sets the time of day, back or forward, as a person does, and as it is found once the machine
+    /// has slept: no time has passed for whoever waits.
+    pub fn sets(&self, wall: SystemTime) {
+        *lock(&self.set) = Some(wall);
+    }
+
     /// How long it has moved since it was made.
     pub fn passed(&self) -> Duration {
         *lock(&self.passed)
     }
 
-    /// Whether somebody waits on it for just so long.
+    /// Whether somebody waits on it for just so long, and has some of that left.
     pub fn is_waited(&self, lasting: Duration) -> bool {
-        lock(&self.waited).contains(&lasting)
+        self.waiting(lasting) > 0
+    }
+
+    /// How many do.
+    pub fn waiting(&self, lasting: Duration) -> usize {
+        let passed = self.passed();
+        let waited = lock(&self.waited).clone().into_iter();
+        waited
+            .filter(|one| one.0 == lasting && one.1 > passed)
+            .count()
     }
 }
 
@@ -728,7 +746,7 @@ impl Clock for FakeClock {
         self.began.0 + self.passed()
     }
     fn wall(&self) -> SystemTime {
-        self.began.1 + self.passed()
+        lock(&self.set).unwrap_or(self.began.1 + self.passed())
     }
     async fn sleep(&self, lasting: Duration) {
         if self.skips {
@@ -736,7 +754,7 @@ impl Clock for FakeClock {
             return tokio::task::yield_now().await;
         }
         let until = self.passed() + lasting;
-        let _waits = Waits::on(self, lasting);
+        let _waits = Waits::on(self, (lasting, until));
         loop {
             let moved = self.moved.notified();
             if self.passed() >= until {
@@ -748,12 +766,12 @@ impl Clock for FakeClock {
 }
 
 /// One who waits on a clock.
-struct Waits<'a>(&'a FakeClock, Duration);
+struct Waits<'a>(&'a FakeClock, (Duration, Duration));
 
 impl<'a> Waits<'a> {
-    fn on(clock: &'a FakeClock, lasting: Duration) -> Self {
-        lock(&clock.waited).push(lasting);
-        Self(clock, lasting)
+    fn on(clock: &'a FakeClock, one: (Duration, Duration)) -> Self {
+        lock(&clock.waited).push(one);
+        Self(clock, one)
     }
 }
 

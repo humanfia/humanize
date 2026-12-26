@@ -961,6 +961,8 @@ class Run:
         # start's own answer is, which says first whether it started.
         self._starting = False
         self._went: str | None = None
+        # Whether it was asked to stop, which its host refuses before it has started.
+        self._stopped = False
         # Whether the host let go of this for falling behind, to attach again.
         self._behind = False
         self._claimed: set[str] = set()
@@ -1218,6 +1220,8 @@ class Run:
             self._asks(client).start(
                 task=self._task, idem=_key(), **self._runner.started
             )
+            if self._stopped:
+                self.stop()
             threading.Thread(target=self._follows, daemon=True, name="hmz-run").start()
             with self._lock:
                 self._starting, went = False, self._went
@@ -1625,7 +1629,11 @@ class Run:
         return self._ended.wait(timeout)
 
     def stop(self) -> None:
-        """Stops the epic (`epic.stop`), without waiting for it to unwind. From any thread."""
+        """Stops the epic (`epic.stop`), without waiting for it to unwind. From any thread.
+
+        One yet to start is stopped as it does.
+        """
+        self._stopped = True
         with self._lock:
             client = self._client
         if client is not None:

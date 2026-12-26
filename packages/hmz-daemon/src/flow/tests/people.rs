@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::bench::{Bench, Wire, agent};
+use crate::seam::run::Outcome;
 use crate::session::lock;
 
 fn asks() -> Bench {
@@ -121,4 +122,34 @@ async fn an_answer_the_flow_refuses_leaves_the_question_open() {
     );
     assert_eq!(lock(&person.faces)[0].html, "<p>");
     assert_eq!(lock(&person.shown).len(), 1);
+}
+
+/// REQ-FLOW-017: a flow whose epic is stopped as it asks is cancelled there: it is not told that
+/// nobody is there, which it would fail by.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_of_an_epic_that_is_stopped_is_cancelled() {
+    let bench = asks();
+    lock(&bench.person.answers).push_back(json!("blue"));
+    let spec = bench.launch.spec.clone();
+    let running = bench.loads().await.unwrap();
+    let stops = running.clone();
+    // Stopped while it is asked, and with no more answers whoever answers is away then.
+    let wire = Wire::default().answers("answer.check", move |_| {
+        stops.stop();
+        Ok(json!({"errors": [{"path": [], "message": "no"}]}))
+    });
+    let ran = bench.drives(running, wire, |wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let user = &call["agents"]["user"]["outworlder"];
+        let open = json!({"outworlder": user});
+        let session = wire.call("outworlder.open", open).await?["session"].clone();
+        let ask = json!({
+            "outworlder": user, "session": session, "prompt": "which?", "context": [],
+            "output_schema": {"type": "object"},
+        });
+        let why = wire.call("outworlder.run", ask).await.unwrap_err();
+        assert_eq!(why.kind(), "Cancelled");
+        Err(why)
+    });
+    assert_eq!(ran.await.unwrap(), Outcome::Stopped);
 }
