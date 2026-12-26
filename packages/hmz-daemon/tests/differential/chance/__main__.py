@@ -134,6 +134,8 @@ MEANT = [
         ),
         # `openrpc.json` lists NotFound for it, and Refused for a workspace alone.
         r"paths\.list: 400 -e 'workspace=.* \| 404 .*",
+        # `openrpc.json` states no 400 of it.
+        r"epic\.unsay: 400 a line id is required \| 409 a line id is required",
         # It never answered one wider or higher than a terminal can say it is.
         r"env\.term\.(open|resize): unasked  \| ok ",
     )
