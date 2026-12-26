@@ -179,13 +179,24 @@ class Repository:
         named = request.get("named", paths)
         if not request.get("late") and self.is_lost(paths, named):
             return False
+        part = request.get("part")
+        if part != "back":
+            # What is new goes first, while git ignores what it did.
+            if self.git("clean", "-fdq", "--", *paths, check=False).returncode:
+                return False
+            if part:
+                return True
+        unmerged = self.git("ls-files", "-u", "-z").stdout.decode().split("\0")[:-1]
+        unmerged = [one.partition("\t")[2] for one in unmerged]
         for path in paths:
+            if any(beneath(one, [path]) for one in unmerged):
+                continue
             if self.git("ls-files", "--", path).stdout:
                 back = self.git("checkout", "-q", "--", path, check=False)
                 if back.returncode:
                     return False
-            if self.git("clean", "-fdq", "--", path, check=False).returncode:
-                return False
+        if any(beneath(one, paths) for one in unmerged):
+            return False
         # It says so of a repository that it lets be.
         left = self.git("ls-files", "-o", "--exclude-standard", "-z", "--", *paths)
         return b"/\0" not in left.stdout
@@ -476,14 +487,19 @@ class Panel:
     def _parts(request: dict[str, Any], why: str | None) -> list[list[Part]]:
         """What is done of a request, as far as it may have come.
 
-        Each path is discarded by itself, so another may come between two of them. One that finds
+        What is new of what is discarded goes before the rest is put back, and git does each path by
+        itself, so another may come between. One that finds
         another at work is refused, and has changed nothing from there on; but `git add` says so
         too of a path it passes over, and adds the rest.
         """
         some = [request]
         if request["does"] == "discard":
             named = request["paths"]
-            some = [{**request, "paths": [one], "named": named} for one in named]
+            some = [
+                {**request, "paths": [one], "named": named, "part": part}
+                for part in ("clean", "back")
+                for one in named
+            ]
         parts = [lambda one, part=part: one.does(part) for part in some]
         some = [parts[:many] for many in range(len(parts) + 1)]
         return some[-1:] if why is None else some

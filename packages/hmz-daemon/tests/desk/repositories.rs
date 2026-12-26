@@ -653,6 +653,182 @@ async fn a_discard_loses_nothing_in_a_directory_where_a_file_was() {
     }
 }
 
+/// Each `/bin/sh` there may be, with the tools beside it, as a machine of its own; but for those
+/// that are not on this one.
+fn of_each_shell(work: &std::path::Path, tools: &std::path::Path) -> Vec<Machine> {
+    let mut machines = Vec::new();
+    for shell in [
+        &["/bin/sh"][..],
+        &["dash"],
+        &["bash", "--posix"],
+        &["busybox", "sh"],
+    ] {
+        let there = std::process::Command::new(shell[0])
+            .args(&shell[1..])
+            .args(["-c", ":"])
+            .status();
+        if !there.is_ok_and(|one| one.success()) {
+            continue;
+        }
+        let tools = tools.join(machines.len().to_string());
+        std::fs::create_dir(&tools).unwrap();
+        stands_in(&tools, "sh", &format!("exec {} \"$@\"", shell.join(" ")));
+        for tool in ["find", "xargs"].iter().filter(|_| shell[0] == "busybox") {
+            stands_in(&tools, tool, &format!("exec busybox {tool} \"$@\""));
+        }
+        let mut machine = Machine::at(work);
+        let path = std::env::var("PATH").unwrap();
+        machine.env = vec![("PATH".to_owned(), format!("{}:{path}", tools.display()))];
+        machine.shell = shell.iter().map(|&one| one.to_owned()).collect();
+        machines.push(machine);
+    }
+    machines
+}
+
+/// However a path is said, and whatever is said beside it, in every shell.
+#[tokio::test]
+async fn a_discard_looks_at_each_path_however_it_is_said() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let work = root.join("work");
+    std::fs::create_dir(&work).unwrap();
+    repository(&work);
+    let was = [r"b\c", "file", "dir/one", "way/one", "more/one", "late/x"];
+    for name in was {
+        put(&work, name, "kept\n");
+    }
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "-qm", "first"]);
+    let whole = |name: &str| work.join(name).to_str().unwrap().to_owned();
+    for machine in of_each_shell(&work, &root) {
+        let shell = machine.shell.join(" ");
+        git(&work, &["checkout", "-qf", "."]);
+        git(&work, &["clean", "-qfdx"]);
+        for name in &was[..3] {
+            std::fs::remove_file(work.join(name)).unwrap();
+        }
+        for name in ["way", "more"] {
+            std::fs::remove_dir_all(work.join(name)).unwrap();
+            put(&work, name, "mine\n");
+        }
+        for name in [r"b\c/new", "file/new", "dir/one/new", "late/secret.env"] {
+            put(&work, name, "mine\n");
+        }
+        put(&work, "late/.gitignore", "*.env\n");
+        git(&work.join("file"), &["init", "-q"]);
+        let holds = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+        let (_doing, client) = going(machine).await;
+        for (paths, why) in [
+            (
+                vec!["file".to_owned(), "../z".to_owned()],
+                "'../z' is outside repository",
+            ),
+            (
+                vec!["file".to_owned(), "/z".to_owned()],
+                "'/z' is outside repository",
+            ),
+            (vec![whole("file")], "the repository file would be lost"),
+            (vec![whole("way/one")], "way is in the way of way/one"),
+            (
+                vec!["./more//x/../one/".to_owned()],
+                "more is in the way of more/one",
+            ),
+            (
+                vec![r"b\c".to_owned()],
+                r"b\c is a directory now, and b\c/new would be lost",
+            ),
+            (vec![".".to_owned()], "the repository file would be lost"),
+        ] {
+            let said = json!({ "paths": paths });
+            let no = client.refused("env.git.discard", said).await;
+            assert!(no.contains(why), "{shell}: {paths:?}: {no}");
+        }
+        for name in [r"b\c/new", "file/new", "dir/one/new", "way", "more"] {
+            assert_eq!(holds(name), "mine\n", "{shell}: {name}");
+        }
+        assert!(work.join("file/.git/HEAD").exists(), "{shell}");
+        // What is ignored as this is asked stays, though what ignores it goes.
+        let paths = json!({"paths": ["./dir", "late/", whole("way"), "way/one"]});
+        client.asks("env.git.discard", paths).await;
+        for name in ["dir/one", "way/one"] {
+            assert_eq!(holds(name), "kept\n", "{shell}: {name}");
+        }
+        assert_eq!(holds("late/secret.env"), "mine\n", "{shell}");
+        std::fs::remove_dir_all(work.join("file")).unwrap();
+        client
+            .asks("env.git.discard", json!({"paths": ["."]}))
+            .await;
+        assert_eq!(holds(r"b\c") + &holds("file"), "kept\nkept\n", "{shell}");
+    }
+}
+
+/// A list git does not give whole is none to go by.
+#[tokio::test]
+async fn a_discard_goes_by_no_list_that_git_did_not_end() {
+    let root = tempfile::tempdir().unwrap();
+    let (work, tools) = (root.path().join("work"), root.path().join("tools"));
+    std::fs::create_dir(&work).unwrap();
+    std::fs::create_dir(&tools).unwrap();
+    repository(&work);
+    put(&work, "file", "kept\n");
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "-qm", "first"]);
+    std::fs::remove_file(work.join("file")).unwrap();
+    put(&work, "file/new", "mine\n");
+    let path = std::env::var("PATH").unwrap();
+    let mut machine = Machine::at(&work);
+    machine.env = vec![("PATH".to_owned(), format!("{}:{path}", tools.display()))];
+    let (_doing, client) = going(machine).await;
+    let named = json!({"paths": ["file", "file/new"]});
+    for fails in ["-s", "--name-status", "-o", "-i"] {
+        let script = format!(
+            "for one do [ \"$one\" != {fails} ] || exit 1; done\nPATH='{path}'; exec git \"$@\""
+        );
+        stands_in(&tools, "git", &script);
+        client.refused("env.git.discard", named.clone()).await;
+        let held = std::fs::read_to_string(work.join("file/new")).unwrap();
+        assert_eq!(held, "mine\n", "{fails}");
+    }
+    std::fs::remove_file(tools.join("git")).unwrap();
+    client.asks("env.git.discard", named).await;
+    assert_eq!(
+        std::fs::read_to_string(work.join("file")).unwrap(),
+        "kept\n"
+    );
+}
+
+/// Thousands of files where one was, each named, as the panel names them all.
+#[tokio::test]
+async fn a_discard_of_thousands_of_files_is_done_in_time() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    put(work, "vendor", "kept\n");
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    std::fs::remove_file(work.join("vendor")).unwrap();
+    let mut paths = vec!["vendor".to_owned()];
+    for n in 0..5000 {
+        paths.push(format!("vendor/{}/{n}", n % 7));
+        put(work, paths.last().unwrap(), "mine\n");
+    }
+    let machine = Machine::at(work);
+    let (_doing, client) = going(machine).await;
+    let since = std::time::Instant::now();
+    client
+        .asks("env.git.discard", json!({ "paths": paths }))
+        .await;
+    assert!(
+        since.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        since.elapsed()
+    );
+    assert_eq!(
+        std::fs::read_to_string(work.join("vendor")).unwrap(),
+        "kept\n"
+    );
+}
+
 /// A repository staged where a file was is let be, though somebody unstages it as the discard runs,
 /// upon which git would put the file back in its place.
 #[tokio::test(flavor = "multi_thread")]

@@ -282,7 +282,15 @@ def searched_with_rg(on: Side) -> None:
     searched(on, by_rg=True)
 
 
-@case(drives=True)
+@case(
+    drives=True,
+    differs={
+        "/calls/66/found/error/message": (
+            "a discard refuses a path before it runs git, which said so of each time it ran",
+            r"fatal: \.\./x: '\.\./x' is outside repository at '<root>/project'",
+        )
+    },
+)
 def git_work(on: Side) -> None:
     repository(on)
     client, named, slot = held(on)
