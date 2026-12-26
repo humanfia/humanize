@@ -80,6 +80,11 @@
    "text": "{name} is set in the environment and decides this while it is set."
   },
   {
+   "wants": "a note that the option {name} was given on the command line and decides this instead of what is chosen on this page, until this interface is closed",
+   "where": "one short sentence under the list of a Settings page, keep {name}, with full stop",
+   "text": "{name} was given and decides this until hmz is closed."
+  },
+  {
    "wants": "label of the setting that says what `$name` typed in a chat starts where a native skill of the harness and a flow share that name; its value is `native` or `flow`",
    "where": "row label on the General page of Settings, a few words, sentence case, keep the `$` sign without backticks",
    "text": "When $name is both"

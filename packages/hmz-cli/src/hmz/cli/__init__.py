@@ -227,7 +227,7 @@ def _runs(argv: list[str]) -> int:
                 return 1
             elif isinstance(why, OSError):
                 print(unreached(why), file=sys.stderr)
-                raise SystemExit(1) from why
+                raise SystemExit(_unreached(why)) from why
             else:
                 raise
         finally:
@@ -237,6 +237,15 @@ def _runs(argv: list[str]) -> int:
     if ended:
         raise SystemExit(128 + ended[0])
     return 0
+
+
+def _unreached(why: OSError) -> int:
+    """What a run ends with where its controller is not reached, or is of another version."""
+    import errno
+
+    from .tree import REFUSED, UNREACHED
+
+    return REFUSED if why.errno == errno.EADDRINUSE else UNREACHED
 
 
 @contextlib.contextmanager
@@ -258,7 +267,7 @@ def _before() -> Generator[None]:
         raise SystemExit(2) from error
     except OSError as error:
         print(unreached(error), file=sys.stderr)
-        raise SystemExit(1) from error
+        raise SystemExit(_unreached(error)) from error
 
 
 def _backs_up(running: Run, say: Callable[[str], object]) -> None:
@@ -557,6 +566,21 @@ def summaries() -> dict[str, str]:
     return found
 
 
+def enters(workspace: str) -> str | None:
+    """Goes to the workspace a line names: an interface reads its own off where it runs.
+
+    Returns:
+      Why it could not, or None.
+    """
+    from .tree import whole
+
+    try:
+        os.chdir(Path(whole(workspace)).expanduser())
+    except (OSError, RuntimeError) as why:
+        return str(why)
+    return None
+
+
 class _Waited:
     """The daemons of other machines, each waited for while it is brought to this version."""
 
@@ -580,7 +604,11 @@ def _said_no(why: OSError) -> bool:
 
 
 def opens(
-    humanize: Callable[..., Any], *, target: str = "", workspace: str | None = None
+    humanize: Callable[..., Any],
+    *,
+    target: str = "",
+    workspace: str | None = None,
+    no_color: bool = False,
 ) -> int:
     """Opens the terminal interface as a frontend of one workspace's runs.
 
@@ -589,6 +617,8 @@ def opens(
       target: The controller, as `hmz remote` names it: "" or `local` for this machine's.
       workspace: The workspace on the controller's machine, or None for the directory this was
         typed in.
+      no_color: Whether the line said `--no-color`, which the interface alone is told: in the
+        environment, the daemon started here and all it starts would inherit it.
 
     Returns:
       What `hmz tui` exits with.
@@ -603,10 +633,8 @@ def opens(
     here = whole(workspace) if workspace is not None else str(Path.cwd())
     afar = (target, here) if target and target != LOCAL else None
     if afar is None and workspace is not None:
-        # The interface reads its workspace off the directory it runs in, wherever it asks.
-        try:
-            os.chdir(Path(here).expanduser())
-        except (OSError, RuntimeError) as why:
+        why = enters(workspace)
+        if why is not None:
             print(f"hmz tui: {why}", file=sys.stderr)
             return REFUSED
     held = "the runs held here" if afar is None else target
@@ -628,7 +656,10 @@ def opens(
         print(f"hmz tui: the controller cannot be reached: {failed}", file=sys.stderr)
         return UNREACHED
     try:
-        app = humanize(link=link) if afar is None else humanize(link=link, afar=afar)
+        told: dict[str, Any] = {} if afar is None else {"afar": afar}
+        if no_color:
+            told["no_color"] = True
+        app = humanize(link=link, **told)
         app.run()
     finally:
         if afar is not None:

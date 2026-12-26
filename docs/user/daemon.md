@@ -185,4 +185,4 @@ The `coganchor controller`, through which Humanize runs every agent and reaches 
 - The service records the absolute path of the `hmz` binary that ran `hmz service install`. If you move `hmz`, uninstall and reinstall the service. Run as `python -m hmz`, it records the `hmz` on `PATH`, and with none there `hmz service install` refuses and writes nothing.
 - Running `hmz service uninstall` when no service is installed prints `hmz service: no service is installed at <path>` and exits with status 1.
 - `daemon.log` is never rotated or truncated.
-- If a command cannot reach the daemon, it prints `hmz: the daemon cannot be reached: <reason>` and exits with status 1. See [Troubleshooting](troubleshooting.md).
+- If a command cannot reach the daemon, it prints `hmz: the daemon cannot be reached: <reason>` and exits with status 3. See [Troubleshooting](troubleshooting.md).
