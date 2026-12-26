@@ -1391,7 +1391,7 @@ def test_a_login_service_installed_as_it_is_removed_is_there_afterwards(
     locks = fcntl.flock
 
     def flock(held: int, how: int) -> None:
-        """Locks as NFS does, where a lock for one alone is for who may write, as flock(2) says."""
+        """Locks as NFS does, where a lock for one alone is for who may write."""
         may = fcntl.fcntl(held, fcntl.F_GETFL) & os.O_ACCMODE
         if how & fcntl.LOCK_EX and may == os.O_RDONLY:
             raise OSError(errno.EBADF, os.strerror(errno.EBADF))
