@@ -277,4 +277,4 @@ The first test takes no turn. The second starts a real agent, and cuts it off af
 - The final turn under a graceful limit can spend past the limit before finishing.
 - Concurrent turns spend from the same budgets. See [Concurrent turns](async.md).
 - `except Exception` around a turn catches spent budgets too. Catch `HarnessError` for failed turns, and let `BudgetExceeded` pass through.
-- A resumed epic counts its budget from zero. See [Resumable flows](resumable.md).
+- A resumed epic counts its duration and output tokens from zero; a finite cost limit is less what the earlier epics of its line spent. See [Resumable flows](resumable.md).

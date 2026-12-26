@@ -201,7 +201,7 @@ To install, update, or switch versions, press <kbd>enter</kbd> on the flowverse,
 Or from the command line:
 
 ```sh
-hmz flowverse add git+https://github.com/alex/flowverse --name team
+hmz flow source add git+https://github.com/alex/flowverse --name team
 hmz flow install @team/review --version v0.1.0
 ```
 

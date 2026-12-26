@@ -86,7 +86,7 @@ function = "__init__:tested"
 
 ## The default environment
 
-A turn works in the default environment. At the top of an epic, the default is the epic's workspace: the directory the epic was started in, or a new folderless one with `hmz epic start --scratch`.
+A turn works in the default environment. At the top of an epic, the default is the epic's workspace: the directory the epic was started in, or a new folderless one with `hmz run start --scratch`.
 
 Use any environment handed to the flow as a context manager to make it the default until the block ends. `with` returns the environment:
 

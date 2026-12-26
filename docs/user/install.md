@@ -127,7 +127,7 @@ The terminal interface and the web page sidebar both notify you when a newer `hm
 
 ## Shell completion
 
-`hmz` ships no completion script for bash, zsh, or fish. Completion works inside a chat input box: see [Commands, skills and files in a chat](chat-input.md).
+`hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell: see [Complete commands with Tab](command-line.md#complete-commands-with-tab). In a chat, the input box completes commands, skills and files of its own: see [Commands, skills and files in a chat](chat-input.md).
 
 ## Uninstall
 

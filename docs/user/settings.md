@@ -67,7 +67,7 @@ Each folder has a settings dialog of its own, **Workspace settings**. Open it fr
 
 Open **Setup** to see what a folder remembers: its **Default flow**, and every flow **Configured** there. Press **Forget** and confirm to erase how every flow was set up in that folder. If the folder has no epics or chats, it also leaves the folder list.
 
-Under **Host status**, Setup shows each host the daemon holds for the folder, as `hmz host list` would: its slot (for a host other than the folder's own), its process id, when it started, the clients attached, and whether it holds an epic, a chat or nothing. With no host it says `No host runs for this folder.`; opening the page never starts one. To detach the clients or close the hosts, use **Let clients go** or **Stop host** in the folder's menu.
+Under **Host status**, Setup shows each host the daemon holds for the folder, as `hmz ctl runners` would: its slot (for a host other than the folder's own), its process id, when it started, the clients attached, and whether it holds an epic, a chat or nothing. With no host it says `No host runs for this folder.`; opening the page never starts one. To detach the clients or close the hosts, use **Let clients go** or **Stop host** in the folder's menu.
 
 ![Pressing Forget on the Setup page, confirming, and the page answering Forgotten](/shots/user-settings-forget.svg)
 
@@ -135,17 +135,17 @@ Open `/settings workspace` to manage the directory `hmz` was started in.
 
 ## From the command line
 
-`hmz settings` reads and writes the same settings through the daemon, for scripts and agents.
+`hmz config` reads and writes the same settings through the daemon, for scripts and agents.
 
 ```sh
-hmz settings get                      # every setting, one per line
-hmz settings get details              # one value
-hmz settings set details on           # prints Saved.
-hmz settings set chat claude/claude-opus-4-1 -w ~/project
-hmz settings forget -w ~/project      # Forgotten. or Nothing to forget.
+hmz config get                      # every setting, one per line
+hmz config get details              # one value
+hmz config set details on           # prints Saved.
+hmz config set chat claude/claude-opus-4-1 -w ~/project
+hmz config forget -w ~/project      # Forgotten. or Nothing to forget.
 ```
 
-Add `--json` for one JSON object. `hmz settings set --help` lists every setting it writes, including listeners, STUN and TURN servers and [backup targets](backups.md). See the [CLI reference](../reference/cli.md#hmz-config).
+Add `--json` for one JSON object. `hmz config set --help` lists every setting it writes, including listeners, STUN and TURN servers and [backup targets](backups.md). See the [CLI reference](../reference/cli.md#hmz-config).
 
 ## Where settings are kept
 
