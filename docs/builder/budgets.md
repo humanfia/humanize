@@ -235,13 +235,12 @@ On a machine with [strict cost caps](../user/budgets.md#strict), a finite `cost`
 
 ## Test budgets
 
-Run the flow under a budget it is sure to spend. `run.run()` raises the exception of the limit that ended the epic.
+Run the flow under a budget it is sure to spend. `run.run()` raises an exception named after the limit that ended the epic. It is a class of the SDK's own, not the one of `hmz.flows`, so catch a spent `duration` as `TimeoutError`.
 
 ```python
 # tests/test_capped.py
 import pytest
 
-from hmz.flows import DurationExceeded
 from hmz.sdk import Hmz
 
 CODER = {"coder": "claude/claude-haiku-4-5"}
@@ -262,7 +261,7 @@ def test_a_spent_epic_budget_ends_the_flow() -> None:
         budget={"duration": 1, "graceful": False},
     )
 
-    with pytest.raises(DurationExceeded):
+    with pytest.raises(TimeoutError):
         run.run()
 ```
 
