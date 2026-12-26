@@ -26,6 +26,9 @@ async fn what_a_run_spent_is_told_before_it_is_over() {
     let at = |kind: &str| all.iter().rposition(|one| one["type"] == kind).unwrap();
     assert_eq!(all[at("usage")]["usage"]["output_tokens"], json!(7));
     assert!(at("usage") < at("ended"));
+    // The status says it of a run going alone, and the daemon asks for it once it is over.
+    assert_eq!(held.host.status()["usage"], Value::Null);
+    assert_eq!(held.host.spent()["output_tokens"], json!(7));
     let mut ended = held.host.status()["ended"].clone();
     assert!(
         ended

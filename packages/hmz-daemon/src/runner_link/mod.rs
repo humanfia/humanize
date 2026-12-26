@@ -142,7 +142,7 @@ impl Carrier {
     pub async fn leaves(&self, link: &Peer) {
         let mut giving = self.giving.subscribe();
         let _ = tokio::time::timeout(ANSWERING, giving.wait_for(|many| *many == 0)).await;
-        let _ = link.notify("went", self.status());
+        let _ = link.notify("went", self.told_more());
         link.flush_then_close();
         let _ = tokio::time::timeout(LEAVING, link.closed()).await;
     }
@@ -154,6 +154,17 @@ impl Carrier {
             said.extend(self.host.status());
         }
         said
+    }
+
+    /// How they stand, with what the daemon alone goes by: when each question was asked, and what
+    /// a run that is over has spent.
+    fn told_more(&self) -> Value {
+        let mut stands = self.status();
+        self.host.when_asked(&mut stands["pending"]);
+        if stands["usage"].is_null() {
+            stands["spent"] = self.host.spent();
+        }
+        stands
     }
 
     fn attach(&self, link: &Peer, said: &Map<String, Value>) -> Result<Value, Fault> {
@@ -225,13 +236,8 @@ impl Carrier {
                 self.host.detach(&client);
                 json!({})
             }
-            "status" => {
-                let mut stands = self.status();
-                if said.get("asked") == Some(&json!(true)) {
-                    self.host.when_asked(&mut stands["pending"]);
-                }
-                stands
-            }
+            "status" if said.get("asked") == Some(&json!(true)) => self.told_more(),
+            "status" => self.status(),
             "detach_all" => json!({"let_go": self.host.detach_all()}),
             does => {
                 let why = format!("There is no method {does}.");
@@ -427,7 +433,10 @@ mod tests {
         };
         assert_eq!((why.code, why.message.as_str()), (409, CLOSED));
         // The link goes on.
-        assert_eq!(daemon.call("status", json!({})).await.unwrap()["pid"], 7);
+        let stands = daemon.call("status", json!({})).await.unwrap();
+        assert_eq!((&stands["pid"], stands.get("spent")), (&json!(7), None));
+        let stands = daemon.call("status", json!({"asked": true})).await;
+        assert_eq!(stands.unwrap().get("spent"), Some(&Value::Null));
 
         let held = idle();
         let carrier = Carrier::new(held.host.clone(), json!({}));

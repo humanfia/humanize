@@ -148,6 +148,13 @@ impl Host {
         }
     }
 
+    /// What the run shown has spent, over or not, or null where there is none.
+    pub fn spent(&self) -> Value {
+        let state = lock(&self.state);
+        let usage = state.shown().map(|run| run.driven.running().usage());
+        spending(usage).remove("usage").unwrap_or_default()
+    }
+
     /// What there is to say about the runs here, for somebody asking from outside them.
     pub fn status(&self) -> Map<String, Value> {
         let state = lock(&self.state);

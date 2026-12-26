@@ -521,11 +521,11 @@
       "epic": "",
       "flow": "chat",
       "id": "<notice 2>",
-      "kind": "asked",
+      "kind": "done",
       "role": "human",
       "slot": "chat:<hex 2>",
       "task": "one",
-      "text": "Which colour?",
+      "text": "did: one",
       "workspace": "<root>/project"
      },
      {
@@ -546,12 +546,38 @@
       "chat": "<stamp 1>",
       "epic": "",
       "flow": "chat",
-      "id": "<notice 1>",
+      "id": "<notice 4>",
       "kind": "done",
-      "role": "",
+      "role": "human",
       "slot": "chat:<hex 2>",
       "task": "one",
-      "text": "",
+      "text": "picked {\"Which colour?\": \"blue\"}",
+      "workspace": "<root>/project"
+     },
+     {
+      "at": "<float>",
+      "chat": "<stamp 1>",
+      "epic": "",
+      "flow": "chat",
+      "id": "<notice 5>",
+      "kind": "asked",
+      "role": "human",
+      "slot": "chat:<hex 2>",
+      "task": "one",
+      "text": "Which colour?",
+      "workspace": "<root>/project"
+     },
+     {
+      "at": "<float>",
+      "chat": "<stamp 1>",
+      "epic": "",
+      "flow": "chat",
+      "id": "<notice 1>",
+      "kind": "done",
+      "role": "human",
+      "slot": "chat:<hex 2>",
+      "task": "one",
+      "text": "picked {\"Which colour?\": \"neither\"}",
       "workspace": "<root>/project"
      }
     ]
@@ -1330,11 +1356,11 @@
       "epic": "",
       "flow": "chat",
       "id": "<notice 2>",
-      "kind": "asked",
+      "kind": "done",
       "role": "human",
       "slot": "chat:<hex 2>",
       "task": "one",
-      "text": "Which colour?",
+      "text": "did: one",
       "workspace": "<root>/project"
      },
      "sub": "notices-1"
@@ -1361,12 +1387,44 @@
       "chat": "<stamp 1>",
       "epic": "",
       "flow": "chat",
-      "id": "<notice 1>",
+      "id": "<notice 4>",
       "kind": "done",
-      "role": "",
+      "role": "human",
       "slot": "chat:<hex 2>",
       "task": "one",
-      "text": "",
+      "text": "picked {\"Which colour?\": \"blue\"}",
+      "workspace": "<root>/project"
+     },
+     "sub": "notices-1"
+    },
+    {
+     "notice": {
+      "at": "<float>",
+      "chat": "<stamp 1>",
+      "epic": "",
+      "flow": "chat",
+      "id": "<notice 5>",
+      "kind": "asked",
+      "role": "human",
+      "slot": "chat:<hex 2>",
+      "task": "one",
+      "text": "Which colour?",
+      "workspace": "<root>/project"
+     },
+     "sub": "notices-1"
+    },
+    {
+     "notice": {
+      "at": "<float>",
+      "chat": "<stamp 1>",
+      "epic": "",
+      "flow": "chat",
+      "id": "<notice 1>",
+      "kind": "done",
+      "role": "human",
+      "slot": "chat:<hex 2>",
+      "task": "one",
+      "text": "picked {\"Which colour?\": \"neither\"}",
       "workspace": "<root>/project"
      },
      "sub": "notices-1"
