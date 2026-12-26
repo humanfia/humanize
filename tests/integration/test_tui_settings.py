@@ -615,9 +615,16 @@ async def test_an_env_driver_is_installed_and_removed_from_its_page(
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await into_settings(pilot, "runtimes")
+
         # Import joins the actions once the drivers have said which discover, moving
-        # the ones after it: a click before then can land on it instead.
-        await until(pilot, lambda: bool(app.screen.query("#act-imports")), "Import")
+        # the ones after it: a click before then can land on it instead. It is there before it is
+        # laid out, and only then are they where they stay.
+        def moved() -> bool:
+            imports = app.screen.query("#act-imports")
+            after = app.screen.query_one("#act-drivers").region.x
+            return bool(imports) and 0 < imports.first().region.right <= after
+
+        await until(pilot, moved, "Import")
         await pilot.click("#act-drivers")
         await on(pilot, EnvDrivers)
         await shows(pilot, "Env drivers", "docker", "builtin · Docker ·")
