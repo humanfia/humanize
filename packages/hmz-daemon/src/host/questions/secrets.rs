@@ -43,7 +43,7 @@ pub(super) fn untold(wrong: Vec<Value>, failed: bool, value: &Value, schema: &Va
     // One that does not fit may be tagged as what it was not meant to be.
     form.is_wary = true;
     form.hides(value.clone(), &[schema]);
-    if failed && form.has_hidden {
+    if failed && form.secrets.iter().any(|one| is_telling(one)) {
         return vec![json!({"path": [], "message": "the flow could not check it"})];
     }
     if form.secrets.is_empty() {
@@ -52,6 +52,10 @@ pub(super) fn untold(wrong: Vec<Value>, failed: bool, value: &Value, schema: &Va
     // The longest first: one may be part of another.
     form.secrets.sort_by_key(|one| std::cmp::Reverse(one.len()));
     wrong.into_iter().map(|one| form.strikes(one)).collect()
+}
+
+fn is_telling(text: &str) -> bool {
+    text.chars().count() >= TELLING
 }
 
 fn is_secret(node: &Node) -> bool {
@@ -102,7 +106,6 @@ struct Form<'a> {
     patterns: HashMap<&'a str, Option<Regex>>,
     /// Every text and number that was hidden.
     secrets: Vec<String>,
-    has_hidden: bool,
     /// Whether no part is left out for what a value says that it is.
     is_wary: bool,
 }
@@ -114,7 +117,6 @@ impl<'a> Form<'a> {
             holds: HashMap::new(),
             patterns: HashMap::new(),
             secrets: Vec::new(),
-            has_hidden: false,
             is_wary: false,
         }
     }
@@ -335,7 +337,6 @@ impl<'a> Form<'a> {
 
     /// Hides a value, and remembers all that was in it.
     fn hidden(&mut self, value: &Value) -> Value {
-        self.has_hidden = true;
         let mut left = vec![value];
         while let Some(one) = left.pop() {
             match one {
@@ -362,7 +363,7 @@ impl<'a> Form<'a> {
                     let written = json!(one).to_string();
                     let written = &written[1..written.len() - 1];
                     for one in [one.as_str(), written] {
-                        if said == one || one.chars().count() >= TELLING {
+                        if said == one || is_telling(one) {
                             said = said.replace(one, HIDDEN);
                         } else {
                             for quote in ['\'', '"', '`'] {
