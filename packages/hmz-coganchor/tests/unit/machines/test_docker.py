@@ -3,6 +3,9 @@ from __future__ import annotations
 import errno
 import json
 import os
+import sys
+import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -13,6 +16,7 @@ from hmz.coganchor.machines import (
     Docker,
     DockerConfig,
     allocations,
+    asking,
     gpus_listed,
     gpus_usable,
     info,
@@ -348,6 +352,110 @@ def test_an_answer_is_kept_and_asked_again_only_when_fresh(
     assert len(runs.calls) == 2
 
 
+#: A `docker` whose container is there a moment after it is asked for, and until it is removed.
+STUCK = """#!{python}
+import os, pathlib, sys, time
+kept = pathlib.Path({kept!r})
+args = sys.argv[1:]
+if args[:1] == ["--host"]:
+    args = args[2:]
+if args[0] == "rm":
+    try:
+        (kept / args[-1]).unlink()
+    except OSError:
+        sys.exit("Error: No such container: " + args[-1])
+if args[0] == "run":
+    at = kept / args[args.index("--name") + 1]
+    (kept.parent / "asked").touch()
+    time.sleep(0.3)
+    at.touch()
+    while at.exists():
+        time.sleep(0.01)
+    sys.exit(137)
+"""
+
+
+@pytest.mark.parametrize("ends", ["at once", "once it is up", "in time"])
+def test_containers_given_up_are_taken_down_and_their_answer_is_not_kept(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ends: str
+) -> None:
+    kept = tmp_path / "kept"
+    kept.mkdir()
+    docker = tmp_path / "bin" / "docker"
+    docker.parent.mkdir()
+    docker.write_text(STUCK.format(python=sys.executable, kept=str(kept)))
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{docker.parent}{os.pathsep}{os.environ['PATH']}")
+    endpoint, given_up = endpoint_of(tmp_path), threading.Event()
+
+    def gives_up() -> None:
+        until = time.monotonic() + 30
+        while time.monotonic() < until:
+            if (
+                (tmp_path / "asked").exists()
+                if ends == "at once"
+                else any(kept.iterdir())
+            ):
+                given_up.set()
+                return
+            time.sleep(0.005)
+
+    if ends != "in time":
+        threading.Thread(target=gives_up, daemon=True).start()
+    began = time.monotonic()
+    seconds = 1.0 if ends == "in time" else 60.0
+
+    with asking.until(given_up):
+        if ends == "in time":
+            assert gpus_usable(endpoint, "img", CDI, seconds=seconds) is None
+        else:
+            with pytest.raises(asking.GivenUpError):
+                gpus_usable(endpoint, "img", CDI, seconds=seconds)
+
+    assert time.monotonic() - began < 20
+    assert list(kept.iterdir()) == []
+    # And whoever asks next is told what they say then.
+    docker.write_text("#!/bin/sh\necho 0, GPU-a\n")
+    said = gpus_usable(endpoint, "img", CDI)
+    assert said == (("0", "GPU-a"), ("1", "GPU-a"))
+
+
+def test_a_gpu_that_answers_before_it_is_given_up_is_usable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    docker = tmp_path / "docker"
+    docker.write_text("#!/bin/sh\necho 0, GPU-a\n")
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+
+    with asking.until(threading.Event()):
+        said = gpus_usable(endpoint_of(tmp_path), "img", [])
+
+    assert said == (("0", "GPU-a"),)
+
+
+def test_nobody_waiting_no_gpu_is_asked_after(runs: Runs, tmp_path: Path) -> None:
+    given_up = threading.Event()
+    given_up.set()
+
+    with asking.until(given_up), pytest.raises(asking.GivenUpError):
+        gpus_usable(endpoint_of(tmp_path), "img", CDI, fresh=True)
+
+    assert runs.calls == []
+
+
+def test_what_asks_after_a_gpu_carries_the_labels_it_is_given(
+    runs: Runs, tmp_path: Path
+) -> None:
+    gpus_usable(
+        endpoint_of(tmp_path), "img", [], labels={"a": "b", "humanize": "x"}, fresh=True
+    )
+
+    assert runs.called("--label", "a=b")
+    assert runs.called("--label", f"humanize={os.getuid()}")
+    assert runs.called("--label", "humanize=x") == []
+
+
 def test_no_answer_is_not_kept(runs: Runs, tmp_path: Path) -> None:
     runs.on("run", status=1)
     endpoint = endpoint_of(tmp_path)
@@ -647,10 +755,35 @@ def test_a_container_its_daemon_does_not_take_down_in_time_is_left_to_it(
     anchor = machine.start()
     runs.on("rm", timeout=True)
 
-    machine.stop()
+    why = machine.stop()
 
     assert runs.called("rm", "--force", "cid-4")
     assert not Path(anchor.shadow or "").parent.exists()
+    assert "did not answer" in (why or "")
+
+
+@pytest.mark.parametrize(
+    ("said", "is_up"),
+    [
+        ("Error: No such container: cid-5", False),
+        ("removal of container cid-5 is already in progress", True),
+        ("dial unix /var/run/docker.sock: connect: no such file or directory", True),
+    ],
+)
+def test_a_container_that_is_not_removed_is_told_of_and_removed_again(
+    runs: Runs, handshake: Handshake, tmp_path: Path, said: str, is_up: bool
+) -> None:
+    runs.on("run", then=cidfile("cid-5"))
+    machine = DockerConfig(workspace=str(tmp_path)).create()
+    machine.start()
+    runs.on("rm", status=1, err=said)
+
+    assert machine.stop() == (said if is_up else None)
+
+    runs.on("rm")
+    assert machine.stop() is None
+    assert machine.stop() is None
+    assert len(runs.called("rm", "--force", "cid-5")) == 1 + is_up
 
 
 def test_stopping_a_container_never_started_runs_nothing(runs: Runs) -> None:

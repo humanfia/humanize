@@ -393,6 +393,9 @@ class ClaudeCodeSession(Reading):
         #: Whether the process starting now goes on in a failed try's conversation, where the
         #: ask is in already: told to go on rather than asked again (:meth:`_write`).
         self._picking_up = False
+        #: The prompt a process was last asked, which is the one a failed try's conversation
+        #: holds.
+        self._prompted = ""
         #: What the process now up was started to think at, so that a flow moving the effort
         #: mid-session is answered by starting one that thinks at the new one.
         self._at: str | None = None
@@ -870,11 +873,12 @@ class ClaudeCodeSession(Reading):
             # answer is told apart from that of a turn Claude starts by itself.
             self._ticket = said["uuid"] = str(uuid.uuid4())
             self._answering = True
-            if self._picking_up:
+            if self._picking_up and text == self._prompted and not self._anew:
                 # In a failed try's conversation, which holds the ask and what the model did
-                # about it: asked again, a step it took would be taken twice.
-                self._picking_up = False
+                # about it: asked again, a step it took would be taken twice. A new turn that
+                # says the same words asks for those steps once more, and is asked as it is.
                 said["message"]["content"][0]["text"] = _PICKING_UP
+            self._picking_up, self._prompted, self._anew = False, text, False
             if self._switch != "1":
                 self._background = Background(self._detached)
         return json.dumps(said) + "\n"

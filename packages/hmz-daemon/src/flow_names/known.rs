@@ -115,7 +115,7 @@ impl Known for Here {
             let address = said["address"].as_str();
             let driver = Driver {
                 here: said["here-default"] == Value::Bool(true),
-                address: address.and_then(whole),
+                address: address.map(taken),
             };
             (one.manifest.id, driver)
         });
@@ -154,6 +154,12 @@ impl Known for Here {
 /// A pattern the whole of a text is to match, or None for one that is no pattern here.
 pub fn whole(pattern: &str) -> Option<Regex> {
     Regex::new(&format!("^(?:{pattern})$")).ok()
+}
+
+/// What an env driver's `address` takes in brackets. The pattern is Python's, and one that is none
+/// here takes anything: the driver holds an address to it.
+pub fn taken(address: &str) -> Regex {
+    whole(address).unwrap_or_else(|| Regex::new("").expect("a pattern"))
 }
 
 /// A word as a shell takes it.
@@ -250,4 +256,45 @@ pub fn is_driver(id: &str) -> bool {
     static ID: LazyLock<Regex> =
         LazyLock::new(|| Regex::new("^[a-z][a-z0-9-]*$").expect("a pattern"));
     ID.is_match(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flow_names::given::parse_envs;
+
+    /// REQ-ENVDRV-002: the pattern is Python's, and not every one of those is one here. The driver
+    /// holds an address to it.
+    #[test]
+    fn an_address_no_pattern_here_can_hold_is_left_to_its_driver() {
+        let root = tempfile::tempdir().unwrap();
+        let at = |name: &str| root.path().join(name).join("hmz");
+        let places = Places {
+            config: at("config"),
+            data: at("data"),
+            state: at("state"),
+            cache: at("cache"),
+            machine: at("run"),
+        };
+        for (id, takes) in [("odd", "address = '(?!-)[a-z]+'"), ("none", "")] {
+            let package = places.data.join("envdrivers").join(id);
+            std::fs::create_dir_all(&package).unwrap();
+            let said = format!(
+                "format = '1'\ntype = 'env-driver'\nid = '{id}'\nname = 'A'\ndescription = 'A'\n\
+                 [exec]\ncommand = ['none']\n[driver]\nenv-mixins = ['cpu']\npool = 'compute'\n\
+                 here-default = false\n{takes}\n"
+            );
+            std::fs::write(package.join("hmz.toml"), said).unwrap();
+        }
+        let known = Here::new(&places, root.path());
+        let read = |said: &str| parse_envs(&known, &[format!("a={said}")]);
+
+        let taken = read("odd@[north]/w").unwrap();
+        assert_eq!(
+            (taken[0].provider.as_str(), taken[0].workdir.as_str()),
+            ("[north]", "/w")
+        );
+        let why = read("none@[north]/w").unwrap_err();
+        assert!(why.contains("none takes no machine nobody saved"), "{why}");
+    }
 }

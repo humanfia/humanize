@@ -357,6 +357,7 @@ def _scancels(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
     def run(argv: list[str], **_: Any) -> Any:
         ran.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", run)
     return ran

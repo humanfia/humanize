@@ -173,3 +173,37 @@ fn paths_list_one_directory() {
         assert_eq!(said["error"], json!({ "code": 404, "message": why }));
     }
 }
+
+/// openrpc.json `paths.list` with `env`: of the machine it names, which its driver brings up and
+/// is told to close.
+#[test]
+fn paths_list_a_directory_of_a_machine() {
+    let env = IsolatedEnv::new();
+    let there = env.tmp.path().join("there");
+    std::fs::create_dir_all(there.join("sub")).unwrap();
+    std::fs::write(there.join("file"), "").unwrap();
+    let driver = env.env_driver("ssh");
+    for one in std::fs::read_dir(common::double("env")).unwrap() {
+        let one = one.unwrap();
+        std::fs::copy(one.path(), driver.join(one.file_name())).unwrap();
+    }
+    let manifest = driver.join("hmz.toml");
+    let said = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&manifest, said.replace("\"double\"", "\"ssh\"")).unwrap();
+    std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
+    std::fs::write(env.settings_toml(), "[machines.ssh.box]\n").unwrap();
+    let _daemon = env.spawn_foreground();
+    let mut client = client(&env);
+
+    let at = there.to_string_lossy().into_owned();
+    let asked = json!({ "at": at, "files": true, "env": "ssh@box" });
+    let said = client.does("paths.list", asked);
+
+    let entries = json!([{ "name": "sub", "dir": true }, { "name": "file", "dir": false }]);
+    assert_eq!((&said["whole"], &said["entries"]), (&json!(at), &entries));
+    let heard = std::fs::read_to_string(driver.join("heard.jsonl")).unwrap();
+    assert_eq!(heard.matches("\"env.close\"").count(), 1, "{heard}");
+    let missing = json!({ "at": format!("{at}/none"), "env": "ssh@box" });
+    let refused = client.call("paths.list", missing);
+    assert_eq!(refused["error"]["code"], 404, "{refused}");
+}
