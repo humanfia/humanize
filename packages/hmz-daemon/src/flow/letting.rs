@@ -1,0 +1,109 @@
+//! How what an epic made is let go of: as each call ends, whoever asked for it, and by the end of
+//! the epic at the latest.
+
+use std::sync::Arc;
+
+use super::epic::Epic;
+use super::tree::{Call, Releasable};
+use crate::session::lock;
+
+impl Epic {
+    /// Lets go of what a call made once it and every call under it are over, and then of what
+    /// the one around it did where it was waiting for this alone. Answers once that is done.
+    pub async fn over(&self, call: &Arc<Call>) {
+        let mut at = call.clone();
+        loop {
+            {
+                let mut live = lock(&at.live);
+                live.going -= 1;
+                if live.going > 0 {
+                    return;
+                }
+            }
+            releases(at.lets_go()).await;
+            match &at.parent {
+                Some(above) if above.flow.is_some() => at = above.clone(),
+                _ => return,
+            }
+        }
+    }
+
+    /// Carries something out that goes on whatever becomes of whoever asked for it, and that the
+    /// end of the epic waits for.
+    pub fn reaps(
+        &self,
+        work: impl Future<Output = ()> + Send + 'static,
+    ) -> tokio::task::JoinHandle<()> {
+        *lock(&self.reaping) += 1;
+        let me = self.own();
+        tokio::spawn(async move {
+            let _reaped = Reaped(me);
+            work.await;
+        })
+    }
+
+    /// Whether the flow itself was called: what it was given met what it declares.
+    pub fn is_called(&self) -> bool {
+        lock(&self.calls).keys().any(|one| *one > 0)
+    }
+
+    /// The calls going, the oldest first.
+    pub fn going(&self) -> Vec<Arc<Call>> {
+        let calls = lock(&self.calls);
+        let going = calls.values().filter(|one| {
+            let ended = lock(&one.live).ended;
+            one.flow.is_some() && !ended
+        });
+        going.cloned().collect()
+    }
+}
+
+/// Something made for whoever waits for it, let go of where they gave it up, however late.
+pub struct Handed<T> {
+    epic: Arc<Epic>,
+    made: Option<(T, Arc<dyn Releasable>)>,
+}
+
+impl<T> Handed<T> {
+    pub fn new(epic: Arc<Epic>, made: T, by: Arc<dyn Releasable>) -> Self {
+        Self {
+            epic,
+            made: Some((made, by)),
+        }
+    }
+
+    pub fn takes(mut self) -> T {
+        self.made.take().expect("taken once").0
+    }
+}
+
+impl<T> Drop for Handed<T> {
+    fn drop(&mut self) {
+        if let Some((_, by)) = self.made.take() {
+            self.epic.reaps(async move { lets_go(&*by).await });
+        }
+    }
+}
+
+struct Reaped(Arc<Epic>);
+
+impl Drop for Reaped {
+    fn drop(&mut self) {
+        *lock(&self.0.reaping) -= 1;
+        self.0.reaped.notify_waiters();
+    }
+}
+
+/// Lets go of some things one after another. Nothing one of them does keeps the next.
+pub async fn releases(all: Vec<Arc<dyn Releasable>>) {
+    for one in all {
+        lets_go(&*one).await;
+    }
+}
+
+/// Lets go of something nobody waits for: what goes wrong is only logged.
+pub async fn lets_go(one: &dyn Releasable) {
+    if let Err(why) = one.release().await {
+        eprintln!("hmz-daemon: cleaning up after a flow failed: {why}");
+    }
+}

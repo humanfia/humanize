@@ -1,0 +1,161 @@
+//! The callback socket: a flow worker's connections, each let in by its token and its uid.
+
+use std::fs;
+use std::io;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use hmz_wire::flow::{CallbackHelloParams, method};
+use hmz_wire::line::{Read, longest, next};
+use serde_json::Value;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::{UnixListener, UnixStream};
+use tokio_util::sync::CancellationToken;
+
+use super::rpc::too_long;
+use super::talk::{Dispatch, Speaker, Talk};
+use crate::places::ensure_private_dir;
+
+/// How long a connection is given to say who it is.
+const GREETING: Duration = Duration::from_secs(30);
+
+/// One worker's socket, gone from the disk and shut once let go of.
+pub struct Socket {
+    pub at: PathBuf,
+    pub token: String,
+    open: CancellationToken,
+}
+
+impl Socket {
+    /// Listens under a directory for the connections of one worker.
+    pub fn open(under: &Path, talk: Arc<Talk>, dispatch: Arc<dyn Dispatch>) -> io::Result<Self> {
+        ensure_private_dir(under).map_err(io::Error::other)?;
+        let named = uuid::Uuid::new_v4().simple().to_string();
+        let at = under.join(format!("flow-{}.sock", &named[..12]));
+        let listener = UnixListener::bind(&at)?;
+        let open = CancellationToken::new();
+        let one = Self {
+            at,
+            token: hex::encode(rand::random::<[u8; 32]>()),
+            open: open.clone(),
+        };
+        fs::set_permissions(&one.at, fs::Permissions::from_mode(0o600))?;
+        let token = one.token.clone();
+        tokio::spawn(async move {
+            loop {
+                let stream = tokio::select! {
+                    () = open.cancelled() => return,
+                    taken = listener.accept() => match taken {
+                        Ok((stream, _)) => stream,
+                        // Out of descriptors, say: another may be let go of meanwhile.
+                        Err(_) => {
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                            continue;
+                        }
+                    },
+                };
+                let (talk, dispatch) = (talk.clone(), dispatch.clone());
+                let (token, open) = (token.clone(), open.clone());
+                tokio::spawn(async move {
+                    let speaker = Speaker::default();
+                    tokio::select! {
+                        () = open.cancelled() => {}
+                        _ = serves(stream, &token, &talk, &speaker, &*dispatch) => {}
+                    }
+                    talk.hung_up(&speaker);
+                });
+            }
+        });
+        Ok(one)
+    }
+}
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        self.open.cancel();
+        let _ = fs::remove_file(&self.at);
+    }
+}
+
+async fn serves(
+    stream: UnixStream,
+    token: &str,
+    talk: &Talk,
+    speaker: &Speaker,
+    dispatch: &dyn Dispatch,
+) -> io::Result<()> {
+    if stream.peer_cred()?.uid() != nix::unistd::getuid().as_raw() {
+        return Ok(());
+    }
+    let (from, mut to) = stream.into_split();
+    let mut from = BufReader::with_capacity(longest::FLOW, from);
+    let hello = tokio::time::timeout(GREETING, next(&mut from, longest::FLOW, false)).await;
+    match hello {
+        Ok(Ok(Read::Line(line))) if greets(&line, token) => {}
+        _ => return Ok(()),
+    }
+    loop {
+        match next(&mut from, longest::FLOW, false).await? {
+            Read::End => return Ok(()),
+            Read::TooLong => return refuses(from, to).await,
+            Read::Line(line) => {
+                let answered = tokio::select! {
+                    biased;
+                    said = talk.answer(&line, speaker, dispatch) => said,
+                    () = closes(&mut from) => return Ok(()),
+                };
+                if let Some(answered) = answered {
+                    to.write_all(&answered).await?;
+                }
+            }
+        }
+    }
+}
+
+/// Says that a line is too long, and reads the rest of it away: closed over what was not read,
+/// the connection would be reset, and the answer lost with it.
+async fn refuses(mut from: BufReader<OwnedReadHalf>, mut to: OwnedWriteHalf) -> io::Result<()> {
+    to.write_all(&too_long()).await?;
+    to.shutdown().await?;
+    let away = async {
+        while let Ok(some) = from.fill_buf().await
+            && !some.is_empty()
+        {
+            let read = some.len();
+            from.consume(read);
+        }
+    };
+    let _ = tokio::time::timeout(GREETING, away).await;
+    Ok(())
+}
+
+/// Whether a first line is the greeting of whoever holds the token.
+fn greets(line: &[u8], token: &str) -> bool {
+    let Ok(mut said) = serde_json::from_slice::<Value>(line) else {
+        return false;
+    };
+    if said["method"] != method::CALLBACK_HELLO || said.get("id").is_some() {
+        return false;
+    }
+    let said = serde_json::from_value::<CallbackHelloParams>(said["params"].take());
+    said.is_ok_and(|said| same(said.token.as_bytes(), token.as_bytes()))
+}
+
+/// Compares in a time that says nothing of where two differ.
+fn same(one: &[u8], other: &[u8]) -> bool {
+    let differ = one.iter().zip(other).fold(0, |all, (a, b)| all | (a ^ b));
+    one.len() == other.len() && differ == 0
+}
+
+/// Waits for the other end to close, reading nothing it has sent meanwhile.
+async fn closes(from: &mut BufReader<OwnedReadHalf>) {
+    match from.fill_buf().await {
+        // What came is read once the call before it is answered; until then a close behind it
+        // is not seen.
+        Ok(some) if !some.is_empty() => std::future::pending().await,
+        _ => {}
+    }
+}

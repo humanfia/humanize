@@ -1,0 +1,160 @@
+//! What a worker asks of what is installed: flows by a ref, and what a driver states.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use hmz_wire::flow::{
+    DriverGetParams, DriverGetResult, DriverType, EnvRole, ErrorKind, FlowResolveParams,
+    FlowResolveResult, Mode,
+};
+use serde_json::{Value, json};
+use tokio::sync::OnceCell;
+
+use super::epic::Epic;
+use super::failing::failure;
+use super::mixins;
+use super::remote::Far;
+use crate::places::Places;
+use crate::plugins::{Kind, PluginManifest, find_plugin};
+use crate::seam::Failure;
+use crate::seam::env::EnvDriver;
+use crate::seam::flow::Flows;
+use crate::seam::reach::Need;
+use crate::session::lock;
+
+/// A flow a ref named, found once.
+type Resolved = Arc<OnceCell<FlowResolveResult>>;
+
+/// What is installed, as one worker asks of it.
+pub struct Installed {
+    pub places: Places,
+    pub flows: Arc<dyn Flows>,
+    pub workspace: PathBuf,
+    /// The machine of the worker, where that is another.
+    pub far: OnceLock<Arc<Far>>,
+    /// Where each flow's directory there is on this one.
+    homes: Mutex<HashMap<String, PathBuf>>,
+    resolved: Mutex<HashMap<(String, Option<String>), Resolved>>,
+}
+
+impl Installed {
+    pub fn new(places: Places, flows: Arc<dyn Flows>, workspace: PathBuf) -> Self {
+        Self {
+            places,
+            flows,
+            workspace,
+            far: OnceLock::new(),
+            homes: Mutex::default(),
+            resolved: Mutex::default(),
+        }
+    }
+
+    /// Where a directory of the worker's machine that a flow is in is on this one.
+    pub fn home(&self, at: &str) -> PathBuf {
+        let home = lock(&self.homes).get(at).cloned();
+        home.unwrap_or_else(|| PathBuf::from(at))
+    }
+
+    /// Where a flow a ref names is, on the machine of the worker: the same from then on.
+    pub async fn resolves(&self, said: &FlowResolveParams) -> Result<FlowResolveResult, Failure> {
+        let key = (said.r#ref.clone(), said.from.clone());
+        let resolved = lock(&self.resolved).entry(key).or_default().clone();
+        let resolving = resolved.get_or_try_init(|| async {
+            let from = said.from.as_deref().map(|from| self.home(from));
+            let found = self
+                .flows
+                .find(&self.workspace, &said.r#ref, from.as_deref());
+            let found = found.await?;
+            let at = self.puts(&found.at).await?;
+            Ok::<_, Failure>(FlowResolveResult {
+                at,
+                entry: found.entry,
+            })
+        });
+        resolving.await.cloned()
+    }
+
+    /// Where a flow's directory is on the worker's machine, put there where that is another.
+    pub async fn puts(&self, home: &Path) -> Result<String, Failure> {
+        let Some(far) = self.far.get() else {
+            return Ok(home.to_string_lossy().into_owned());
+        };
+        let at = far.puts(home).await?;
+        lock(&self.homes).insert(at.clone(), home.to_owned());
+        Ok(at)
+    }
+
+    pub async fn driver(&self, said: &DriverGetParams) -> Result<DriverGetResult, Failure> {
+        let kind = match said.r#type {
+            DriverType::Harness => Kind::Harness,
+            DriverType::Env => Kind::Env,
+        };
+        let (places, id) = (self.places.clone(), said.id.clone());
+        // Finding the ones that come with Humanize may start a Python.
+        let found = tokio::task::spawn_blocking(move || find_plugin(&places, kind, &id));
+        let found = found.await.ok().flatten().ok_or_else(|| {
+            let why = format!("There is no {} driver {:?}.", kind.as_str(), said.id);
+            failure(ErrorKind::NotFound, why)
+        })?;
+        Ok(states(kind, &found.manifest))
+    }
+}
+
+impl Epic {
+    /// Opens the environment of a role, telling whoever watches where it was moved.
+    pub async fn opens_for(
+        &self,
+        canonical: &str,
+        spec: &str,
+        role: &EnvRole,
+    ) -> Result<Arc<dyn EnvDriver>, Failure> {
+        let told = self.told.get().cloned();
+        let moved = move |line: String| {
+            if let Some(told) = &told {
+                told.noticed(&line);
+            }
+        };
+        let need = need(canonical, role);
+        self.parts.envs.open_for(spec, &need, &moved).await
+    }
+}
+
+pub fn need(canonical: &str, role: &EnvRole) -> Need {
+    let amounts = role.amounts.clone().unwrap_or_default();
+    Need {
+        flow: canonical.to_owned(),
+        role: role.name.clone(),
+        driver: role.driver.clone(),
+        cpu_count: amounts.cpu_count.unwrap_or(0),
+        memory: amounts.memory.unwrap_or(0),
+        gpu_count: amounts.gpu_count.unwrap_or(0),
+        gpu_memory: amounts.gpu_memory.unwrap_or(0),
+        image: role.image.clone().unwrap_or_default(),
+    }
+}
+
+/// What a driver's package states of it, each left out being what the contract says it then is.
+fn states(kind: Kind, of: &PluginManifest) -> DriverGetResult {
+    let read = |name: &str, or: Value| of.driver.get(name).cloned().unwrap_or(or);
+    if kind == Kind::Env {
+        let pool = serde_json::from_value(read("pool", json!("none")));
+        return DriverGetResult::Env {
+            env_mixins: serde_json::from_value(read("env-mixins", json!([]))).unwrap_or_default(),
+            pool: pool.unwrap_or(hmz_wire::flow::Pool::None),
+        };
+    }
+    let environment = read("environment", json!(true)) != json!(false);
+    let modes = if environment {
+        vec![Mode::Cli, Mode::Mcp]
+    } else {
+        vec![Mode::Mcp]
+    };
+    let named = of.words("agent-mixins").unwrap_or_default();
+    let named = named.into_iter().map(str::to_owned).collect();
+    DriverGetResult::Harness {
+        agent_mixins: mixins::served(&named).into_iter().collect(),
+        reflective: serde_json::from_value(read("reflective", json!(null))).unwrap_or(modes),
+        environment,
+    }
+}

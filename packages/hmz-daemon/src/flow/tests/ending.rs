@@ -1,0 +1,392 @@
+//! How a run starts and ends where it does not go as it should: refused, stopped, or its worker
+//! lost.
+
+use std::time::Duration;
+
+use hmz_wire::flow::ErrorKind;
+use serde_json::{Value, json};
+
+use super::bench::{Bench, Wire, agent, env};
+use crate::seam::Failure;
+use crate::seam::fake::{FakeAgent, Takes};
+use crate::seam::record::Ending;
+use crate::seam::run::Outcome;
+use crate::session::lock;
+
+fn none_is_left(bench: &Bench) {
+    let mut left = std::fs::read_dir(bench.home.path().join("m")).unwrap();
+    assert!(left.next().is_none(), "no socket is left");
+}
+
+/// REQ-DAEMON-014: a worker that cannot be started, or ends before its first call.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_never_takes_a_call_aborts_the_start() {
+    let mut bench = Bench::new(json!({"envs": [env("one", &[], json!({}))]}));
+    for (exec, says) in [
+        (vec!["no-such-program"], "cannot be started"),
+        (
+            vec!["/bin/sh", "-c", "echo why >&2; exit 7"],
+            "with status 7",
+        ),
+        (vec!["/bin/sh", "-c", "kill -9 $$"], "by signal 9"),
+    ] {
+        bench.launch.flow.exec = Some(exec.into_iter().map(str::to_owned).collect());
+        let running = bench.loads().await.unwrap();
+        let why = running.run(bench.told.clone()).await.unwrap_err();
+        assert_eq!(
+            (why.code, why.kind.as_str()),
+            (Some(502), "FlowRuntimeError")
+        );
+        assert!(why.message.contains(says), "{why}");
+    }
+    assert!(lock(&bench.kept.made).is_empty(), "nothing is written down");
+    assert!(bench.told.all().contains(&("printed".into(), "why".into())));
+    let log = bench.envs.log();
+    let count = |what: &str| log.iter().filter(|one| one.starts_with(what)).count();
+    assert_eq!(count("opened"), count("closed"));
+    none_is_left(&bench);
+}
+
+/// REQ-FLOW-015.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_of_another_protocol_starts_no_epic() {
+    let bench = Bench::new(json!({}));
+    let wire = Wire::default().speaks("2");
+    let ran = bench.runs_with(wire, |_| async { panic!("never run") });
+    let why = ran.await.unwrap_err();
+    assert_eq!(
+        (why.code, why.kind.as_str()),
+        (Some(502), "ProtocolMismatch")
+    );
+    assert!(lock(&bench.kept.made).is_empty());
+    none_is_left(&bench);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn params_its_model_refuses_and_a_record_not_to_be_had_refuse_the_epic() {
+    let mut bench = Bench::new(json!({}));
+    let wire = Wire::default().answers("flow.params", |_| {
+        Err(ErrorKind::ParamsError.fault("local/top:FLOW: size: Field required"))
+    });
+    let ran = bench.runs_with(wire, |_| async { panic!("never run") });
+    let why = ran.await.unwrap_err();
+    assert_eq!((why.code, why.kind.as_str()), (Some(400), "ParamsError"));
+    assert!(lock(&bench.kept.made).is_empty());
+
+    bench.launch.task = "refused".to_owned();
+    let ran = bench.runs(|_| async { panic!("never run") });
+    assert_eq!(ran.await.unwrap_err().code, Some(409));
+    none_is_left(&bench);
+}
+
+/// What does not meet what the flow declares is refused as it is loaded, and let go of.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_does_not_meet_the_declaration_never_starts() {
+    let spec = json!({
+        "agents": [agent("worker", json!({"capabilities": ["SteeringAgentMixin"]}))],
+        "envs": [env("big", &["ShellEnvMixin"], json!({"amounts": {"cpu_count": 64}}))],
+    });
+    let refused = async |bench: &Bench| {
+        let Err(why) = bench.loads().await else {
+            panic!("it was loaded")
+        };
+        assert!(why.code.is_some());
+        let log = bench.envs.log();
+        let count = |what: &str| log.iter().filter(|one| one.starts_with(what)).count();
+        assert_eq!(count("opened"), count("closed"), "{log:?}");
+        (why.kind, why.message)
+    };
+    let bench = Bench::new(spec.clone());
+    let (kind, why) = refused(&bench).await;
+    assert_eq!(kind, "CapabilityMissing");
+    assert_eq!(
+        why,
+        "local/top:FLOW: 'worker' needs SteeringAgentMixin, which fake does not support"
+    );
+
+    let steers = || FakeAgent::serving("Fake1", &["steering"], []);
+    let bench = Bench::with(spec.clone(), steers());
+    let (kind, why) = refused(&bench).await;
+    assert_eq!(kind, "ResourceUnmet");
+    assert_eq!(
+        why,
+        "local/top:FLOW: 'big' needs 64 CPUs, and the environment given has 0"
+    );
+
+    let bench = Bench::with(spec.clone(), steers());
+    lock(&bench.envs.capabilities).retain(|one| !matches!(*one, "ShellEnvMixin" | "BashEnvMixin"));
+    assert_eq!(refused(&bench).await.0, "CapabilityMissing");
+
+    let mut bench = Bench::with(spec.clone(), steers());
+    bench.launch.agents.clear();
+    let (kind, why) = refused(&bench).await;
+    assert_eq!(kind, "MissingRole");
+    assert_eq!(why, "local/top:FLOW: no agent was given for 'worker'");
+
+    let mut bench = Bench::with(spec.clone(), steers());
+    bench.launch.envs.push(("other".into(), "here".into()));
+    let (kind, why) = refused(&bench).await;
+    assert_eq!(kind, "RequirementError");
+    assert_eq!(why, "local/top:FLOW declares no environment role 'other'");
+
+    let mut bench = Bench::with(spec, steers());
+    bench.launch.envs[0].1 = "nowhere".into();
+    assert_eq!(refused(&bench).await.0, "EnvConnectionError");
+}
+
+/// REQ-FLOW-013, REQ-FLOW-030: a worker that dies.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_dies_fails_the_epic_and_leaves_nothing_it_made() {
+    let bench = Bench::with(
+        json!({
+            "agents": [agent("worker", json!(null))],
+            "envs": [env("one", &["TemporaryClonedDirEnvMixin"], json!({}))],
+        }),
+        FakeAgent::new("Fake1", [Takes::Waits]),
+    );
+    let spec = bench.launch.spec.clone();
+    let agents = bench.agent.clone();
+    let at = bench.launch.flow.at.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let env = &call["envs"]["one"]["env"];
+        let clone = json!({"env": env, "how": {"kind": "temp_clone", "id": "copy"}});
+        let clone = wire.call("env.derive", clone).await;
+        clone.unwrap();
+        let agent = &call["agents"]["worker"]["agent"];
+        let session = wire.call("session.open", json!({"agent": agent})).await?;
+        let turn = json!({
+            "agent": agent, "session": session["session"], "prompt": "wait", "env": env,
+            "default_env": call["default_env"]["env"],
+        });
+        let dies = async {
+            while agents.asked().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            std::fs::write(at.join("gone"), "9").unwrap();
+        };
+        let (turn, ()) = tokio::join!(wire.call("agent.run", turn), dies);
+        assert!(turn.is_err());
+        Ok(json!({"value": null}))
+    });
+    let why = ran.await.unwrap_err();
+    assert_eq!((why.code, why.kind.as_str()), (None, "FlowRuntimeError"));
+    assert_eq!(
+        why.message,
+        "The worker of the flow ended with status 9 before the flow was over."
+    );
+    let failed = Ending::Failed("FlowRuntimeError".into());
+    assert_eq!(bench.record().ended(), Some(failed));
+    assert_eq!(bench.agent.sessions().1, ["Fake1-1"]);
+    assert!(
+        bench
+            .envs
+            .log()
+            .contains(&"destroyed temp_clone copy".to_owned())
+    );
+    none_is_left(&bench);
+}
+
+/// REQ-FLOW-017: an epic stopped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_cancels_the_flow_and_ends_its_run() {
+    let bench = Bench::new(json!({}));
+    let running = bench.loads().await.unwrap();
+    let stops = running.clone();
+    let wire = Wire::default();
+    let seen = wire.clone();
+    let ran = bench.drives(running, wire, |wire: Wire| async move {
+        stops.stop();
+        assert_eq!(wire.takes("rpc.cancel").await["id"], "d2");
+        std::future::pending().await
+    });
+    assert_eq!(ran.await.unwrap(), Outcome::Stopped);
+    assert_eq!(seen.taken("rpc.cancel").len(), 1);
+    assert_eq!(bench.record().ended(), Some(Ending::Stopped));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_stopped_before_it_runs_writes_nothing_down() {
+    let bench = Bench::new(json!({"envs": [env("one", &[], json!({}))]}));
+    let running = bench.loads().await.unwrap();
+    running.stop();
+    assert_eq!(
+        running.run(bench.told.clone()).await.unwrap(),
+        Outcome::Stopped
+    );
+    assert!(lock(&bench.kept.made).is_empty());
+    let closed = bench
+        .envs
+        .log()
+        .into_iter()
+        .filter(|one| one.starts_with("closed"));
+    assert_eq!(closed.count(), 2);
+}
+
+/// REQ-DAEMON-014: a worker still there 20 s after it was told to stop is killed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_does_not_go_is_killed() {
+    let bench = Bench::new(json!({}));
+    let running = bench.loads().await.unwrap();
+    let ran = tokio::spawn(running.clone().run(bench.told.clone()));
+    // It takes its first call, and nothing after.
+    let at = bench.launch.flow.at.join("cb");
+    while !at.exists() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let said = std::fs::read_to_string(&at).unwrap();
+    let (token, socket) = said.split_once(':').unwrap();
+    let wire = Wire::reaches(token, socket);
+    let mut line = wire.connects(None).await;
+    let take = json!({"protocol": "1", "wait": 1});
+    line.asks("1", "worker.take", take).await.unwrap();
+    running.force();
+    for _ in 0..19 {
+        bench.passes(1).await;
+    }
+    assert!(!ran.is_finished());
+    bench.passes(2).await;
+    let ran = tokio::time::timeout(Duration::from_secs(20), ran).await;
+    assert_eq!(ran.unwrap().unwrap().unwrap(), Outcome::Stopped);
+    none_is_left(&bench);
+}
+
+/// Waits, in the time of the machine, until something holds.
+async fn until(what: &str, holds: impl Fn() -> bool) {
+    let waits = async {
+        while !holds() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let waited = tokio::time::timeout(Duration::from_secs(20), waits).await;
+    assert!(waited.is_ok(), "{what}");
+}
+
+/// REQ-DAEMON-014: whoever ran the epic went, before its worker took a call or as its flow ran,
+/// and the worker goes by nothing it is told.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_worker_is_left_of_a_run_that_was_dropped() {
+    let bench = Bench::new(json!({}));
+    let running = bench.loads().await.unwrap();
+    let ran = tokio::spawn(running.run(bench.told.clone()));
+    until("it started", || bench.launch.flow.at.join("cb").exists()).await;
+    ran.abort();
+    assert!(ran.await.unwrap_err().is_cancelled());
+    bench.passes(19).await;
+    assert!(bench.is_up());
+    bench.passes(2).await;
+    until("the worker is gone", || !bench.is_up()).await;
+    none_is_left(&bench);
+    assert!(lock(&bench.kept.made).is_empty());
+
+    let bench = Bench::with(
+        json!({
+            "agents": [agent("worker", json!(null))],
+            "envs": [env("one", &["TemporaryClonedDirEnvMixin"], json!({}))],
+        }),
+        FakeAgent::new("Fake1", [Takes::Waits]),
+    );
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let env = &call["envs"]["one"]["env"];
+        let clone = json!({"env": env, "how": {"kind": "temp_clone", "id": "copy"}});
+        wire.call("env.derive", clone).await?;
+        let agent = &call["agents"]["worker"]["agent"];
+        let session = wire.call("session.open", json!({"agent": agent})).await?;
+        let turn = json!({
+            "agent": agent, "session": session["session"], "prompt": "wait", "env": env,
+            "default_env": call["default_env"]["env"],
+        });
+        wire.call("agent.run", turn).await
+    });
+    tokio::select! {
+        _ = ran => panic!("it goes on until it is dropped"),
+        () = until("a turn is under way", || !bench.agent.asked().is_empty()) => {}
+    }
+    let record = bench.record();
+    let gone = "destroyed temp_clone copy".to_owned();
+    until("what it made is let go of", || {
+        bench.envs.log().contains(&gone)
+    })
+    .await;
+    bench.passes(19).await;
+    assert!(bench.is_up());
+    bench.passes(2).await;
+    until("its record is ended", || record.ended().is_some()).await;
+    assert_eq!(record.ended(), Some(Ending::Stopped));
+    assert!(!bench.is_up());
+    assert_eq!(bench.agent.sessions().1, ["Fake1-1"]);
+    none_is_left(&bench);
+    let closed = |log: Vec<String>| log.iter().filter(|one| one.starts_with("closed")).count();
+    until("its environments are closed", || {
+        closed(bench.envs.log()) == 3
+    })
+    .await;
+}
+
+/// What a flow raised is told as it was, a refusal before the flow was called as one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_is_told_by_what_it_is() {
+    let refused = |kind: &str| Failure {
+        code: Some(400),
+        ..Failure::new(kind, "why")
+    };
+    let failed = |kind: &str| Ending::Failed(kind.to_owned());
+    for (kind, called, why, ended) in [
+        (
+            ErrorKind::CapabilityMissing,
+            false,
+            refused("CapabilityMissing"),
+            failed("CapabilityMissing"),
+        ),
+        (
+            ErrorKind::CapabilityMissing,
+            true,
+            Failure::new("CapabilityMissing", "why"),
+            failed("CapabilityMissing"),
+        ),
+        (
+            ErrorKind::ParamsError,
+            false,
+            refused("ParamsError"),
+            failed("ParamsError"),
+        ),
+        (
+            ErrorKind::CostUnknown,
+            true,
+            refused("CostUnknown"),
+            failed("CostUnknown"),
+        ),
+        (
+            ErrorKind::CostExceeded,
+            true,
+            Failure::new("CostExceeded", "why"),
+            Ending::Stopped,
+        ),
+        (
+            ErrorKind::InternalError,
+            true,
+            Failure::new("InternalError", "why"),
+            failed(""),
+        ),
+    ] {
+        let bench = Bench::new(json!({}));
+        let spec = bench.launch.spec.clone();
+        let ran = bench.runs(|wire: Wire| async move {
+            if called {
+                let call = wire.begins(&spec).await?;
+                wire.ends(&call, false).await?;
+            }
+            Err(kind.fault("why"))
+        });
+        assert_eq!(ran.await.unwrap_err(), why);
+        assert_eq!(bench.record().ended(), Some(ended));
+    }
+    // What a budget says of itself goes with it.
+    let bench = Bench::new(json!({}));
+    let mut why = hmz_wire::flow::ErrorData::new(ErrorKind::DurationExceeded);
+    why.own = Some(true);
+    let ran = bench.runs(|_| async move { Err(why.fault("late")) });
+    assert_eq!(ran.await.unwrap_err().fields["own"], Value::Bool(true));
+}
