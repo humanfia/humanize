@@ -226,7 +226,9 @@ async fn a_repository_is_read_and_changed() {
         let named = argv[2].split(|one: char| !(one.is_ascii_uppercase() || one == '_'));
         for name in named.filter(|one| one.starts_with("GIT_")) {
             assert!(
-                allowed.contains(&format!("- {name}\n")),
+                allowed
+                    .lines()
+                    .any(|line| line.split('#').next().unwrap().trim() == format!("- {name}")),
                 "{name} is not allowed"
             );
         }

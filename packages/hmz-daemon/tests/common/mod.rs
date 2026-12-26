@@ -4,6 +4,7 @@
 pub mod contract;
 pub mod drivers;
 pub mod flows;
+pub mod partial;
 pub mod pythons;
 
 use std::collections::VecDeque;

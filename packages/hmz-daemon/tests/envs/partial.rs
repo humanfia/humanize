@@ -1,0 +1,103 @@
+//! Partial clones, snapshotted and rewound with nothing fetched from the server they name.
+
+use std::fs;
+
+use hmz_daemon::seam::reach::Envs;
+
+use crate::common::partial::Partial;
+use crate::home::Home;
+
+#[tokio::test]
+async fn nothing_is_fetched_to_rewind_a_partial_clone() {
+    let home = Home::new("");
+    let work = home.work();
+    fs::remove_dir(&work).unwrap();
+    let beside = work.with_file_name("beside");
+    let clone = Partial::new(&work, &beside);
+    let env = home.envs.local(&work).await.unwrap();
+
+    // What it holds is rewound to, as in any repository.
+    fs::write(work.join("a"), "mine\n").unwrap();
+    fs::write(work.join("new"), "new\n").unwrap();
+    let kept = env.snapshot(Some("kept")).await.unwrap();
+    fs::write(work.join("a"), "later\n").unwrap();
+    env.rewind(&kept).await.unwrap();
+    assert_eq!(clone.reads("a"), "mine\n");
+    env.rewind("HEAD").await.unwrap();
+    assert!(!work.join("new").exists());
+
+    // What it left out is said, and nothing is touched.
+    fs::write(work.join("a"), "mine\n").unwrap();
+    fs::write(work.join("new"), "new\n").unwrap();
+    let before = (
+        clone.git(&["status", "--porcelain"]),
+        clone.git(&["rev-parse", "HEAD"]),
+    );
+    let first = &clone.first;
+    let why = env.rewind(first).await.unwrap_err();
+    assert_eq!(why.kind, "RewindError");
+    let expected = format!(
+        "could not rewind {}: this partial clone is without what a, b were at {first}, and \
+         nothing is fetched for a rewind: `git diff {first}`, run there, fetches it",
+        work.display()
+    );
+    assert_eq!(why.to_string(), expected);
+    let after = (
+        clone.git(&["status", "--porcelain"]),
+        clone.git(&["rev-parse", "HEAD"]),
+    );
+    assert_eq!(before, after);
+    assert_eq!(
+        (clone.reads("a"), clone.reads("new")),
+        ("mine\n".into(), "new\n".into())
+    );
+    assert_eq!(clone.left_out(), 3);
+    assert!(!clone.is_asked());
+
+    // Fetched by whoever is there, it is rewound to.
+    clone.git(&["diff", first]);
+    assert!(clone.is_asked());
+    env.rewind(first).await.unwrap();
+    assert_eq!(clone.reads("a").lines().count(), 100);
+    assert!(work.join("b").exists() && !work.join("c").exists());
+    env.close().await;
+}
+
+/// Files a sparse checkout keeps out of the way are not needed to rewind the others.
+#[tokio::test]
+async fn a_rewind_needs_nothing_a_sparse_checkout_leaves_out() {
+    let home = Home::new("");
+    let work = home.work();
+    fs::remove_dir(&work).unwrap();
+    let clone = Partial::new(&work, &work.with_file_name("beside"));
+    clone.git(&["sparse-checkout", "set", "--no-cone", "/c"]);
+    let env = home.envs.local(&work).await.unwrap();
+    let two = clone.git(&["rev-parse", "HEAD~1"]).trim().to_owned();
+    fs::write(work.join("c"), "mine\n").unwrap();
+    let kept = env.snapshot(Some("kept")).await.unwrap();
+    env.rewind(&two).await.unwrap();
+    assert_eq!(clone.reads("c").lines().count(), 201);
+    env.rewind(&kept).await.unwrap();
+    assert_eq!(clone.reads("c"), "mine\n");
+    assert!(!work.join("a").exists());
+    assert_eq!((clone.left_out(), clone.is_asked()), (3, false));
+    env.close().await;
+}
+
+/// An index of files that are not here is kept as it is.
+#[tokio::test]
+async fn an_index_a_partial_clone_cannot_fill_is_kept() {
+    let home = Home::new("");
+    let work = home.work();
+    fs::remove_dir(&work).unwrap();
+    let clone = Partial::new(&work, &work.with_file_name("beside"));
+    clone.git(&["read-tree", &clone.first]);
+    let staged = clone.git(&["ls-files", "-s"]);
+    let env = home.envs.local(&work).await.unwrap();
+    let kept = env.snapshot(Some("kept")).await.unwrap();
+    clone.git(&["read-tree", "HEAD"]);
+    env.rewind(&kept).await.unwrap();
+    assert_eq!(clone.git(&["ls-files", "-s"]), staged);
+    assert_eq!((clone.left_out(), clone.is_asked()), (3, false));
+    env.close().await;
+}
