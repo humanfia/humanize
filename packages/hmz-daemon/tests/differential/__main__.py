@@ -37,6 +37,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 import cases
+import macos
 from settling import settled
 from sides import HAS_PYTHON, SIDES, UMASK, Elsewhere, Side
 
@@ -46,11 +47,12 @@ GOLDEN = Path(__file__).with_name("golden")
 def told(case: cases.Case, side: str) -> object:
     """What one side did, settled."""
     if side == "golden":
-        return json.loads((GOLDEN / f"{case.name}.json").read_text())
+        recorded = json.loads((GOLDEN / f"{case.name}.json").read_text())
+        return macos.recorded(recorded) if macos.HERE else recorded
     with Side(side) as on:
         case.does(on)
         said = on.told()
-        return settled(said, on)
+        return settled(macos.as_recorded(said) if macos.HERE else said, on)
 
 
 def differences(
@@ -87,6 +89,8 @@ def run(case: cases.Case, left: str, right: str) -> tuple[str, str]:
     differs, said = "same", []
     for at, mine, theirs in differences(one, other):
         meant = case.meant(at, theirs)
+        if meant is None and macos.HERE and left == "golden":
+            meant = macos.meant(case.name, at, theirs)
         if meant is not None:
             said.append(f"  {at}: meant to differ: {meant}")
             continue

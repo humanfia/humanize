@@ -7,13 +7,13 @@ import itertools
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
 import struct
 import subprocess
 import sys
-import tempfile
 import time
 from collections import deque
 from pathlib import Path
@@ -30,6 +30,9 @@ HAS_PYTHON = PYTHON.exists()
 #: Where every home is made: out of the temporary directory, which an agent's fence lets it write
 #: and Humanize's own directories may not be in, and short, for the sockets under it.
 HOMES = Path(os.environ.get("HMZ_TEST_HOMES", Path.home() / ".cache/hd"))
+#: How long the path of a home is wherever it is made: as those the goldens were recorded in, for
+#: the sizes of the links and traces that name it.
+LONG = 31
 SIDES = ("python", "rust")
 
 #: Messages of a subscription that say how things now stand, each in place of the last: how many
@@ -234,7 +237,7 @@ class Side:
     def __init__(self, side: str) -> None:
         self.side = side
         HOMES.mkdir(parents=True, exist_ok=True)
-        self.root = Path(tempfile.mkdtemp(prefix="", dir=HOMES)).resolve()
+        self.root = self._made(HOMES.resolve())
         self.home, self.project = self.root / "home", self.root / "project"
         self.config, self.data = self.root / "config", self.root / "data"
         self.runtime, self.bin = self.root / "run", self.root / "bin"
@@ -281,6 +284,16 @@ class Side:
                 ("http_proxy", "https_proxy", "all_proxy"), "http://127.0.0.1:9"
             ),
         }
+
+    @staticmethod
+    def _made(above: Path) -> Path:
+        """A directory of nobody else's, of a path :data:`LONG` where `above` leaves room."""
+        letters = max(4, LONG - len(str(above)) - 1)
+        while True:
+            at = above / secrets.token_hex(letters)[:letters]
+            with contextlib.suppress(FileExistsError):
+                at.mkdir(mode=0o700)
+                return at
 
     def __enter__(self) -> Self:
         return self

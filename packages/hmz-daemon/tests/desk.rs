@@ -42,6 +42,12 @@ const DIGESTS: &[&str] = match cfg!(target_os = "macos") {
     false => &["sha256sum"],
 };
 
+/// What a grep says of a parenthesis nobody closed: that of a Mac in other words.
+const UNCLOSED: &str = match cfg!(target_os = "macos") {
+    true => "parentheses not balanced",
+    false => "unmatched",
+};
+
 /// What a machine with nothing but its system has.
 const TOOLS: &[&str] = &[
     "sh", "head", "git", "grep", "find", "tr", "cmp", "base64", "wc", "readlink", "cat", "tail",

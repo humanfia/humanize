@@ -16,11 +16,12 @@ pub fn script(at: &Path, text: &str) {
 }
 
 /// What a script of an environment does to be the worker of a flow: writes there what it was
-/// started with, and does as the worker double does.
+/// started with, and does as the worker double does, on the Python this test has: that of macOS
+/// itself is too old for it.
 pub fn works(bin: &Path) -> String {
-    let path = "PATH=/usr/local/bin:/usr/bin:/bin";
+    let path = std::env::var("PATH").unwrap();
     format!(
-        "echo \"$*\" > '{}'\n{path} exec python3 flow_worker.py",
+        "echo \"$*\" > '{}'\nPATH='{path}' exec python3 flow_worker.py",
         bin.join("ran").display()
     )
 }

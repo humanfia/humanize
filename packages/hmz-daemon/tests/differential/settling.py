@@ -83,6 +83,8 @@ class _Settles:
         self._seen: dict[str, str] = {}
         self._counts: dict[str, int] = {}
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
+        # What the daemon calls it, which on a Mac is less than the whole.
+        self._own.append((socket.gethostname().partition(".")[0], "<host>"))
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
         # What each side runs on. The oracle may be a link to the one of another worktree.

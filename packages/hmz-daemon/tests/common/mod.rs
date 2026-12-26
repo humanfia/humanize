@@ -92,7 +92,8 @@ impl IsolatedEnv {
             .env("XDG_CACHE_HOME", &self.cache)
             .env("XDG_RUNTIME_DIR", &self.runtime)
             .env("HOME", self.tmp.path())
-            .env("TMPDIR", self.tmp.path());
+            .env("TMPDIR", self.tmp.path())
+            .env("SHELL", double("login-shell"));
         c
     }
 
