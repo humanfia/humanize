@@ -158,7 +158,7 @@ impl Anchor {
     fn closes(&self) -> Option<impl Future<Output = ()> + Send + 'static> {
         let closed = self.closed.swap(true, Ordering::AcqRel);
         let (session, params) = (self.session.clone(), json!({ "anchor": self.id }));
-        (!closed).then(|| async move {
+        (!closed).then_some(async move {
             // One it cannot be said to has let go of it already.
             let _ = session.call("anchors.close", params).await;
         })

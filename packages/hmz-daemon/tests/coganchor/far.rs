@@ -124,7 +124,7 @@ fn built() -> String {
     let beside = Path::new(env!("CARGO_BIN_EXE_hmz-daemon")).with_file_name("coganchor");
     assert!(
         beside.is_file(),
-        "{} is not there: `cargo build -p hmz-coganchor` builds it",
+        "{} is not there: `cargo build -p coganchor` builds it",
         beside.display()
     );
     beside.to_str().unwrap().to_owned()
