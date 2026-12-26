@@ -85,6 +85,8 @@ fn runs(command: &mut Command, patience: Duration, leaves: bool) -> io::Result<R
     if cancelled.is_cancelled() {
         return Err(given_up());
     }
+    #[cfg(target_os = "linux")]
+    ends_with_this(command);
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -102,6 +104,28 @@ fn runs(command: &mut Command, patience: Duration, leaves: bool) -> io::Result<R
         err: err.said(until),
         well,
     })
+}
+
+/// Has a program told to end once this process is gone, however that went: whoever comes after it
+/// does the same in the same place. The thread that starts one waits for it, as the system looks
+/// at that thread rather than at the process.
+#[cfg(target_os = "linux")]
+fn ends_with_this(command: &mut Command) {
+    let this = std::process::id() as i32;
+    let asks = move || {
+        // SAFETY: two plain system calls, which may be made between a fork and an exec.
+        let (asked, over) = unsafe {
+            let asked = libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM, 0, 0, 0);
+            (asked, libc::getppid())
+        };
+        match (asked, over) {
+            (0, over) if over == this => Ok(()),
+            (0, _) => Err(io::Error::from_raw_os_error(libc::ESRCH)),
+            _ => Err(io::Error::last_os_error()),
+        }
+    };
+    // SAFETY: what is run there allocates nothing and takes no lock.
+    unsafe { command.pre_exec(asks) };
 }
 
 /// What is read of a program as it says it.
