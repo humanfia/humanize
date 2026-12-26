@@ -345,13 +345,14 @@ impl Meter {
         for (model, tokens) in &attempt.models {
             let all = count(tokens.kinds.values().sum());
             said.tokens.insert(model.clone(), all);
+            // By kind each is a float, whole or not, as it is of the CLI's own count.
             for (kind, some) in &tokens.kinds {
                 *spent.entry(kind).or_default() += some;
             }
         }
         let spent = spent
             .into_iter()
-            .map(|(kind, some)| (kind.to_owned(), count(some)));
+            .map(|(kind, some)| (kind.to_owned(), json!(some)));
         said.spent = spent.collect::<Map<_, _>>();
         if !attempt.models.values().any(spends) {
             return said;
