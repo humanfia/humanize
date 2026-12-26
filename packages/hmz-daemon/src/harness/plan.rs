@@ -249,7 +249,8 @@ impl Who {
             return Ok(Vec::new());
         };
         let begins = self.begins(&*nous);
-        let all = nous.routes(&self.root).await?;
+        let mut all = nous.routes(std::slice::from_ref(&self.root)).await;
+        let all = all.pop().expect("one for each nous")?;
         let all = all.into_iter().map(|one| {
             let plan = self.plan(&one.route, begins.as_deref());
             (one.route, plan)

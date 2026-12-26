@@ -44,6 +44,7 @@ impl Agents {
             .map_or_else(String::new, |one| one.missing.clone());
         let here = match said {
             _ if !drivers.is_here(one) => Here::Nothing,
+            _ if one.pending => Here::Program,
             Some(said) if !said.installed => Here::Program,
             said => Here::Whole {
                 ready: said.is_none_or(|one| one.ready),
@@ -90,8 +91,8 @@ impl Installed for Agents {
         let (mut adding, mut swarms) = (Map::new(), Vec::new());
         let mut released = None;
         for one in self.0.drivers.told(&known).await {
-            // One whose driver cannot be used is no coding agent.
-            if one.info.is_none() {
+            // One whose driver cannot be used is no coding agent, unlike one not ready yet.
+            if one.info.is_none() && !one.pending {
                 continue;
             }
             let id = one.id().to_owned();
@@ -179,6 +180,9 @@ fn serves(known: &Known, one: &Told) -> Option<Nous> {
 
 /// How a harness is added to this Humanize, which is `released` where it is a release of an index.
 fn adds(one: &Told, missing: &str, python: Option<&Python>, released: Option<&str>) -> String {
+    if one.pending {
+        return format!("the driver of {} is still getting ready", one.id());
+    }
     let installing = one.info.as_ref().and_then(|info| info.install.as_ref());
     let (Some(python), Some(installing), false) = (python, installing, missing.is_empty()) else {
         return format!("install {}, then reopen Humanize", one.id());
@@ -323,5 +327,29 @@ mod tests {
         let adds = |released| adds(&one, "It is not here", Some(&python), released);
         assert_eq!(adds(None), said("'sdk>=1' other"));
         assert_eq!(adds(Some("1.2.3")), said("'hmz[dsh]==1.2.3'"));
+    }
+
+    /// One whose driver is still getting ready is neither missing nor ready to be chosen.
+    #[tokio::test]
+    async fn a_harness_whose_driver_gets_ready_is_told_so() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let at = places.data.join("harnessdrivers/sh");
+        std::fs::create_dir_all(&at).unwrap();
+        let manifest = "format = \"1\"\ntype = \"harness-driver\"\nid = \"sh\"\nname = \"sh\"\n\
+                        [exec]\ncommand = [\"false\"]\n[driver]\n";
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+        let harness = Known::read(&places).named("sh").unwrap().clone();
+        let one = Told {
+            harness,
+            info: None,
+            pending: true,
+        };
+        let clock = Arc::new(crate::seam::reach::SystemClock);
+        let agents = Agents(Arc::new(Accounts::told_by(places, clock)));
+        let (here, missing) = agents.here(&one, root.path()).await;
+        assert!(matches!(here, Here::Program));
+        let how = adds(&one, &missing, Some(&python()), None);
+        assert_eq!(how, "the driver of sh is still getting ready");
     }
 }

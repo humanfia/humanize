@@ -69,6 +69,24 @@ impl Books for Held {
     }
 }
 
+impl Book {
+    fn reaches(&self, root: &str) -> Result<Vec<Reached>, Failure> {
+        let steps = self.roots.get(root).cloned().unwrap_or_default();
+        let routes = steps.into_iter().filter_map(|one| match one {
+            Step::Take(route) => Some(Reached {
+                route,
+                unsaid: false,
+            }),
+            _ => None,
+        });
+        let routes: Vec<_> = routes.collect();
+        if routes.is_empty() && !root.contains('/') {
+            return Err(bad(format!("there is no nous {root}")));
+        }
+        Ok(routes)
+    }
+}
+
 #[async_trait]
 impl Nous for Book {
     fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure> {
@@ -81,20 +99,8 @@ impl Nous for Book {
             again: self.again.clone(),
         }))
     }
-    async fn routes(&self, root: &str) -> Result<Vec<Reached>, Failure> {
-        let steps = self.roots.get(root).cloned().unwrap_or_default();
-        let routes = steps.into_iter().filter_map(|one| match one {
-            Step::Take(route) => Some(Reached {
-                route,
-                pending: false,
-            }),
-            _ => None,
-        });
-        let routes: Vec<_> = routes.collect();
-        if routes.is_empty() && !root.contains('/') {
-            return Err(bad(format!("there is no nous {root}")));
-        }
-        Ok(routes)
+    async fn routes(&self, roots: &[String]) -> Vec<Result<Vec<Reached>, Failure>> {
+        roots.iter().map(|root| self.reaches(root)).collect()
     }
     fn entry(&self, root: &str) -> Result<Route, Failure> {
         let taken = self.roots.get(root).into_iter().flatten();

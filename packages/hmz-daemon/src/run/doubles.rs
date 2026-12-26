@@ -86,7 +86,7 @@ impl Drivers for Own {
 }
 
 /// A nous book: each virtual nous by the concrete ones it comes to, in order, and what each
-/// concrete one hands on to. Then the harnesses whose driver is still getting ready.
+/// concrete one hands on to. Then the harnesses whose driver has not said what it is.
 #[derive(Default, Clone)]
 pub struct Book(
     pub Vec<(&'static str, Vec<&'static str>)>,
@@ -110,13 +110,14 @@ impl Nous for Book {
         unreachable!("nothing here takes a turn")
     }
 
-    async fn routes(&self, root: &str) -> Result<Vec<Reached>, Failure> {
-        let pending = |route: &Route| self.1.contains(&route.harness.as_str());
-        let reached = self.all(root)?.into_iter().map(|route| Reached {
-            pending: pending(&route),
+    async fn routes(&self, roots: &[String]) -> Vec<Result<Vec<Reached>, Failure>> {
+        let reached = |route: Route| Reached {
+            unsaid: self.1.contains(&route.harness.as_str()),
             route,
-        });
-        Ok(reached.collect())
+        };
+        let all = roots.iter().map(|root| self.all(root));
+        all.map(|all| Ok(all?.into_iter().map(reached).collect()))
+            .collect()
     }
 
     fn entry(&self, root: &str) -> Result<Route, Failure> {

@@ -1,6 +1,6 @@
 //! The nous book as it was once read, with what the drivers of the harnesses it names say.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -146,9 +146,12 @@ pub struct Reading {
 }
 
 impl Reading {
-    /// What the driver of every harness a turn at `root` may come to says of it.
-    async fn profiles(&self, root: &str) -> Profiles {
-        let named = harnesses(&self.book, &self.known, root);
+    /// What the driver of every harness a turn at any of `roots` may come to says of it.
+    async fn profiles(&self, roots: &[String]) -> Profiles {
+        let named = roots
+            .iter()
+            .flat_map(|root| harnesses(&self.book, &self.known, root));
+        let named: BTreeSet<_> = named.collect();
         let named = self.known.iter().filter(|one| named.contains(&one.id));
         let named = Known::new(named.cloned().collect());
         let mut said = Profiles::default();
@@ -157,10 +160,9 @@ impl Reading {
                 Some(info) => {
                     said.known.insert(one.harness.id, info);
                 }
-                None if one.pending => {
-                    said.pending.insert(one.harness.id);
+                None => {
+                    said.unsaid.insert(one.harness.id);
                 }
-                None => {}
             }
         }
         said
@@ -171,8 +173,8 @@ impl Reading {
         let found = reachable(&self.book, &self.known, profiles, root).map_err(refused)?;
         let reached = found.iter().map(|name| {
             let route = route(name);
-            let pending = profiles.pending.contains(&route.harness);
-            Reached { route, pending }
+            let unsaid = profiles.unsaid.contains(&route.harness);
+            Reached { route, unsaid }
         });
         Ok(reached.collect())
     }
@@ -220,8 +222,10 @@ impl reach::Nous for Reading {
         Ok(Box::new(Turn::new(means, walk, picked.clone())))
     }
 
-    async fn routes(&self, root: &str) -> Result<Vec<Reached>, Failure> {
-        self.among(&self.profiles(root).await, root)
+    async fn routes(&self, roots: &[String]) -> Vec<Result<Vec<Reached>, Failure>> {
+        let profiles = self.profiles(roots).await;
+        let each = roots.iter().map(|root| self.among(&profiles, root));
+        each.collect()
     }
 
     fn entry(&self, root: &str) -> Result<Route, Failure> {

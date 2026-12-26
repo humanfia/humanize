@@ -14,7 +14,8 @@ use crate::seam::Failure;
 use crate::seam::money::Counting;
 use crate::seam::reach::{self, Offered, Prices, Quote};
 
-/// A home with the drivers `one`, which is `uno` too, `two` and `three`.
+/// A home with three drivers, each with another name: mostly `one`, which is `uno` too, `two` and
+/// `three`.
 struct Home {
     accounts: Arc<Accounts>,
     root: TempDir,
@@ -27,11 +28,15 @@ impl Home {
 
     /// One whose drivers are waited for by `clock`.
     fn told_by(settings: &str, clock: Arc<dyn reach::Clock>) -> Self {
+        Self::of(["one", "two", "three"], settings, clock)
+    }
+
+    fn of(names: [&str; 3], settings: &str, clock: Arc<dyn reach::Clock>) -> Self {
         let root = TempDir::new().unwrap();
         let places = Places::under(root.path());
         std::fs::create_dir_all(&places.config).unwrap();
         std::fs::write(places.settings_toml(), settings).unwrap();
-        for (name, alias) in [("one", "uno"), ("two", "dos"), ("three", "tres")] {
+        for (name, alias) in names.into_iter().zip(["uno", "dos", "tres"]) {
             let at = places.data.join("harnessdrivers").join(name);
             std::fs::create_dir_all(&at).unwrap();
             let double = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/told");
@@ -64,6 +69,11 @@ impl Home {
         let at = self.root.path().join("data/hmz/harnessdrivers");
         at.join(harness).join("heard.jsonl").exists()
     }
+}
+
+async fn routes(of: &Reading, root: &str) -> Vec<reach::Reached> {
+    let mut all = reach::Nous::routes(of, &[root.to_owned()]).await;
+    all.remove(0).unwrap()
 }
 
 /// What a million tokens in and as many out cost at each model: `half` has no price out.
@@ -163,23 +173,23 @@ async fn a_reading_asks_only_the_drivers_it_needs() {
             .any(|one| home.was_asked(one))
     );
 
-    let routes = reach::Nous::routes(&reading, "uno@work/m:high").await;
+    let found = routes(&reading, "uno@work/m:high").await;
     let shown = |one: &reach::Reached| {
-        assert!(!one.pending);
+        assert!(!one.unsaid);
         let one = &one.route;
         let one = [&one.harness, &one.provider, &one.model, &one.effort];
         one.map(String::clone).join(" ")
     };
-    let shown: Vec<_> = routes.unwrap().iter().map(shown).collect();
+    let shown: Vec<_> = found.iter().map(shown).collect();
     assert_eq!(shown, ["one work m high"]);
     assert!(home.was_asked("one") && !home.was_asked("two"));
-    let routes = reach::Nous::routes(&reading, "v").await.unwrap();
-    assert_eq!(routes.len(), 1);
+    assert_eq!(routes(&reading, "v").await.len(), 1);
     assert!(home.was_asked("two") && !home.was_asked("three"));
 }
 
 /// REQ-DAEMON-041: one whose driver is still getting ready is where a nous starts all the same,
-/// and may be come to; one whose driver cannot be used is nowhere to go.
+/// and may be come to, as one whose driver could not say what it is this time may; and those of
+/// several are waited for together.
 #[tokio::test]
 async fn req_daemon_041_a_driver_that_is_getting_ready_is_not_one_that_is_not_there() {
     let settings = "[nous.v]\ngraph = [\"one/m\", \"three/k\", \"two/n:high\"]\n\
@@ -191,13 +201,16 @@ async fn req_daemon_041_a_driver_that_is_getting_ready_is_not_one_that_is_not_th
     std::fs::write(at("three").join("info.json"), "{}").unwrap();
     let reading = home.reads();
     assert_eq!(reach::Nous::entry(&reading, "v").unwrap().nous, "one/m");
-    let gone_to = async |root: &str| {
-        let routes = reach::Nous::routes(&reading, root).await.unwrap();
-        let routes = routes.into_iter().map(|one| (one.route.nous, one.pending));
-        routes.collect::<Vec<_>>()
+    let shown = |all: Vec<reach::Reached>| {
+        let all = all.into_iter().map(|one| (one.route.nous, one.unsaid));
+        all.collect::<Vec<_>>()
     };
-    let ready = ("two/n:high".to_owned(), false);
-    assert_eq!(gone_to("w").await, std::slice::from_ref(&ready));
+    let (ready, failed) = (
+        ("two/n:high".to_owned(), false),
+        ("three/k".to_owned(), true),
+    );
+    let both = [failed.clone(), ready.clone()];
+    assert_eq!(shown(routes(&reading, "w").await), both);
     // What those two said is kept, so that only the first is waited for.
     let moves = async {
         while !home.was_asked("one") {
@@ -205,8 +218,67 @@ async fn req_daemon_041_a_driver_that_is_getting_ready_is_not_one_that_is_not_th
         }
         clock.passes(Duration::from_mins(1));
     };
-    let (found, ()) = tokio::join!(gone_to("v"), moves);
-    assert_eq!(found, [("one/m".to_owned(), true), ready]);
+    let (found, ()) = tokio::join!(routes(&reading, "v"), moves);
+    let pending = ("one/m".to_owned(), true);
+    assert_eq!(shown(found), [pending, failed, ready]);
+}
+
+/// The drivers of every nous asked about at once are waited for a minute in all, however many of
+/// them are not ready and however often one is come to.
+#[tokio::test]
+async fn the_drivers_of_several_nous_are_waited_for_together() {
+    let settings = "[nous.x]\ngraph = \"two/n\"\n\
+                    [nous.v]\ngraph = [\"two/n\", \"one/m\"]\n\
+                    [nous.w]\ngraph = [\"two/n\", \"three/k\"]\n";
+    let clock = FakeClock::new(false);
+    let home = Home::told_by(settings, clock.clone());
+    let at = |of: &str| home.root.path().join("data/hmz/harnessdrivers").join(of);
+    for one in ["one", "three"] {
+        std::fs::write(at(one).join("info.wait"), "").unwrap();
+    }
+    let reading = home.reads();
+    // What this one says is kept.
+    routes(&reading, "x").await;
+    let roots = ["v", "w", "v", "nobody"].map(str::to_owned);
+    let moves = async {
+        while !["one", "three"].iter().all(|one| home.was_asked(one)) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        clock.passes(Duration::from_mins(1));
+    };
+    let asked = async { tokio::join!(reach::Nous::routes(&reading, &roots), moves).0 };
+    let asked = tokio::time::timeout(Duration::from_mins(1), asked).await;
+    let all = asked.expect("they were waited for one after another");
+    let unsaid = all.iter().map(|one| {
+        let all = one.as_ref().map_err(|why| why.message.clone())?;
+        Ok(all.iter().map(|one| one.unsaid).collect::<Vec<_>>())
+    });
+    let unsaid: Vec<Result<_, String>> = unsaid.collect();
+    let nobody = "'nobody' is no nous written down".to_owned();
+    let each = Ok(vec![false, true]);
+    assert_eq!(unsaid, [each.clone(), each.clone(), each, Err(nobody)]);
+}
+
+/// A scan names the accounts of a harness that is here and whose driver is still getting ready.
+#[tokio::test]
+async fn a_scan_tells_of_a_driver_that_is_getting_ready() {
+    let clock = FakeClock::new(false);
+    let home = Home::of(["sh", "two", "three"], "", clock.clone());
+    let at = |of: &str| home.root.path().join("data/hmz/harnessdrivers").join(of);
+    for one in ["sh", "three"] {
+        std::fs::write(at(one).join("info.wait"), "").unwrap();
+    }
+    let moves = async {
+        while !home.was_asked("sh") {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        clock.passes(Duration::from_mins(1));
+    };
+    let scans = crate::nous::scan::scans(home.accounts.clone(), false);
+    let (failed, ()) = tokio::join!(scans, moves);
+    let why = "The driver sh is still getting ready.";
+    let named = json!({"cli": "sh", "account": "", "why": why});
+    assert_eq!(failed.unwrap(), [named]);
 }
 
 /// What a turn is run as, by any name of its harness.

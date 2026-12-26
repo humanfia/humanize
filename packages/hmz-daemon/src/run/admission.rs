@@ -244,7 +244,11 @@ impl Admission {
         let asked = self.routes.get_or_try_init(|| async {
             let mut all = Routes::default();
             let own = self.own.iter();
-            for ((label, role, agent), own) in labelled(&self.agents, &self.spec).zip(own) {
+            let roots = labelled(&self.agents, &self.spec).map(|(_, _, agent)| agent.root());
+            let roots: Vec<String> = roots.collect();
+            let reached = self.book.routes(&roots).await;
+            let each = labelled(&self.agents, &self.spec).zip(own).zip(reached);
+            for (((label, role, agent), own), reached) in each {
                 let check = Check {
                     at: Turn::default(),
                     strictness: self.strict.level,
@@ -253,8 +257,9 @@ impl Admission {
                     probe: false,
                 };
                 let checks = &*self.grounds.checks;
-                let read = all.add(&label, agent, own, check, &*self.book, checks);
-                read.await.map_err(|why| self.of(&label, &why.message))?;
+                let read = async { all.add(&label, agent, own, check, reached?, checks).await };
+                read.await
+                    .map_err(|why: Failure| self.of(&label, &why.message))?;
             }
             Ok(all)
         });

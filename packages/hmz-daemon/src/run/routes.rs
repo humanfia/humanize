@@ -9,7 +9,7 @@ use super::admission::{Check, Checks};
 use super::figures::general;
 use super::specs::{AgentSpec, nous};
 use crate::seam::Failure;
-use crate::seam::reach::{Nous, Prices, Reached};
+use crate::seam::reach::{Prices, Reached};
 
 /// One of them, as an agent of the role would take a turn there.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,15 +87,15 @@ impl Routes {
 
     /// Adds every route the walk of an agent can come to, each asked of its own driver but the
     /// first, which has been. One where no agent of the role takes a turn, which a walk passes
-    /// by, is none; one whose driver cannot be asked, or is still getting ready and is not waited
-    /// for, is not known to say what it spends.
+    /// by, is none; one whose driver cannot be asked, or has not said what it is, is not known to
+    /// say what it spends.
     pub async fn add(
         &mut self,
         label: &str,
         agent: &AgentSpec,
         own: &AgentCheckResult,
         check: Check,
-        book: &dyn Nous,
+        reached: Vec<Reached>,
         checks: &dyn Checks,
     ) -> Result<(), Failure> {
         let given = agent.root();
@@ -106,10 +106,10 @@ impl Routes {
             &agent.effort,
         );
         let mut all = Vec::new();
-        for Reached { route: at, pending } in book.routes(&given).await? {
+        for Reached { route: at, unsaid } in reached {
             let told = if at.nous == first {
                 Some(own.clone())
-            } else if pending {
+            } else if unsaid {
                 None
             } else {
                 let asked = Check {
@@ -131,11 +131,9 @@ impl Routes {
                 said: format!("{} (via {via})", at.nous),
                 model: at.model,
                 counting: told.as_ref().map_or(Counting::Unknown, |one| one.counting),
-                uncounted: match &told {
-                    Some(told) => told.uncounted.clone(),
-                    None if pending => "has a driver that is still getting ready".to_owned(),
-                    None => String::new(),
-                },
+                uncounted: told
+                    .as_ref()
+                    .map_or_else(String::new, |one| one.uncounted.clone()),
                 told,
                 first: at.nous == first,
             });
@@ -229,14 +227,16 @@ mod tests {
     use super::super::holding::Reach;
     use super::super::specs::parse_agents;
     use super::*;
+    use crate::seam::reach::Nous;
     use crate::session::lock;
 
-    /// One whose driver is still getting ready is a route all the same, is not asked, and says why
-    /// no cost can be held there.
+    /// One whose driver has not said what it is is a route all the same, is not asked, and is told
+    /// with every other that cannot say what it spends.
     #[tokio::test]
-    async fn a_route_that_is_not_ready_is_not_waited_for() {
+    async fn a_route_whose_driver_has_not_said_what_it_is_cannot_hold_a_cost() {
         let (first, behind) = ("claude/opus:high", "codex/n:low");
-        let book = Book(vec![("fast", vec![first, behind])], vec!["codex"]);
+        let nous = vec![("fast", vec![first, behind, "agy/n:low"])];
+        let book = Book(nous, vec!["codex", "agy"]);
         let agents = parse_agents(&["a=fast".to_owned()], &Own, &book).unwrap();
         let bench = Arc::new(Bench::default());
         let check = Check {
@@ -252,7 +252,8 @@ mod tests {
         };
         let own = bench.agent(check.clone()).await.unwrap();
         let mut routes = Routes::default();
-        let added = routes.add("a", &agents[0], &own, check, &book, &*bench);
+        let reached = book.routes(&["fast".to_owned()]).await.remove(0).unwrap();
+        let added = routes.add("a", &agents[0], &own, check, reached, &*bench);
         added.await.unwrap();
         assert_eq!(lock(&bench.asked).len(), 1);
         let found = &routes.0[0].1;
@@ -261,12 +262,13 @@ mod tests {
             said,
             [
                 format!("{first} (via a=fast)"),
-                format!("{behind} (via a=fast)")
+                format!("{behind} (via a=fast)"),
+                "agy/n:low (via a=fast)".to_owned(),
             ]
         );
         let uncapped = routes.uncapped(&Listed, 5.0, Strictness::Exact, false);
-        let why = "codex/n:low (via a=fast) has a driver that is still getting ready, so cost=5 \
-                   cannot stop what it spends";
+        let why = "codex/n:low (via a=fast), agy/n:low (via a=fast) cannot say what each model \
+                   they run spends, so cost=5 cannot stop what it spends";
         assert_eq!(uncapped.unwrap().why, why);
     }
 }

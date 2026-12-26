@@ -162,8 +162,9 @@ pub struct Picked(pub Arc<Mutex<HashMap<String, String>>>);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reached {
     pub route: Route,
-    /// Whether the driver there is still getting ready, so that nothing is known of what it takes.
-    pub pending: bool,
+    /// Whether the driver there has not said what it is, still getting ready or having failed, so
+    /// that nothing is known of what it takes.
+    pub unsaid: bool,
 }
 
 /// The nous book, as it was once read: a run holds one reading, and a chat reads it for each turn.
@@ -182,8 +183,9 @@ pub trait Nous: Send + Sync {
     ) -> Result<Box<dyn Walk>, Failure> {
         self.walk(root)
     }
-    /// Everywhere a turn at a nous may be taken, for which each driver there is asked what it is.
-    async fn routes(&self, root: &str) -> Result<Vec<Reached>, Failure>;
+    /// Everywhere a turn at each of these nous may be taken, for which each driver there is asked
+    /// what it is: all of them at once, so that those not ready are waited for only once.
+    async fn routes(&self, roots: &[String]) -> Vec<Result<Vec<Reached>, Failure>>;
     /// Where an agent configured at a nous starts: the first route its walk names, whatever has
     /// been seen to fail.
     fn entry(&self, root: &str) -> Result<Route, Failure>;

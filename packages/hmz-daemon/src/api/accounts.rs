@@ -69,7 +69,7 @@ async fn account(accounts: &Accounts, one: &Saved, whose: Option<&Told>, all: &[
     let usable = match (whose, accounts.store.handed(one)) {
         (_, None) => true,
         (Some(whose), Some(handed)) => accounts.drivers.usable(whose, handed).await,
-        (None, Some(_)) => false,
+        (None, Some(_)) => true,
     };
     json!({
         "cli": one.cli,

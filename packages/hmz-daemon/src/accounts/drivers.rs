@@ -209,14 +209,21 @@ impl Drivers {
     /// What the driver of a harness says it is. Kept for as long as its package is as it was. One
     /// that is not ready to say is let get ready, and whoever asks next waits for the same answer.
     pub async fn info(&self, harness: &Harness) -> Result<Arc<DriverInfo>, Failure> {
-        self.said(harness).await?.ok_or_else(|| {
-            let why = format!("The driver {} is still getting ready.", harness.id);
-            Failure::new("HarnessDropped", why)
-        })
+        let said = self.said(harness).await?;
+        said.ok_or_else(|| unready(&harness.id))
     }
 
     /// The same, or None for one that is still getting ready.
     async fn said(&self, harness: &Harness) -> Result<Option<Arc<DriverInfo>>, Failure> {
+        self.said_by(harness, self.clock.now() + ANSWERING).await
+    }
+
+    /// The same, waited for until then.
+    async fn said_by(
+        &self,
+        harness: &Harness,
+        until: std::time::Instant,
+    ) -> Result<Option<Arc<DriverInfo>>, Failure> {
         let plugin = match &harness.source {
             Source::Driver(plugin) => plugin,
             Source::Added(_) => return Ok(Some(Arc::new(added(&harness.id)))),
@@ -245,7 +252,8 @@ impl Drivers {
             }
         };
         let saying = said.wait_for(Option::is_some);
-        match within(&*self.clock, ANSWERING, saying).await {
+        let left = until.saturating_duration_since(self.clock.now());
+        match within(&*self.clock, left, saying).await {
             Some(Ok(said)) => said.as_ref().expect("waited for").1.clone().map(Some),
             Some(Err(_)) | None => Ok(None),
         }
@@ -286,22 +294,25 @@ impl Drivers {
         said
     }
 
-    /// Every harness, with what its driver says of it, in order.
+    /// Every harness, with what its driver says of it, in order. Those that are not ready are
+    /// waited for together, for as long as one is.
     pub async fn told(&self, known: &Known) -> Vec<Told> {
         let own = self.own.upgrade().expect("held by whoever asks");
+        let until = self.clock.now() + ANSWERING;
         let all: Vec<_> = known
             .iter()
             .cloned()
-            .map(|one| told(own.clone(), one))
+            .map(|one| told(own.clone(), one, until))
             .collect();
         stream::iter(all).buffered(AT_ONCE).collect().await
     }
 
-    /// Whether the program of a harness is on this machine, or it starts none.
+    /// Whether the program of a harness is on this machine, or it starts none. Of one whose driver
+    /// is still getting ready, that it starts none is not known yet.
     pub fn is_here(&self, one: &Told) -> bool {
         match (&one.harness.source, &one.info) {
             (Source::Added(command), _) => command.first().is_some_and(|one| here(one)),
-            (Source::Driver(_), None) => false,
+            (Source::Driver(_), None) => one.pending && here(one.id()),
             (Source::Driver(_), Some(info)) => {
                 info.install.as_ref().is_some_and(|one| one.programless) || here(one.id())
             }
@@ -346,9 +357,10 @@ impl Drivers {
         Some(said)
     }
 
-    /// Whether a turn runs under an account, as the driver says: false where it cannot say.
+    /// Whether a turn runs under an account, as the driver says: nothing is against one whose
+    /// driver has not said what it is.
     pub async fn usable(&self, one: &Told, account: Account) -> bool {
-        let Some(info) = &one.info else { return false };
+        let Some(info) = &one.info else { return true };
         let (Source::Driver(plugin), Some(_)) = (&one.harness.source, &info.accounts) else {
             return true;
         };
@@ -366,6 +378,9 @@ impl Drivers {
         account: Option<Account>,
         kept: bool,
     ) -> Result<Option<Vec<Model>>, Failure> {
+        if one.pending {
+            return Err(unready(one.id()));
+        }
         let listed = one.info.as_ref().and_then(|info| info.models.as_ref());
         let (Source::Driver(plugin), Some(_)) = (&one.harness.source, listed) else {
             let why = format!("{} has no way of being asked what it runs", one.id());
@@ -380,13 +395,18 @@ impl Drivers {
     }
 }
 
-async fn told(drivers: Arc<Drivers>, harness: Harness) -> Told {
-    let said = drivers.said(&harness).await;
+async fn told(drivers: Arc<Drivers>, harness: Harness, until: std::time::Instant) -> Told {
+    let said = drivers.said_by(&harness, until).await;
     Told {
         harness,
         pending: matches!(said, Ok(None)),
         info: said.ok().flatten(),
     }
+}
+
+fn unready(id: &str) -> Failure {
+    let why = format!("The driver {id} is still getting ready.");
+    Failure::new("HarnessDropped", why)
 }
 
 /// What comes of something in the time it is given, or None where that is over first.
