@@ -169,6 +169,68 @@ async fn req_hrndrv_028_a_conversation_goes_on_on_another_machine() {
     assert_eq!((Some(line.ident), Some(line.parent)), (session.id(), had));
 }
 
+/// REQ-HRNDRV-028: where a driver said that the harness ran, there it is asked to run again, whatever
+/// is found here: what one logs on another machine is copied to the run, and may be behind.
+#[tokio::test]
+async fn req_hrndrv_028_a_harness_goes_on_where_it_was_said_to_run() {
+    let here = json!({"driver": "local", "provider": "", "workdir": "/", "anchor": null});
+    let variables = json!({"KEY": "k"});
+    for (ran, line, asked) in [
+        (Some("env"), "env", json!({"kind": "env"})),
+        (Some("local"), "local", json!({"kind": "env", "on": here})),
+        // Said nowhere, that is its driver's to find again.
+        (None, "", json!({"kind": "auto"})),
+    ] {
+        let bench = Bench::new();
+        std::fs::write(bench.package("double").join("afar"), "").unwrap();
+        if let Some(ran) = ran {
+            std::fs::write(bench.package("double").join("ran"), ran).unwrap();
+        }
+        let mut given = asked.clone();
+        given["env_vars"] = variables.clone();
+        let mut at = afar("/work");
+        at.wire.harness = Some(PlacedHarness {
+            kind: HarnessAt::Auto,
+            on: None,
+            env_vars: serde_json::from_value(variables.clone()).unwrap(),
+        });
+        let first = json!({"kind": "auto", "env_vars": variables});
+        let agent = bench.agent("double/m").await;
+        let opening = Opening {
+            placement: at.clone(),
+            ..bench.opening()
+        };
+        let session = agent.open(opening).await.unwrap();
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+        let had = session.id();
+        let mut copies = std::fs::read_dir(bench.at("sessions/double")).unwrap();
+        assert!(copies.next().is_some());
+        // Told once, it holds however often the process is lost.
+        for prompt in ["b", "c"] {
+            assert!(bench.turn(&session, "die").await.is_err());
+            let landed = bench.turn(&session, &format!("echo {prompt}")).await;
+            assert_eq!(landed, text(prompt));
+            assert_eq!(session.id(), had);
+        }
+        let harnesses = || {
+            let asked = bench.asked("double", "session.open").into_iter();
+            asked.map(|mut one| one["placement"]["harness"].take())
+        };
+        let all = [first, given.clone(), given.clone()];
+        assert_eq!(harnesses().collect::<Vec<_>>(), all, "{ran:?}");
+        assert_eq!(bench.record.sessions().pop().unwrap().harness, line);
+        // And where it moves on that machine, in a copy with a name of its own.
+        at.wire.workdir = "/beside".into();
+        assert_eq!(session.relocate(at).await, Ok(true));
+        assert_eq!(bench.turn(&session, "echo d").await, text("d"));
+        assert_ne!(session.id(), had);
+        assert_eq!(bench.record.sessions().pop().unwrap().harness, line);
+        assert!(bench.turn(&session, "die").await.is_err());
+        assert_eq!(bench.turn(&session, "echo e").await, text("e"));
+        assert_eq!(harnesses().next_back().unwrap(), given, "{ran:?}");
+    }
+}
+
 /// REQ-HRNDRV-017, REQ-HRNDRV-028: a conversation that is open again has a session that can be
 /// forked, and no other is given it.
 #[tokio::test]

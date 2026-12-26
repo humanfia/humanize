@@ -10,6 +10,7 @@ import json
 import signal
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -49,7 +50,6 @@ from tests.support.harness_talk import homed, opening
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
-    from pathlib import Path
 
     from hmz.drivers.harnessdriving.session import Session
 
@@ -862,6 +862,33 @@ def test_a_lost_conversation_goes_on_in_its_place(
     assert not asking.asked
     assert host.turn(session, "recall")["text"] == "papaya"
     assert recorded(host) == ["told"]
+    host.turn(session)
+    assert recorded(host) == ["told"]
+
+
+@pytest.mark.parametrize(("asked", "runs_there"), [(ENV, NATIVE), (HERE, IN_MIRROR)])
+@pytest.mark.parametrize("copied", ["run", "home"])
+def test_a_lost_conversation_goes_on_where_its_owner_says_whatever_is_here(
+    host: Host,
+    asking: Asking,
+    lost: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    asked: dict[str, Any],
+    runs_there: object,
+    copied: str,
+) -> None:
+    """REQ-HRNDRV-028: with its log copied to the run, or one home seen by both machines."""
+    del asking
+    if copied == "home":
+        own = tmp_path / "me" / ".scripted"
+        own.mkdir(parents=True)
+        Path(lost["carry_on"]["at"], "told").rename(own / "told")
+        monkeypatch.setenv("HOME", str(own.parent))
+
+    session = host.opens(SHADOW, asked, **lost)
+
+    assert runs(session) == runs_there
     host.turn(session)
     assert recorded(host) == ["told"]
 
