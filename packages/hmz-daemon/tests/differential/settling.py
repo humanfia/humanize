@@ -38,6 +38,8 @@ _KINDS = (
     ("uuid", r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
     ("secret", r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}"),
     ("hex", r"(?<![0-9A-Za-z])(?=[a-f]*[0-9])[0-9a-f]{8,64}(?![0-9A-Za-z])"),
+    # Whose journal beside its caller's a flow called by another writes.
+    ("journal", r"(?<=[\w-]_)[0-9a-f]{6}(?=\.jsonl)"),
     ("folder", r"(?<=nofolder/)tmp\w{8}|(?<=nofolder-)tmp\w{8}"),
     ("home", r"(?<=homes/)hmz\.\w{8}|(?<=/)hmz\.\w{8}(?= away)|(?<=')hmz\.\w{8}(?=')"),
     # A budget of whole minutes, which somebody set, says no seconds and stays as it is.

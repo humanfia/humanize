@@ -144,7 +144,13 @@ class Session:
     """One session with a daemon, whose every message is kept."""
 
     def __init__(
-        self, at: Path, name: str, kept: list[Any], preamble: object = None
+        self,
+        at: Path,
+        name: str,
+        kept: list[Any],
+        preamble: object = None,
+        *,
+        apart: bool = False,
     ) -> None:
         self._socket = socket.socket(socket.AF_UNIX)
         self._socket.connect(str(at))
@@ -161,6 +167,7 @@ class Session:
         self._ended: set[str] = set()
         self._holding: set[str] = set()
         self.name = name
+        self.apart = apart
         self.closed = False
         if preamble is not None:
             self.says(preamble)
@@ -223,7 +230,8 @@ class Session:
         params = said["params"]
         message = params.get("message", params)
         sub = params["sub"]
-        self._kept.append({"session": self.name, "sub": sub, "told": message})
+        whose = self.name if self.apart else sub
+        self._kept.append({"session": self.name, "sub": whose, "told": message})
         if message.get("type") == "sessions":
             self._open[sub] = message["open"]
             self._over.discard(sub)
@@ -443,10 +451,20 @@ class Side:
             self._daemon = None
 
     def session(
-        self, name: str = "test", kind: str = "cli", hello: bool = True
+        self,
+        name: str = "test",
+        kind: str = "cli",
+        *,
+        hello: bool = True,
+        apart: bool = False,
     ) -> Session:
-        """Another session with the daemon."""
-        made = Session(self.runtime / "hmz/daemon.sock", name, self.kept)
+        """Another session with the daemon.
+
+        What one is told is kept with what any other is by a subscription of the same name,
+        and on its own where it is to be `apart`: as it stood for that one.
+        """
+        at = self.runtime / "hmz/daemon.sock"
+        made = Session(at, name, self.kept, apart=apart)
         self._sessions.append(made)
         if hello:
             client = {"name": name, "kind": kind}
