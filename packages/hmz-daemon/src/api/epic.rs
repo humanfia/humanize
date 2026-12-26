@@ -41,6 +41,10 @@ fn figuring(app: &DaemonApp) -> Following {
 
 async fn attach(ask: Ask) -> RpcResult {
     let app = &ask.app;
+    let scratch = ask.flag("scratch");
+    if !scratch && ask.params.get("workspace").is_none() {
+        return Err(RpcError::invalid_params("epic.attach needs workspace."));
+    }
     let slot = workspace::slot(ask.said("slot"), true)?;
     let attempt = ask.said("attempt");
     if let Some(attempt) = attempt {
@@ -48,18 +52,16 @@ async fn attach(ask: Ask) -> RpcResult {
         let flows = !slot.starts_with("chat:") && !slot.starts_with("ai:");
         checked(attempt, flows, || app.places.daemon_id())?;
     }
-    let workspace = if ask.flag("scratch") {
+    let workspace = if scratch {
         let made = app.places.nofolder();
         made.map_err(|why| RpcError::new(503, why.to_string()))?
-    } else if ask.params.get("workspace").is_some() {
+    } else {
         // One already held is attached to whatever became of its directory.
         let named = workspace::named(&ask, true)?;
         match app.hosts.get(&named, &slot) {
             Some(_) => named,
             None => workspace::named(&ask, false)?,
         }
-    } else {
-        return Err(RpcError::invalid_params("epic.attach needs workspace."));
     };
     let sub = loop {
         let hosted = app.hosts.opened(&workspace, &slot).await?;

@@ -81,11 +81,10 @@ impl Route {
             if host.is_empty() {
                 return Err(format!("{raw} is not a route."));
             }
-            let user = if url.username().is_empty() {
-                None
-            } else {
-                Some(url.username().to_owned())
-            };
+            // As `ssh` is to read it: `%2D` is a `-` too.
+            let decode = |part: &str| decoded(part).ok_or_else(|| format!("{raw} is not a route."));
+            let (host, user) = (decode(&host)?, decode(url.username())?);
+            let user = (!user.is_empty()).then_some(user);
             let port = url.port();
             let options = url
                 .query_pairs()
@@ -100,6 +99,33 @@ impl Route {
         }
         Err(format!("{raw} is not a route."))
     }
+}
+
+/// What `ssh` is told to reach, or `None` where it would read that as an option of its own or as
+/// more than one word. Asked of what is decoded: `%2D` is a `-` too.
+pub fn destination(user: Option<&str>, host: &str) -> Option<String> {
+    let said = match user {
+        Some(user) => format!("{user}@{host}"),
+        None => host.to_owned(),
+    };
+    let misread = said.starts_with('-') || said.contains(|c: char| c.is_whitespace() || c == '\0');
+    (!misread).then_some(said)
+}
+
+/// Percent-decoded, where it is UTF-8 then.
+fn decoded(said: &str) -> Option<String> {
+    let mut out = Vec::with_capacity(said.len());
+    let mut from = said.bytes();
+    while let Some(one) = from.next() {
+        if one == b'%' {
+            let mut digit = || char::from(from.next()?).to_digit(16);
+            let (high, low) = (digit()?, digit()?);
+            out.push(u8::try_from(high << 4 | low).ok()?);
+        } else {
+            out.push(one);
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// Parses `<addr>:<port>` for `hmz-connector tcp` (port 0 allowed) or `tcp://` route (port 1..=65535).

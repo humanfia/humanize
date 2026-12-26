@@ -108,9 +108,9 @@ impl Source {
     }
 }
 
-/// Where a path source is, a relative one taken from `base`.
+/// Where a path source is, a relative one taken from `base`, with no `.` nor `/` that says nothing.
 pub fn located(written: &str, base: &Path) -> PathBuf {
-    base.join(expanded(written))
+    base.join(expanded(written)).components().collect()
 }
 
 /// A path with a leading `~` as the home directory it stands for.

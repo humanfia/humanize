@@ -357,10 +357,17 @@ async fn one_that_writes_in_its_own_package_is_not_started_for_it() {
     assert_eq!(hellos(&one.at), 1);
     let process = pool.using(&one.plugin).await.unwrap();
 
-    // Asked apart, once, as it may as well have been edited.
     let backends = Backends::new(places, pool.clone(), Handle::current());
     let named = move || (0..3).all(|_| backends.named("one").unwrap().is_some());
     assert!(tokio::task::spawn_blocking(named).await.unwrap());
+    assert_eq!(hellos(&one.at), 1);
+    assert!(pool.using(&one.plugin).await.unwrap().is(&process));
+
+    // One edited where it is is asked in a process apart, once.
+    std::fs::write(one.at.join("says.json"), "{} ").unwrap();
+    for _ in 0..3 {
+        assert!(logs.info("one").await.is_some());
+    }
     assert_eq!(hellos(&one.at), 2);
     assert!(pool.using(&one.plugin).await.unwrap().is(&process));
     assert!(!process.is_closed());
