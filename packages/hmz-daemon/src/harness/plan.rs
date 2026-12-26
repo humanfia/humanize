@@ -72,14 +72,6 @@ impl Plan {
             ..route
         }
     }
-
-    /// Whether a route is this one: at its rung, or at none of its own.
-    fn is(&self, route: &Route) -> bool {
-        self.harness == route.harness
-            && self.provider == route.provider
-            && self.model == route.model
-            && (named(&route.effort).is_none() || route.effort == self.effort)
-    }
 }
 
 /// One agent, as every session of it is driven.
@@ -89,6 +81,8 @@ pub struct Who {
     pub how: How,
     /// The nous its turns are walked from.
     pub root: String,
+    /// Whether that is a nous somebody wrote, and not a route.
+    pub written: bool,
     /// The rung it was given itself, which goes with a turn to every route that names none.
     pub effort: String,
     pub own: Arc<Plan>,
@@ -106,6 +100,16 @@ impl Who {
         self.how.strictness.unwrap_or(Strictness::Off)
     }
 
+    /// Whether a route is this agent's own: at its rung, or at none but where a nous somebody wrote
+    /// has that as another node than its entry.
+    fn owns(&self, route: &Route) -> bool {
+        let (own, rung) = (&self.own, named(&route.effort));
+        own.harness == route.harness
+            && own.provider == route.provider
+            && own.model == route.model
+            && (rung.unwrap_or_default() == own.effort || rung.is_none() && !self.written)
+    }
+
     /// The route made out: this agent's own, another, or None where nothing here can take a turn
     /// there.
     pub fn plan(&self, route: &Route) -> Option<Arc<Plan>> {
@@ -114,7 +118,7 @@ impl Who {
             harness,
             ..route.clone()
         };
-        if self.own.is(&route) {
+        if self.owns(&route) {
             return Some(self.own.clone());
         }
         let account = self.harnesses.account(&route.harness, &route.provider);
@@ -190,7 +194,7 @@ impl Who {
         let mut routes = vec![self.own.route()];
         if let Some(nous) = &self.nous {
             let all = nous.routes(&self.root)?;
-            routes.extend(all.into_iter().filter(|one| !self.own.is(one)));
+            routes.extend(all.into_iter().filter(|one| !self.owns(one)));
         }
         Ok(routes)
     }

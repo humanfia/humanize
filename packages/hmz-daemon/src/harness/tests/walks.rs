@@ -260,3 +260,28 @@ async fn a_turn_is_taken_at_a_rung_of_its_own() {
     let usual = &bench.asked("double", "turn.start")[1];
     assert_eq!(usual.get("effort"), None);
 }
+
+/// REQ-DAEMON-043: in a nous somebody wrote, the entry's rung is the entry's alone: the same model
+/// at none is another route, in a conversation of its own.
+#[tokio::test]
+async fn req_daemon_043_an_entry_with_a_rung_is_not_the_route_without() {
+    let steps = [take("double/m:max"), take("double/m")];
+    let bench = Bench::new().walked(book(&[("mine", &steps)]));
+    let agent = bench.agent("mine").await;
+    let plain = walk::plainly(bench.opening().permission);
+    let checked = agent.check(&plain).await.unwrap();
+    let checked: Vec<_> = checked.into_iter().map(|one| one.route.nous).collect();
+    assert_eq!(checked, ["double/m:max", "double/m"]);
+
+    let session = agent.open(bench.opening()).await.unwrap();
+    let prompt = does(json!([[failing("throttled")], [{"say": "eased"}]]));
+    assert_eq!(bench.turn(&session, &prompt).await, text("eased"));
+    let opened = bench.asked("double", "session.open");
+    let efforts: Vec<_> = opened.iter().map(|one| &one["agent"]["effort"]).collect();
+    assert_eq!(efforts, ["max", ""]);
+    let turns = bench.asked("double", "turn.start");
+    assert_eq!(turns[1]["session_id"], opened[1]["session_id"]);
+    assert_eq!(turns[1]["onward"], false);
+    let notice = &bench.said("notice")[0];
+    assert!(notice.ends_with("; carrying on as double/m"), "{notice}");
+}

@@ -226,6 +226,7 @@ impl Agents for Arc<Harnesses> {
             } else {
                 own.route().nous
             },
+            written: named,
             // The rung a book gives its entry is that entry's alone.
             effort: if named {
                 String::new()
