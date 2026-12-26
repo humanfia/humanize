@@ -178,8 +178,8 @@ mod tests {
         let (mut client, ours) = tokio::io::duplex(1024);
         let (theirs, mut daemon) = UnixStream::pair().unwrap();
         let splicing = tokio::spawn(splice_no_half_close(ours, theirs));
-        daemon.write_all(&[b'x'; 65536]).await.unwrap();
-        drop(daemon);
+        // As the client reads: a Mac's socket holds 8 KiB of it.
+        tokio::spawn(async move { daemon.write_all(&[b'x'; 65536]).await.unwrap() });
         let (mut said, mut held) = (0, [0; 1024]);
         while let read @ 1.. = client.read(&mut held).await.unwrap() {
             said += read;
