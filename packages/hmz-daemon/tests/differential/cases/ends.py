@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 ENDS = '''
 import asyncio
 from datetime import timedelta
+from pathlib import Path
 
 from hmz.flows import (
     Agent,
@@ -57,8 +58,15 @@ async def ends(task, *, agents, envs, params, ctx):
     if params.how == "reads":
         return await envs.workspace.read("nowhere.txt")
     said, session = [], await agents.worker.spawn()
+    if params.how == "late":
+        # What drives the CLI is up by then, and the CLI of this session is not before a minute.
+        await agents.worker.run("up", session=await agents.worker.spawn())
+        Path("late").touch()
+        least = Budget(duration=8, graceful=False)
+        await agents.worker.run("late", session=session, budget=least)
     if params.how == "own":
-        # Long enough for its CLI to have come up on a busy machine.
+        # Its CLI is up by then, however long that took: over before that is another case.
+        await agents.worker.run("up", session=session)
         least = Budget(duration=8, graceful=False)
         slow = 'run: [["sleep", "50"]]'
         await agents.worker.run(slow, session=session, budget=least)
@@ -147,6 +155,21 @@ def failing(on: Side) -> None:
         ("calls", {"duration": 60}),
         ("own", {"duration": 60}),
     )
+    client.call("runs.list", workspace=str(on.project))
+
+
+@case(drives=True, differs=why_ended(1, "budget: the turn ran past its deadline"))
+def before_it_is_up(on: Side) -> None:
+    """A turn whose time is over before its CLI has said a word."""
+    client, sub = started(on)
+    # Only the one that takes the turn is late, and not what is asked who is signed in before it.
+    late = """
+import pathlib, sys, time
+if "--print" in sys.argv and pathlib.Path("late").exists():
+    time.sleep(60)
+"""
+    on.program("claude", late + standin())
+    each(client, sub, ("late", {"duration": 60}))
     client.call("runs.list", workspace=str(on.project))
 
 
