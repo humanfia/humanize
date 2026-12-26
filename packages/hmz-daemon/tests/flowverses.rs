@@ -436,13 +436,17 @@ fn no_answer_has_what_signs_a_url() {
     refers(
         &data.join("flows/signed"),
         "flowverse",
-        "git+https://me:key@x.test/r",
+        "git+https://me:its-secret@x.test/r",
     );
     let verse = home.at("theirs");
     put(&verse.join("hmz.toml"), VERSE);
-    let url = "git+https://me:key@x.test/r@v1.0.0#x";
+    let url = "git+https://me:its-secret@x.test/r@v1.0.0#x";
     refers(&verse.join("x"), "flow", url);
-    refers(&verse.join("bad"), "flow", "git+https://me:key@x.test/Bad");
+    refers(
+        &verse.join("bad"),
+        "flow",
+        "git+https://me:its-secret@x.test/Bad",
+    );
     let mut client = home.client();
     client.does("flowverses.add", json!({ "url": verse }));
     // As a release that kept what signs it wrote it down.
@@ -463,8 +467,9 @@ fn no_answer_has_what_signs_a_url() {
     assert!(why.starts_with("git+https://***@x.test/Bad "), "{why}");
     let signed = client.does("flowverses.get", json!({ "name": "signed" }));
     assert_eq!(signed["url"], "git+https://***@x.test/r");
+    // Not a word so short that the name of a temporary directory may hold it.
     for said in [listed, theirs, signed] {
-        assert!(!said.to_string().contains("key"), "{said}");
+        assert!(!said.to_string().contains("its-secret"), "{said}");
     }
 }
 
