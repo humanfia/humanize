@@ -605,8 +605,8 @@ pub struct Heard {
     pub given: AtomicUsize,
     /// The kind of thing the next of which has it panic.
     pub panics: Mutex<Option<&'static str>>,
-    /// The kinds of token the CLI of each session opened counts.
-    pub counts: Mutex<Vec<Vec<String>>>,
+    /// What each session opened is.
+    pub about: Mutex<Vec<Opened>>,
     /// The run whose environments are looked at as it says that it changed: their roles are its
     /// words then.
     pub looks: Mutex<Option<Weak<dyn Running>>>,
@@ -628,7 +628,7 @@ impl Heard {
 #[async_trait]
 impl Watch for Heard {
     fn opened(&self, _session: &Arc<dyn AgentSession>, about: &Opened) {
-        lock(&self.counts).push(about.counts.clone());
+        lock(&self.about).push(about.clone());
         self.hears("opened", &about.role);
     }
     fn said(&self, _session: &Arc<dyn AgentSession>, said: &Said) {

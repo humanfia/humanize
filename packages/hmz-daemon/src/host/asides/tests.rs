@@ -151,7 +151,8 @@ fn scratches(held: &Held) -> Vec<PathBuf> {
 fn worked() -> Opened {
     Opened {
         forks: true,
-        kept: "/run/sessions/fake".into(),
+        kept: "/home/of/fake".into(),
+        sessions: "/run/sessions".into(),
         permission: Some(Permission {
             preset: Preset::WorkspaceWrite,
             network: false,

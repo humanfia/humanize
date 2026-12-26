@@ -373,13 +373,10 @@ impl State {
             .seats
             .iter()
             .any(|one| Arc::ptr_eq(&one.session, session));
-        let from = Path::new(&about.kept)
-            .parent()
-            .filter(|_| fork && session.forks())
-            .map(|sessions| {
-                let beside = is_open.then(|| sessions.to_owned());
-                From::Session(session.clone(), beside)
-            });
+        let from = (fork && session.forks()).then(|| {
+            let beside = is_open.then(|| about.sessions.clone());
+            From::Session(session.clone(), beside)
+        });
         Some(Asked {
             who: Asks::Like(session.clone()),
             name: format!("btw-{key}"),

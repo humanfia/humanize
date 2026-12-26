@@ -9,7 +9,7 @@ use serde_json::{Map, json};
 use tokio_util::sync::CancellationToken;
 
 use super::talk::{Chat, spelt, under};
-use super::{Place, carried_as, runs};
+use super::{Place, carried_as, runs, uncopied};
 use crate::seam::Failure;
 use crate::seam::run::{ChatChange, Chatting};
 use crate::session::lock;
@@ -164,7 +164,11 @@ impl Chatting for Chat {
                 return Err(Failure::refused(409, NONE));
             }
             let wanted = carried_as(&self.places, &state.agent, &agent)?;
-            if runs(&wanted) != runs(&state.agent) || state.unsaid.contains("agents") {
+            let changes = runs(&wanted) != runs(&state.agent);
+            if changes && state.session.as_ref().is_some_and(|one| !one.forks()) {
+                return Err(uncopied(&state.agent.backend));
+            }
+            if changes || state.unsaid.contains("agents") {
                 said.insert("agents".into(), json!([wanted.to_json()]));
                 state.agent = wanted;
             }

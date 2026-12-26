@@ -1,6 +1,10 @@
 //! Conversations, as they are kept, forked, moved and gone on with.
 
+use serde_json::Value;
+
 use super::*;
+#[cfg(target_os = "linux")]
+use crate::coganchor::fake::{Does, FakeController};
 
 const CARRIES: &str = r#"["steering", "fork", "memory"]"#;
 
@@ -615,4 +619,186 @@ async fn req_daemon_016_nothing_is_run_where_nothing_would_hold_it() {
     assert_eq!(refused.kind, "HarnessSandboxed");
     assert!(bench.asked("double", "session.move").is_empty());
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+}
+
+/// The double under these ids, each of which says more, or other things, of itself.
+fn says_of_itself(bench: &Bench, id: &str, profile: Value) {
+    bench.installs(id, |said| said);
+    let at = bench.package(id).join("profile.json");
+    std::fs::write(at, profile.to_string()).unwrap();
+}
+
+/// Where the double keeps its own.
+fn at_home() -> String {
+    said(&std::env::home_dir().unwrap().join(".double"))
+}
+
+/// Works here, with variables set or unset for its harness.
+fn given(bench: &Bench, variables: Value) -> Opening {
+    let mut opening = bench.opening();
+    opening.placement.wire.harness = Some(PlacedHarness {
+        kind: HarnessAt::Auto,
+        on: None,
+        env_vars: serde_json::from_value(variables).unwrap(),
+    });
+    opening
+}
+
+/// A conversation is written down, and told, where its CLI keeps it: with those of its run where
+/// that can be had of the CLI and nobody has set otherwise, and in the CLI's own home if not. That
+/// is where the variables it is started with put it (REQ-FLOW-006).
+#[tokio::test]
+async fn a_conversation_is_written_down_where_its_harness_keeps_it() {
+    let mut bench = Bench::new();
+    bench.means.accounts = Some(Arc::new(Moved));
+    says_of_itself(&bench, "homely", json!({"sessions": []}));
+    // One that forks nothing, whatever the manifest says of it.
+    let single = json!({"sessions": [], "forks": false});
+    says_of_itself(&bench, "single", single);
+    let own = at_home();
+    let own = own.as_str();
+    let there = json!({"DOUBLE_HOME": "/put"});
+    let settings = Places::under(bench.home.path()).settings_toml();
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    for (harness, unset, variables, home, forks) in [
+        ("double", true, json!({}), None, true),
+        ("double", true, there.clone(), None, true),
+        ("homely", true, json!({}), Some(own), true),
+        ("homely", true, there.clone(), Some("/put"), true),
+        (
+            "homely",
+            true,
+            json!({"HOME": "/put"}),
+            Some("/put/.double"),
+            true,
+        ),
+        ("homely@moved", true, json!({}), Some("/moved"), true),
+        ("homely@moved", true, there, Some("/put"), true),
+        (
+            "homely@moved",
+            true,
+            json!({"DOUBLE_HOME": null}),
+            Some(own),
+            true,
+        ),
+        ("single", true, json!({}), Some(own), false),
+        ("double", false, json!({}), Some(own), true),
+        ("double@moved", false, json!({}), Some("/moved"), true),
+    ] {
+        std::fs::write(&settings, format!("sessions_in_epic = {unset}\n")).unwrap();
+        let agent = bench.agent(&format!("{harness}/m:high")).await;
+        let opening = given(&bench, variables.clone());
+        let session = agent.open(opening).await.unwrap();
+        let about = lock(&bench.heard.about).pop().unwrap();
+        let with_run = bench.at("sessions/double");
+        let case = format!("{harness} {variables}");
+        assert_eq!(about.kept, home.unwrap_or(&with_run), "{case}");
+        assert_eq!(about.sessions, Path::new(&bench.at("sessions")));
+        assert_eq!((about.forks, session.forks()), (forks, forks), "{case}");
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+        let line = bench.record.sessions().pop().unwrap();
+        assert_eq!(line.kept.as_deref(), home.map(Path::new), "{case}");
+    }
+}
+
+/// One whose paths only a supervisor answers keeps its conversations in its own home on a machine
+/// that lets none trace. The machine is asked once, and what holds for good is not asked again.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_machine_that_traces_nothing_leaves_a_conversation_where_its_cli_has_it() {
+    let own = at_home();
+    let answers = [
+        (Some(Does::ends(0, "")), None),
+        (Some(Does::ends(1, "")), Some(own.as_str())),
+        (Some(Does::Fails(libc::EPERM)), Some(own.as_str())),
+        // No controller comes up.
+        (None, Some(own.as_str())),
+    ];
+    for (does, home) in answers {
+        let mut bench = Bench::new();
+        // Its own answer is what it links there, which needs no supervisor; or what it is told.
+        let linked = json!({"lodges": "skills"});
+        says_of_itself(&bench, "linked", linked);
+        says_of_itself(&bench, "told", json!({"told": true}));
+        let is_there = does.is_some();
+        let far = FakeController::new(move |_| does.clone().unwrap_or(Does::Echoes));
+        if !is_there {
+            let why = || Failure::refused(503, "no coganchor is built for this machine");
+            (0..8).for_each(|_| far.fails("turns.start", why()));
+        }
+        bench.means.controller = Some(far.clone());
+        for harness in ["linked", "told"] {
+            let agent = bench.agent(&format!("{harness}/m:high")).await;
+            agent.open(bench.opening()).await.unwrap();
+            let about = lock(&bench.heard.about).pop().unwrap();
+            assert_eq!(about.kept, bench.at(&format!("sessions/{harness}")));
+        }
+        assert_eq!(far.called("turns.start"), 0);
+        for _ in 0..2 {
+            let session = bench.session().await;
+            let about = lock(&bench.heard.about).pop().unwrap();
+            let with_run = bench.at("sessions/double");
+            assert_eq!(about.kept, home.unwrap_or(&with_run));
+            assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+            let line = bench.record.sessions().pop().unwrap();
+            assert_eq!(line.kept.as_deref(), home.map(Path::new));
+        }
+        assert_eq!(far.called("turns.start"), 1);
+        let (_, asked) = far
+            .calls()
+            .into_iter()
+            .find(|one| one.0 == "turns.start")
+            .unwrap();
+        assert!(asked["cred"]["map"][0][0].is_string(), "{asked}");
+    }
+}
+
+/// A copy of a conversation is asked for where that is kept, also in its CLI's own home: once its
+/// session is closed, and once its process is gone and what it is had in moves elsewhere.
+#[tokio::test]
+async fn a_copy_is_made_of_a_conversation_where_its_harness_keeps_it() {
+    let bench = Bench::new();
+    let own = bench.at("own");
+    says_of_itself(&bench, "homely", json!({"sessions": [], "home_dir": own}));
+    for (harness, home) in [("homely", own), ("double", bench.at("sessions/double"))] {
+        let agent = bench.agent(&format!("{harness}/m:high")).await;
+        let had = agent.open(bench.opening()).await.unwrap();
+        assert_eq!(bench.turn(&had, "echo a").await, text("a"));
+        had.close().await;
+        let fork = Opening {
+            fork_of: Some(had.clone()),
+            ..bench.opening()
+        };
+        had.copies("beside").open(fork).await.unwrap();
+        let last = bench.asked(harness, "session.open").pop().unwrap();
+        assert_eq!(last["carry_on"]["at"], json!(home), "{harness}");
+        assert_eq!(last["carry_on"]["id"], json!(had.id().unwrap()));
+
+        let away = bench.home.path().join("away");
+        std::fs::create_dir_all(&away).unwrap();
+        let mut opening = bench.opening();
+        opening.placement = placed(&said(&away));
+        let moves = agent.open(opening).await.unwrap();
+        assert_eq!(bench.turn(&moves, "echo a").await, text("a"));
+        let was = moves.id().unwrap();
+        assert!(bench.turn(&moves, "die").await.is_err());
+        std::fs::remove_dir(&away).unwrap();
+        assert_eq!(moves.relocate(bench.opening().placement).await, Ok(true));
+        assert_eq!(bench.turn(&moves, "echo b").await, text("b"));
+        let all = bench.asked(harness, "session.open");
+        let copies = all.iter().filter(|one| one["carry_on"]["id"] == json!(was));
+        let copies: Vec<_> = copies.filter(|one| one.get("regain").is_none()).collect();
+        assert_eq!(copies.len(), 1, "{harness}");
+        assert_eq!(copies[0]["carry_on"]["at"], json!(home), "{harness}");
+    }
+}
+
+/// Accounts whose CLI has its home somewhere else.
+struct Moved;
+
+impl Accounts for Moved {
+    fn find(&self, harness: &str, name: &str) -> Result<Option<Account>, Failure> {
+        let said = json!({"name": name, "cli": harness, "env": {"DOUBLE_HOME": "/moved"}});
+        Ok((!name.is_empty()).then(|| serde_json::from_value(said).unwrap()))
+    }
 }

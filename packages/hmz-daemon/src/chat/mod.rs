@@ -156,9 +156,19 @@ fn runs(one: &Agent) -> (&str, &str) {
     (&one.model, if effort.is_empty() { AUTO } else { effort })
 }
 
+/// Why a chat had with a harness that copies no conversation keeps its model and its effort.
+pub fn uncopied(had: &str) -> Failure {
+    let why = format!(
+        "{had} cannot carry a conversation on with another model or effort; start a new chat for \
+         another"
+    );
+    Failure::refused(409, why)
+}
+
 /// What a chat's assistant is written down as, carried on with another model or effort: by the
 /// harness that had it, as the account it ran as. 409 for an agent the chat cannot go on with,
-/// and 400 for one that is none.
+/// and 400 for one that is none. That its driver copies a conversation as its manifest says is
+/// for whoever asks to see to.
 pub fn carried_as(places: &Places, now: &Agent, said: &str) -> Result<Agent, Failure> {
     let kept = |why: String| Err(Failure::refused(409, why));
     let read = assigned(places, said).map_err(|why| Failure::refused(400, why))?;
@@ -191,10 +201,7 @@ pub fn carried_as(places: &Places, now: &Agent, said: &str) -> Result<Agent, Fai
         serves.contains(&"fork") || serves.contains(&"fork-in-place")
     });
     if !forks {
-        return kept(format!(
-            "{had} cannot carry a conversation on with another model or effort; start a new chat \
-             for another"
-        ));
+        return Err(uncopied(had));
     }
     if found.is_some_and(|one| one.manifest.id == UNTOLD) {
         return kept(format!(

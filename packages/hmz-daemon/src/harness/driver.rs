@@ -242,12 +242,13 @@ impl AgentDriver for Driver {
             provider: own.provider.clone(),
             counts: Vec::new(),
             forks: own.forks(),
-            kept: super::kept(&opening.sessions)
-                .map_or(String::new(), |one| super::said(&one.join(&own.harness))),
+            kept: String::new(),
+            sessions: opening.sessions.clone(),
             placement: Some(opening.placement.clone()),
             harness: ran_at(&opening.placement.wire, None),
             permission: Some(opening.permission.clone()),
         };
+        let there = super::kept(&opening.sessions).map(|one| one.join(&own.harness));
         let watch = opening.watch.clone();
         let talk = Talk::new(self.who.clone(), opening, of);
         talk.current().opens().await?;
@@ -265,7 +266,23 @@ impl AgentDriver for Driver {
             open.push(Arc::downgrade(&talk));
         }
         // Asked once its process is up, which answers at once. What it does not say is unknown.
-        let info = self.who.harnesses.info(&own.plugin).await;
+        let harnesses = &self.who.harnesses;
+        let info = harnesses.info(&own.plugin).await;
+        let profile = info.as_ref().map(|one| &one.profile);
+        // A CLI that copies none refuses to, whatever its manifest says it serves.
+        about.forks &= profile.is_none_or(|one| one.forks == Some(true));
+        let at = about.placement.as_ref().map(|one| &one.wire);
+        let home = match (at, profile) {
+            (Some(at), Some(said)) => {
+                let (sessions, ran) = (&about.sessions, &*about.harness);
+                harnesses.looks(said, sessions, ran).await;
+                harnesses.homes(own, profile, sessions, (at, ran))
+            }
+            _ => None,
+        };
+        about.kept = home
+            .or(there)
+            .map_or(String::new(), |one| super::said(&one));
         about.counts = info.and_then(|one| one.counts.clone()).unwrap_or_default();
         let session: Arc<dyn AgentSession> = talk;
         watch.opened(&session, &about);

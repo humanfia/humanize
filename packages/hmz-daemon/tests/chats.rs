@@ -320,12 +320,13 @@ fn req_daemon_032_a_conversation_opened_for_a_turn_that_is_stopped_is_closed() {
 #[test]
 fn req_daemon_032_nothing_is_stopped_while_a_chat_is_taken_to_its_model() {
     let home = Home::new();
-    home.told("sole");
     let mut chat = Chat::start(&home, "leave");
     chat.between();
     left(&home);
     let given = json!({"chat": chat.chat, "agent": "talker/n:high"});
     home.client().does("chat.agent", given);
+    // Lost only now: a harness that copies none at all is given no other model.
+    home.told("sole");
     let slow = home.told("slow");
     chat.say("echo two");
     eventually("another opened", || {
