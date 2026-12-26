@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::envs::read_env;
 use crate::flow_names::given::{EnvSpec, place};
+use crate::harness::fence::{rooted, runtime};
 use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins};
 use crate::run::drivers::Machines;
@@ -95,27 +96,6 @@ impl Place {
     }
 }
 
-/// Whether a directory of another machine is `/`, or may be: `~` is the home of who signs in there.
-pub fn rooted(workdir: &str) -> bool {
-    let mut at = Vec::new();
-    for one in Path::new(workdir).components() {
-        match one {
-            Component::Normal(name) => at.push(name),
-            Component::ParentDir => drop(at.pop()),
-            _ => {}
-        }
-    }
-    at.is_empty() || (at.len() == 1 && at[0] == "~")
-}
-
-/// A machine, as `-e` spells one.
-pub fn runtime(driver: &str, provider: &str) -> String {
-    match provider {
-        "" => driver.to_owned(),
-        provider => format!("{driver}@{provider}"),
-    }
-}
-
 /// Reads an environment a client names, spelled again as `-e` writes it.
 pub fn env_spec(places: &Places, said: Option<&Value>) -> Result<String, String> {
     let said = said.and_then(Value::as_str).map_or("", str::trim);
@@ -131,21 +111,4 @@ pub fn absolute(at: &Path) -> PathBuf {
     at.components()
         .filter(|one| *one != Component::CurDir)
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_directory_that_may_be_the_root_is_told() {
-        for at in ["/", "//", "/.", "/a/..", "~", "~/.", "/../"] {
-            assert!(rooted(at), "{at}");
-        }
-        for at in ["/a", "~/a", "~nobody", "/a/../b"] {
-            assert!(!rooted(at), "{at}");
-        }
-        let said = [runtime("ssh", "lab"), runtime("double", "")];
-        assert_eq!(said, ["ssh@lab", "double"]);
-    }
 }

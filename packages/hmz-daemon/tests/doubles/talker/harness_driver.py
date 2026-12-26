@@ -15,7 +15,8 @@ model `none`, or while there is a file `~/.talker/shut`; at the model `loose` ho
 `read-only`; and at the model `gone` takes no turn, as one that was retired. While there is a file
 `~/.talker/slow` it opens no conversation, and while there is one `~/.talker/mute` it lists no
 commands, until that is gone. While there is one `~/.talker/sole` it makes no copy of a
-conversation, and so carries none on, as a harness of Humanize's own that cannot is refused.
+conversation, and so carries none on, as a harness of Humanize's own that cannot is refused. While
+there is one `~/.talker/cli` it is a CLI, whose program is `talker`.
 """
 
 import json
@@ -63,6 +64,9 @@ def natives() -> dict[str, Any]:
     }
 
 
+INSTALL = {"requirement": "", "programless": True}
+
+
 def info() -> dict[str, Any]:
     profile = {
         "name": "talker",
@@ -81,7 +85,7 @@ def info() -> dict[str, Any]:
         "mirror": None,
         "adoption": {"carried": True, "package": ""},
         "tally": None,
-        "install": {"requirement": "", "programless": True},
+        "install": None if (HOME / "cli").exists() else INSTALL,
         "traces": False,
         "skills": False,
     }

@@ -4,6 +4,7 @@
 mod chatting;
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -877,6 +878,30 @@ fn req_daemon_016_a_title_is_generated_beside_the_chat() {
     assert_eq!(row["spent"]["output_tokens"], json!(6), "{row}");
 }
 
+/// REQ-DAEMON-001: the sessions a harness had of its own are listed where it is installed here, and
+/// not of one whose program is gone.
+#[test]
+fn req_daemon_001_a_harness_that_is_not_here_has_no_sessions_to_go_on_with() {
+    let home = Home::new();
+    home.told("cli");
+    let of = home.env.tmp.path();
+    let logs = of.join(".talker/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    let first = json!({"cwd": home.workspace(), "title": "Of its own", "model": "m"});
+    std::fs::write(logs.join("own-1.jsonl"), format!("{first}\n")).unwrap();
+    let listed = || {
+        let of = json!({"workspace": home.workspace()});
+        home.client().does("chat.harness.list", of)["total"].clone()
+    };
+    assert_eq!(listed(), json!(0));
+
+    let program = of.join(".local/bin/talker");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::write(&program, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(listed(), json!(1));
+}
+
 /// REQ-DAEMON-001: a session the harness had of its own is listed, and goes on in a chat made
 /// from a copy of it.
 #[test]
@@ -1015,6 +1040,32 @@ fn req_daemon_016_a_command_that_runs_is_no_turn() {
     std::fs::write(home.env.workspace.join("landed"), "").unwrap();
     chat.between();
     assert!(chat.answered("still here").ends_with("\nstill here"));
+}
+
+/// REQ-DAEMON-016: a chat begun with a `!` command has done with what it was asked only once what
+/// that printed is told, which whoever waits for it leaves after.
+#[test]
+fn req_daemon_016_a_chat_begun_with_a_command_is_done_once_it_is_told() {
+    let home = Home::new();
+    let line = "!touch began; while [ ! -e landed ]; do sleep 0.05; done; echo printed";
+    let mut chat = Chat::start(&home, line);
+    let began = home.env.workspace.join("began");
+    eventually("the command run", || began.exists().then_some(()));
+    let status = chat.calls("hosts.status", json!({}));
+    assert_eq!(status["result"]["turn"], json!("running"), "{status}");
+
+    std::fs::write(home.env.workspace.join("landed"), "").unwrap();
+    chat.between();
+    let done = |one: &Value| one.to_string().contains("\"turn\":\"done\"");
+    let (before, _) = chat.seen.split_at(
+        chat.seen
+            .iter()
+            .position(|one| one["type"] == "shell")
+            .unwrap(),
+    );
+    assert!(!before.iter().any(done), "{before:?}");
+    let status = chat.calls("hosts.status", json!({}));
+    assert_eq!(status["result"]["turn"], json!("done"), "{status}");
 }
 
 /// REQ-DAEMON-001: a move that cannot be says that the chat stays where it was.

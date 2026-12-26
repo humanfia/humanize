@@ -374,12 +374,7 @@ impl Chat {
                     continue;
                 }
                 Kind::Native(entry) if entry.sigil == Sigil::Bang && entry.how == How::Emulate => {
-                    let local = {
-                        let mut state = lock(&self.state);
-                        // No turn is open while it runs, which may be the first thing said.
-                        state.between = true;
-                        state.local.clone()
-                    };
+                    let local = lock(&self.state).local.clone();
                     if let Some(local) = local {
                         let done =
                             shell::runs(&read.rest, &session, &local, self.controller.as_ref())

@@ -572,3 +572,81 @@ fn req_daemon_032_a_conversation_is_carried_on_by_attaching_to_it() {
     let status = home.client().does("hosts.status", again.slot());
     assert_eq!(status["chat"], hers);
 }
+
+/// REQ-DAEMON-032: a conversation kept without what was last said in it says what she last said,
+/// read out of its record once and written down, or its task where she said nothing.
+#[test]
+fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
+    let home = Home::new();
+    let logged = json!({"source": common::double("traces")});
+    home.client().does("harnessdrivers.install", logged);
+    let mut records = Vec::new();
+    for task in ["echo first", "echo other"] {
+        let mut one = made(&home, json!({"task": task}));
+        let hers = home.client().does("hosts.status", one.chat.slot())["chat"].clone();
+        one.chat.ends();
+        records.push((one.id, home.record(hers.as_str().unwrap())));
+    }
+    eventually("folded", || {
+        let all = listed(&home);
+        all.iter().all(|one| one["state"] == "folded").then_some(())
+    });
+    let words = [
+        json!([
+            {"category": "message", "name": "said", "start": 20.0, "end": 21.0,
+             "args": {"text": "Her last\n words"}},
+            {"category": "message", "name": "said", "start": 10.0, "end": 11.0,
+             "args": {"text": "Her first"}},
+        ]),
+        json!([{"category": "turn", "name": "turn 1", "start": 5.0, "end": 6.0, "args": {}}]),
+    ];
+    // As they would stand had a CLI with logs of its own been driven.
+    for ((id, at), actions) in records.iter().zip(words) {
+        let ident = format!("one-{id}");
+        let record = at.join("chat.jsonl");
+        let mut lines = String::new();
+        for mut one in chatting::lines(&record) {
+            if one["event"] == "opened" {
+                one["backend"] = json!("logged");
+                one["session"] = json!(ident);
+                one["where"] = json!("sessions/logged");
+            }
+            lines += &format!("{one}\n");
+        }
+        std::fs::write(record, lines).unwrap();
+        let logs = at.join("sessions/logged/logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let session = json!({
+            "key": format!("logged:{ident}"), "backend": "logged", "ident": ident,
+            "label": "main", "title": ident, "args": {}, "actions": actions,
+        });
+        std::fs::write(logs.join(format!("{ident}.json")), session.to_string()).unwrap();
+    }
+
+    let kept = PathBuf::from(listed(&home)[0]["workspace"].as_str().unwrap());
+    let kept = kept.join("conversations.yaml");
+    let read = || -> Vec<Value> {
+        serde_yaml_ng::from_str(&std::fs::read_to_string(&kept).unwrap()).unwrap()
+    };
+    let mut older = read();
+    for one in &mut older {
+        let one = one.as_object_mut().unwrap();
+        assert!(one.remove("latest").is_some());
+        one.remove("updated");
+    }
+    let mut lost = older[0].clone();
+    (lost["id"], lost["slot"]) = (json!(9), json!("ai:0123456789ab"));
+    lost["record"] = json!("20200101T000000.000000Z-abcdef");
+    older.push(lost);
+    std::fs::write(&kept, json!(older).to_string()).unwrap();
+
+    let rows = listed(&home);
+    let latest: Vec<&Value> = rows.iter().rev().map(|one| &one["latest"]).collect();
+    assert_eq!(latest, ["Her last words", "echo other", ""]);
+    assert!(rows.iter().all(|one| one["updated"] == one["created"]));
+    let now = read();
+    let latest: Vec<_> = now.iter().map(|one| one.get("latest")).collect();
+    // One whose record cannot be read is read the next time.
+    let words = [json!("Her last words"), json!("echo other")];
+    assert_eq!(latest, [Some(&words[0]), Some(&words[1]), None]);
+}

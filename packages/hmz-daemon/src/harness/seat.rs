@@ -17,7 +17,7 @@ use super::plan::Plan;
 use super::process::{Driving, Route};
 use super::session::Talk;
 use super::turn::{Flight, Running};
-use super::{hooks, said, tools};
+use super::{fence, hooks, said, tools};
 use crate::seam::Failure;
 use crate::seam::env::Placement;
 use crate::seam::record::SessionLine;
@@ -218,6 +218,10 @@ impl Seat {
         if talk.is_closed() {
             return Err(closed());
         }
+        let placement = talk.placement().wire;
+        if self.plan.needs_environment() {
+            fence::held(&self.plan.harness, &talk.opening.permission, &placement)?;
+        }
         let who = &talk.who;
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
         let (fork_of, carry_on) = self.goes_on(&driving)?;
@@ -232,7 +236,7 @@ impl Seat {
         let asked = SessionOpenParams {
             session_id: id.clone(),
             agent: who.agent(&self.plan, &model, &effort, opening.memory.as_deref())?,
-            placement: talk.placement().wire,
+            placement,
             permission: opening.permission.clone(),
             skills: skills.collect(),
             hooks: hooks::hung(&opening.hooks, &self.plan.capabilities()),

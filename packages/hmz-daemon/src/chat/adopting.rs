@@ -14,6 +14,7 @@ use hmz_wire::harness::{
 use time::OffsetDateTime;
 
 use super::{ASSISTANT, assistant};
+use crate::api::harnesses::is_installed;
 use crate::api::{DaemonApp, Part};
 use crate::epic::adopted;
 use crate::harness::{Harnesses, Means, known};
@@ -109,6 +110,12 @@ impl Asked {
             if !said.installed {
                 return Ok(Vec::new());
             }
+        }
+        // One of a package, or that runs no program, is looked for by its driver alone.
+        let programless = info.install.as_ref().is_some_and(|one| one.programless);
+        let packaged = programless || !adoption.package.is_empty();
+        if !packaged && !is_installed(&info.profile.name) {
+            return Ok(Vec::new());
         }
         let Some(home) = home(&info).filter(|one| one.is_absolute()) else {
             return Ok(Vec::new());

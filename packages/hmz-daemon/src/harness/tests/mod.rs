@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
-use hmz_wire::harness::{Account, Owner, Preset, Usage as Tokens};
+use hmz_wire::harness::{Account, Anchor, Owner, Preset, Usage as Tokens};
 use serde_json::json;
 
 use super::*;

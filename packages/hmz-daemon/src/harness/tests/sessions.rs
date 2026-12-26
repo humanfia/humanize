@@ -438,3 +438,37 @@ async fn a_conversation_is_kept_once_its_turn_is_answered() {
     gate.opens();
     assert_eq!(keeping.await.unwrap().at, "/kept/double");
 }
+
+/// REQ-DAEMON-016: a driver that takes no notice of a machine that cannot fence is not asked for a
+/// session there that its permission holds to anything.
+#[tokio::test]
+async fn req_daemon_016_nothing_is_run_where_nothing_would_hold_it() {
+    let bench = Bench::new();
+    let agent = bench.agent("double/m:high").await;
+    let opening = |preset: Preset, unfenced: bool, anchored: bool| {
+        let mut opening = bench.opening();
+        opening.permission.preset = preset;
+        let at = &mut opening.placement.wire;
+        (at.driver, at.provider) = ("other".into(), "lab".into());
+        at.unfenced = Some(unfenced);
+        at.anchor = anchored.then(|| Anchor {
+            target: "ssh://lab".into(),
+            ..Anchor::default()
+        });
+        opening
+    };
+    for preset in [Preset::ReadOnly, Preset::WorkspaceWrite] {
+        let refused = agent.open(opening(preset, true, true)).await.err().unwrap();
+        assert_eq!(refused.kind, "HarnessSandboxed");
+        let why = "other@lab: double cannot be held to its permission there: that runtime says its \
+                   machines cannot fence";
+        assert_eq!(refused.message, why);
+        assert!(bench.asked("double", "session.open").is_empty());
+        // Held by the fence of that machine, or of this one.
+        agent.open(opening(preset, false, true)).await.unwrap();
+        agent.open(opening(preset, true, false)).await.unwrap();
+        std::fs::remove_file(bench.package("double").join("heard.jsonl")).unwrap();
+    }
+    let free = opening(Preset::DangerFullAccess, true, true);
+    agent.open(free).await.unwrap();
+}

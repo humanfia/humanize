@@ -4,38 +4,28 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use hmz_wire::harness::{Permission, Preset};
+use hmz_wire::harness::Permission;
 
 use super::Place;
-use super::placing::{absolute, rooted, runtime};
+use super::placing::absolute;
 use super::talk::Chat;
+use crate::harness::fence;
 use crate::seam::Failure;
 use crate::seam::agent::{Admission, AgentDriver};
 use crate::seam::env::Placement;
 
-/// Whether a chat's permission holds something of an assistant that works at a directory of
-/// another machine, None being one made there later, which is never `/`.
+/// Whether an assistant works on the machine it is put on, and its permission holds something of
+/// it there.
 fn needs_fence(
     driver: &Arc<dyn AgentDriver>,
     permission: &Permission,
     workdir: Option<&str>,
 ) -> bool {
-    let holds = match permission.preset {
-        Preset::DangerFullAccess => false,
-        // It writes where it works, which at `/` is everywhere.
-        Preset::WorkspaceWrite => !workdir.is_some_and(rooted),
-        Preset::ReadOnly => true,
-    };
-    driver.needs_environment() && (holds || !permission.network)
+    driver.needs_environment() && fence::holds(permission, workdir)
 }
 
 fn fenceless(driver: &Arc<dyn AgentDriver>, runtime: &str) -> Failure {
-    let why = format!(
-        "{runtime}: {} cannot be held to its permission there: that runtime says its machines \
-         cannot fence",
-        driver.harness()
-    );
-    Failure::refused(400, why)
+    Failure::refused(400, fence::fenceless(driver.harness(), runtime))
 }
 
 impl Chat {
@@ -70,7 +60,7 @@ impl Chat {
             if at.is_none() && place.rooted(&self.places) {
                 asked.dirs.push("/".into());
             }
-            there = Some(place).filter(|_| at.is_none());
+            there = at.is_none().then_some(place);
             at
         };
         if let Some(at) = at.filter(|_| !made) {
@@ -90,7 +80,7 @@ impl Chat {
         }
         let Some(there) = there else { return Ok(()) };
         // One in a worktree works in no directory known yet, but never in `/`.
-        let workdir = Some(there.workdir()).filter(|_| !made);
+        let workdir = (!made).then(|| there.workdir());
         if needs_fence(driver, permission, workdir)
             && there.unfenced(&self.places, &*self.parts.envs).await == Some(true)
         {
@@ -108,7 +98,10 @@ impl Chat {
     ) -> Result<(), Failure> {
         let (wire, workdir) = (&at.wire, Some(at.wire.workdir.as_str()));
         if wire.unfenced == Some(true) && needs_fence(driver, permission, workdir) {
-            return Err(fenceless(driver, &runtime(&wire.driver, &wire.provider)));
+            return Err(fenceless(
+                driver,
+                &fence::runtime(&wire.driver, &wire.provider),
+            ));
         }
         Ok(())
     }

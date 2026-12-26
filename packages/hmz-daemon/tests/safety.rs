@@ -1,12 +1,11 @@
-//! Black-box tests that no call destroys what the user keeps, and that no unfinished method
-//! claims to have worked. Derived from `protocol/daemon/{openrpc.json,asyncapi.yaml,schemas}`.
+//! Black-box tests that no call destroys what the user keeps. Derived from `protocol/daemon/{openrpc.json,asyncapi.yaml,schemas}`.
 
 mod common;
 
 use std::path::Path;
 
 use rand::RngExt;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use common::{IsolatedEnv, RpcClient};
 
