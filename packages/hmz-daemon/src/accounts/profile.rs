@@ -1,8 +1,9 @@
 //! What the profile a driver gives of its CLI comes to: where its credentials are, which
 //! variables it reads an account from, and how hard it thinks.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
 use hmz_wire::harness::{Accounting, Ask, DriverInfo, Profile, Way, Ways};
@@ -91,23 +92,34 @@ pub fn serves(env: &Variables, profile: &Profile) -> Option<Variables> {
 }
 
 fn home() -> PathBuf {
+    home_of(env::var_os("HOME"))
+}
+
+/// The home of a program with this `HOME`, or without one.
+fn home_of(said: Option<OsString>) -> PathBuf {
     let user = || nix::unistd::User::from_uid(nix::unistd::getuid());
-    env::var_os("HOME")
-        .filter(|one| !one.is_empty())
+    said.filter(|one| !one.is_empty())
         .map(PathBuf::from)
         .or_else(|| user().ok().flatten().map(|one| one.dir))
         .unwrap_or_else(|| "/".into())
 }
 
-/// The CLI's own home here.
-pub fn directory(profile: &Profile) -> PathBuf {
+/// The CLI's own home here, started with these variables set, or taken away, beside those of this
+/// process.
+pub fn directory(profile: &Profile, given: &BTreeMap<String, Option<String>>) -> PathBuf {
+    let said = |name: &str| match given.get(name) {
+        Some(said) => said.as_ref().map(OsString::from),
+        None => env::var_os(name),
+    };
     let within = profile.home_in.as_deref().unwrap_or_default();
     let moved = Some(&profile.home_var).filter(|name| !name.is_empty());
-    let moved = moved.and_then(env::var_os).filter(|one| !one.is_empty());
+    let moved = moved.and_then(|name| said(name));
+    let moved = moved.filter(|one| !one.is_empty());
     match moved.map(PathBuf::from) {
+        Some(moved) if within.is_empty() => moved,
         // A home of Humanize's own is an XDG directory, of which a relative one is ignored.
         Some(moved) if moved.is_absolute() || !within.starts_with("hmz/") => moved.join(within),
-        _ => home().join(&profile.home_dir),
+        _ => home_of(said("HOME")).join(&profile.home_dir),
     }
 }
 
@@ -122,7 +134,10 @@ pub fn credentials(profile: &Profile) -> Vec<(PathBuf, String)> {
             let config = config.map_or_else(|| home().join(".config"), PathBuf::from);
             (config.join(rest), said.clone())
         } else {
-            (directory(profile).join(said), format!("home/{said}"))
+            (
+                directory(profile, &BTreeMap::new()).join(said),
+                format!("home/{said}"),
+            )
         }
     });
     placed.collect()

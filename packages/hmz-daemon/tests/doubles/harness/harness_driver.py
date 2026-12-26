@@ -277,6 +277,12 @@ def checked(agent: dict) -> None:
         raise RefusedError("HarnessUnrecoverable", f"{named}: no such effort")
 
 
+def said_besides() -> dict:
+    """What `profile.json` beside this file has it say of its harness."""
+    other = Path(__file__).with_name("profile.json")
+    return json.loads(other.read_text()) if other.exists() else {}
+
+
 def described() -> dict:
     """What the driver is, read off its manifest: two copies of it are two harnesses."""
     manifest = tomllib.loads(Path(__file__).with_name("hmz.toml").read_text())
@@ -293,7 +299,10 @@ def described() -> dict:
         "home_dir": ".double",
         "logs": [],
         "efforts": efforts,
+        "sessions": ["sessions"],
+        "forks": host.forks(),
     }
+    profile |= said_besides()
     none = ("models", "accounts", "mirror", "adoption", "tally", "install")
     said = {"profile": profile, "traces": False, "skills": False}
     if (counts := Path(__file__).with_name("counts.json")).exists():
@@ -359,10 +368,16 @@ def log(at: str | Path, conversation: str) -> Path:
 
 
 def own(session: dict) -> Path | None:
-    """The file of a session's own conversation, where it has a name and its run keeps it."""
+    """The file of a session's own conversation, where it has a name and it is kept.
+
+    That is with its run, or in the home of a harness that says where it is and of no sessions.
+    """
     if session["sessions"] is None or session.get("conversation") is None:
         return None
     at = Path(session["sessions"], session["agent"]["harness"])
+    said = said_besides()
+    if said.get("sessions") == [] and "home_dir" in said:
+        at = Path.home() / said["home_dir"]
     return log(at, session["conversation"])
 
 
