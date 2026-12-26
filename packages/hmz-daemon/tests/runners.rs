@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
+use sha2::Digest;
 
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
@@ -890,12 +891,44 @@ fn req_daemon_019_a_start_taken_is_not_reserved() {
     }
 }
 
-/// REQ-DAEMON-019: a chat's host is given no epic, and one started is handed its reserved name.
+/// REQ-DAEMON-019: a start is handed to its host under the name its frontend reserved, by its
+/// first start alone; a chat's host is given none.
 #[test]
 fn req_daemon_019_a_start_is_handed_to_its_host() {
     let home = Home::new();
+    let workspace = home.workspace();
+    let slot = "exec:0a";
+    let runner = hello(&home, slot, json!({}));
+    let runner = Played::dials(&home, "runner", runner, idle(json!({}))).unwrap();
+    // Where it keeps its epics, which its record says: the same store as the daemon's.
+    let key = sha2::Sha256::digest(format!("{workspace}\0{slot}"));
+    let key: String = key.iter().take(8).map(|one| format!("{one:02x}")).collect();
+    let hosts = home.env.runtime().join("hmz/hosts");
+    std::fs::create_dir_all(&hosts).unwrap();
+    let record = json!({"data": home.env.data.join("hmz"), "workspace": workspace, "slot": slot});
+    std::fs::write(hosts.join(format!("{key}.json")), record.to_string()).unwrap();
+
     let mut client = home.client();
-    let chat = json!({"workspace": home.workspace(), "slot": "chat:"});
+    let at = json!({"workspace": workspace, "slot": slot, "attempt": "attempt-mine"});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let start = json!({"sub": sub, "flow": "a-flow", "task": "do it"});
+    let answer = client.does("epic.start", start.clone());
+    let asked = runner.was_asked("ask").unwrap();
+    assert_eq!(asked["said"]["do"], json!("start"));
+    assert_eq!(asked["said"]["attempt"], json!("attempt-mine"));
+    assert_eq!(asked["said"]["flow"], json!("a-flow"));
+    assert_eq!(asked["said"]["task"], json!("do it"));
+    assert_eq!(answer["run"], json!(1));
+    assert_eq!(answer["attempt"], json!("played-start"), "as its host says");
+    assert_eq!(answer["slot"], json!(slot));
+    assert_eq!(answer["workspace"], json!(workspace));
+    // The next is one of its host's own naming.
+    runner.asked.lock().unwrap().clear();
+    client.does("epic.start", start);
+    let asked = runner.was_asked("ask").unwrap();
+    assert_eq!(asked["said"].get("attempt"), None);
+
+    let chat = json!({"workspace": workspace, "slot": "chat:"});
     let sub = client.does("epic.attach", chat)["sub"].clone();
     let why = "a chat is started with chat.start";
     refused(
