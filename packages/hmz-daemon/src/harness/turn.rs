@@ -93,9 +93,12 @@ impl Flight {
     }
 
     pub fn runs(&self, running: Option<Running>) {
-        let mut state = lock(&self.state);
-        state.given |= running.is_some();
-        state.running = running;
+        lock(&self.state).running = running;
+    }
+
+    /// Notes that an agent has the prompt of the round going.
+    pub fn gives(&self) {
+        lock(&self.state).given = true;
     }
 
     /// Whether the prompt of the round going was given to an agent.
