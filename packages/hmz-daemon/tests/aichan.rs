@@ -640,16 +640,19 @@ fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
     older.push(lost);
     std::fs::write(&kept, json!(older).to_string()).unwrap();
 
-    // Nor is anything written down of one whose harness cannot be asked just then.
-    let driver = home
-        .env
-        .data
-        .join("hmz/harnessdrivers/logged/logs_driver.py");
-    let away = driver.with_extension("away");
-    std::fs::rename(&driver, &away).unwrap();
+    // Nor is anything written down of one whose harness cannot say just then.
+    let logs = records.iter().map(|(id, at)| {
+        let log = at.join(format!("sessions/logged/logs/one-{id}.json"));
+        let said = std::fs::read(&log).unwrap();
+        std::fs::write(&log, "{").unwrap();
+        (log, said)
+    });
+    let logs: Vec<_> = logs.collect();
     assert!(listed(&home).iter().all(|one| one["latest"] == ""));
     assert!(read().iter().all(|one| one.get("latest").is_none()));
-    std::fs::rename(&away, &driver).unwrap();
+    for (log, said) in logs {
+        std::fs::write(log, said).unwrap();
+    }
 
     let rows = listed(&home);
     let latest: Vec<&Value> = rows.iter().rev().map(|one| &one["latest"]).collect();

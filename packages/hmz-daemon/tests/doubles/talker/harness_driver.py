@@ -210,9 +210,9 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         return "\n".join(session["said"])
     if does == "leave":
         base.deaf.add(whose)
-        waits("busy")
         HOME.mkdir(exist_ok=True)
         (HOME / "pid").write_text(str(os.getpid()))
+        waits("busy")
         threading.Timer(0.2, os._exit, (3,)).start()
         return "gone"
     if does == "where":

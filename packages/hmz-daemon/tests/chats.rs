@@ -176,7 +176,10 @@ fn req_daemon_032_a_message_said_again_takes_no_other_with_it() {
     home.told("sole");
     let busy = home.told("busy");
     let mut chat = Chat::start(&home, "leave");
-    eventually("the turn", || (!home.prompts().is_empty()).then_some(()));
+    let deaf = busy.with_file_name("pid");
+    eventually("the turn that takes no word", || {
+        deaf.exists().then_some(())
+    });
     chat.say("echo first");
     chat.say("echo second");
     // Nothing is taken from the lines until its commands are asked after, which is not before the
