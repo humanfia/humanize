@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use hmz_wire::harness::Strictness;
 use serde_json::Value;
 
-use super::figures::{general, money};
+use super::figures::general;
 use super::lines::{newest, resumed};
 use super::live::{Liveness, liveness};
 use super::record::name;
@@ -16,7 +16,7 @@ use crate::api::workspace::resolved;
 use crate::epic::under;
 use crate::seam::Failure;
 use crate::seam::flow::Launch;
-use crate::seam::money::{Budget, Counting};
+use crate::seam::money::{Budget, Counting, spelled};
 
 /// How the finite cost limit of a run is held over the line of the epic it picks up.
 #[derive(Debug, Clone, Copy)]
@@ -62,7 +62,7 @@ impl Cap {
         if spent.cost >= cost.most {
             return because(format!(
                 "its line has spent {} of cost={most} already; raise budget.cost to go on",
-                money(spent.cost)
+                spelled(spent.cost, true)
             ));
         }
         cost.most -= spent.cost;
