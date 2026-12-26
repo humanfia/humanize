@@ -29,6 +29,9 @@ sessions it had. While there is one `~/.talker/down` every turn fails before its
 named, and while there is one `~/.talker/deaf` no turn that begins takes a word.
 
 A copy of it under another id keeps its home and what it is told by that id.
+
+While there is one `~/.talker/stale` a conversation carried on takes no first turn. What
+`~/.talker/named` says is a skill of its own as well.
 """
 
 import json
@@ -67,9 +70,12 @@ def natives() -> dict[str, Any]:
     def entry(sigil: str, name: str, how: str) -> dict[str, str]:
         return {"sigil": sigil, "name": name, "about": f"It is to {how}.", "how": how}
 
+    named = HOME / "named"
+    both = [entry("$", named.read_text(), "pass")] if named.exists() else []
     sets = [] if (HOME / "plain").exists() else ["model", "effort"]
     return {
         "commands": [
+            *both,
             entry("/", "echo", "pass"),
             *(entry("/", name, "call") for name in sets),
             entry("/", "login", "refuse"),
@@ -220,6 +226,8 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
 
 
 def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> object:
+    if session["turns"] == 1 and session["said"] and (HOME / "stale").exists():
+        raise base.RefusedError("SessionError", "It is stale.")
     if session["agent"]["model"] == "gone":
         raise base.RefusedError("ModelUnavailable", "It was retired.")
     does, _, rest = prompt.partition(" ")
@@ -230,8 +238,9 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
             raise base.RefusedError("HarnessRefused", "It keeps its model.")
         if rest == "slow":
             base.turned(*whose, "wait", base.going[whose])
-        session["agent"][does[1:]] = rest
-        return f"now {rest}"
+        if rest:
+            session["agent"][does[1:]] = rest
+        return f"now {session['agent'][does[1:]]}"
     if does == "recall":
         return "\n".join(session["said"])
     if does == "leave":
