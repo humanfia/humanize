@@ -6,7 +6,7 @@ mod common;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -154,12 +154,14 @@ fn req_daemon_015_daemon_detaches_and_says_it_listens() {
         assert_eq!(mode & 0o777, 0o600, "{}", one.display());
     }
 
-    // A second one says why it does not start, and leaves the first alone.
+    // A second one says at once why it does not start, and leaves the first alone.
+    let since = Instant::now();
     let (status, said) = {
         let mut command = env.cmd();
         command.current_dir(&env.workspace);
         readied(command)
     };
+    assert!(since.elapsed() < HELD, "{:?}", since.elapsed());
     assert_eq!(status.code(), Some(0));
     let why = format!("a daemon is already running (pid {})\n", daemon.pid);
     assert_eq!(said, why);
@@ -240,6 +242,23 @@ fn req_daemon_015_one_left_behind_is_not_taken_for_it() {
     assert!(served.join().unwrap().get("result").is_some());
 }
 
+/// How long a daemon waits for a lock that no daemon is there to hold.
+const HELD: Duration = Duration::from_secs(2);
+
+/// Waits until a daemon starting has found the lock of a home held, and has tried it again: it
+/// sees to the mode of the file each time.
+fn tries_again(env: &IsolatedEnv) {
+    let at = env.runtime().join("hmz/daemon.lock");
+    let changed = || {
+        let about = std::fs::metadata(&at).unwrap();
+        (about.ctime(), about.ctime_nsec())
+    };
+    for _ in 0..2 {
+        let was = changed();
+        eventually("it tries the lock", 10, || changed() != was);
+    }
+}
+
 /// The lock of a home, held as a program does that a killed daemon was just starting, beside the
 /// record of a daemon that has gone.
 fn held(env: &IsolatedEnv) -> nix::fcntl::Flock<std::fs::File> {
@@ -262,12 +281,12 @@ fn held(env: &IsolatedEnv) -> nix::fcntl::Flock<std::fs::File> {
 fn req_daemon_015_a_killed_one_does_not_keep_the_next_from_starting() {
     let env = IsolatedEnv::new();
     let lock = held(&env);
-    let lets_go = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(500));
-        drop(lock);
-    });
-    let _daemon = env.spawn_foreground();
-    lets_go.join().unwrap();
+    let mut command = env.cmd();
+    command.arg("run").stdout(Stdio::null());
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    tries_again(&env);
+    drop(lock);
+    daemon.comes_up(&env.sock());
     local(&env).does("hosts.list", json!({}));
 }
 
@@ -277,13 +296,15 @@ fn req_daemon_015_a_killed_one_does_not_keep_the_next_from_starting() {
 fn req_daemon_015_a_lock_that_stays_held() {
     let env = IsolatedEnv::new();
     let _lock = held(&env);
+    let since = Instant::now();
     let (code, why) = refused(&env);
+    assert!(since.elapsed() >= HELD, "{:?}", since.elapsed());
     assert_eq!(code, Some(1));
-    assert!(why.contains("a daemon is already running"), "{why}");
+    assert_eq!(why, "hmz-daemon: a daemon is already running (pid None)\n");
     let mut command = env.cmd();
     command.arg("run").stdout(Stdio::null());
     let mut daemon = DaemonGuard(command.stderr(Stdio::null()).spawn().unwrap());
-    std::thread::sleep(Duration::from_millis(300));
+    tries_again(&env);
     signals(i64::from(daemon.0.id()), libc::SIGTERM);
     let status = ended(&mut daemon.0, Duration::from_secs(1));
     assert_eq!(status.code(), Some(0));

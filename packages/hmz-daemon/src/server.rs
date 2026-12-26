@@ -129,10 +129,14 @@ async fn alone(places: &Places) -> anyhow::Result<FileLock> {
         if let Some(lock) = FileLock::try_exclusive(&places.daemon_lock())? {
             return Ok(lock);
         }
-        let pid = &hosts::recorded(&places.daemon_json())["pid"];
-        let there = pid.as_i64().and_then(|pid| i32::try_from(pid).ok());
-        if there.is_some_and(hosts::exists) || Instant::now() > until {
+        let pid = hosts::recorded(&places.daemon_json())["pid"].as_i64();
+        let pid = pid.and_then(|pid| i32::try_from(pid).ok());
+        if let Some(pid) = pid.filter(|pid| hosts::exists(*pid)) {
             bail!("a daemon is already running (pid {pid})");
+        }
+        if Instant::now() > until {
+            // Whoever holds it is no daemon that could be named.
+            bail!("a daemon is already running (pid None)");
         }
         tokio::time::sleep(LOOKED).await;
     }
