@@ -12,7 +12,7 @@ use super::Harnesses;
 use super::answers::spelled;
 use super::seat::Seat;
 use super::spec::AUTO;
-use crate::plugins::DiscoveredPlugin;
+use crate::plugins::{DiscoveredPlugin, Wanted};
 use crate::seam::Failure;
 use crate::seam::reach::{Driving as How, Nous, Prices, Route};
 
@@ -22,6 +22,7 @@ const SWARM: &str = "swarm";
 const UNSAID: &str = "as configured";
 
 /// One route, with what takes a turn there.
+#[derive(Clone)]
 pub struct Plan {
     pub plugin: DiscoveredPlugin,
     /// The harness by its driver's id, or by the name it was added under.
@@ -105,6 +106,39 @@ pub(super) fn named(effort: &str) -> Option<&str> {
 }
 
 impl Who {
+    /// Another agent like this one, whose own conversation has got to a model and a rung: those
+    /// are its own, but for one walked from a nous somebody wrote, whose entry they are not.
+    pub fn copied(&self, name: &str, (model, effort): (String, String)) -> Self {
+        let has_moved = (&model, &effort) != (&self.own.model, &self.own.effort);
+        let own = match has_moved && !self.written {
+            true => Arc::new(Plan {
+                model,
+                effort,
+                ..(*self.own).clone()
+            }),
+            false => self.own.clone(),
+        };
+        let (root, effort) = match self.written {
+            true => (self.root.clone(), self.effort.clone()),
+            false => (own.route().nous, own.effort.clone()),
+        };
+        Self {
+            harnesses: self.harnesses.clone(),
+            name: name.to_owned(),
+            how: How {
+                name: name.to_owned(),
+                copies: true,
+                ..self.how.clone()
+            },
+            root,
+            effort,
+            own,
+            nous: self.nous.clone(),
+            prices: self.prices.clone(),
+            ..*self
+        }
+    }
+
     /// What its sessions are priced by: the list of its run, where it is of one.
     pub fn prices(&self) -> Option<Arc<dyn Prices>> {
         let own = self.how.prices.as_ref().and_then(|one| one.get());
@@ -193,7 +227,7 @@ impl Who {
         if self.owns(&route, begins) {
             return Some(self.own.clone());
         }
-        let found = self.harnesses.finds(&route.harness).await;
+        let found = self.harnesses.finds(&route.harness, Wanted::Driven).await;
         let (plugin, command, _) = found.ok()??;
         let account = self.harnesses.account(&route.harness, &route.provider);
         Some(Arc::new(Plan {

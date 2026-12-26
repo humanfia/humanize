@@ -118,7 +118,6 @@ PROFILE = Profile(
     # under `projects/`, the per-project scratch under `tmp/`, and what is checkpointed
     # per session. The usage ledgers are the account's and stay where they are.
     sessions=("projects", "tmp", "file-history"),
-    counts=("cache_read", "cache_write", "input", "output"),
     efforts=_QWEN,
     # Four places: its own home and the shared one under yours, and both of the
     # directories a project may keep them in -- `.qwen` and `.agents`, which is the pair

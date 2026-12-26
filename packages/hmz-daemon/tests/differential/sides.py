@@ -129,8 +129,10 @@ class Session:
         self._kept.append({"session": self.name, "line": line, "answer": said})
         return said
 
-    def until(self, is_it: Callable[[dict[str, Any]], object]) -> dict[str, Any]:
-        """Waits for a message of a subscription, and gives it."""
+    def until(
+        self, is_it: Callable[[dict[str, Any]], object], sub: str = ""
+    ) -> dict[str, Any]:
+        """Waits for a message of a subscription, or of `sub` alone, and gives it."""
         until = time.monotonic() + PATIENCE
         while time.monotonic() < until:
             try:
@@ -140,7 +142,7 @@ class Session:
             if said is None:
                 break
             message = self._takes(said)
-            if is_it(message):
+            if sub in {"", said["params"]["sub"]} and is_it(message):
                 return message
         last = "\n".join(
             json.dumps(one)[:700] for one in self._kept[-24:] if "stands" not in one
@@ -191,6 +193,8 @@ class Side:
         self.config, self.data = self.root / "config", self.root / "data"
         self.runtime, self.bin = self.root / "run", self.root / "bin"
         self.kept: list[Any] = []
+        #: The names of agents a case found that nothing told says, which are made up too.
+        self.named: list[str] = []
         for one in (
             "home",
             "project",
@@ -204,6 +208,14 @@ class Side:
             (self.root / one).mkdir(parents=True)
         self.runtime.mkdir(mode=0o700)
         self.settings("")
+        # What a case put there itself, which is told by its text only once a daemon changed it.
+        self.laid: dict[Path, bytes] = {}
+        # Humanize's own flowverse, which a daemon fetches as it starts, is nowhere.
+        self.gits = self.config / "git/config"
+        self.gits.parent.mkdir()
+        self.gits.write_text(
+            '[url "file:///nowhere/"]\n\tinsteadOf = https://github.com/\n'
+        )
         self._sessions: list[Session] = []
         self._daemon: subprocess.Popen[bytes] | None = None
         self._confined = True
@@ -376,13 +388,17 @@ class Side:
             f"{base.name}/{at.relative_to(base)}": self._read(at)
             for base in (self.config, self.data)
             for at in sorted(base.rglob("*"))
-            if (at.is_file() or at.is_symlink()) and at.parent.name != "__pycache__"
+            if (at.is_file() or at.is_symlink())
+            and at != self.gits
+            and at.parent.name != "__pycache__"
         }
         return {"calls": calls, "told": list(subs.values()), "files": files}
 
     def _read(self, at: Path) -> object:
         if at.is_symlink():
             return {"link": str(at.readlink())}
+        if at in self.laid and at.read_bytes() == self.laid[at]:
+            return {"mode": oct(at.stat().st_mode & 0o777), "text": "<as it was put>"}
         try:
             text = at.read_text()
         except UnicodeDecodeError:

@@ -69,13 +69,14 @@ pub trait Envs: Send + Sync {
     /// The environment an `-e` spells, on the machine it names and no other.
     async fn open(&self, spec: &str) -> Result<Arc<dyn EnvDriver>, Failure>;
     /// The environment an `-e` spells for a role, opened on the first machine that can hold it:
-    /// the one named, and then each it falls back to, which `moved` is told of in a line.
+    /// the one named, and then each it falls back to, which `moved` is told of in a line, with
+    /// what an `-e` of it spells.
     /// Dropped before it answers, it leaves nothing open.
     async fn open_for(
         &self,
         spec: &str,
         _need: &Need,
-        _moved: &(dyn Fn(String) + Send + Sync),
+        _moved: &(dyn Fn(String, String) + Send + Sync),
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
         self.open(spec).await
     }

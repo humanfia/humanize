@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.flows.agents import Budget
 from hmz.flows.errors import (
+    BudgetExceeded,
     CapabilityMissing,
     FlowCancelled,
     FlowRuntimeError,
@@ -306,7 +308,7 @@ async def _runs(
     began = run.loop.time()
 
     def undo(late: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-        return "call.end", {"call": late["call"], "ok": False}
+        return "call.end", {"call": late["call"], "ok": False, "cause": "cancelled"}
 
     if parent is None:
         begun = await link.calls("call.begin", said, undo=undo)
@@ -325,14 +327,14 @@ async def _runs(
     except GeneratorExit as gone:
         # Closed where it stood, and so with nothing to wait on.
         node.settles(gone)
-        link.daemon().loosens("call.end", {"call": node.id, "ok": False})
+        link.daemon().loosens("call.end", _ended(node, gone))
         run.closes(node)
         raise
     except BaseException as error:  # noqa: BLE001 -- raised again below, once it is ended
         raised = error
     came = node.settles(raised)
     try:
-        await run.at_once(node, "call.end", {"call": node.id, "ok": came is None})
+        await run.at_once(node, "call.end", _ended(node, came))
     except Exception as error:
         if came is None:
             raise
@@ -349,6 +351,21 @@ async def _runs(
         # Held here, it would be in a cycle with its own traceback, and keep what the frames it
         # passed through hold until a collection.
         del came, raised
+
+
+def _ended(node: Call, came: BaseException | None) -> dict[str, Any]:
+    """What the end of a call is said with, by what its function came to."""
+    said: dict[str, Any] = {"call": node.id, "ok": came is None}
+    match came:
+        case None:
+            pass
+        case BudgetExceeded():
+            said["cause"] = "spent"
+        case asyncio.CancelledError() | GeneratorExit():
+            said["cause"] = "cancelled"
+        case _:
+            said["cause"] = "raised"
+    return said
 
 
 async def _function(

@@ -5,8 +5,8 @@ in the shape of the ones `official` lists, and `loops` puts them where an instal
 would, so `-f goal` names one in a test as it does on a machine that installed it.
 
 Every `coganchor controller` and shared anchor an integration test leaves behind is ended with
-it, every env driver it made let go of, and the watcher of notices it started stopped. A failed
-integration test shows the end of every `daemon.log` it left.
+it, and every env driver it made let go of. A failed integration test shows the end of every
+`daemon.log` it left.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import shutil
 import signal
 import sys
@@ -23,6 +24,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+
+from tests.support import daemons
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
@@ -40,11 +43,61 @@ def _is_integration_test(path: Path) -> bool:
     )
 
 
+def official() -> Path:
+    """Where the flows installed out of the official flowverse are kept, in this home."""
+    data = Path(os.environ["XDG_DATA_HOME"]) / "hmz"
+    return data / "flowverses" / "official" / "installed"
+
+
+def place_loop(name: str, at: Path) -> None:
+    """Copies one stand-in loop into the directory that is to be its flow's.
+
+    Its manifest is of format 1. The Python daemon reads format 0 alone, and is given the same
+    flow in it, with no command of its own.
+    """
+    shutil.copytree(
+        FLOWS / name,
+        at,
+        ignore=shutil.ignore_patterns("__pycache__"),
+        dirs_exist_ok=True,
+    )
+    if daemons.chosen() == daemons.PYTHON:
+        manifest = at / "hmz.toml"
+        said = manifest.read_text().replace('format = "1"', 'format = "0"')
+        manifest.write_text(re.sub(r"\[exec\]\ncommand = .*\n\n", "", said))
+
+
+def place_loops(at: Path) -> None:
+    """Copies every stand-in loop into a directory flows are read from, one apiece."""
+    for one in FLOWS.iterdir():
+        if (one / "hmz.toml").is_file():
+            place_loop(one.name, at / one.name)
+
+
+@pytest.fixture
+def bubblewrap() -> None:
+    """Skips a test where there is no bubblewrap that starts, and nothing else holds its fence.
+
+    Landlock holds neither Ai-chan nor an agent whose `TMPDIR` holds the machine directory.
+
+    Where `HMZ_BUBBLEWRAP_REQUIRED` is set, as CI sets it, the test fails instead.
+    """
+    from hmz.coganchor.fence import BWRAP, able
+
+    held = False
+    with contextlib.suppress(OSError):
+        held = sys.platform == "linux" and able(BWRAP).fs
+    if not held:
+        unable = (
+            pytest.fail if os.environ.get("HMZ_BUBBLEWRAP_REQUIRED") else pytest.skip
+        )
+        unable("only bubblewrap holds this fence, and there is none here")
+
+
 @pytest.fixture
 def loops(_humanize_home: None) -> None:
     """Puts the stand-in loops where the flows installed out of `official` are kept."""
-    data_home = Path(os.environ["XDG_DATA_HOME"]) / "hmz" / "flows" / "official"
-    shutil.copytree(FLOWS, data_home, ignore=shutil.ignore_patterns("__pycache__"))
+    place_loops(official())
 
 
 #: What a daemon, a host's runner and a controller write down when they cannot go on.
@@ -129,7 +182,7 @@ def _controllers_end_with_their_test(
 
     Under its `TMPDIR`, and under its runtime directory where it has one of its own.
     """
-    if not _is_integration_test(request.path):
+    if not {"integration", "e2e"} & set(request.path.parts):
         yield
         return
     under = [Path(os.environ["TMPDIR"])]
@@ -174,25 +227,6 @@ def end_controllers(under: Path) -> None:
             else:
                 continue
             break
-
-
-@pytest.fixture(autouse=True)
-def _notices_watching_ends_with_its_test(
-    request: pytest.FixtureRequest,
-) -> Iterator[None]:
-    """Stops the watcher of notices a test started, in this process, and forgets it."""
-    if not _is_integration_test(request.path):
-        yield
-        return
-    yield
-    notices = sys.modules.get("hmz.daemon.api.notices")
-    if notices is None:
-        return
-    kept = notices.__dict__
-    watching = kept.get("_held")
-    if watching is not None:
-        watching.close()
-        kept["_held"] = None
 
 
 def _asked_apart[T](ask: Callable[[], T]) -> T:

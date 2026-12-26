@@ -22,10 +22,11 @@ changed:
 | `packages/hmz-connector/` | the same three with `-p hmz-connector` |
 | `packages/hmz-desktop/` | the same three with `-p hmz-desktop`; then in `packages/hmz-desktop/`: `pnpm install` and `pnpm tauri build --debug --bundles app,dmg` (`--bundles nsis` on Windows) |
 | `packages/hmz-sdk-javascript/` | `node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'` |
-| `packages/hmz-web/` | `node --test 'packages/hmz-web/tests/*.test.mjs'` |
+| `packages/hmz-web/` | `node --test 'packages/hmz-web/tests/*.test.mjs'`, and the files of `tests/e2e/web/` that cover it |
 | `packages/hmz-web/vendor/` or `packages/hmz-web/package.json` | in `packages/hmz-web/`: `pnpm install && pnpm build`, and commit what it wrote to `packages/hmz-web/src/hmz/web/static/vendor/` |
 | `docs/` | in it: `pnpm check:pictures && pnpm check:words && pnpm build && pnpm check:anchors && pnpm check:phone` |
 | packaging or `README.md` | `uv build --package <name> --no-sources` for the package, then `uvx twine check --strict dist/*`; for `hmz-daemon`, [its wheel](releasing.md#hmz-daemon-s-wheels) |
+| a path an end-to-end test covers | that one file, such as `uv run pytest tests/e2e/test_flows_ralph.py` |
 
 Much of `coganchor` (the supervisor, Landlock, seccomp) runs only on Linux. From a Mac, or any
 machine with Docker, `packages/hmz-coganchor/dev/linux-test.sh [pytest arguments]` runs the crate's

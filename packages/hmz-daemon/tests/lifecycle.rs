@@ -13,6 +13,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
@@ -127,8 +129,9 @@ fn readied(mut command: Command) -> (ExitStatus, String) {
 #[test]
 fn req_daemon_015_daemon_detaches_and_says_it_listens() {
     let env = IsolatedEnv::new();
+    let since = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
     let daemon = Detached::start(&env, |command| {
-        command.current_dir(&env.workspace);
+        command.current_dir(&env.workspace).env("TZ", "AWAY-9");
     });
     assert_eq!(daemon.said, "listening\n");
     // SAFETY: plain queries.
@@ -145,7 +148,12 @@ fn req_daemon_015_daemon_detaches_and_says_it_listens() {
     let schema: Value = serde_json::from_str(schema).unwrap();
     let schema = jsonschema::validator_for(&schema).unwrap();
     assert!(schema.is_valid(&record), "{text}");
+    // In UTC and to the second, wherever the daemon is.
     let started = &record["started"];
+    let at = started.as_str().unwrap();
+    assert_eq!(at.len(), "2026-01-02T03:04:05Z".len(), "{at}");
+    let at = OffsetDateTime::parse(at, &Rfc3339).unwrap();
+    assert!((since..=OffsetDateTime::now_utc()).contains(&at), "{at}");
     let whole =
         json!({"pid": daemon.pid, "started": started, "kind": "daemon", "protocol": "4.16.0"});
     assert_eq!(text, serde_json::to_string_pretty(&whole).unwrap() + "\n");
@@ -670,6 +678,7 @@ fn req_daemon_018_the_python_beside_the_hmz_on_path() {
 
 /// The environment `run` goes by, as whatever it starts is given it: of `run` under a login
 /// shell, with no terminal.
+#[cfg(target_os = "linux")]
 fn taken(env: &IsolatedEnv, shell: &Path, change: impl FnOnce(&mut Command)) -> Vec<String> {
     let mut command = env.cmd();
     command.arg("run").env("SHELL", shell).env("FROM", "caller");
@@ -698,6 +707,7 @@ fn taken(env: &IsolatedEnv, shell: &Path, change: impl FnOnce(&mut Command)) -> 
     all.split('\0').map(ToOwned::to_owned).collect()
 }
 
+#[cfg(target_os = "linux")]
 fn value<'a>(all: &'a [String], name: &str) -> Option<&'a str> {
     all.iter()
         .find_map(|one| one.strip_prefix(name)?.strip_prefix('='))

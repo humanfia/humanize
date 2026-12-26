@@ -182,7 +182,13 @@ fn every_flowverse_is_fetched_but_for_one_written_into() {
     verse(&theirs.0, "flows");
     let first = theirs.commit();
     // Written into as well, so that nothing outside this machine is asked for the official one.
-    for (name, edited) in [(OFFICIAL, true), ("clean", false), ("edited", true)] {
+    let all = [
+        (OFFICIAL, true),
+        ("clean", false),
+        ("edited", true),
+        ("committed", false),
+    ];
+    for (name, edited) in all {
         if name != OFFICIAL {
             let url = format!("git+{}", theirs.url());
             refers(&held.mine(name), &url, "flowverse");
@@ -196,9 +202,16 @@ fn every_flowverse_is_fetched_but_for_one_written_into() {
     let gone = format!("git+file://{}", held.at("nowhere").display());
     refers(&held.mine("aside"), &gone, "flowverse");
     let second = theirs.commit();
+    let own = Repository(named(&held, "committed").at);
+    own.write("mine", "mine");
+    let own = own.commit();
     held.catalog.fetch_every();
     let stands = |name: &str| git::standing(&named(&held, name).at);
-    assert_eq!(stands("clean"), second);
+    assert_eq!([stands("clean"), stands("committed")], [second, own]);
+    // Once more, over what a fetch and not a clone left.
+    let third = theirs.commit();
+    held.catalog.fetch_every();
+    assert_eq!(stands("clean"), third);
     assert_eq!([stands("edited"), stands(OFFICIAL)], [first.clone(), first]);
     assert!(!named(&held, "aside").fetched);
 }
@@ -231,6 +244,7 @@ fn what_is_no_flowverse_is_not_added_and_leaves_nothing() {
     for (url, name, why) in [
         ("  ".to_owned(), "", "no flowverse to add"),
         ("ftp://x.test/v".to_owned(), "", "is not git+<url>"),
+        ("git+http://x.test/v".to_owned(), "", "git+http is refused"),
         (
             "owner/repo".to_owned(),
             "",

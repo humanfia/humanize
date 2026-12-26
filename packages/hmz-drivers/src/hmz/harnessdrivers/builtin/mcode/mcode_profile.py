@@ -64,7 +64,6 @@ PROFILE = Profile(
     # and a second one resuming it. The rest of `v2/` is the runtime's own: its leases,
     # its migrations and its observability logs.
     sessions=("v2/sqlite", "v2/sessions", "background-tasks"),
-    counts=("cache_read", "cache_write", "input", "output"),
     efforts=EFFORTS,
     # Its own under its data home, and what it calls external skills: Claude Code's,
     # Codex's and the shared ones under yours, and a project's own, Claude Code's and the

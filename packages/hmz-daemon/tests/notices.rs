@@ -179,6 +179,7 @@ fn a_daemon_starting_tells_only_of_what_is_new() {
     home.restart();
     let mut client = home.client();
     let sub = client.does("notices.subscribe", json!({"after": 0}));
+    assert_eq!(sub["last"], asked["id"], "it goes on from there");
     quiet(&mut client);
     assert_eq!(client.does("notices.list", json!({}))["notices"], json!([]));
     // When it was asked is between a runner and its daemon alone.

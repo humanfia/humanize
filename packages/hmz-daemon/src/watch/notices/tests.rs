@@ -23,15 +23,25 @@ impl Clock for Stood {
 const BEGAN: f64 = 1_000.0;
 
 struct Watched {
+    kept: tempfile::TempDir,
     clock: Arc<Stood>,
     notices: Notices,
 }
 
 impl Watched {
     fn new() -> Self {
-        let clock = Arc::new(Stood(Mutex::new(1_000_000)));
-        let notices = Notices::by(clock.clone());
-        Self { clock, notices }
+        Self::over(tempfile::tempdir().unwrap(), 1_000_000)
+    }
+
+    /// One that begins at `now`, over what one before it left.
+    fn over(kept: tempfile::TempDir, now: u64) -> Self {
+        let clock = Arc::new(Stood(Mutex::new(now)));
+        let notices = Notices::by(clock.clone(), kept.path().join("hmz/notices.last"));
+        Self {
+            kept,
+            clock,
+            notices,
+        }
     }
 
     /// One that looked first at `status`.
@@ -428,4 +438,30 @@ fn every_kind_is_wanted_where_the_settings_do_not_say() {
         (&json!(false), &json!(true))
     );
     assert_eq!(read["system"], false);
+}
+
+// REQ-DAEMON-039: an id is higher than every earlier one, those of the daemon before included,
+// also where the clock was set back since: `after` misses none.
+#[test]
+fn ids_go_on_from_the_daemon_before_however_the_clock_was_set() {
+    let watched = Watched::at(&idle());
+    let last = watched.looks(&stands(json!([asked("q1", "ask")]), Value::Null));
+    let last = last[0]["id"].as_i64().unwrap();
+
+    let again = Watched::over(watched.kept, 1_000);
+    assert_eq!(again.notices.last(), last);
+    assert!(again.looks(&idle()).is_empty());
+    let asks = stands(json!([asked("q2", "ask"), asked("q3", "ask")]), Value::Null);
+    let made = again.looks(&asks);
+    let ids: Vec<_> = made.iter().map(|one| one["id"].as_i64().unwrap()).collect();
+    assert_eq!(ids, [last + 1, last + 2]);
+    assert_eq!(again.notices.since(last), (made, last + 2));
+
+    // What says nothing, or no id, is as if none had been.
+    for said in ["", "-4\n", "9223372036854775807\n", "none\n"] {
+        let kept = tempfile::tempdir().unwrap();
+        std::fs::create_dir(kept.path().join("hmz")).unwrap();
+        std::fs::write(kept.path().join("hmz/notices.last"), said).unwrap();
+        assert_eq!(Watched::over(kept, 1_000).notices.last(), 0, "{said:?}");
+    }
 }

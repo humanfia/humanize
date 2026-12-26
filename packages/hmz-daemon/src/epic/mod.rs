@@ -52,7 +52,7 @@ use crate::session::lock;
 
 pub use copying::{adopted, forked, logs, opened, reached};
 pub use files::{appended, creates, strerror, synced, whole};
-pub use going::{Alone, Liveness, alone, going, lasting, liveness, note, settled, settles};
+pub use going::{Alone, Liveness, Unsettled, alone, going, liveness, note, settled, settles};
 pub use json::{DEEPEST, loads, text};
 pub use lineage::{ACCOUNTING, certified, first, line, outlay, predecessor};
 pub use listing::{

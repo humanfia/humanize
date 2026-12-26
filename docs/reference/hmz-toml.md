@@ -406,8 +406,9 @@ was skipped and why.
 | `https://…` ending in an archive extension, with no `#` | every `url` | `https://example.com/review.tar.gz` |
 | A path, absolute or relative, or starting with `~` | a `ref`'s only | `../review`, `~/flows/review.zip` |
 
-- `<scheme>` is `https`, `http`, `ssh`, `git` or `file`. A repository URL names a host, except
-  with `file`.
+- `<scheme>` is `https`, `ssh` or `file`. `http` and `git` are read too, but nothing is fetched
+  over them, since nothing protects it on the way: a ref by one is refused. A repository URL
+  names a host, except with `file`.
 - `@<ref>` is a branch, a tag or a commit, and may hold a `/`, as `@feat/x` does. It starts at
   the first `@` inside a part of the repository's path; an `@` that starts a part, as in
   `/@scope/repo`, is the path's. Without it, the repository's default branch is used, or for

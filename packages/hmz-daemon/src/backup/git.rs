@@ -31,6 +31,14 @@ const OWN: [&str; 6] = [
     "core.autocrlf=false",
 ];
 
+/// Whose the commits of a backup are, where the user says so by variables.
+const WHOSE: [&str; 4] = [
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+];
+
 /// One target's clone, held against every other process and thread that uses it.
 pub struct Clone {
     pub at: PathBuf,
@@ -199,10 +207,10 @@ fn gits(
 ) -> io::Result<Ended> {
     let mut git = Program::git(at)
         .within(left)
+        .told(&WHOSE)
         .args(OWN)
         .args(hooks.map_or_else(Vec::new, |hooks| vec!["-c", hooks]))
-        .args(said)
-        .env("GIT_TERMINAL_PROMPT", "0");
+        .args(said);
     if std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() {
         let asks = "ssh -o BatchMode=yes -o ConnectTimeout=10";
         git = git.env("GIT_SSH_COMMAND", asks);

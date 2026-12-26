@@ -711,6 +711,43 @@ fn git(at: &Path, all: &[&str]) {
     );
 }
 
+/// REQ-DAEMON-042: a driver whose package a flowverse holds itself is installed out of it, at the
+/// one version it has there, and no flow is listed by its id.
+#[test]
+fn req_daemon_042_a_driver_a_flowverse_holds_is_taken_from_it() {
+    let home = Home::new();
+    let mut client = home.client();
+    let verse = home.at("verse");
+    put(
+        &verse.join("hmz.toml"),
+        "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \"flows\"\n",
+    );
+    own(&verse.join("flows/envdrivers/one"), "env", "one", "");
+    put(&verse.join("flows/envdrivers/one/kept"), "theirs");
+    client.does("flowverses.add", json!({ "url": verse, "name": "theirs" }));
+    let said = client.does("envdrivers.install", json!({ "source": "@theirs/one" }));
+    assert_eq!(said["said"], "installed @theirs/one current");
+    let at = home.data("flowverses/theirs/envdrivers/one");
+    let one = &said["touched"];
+    assert_eq!(
+        (&one["origin"], &one["verse"], &one["at"]),
+        (&json!("flowverse"), &json!("theirs"), &json!(at))
+    );
+    let kept = &one["installed"];
+    assert_eq!(
+        (&kept["version"], &kept["path"]),
+        (&json!("current"), &json!("flows/envdrivers/one"))
+    );
+    assert_eq!(std::fs::read_to_string(at.join("kept")).unwrap(), "theirs");
+    let said = client.does("flowverses.get", json!({ "name": "theirs" }));
+    assert_eq!(said["flows"], json!([]));
+    refused(
+        &client.call("flowverses.install", json!({ "flow": "@theirs/one" })),
+        400,
+        "lists no flow called one",
+    );
+}
+
 /// REQ-DAEMON-042: a driver is installed out of a repository, an archive, a ref to one, and a
 /// flowverse, and each copy says where it came from.
 #[test]
@@ -822,6 +859,85 @@ fn req_daemon_042_a_driver_comes_from_wherever_it_is_said_to_be() {
         let said = client.does("envdrivers.remove", json!({ "id": id }));
         assert_eq!(said["removed"], removed, "{id}");
     }
+}
+
+/// REQ-DAEMON-047: a driver of a repository nothing protects on its way here is refused by the
+/// scheme that names it, with nothing asked of its host and nothing installed.
+#[test]
+fn req_daemon_047_a_driver_over_a_connection_nothing_protects_is_refused() {
+    let home = Home::new();
+    let host = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    host.set_nonblocking(true).unwrap();
+    let at = host.local_addr().unwrap();
+    let mut client = home.client();
+    for scheme in ["http", "git"] {
+        let source = format!("git+{scheme}://me:key@{at}/driver");
+        for method in ["envdrivers.install", "harnessdrivers.install"] {
+            let said = client.call(method, json!({ "source": source }));
+            let why = format!(
+                "'git+{scheme}://***@{at}/driver': git+{scheme} is refused, as nothing protects \
+                 it on the way: git+https, git+ssh or git+file"
+            );
+            refused(&said, 400, &why);
+        }
+        let said = client.call("flowverses.add", json!({ "url": source, "name": "x" }));
+        refused(&said, 400, &format!("git+{scheme} is refused"));
+    }
+    let nobody = host.accept().unwrap_err().kind();
+    assert_eq!(nobody, std::io::ErrorKind::WouldBlock);
+    let said = client.does("envdrivers.list", json!({}));
+    assert_eq!(ids(&said["env_drivers"]), [""; 0]);
+}
+
+/// REQ-DAEMON-047 (Over ssh with a key an agent holds): git reaches a host as the user does, with
+/// the agent, the proxies and the certificates of the user's own, and is told nothing else.
+#[test]
+fn req_daemon_047_a_driver_is_installed_over_ssh_by_a_key_an_agent_holds() {
+    const TOLD: [&str; 7] = [
+        "SSH_AUTH_SOCK",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    ];
+    let mut home = Home::silent();
+    let repository = home.at("repository");
+    own(&repository, "env", "one", "");
+    git(&repository, &["init", "--quiet", "--initial-branch=main"]);
+    git(&repository, &["add", "--all"]);
+    git(&repository, &["commit", "--quiet", "-m", "x"]);
+    // The host is this one, which lets in whoever has the agent.
+    let script = format!(
+        "#!/bin/sh\nenv > '{}'\n[ \"$SSH_AUTH_SOCK\" = /of/SSH_AUTH_SOCK ] || exit 255\n\
+         for asked; do :; done\nexec sh -c \"$asked\"\n",
+        home.at("told").display()
+    );
+    put(&home.at("ssh"), &script);
+    let runs = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(home.at("ssh"), runs).unwrap();
+    let mut command = home.env.cmd();
+    command
+        .env_remove("GIT_SSH")
+        .env("GIT_SSH_COMMAND", home.at("ssh"))
+        .env("OF_THE_USERS_OWN", "x");
+    for name in TOLD {
+        command.env(name, format!("/of/{name}"));
+    }
+    let child = command.arg("run").stdout(Stdio::null()).spawn().unwrap();
+    let daemon = home.daemon.insert(DaemonGuard(child));
+    daemon.comes_up(&home.env.sock());
+    let url = format!("git+ssh://host.example{}", repository.display());
+    let mut client = home.client();
+    let said = client.does("envdrivers.install", json!({ "source": url }));
+    assert_eq!(said["touched"]["installed"]["url"], json!(url));
+    let told = std::fs::read_to_string(home.at("told")).unwrap();
+    for name in TOLD {
+        let said = format!("{name}=/of/{name}");
+        assert!(told.lines().any(|one| one == said), "{name}: {told}");
+    }
+    assert!(!told.contains("OF_THE_USERS_OWN"), "{told}");
 }
 
 /// Where each harness that can be used finds its user's skills, and each CLI somebody added.

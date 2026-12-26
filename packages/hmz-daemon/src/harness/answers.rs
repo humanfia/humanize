@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::nous::names::spec;
 use crate::seam::Failure;
 use crate::seam::reach::{Again, Offered, Route};
 
@@ -214,20 +215,9 @@ pub fn nowhere(nous: &str) -> Failure {
     Failure::new("HarnessMissing", why).with("fault", json!("missing"))
 }
 
-/// A route as `-a` spells it.
+/// A route as `-a` spells it, and as it is read back.
 pub fn spelled(route: &Route) -> String {
-    let mut said = route.harness.clone();
-    if !route.provider.is_empty() {
-        said.push('@');
-        said.push_str(&route.provider);
-    }
-    said.push('/');
-    said.push_str(&route.model);
-    if !route.effort.is_empty() {
-        said.push(':');
-        said.push_str(&route.effort);
-    }
-    said
+    spec(&route.harness, &route.model, &route.provider, &route.effort)
 }
 
 #[cfg(test)]

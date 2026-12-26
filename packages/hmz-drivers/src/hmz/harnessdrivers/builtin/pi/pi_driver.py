@@ -93,7 +93,6 @@ PROFILE = Profile(
     logs=("sessions/*/*{ident}.jsonl",),
     # A turn, another and a `--fork` write nothing else under this home.
     sessions=("sessions",),
-    counts=("cache_read", "cache_write", "input", "output"),
     efforts=LADDER,
     # Two places, and both are yours: the `skills/` of its own home, and the shared one
     # under yours. Nothing under the workspace, though pi reads `.pi/skills` and

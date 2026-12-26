@@ -1,5 +1,6 @@
 //! One session with an agent: its turns, each from what brackets it to what it answers.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -12,13 +13,14 @@ use hmz_wire::harness::{
 };
 use serde_json::{Map, Value, json};
 
+use super::driver::Driver;
 use super::meter::{Meter, afford};
 use super::plan::Who;
 use super::seat::{CLOSING, From, Seat, session_error};
 use super::turn::Flight;
 use super::{answers, hooks};
 use crate::seam::Failure;
-use crate::seam::agent::{AgentSession, Answer, Opening, Said, TurnRequest};
+use crate::seam::agent::{AgentDriver, AgentSession, Answer, Opening, Said, TurnRequest};
 use crate::seam::env::Placement;
 use crate::seam::money::{Usage, UsageSink};
 use crate::seam::reach::Picked;
@@ -39,6 +41,8 @@ struct State {
     sofar: Vec<String>,
     /// Whether the driver has said by itself that the round going was cut off.
     told_cut: bool,
+    /// What was said of its fence where it works, which every route of it is held by.
+    fenced: HashSet<String>,
     turns: u64,
     started: bool,
     closed: bool,
@@ -55,7 +59,7 @@ pub(super) struct Talk {
     pub picked: Picked,
     id: String,
     /// Held by the turn going, for as long as its driver has not answered it.
-    turning: Arc<tokio::sync::Mutex<()>>,
+    pub turning: Arc<tokio::sync::Mutex<()>>,
     state: Mutex<State>,
 }
 
@@ -65,6 +69,8 @@ const CUT_OFF: &str = "turn cut off: ";
 const CUTTING: &str = "cutting the turn off: ";
 /// Why it is, as a driver says it that was told to stop and not what for.
 const TOLD_TO: &str = "interrupted";
+/// What a driver begins with what a fence of a session takes away with, whichever it is.
+const FENCED: &str = "Landlock ";
 
 /// Interrupts a turn whoever asked for it no longer waits for.
 struct Waits(Arc<Flight>);
@@ -133,6 +139,7 @@ impl Talk {
                     waiting: Vec::new(),
                     sofar: Vec::new(),
                     told_cut: false,
+                    fenced: HashSet::new(),
                     turns: 0,
                     started: false,
                     closed: false,
@@ -288,6 +295,10 @@ impl Talk {
         }
         if event.kind == EventKind::Notice {
             self.reasoned(&mut event.text);
+            let fenced = event.text.starts_with(FENCED);
+            if fenced && !lock(&self.state).fenced.insert(event.text.clone()) {
+                return;
+            }
         }
         self.says(&Said {
             kind: event.kind.as_str().to_owned(),
@@ -493,6 +504,7 @@ impl AgentSession for Talk {
         let others = {
             let mut state = lock(&self.state);
             state.placement = placement;
+            state.fenced.clear();
             state.seats.clone()
         };
         // Where it was had elsewhere it goes on from nothing there: only this one moved.
@@ -516,6 +528,20 @@ impl AgentSession for Talk {
 
     fn runs_at(&self) -> (String, String) {
         self.current().runs_at()
+    }
+
+    fn set_to(&self) -> String {
+        self.seats()[0].runs_at().0
+    }
+
+    fn forks(&self) -> bool {
+        self.current().plan.forks()
+    }
+
+    fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
+        // Its agent's own, wherever it answers now.
+        let own = lock(&self.state).seats[0].runs_at();
+        Arc::new(Driver::of(self.who.copied(name, own)))
     }
 
     async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {

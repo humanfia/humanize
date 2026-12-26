@@ -136,9 +136,11 @@ impl Settling for Settled {
         if *lock(&self.fails) > 0 {
             *lock(&self.fails) -= 1;
             if *lock(&self.lasts) {
-                return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
+                let why = std::io::ErrorKind::PermissionDenied.into();
+                return Err(crate::epic::Unsettled::Own(why).into());
             }
-            return Err(std::io::Error::from_raw_os_error(libc::EIO).into());
+            let why = std::io::Error::from_raw_os_error(libc::EIO);
+            return Err(crate::epic::Unsettled::Own(why).into());
         }
         let held = lock(&self.held).take();
         if let Some(mut held) = held {
@@ -348,6 +350,52 @@ async fn req_daemon_026_what_lasts_is_not_tried_for_ever() {
     assert_eq!(kept(&hosts).len(), 3);
 }
 
+/// REQ-DAEMON-026: a runner's record goes once its own epics are ended, though another of the
+/// workspace cannot be looked at for as long as anybody tries; one of its own that cannot be
+/// ended keeps it.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_026_what_nobody_can_read_keeps_no_record() {
+    const HOUR: Duration = Duration::from_secs(3600);
+    let may = |at: &Path, mode| fs::set_permissions(at, fs::Permissions::from_mode(mode)).unwrap();
+    let daemon = Daemon::new();
+    let places = &daemon.app.places;
+    let hosts = places.machine.join("hosts");
+    let kept_in = crate::epic::under(&places.epics_dir(), Path::new("/work"));
+    let epic = |name: &str, pid: u32| {
+        let at = kept_in.join(name);
+        fs::create_dir_all(&at).unwrap();
+        fs::write(at.join(".held"), "").unwrap();
+        let began = json!({"event": "began", "pid": pid, "workspace": "/work"});
+        fs::write(at.join(crate::epic::JOURNAL), format!("{began}\n")).unwrap();
+        at
+    };
+    let (unread, looping) = (epic("unread", 1), epic("looping", 1));
+    may(&unread, 0);
+    let looped = looping.join(crate::epic::JOURNAL);
+    fs::remove_file(&looped).unwrap();
+    std::os::unix::fs::symlink(&looped, &looped).unwrap();
+    let ended = |at: &Path| fs::read_to_string(at.join("host.log")).is_ok();
+    for (stuck, left_after) in [(false, 0), (true, 1)] {
+        let (pid, mut started) = leaderless();
+        let mut said = left("running", Value::Null);
+        said["pid"] = json!(pid);
+        said["started"] = json!(said["started"].as_f64().unwrap() - 5.0);
+        let own = epic(if stuck { "stuck" } else { "own" }, pid);
+        if stuck {
+            may(&own.join(crate::epic::JOURNAL), 0o400);
+        }
+        let (record, _) = daemon.record("", &said);
+        assert!(daemon.hosts().settles(&record).await.unwrap());
+        assert_eq!(ended(&own), !stuck);
+        // Whose it is cannot be told, so it is tried again at first.
+        assert_eq!(kept(&hosts).len(), 1);
+        tokio::time::sleep(HOUR).await;
+        assert_eq!(kept(&hosts).len(), left_after, "stuck: {stuck}");
+        started.wait().unwrap();
+    }
+    may(&unread, 0o700);
+}
+
 /// REQ-DAEMON-026: what fails for a while, as on a full disk, is tried until it is settled,
 /// however long that is; each runner that died is tried again at its own times.
 #[tokio::test(start_paused = true)]
@@ -415,6 +463,49 @@ async fn req_daemon_026_the_next_daemon_settles_and_kills_nobody() {
     let all: Vec<_> = all.iter().map(|one| (one.pid, one.status)).collect();
     assert_eq!(all, [(Some(pid), Some(3))]);
     assert!(record.exists(), "the one that has the slot is let be");
+}
+
+/// REQ-DAEMON-049, schemas/runner-record.schema.json: the record of a dead runner says that its
+/// group was killed for as long as its runs are not settled, and nothing is sent to the group of
+/// one that says so, whose runs are settled all the same.
+#[tokio::test]
+async fn req_daemon_049_the_group_of_a_dead_runner_is_killed_once() {
+    let schema = include_str!("../../../../protocol/daemon/schemas/runner-record.schema.json");
+    let schema = serde_json::from_str(schema).unwrap();
+    let daemon = Daemon::new();
+    let settled = Arc::new(Settled::default());
+    daemon.hosts().settled_by(settled.clone());
+    *lock(&settled.fails) = usize::MAX;
+    let (pid, mut first) = leaderless();
+    let mut said = left("running", Value::Null);
+    said["pid"] = json!(pid);
+    let (record, _) = daemon.record("", &said);
+    daemon.hosts().settles(&record).await.unwrap();
+    assert!(!first.wait().unwrap().success());
+    said["group_killed"] = json!(true);
+    let kept = kept(&daemon.app.places.machine.join("hosts"));
+    assert_eq!(kept, [said.clone()]);
+    if let Err(why) = jsonschema::draft202012::validate(&schema, &kept[0]) {
+        panic!("{why}: {}", kept[0]);
+    }
+    daemon.hosts().release_all();
+
+    // As it is left where that daemon ended at once: still in its slot. The group is another's.
+    let (pid, mut other) = leaderless();
+    said["pid"] = json!(pid);
+    let (record, _) = daemon.record("", &said);
+    let next = DaemonApp::new(daemon.app.places.clone());
+    let took = Arc::new(Settled::default());
+    next.hosts.settled_by(took.clone());
+    assert!(next.hosts.settles(&record).await.unwrap());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let spared = other.try_wait().unwrap().is_none();
+    let _ = other.kill();
+    other.wait().unwrap();
+    assert!(spared, "it is killed for another");
+    let took: Vec<_> = lock(&took.all).iter().map(|one| one.pid).collect();
+    assert_eq!(took, [Some(pid)]);
+    assert!(!record.exists());
 }
 
 /// A process group whose leader has ended, and the one program left in it.
@@ -976,4 +1067,21 @@ async fn req_daemon_026_a_stop_is_answered_before_the_host_closes() {
         assert!(closing.try_recv().is_err(), "it is closed once");
         link.close();
     }
+}
+
+/// REQ-DAEMON-025: whoever asks for a host that cannot be started is told what was wrong, down to
+/// what the system said.
+#[tokio::test]
+async fn req_daemon_025_why_a_host_does_not_start_is_said_whole() {
+    let daemon = Daemon::new();
+    let why = std::io::Error::from_raw_os_error(libc::ENOENT);
+    let why = anyhow::Error::from(why).context("hmz-daemon runner");
+    let key = ("/work".to_owned(), String::new());
+    let said = daemon.hosts().started(&key, Err(why)).err().unwrap();
+    assert_eq!(said.code, 503);
+    assert!(
+        said.message.contains("hmz-daemon runner: No such file"),
+        "{}",
+        said.message
+    );
 }
