@@ -23,13 +23,19 @@ pub(super) const DESCRIBING: Duration = Duration::from_secs(60);
 const FAILED: Duration = Duration::from_secs(10);
 /// A file written as its driver was asked this many times in a row is taken for the driver's own.
 const SEVERAL: usize = 3;
-/// How long the changes of such a file have its driver not asked again: it may be somebody's who
-/// works on it after all.
+/// How long an answer is kept at the most that took any file for the driver's own: it may be of
+/// somebody who works on it after all, and the answer of what that was before.
 pub(super) const LATER: Duration = Duration::from_secs(600);
 
 /// The files of a package that were written as its driver was asked, by the driver or whoever works
-/// on it, each with how many times in a row it was.
+/// on it, each with how many times in a row it was. Those taken away are one, under no path: a
+/// driver that keeps the last few logs of its own takes another away each time.
 pub(super) type Written = HashMap<PathBuf, usize>;
+
+/// What a file is counted by in [`Written`].
+fn counted(at: &Path, is_there: bool) -> &Path {
+    if is_there { at } else { Path::new("") }
+}
 
 type Said = Result<Arc<DriverInfo>, Failure>;
 
@@ -56,15 +62,15 @@ impl Answer {
         before: &Written,
     ) -> Self {
         let now = files::files(root);
-        let times = |at: PathBuf| {
-            let times = before.get(&at).map_or(1, |before| before + 1);
-            (at, times)
-        };
-        let written: Written = written(&files, &now).into_iter().map(times).collect();
-        for (at, _) in written.iter().filter(|(_, times)| **times > 1) {
-            match (files.get_mut(at), now.get(at)) {
+        let mut counts = Written::new();
+        for at in written(&files, &now) {
+            let by = counted(&at, now.contains_key(&at));
+            let times = before.get(by).map_or(1, |before| before + 1);
+            counts.insert(by.to_owned(), times);
+            match (files.get_mut(&at), now.get(&at)) {
+                _ if times == 1 => {}
                 (Some(was), Some(now)) => *was = *now,
-                (Some(_), None) => drop(files.remove(at)),
+                (Some(_), None) => drop(files.remove(&at)),
                 // One that was not there as it was asked is its driver's own.
                 (None, _) => {}
             }
@@ -72,21 +78,23 @@ impl Answer {
         Self {
             at: Instant::now(),
             of: files,
-            written,
+            written: counts,
             said: said.map(Arc::new),
         }
     }
 
     /// Whether nothing of what the package was asked as was edited since. A file that was not there
-    /// then is its driver's own, or one an edited file brought; and one that its driver seems to
-    /// write whenever it is asked has it asked again only [`LATER`].
+    /// then is its driver's own, or one an edited file brought; and so is one that its driver seems
+    /// to write whenever it is asked. One that took any for that holds no longer than [`LATER`].
     pub fn holds(&self) -> bool {
-        let is_own = |at: &Path| {
-            let times = self.written.get(at);
-            times.is_some_and(|times| *times >= SEVERAL) && self.at.elapsed() < LATER
-        };
-        let mut files = self.of.iter();
-        files.all(|(at, was)| stamp(at) == Some(*was) || is_own(at))
+        if self.written.values().any(|times| *times > 1) && self.at.elapsed() >= LATER {
+            return false;
+        }
+        self.of.iter().all(|(at, was)| {
+            let now = stamp(at);
+            let times = self.written.get(counted(at, now.is_some()));
+            now == Some(*was) || times.is_some_and(|times| *times >= SEVERAL)
+        })
     }
 
     /// Whether it failed long enough ago to ask again.
