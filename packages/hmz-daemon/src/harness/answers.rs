@@ -175,7 +175,11 @@ fn went(harness: &str, why: &Failure, fault: &str) -> String {
 
 /// The line that says a turn goes on at another route.
 pub fn moves(harness: &str, why: &Failure, fault: &str, to: &str) -> String {
-    let went = went(harness, why, fault);
+    let went = if fault.is_empty() {
+        format!("{harness} has nowhere left to run")
+    } else {
+        went(harness, why, fault)
+    };
     format!("{went}; carrying on as {to}")
 }
 
@@ -296,7 +300,7 @@ mod tests {
         );
         assert_eq!(
             moves("codex", &plain, "", "claude/opus:high"),
-            "codex failed; carrying on as claude/opus:high"
+            "codex has nowhere left to run; carrying on as claude/opus:high"
         );
         let unlisted = said("ModelUnavailable", "unlisted");
         assert_eq!(
