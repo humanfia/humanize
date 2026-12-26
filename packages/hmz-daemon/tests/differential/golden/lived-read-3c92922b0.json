@@ -19701,25 +19701,29 @@
     "run/hmz/backup/own/.git/logs/HEAD": "written",
     "run/hmz/daemon.json": "gone",
     "run/hmz/daemon.sock": "gone",
-    "run/hmz/hosts/<hex 26>.json": "gone",
-    "run/hmz/hosts/<hex 27>.json": "gone",
-    "run/hmz/hosts/<hex 28>.json": "gone",
-    "run/hmz/hosts/<hex 29>.json": "gone",
-    "run/hmz/hosts/<hex 30>.json": "gone",
-    "run/hmz/hosts/<hex 31>.json": "gone",
-    "run/hmz/hosts/<hex 32>.json": "gone",
-    "run/hmz/hosts/<hex 33>.json": "gone",
-    "run/hmz/hosts/<hex 34>.json": "gone",
-    "run/hmz/hosts/<hex 35>.json": "gone",
+    "run/hmz/hosts/00.json": "gone",
+    "run/hmz/hosts/01.json": "gone",
+    "run/hmz/hosts/02.json": "gone",
+    "run/hmz/hosts/03.json": "gone",
+    "run/hmz/hosts/04.json": "gone",
+    "run/hmz/hosts/05.json": "gone",
+    "run/hmz/hosts/06.json": "gone",
+    "run/hmz/hosts/07.json": "gone",
+    "run/hmz/hosts/08.json": "gone",
+    "run/hmz/hosts/09.json": "gone",
     "run/hmz/ingress.sock": "gone"
    }
   },
   {
    "case": "not as it was of the indexes of clones",
    "found": {
-    "data/hmz/flowverses/more/clones/<hex 36>/.git/index": "written",
-    "data/hmz/flowverses/theirs/clones/<hex 37>/.git/index": "written",
-    "run/hmz/backup/own/.git/index": "written"
+    "data/hmz/flowverses/more/clones/<hex 26>/.git/index": "written",
+    "data/hmz/flowverses/theirs/clones/<hex 27>/.git/index": "written",
+    "project/.git/index": "as it was",
+    "run/hmz/backup/own/.git/index": "written",
+    "run/hmz/pinned/<hex 28>/<hex 16>/.git/index": "as it was",
+    "srv/more/.git/index": "as it was",
+    "srv/theirs/.git/index": "as it was"
    }
   }
  ],
@@ -19740,10 +19744,10 @@
    "mode": "0o644",
    "text": "the runner running this died\n"
   },
-  "data/hmz/flowverses/more/clones/<hex 36>/.git/index": {
+  "data/hmz/flowverses/more/clones/<hex 26>/.git/index": {
    "bytes": 489
   },
-  "data/hmz/flowverses/theirs/clones/<hex 37>/.git/index": {
+  "data/hmz/flowverses/theirs/clones/<hex 27>/.git/index": {
    "bytes": 579
   }
  },

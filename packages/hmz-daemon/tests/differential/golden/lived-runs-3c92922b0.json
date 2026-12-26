@@ -1302,6 +1302,80 @@
     "unreadable": []
    },
    "session": "test"
+  },
+  {
+   "case": "not as it was",
+   "found": {
+    "<stamp 3>.hmzepic": "new, -rw-r--r--",
+    "<stamp 4>.hmzepic": "new, -rw-r--r--",
+    "cache/hmz/files": "new, drwx------",
+    "data/hmz/chats/<root>-project/<stamp 17>/chat.jsonl": "written",
+    "data/hmz/chats/<root>-project/<stamp 17>/host.log": "new, -rw-r--r--",
+    "data/hmz/epics/<root>-project/<stamp 1>": "new, drwxr-xr-x",
+    "data/hmz/epics/<root>-project/<stamp 1>/.held": "new, -rw-------",
+    "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": "new, -rw-r--r--",
+    "data/hmz/epics/<root>-project/<stamp 1>/resume.jsonl": "new, -rw-r--r--",
+    "data/hmz/epics/<root>-project/<stamp 2>": "new, drwxr-xr-x",
+    "data/hmz/epics/<root>-project/<stamp 2>/.held": "new, -rw-------",
+    "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": "new, -rw-r--r--",
+    "data/hmz/epics/<root>-project/<stamp 2>/resume.jsonl": "new, -rw-r--r--",
+    "data/hmz/epics/<root>-project/<stamp 3>/.held": "gone",
+    "data/hmz/epics/<root>-project/<stamp 3>/epic.jsonl": "written",
+    "data/hmz/epics/<root>-project/<stamp 3>/manifest.json": "new, -rw-r--r--",
+    "data/hmz/epics/<root>-project/<stamp 4>/.held": "gone",
+    "data/hmz/epics/<root>-project/<stamp 4>/epic.jsonl": "written",
+    "data/hmz/epics/<root>-project/<stamp 4>/manifest.json": "new, -rw-r--r--",
+    "data/hmz/epics/<root>-project/<stamp 5>/epic.jsonl": "written",
+    "project/go": "new, -rw-r--r--",
+    "run/hmz/backup/own/.git/COMMIT_EDITMSG": "written",
+    "run/hmz/backup/own/.git/FETCH_HEAD": "written",
+    "run/hmz/backup/own/.git/logs/HEAD": "written",
+    "run/hmz/backup/own/.git/logs/refs/heads/main": "written",
+    "run/hmz/backup/own/.git/logs/refs/remotes/origin/main": "written",
+    "run/hmz/backup/own/.git/refs/heads/main": "written",
+    "run/hmz/backup/own/.git/refs/remotes/origin/main": "written",
+    "run/hmz/backup/own/<host>": "new, drwxr-xr-x",
+    "run/hmz/backup/own/<host>/<root>-project": "new, drwxr-xr-x",
+    "run/hmz/backup/own/<host>/<root>-project/<stamp 1>": "new, drwxr-xr-x",
+    "run/hmz/backup/own/<host>/<root>-project/<stamp 1>/epic.jsonl": "new, -rw-r--r--",
+    "run/hmz/backup/own/<host>/<root>-project/<stamp 1>/manifest.json": "new, -rw-r--r--",
+    "run/hmz/backup/own/<host>/<root>-project/<stamp 1>/resume.jsonl": "new, -rw-r--r--",
+    "run/hmz/backup/own/<host>/<root>-project/<stamp 2>": "new, drwxr-xr-x",
+    "run/hmz/backup/own/<host>/<root>-project/<stamp 2>/epic.jsonl": "new, -rw-r--r--",
+    "run/hmz/backup/own/<host>/<root>-project/<stamp 2>/manifest.json": "new, -rw-r--r--",
+    "run/hmz/backup/own/<host>/<root>-project/<stamp 2>/resume.jsonl": "new, -rw-r--r--",
+    "run/hmz/backup/own/<host>/<root>-project/<stamp 5>": "new, drwxr-xr-x",
+    "run/hmz/backup/own/<host>/<root>-project/<stamp 5>/epic.jsonl": "new, -rw-r--r--",
+    "run/hmz/backup/own/<host>/<root>-project/<stamp 5>/manifest.json": "new, -rw-r--r--",
+    "run/hmz/coganchor.json": "written",
+    "run/hmz/coganchor.sock": "srwxr-xr-x to srw-------",
+    "run/hmz/daemon.json": "gone",
+    "run/hmz/daemon.sock": "gone",
+    "run/hmz/hosts/00.json": "gone",
+    "run/hmz/hosts/01.json": "gone",
+    "run/hmz/hosts/02.json": "gone",
+    "run/hmz/hosts/03.json": "gone",
+    "run/hmz/hosts/04.json": "gone",
+    "run/hmz/hosts/05.json": "gone",
+    "run/hmz/hosts/06.json": "gone",
+    "run/hmz/hosts/07.json": "gone",
+    "run/hmz/hosts/08.json": "gone",
+    "run/hmz/hosts/09.json": "written",
+    "run/hmz/ingress.sock": "gone",
+    "srv/own.git/refs/heads/main": "written"
+   }
+  },
+  {
+   "case": "not as it was of the indexes of clones",
+   "found": {
+    "data/hmz/flowverses/more/clones/<hex 5>/.git/index": "written",
+    "data/hmz/flowverses/theirs/clones/<hex 6>/.git/index": "written",
+    "project/.git/index": "as it was",
+    "run/hmz/backup/own/.git/index": "written",
+    "run/hmz/pinned/<hex 7>/<hex 8>/.git/index": "as it was",
+    "srv/more/.git/index": "as it was",
+    "srv/theirs/.git/index": "as it was"
+   }
   }
  ],
  "files": {
@@ -1319,7 +1393,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"@local/works:carries\", \"task\": \"on with it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 1>\", \"ref\": \"works:carries\", \"picked_up\": \"<stamp 4>\", \"spent_before\": 0.0, \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [], \"params\": {\"how\": \"returns\"}, \"budget\": {\"duration\": null, \"cost\": 5.0, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 6>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"@local/works:carries\", \"task\": \"on with it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 1>\", \"ref\": \"works:carries\", \"picked_up\": \"<stamp 4>\", \"spent_before\": 0.0, \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [], \"params\": {\"how\": \"returns\"}, \"budget\": {\"duration\": null, \"cost\": 5.0, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 10>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/resume.jsonl": {
    "mode": "0o644",
@@ -1331,7 +1405,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"@local/works:carries\", \"task\": \"a new one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 2>\", \"ref\": \"works:carries\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"how\": \"returns\"}, \"budget\": {\"duration\": null, \"cost\": 5.0, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 7>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"@local/works:carries\", \"task\": \"a new one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 2>\", \"ref\": \"works:carries\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"how\": \"returns\"}, \"budget\": {\"duration\": null, \"cost\": 5.0, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 11>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 2>/resume.jsonl": {
    "mode": "0o644",
@@ -1357,10 +1431,10 @@
    "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"@local/works:works\", \"task\": \"raises\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"Yhk4NvPvWKCnqIk9g9QCow\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Heir4\"}], \"envs\": [], \"params\": {\"how\": \"raises\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
   },
-  "data/hmz/flowverses/more/clones/<hex 8>/.git/index": {
+  "data/hmz/flowverses/more/clones/<hex 5>/.git/index": {
    "bytes": 489
   },
-  "data/hmz/flowverses/theirs/clones/<hex 9>/.git/index": {
+  "data/hmz/flowverses/theirs/clones/<hex 6>/.git/index": {
    "bytes": 579
   }
  },
@@ -1369,7 +1443,7 @@
    "records": [
     {
      "client": "c1",
-     "epoch": "<hex 5>",
+     "epoch": "<hex 9>",
      "kind": "cli",
      "name": "test",
      "pid": "<int>",

@@ -29,24 +29,29 @@
     "data/hmz/epics/<root>-project/<stamp 2>/host.log": "new, -rw-r--r--",
     "run/hmz/daemon.json": "gone",
     "run/hmz/daemon.sock": "gone",
-    "run/hmz/hosts/<hex 10>.json": "gone",
-    "run/hmz/hosts/<hex 11>.json": "gone",
-    "run/hmz/hosts/<hex 2>.json": "gone",
-    "run/hmz/hosts/<hex 3>.json": "gone",
-    "run/hmz/hosts/<hex 4>.json": "gone",
-    "run/hmz/hosts/<hex 5>.json": "gone",
-    "run/hmz/hosts/<hex 6>.json": "gone",
-    "run/hmz/hosts/<hex 7>.json": "gone",
-    "run/hmz/hosts/<hex 8>.json": "gone",
-    "run/hmz/hosts/<hex 9>.json": "gone",
+    "run/hmz/hosts/00.json": "gone",
+    "run/hmz/hosts/01.json": "gone",
+    "run/hmz/hosts/02.json": "gone",
+    "run/hmz/hosts/03.json": "gone",
+    "run/hmz/hosts/04.json": "gone",
+    "run/hmz/hosts/05.json": "gone",
+    "run/hmz/hosts/06.json": "gone",
+    "run/hmz/hosts/07.json": "gone",
+    "run/hmz/hosts/08.json": "gone",
+    "run/hmz/hosts/09.json": "gone",
     "run/hmz/ingress.sock": "gone"
    }
   },
   {
    "case": "not as it was of the indexes of clones",
    "found": {
-    "data/hmz/flowverses/more/clones/<hex 12>/.git/index": "written",
-    "data/hmz/flowverses/theirs/clones/<hex 13>/.git/index": "written"
+    "data/hmz/flowverses/more/clones/<hex 2>/.git/index": "written",
+    "data/hmz/flowverses/theirs/clones/<hex 3>/.git/index": "written",
+    "project/.git/index": "as it was",
+    "run/hmz/backup/own/.git/index": "as it was",
+    "run/hmz/pinned/<hex 4>/<hex 5>/.git/index": "as it was",
+    "srv/more/.git/index": "as it was",
+    "srv/theirs/.git/index": "as it was"
    }
   }
  ],
@@ -67,10 +72,10 @@
    "mode": "0o644",
    "text": "the runner running this died\n"
   },
-  "data/hmz/flowverses/more/clones/<hex 12>/.git/index": {
+  "data/hmz/flowverses/more/clones/<hex 2>/.git/index": {
    "bytes": 489
   },
-  "data/hmz/flowverses/theirs/clones/<hex 13>/.git/index": {
+  "data/hmz/flowverses/theirs/clones/<hex 3>/.git/index": {
    "bytes": 579
   }
  },
