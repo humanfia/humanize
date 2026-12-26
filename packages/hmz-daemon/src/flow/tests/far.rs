@@ -172,7 +172,8 @@ async fn what_a_worker_there_prints_as_it_loads_its_flow_is_not_told_again() {
         from.says("flows.output", said);
         Ok(json!({"params": {}}))
     });
-    let ran = bench.runs_with(wire, |wire: Wire| async move {
+    let running = bench.flowing().await.unwrap();
+    let ran = bench.drives(running.clone(), wire, |wire: Wire| async move {
         is_called.store(true, Ordering::Relaxed);
         let call = wire.begins(&spec).await?;
         prints("late\nno GPU here\nfar up\n");
@@ -180,17 +181,15 @@ async fn what_a_worker_there_prints_as_it_loads_its_flow_is_not_told_again() {
         Ok(json!({"value": null}))
     });
     let quiet = Duration::from_millis(200);
-    let is_quiet = async || {
-        until("it is waited for", || bench.clock.is_waited(quiet)).await;
-        bench.passes(0).await;
-    };
+    let is_waited = || until("more is waited for", || bench.clock.is_waited(quiet));
+    let heard = || running.reloads.get().map_or(0, |one| one.heard());
     let comes = async {
-        is_quiet().await;
+        is_waited().await;
         prints("late\nby this one\n");
+        until("all is heard", || heard() == 4).await;
         // Heard before that is over, it is waited for once more.
-        tokio::time::sleep(Duration::from_millis(200)).await;
         bench.clock.passes(quiet);
-        is_quiet().await;
+        is_waited().await;
         assert!(!is_called.load(Ordering::Relaxed));
         bench.clock.passes(quiet);
         std::future::pending::<()>().await;
@@ -201,8 +200,10 @@ async fn what_a_worker_there_prints_as_it_loads_its_flow_is_not_told_again() {
     };
     let printed = bench.told.all().into_iter();
     let printed = printed.filter(|one| one.0 == "printed").map(|one| one.1);
-    let heard: Vec<_> = printed.collect();
-    assert_eq!(heard, ["late", "no GPU here", "far up"]);
+    assert_eq!(
+        printed.collect::<Vec<_>>(),
+        ["late", "no GPU here", "far up"]
+    );
 }
 
 /// REQ-DAEMON-017: two flows whose files are the same are two directories there.
