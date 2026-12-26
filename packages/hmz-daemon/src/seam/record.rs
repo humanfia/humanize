@@ -44,6 +44,12 @@ pub trait Record: Send + Sync {
     /// The directory it is kept in, whose name is the epic's or the chat's.
     fn path(&self) -> &Path;
 
+    /// The file its lines are written to: the epic's or the chat's own, or a called flow's. Its
+    /// directory where they are written nowhere.
+    fn file(&self) -> PathBuf {
+        self.path().to_owned()
+    }
+
     /// Appends one line. `said` follows `event` and `at` in the order given.
     fn write(&self, event: &str, said: Map<String, Value>) -> io::Result<()>;
 

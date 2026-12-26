@@ -169,18 +169,21 @@ impl Chatting for Chat {
                 state.agent = wanted;
             }
         }
-        if let Some(prefer) = change.prefer {
-            said.insert("prefer".into(), json!(prefer));
-            state.prefer = Some(prefer);
-        }
         let unsaid = state.unsaid.contains("permission");
         let permission = change.permission;
         if let Some(permission) = permission.filter(|one| unsaid || *one != state.permission) {
             said.insert("permission".into(), json!(permission));
             state.permission = permission;
         }
-        self.says(state, said)
-            .map_err(|why| Failure::refused(409, why))
+        let refused = |why| Failure::refused(409, why);
+        self.says(&mut state, said).map_err(refused)?;
+        // On a line of its own, and only once it is held to the permission asked for with it.
+        let Some(prefer) = change.prefer else {
+            return Ok(());
+        };
+        let said = Map::from_iter([("prefer".to_owned(), json!(prefer))]);
+        state.prefer = Some(prefer);
+        self.says(&mut state, said).map_err(refused)
     }
 
     async fn relocate(&self, env: &str, permission: Option<&str>) -> Result<String, Failure> {

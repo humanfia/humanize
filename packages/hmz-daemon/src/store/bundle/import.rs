@@ -15,7 +15,7 @@ use serde_json::Value;
 use tar::EntryType;
 
 use super::EXTENSION;
-use super::staging::{Arriving, Member, Refused, one, places, unread, unwalked};
+use super::staging::{Arriving, Member, Refused, one, places, unfilled, unread, unwalked};
 use crate::epic::{CHATTED, JOURNAL, MANIFEST, loads, why_not};
 use crate::places::Places;
 use crate::store::artifacts::{ARTIFACTS, MOST, MOST_BYTES, MOST_TOTAL, hashed, is_digest};
@@ -105,7 +105,7 @@ pub fn placed(places_: &Places, epic: &Path, origin: &str) -> Result<PathBuf, Re
                 Member::Directory => std::fs::create_dir_all(to),
                 _ => std::fs::copy(&from, to).map(|_| ()),
             };
-            copied.map_err(|why| unread(&name, &why, &from))?;
+            copied.map_err(|why| unfilled(&name, &why, &from))?;
         }
         Ok(())
     })
@@ -113,7 +113,7 @@ pub fn placed(places_: &Places, epic: &Path, origin: &str) -> Result<PathBuf, Re
 
 fn unreadable(source: &str, why: &io::Error, at: &Path) -> String {
     match why.raw_os_error() {
-        Some(_) => unread(source, why, at),
+        Some(_) => unfilled(source, why, at),
         None => format!("{source} is not a bundle Humanize can read: {why}"),
     }
 }
