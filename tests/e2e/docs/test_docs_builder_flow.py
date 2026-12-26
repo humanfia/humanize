@@ -56,7 +56,7 @@ async def tidy_once(task: str, coder: Agent) -> str:
 '''
 
 #: The same flow without a positional task parameter.
-_WRONG = _TIDY.replace("task: str, ", "", 1)
+_WRONG = _TIDY.replace("task: str, ", "*, ", 1)
 
 #: What the agent says when told the task, and when told to read it again.
 _SAYS = {
@@ -129,7 +129,8 @@ def test_the_flow_runs_by_its_name(world: World) -> None:
 
 def test_a_flow_written_wrong_is_refused_saying_why(world: World) -> None:
     _written(world, _WRONG)
-    shots.cli(_exec("@local/tidy:main"), f"{_PAGE}-wrong", status=2)
+    said = shots.cli(_exec("@local/tidy:main"), f"{_PAGE}-wrong", status=2)
+    assert "a flow takes the task as its first argument" in " ".join(said.split())
 
 
 def test_the_app_offers_both_flows_and_asks_what_one_declares(world: World) -> None:
