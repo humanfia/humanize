@@ -971,6 +971,21 @@ fn req_coganchor_015_a_callback_is_given_up_with_its_connection() {
         answers(&mut client, &asked, json!({"result": {}}));
     }
 
+    // However much was sent ahead of its closing.
+    let mut five = called_back(&said);
+    let long = |of: &str| of.repeat(FLOW_CALLBACK_MAX_BYTES);
+    let sent = ["a", "b", "c"].map(long);
+    five.write_all(format!("{}\n", sent.join("\n")).as_bytes())
+        .unwrap();
+    drop(five);
+    for line in sent {
+        let asked = heard(&mut client, "flows.callback");
+        assert!(asked["params"]["line"] == line, "{}", asked["id"]);
+        let given_up = heard(&mut client, "session.cancel");
+        assert_eq!(given_up["params"], json!({"id": asked["id"]}), "{given_up}");
+        answers(&mut client, &asked, json!({"result": {}}));
+    }
+
     std::thread::sleep(Duration::from_millis(500));
     client.told.clear();
     client.ok("fence.able", json!({}));

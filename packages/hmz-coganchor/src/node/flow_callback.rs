@@ -2,13 +2,16 @@
 //! the control channel, and what that is answered written back.
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, Interest};
 use tokio::net::UnixStream;
 use tokio::net::unix::OwnedReadHalf;
 
 use crate::net::lines::CANCEL;
 use crate::node::control::{Caller, Notify};
 use crate::node::flow::FLOW_CALLBACK_MAX_BYTES;
+
+/// How often a connection with more to read than is kept of it is looked at for having closed.
+const LOOKING: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// Serve one connection to a flow worker's isolated callback socket `s`.
 ///
@@ -157,14 +160,19 @@ impl Lines {
         }
     }
 
-    /// Waits for the other end to close the connection. One that sent more than a line may hold
-    /// behind the line that waits is not seen to close before that is answered.
+    /// Waits for the other end to close the connection, whatever it sent before that. No more of
+    /// it is kept than a line may hold: the rest stays with the socket.
     async fn closes(&mut self) {
         while !self.ended {
-            if self.ahead.len() > FLOW_CALLBACK_MAX_BYTES + 1 {
-                return std::future::pending().await;
+            if self.ahead.len() <= FLOW_CALLBACK_MAX_BYTES + 1 {
+                self.more().await;
+                continue;
             }
-            self.more().await;
+            // It says so at once also where nothing but what is not read yet is new.
+            match self.from.ready(Interest::READABLE).await {
+                Ok(ready) if !ready.is_read_closed() => tokio::time::sleep(LOOKING).await,
+                _ => return,
+            }
         }
     }
 }
