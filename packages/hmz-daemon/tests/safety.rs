@@ -226,7 +226,7 @@ fn hosts_env_write_writes_nothing_with_no_epic_going() {
     }
 }
 
-/// REQ-DAEMON-001: a declared method this daemon does not carry out says so, and never answers
+/// REQ-DAEMON-001: what a declared method does not carry out yet it says so of, and never answers
 /// as though it had. Each leaves this list with the change that implements it.
 #[test]
 fn req_daemon_001_an_unfinished_method_is_refused() {
@@ -234,10 +234,10 @@ fn req_daemon_001_an_unfinished_method_is_refused() {
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
     for (method, params) in [
-        ("btw.list", json!({"workspace": env.workspace})),
+        ("chat.get", json!({"chat": "none", "trace": true})),
         (
-            "btw.leave",
-            json!({"workspace": env.workspace, "aside": "b1"}),
+            "chat.harness.get",
+            json!({"workspace": env.workspace, "harness": "claude", "session": "s", "trace": true}),
         ),
     ] {
         let said = client.call(method, params);

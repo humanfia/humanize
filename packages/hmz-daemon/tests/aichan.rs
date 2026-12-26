@@ -257,6 +257,41 @@ fn req_daemon_001_a_conversation_said_wrongly_is_refused() {
     );
 }
 
+/// REQ-DAEMON-001: a conversation is titled with the first line of what began it, whichever
+/// character ends that line.
+#[test]
+fn req_daemon_001_a_conversation_is_titled_with_its_first_line() {
+    let home = Home::new();
+    for task in ["one\rtwo", "\u{2028} one \u{2028}two", "one\u{85}two"] {
+        made(&home, json!({ "task": task }));
+        assert_eq!(listed(&home)[0]["title"], json!("one"), "{task:?}");
+    }
+}
+
+/// REQ-DAEMON-001: what cannot be written down is a failure of the daemon's own, and is not
+/// answered as though it were done.
+#[test]
+fn req_daemon_001_a_conversation_that_cannot_be_written_down_is_a_failure() {
+    let home = Home::new();
+    let one = made(&home, json!({"task": "hello"}));
+    let at = PathBuf::from(&one.chat.workspace);
+    let kept = at.join("conversations.yaml");
+    let said = std::fs::read(&kept).unwrap();
+    std::fs::write(&kept, "{").unwrap();
+    let given = json!({"scope": "daemon", "task": "two", "nous": "talker/m"});
+    let refusal = refused(&home.client().call("aichan.create", given));
+    assert_eq!(refusal.0, -32603, "{refusal:?}");
+    let why = "The conversation cannot be written down: ";
+    assert!(refusal.1.contains(why), "{refusal:?}");
+    std::fs::write(&kept, &said).unwrap();
+    std::fs::write(at.join("forgotten.yaml"), "{").unwrap();
+    let refusal = refused(&home.client().call("aichan.forget", json!({"id": one.id})));
+    assert_eq!(refusal.0, -32603, "{refusal:?}");
+    let why = "It cannot be forgotten: ";
+    assert!(refusal.1.contains(why), "{refusal:?}");
+    assert_eq!(std::fs::read(&kept).unwrap(), said);
+}
+
 /// REQ-DAEMON-001: nothing but bubblewrap keeps her harness from the daemon's own socket, so a
 /// machine set to Landlock refuses her.
 #[test]

@@ -91,6 +91,8 @@ Run `hmz service install` to write and start a user service. The service runs `h
 
 Hosts, and their runs, go on when the service restarts or you uninstall it, and the next daemon takes them over.
 
+On Linux, if `hmz serve` is killed outright, its connectors end with it and leave their ports to the next one. **An `hmz-connector` with file capabilities is the exception**, such as one given `setcap cap_net_bind_service=+ep` to listen on a port below 1024, and so is one with a set-user-ID bit. End it yourself with `kill`, or it keeps its port.
+
 **If 0.5.0-beta.1 or earlier installed the service, uninstall it and install it again**, on Linux and macOS. It recorded no `PATH`, so it may not find [`hmz-connector`](install.md#install-the-connector), and then opens no listener. On Linux, let runs finish first: the older service stops its hosts when it stops.
 
 ```sh
@@ -154,10 +156,11 @@ The new `hmz` looks for the daemon in a different directory. It can offer to mig
 Epics running on this machine keep hmz <old> until they end; the daemon (pid <pid>) moves to hmz <new> once it restarts
 ```
 
-Until it restarts, the old daemon can still start new epics on its existing hosts. Only the new daemon checks each host's release before giving it new work.
+**Restart a daemon or an `hmz serve` that still runs from an earlier release**: replacing the files of `hmz` changes neither. Until it restarts, the old daemon can still start new epics on its existing hosts. Only the new daemon checks each host's release before giving it new work.
 
 - An on-demand daemon steps aside once no interface is connected and it holds no Ai-chan conversation.
-- If you run `hmz serve` in a terminal or use the login service, restart the daemon to switch versions. Its hosts keep running.
+- If you run `hmz serve` in a terminal, press <kbd>ctrl+c</kbd> and run it again. If it was watching a daemon that already ran, stop that one too, with `kill <pid>`. The hosts keep running.
+- If you use the login service, run `hmz service uninstall` and `hmz service install`, which restarts `hmz serve` as well as the daemon. Its hosts keep running.
 - If 0.5.0-beta.1 or earlier installed your login service, [install it again](#run-it-at-login). On Linux, let runs finish first: the older service stops its hosts.
 
 If the new `hmz` reaches a 0.4.0 daemon, the daemon refuses the newer protocol (error 426). `hmz tui` exits with status 1 and prints this message. Commands declared to exit with status 3 when the daemon cannot be reached, such as `hmz workspace list`, exit with status 3 and print it prefixed with their name; others exit with status 1.

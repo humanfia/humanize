@@ -207,6 +207,8 @@ struct RpcClient {
     reader: BufReader<UnixStream>,
     writer: UnixStream,
     next: u64,
+    /// Every notification heard, in order.
+    told: Vec<Value>,
 }
 
 impl RpcClient {
@@ -220,7 +222,24 @@ impl RpcClient {
             reader: BufReader::new(stream),
             writer,
             next: 1,
+            told: Vec::new(),
         }
+    }
+
+    fn hear(&mut self) -> Value {
+        let mut said = String::new();
+        assert!(self.reader.read_line(&mut said).unwrap() > 0, "closed");
+        serde_json::from_str(&said).unwrap()
+    }
+
+    /// What was told of a subscription so far, and until it tells `last`.
+    fn told_until(&mut self, sub: &str, last: &str) -> Vec<Value> {
+        let of = |one: &&Value| one["params"]["sub"] == sub;
+        while !self.told.iter().filter(of).any(|one| one["method"] == last) {
+            let said = self.hear();
+            self.told.push(said);
+        }
+        self.told.iter().filter(of).cloned().collect()
     }
 
     fn hello(&mut self) -> Value {
@@ -242,12 +261,11 @@ impl RpcClient {
             .unwrap();
         self.writer.flush().unwrap();
         loop {
-            let mut said = String::new();
-            assert!(self.reader.read_line(&mut said).unwrap() > 0, "closed");
-            let said: Value = serde_json::from_str(&said).unwrap();
+            let said = self.hear();
             if said.get("id") == Some(&json!(id)) {
                 return said;
             }
+            self.told.push(said);
         }
     }
 
@@ -461,4 +479,55 @@ fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callbac
 
     client.ok("anchors.close", json!({"anchor": anc_handle}));
     client.ok("callbacks.close", json!({"callbacks": cb_handle}));
+}
+
+// REQ-COGANCHOR-012: `flows.exited` is the last notification of a flow, and its only one of that,
+// whether the flow was stopped or ended by itself.
+#[test]
+fn req_coganchor_012_a_flow_exits_once_however_it_ends() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+
+    let mut cases = vec![
+        ("echo up; exec sleep 600", true, json!({"signal": 9})),
+        ("echo up; exit 3", false, json!({"exit_code": 3})),
+    ];
+    if cfg!(target_os = "linux") {
+        // What left its process group holds its output open past its end.
+        let left = "setsid sleep 20 & echo up; exec sleep 600";
+        cases.push((left, true, json!({"signal": 9})));
+    }
+    for (does, stopped, how) in cases {
+        let flow = client.ok(
+            "flows.start",
+            json!({
+                "target": "local",
+                "argv": ["/bin/sh", "-c", does],
+                "fence": {"rules": [], "online": true},
+                "callbacks": callbacks,
+            }),
+        );
+        let sub = flow["sub"].as_str().unwrap().to_owned();
+        client.told_until(&sub, "flows.output");
+        if stopped {
+            client.ok("flows.stop", json!({"flow": flow["flow"]}));
+        }
+        client.told_until(&sub, "flows.exited");
+        let again = client.call("flows.stop", json!({"flow": flow["flow"]}));
+        assert_eq!(again["error"]["code"], 404, "{does}: {again}");
+        std::thread::sleep(Duration::from_millis(300));
+        client.ok("fence.able", json!({}));
+
+        let told = client.told_until(&sub, "flows.exited");
+        let exited = |one: &&Value| one["method"] == "flows.exited";
+        assert_eq!(told.iter().filter(exited).count(), 1, "{does}: {told:?}");
+        let mut last = told.last().unwrap()["params"].clone();
+        last.as_object_mut().unwrap().remove("sub");
+        assert_eq!(last, how, "{does}");
+    }
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }

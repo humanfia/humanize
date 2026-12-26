@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use self::talker::Talker;
 use super::lines::NATIVE;
 use super::questions::chosen;
-use super::runs::{Driven, Starting};
+use super::runs::{Driven, Run, Starting};
 use super::{Done, Host, No, State, members};
 use crate::aichan::role;
 use crate::chat::{self, FOLDED, Kind, RESERVED};
@@ -232,7 +232,6 @@ impl Host {
         };
         let mut line = typed.trim();
         let first = said.get("first").and_then(Value::as_object);
-        let wanted = first.map(|one| self.spelled(one));
         let (number, chat, standing) = {
             let mut state = lock(&self.state);
             let (number, chat) = state.chatting()?;
@@ -240,11 +239,12 @@ impl Host {
             // Whether it stands by, carried on with nothing said: what is said now carries it
             // on.
             let standing = run.started.get("task") == Some(&json!("")) && !run.spoken;
-            if let Some(wanted) = &wanted {
+            let elsewhere = first.is_some_and(|one| self.is_another(one, run));
+            if first.is_some() {
                 // The message that carries on a chat standing by, handed here by `chat.start`:
                 // once, and as that start set it.
                 state.stands_by(&chat)?;
-                if *wanted != chat.agent() {
+                if elsewhere {
                     // Another agent's to go on with: this host ends as it was, for a new one.
                     line = "";
                 }
@@ -400,14 +400,14 @@ impl Host {
         let env =
             chat::env_spec(&self.places, said.get("env")).map_err(|why| No::with(400, why))?;
         let first = said.get("first").and_then(Value::as_object);
-        let wanted = first.map(|one| self.spelled(one));
-        let chat = {
+        let (chat, elsewhere) = {
             let state = lock(&self.state);
             let chat = state.chatting()?.1;
             if first.is_some() {
                 state.stands_by(&chat)?;
             }
-            chat
+            let mut held = first.zip(state.going()).into_iter();
+            (chat, held.any(|(one, run)| self.is_another(one, run)))
         };
         if chat.permission().is_none() {
             let why = "an Ai-chan conversation works where it was made";
@@ -419,7 +419,7 @@ impl Host {
         }
         // A chat carried on here is moved before what it is carried on with is set: by another
         // agent, another host carries it on, and opens the environment itself.
-        if wanted.is_some_and(|one| one != chat.agent()) {
+        if elsewhere {
             return Ok(members(json!({ "env": env })));
         }
         let permission = first.and_then(|one| text(one, "permission"));
@@ -455,13 +455,12 @@ impl Host {
         ))
     }
 
-    /// The agent a start names, as a chat spells the one it goes on with.
-    fn spelled(&self, first: &Map<String, Value>) -> String {
-        let said = text(first, "agent").unwrap_or("");
-        let read = chat::assistant(&self.places, said);
-        read.map_or(said.to_owned(), |one| {
-            one.recorded(chat::ASSISTANT, "").spec()
-        })
+    /// Whether a start names another agent than the chat held here was started at or is changed to.
+    fn is_another(&self, first: &Map<String, Value>, held: &Run) -> bool {
+        let wanted = text(first, "agent").unwrap_or("");
+        let held = held.started["agents"]["assistant"].as_str().unwrap_or("");
+        let of = |said: &str| chat::told_by(&self.places, said);
+        of(wanted) != of(held)
     }
 
     /// The flows on offer in this workspace, each with what it is about.

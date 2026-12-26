@@ -41,10 +41,13 @@ fn beside(one: &Placement, other: &Placement) -> bool {
 }
 
 impl Driver {
+    /// The sessions it may fork: its own, and for a copy those of whichever it is a copy of.
     fn sessions(&self) -> Vec<Arc<Talk>> {
-        let open = lock(&self.open);
-        let open = open.iter().flatten().filter_map(Weak::upgrade);
-        open.collect()
+        let all = |open: &Vec<Weak<Talk>>| open.iter().filter_map(Weak::upgrade).collect();
+        if self.who.how.copies {
+            return all(&lock(&self.who.harnesses.open));
+        }
+        lock(&self.open).as_ref().map(all).unwrap_or_default()
     }
 
     /// The conversation a fork of a session goes on from, where there can be one there.
@@ -190,6 +193,7 @@ impl AgentDriver for Driver {
                 .map_or(String::new(), |one| super::said(&one.join(&harness))),
             placement: Some(opening.placement.clone()),
             harness: String::new(),
+            permission: Some(opening.permission.clone()),
         };
         let watch = opening.watch.clone();
         let talk = Talk::new(self.who.clone(), opening, of);
@@ -201,6 +205,11 @@ impl AgentDriver for Driver {
         if held.is_none() {
             talk.current().close().await;
             return Err(closed());
+        }
+        {
+            let mut open = lock(&self.who.harnesses.open);
+            open.retain(|one| one.strong_count() > 0);
+            open.push(Arc::downgrade(&talk));
         }
         let session: Arc<dyn AgentSession> = talk;
         watch.opened(&session, &about);

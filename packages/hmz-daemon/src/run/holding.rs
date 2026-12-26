@@ -79,7 +79,7 @@ async fn unfenced(
     } else {
         machines.config(&spec.driver, &spec.provider)?.clone()
     };
-    checks.unfenced(&spec.driver, &config).await
+    checks.unfenced(&spec.driver, &spec.provider, &config).await
 }
 
 /// Where the sessions of a run given these environments may work.

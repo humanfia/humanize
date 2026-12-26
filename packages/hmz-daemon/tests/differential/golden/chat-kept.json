@@ -682,11 +682,11 @@
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
   },
   "data/hmz/chats/<root>-project/<stamp 2>/chat.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter\"}]}\n{\"event\": \"set\", \"permission\": \"read-only\", \"at\": \"<time>\"}\n{\"event\": \"usage\", \"cost\": 1.25, \"output_tokens\": 1234567, \"seconds\": <float>, \"at\": \"<time>\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
   },
   "data/hmz/chats/<root>-project/<stamp 3>/chat.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"Fix the build,\\nplease\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter\"}]}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"title\": \"The build\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"title\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": true}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": false}\n{\"event\": \"set\", \"at\": \"<time>\", \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-opus-4-5\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"Otter\"}]}\n"
   }
  },

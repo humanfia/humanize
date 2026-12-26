@@ -127,11 +127,6 @@ impl Ask {
     }
 }
 
-/// Declared in `openrpc.json` and not carried out yet: said, never answered as though done.
-async fn unfinished(ask: Ask) -> RpcResult {
-    Err(RpcError::unfinished(&ask.method))
-}
-
 /// Every method served, by name.
 pub fn served() -> &'static HashMap<&'static str, Handler> {
     static SERVED: OnceLock<HashMap<&'static str, Handler>> = OnceLock::new();
