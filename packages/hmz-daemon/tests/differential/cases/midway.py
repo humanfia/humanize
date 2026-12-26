@@ -61,16 +61,20 @@ class Verdict(BaseModel):
 
 
 @flow(agents=Agents, envs=Envs)
+async def piece(task, *, agents, envs, params, ctx):
+    """A piece of a part, with a turn open."""
+    return await agents.worker.run("hold", session=await agents.worker.spawn())
+
+
+@flow(agents=Agents, envs=Envs)
 async def part(task, *, agents, envs, params, ctx):
-    """A part of it, with a turn open and somebody asked."""
+    """A part of it, with somebody asked as a piece of it is done."""
     ctx.progress(1.5)
     where = await agents.human.spawn(face=Face.html("<!doctype html><p>é", title="Review"))
-    asks = agents.human.run(
-        "Merge?", session=where, output_schema=Verdict, context=[Code(text="x = 1")]
-    )
-    session = await agents.worker.spawn()
-    open_turn = agents.worker.run("hold", session=session)
-    return [str(one) for one in await asyncio.gather(asks, open_turn)]
+    code = Code(text="x = 1", language="python")
+    asks = agents.human.run("Merge?", session=where, output_schema=Verdict, context=[code])
+    mine = piece(task, agents=agents, envs=envs, params=params)
+    return [str(one) for one in await asyncio.gather(asks, mine)]
 
 
 @flow(agents=Agents, envs=Envs)
@@ -112,6 +116,10 @@ name = "watched"
 [entries.watched]
 function = "__init__:watched"
 description = "Hands on from one agent to another, and calls its part."
+
+[entries.piece]
+function = "__init__:piece"
+description = "A piece of a part, with a turn open."
 
 [entries.heeds]
 function = "__init__:heeds"
@@ -246,6 +254,25 @@ def as_it_stops(on: Side) -> None:
     client.call("epic.stop", sub=sub)
     client.call("epic.start", **given)
     (on.project / "over").touch()
+    client.until(ended)
+    rests(client, sub)
+
+
+@case(drives=True)
+def given_as_it_stops(on: Side) -> None:
+    """A line its agent was given and has not taken, as the epic is stopped."""
+    on.program("claude", talker())
+    flows(on)
+    client = on.start()
+    sub = attached(client, str(on.project))
+    client.call(
+        "epic.start", sub=sub, flow="./watched:piece", task="it",
+        agents={"scout": AGENT, "worker": AGENT}, budget={"duration": 60},
+    )  # fmt: skip
+    client.until(lambda one: one["type"] == "event" and one["text"] == "working")
+    client.call("epic.say", sub=sub, text="for now")
+    client.until(lambda one: one["type"] == "waiting" and one["given"])
+    client.call("epic.stop", sub=sub)
     client.until(ended)
     rests(client, sub)
 
