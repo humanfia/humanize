@@ -60,7 +60,8 @@ pub async fn line(target: &Target, args: Vec<OsString>) -> Result<Vec<OsString>,
 pub struct Pool {
     machines: Mutex<HashMap<String, Arc<Pooled>>>,
     /// Canonical `(kind, machine_id, uid)` index so distinct target routes resolving to the
-    /// same machine and OS user share a single pooled control channel.
+    /// same machine and OS user share a single pooled control channel: but `tcp://` ones, each
+    /// of which leads to an anchor of its owner's.
     canonical: Mutex<HashMap<(String, String, u64), Arc<Pooled>>>,
     /// How long a channel nothing holds is kept before it is ended.
     keep: Duration,
@@ -70,7 +71,7 @@ pub struct Pool {
 #[derive(Default)]
 struct Pooled {
     /// Held while the channel is opened.
-    opening: tokio::sync::Mutex<()>,
+    opening: Arc<tokio::sync::Mutex<()>>,
     channel: Mutex<Option<Arc<Channel>>>,
 }
 
@@ -214,7 +215,7 @@ impl Pool {
     ) -> Result<Held, Fault> {
         let spelled = machine(target);
         let key = format!("{} {spelled}", kind.name());
-        self.lent(key, spelled, kind, ice_servers, || async {
+        self.lent(key, spelled, kind, true, ice_servers, || async {
             let args = if kind == Kind::Node {
                 ["attach", "node", "--cap", "work,harness,flow"]
                     .map(OsString::from)
@@ -237,7 +238,7 @@ impl Pool {
     }
 
     /// The channel to the anchor listening at the `tcp://` target `target` under the secret
-    /// `token`.
+    /// `token`: that one's own, as it serves what its owner exported and no other does.
     async fn dialled(
         &self,
         target: &Target,
@@ -247,7 +248,7 @@ impl Pool {
         let keyed = hex::encode(Sha256::digest(token.as_bytes()));
         let spelled = target.describe();
         let key = format!("anchor {spelled} {keyed}");
-        self.lent(key, spelled, Kind::Anchor, ice_servers, || async {
+        self.lent(key, spelled, Kind::Anchor, false, ice_servers, || async {
             Ok(Reach::Dialled {
                 host: target.host.clone(),
                 port: target.port.unwrap_or(0),
@@ -257,11 +258,14 @@ impl Pool {
         .await
     }
 
+    /// The channel the route `key` has, opened by `reach` where it has none. One that `merges`
+    /// is shared by every such route to the same machine and user.
     async fn lent<F, R>(
         &self,
         key: String,
         spelled: String,
         kind: Kind,
+        merges: bool,
         ice_servers: &[Value],
         reach: F,
     ) -> Result<Held, Fault>
@@ -269,15 +273,17 @@ impl Pool {
         F: FnOnce() -> R,
         R: Future<Output = Result<Reach, Fault>>,
     {
-        let pooled = {
-            let mut machines = locked(&self.machines);
-            // A place nothing is opening and no channel is in is let go.
-            machines.retain(|_, pooled| {
-                Arc::strong_count(pooled) > 1 || locked(&pooled.channel).is_some()
-            });
-            Arc::clone(machines.entry(key.clone()).or_default())
+        let mut pooled = self.place(&key);
+        let _opening = loop {
+            let opening = Arc::clone(&pooled.opening).lock_owned().await;
+            // The route may have been given another place while this waited for that one, which
+            // is by now the place of a route to another machine.
+            let now = self.place(&key);
+            if Arc::ptr_eq(&now, &pooled) {
+                break opening;
+            }
+            pooled = now;
         };
-        let _opening = pooled.opening.lock().await;
         if let Some(channel) = locked(&pooled.channel).as_ref()
             && !channel.node.is_ended()
         {
@@ -285,8 +291,9 @@ impl Pool {
         }
         let local = spelled == "local";
         let node = Node::open(spelled, local, reach().await?).await?;
-        let canon_key =
-            identity_of(&node.hello).map(|(mid, uid)| (kind.name().to_owned(), mid, uid));
+        let canon_key = identity_of(&node.hello)
+            .filter(|_| merges)
+            .map(|(mid, uid)| (kind.name().to_owned(), mid, uid));
         // Deduplicate by canonical (kind, machine_id, uid) before configuring: if another route
         // already holds a live pooled channel to the same machine and OS user, merge onto it.
         if let Some(ref canon_key) = canon_key
@@ -349,6 +356,15 @@ impl Pool {
         });
         *locked(&pooled.channel) = Some(Arc::clone(&channel));
         Ok(channel.lend())
+    }
+
+    /// The place the route `key` has, or one made for it.
+    fn place(&self, key: &str) -> Arc<Pooled> {
+        let mut machines = locked(&self.machines);
+        // A place nothing is opening and no channel is in is let go.
+        machines
+            .retain(|_, pooled| Arc::strong_count(pooled) > 1 || locked(&pooled.channel).is_some());
+        Arc::clone(machines.entry(key.to_owned()).or_default())
     }
 
     /// The place to keep a channel the route `key` opened: `pooled`, the one it had, where no
