@@ -35,8 +35,7 @@ pub struct Declaring {
     pub flows: Arc<dyn Flows>,
     pub workspace: PathBuf,
     pub clock: Arc<dyn Clock>,
-    /// What holds the workers of a process that is not ended with its process group.
-    pub questions: Option<Arc<Questions>>,
+    pub questions: Arc<Questions>,
 }
 
 /// What a worker that runs no flow may ask: what its flows refer to as they are loaded.
@@ -77,8 +76,9 @@ pub fn reads<T: DeserializeOwned>(method: &str, said: Value) -> Result<T, Failur
 }
 
 impl Declaring {
-    /// Asks questions of a worker started for them, one after another until one is refused. It
-    /// ends once it answered, is out of time, or is not waited for any more.
+    /// Asks questions of a worker started for them, one after another until one is refused. It is
+    /// told to stop once it answered, is out of time, is not waited for any more, or the questions
+    /// of this process are over.
     async fn asks(
         &self,
         flow: &Found,
@@ -89,6 +89,12 @@ impl Declaring {
         let (flow, questions) = (flow.clone(), self.questions.clone());
         let (mut tells, told) = oneshot::channel();
         let asking = async move {
+            let is_over = || failure(ErrorKind::Cancelled, "The daemon is stopping.");
+            // Until the worker is gone.
+            let Some(_held) = questions.hold() else {
+                let _ = tells.send(Err(is_over()));
+                return;
+            };
             let talk = Talk::new();
             let prints = Arc::new(|line: &str| eprintln!("{line}"));
             let places = installed.places.clone();
@@ -98,7 +104,6 @@ impl Declaring {
                 (&places, clock.clone()),
                 (talk.clone(), Arc::new(Loading(installed))),
                 prints,
-                questions,
             );
             let worker = match worker.await {
                 Ok(worker) => worker,
@@ -131,6 +136,7 @@ impl Declaring {
             let said = tokio::select! {
                 said = answers => said,
                 () = tells.closed() => Err(failure(ErrorKind::Cancelled, "Nobody waits for it.")),
+                () = questions.over() => Err(is_over()),
             };
             // What its flow started may keep it from going for long.
             let _ = tells.send(said);

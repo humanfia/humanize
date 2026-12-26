@@ -166,32 +166,41 @@ pub fn kept(under: &Path, url: &str, commit: &str) -> Option<PathBuf> {
 
 /// A checkout of a repository at the commit `of` is at now, kept under `under` and made once.
 pub fn pinned(under: &Path, url: &str, of: Option<&str>) -> Result<PathBuf, String> {
+    pins_within(CHECKING_OUT, (under, url, of))
+}
+
+fn pins_within(
+    patience: Duration,
+    (under, url, of): (&Path, &str, Option<&str>),
+) -> Result<PathBuf, String> {
     let shown = plain(url);
     let kept = pins(under, url);
     let _turn = Turn::at(&kept)?;
     let commit = match of {
         Some(of) if is_commit(of) => Some(of.to_owned()),
-        _ => stands_at(url, of).map_err(|why| format!("{shown} could not be reached: {why}"))?,
+        _ => stands_at(patience, url, of)
+            .map_err(|why| format!("{shown} could not be reached: {why}"))?,
     };
     let there = commit.as_ref().map(|commit| kept.join(commit));
     if let Some(there) = there.filter(|there| is_clone(there)) {
         return Ok(there);
     }
     let named = of.map(|of| format!("@{of}")).unwrap_or_default();
-    checkout(&kept, url, commit.as_deref().or(of).unwrap_or("HEAD"))
+    let of = commit.as_deref().or(of).unwrap_or("HEAD");
+    checkout(patience, &kept, url, of)
         .map_err(|why| format!("{shown}{named} could not be fetched: {why}"))
 }
 
-fn checkout(kept: &Path, url: &str, of: &str) -> Result<PathBuf, String> {
-    let holding = Holding::beside(&kept.join("clone"), CHECKING_OUT * 5)?;
+fn checkout(patience: Duration, kept: &Path, url: &str, of: &str) -> Result<PathBuf, String> {
+    let holding = Holding::beside(&kept.join("clone"), patience * 5)?;
     let made = holding.0.join("clone");
     let said = ["clone", "--quiet", "--no-checkout", "--", url];
     let mut said = words(&said);
     said.push(made.as_os_str());
-    within(CHECKING_OUT, &said)?;
+    within(patience, &said)?;
     let said = ["checkout", "--quiet", "--detach", of, "--"];
-    within(CHECKING_OUT, &at(&made, &said))?;
-    let commit = within(CHECKING_OUT, &at(&made, &["rev-parse", "HEAD"]))?;
+    within(patience, &at(&made, &said))?;
+    let commit = within(patience, &at(&made, &["rev-parse", "HEAD"]))?;
     let at = kept.join(commit.trim());
     match fs::rename(&made, &at) {
         // Another process made the same meanwhile.
@@ -201,13 +210,13 @@ fn checkout(kept: &Path, url: &str, of: &str) -> Result<PathBuf, String> {
 }
 
 /// The commit a ref of a repository is at, or None where it has none of that name.
-fn stands_at(url: &str, of: Option<&str>) -> Result<Option<String>, String> {
+fn stands_at(patience: Duration, url: &str, of: Option<&str>) -> Result<Option<String>, String> {
     let of = of.unwrap_or("HEAD");
     // Every ref whose last parts are these is answered with, so that the one meant is looked for,
     // a branch before a tag, as a clone of it takes a name.
     // The commit of an annotated tag has a name of its own, which its tag's does not match.
     let peeled = format!("{of}^{{}}");
-    let said = within(CHECKING_OUT, &words(&["ls-remote", "--", url, of, &peeled]))?;
+    let said = within(patience, &words(&["ls-remote", "--", url, of, &peeled]))?;
     let lines = said.lines().filter_map(|line| line.split_once('\t'));
     let lines: BTreeMap<&str, &str> = lines.map(|(commit, name)| (name, commit)).collect();
     let mut named = ["", "refs/", "refs/heads/", "refs/tags/"]
@@ -373,18 +382,21 @@ pub mod tests {
         assert_eq!(kept(&under, &theirs.url(), "../x"), None);
     }
 
-    /// A checkout is given the 120 s Python gives each of its commands, and what is said of one
-    /// that took longer is how long it had.
+    /// A checkout is given the 120 s Python gives each of its commands.
     #[test]
-    fn a_command_has_as_long_as_it_is_given() {
-        assert_eq!((PATIENCE.as_secs(), CHECKING_OUT.as_secs()), (60, 120));
-        let slow = ["-c", "alias.slow=!sleep 2", "slow"];
-        let why = within(Duration::from_secs(1), &words(&slow)).unwrap_err();
-        assert!(why.ends_with("took longer than 1s"), "{why}");
-        assert_eq!(
-            within(Duration::from_secs(60), &words(&slow)),
-            Ok(String::new())
-        );
+    fn each_command_of_a_checkout_has_as_long_as_that_is_given() {
+        assert_eq!(CHECKING_OUT.as_secs(), 120);
+        let root = tempfile::tempdir().unwrap();
+        // It takes connections, and never says a word.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("git://{}/x", silent.local_addr().unwrap());
+        let commit = "a".repeat(40);
+        for (of, slow) in [(None, "ls-remote"), (Some(commit.as_str()), "clone")] {
+            let given = (root.path(), url.as_str(), of);
+            let why = pins_within(Duration::from_secs(1), given).unwrap_err();
+            let end = format!(": git {slow} took longer than 1s");
+            assert!(why.ends_with(&end), "{why}");
+        }
     }
 
     #[test]

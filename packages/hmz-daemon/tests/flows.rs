@@ -1692,8 +1692,8 @@ fn worked(home: &Home, marks: &[&str]) -> PathBuf {
     at
 }
 
-/// REQ-DAEMON-014: the worker a question started is ended with the daemon, however long the code
-/// of its flow takes, with all it started.
+/// REQ-DAEMON-014: as the daemon stops, the worker of a question is told to stop, and ended with
+/// all it started where it is still there 20 s after.
 #[test]
 fn a_question_that_hangs_ends_with_the_daemon() {
     let home = Home::new();
@@ -1707,34 +1707,48 @@ fn a_question_that_hangs_ends_with_the_daemon() {
     while kept(&at, "workers").is_empty() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    // SAFETY: the daemon is this test's own, and was not waited for.
-    unsafe { libc::kill(daemon.0.id() as i32, libc::SIGTERM) };
-    assert!(daemon.0.wait().unwrap().success());
+    let began = std::time::Instant::now();
+    stops(&mut daemon);
+    assert!(began.elapsed().as_secs() >= 19, "it was not given its time");
+    assert_eq!(
+        (kept(&at, "workers").len(), kept(&at, "children").len()),
+        (1, 1)
+    );
     all_go(&at, "workers", 1);
     all_go(&at, "children", 1);
 }
 
-/// REQ-DAEMON-014: a question is answered once its worker said, though that is slow to go, and
-/// what the worker started goes after it.
-#[test]
-fn a_question_is_answered_before_its_worker_goes() {
-    let home = Home::new();
-    let at = worked(&home, &["starts"]);
-    let mut daemon = drivers::daemon(&home.env);
-    let mut client = RpcClient::connect(&home.env.sock());
-    client.hello();
-    let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
-    called(&mut client, "flows.get", asked.clone()).unwrap();
-    all_go(&at, "workers", 1);
-    all_go(&at, "children", 1);
-    writes(&at.join("lingers"), "");
-    // The client waits for five seconds.
-    called(&mut client, "flows.get", asked).unwrap();
+/// Has a daemon stop, and waits until it did.
+fn stops(daemon: &mut common::DaemonGuard) {
     // SAFETY: the daemon is this test's own, and was not waited for.
     unsafe { libc::kill(daemon.0.id() as i32, libc::SIGTERM) };
     assert!(daemon.0.wait().unwrap().success());
+}
+
+/// REQ-DAEMON-014: a question is answered once its worker said, though that is slow to go, and
+/// the daemon stops at once where no worker is left.
+#[test]
+fn a_question_is_answered_before_its_worker_goes() {
+    let home = Home::new();
+    let at = worked(&home, &[]);
+    let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
+    let gets = || {
+        let daemon = drivers::daemon(&home.env);
+        let mut client = RpcClient::connect(&home.env.sock());
+        client.hello();
+        called(&mut client, "flows.get", asked.clone()).unwrap();
+        daemon
+    };
+    let mut daemon = gets();
+    all_go(&at, "workers", 1);
+    let began = std::time::Instant::now();
+    stops(&mut daemon);
+    assert!(began.elapsed().as_secs() < 15);
+    writes(&at.join("lingers"), "");
+    // The client waits for five seconds.
+    let mut daemon = gets();
+    stops(&mut daemon);
     all_go(&at, "workers", 2);
-    all_go(&at, "children", 2);
 }
 
 /// REQ-DAEMON-014: the code of a flow is run once for a call, whatever is asked of it.

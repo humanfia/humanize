@@ -51,7 +51,7 @@ impl Flowing {
             let own = own.map(|one| Path::new(one.workdir()));
             let at = own.unwrap_or(&epic.launch.workspace);
             let places = (&epic.installed.places, clock);
-            let worker = Worker::here(flow, Some(at), places, with, prints, None).await?;
+            let worker = Worker::here(flow, Some(at), places, with, prints).await?;
             return Ok((worker, flow.at.to_string_lossy().into_owned()));
         };
         let controller = self.controller.clone().ok_or_else(|| {
