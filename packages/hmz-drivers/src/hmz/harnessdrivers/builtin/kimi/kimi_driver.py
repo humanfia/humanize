@@ -104,7 +104,6 @@ PROFILE = Profile(
         "search-index",
         "file-history",
     ),
-    counts=("cache_read", "cache_write", "input", "output"),
     efforts=_KIMI,
     # Every model Kimi runs takes a turn as a fleet as well as as one agent: `swarmmax`
     # and `max` are the same thinking at two widths.

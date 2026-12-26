@@ -304,6 +304,12 @@ impl AgentSession for Session {
     fn runs_at(&self) -> (String, String) {
         ("model".to_owned(), String::new())
     }
+    fn forks(&self) -> bool {
+        false
+    }
+    fn copies(&self, _: &str) -> Arc<dyn AgentDriver> {
+        unreachable!("nothing is asked beside it")
+    }
 
     fn interrupt(&self) {
         self.interrupted.store(true, Ordering::SeqCst);

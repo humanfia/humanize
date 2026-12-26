@@ -199,6 +199,7 @@ def settled(said: dict[str, Any], on: Side) -> Any:
                 names.append(one["agent"])
             if one.get("type") == "started":
                 names += [name for name in one["names"].values() if name not in names]
+    names += [name for name in on.named if name not in names]
     settles = _Settles(on, names, attempts, handles)
     # The calls first: what is first named by an answer is numbered there.
     return {key: settles.value(said[key]) for key in ("calls", "told", "files")}

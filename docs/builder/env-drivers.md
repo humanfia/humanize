@@ -303,6 +303,9 @@ reaches also gives `[exec] exec-command`, which hmz starts as
 `<exec-command...> <handle> -- <argv...>` for each command there. Everything else in this guide
 holds for it as well, method for method.
 
+Where `command` is a script that starts the real driver, end it with `exec`. `hmz run
+--profile-environment` may otherwise record the driver itself as a program of the run.
+
 ## Sharing a runtime between runs
 
 A runtime that hands out a pool of machines -- a docker daemon, a cluster -- is shared between

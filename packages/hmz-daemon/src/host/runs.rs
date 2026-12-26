@@ -512,7 +512,7 @@ impl Watch for Telling {
     }
 
     fn said(&self, session: &Arc<dyn AgentSession>, said: &Said) {
-        let (ident, (model, _)) = (session.id().unwrap_or_default(), session.runs_at());
+        let (ident, model) = (session.id().unwrap_or_default(), session.set_to());
         let mut state = lock(&self.host.state);
         let ours = state.current == Some(self.run);
         let run = state.held.get_mut(&self.run);

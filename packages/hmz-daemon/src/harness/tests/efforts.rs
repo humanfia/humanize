@@ -4,6 +4,8 @@ use std::collections::BTreeSet;
 
 use super::walks::book;
 use super::*;
+use crate::accounts::Accounts;
+use crate::nous::reading::Reader;
 use crate::seam::agent::Rung;
 
 fn at(bench: &Bench, effort: &str) -> Rung {
@@ -209,4 +211,51 @@ async fn an_effort_is_asked_of_where_the_conversation_is() {
     let refused = agent.reaches(&of(&moved, true)).await;
     assert_eq!(said(refused), unmet(there, "high"));
     assert_eq!(began(&bench, "double") + began(&bench, "other"), before);
+}
+
+/// REQ-DAEMON-043: a model whose own name ends as one with an effort does is the agent's own to
+/// ask and to take turns at, and where another route is of such a one, a fork begins there too.
+#[tokio::test]
+async fn a_model_named_as_with_an_effort_is_no_other() {
+    let of = |bench: &Bench, harness: &str| {
+        let asked = ["agent.check", "session.open"].map(|method| bench.asked(harness, method));
+        let all = asked.into_iter().flatten().map(|one| {
+            let of = |name: &str| one["agent"][name].as_str().unwrap_or("").to_owned();
+            (of("model"), of("effort"))
+        });
+        all.collect::<BTreeSet<_>>()
+    };
+    let own = |effort: &str| ("x:latest".to_owned(), effort.to_owned());
+    // Over the book as it is read where agents are run.
+    let mut bench = Bench::new();
+    let places = Places::under(bench.home.path());
+    let accounts = Arc::new(Accounts::over(places, bench.drivers.clone()));
+    let clock = bench.clock.clone();
+    bench.means = Arc::new(Reader::over(accounts, clock)).means();
+    let agent = bench.agent("double/x:latest:auto").await;
+    agent.reaches(&at(&bench, "high")).await.unwrap();
+    let session = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    assert_eq!(of(&bench, "double"), [own(""), own("high")].into());
+
+    let steps = [take("double/m"), take("other/x:latest:auto")];
+    let bench = Bench::new().walked(book(&[("double/m", &steps)]));
+    bench.installs("other", |said| said);
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let script = json!({"double": [failing("refused")], "other": [{"say": "there"}]});
+    assert_eq!(bench.turn(&session, &does(script)).await, text("there"));
+    let forking = Rung {
+        session: Some(session.clone()),
+        forking: true,
+        ..at(&bench, "high")
+    };
+    agent.reaches(&forking).await.unwrap();
+    let fork = Opening {
+        fork_of: Some(session),
+        ..bench.opening()
+    };
+    let fork = agent.open(fork).await.unwrap();
+    assert_eq!(bench.turn(&fork, "echo b").await, text("b"));
+    assert_eq!(of(&bench, "other"), [own(""), own("high")].into());
 }

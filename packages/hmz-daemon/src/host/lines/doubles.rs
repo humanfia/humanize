@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use crate::host::{Board, Host, answered};
 use crate::places::Places;
 use crate::seam::Failure;
-use crate::seam::agent::{AgentSession, Answer, Opened, Said, TurnRequest};
+use crate::seam::agent::{AgentDriver, AgentSession, Answer, Opened, Said, TurnRequest};
 use crate::seam::env::Placement;
 use crate::seam::fake::placed;
 use crate::seam::money::{Usage, UsageSink};
@@ -24,6 +24,9 @@ use crate::seam::run::{
 };
 use crate::session::lock;
 
+/// Makes another agent, of a name, like the one a session is of.
+pub type Copies = Arc<dyn Fn(&Seated, &str) -> Arc<dyn AgentDriver> + Send + Sync>;
+
 /// A flow that goes on until it is stopped, or [`Flow::ends`].
 pub struct Flow {
     told: watch::Sender<Option<Arc<dyn Told>>>,
@@ -31,6 +34,7 @@ pub struct Flow {
     stopped: CancellationToken,
     pub outworlder: Arc<dyn Outworlder>,
     pub board: Option<Arc<Board>>,
+    copies: Option<Copies>,
 }
 
 impl Flow {
@@ -53,6 +57,8 @@ impl Flow {
     pub async fn opened(&self, agent: &str, about: Opened) -> Arc<Seated> {
         let session = Arc::new(Seated {
             ident: format!("{agent}-ident"),
+            forks: about.forks,
+            copies: self.copies.clone(),
             ..Seated::default()
         });
         let about = Opened {
@@ -137,6 +143,7 @@ pub struct Flows {
     pub made: Mutex<Vec<Arc<Flow>>>,
     pub board: Option<Arc<Board>>,
     pub parts: Option<Parts>,
+    pub copies: Option<Copies>,
 }
 
 #[async_trait]
@@ -158,6 +165,7 @@ impl Runs for Flows {
             stopped: CancellationToken::new(),
             outworlder,
             board: self.board.clone(),
+            copies: self.copies.clone(),
         });
         lock(&self.made).push(made.clone());
         Ok(made)
@@ -171,6 +179,8 @@ pub type Lands = oneshot::Sender<Result<(), Failure>>;
 #[derive(Default)]
 pub struct Seated {
     pub ident: String,
+    forks: bool,
+    copies: Option<Copies>,
     /// Each word being put into its turn.
     pub landing: Mutex<VecDeque<(String, Lands)>>,
 }
@@ -202,6 +212,12 @@ impl AgentSession for Seated {
     }
     fn runs_at(&self) -> (String, String) {
         ("model".into(), "high".into())
+    }
+    fn forks(&self) -> bool {
+        self.forks
+    }
+    fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
+        self.copies.as_ref().expect("the test makes agents")(self, name)
     }
     fn interrupt(&self) {}
     async fn close(&self) {}

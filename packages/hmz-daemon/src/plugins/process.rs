@@ -218,7 +218,78 @@ fn ends(how: io::Result<ExitStatus>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use super::super::{Kind, load_manifest};
     use super::*;
+
+    struct Nothing;
+
+    impl Serve for Nothing {
+        fn serve(&self, _: hmz_wire::Call) {}
+    }
+
+    /// A driver that is a script, which starts in the directory it is in.
+    fn driver(at: &Path, kind: Kind, script: &str) -> Process {
+        std::fs::write(at.join("driver.sh"), script).unwrap();
+        let said = format!(
+            "format = \"1\"\ntype = \"{}\"\nid = \"double\"\nname = \"Double\"\n\
+             description = \"A script.\"\n[exec]\ncommand = [\"/bin/sh\", \"driver.sh\"]\n",
+            kind.as_str()
+        );
+        std::fs::write(at.join("hmz.toml"), said).unwrap();
+        let plugin = DiscoveredPlugin {
+            manifest: load_manifest(at, kind).unwrap(),
+            origin: String::new(),
+            root: at.to_owned(),
+        };
+        Process::start(&plugin, Arc::new(Nothing)).unwrap()
+    }
+
+    fn waits(until: impl Fn() -> bool) -> bool {
+        (0..400).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            until()
+        })
+    }
+
+    /// REQ-DAEMON-026, REQ-ENVDRV-020: a driver that still takes down what it opened when others
+    /// have been given long enough for it has the time it takes, where that is machines, and is
+    /// ended where it is a harness.
+    #[tokio::test(start_paused = true)]
+    async fn req_daemon_026_an_env_driver_ends_what_it_opened_in_its_own_time() {
+        for (kind, ends) in [(Kind::Env, true), (Kind::Harness, false)] {
+            let at = tempfile::tempdir().unwrap();
+            let slow = "cat > /dev/null; sleep 1; touch done";
+            let process = driver(at.path(), kind, slow);
+            // Its time is over at once, on the clock of this test.
+            process.close().await;
+            assert_eq!(at.path().join("done").exists(), ends);
+            std::thread::sleep(Duration::from_millis(1500));
+            assert_eq!(at.path().join("done").exists(), ends);
+        }
+    }
+
+    /// REQ-DAEMON-016: a driver that is killed takes with it what it started in its process group:
+    /// another would take up the same conversation beside it.
+    #[tokio::test]
+    async fn req_daemon_016_what_a_killed_driver_started_goes_with_it() {
+        let at = tempfile::tempdir().unwrap();
+        let script = "sh -c 'sleep 600 & echo $! > child; echo $$ > cli; wait' &\ncat";
+        let process = driver(at.path(), Kind::Harness, script);
+        let pid = |name: &str| std::fs::read_to_string(at.path().join(name)).unwrap_or_default();
+        assert!(waits(|| pid("cli").ends_with('\n')));
+        let started = ["child", "cli"].map(|one| pid(one).trim().parse::<i32>().unwrap());
+        process.kill();
+        // SAFETY: a plain system call that sends nothing.
+        let gone = |one: &i32| unsafe { libc::kill(*one, 0) } != 0;
+        let went = waits(|| started.iter().all(gone));
+        for one in started {
+            // SAFETY: a plain system call on a process of this test's.
+            unsafe { libc::kill(one, libc::SIGKILL) };
+        }
+        assert!(went, "what it started goes on");
+    }
 
     /// A machine short of something may start the program the next time.
     #[test]

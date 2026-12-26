@@ -108,7 +108,6 @@ PROFILE = Profile(
         "todos",
         "plans",
     ),
-    counts=("cache_read", "cache_write", "input", "output"),
     efforts=_CLAUDE,
     # `ultracode` is real and undocumented, so the catalogue Claude Code answers with
     # will never name it: a model asked about keeps it whatever that list says.

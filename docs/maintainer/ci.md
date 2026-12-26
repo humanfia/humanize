@@ -30,7 +30,7 @@ one flat `run` matrix containing every matched item 1-to-1:
 | `hmz-coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals), Python unit tests, and Python integration tests (Landlock without userns + AppArmor bubblewrap) | `packages/hmz-coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
 | `hmz-daemon` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-wire` and `hmz-daemon` | `packages/hmz-daemon/`, `packages/hmz-wire/`, `Cargo.toml`/`Cargo.lock`, or `protocol/{daemon,envdriver,flow,harnessdriver}/**` |
 | `hmz-drivers` | `hmz-drivers` unit and package-integration tests | `packages/hmz-drivers/`, its runtime dependencies, or the daemon's crates |
-| `integration/core`, `integration/web`, `integration/anchor` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
+| `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
 When any selected entry needs the static musl debug `coganchor`, `hmz-connector` and `hmz-daemon`,
 `dispatch` checks their cache inline: Python/JS/docs PRs hit `main`'s cache in seconds, while
@@ -55,16 +55,19 @@ before merging:
 
 ```sh
 gh workflow run full-check.yml --ref <branch>
+gh workflow run full-check.yml --ref <branch> -f runtimes='macos-0 windows-0'  # those alone
 ```
+
+A run of some runtimes alone passes on those alone, and neither opens nor closes the issue below.
 
 `dispatch` holds a single declarative `RUNTIMES` YAML map assigning atomic tasks to generic
 runtimes (`ubuntu-latest`, self-hosted `hmz-macos`, and `windows-latest`):
 
 | Runtime | Runner | Assigned tasks |
 | --- | --- | --- |
-| `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
-| `ubuntu-1` | `ubuntu-latest` | `hmz-daemon`, `hmz-drivers`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
-| `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
+| `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `hmz-drivers`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
+| `ubuntu-1` | `ubuntu-latest` | `hmz-daemon`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
+| `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`, whose tests run in a home of their own), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
 | `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
 
 To rebalance runtime durations or add another runtime (for example `ubuntu-2`), edit only the

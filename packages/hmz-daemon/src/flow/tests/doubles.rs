@@ -395,6 +395,11 @@ impl Envs {
         makes
     }
 
+    /// Has what is made from now on wait for nothing.
+    pub fn makes_at_once(&self) {
+        lock(&self.shared.makes).take();
+    }
+
     fn opens(&self, at: PathBuf, target: Option<String>) -> Arc<dyn EnvDriver> {
         std::fs::create_dir_all(&at).unwrap();
         let name = at.file_name().unwrap().to_string_lossy().into_owned();

@@ -6,7 +6,8 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from . import case
-from .chat import AGENT, ended, listens, standin
+from .chat import AGENT, codex, ended, listens, standin
+from .epic import attached, going, rests
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -14,6 +15,52 @@ if TYPE_CHECKING:
     from sides import Side
 
 STAMP = "20260101T000000.000Z-a1b2c3"
+
+#: A flow whose question takes less than the schema it is put with says.
+ASKS = '''
+from pydantic import BaseModel, field_validator
+
+from hmz.flows import AgentCollection, EnvCollection, LocalEnv, Outworlder, flow
+
+
+class Agents(AgentCollection):
+    human: Outworlder
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+
+
+class Many(BaseModel):
+    many: int
+
+    @field_validator("many")
+    @classmethod
+    def is_even(cls, many: int) -> int:
+        if many % 2:
+            raise ValueError(f"{many} is odd")
+        return many
+
+
+@flow(agents=Agents, envs=Envs)
+async def asks(task, *, agents, envs, params, ctx):
+    """Asks how many."""
+    human = agents["human"]
+    session = await human.spawn()
+    said = await human.run("how many?", session=session, output_schema=Many)
+    return {"many": said.many}
+'''
+
+MANIFEST = """\
+format = "0"
+type = "flow"
+id = "asks"
+name = "asks"
+
+[entries.asks]
+function = "__init__:asks"
+description = "Asks how many."
+"""
 
 
 def _writes(at: Path, *lines: dict[str, Any]) -> None:
@@ -110,3 +157,72 @@ def beside_a_chat(on: Side) -> None:
     client.call("btw.list", workspace=where, chat=chat)
     client.call("chat.say", workspace=where, slot=started["slot"], text="")
     client.until(ended)
+
+
+@case(
+    drives=True,
+    differs={
+        r"/files/data/hmz/chats/[^/]+/[^/]+/chat\.jsonl/text": (
+            "one agent went on with codex, where Python names a stand-in nothing else knows",
+            r'(?s).*"opened", "at": "<time>", "agent": "<agent 1>", "backend": "codex".*',
+        ),
+        r"/told/0/records/[89]/model": (
+            "what a turn came to names the model that answered it, as its tokens do",
+            "gpt",
+        ),
+    },
+)
+def of_a_moved_session(on: Side) -> None:
+    on.program("claude", standin())
+    on.program("codex", codex())
+    on.settings('[nous.both]\ngraph = "claude/claude-haiku-4-5"\nthen = "codex/gpt"\n')
+    client = on.start()
+    where = str(on.project)
+    started = client.call(
+        "chat.start",
+        workspace=where,
+        agent="both",
+        task="fail: no more",
+        # Held to nothing, each harness has no more to say of what holds it.
+        permission="danger-full-access",
+    )
+    chat, slot = started["chat"], started["slot"]
+    client.call("epic.attach", workspace=where, slot=slot)
+    opened = client.until(lambda one: one["type"] == "opened")
+    client.until(listens)
+    asked = {"workspace": where, "chat": chat, "to": opened["key"]}
+    client.call("btw.ask", **asked, aside="a", question="what now?")
+    client.call("btw.ask", **asked, aside="a", question="and then?")
+    client.call("chat.stop", workspace=where, slot=slot)
+    client.call("chat.say", workspace=where, slot=slot, text="")
+    client.until(ended)
+    client.call("btw.ask", **asked, aside="b", question="what was it?")
+    for one in on.data.glob("hmz/chats/*/*/chat.jsonl"):
+        said = map(json.loads, one.read_text().splitlines())
+        on.named += [line["agent"] for line in said if line["event"] == "opened"]
+
+
+@case()
+def an_answer_the_flow_refuses(on: Side) -> None:
+    at = on.project / "asks"
+    at.mkdir()
+    (at / "__init__.py").write_text(ASKS)
+    (at / "hmz.toml").write_text(MANIFEST)
+    client = on.start()
+    where = str(on.project)
+    sub = attached(client, where)
+    good = {"flow": "./asks:asks", "budget": {"duration": 60}}
+    started = client.call("epic.start", sub=sub, task="it", **good)
+    stands = going(on, client, sub, started["run"], "pending")
+    question = stands["pending"]["pending"][0]["question"]
+    for given in (
+        {"value": {"many": 3}},
+        {"text": '{"many": 5}'},
+        {"value": {"many": "some"}},
+        {"text": "{"},
+        {"value": {"many": 4}},
+        {"value": {"many": 6}},
+    ):
+        client.call("epic.answer", sub=sub, question=question, **given)
+    client.until(ended)
+    rests(client, sub)

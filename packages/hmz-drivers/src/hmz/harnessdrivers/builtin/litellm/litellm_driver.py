@@ -79,7 +79,6 @@ PROFILE = Profile(
     logs=("sessions/{ident}.jsonl",),
     sessions=("sessions",),
     told=True,
-    counts=("cache_read", "cache_write", "input", "output"),
     efforts=EFFORTS,
     # A fork is the conversation's file copied under a new id, which any conversation
     # can be.

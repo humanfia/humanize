@@ -85,7 +85,6 @@ PROFILE = Profile(
     # reading these, wherever it was opened, so they are the whole of what one needs.
     logs=("sessions/*/*{ident}.jsonl",),
     sessions=("sessions",),
-    counts=("cache_read", "cache_write", "input", "output"),
     # pi's ladder, and `off` again among the rungs it takes and does not list: `omp models`
     # names a model's efforts, and every one that thinks can be asked not to.
     efforts=LADDER,

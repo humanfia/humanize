@@ -132,21 +132,24 @@ def saves(on: Side) -> None:
         time.sleep(0.02)
 
 
-def going(on: Side, client: Session, sub: str, run: int) -> None:
+def going(
+    on: Side, client: Session, sub: str, run: int, *more: str
+) -> dict[str, dict[str, Any]]:
     """Keeps what is told of a run while its flow goes on, once all of it has been told.
 
     A host looks at that twice a second. Of a run over before it did, nothing is ever told.
+    `more` names what else is to be told of it, each by its message, which says something then.
     """
-    stands: dict[str, Any] = {}
+    stands: dict[str, dict[str, Any]] = {}
 
     def told(one: dict[str, Any]) -> bool:
-        if one["type"] in ("run", "calls", "envs"):
+        if one["type"] in ("run", "calls", "envs", *more):
             stands[one["type"]] = one
         return (
-            len(stands) == 3
+            len(stands) == 3 + len(more)
             and stands["run"]["run"] == run
             and bool(stands["run"]["epic"])
-            and bool(stands["calls"]["calls"])
+            and all(stands[name][name] for name in ("calls", *more))
             # With what its flow was handed of it.
             and any(
                 one["run"] == run and one["declared"] for one in stands["envs"]["envs"]
@@ -156,6 +159,7 @@ def going(on: Side, client: Session, sub: str, run: int) -> None:
     client.until(told)
     on.says(f"while run {run} goes", stands)
     client.call("epic.status", sub=sub)
+    return stands
 
 
 def rests(client: Session, sub: str) -> None:

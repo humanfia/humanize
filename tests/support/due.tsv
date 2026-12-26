@@ -1,0 +1,3 @@
+# A test the Rust daemon does not pass yet, a tab, and the part it waits for.
+tests/integration/test_core_profiling.py::test_what_a_run_was_asked_to_profile_is_written_and_laid_out[flags0-True-True]	waits for the contract (H12): REQ-DAEMON does not say yet whether --profile-environment samples what a fenced agent runs, which coganchor starts and no driver does
+tests/integration/test_core_profiling.py::test_what_a_run_was_asked_to_profile_is_written_and_laid_out[flags2-False-True]	waits for the contract (H12): REQ-DAEMON does not say yet whether --profile-environment samples what a fenced agent runs, which coganchor starts and no driver does

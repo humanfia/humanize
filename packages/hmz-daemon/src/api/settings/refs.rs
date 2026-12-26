@@ -2,6 +2,8 @@
 
 use hmz_wire::pyjson::quoted;
 
+use crate::catalog::host;
+
 /// Whether a flow is named by where it is, a path or a repository, rather than as one offered.
 pub fn placed(flow: &str) -> bool {
     let said = flow.trim();
@@ -94,7 +96,8 @@ fn repository(said: &str) -> Result<(), String> {
         Some(rest) => rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len())),
         None => ("", rest),
     };
-    let fetched = ["https", "http", "ssh", "file", "git"].contains(&scheme.as_str());
+    host::protects(&scheme).map_err(|why| format!("{ref_}: {why}"))?;
+    let fetched = ["https", "ssh", "file"].contains(&scheme.as_str());
     if !fetched || host.is_empty() && scheme != "file" {
         return Err(format!(
             "{ref_}: {} is not a URL git can fetch",

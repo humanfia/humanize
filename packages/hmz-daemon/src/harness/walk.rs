@@ -127,7 +127,7 @@ impl Talk {
                 }
                 Step::Wait(lasting) => {
                     if let Some((why, fault, at)) = &last {
-                        let ident = at.ident();
+                        let ident = at.resumes();
                         let (harness, ident) = (&at.plan.harness, ident.as_deref());
                         let again = walk.again();
                         let said = answers::waits(harness, why, fault, ident, lasting, again);
