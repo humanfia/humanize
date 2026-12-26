@@ -12,7 +12,7 @@ from typing import Final
 
 from hmz.cli._internal.reach import connector as connector_bin
 
-from .parsing import Parser
+from .parsing import HELP, Parser, asks_help
 from .tree import DONE, MISSING, REFUSED, UNREAD
 
 __all__ = ["KNOWN_CONNECTORS", "connector", "missing_connector"]
@@ -102,6 +102,8 @@ def _passed_on(words: list[str]) -> list[str]:
             return [*left, word, *each]
         if word == "--route":
             left += [word, *itertools.islice(each, 1)]
+        elif asks_help(word):
+            left.append(word if word in HELP else "-h")
         elif word not in _OURS:
             left.append(word)
     return left

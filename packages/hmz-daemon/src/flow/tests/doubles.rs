@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -203,6 +204,18 @@ fn missing(why: std::io::Error) -> Failure {
     Failure::new("EnvFileNotFound", why.to_string())
 }
 
+/// A command that is given up with all it started, its number for as long as nobody waited for it.
+struct Whole(Option<u32>);
+
+impl Drop for Whole {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            // SAFETY: a plain system call, on the group of what was started here.
+            unsafe { libc::killpg(pid as i32, libc::SIGKILL) };
+        }
+    }
+}
+
 fn unserved<T>() -> Result<T, Failure> {
     Err(Failure::new("EnvError", "This double does not do that."))
 }
@@ -262,7 +275,11 @@ impl EnvDriver for Dir {
         }
         .into_iter();
         let mut child = tokio::process::Command::new(argv.next().unwrap());
-        child.args(argv).current_dir(&self.at).kill_on_drop(true);
+        child.args(argv).current_dir(&self.at).process_group(0);
+        child
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         crate::lifecycle::apart(child.as_std_mut());
         // A machine of its own has a home of its own.
         if self.target.is_some() {
@@ -276,7 +293,10 @@ impl EnvDriver for Dir {
                 None => child.env_remove(name),
             };
         }
-        let ran = child.output().await.map_err(missing)?;
+        let child = child.spawn().map_err(missing)?;
+        let mut whole = Whole(child.id());
+        let ran = child.wait_with_output().await.map_err(missing)?;
+        whole.0 = None;
         Ok(Ran {
             status: ran.status.code().unwrap_or(1),
             stdout: String::from_utf8_lossy(&ran.stdout).into_owned(),
@@ -472,6 +492,7 @@ impl OpensEnvs for Envs {
         // One that is the same whenever it is opened, as a directory of a machine is.
         let at = match spec {
             "same" => self.under.join(spec),
+            "workspace" => self.under.with_file_name("work"),
             _ => self.under.join(format!("{spec}-{count}")),
         };
         let own = lock(&self.targets).get(spec).map(|one| (*one).to_owned());

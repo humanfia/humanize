@@ -39,6 +39,8 @@ struct State {
     open: bool,
     gone: bool,
     held: Vec<Value>,
+    /// How often its session had fallen behind before it was told anything of this.
+    falls: u64,
     ending: Vec<Ending>,
     /// Those of the epic told here, where its client asked for them.
     figures: Option<Arc<Following>>,
@@ -93,11 +95,12 @@ impl Subscription {
     pub fn opened(self: &Arc<Self>) {
         let mut state = lock(&self.state);
         state.open = true;
+        state.falls = self.session.falls();
         let held = std::mem::take(&mut state.held);
         if state.gone {
             // Ended meanwhile, which is the last of what is told.
             for message in held {
-                self.tells(message);
+                self.tells(&state, message);
             }
             drop(state);
             return self.unlisted();
@@ -220,12 +223,17 @@ impl Subscription {
             return;
         }
         state.gone = message["type"] == "gone";
-        self.tells(message);
+        self.tells(state, message);
     }
 
-    fn tells(&self, message: Value) {
+    /// Sends one message, and nothing but the end past any its session was too far behind for.
+    fn tells(&self, state: &State, message: Value) {
+        let is_end = message["type"] == "gone";
         let said = json!({"sub": self.sub, "message": message});
-        self.session.tell("epic.event", said);
+        match is_end {
+            true => self.session.tell("epic.event", said),
+            false => self.session.tell_since(state.falls, "epic.event", said),
+        }
     }
 
     /// Takes it off its session and its host, where it has just ended.

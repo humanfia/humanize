@@ -63,7 +63,7 @@ impl Part for Log {
 }
 
 impl Log {
-    fn to(mut out: impl Write + Send + 'static) -> Self {
+    pub(crate) fn to(mut out: impl Write + Send + 'static) -> Self {
         let held = Arc::new((Mutex::new(Kept::default()), Condvar::new()));
         let mine = held.clone();
         let writes = move || writes(&mine, &mut out);

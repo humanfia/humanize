@@ -1,6 +1,7 @@
 //! The chat itself, as the host that holds it runs it: how it begins or is carried on, and how it
 //! ends.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -58,6 +59,8 @@ pub(super) struct State {
     /// Whether it is carried on with nothing said yet, its record not open.
     pub standing: bool,
     pub ended: bool,
+    /// What it was set to and its record does not say, as it could not be written.
+    pub unsaid: HashSet<String>,
     pub told: Option<Arc<dyn Told>>,
     pub driver: Option<Arc<dyn AgentDriver>>,
     pub local: Option<Arc<dyn EnvDriver>>,
@@ -147,6 +150,7 @@ impl Chat {
             between: spec.task.is_empty(),
             interrupted: false,
             moved: None,
+            unsaid: HashSet::new(),
         };
         Ok(Arc::new_cyclic(|me| Self {
             me: me.clone(),

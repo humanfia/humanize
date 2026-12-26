@@ -20,6 +20,15 @@ pub fn is_of_the_machine(why: &Failure) -> bool {
     why.kind.starts_with("Env") || why.kind == "ResourceUnmet"
 }
 
+/// Whether two environments are one directory of this machine, reached alike.
+fn is_same(one: &Arc<dyn EnvDriver>, other: &Arc<dyn EnvDriver>) -> bool {
+    let (at, there) = (one.placement().wire, other.placement().wire);
+    at.anchor.is_none()
+        && there.anchor.is_none()
+        && (at.driver, at.provider) == (there.driver, there.provider)
+        && one.workdir() == other.workdir()
+}
+
 /// An environment that is up, and why it does not serve what its role needs, where it does not.
 struct Up {
     env: Arc<dyn EnvDriver>,
@@ -81,7 +90,13 @@ impl Epic {
                 if let Some(why) = up.lacks {
                     return Err(why);
                 }
-                Some(up.env)
+                // Another of the same directory would be listed as a second environment.
+                if is_same(&up.env, &workspace) {
+                    self.closes(&up.env).await;
+                    Some(workspace.clone())
+                } else {
+                    Some(up.env)
+                }
             }
             (None, Some(role)) => {
                 let held = serves(canonical, role, &*workspace);

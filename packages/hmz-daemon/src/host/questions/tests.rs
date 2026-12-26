@@ -64,6 +64,8 @@ fn text(prompt: &str) -> Ask {
 struct Checking {
     refuses: Option<Value>,
     fails: Option<&'static str>,
+    /// Whether the call it is asked in has ended.
+    over: bool,
     shown: Mutex<Vec<Value>>,
     /// Held while the check is not to answer yet.
     slow: tokio::sync::Mutex<()>,
@@ -74,6 +76,9 @@ impl Checks for Checking {
     async fn check(&self, value: &Value) -> Result<Vec<Value>, Failure> {
         lock(&self.shown).push(value.clone());
         let _slow = self.slow.lock().await;
+        if self.over {
+            return Err(Failure::new("FlowCancelled", "f:main has ended"));
+        }
         if let Some(why) = self.fails {
             return Err(Failure::new("InternalError", why));
         }
@@ -191,6 +196,25 @@ async fn a_check_that_fails_refuses_what_it_could_not_read() {
     assert_eq!(refused["why"], "the answer does not fit: cannot read 3");
     assert_eq!(refused["data"]["errors"][0]["path"], json!([]));
     assert!(!answer.is_finished());
+}
+
+/// REQ-DAEMON-031: an answer that comes as the call that asked ends is too late, rather than one
+/// that does not fit.
+#[tokio::test(start_paused = true)]
+async fn an_answer_is_too_late_once_the_call_that_asked_has_ended() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let checks = Arc::new(Checking {
+        over: true,
+        ..Checking::default()
+    });
+    let _answer = asks(&run, shaped(), Some(checks)).await;
+    let question = asked(&alice).await;
+    let given = json!({"question": question, "value": {"verdict": "approve"}});
+    let refused = alice.asks("answer", given).await;
+    let why = format!("no question {question} is waiting");
+    assert_eq!(refused, json!({"ok": false, "why": why}));
 }
 
 /// REQ-DAEMON-031: of two answers checked at once the first to fit wins, and the question may be

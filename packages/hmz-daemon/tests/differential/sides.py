@@ -58,6 +58,8 @@ chat.titles = false
 #: How long anything here waits for what should come: as long as a machine takes that has too
 #: much to do, whose every turn of an agent starts half a dozen programs.
 PATIENCE = 60.0
+#: How long what a run held may be open once it is over: a daemon looks twice a second.
+LETS_GO = 3.0
 
 #: What each side starts under, and writes its files' modes by, whoever runs this.
 UMASK = 0o022
@@ -155,6 +157,9 @@ class Session:
         #: and of none since.
         self._open: dict[str, list[str]] = {}
         self._over: set[str] = set()
+        #: Those last told of a run that is over, and those of an environment that is open.
+        self._ended: set[str] = set()
+        self._holding: set[str] = set()
         self.name = name
         self.closed = False
         if preamble is not None:
@@ -222,8 +227,14 @@ class Session:
         if message.get("type") == "sessions":
             self._open[sub] = message["open"]
             self._over.discard(sub)
+        elif message.get("type") == "envs":
+            holds = any(one["open"] for one in message["envs"])
+            (self._holding.add if holds else self._holding.discard)(sub)
         elif message.get("type") == "ended":
             self._over.add(sub)
+            self._ended.add(sub)
+        elif message.get("type") == "started":
+            self._ended.discard(sub)
         return message
 
     def closes(self) -> None:
@@ -235,7 +246,27 @@ class Session:
         while any(self._open.get(sub) for sub in self._over):
             seen = len(self._kept)
             self.until(lambda one: one.get("type") == "sessions")
-            del self._kept[seen:-1]
+            told = self._kept[seen:-1]
+            # But for that what it held is closed, which may be told before it.
+            self._kept[seen:-1] = [one for one in told if one["told"]["type"] == "envs"]
+
+    def lets_go(self) -> None:
+        """Takes in that what a run held is closed, which is told of now and then after its end.
+
+        Whether a case that waited for the end alone was told so before it is chance.
+        """
+        until = time.monotonic() + LETS_GO
+        while self._holding & self._ended and (left := until - time.monotonic()) > 0:
+            self._socket.settimeout(left)
+            try:
+                said = self._told.popleft() if self._told else self.hears()
+            except OSError:
+                break
+            if said is None:
+                break
+            seen = any(one.get("sub") == said["params"]["sub"] for one in self._kept)
+            if self._takes(said).get("type") != "envs" or not seen:
+                self._kept.pop()
 
     def close(self) -> None:
         self.closed = True
@@ -279,6 +310,8 @@ class Side:
         self._sessions: list[Session] = []
         self._daemon: subprocess.Popen[bytes] | None = None
         self._confined = True
+        #: What the daemon is run by, where a case holds it further than its machine does.
+        self.by: list[str] = []
         self.env = {
             "HOME": str(self.home),
             "PATH": f"{self.bin}:/usr/bin:/bin",
@@ -326,9 +359,14 @@ class Side:
                     print(
                         f"{self.side}: {one}:\n{(self.root / one).read_text()[-4000:]}"
                     )
-        for one in self._leaders():
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(one, signal.SIGKILL)
+        # Until there is none: one may start another as it is looked for, which would go on with no
+        # runtime directory, and so make the one of this machine in its temporary directory.
+        until = time.monotonic() + PATIENCE
+        while (leaders := self._leaders()) and time.monotonic() < until:
+            for one in leaders:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(one, signal.SIGKILL)
+            time.sleep(0.01)
         shutil.rmtree(self.root, ignore_errors=True)
 
     def _leaders(self) -> set[int]:
@@ -379,6 +417,7 @@ class Side:
             env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
         if self._confined:
             command = [sys.executable, str(CONFINED), *command]
+        command = [*self.by, *command]
         log = (self.root / "daemon.out").open("ab")
         self._daemon = subprocess.Popen(
             command, env=env, cwd=self.home, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -401,8 +440,10 @@ class Side:
     def stop(self) -> None:
         """Ends the daemon as a service manager does, leaving its runners."""
         for one in self._sessions:
-            if self.side == "rust" and not one.closed:
-                one.closes()
+            if not one.closed:
+                if self.side == "rust":
+                    one.closes()
+                one.lets_go()
             one.close()
         self._sessions.clear()
         if self._daemon is not None:
@@ -492,7 +533,15 @@ class Side:
             and at != self.gits
             and at.parent.name != "__pycache__"
         }
-        return {"calls": calls, "told": list(subs.values()), "files": files}
+        # What a stand-in `claude` noted of how it was started, and of each prompt it was given.
+        heard = {
+            name: [json.loads(line) for line in at.read_text("utf-8").splitlines()]
+            for name in ("standin.log", "heard.log")
+            if (at := self.root / "claude" / name).exists()
+        }
+        said = {"calls": calls, "told": list(subs.values())}
+        # Before the files, whose order is that of their names, which are drawn anew.
+        return {**said, **({"heard": heard} if heard else {}), "files": files}
 
     def _read(self, at: Path) -> object:
         if at.is_symlink():

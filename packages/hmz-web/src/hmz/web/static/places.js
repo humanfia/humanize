@@ -6,7 +6,7 @@
 
 import { call, daemon, given, onDaemon, poll, refresh, started } from './api.js'
 import { chipNamed } from './desk.js'
-import { h, icon } from './dom.js'
+import { h, icon, words } from './dom.js'
 import { t } from './i18n.js'
 import { closed, opened } from './layers.js'
 import { pathItems, pathParts, typing } from './natives.js'
@@ -186,7 +186,7 @@ export function workspacePicker(chosen, changed, { none = false, plain = false, 
   let where = { align: 'start', up: plain }
   /** What the folder chosen is said by: the button's own text, or whoever hosts the rows. */
   let say = ({ name, tip }) => {
-    said.textContent = name
+    words(said, name)
     button.dataset.tip = tip
     button.setAttribute('class', lost ? 'flow-picker gone' : 'flow-picker')
     if (lost) button.setAttribute('aria-invalid', 'true')

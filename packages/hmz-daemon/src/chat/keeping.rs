@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::talk::{Chat, State};
 use super::{PERMISSION, preset};
 use crate::backup::Keeping;
-use crate::epic::{Had, note};
+use crate::epic::{CHATTED, Had, note, unwritten as unsaid};
 use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::agent::AgentSession;
@@ -31,22 +31,39 @@ pub(super) fn recorded(before: &Had) -> &str {
 }
 
 impl Chat {
-    /// Writes what the chat is set to now, where it goes on. It takes the state, let go of before
-    /// anything is logged: what reads this process's log may ask for this chat's state.
+    /// Writes what the chat is set to now, where it goes on, or logs that it cannot. It takes the
+    /// state, let go of before anything is logged: what reads this process's log may ask for this
+    /// chat's state.
     pub(super) fn sets(&self, state: MutexGuard<'_, State>, said: Map<String, Value>) {
+        if let Err(why) = self.says(state, said) {
+            logs(format_args!("a chat's record cannot be written: {why}"));
+        }
+    }
+
+    /// The same, or says why it is not written, which the state keeps: to be set to it again is
+    /// then to have it written.
+    pub(super) fn says(
+        &self,
+        mut state: MutexGuard<'_, State>,
+        said: Map<String, Value>,
+    ) -> Result<(), String> {
         // Not once it has ended, whose record says so last.
         if state.ended || said.is_empty() {
-            return;
+            return Ok(());
         }
-        let written = match (&state.record, &self.spec.resume) {
-            (Some(record), _) => record.write("set", said),
-            (None, Some(at)) => note(at, "set", said),
-            (None, None) => return,
+        let keys: Vec<String> = said.keys().cloned().collect();
+        let (written, at) = match (&state.record, &self.spec.resume) {
+            (Some(record), _) => (record.write("set", said), record.path()),
+            (None, Some(at)) => (note(at, "set", said), at.as_path()),
+            (None, None) => return Ok(()),
         };
-        drop(state);
-        if let Err(why) = written {
-            unwritten(&why);
+        let written = written.map_err(|why| unsaid(&why, &at.join(CHATTED)));
+        if written.is_ok() {
+            state.unsaid.retain(|one| !keys.contains(one));
+        } else {
+            state.unsaid.extend(keys);
         }
+        written
     }
 
     /// The record of the chat, made or gone on in, and what it was before.

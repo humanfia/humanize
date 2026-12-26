@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
+import subprocess
 import sys
 import time
 from typing import TYPE_CHECKING, Any
@@ -74,38 +76,65 @@ def codex() -> str:
 
 
 #: What the stand-in does besides: a prompt `wait` is answered with the next one it is told, one of
-#: `hold` once there is a file `go` beside it, and at `crash` it dies with no word of why.
+#: `hold` once there is a file `go` beside it, at `crash` it dies with no word of why, and to what
+#: tells it to `say nothing` it does.
 MORE = """
 def waited(said):
-    out({"type": "assistant", "message": {"id": str(uuid.uuid4()), "model": model,
+    # Streamed as every other answer is, where it was asked to be.
+    request, streams = str(uuid.uuid4()), "--include-partial-messages" in flags
+    if streams:
+        out({"type": "stream_event", "event": {"type": "message_start", "message": {
+             "id": request, "model": model, "usage": {"input_tokens": 1, "output_tokens": 1}}}})
+    out({"type": "assistant", "message": {"id": request, "model": model,
          "content": [{"type": "text", "text": "working"}],
          "usage": {"input_tokens": 1, "output_tokens": 1}}})
+    if streams:
+        out({"type": "stream_event", "event": {"type": "message_delta",
+             "usage": {"output_tokens": 1}}})
     if said == "hold":
         import time
 
         while not pathlib.Path("go").exists():
             time.sleep(0.02)
         return "held"
-    told = json.loads(sys.stdin.readline())
+    line = sys.stdin.readline()
+    if not line:
+        # Its turn was given up.
+        sys.exit(0)
+    told = json.loads(line)
     out({"type": "command_lifecycle", "state": "started", "command_uuid": told["uuid"]})
     return "told: " + told["message"]["content"][0]["text"]
 
 
 def answer(said, answers=answer):
+    # Which prompt it has taken up is said of each, once it is of any.
+    prompt = globals()["said"].get("uuid")
+    out({"type": "command_lifecycle", "state": "started", "command_uuid": prompt})
     if said == "crash":
         os._exit(9)
+    if "say nothing" in said:
+        return ""
     return waited(said) if said in ("wait", "hold") else answers(said)
 
 
 """
 
 
-def talker() -> str:
-    """The stand-in, its turns told what to do by :data:`MORE` too."""
+def talker(*, takes: bool = True) -> str:
+    """The stand-in, its turns told what to do by :data:`MORE` too.
+
+    One that `takes` says which prompt it takes up; any other takes what it is told as it goes on
+    with a turn in no way a driver hears of.
+    """
     turns = "for line in sys.stdin:\n    said = json.loads(line)\n    if said.get"
     before, found, after = standin().partition(turns)
     assert found, "the stand-in reads its turns some other way"
-    return before + MORE + turns + after
+    more = MORE
+    if not takes:
+        says = [one for one in MORE.splitlines(True) if "command_lifecycle" in one]
+        assert says, "the stand-in says of none that it took it up"
+        more = "".join(one for one in MORE.splitlines(True) if one not in says)
+    return before + more + turns + after
 
 
 def listens(one: dict[str, Any]) -> bool:
@@ -128,6 +157,34 @@ def waits(on: Side, until: Callable[[], object]) -> None:
         assert time.monotonic() < over, "it never came to be"
         time.sleep(0.05)
     del on.kept[kept:]
+
+
+def holds(
+    client: Session, *wanted: Callable[[dict[str, Any]], bool], sub: str = ""
+) -> list[Any]:
+    """Waits for each of these, and for what the run holds to be told: the first of each.
+
+    A host looks at what a run holds twice a second: one over before it did tells of none.
+    """
+    found: dict[int, dict[str, Any]] = {}
+
+    def told(one: dict[str, Any]) -> bool:
+        for n, is_it in enumerate(
+            (lambda one: one["type"] == "envs" and one["envs"], *wanted)
+        ):
+            if n not in found and is_it(one):
+                found[n] = one
+        return len(found) == len(wanted) + 1
+
+    client.until(told, sub)
+    return [found[n + 1] for n in range(len(wanted))]
+
+
+def looked(client: Session, at: dict[str, Any]) -> None:
+    """Takes in what is told once a host has looked at what it holds, twice a second, again."""
+    time.sleep(1.2)
+    client.call("hosts.status", **at)
+    client.catches_up()
 
 
 def had(on: Side, client: Session, task: str = "one", **given: Any) -> dict[str, Any]:
@@ -340,12 +397,13 @@ def steered(on: Side) -> None:
     client.until(listens)
     client.call("chat.say", **at, text="")
     client.until(ended)
+    looked(client, at)
 
 
 @case(drives=True)
 def queued(on: Side) -> None:
     """What is said to a turn whose harness never takes it, and lines said one upon another."""
-    on.program("claude", talker())
+    on.program("claude", talker(takes=False))
     client = on.start()
     at = had(on, client)
     client.call("chat.say", **at, text="hold")
@@ -354,6 +412,22 @@ def queued(on: Side) -> None:
     client.call("chat.say", **at, text="second")
     (on.project / "go").touch()
     client.until(listens)
+    client.until(listens)
+    client.call("chat.say", **at, text="")
+    client.until(ended)
+
+
+@case(drives=True)
+def taken_up(on: Side) -> None:
+    """What is said to a turn whose harness takes it up, and says so."""
+    on.program("claude", talker())
+    client = on.start()
+    at = had(on, client)
+    client.call("chat.say", **at, text="hold")
+    client.until(works)
+    client.call("chat.say", **at, text="first")
+    client.until(lambda one: one["type"] == "waiting" and one["given"])
+    (on.project / "go").touch()
     client.until(listens)
     client.call("chat.say", **at, text="")
     client.until(ended)
@@ -398,8 +472,10 @@ def crashed(on: Side) -> None:
     given = {"workspace": str(on.project), "agent": AGENT}
     slot = client.call("chat.start", **given, task="crash").get("slot")
     if slot is not None:
-        client.call("epic.attach", workspace=str(on.project), slot=slot)
+        at = {"workspace": str(on.project), "slot": slot}
+        client.call("epic.attach", **at)
         client.until(ended)
+        looked(client, at)
 
 
 @case(drives=True)
@@ -526,6 +602,14 @@ def titled(on: Side) -> None:
     client.call("chat.list", **listed)
     client.call("chat.say", **at, text="")
     client.until(ended)
+    # Both were started at once: the chat's own is put first.
+    heard, started = (on.root / "claude" / one for one in ("heard.log", "standin.log"))
+    lines = [json.loads(one) for one in heard.read_text().splitlines()]
+    titles = {one["session"] for one in lines if one["said"].startswith("Title this")}
+    for log in (heard, started):
+        lines = [json.loads(one) for one in log.read_text().splitlines()]
+        lines.sort(key=lambda one: one["session"] in titles)
+        log.write_text("".join(f"{json.dumps(one)}\n" for one in lines))
 
 
 @case(drives=True)
@@ -551,3 +635,77 @@ def at_a_nous(on: Side) -> None:
     client.call("chat.say", workspace=where, slot=slot, text="")
     client.until(ended)
     client.call("chat.start", workspace=where, agent="nobody", task="x")
+
+
+@case(drives=True)
+def placed(on: Side) -> None:
+    """Chats at a slot of their own, in a worktree, in another directory, and as flows."""
+    on.program("claude", standin())
+    repository(on)
+    (on.root / "beside").mkdir()
+    # Of a directory in no repository git says another thing where a mount ends its search.
+    on.env["GIT_DISCOVERY_ACROSS_FILESYSTEM"] = "1"
+    client = on.start()
+    where = str(on.project)
+    looks = 'run: [["sh", "-c", "pwd; git rev-parse --abbrev-ref HEAD; ls"]]'
+    for more in (
+        {"slot": "chat:0a1b", "prefer": "native"},
+        {"slot": "chat:0a1b"},
+        {"worktree": True},
+        {"env": f"local{on.root}/beside"},
+        {"env": f"local{on.root}/nowhere"},
+        {"env": f"local{on.root}/beside", "worktree": True},
+        {"prefer": "flow", "permission": "danger-full-access", "remember": True},
+        {"env": None, "prefer": None, "permission": None, "resume": None},
+    ):
+        given = {"workspace": where, "agent": AGENT, "task": looks, **more}
+        said = client.call("chat.start", **given)
+        if "slot" not in said:
+            continue
+        at = {"workspace": where, "slot": said["slot"]}
+        sub = client.call("epic.attach", **at)["sub"]
+        holds(client, listens, sub=sub)
+        client.call("chat.commands", **at)
+        client.call("hosts.status", **at)
+        if more.get("slot"):
+            # Held there still as another is started at the same slot.
+            continue
+        client.call("chat.say", **at, text="")
+        client.until(ended, sub)
+    client.call("chat.say", workspace=where, slot="chat:0a1b", text="")
+    client.until(ended)
+    client.call("chat.list", workspace=where)
+    client.call("settings.get")
+
+
+def repository(on: Side) -> None:
+    """Makes the project a repository of one commit."""
+    (on.project / "kept.txt").write_text("kept\n")
+    for args in (
+        ["init", "-q", "-b", "main"], ["config", "user.name", "Ada"],
+        ["config", "user.email", "ada@example.com"], ["add", "."], ["commit", "-qm", "one"],
+    ):  # fmt: skip
+        subprocess.run(["git", *args], cwd=on.project, env=on.env, check=True)
+
+
+@case(drives=True)
+def harness_pages(on: Side) -> None:
+    """Sessions of a harness's own, a page of them at a time."""
+    on.program("claude", standin())
+    outside(on)
+    at = next((on.root / "claude/projects").glob("*/*.jsonl"))
+    for n in range(2, 5):
+        ident = at.stem[:-1] + str(n)
+        text = at.read_text().replace(at.stem, ident).replace("T03:04", f"T0{n + 2}:04")
+        beside = at.parent / f"{ident}.jsonl"
+        beside.write_text(text.replace("look at", f"{n} of"))
+        # The last written is said first.
+        os.utime(beside, (1_800_000_000 + n, 1_800_000_000 + n))
+    os.utime(at, (1_800_000_000, 1_800_000_000))
+    client = on.start()
+    where = str(on.project)
+    for page in (
+        {}, {"limit": 2}, {"limit": 2, "offset": 1}, {"offset": 3}, {"offset": 9}, {"limit": 0},
+        {"limit": 201}, {"limit": -1}, {"offset": -1},
+    ):  # fmt: skip
+        client.call("chat.harness.list", workspace=where, **page)

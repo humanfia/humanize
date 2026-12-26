@@ -608,8 +608,12 @@ def _opener() -> str:
     return str(owner())
 
 
-def _held(endpoint: Endpoint, where: str, provider: str) -> list[sharing.Allocation]:
+def _held(
+    endpoint: Endpoint, where: str, provider: str, *, stopped: bool = False
+) -> list[sharing.Allocation]:
     """What the runtime's running containers hold, read off their labels.
+
+    Those too that run no more where `stopped`, though they hold nothing.
 
     Raises:
       EnvConnectionError: If the daemon could not be asked, or did not answer in time.
@@ -618,7 +622,10 @@ def _held(endpoint: Endpoint, where: str, provider: str) -> list[sharing.Allocat
 
     try:
         found = machines.allocations(
-            str(endpoint), {sharing.PROVIDER: provider}, seconds=_ASKING
+            str(endpoint),
+            {sharing.PROVIDER: provider},
+            seconds=_ASKING,
+            stopped=stopped,
         )
     except OSError as error:
         raise EnvConnectionError(f"could not connect to {where}: {error}") from error
@@ -931,11 +938,14 @@ def _probing(provider: str) -> dict[str, str]:
 
 
 def _swept(endpoint: Endpoint, where: str, provider: str) -> None:
-    """Removes every container of the runtime a process that is gone left."""
+    """Removes every container of the runtime a process that is gone left.
+
+    One that runs no more is left as well: its host was started again, or it was stopped there.
+    """
     from hmz.coganchor.machines import asking
 
     _info(endpoint, where)
-    for one in _held(endpoint, where, provider):
+    for one in _held(endpoint, where, provider, stopped=True):
         asking.goes_on()
         if sharing.stale(one):
             _taken_down(endpoint, one.name)

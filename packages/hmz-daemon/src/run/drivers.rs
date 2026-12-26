@@ -45,12 +45,11 @@ impl Harness {
         if words.contains(&"fork") {
             capabilities.insert(mixin("fork-in-place"));
         }
-        let reflective = said.words("reflective").unwrap_or(vec!["cli", "mcp"]);
         Self {
             id: said.id.clone(),
             cli: said.id.clone(),
             capabilities,
-            reflective: reflective.into_iter().map(str::to_owned).collect(),
+            reflective: said.reflective().into_iter().map(str::to_owned).collect(),
             nowhere: !said.environment(),
         }
     }

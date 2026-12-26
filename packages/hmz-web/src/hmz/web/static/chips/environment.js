@@ -14,7 +14,7 @@
 
 import { call, daemon, hash, onDaemon } from '../api.js'
 import { chipNamed } from '../desk.js'
-import { fill, h, icon } from '../dom.js'
+import { fill, h, icon, words } from '../dom.js'
 import { t } from '../i18n.js'
 import { closed, opened } from '../layers.js'
 import { pathPicker } from '../paths.js'
@@ -35,7 +35,7 @@ export function folderChip(place, { up = true } = {}) {
   const holder = h('div', { class: 'menu-holder' }, button, place.node)
   // The folder picked: missing where its directory went.
   place.bind(button, { align: 'start', up }, ({ name, tip, lost }) => {
-    folder.textContent = name
+    words(folder, name)
     button.dataset.tip = tip || t('The folder this chat is of')
     button.setAttribute('class', `chip-btn desk-chip folder-chip${lost ? ' gone' : ''}`)
     if (lost) button.setAttribute('aria-invalid', 'true')
@@ -192,14 +192,17 @@ export function environmentChip({ now, home, pick, failed = () => {}, worktree =
   /** Says on the worktree's row of the menu open now whether one is on offer, if it is drawn. */
   let offering = () => {}
 
+  /** The icon it is drawn with now. */
+  let glyph = ''
   function again() {
     offering()
     const at = now()
     const said = envSaid(at, home())
-    fill(mark, icon(said.glyph))
-    name.textContent = said.name
-    dir.textContent = said.dir
-    dot.textContent = said.dir ? ' · ' : ''
+    // Its icon is drawn anew only as another, as its words are (`words`).
+    if (glyph !== said.glyph) fill(mark, icon((glyph = said.glyph)))
+    words(name, said.name)
+    words(dir, said.dir)
+    words(dot, said.dir ? ' · ' : '')
     dot.hidden = dir.hidden = !said.dir
     button.dataset.env = at.worktree ? 'worktree' : at.driver
     button.dataset.tip = said.tip

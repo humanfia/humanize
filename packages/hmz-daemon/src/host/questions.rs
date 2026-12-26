@@ -407,6 +407,10 @@ impl Host {
                     (None, Some(schema)) => Ok(fits::misfits(&value, schema)),
                     (None, None) => Ok(Vec::new()),
                 };
+                if wrong.as_ref().is_err_and(|why| why.kind == "FlowCancelled") {
+                    // The call that asked has ended, and its question is taken back as it goes.
+                    return Err(No::new(format!("no question {id} is waiting")));
+                }
                 let failed = wrong.is_err();
                 let wrong =
                     wrong.unwrap_or_else(|why| vec![json!({"path": [], "message": why.message})]);
@@ -560,6 +564,12 @@ impl Outworlder for Outside {
                 "run": self.run, "role": role, "session": session, "context": context,
             });
             state.records("shown", said);
+        }
+    }
+
+    fn printed(&self, line: &str) {
+        if let Some(host) = self.host.upgrade() {
+            host.printed(line);
         }
     }
 

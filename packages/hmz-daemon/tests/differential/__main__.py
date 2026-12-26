@@ -42,11 +42,11 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import cases
 import macos
-from settling import are_shared, settled
+from settling import are_shared, settled, today
 from sides import HAS_PYTHON, SIDES, UMASK, Elsewhere, Side
 
 GOLDEN = Path(__file__).with_name("golden")
-#: How often a case is run at most, for its runs to draw names of their own.
+#: How often a case is run at most, for its runs to draw names of their own on one day.
 TRIES = 5
 
 
@@ -56,13 +56,17 @@ def told(case: cases.Case, side: str) -> object:
         recorded = json.loads((GOLDEN / f"{case.name}.json").read_text())
         return macos.recorded(case.name, recorded) if macos.HERE else recorded
     for _ in range(TRIES):
+        day = today()
         with Side(side) as on:
             case.does(on)
             said = on.told()
             if not are_shared(said):
                 said = macos.as_recorded(said) if macos.HERE else as_recorded(said)
-                return settled(said, on)
-    raise AssertionError(f"{TRIES} times two runs drew one name")
+                said = settled(said, on)
+                # Days are counted back from the one it is, which was another as it began.
+                if day == today():
+                    return said
+    raise AssertionError(f"{TRIES} times two runs drew one name, or a day ended")
 
 
 def as_recorded(said: Any) -> Any:

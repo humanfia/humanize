@@ -214,7 +214,7 @@ async fn does(base: &Path, case: &Value) -> (Vec<Value>, Vec<Value>) {
     let own = tempfile::tempdir().unwrap();
     let places = Places {
         machine: own.path().to_owned(),
-        ..Places::resolve()
+        ..Places::resolve().unwrap()
     };
     let envs = Environments::new(places, owner, None);
     let mut doing = Doing {
