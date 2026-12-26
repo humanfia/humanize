@@ -171,7 +171,7 @@ impl Host {
             state.starting = true;
             state.numbered + 1
         };
-        let starting = Starting(self, String::new());
+        let starting = Starting::of(self, "");
         let person = Arc::new(Talker {
             host: Arc::downgrade(self),
             run: number,

@@ -1,0 +1,113 @@
+//! An epic made ready to run: what it was given admitted, and what runs it loaded.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde_json::{Map, Value};
+use tokio_util::sync::CancellationToken;
+
+use super::admission::{Admission, Grounds};
+use crate::seam::Failure;
+use crate::seam::flow::Engine;
+use crate::seam::money::Usage;
+use crate::seam::run::{EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Running, Told};
+
+/// Makes the epics of one process.
+pub struct Epics {
+    pub grounds: Grounds,
+    pub engine: Arc<dyn Engine>,
+}
+
+impl Epics {
+    /// Loads the flow of an epic, checks all it is given and admits it: nothing of it has run,
+    /// and nothing is written down.
+    pub async fn epic(
+        &self,
+        spec: EpicSpec,
+        outworlder: Arc<dyn Outworlder>,
+    ) -> Result<Arc<dyn Running>, Failure> {
+        let text = |name: &str| spec.said.get(name).and_then(Value::as_str).unwrap_or("");
+        let (task, mut attempt) = (text("task").to_owned(), text("attempt").to_owned());
+        if attempt.is_empty() {
+            attempt = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
+        }
+        let admission = Admission::new(self.grounds.clone(), &spec.workspace, spec.said).await?;
+        admission.admit().await?;
+        let launch = admission.launch(&task, &attempt, spec.ai);
+        let about = launch.admitted.about.clone();
+        let running = self.engine.load(launch, outworlder).await?;
+        Ok(Arc::new(Admitted {
+            admission,
+            about,
+            running,
+            stopped: CancellationToken::new(),
+        }))
+    }
+}
+
+/// An epic loaded, held to what it was admitted by as it starts.
+struct Admitted {
+    admission: Admission,
+    about: Map<String, Value>,
+    running: Arc<dyn Running>,
+    stopped: CancellationToken,
+}
+
+#[async_trait]
+impl Running for Admitted {
+    fn kind(&self) -> &'static str {
+        self.running.kind()
+    }
+    fn flow(&self) -> &str {
+        self.running.flow()
+    }
+    fn about(&self) -> Map<String, Value> {
+        let mut said = self.about.clone();
+        said.extend(self.running.about());
+        said
+    }
+    fn budget(&self) -> Option<Value> {
+        self.running.budget()
+    }
+    fn usage(&self) -> Usage {
+        self.running.usage()
+    }
+    fn at(&self) -> Option<PathBuf> {
+        self.running.at()
+    }
+    fn envs(&self) -> Vec<HeldEnv> {
+        self.running.envs()
+    }
+    fn calls(&self) -> Vec<LiveCall> {
+        self.running.calls()
+    }
+
+    async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
+        let held = async {
+            self.admission.unheld(true).await?;
+            self.admission.unreadable(true).await
+        };
+        // One stopped is not held up by a price list on its way.
+        let blind = tokio::select! {
+            biased;
+            () = self.stopped.cancelled() => return Ok(Outcome::Stopped),
+            said = held => said?,
+        };
+        if !blind.is_empty() {
+            told.noticed(&blind);
+        }
+        self.running.clone().run(told).await
+    }
+
+    fn stop(&self) {
+        self.stopped.cancel();
+        self.running.stop();
+    }
+    fn force(&self) {
+        self.stopped.cancel();
+        self.running.force();
+    }
+}

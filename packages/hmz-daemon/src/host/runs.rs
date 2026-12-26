@@ -11,10 +11,11 @@ use serde_json::{Map, Value, json};
 use super::bus::spending;
 use super::questions::Outside;
 use super::{By, Done, FOLD, Host, No, State, members};
+use crate::run::ending::{End, ending};
 use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Opened, Said, Watch};
 use crate::seam::env::Placement;
-use crate::seam::run::{Chatting, EpicSpec, LiveCall, Outcome, Running, Told, mono};
+use crate::seam::run::{Chatting, EpicSpec, LiveCall, Running, Told, mono};
 use crate::session::lock;
 
 /// How often what a run has spent is said, at most.
@@ -105,45 +106,30 @@ fn placed(at: Option<&Placement>) -> Value {
     })
 }
 
-/// How a run ended: the word for it, why, the class of the flow API it ended with and what that
-/// class adds.
-fn ending(
-    said: Result<Outcome, Failure>,
-) -> (&'static str, String, String, Map<String, Value>, Value) {
-    let ended = |how| (how, String::new(), String::new(), Map::new(), Value::Null);
-    let why = match said {
-        Ok(Outcome::Done(value)) => {
-            let mut said = ended("done");
-            said.4 = value;
-            return said;
-        }
-        Ok(Outcome::Stopped) => return ended("stopped"),
-        Err(why) => why,
-    };
-    match why.kind.as_str() {
-        "Cancelled" => ended("stopped"),
-        "InternalError" => {
-            let mut said = ended("crashed");
-            said.1 = why.message;
-            said
-        }
-        _ if why.code.is_some() => {
-            let error = if why.kind == "Refused" {
-                String::new()
-            } else {
-                why.kind
-            };
-            ("refused", why.message, error, *why.fields, Value::Null)
-        }
-        "BudgetExceeded" | "DurationExceeded" | "CostExceeded" | "OutputTokensExceeded" => {
-            ("budget", why.message, why.kind, *why.fields, Value::Null)
-        }
-        _ => {
-            let message = format!("{}: {}", why.kind, why.message);
-            ("failed", message, why.kind, *why.fields, Value::Null)
-        }
-    }
-}
+/// What `started` says of a run, in the order it says it.
+const STARTED: [&str; 21] = [
+    "run",
+    "kind",
+    "flow",
+    "ref",
+    "attempt",
+    "task",
+    "by",
+    "client",
+    "roles",
+    "names",
+    "outworlders",
+    "agents",
+    "envs",
+    "params",
+    "budget",
+    "profile_flow",
+    "profile_environment",
+    "backup",
+    "resume",
+    "began",
+    "at",
+];
 
 impl State {
     pub fn shown(&self) -> Option<&Run> {
@@ -312,7 +298,12 @@ impl Host {
         if flow.is_empty() {
             return Err(No::new("a flow to start is named"));
         }
-        let (number, workspace) = {
+        let named = |all: &Vec<Value>| all.iter().all(Value::is_string);
+        let backup = said.get("backup").filter(|one| !one.is_null());
+        if backup.is_some_and(|one| !one.as_array().is_some_and(named)) {
+            return Err(No::new("backup is a list of backup target names"));
+        }
+        let (number, workspace, ai) = {
             let mut state = lock(&self.state);
             let why = if state.closed {
                 "this host has closed"
@@ -336,23 +327,30 @@ impl Host {
             if !attempt.is_empty() {
                 state.unsettled.insert(attempt.clone(), None);
             }
-            (state.numbered + 1, state.workspace.clone())
+            let ai = state.slot.starts_with("ai:");
+            (state.numbered + 1, state.workspace.clone(), ai)
         };
-        let starting = Starting(self, attempt.clone());
+        let starting = Starting::of(self, &attempt);
         let spec = EpicSpec {
             workspace: workspace.into(),
             said,
+            ai,
         };
         let outside = Arc::new(Outside {
             host: Arc::downgrade(self),
             run: number,
         });
         let run = self.runs.epic(spec, outside).await?;
-        let mut started = members(json!({
+        let mut all = run.about();
+        all.extend(members(json!({
             "run": number, "kind": run.kind(), "flow": flow, "task": task, "by": by.name,
             "client": by.client, "budget": run.budget(), "began": mono(), "at": wall(),
-        }));
-        started.extend(run.about());
+        })));
+        let told = STARTED
+            .iter()
+            .filter_map(|name| all.shift_remove_entry(*name));
+        let mut started: Map<String, Value> = told.collect();
+        started.extend(all);
         let attempt = started.get("attempt").cloned().unwrap_or(Value::Null);
         self.begins(starting, number, Driven::Flow(run), started)?;
         Ok(members(json!({"run": number, "attempt": attempt})))
@@ -361,13 +359,14 @@ impl Host {
     /// Takes on a run made to start, and drives it; 409 where this has closed meanwhile.
     pub(super) fn begins(
         self: &Arc<Self>,
-        starting: Starting<'_>,
+        mut starting: Starting<'_>,
         number: u64,
         driven: Driven,
         started: Map<String, Value>,
     ) -> Result<(), No> {
-        drop(starting);
         let mut state = lock(&self.state);
+        // Under the lock its run is taken on under: no other start comes between the two.
+        starting.ends(&mut state);
         if state.closed {
             return Err(No::with(409, "this host has closed"));
         }
@@ -422,7 +421,13 @@ impl Host {
         let said = tokio::spawn(run.clone().run(telling)).await;
         let said = said.unwrap_or_else(|why| Err(Failure::new("InternalError", why.to_string())));
         let failed = said.as_ref().err().cloned();
-        let (how, why, error, fields, result) = ending(said);
+        let End {
+            how,
+            why,
+            error,
+            fields,
+            result,
+        } = ending(said);
         let (usage, budget) = (run.usage(), run.budget().unwrap_or(Value::Null));
         let mut state = lock(&self.state);
         let is_exec = state.slot.starts_with("exec:");
@@ -498,7 +503,8 @@ impl Host {
 
     pub(super) fn force(&self, by: &By) -> Done {
         let mut state = lock(&self.state);
-        if let Some(number) = state.current {
+        let going = state.current;
+        if let Some(number) = going {
             state.stops(number, by);
         }
         let Some(number) = state.stopping.take() else {
@@ -518,6 +524,9 @@ impl Host {
         state.snap_sessions(Some(shown));
         drop(state);
         if let Some(running) = running {
+            if going.is_some() {
+                running.stop();
+            }
             running.force();
         }
         self.lists_envs();
@@ -572,13 +581,34 @@ impl Host {
 }
 
 /// A start under way, over once this is dropped, however it went.
-pub(super) struct Starting<'a>(pub &'a Host, pub String);
+pub(super) struct Starting<'a> {
+    host: &'a Host,
+    attempt: String,
+    over: bool,
+}
+
+impl<'a> Starting<'a> {
+    pub fn of(host: &'a Host, attempt: &str) -> Self {
+        Self {
+            host,
+            attempt: attempt.to_owned(),
+            over: false,
+        }
+    }
+
+    fn ends(&mut self, state: &mut State) {
+        self.over = true;
+        state.starting = false;
+        state.unsettled.remove(&self.attempt);
+    }
+}
 
 impl Drop for Starting<'_> {
     fn drop(&mut self) {
-        let mut state = lock(&self.0.state);
-        state.starting = false;
-        state.unsettled.remove(&self.1);
+        if !self.over {
+            let host = self.host;
+            self.ends(&mut lock(&host.state));
+        }
     }
 }
 

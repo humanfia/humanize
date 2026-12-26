@@ -220,6 +220,8 @@ pub struct ChatRole {
 pub struct EpicSpec {
     pub workspace: PathBuf,
     pub said: Map<String, Value>,
+    /// Whether it is started in a conversation of Ai-chan's.
+    pub ai: bool,
 }
 
 /// What makes the runs a host drives.

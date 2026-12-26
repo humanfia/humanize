@@ -2,14 +2,14 @@
 
 use serde_json::{Value, json};
 
-use super::{Ask, unfinished, workspace};
+use super::{Ask, workspace};
 use crate::hosts::Subscription;
 use crate::rpc::{RpcError, RpcResult};
 use crate::session::lock;
 
 methods! {
     "epic.attach" => attach,
-    "epic.start" => unfinished,
+    "epic.start" => crate::run::starting::start,
     "epic.say" => asks,
     "epic.unsay" => asks,
     "epic.answer" => asks,
