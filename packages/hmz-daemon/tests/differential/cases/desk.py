@@ -6,6 +6,7 @@ import base64
 import shutil
 import subprocess
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sides import Session, protocol
@@ -32,6 +33,7 @@ def put(on: Side, name: str, data: str | bytes) -> None:
     at = on.project / name
     at.parent.mkdir(parents=True, exist_ok=True)
     at.write_bytes(data if isinstance(data, bytes) else data.encode())
+    at.chmod(0o644)
 
 
 def held(on: Side) -> tuple[Session, dict[str, Any], str]:
@@ -45,12 +47,10 @@ def held(on: Side) -> tuple[Session, dict[str, Any], str]:
     slot = client.call("chat.start", workspace=where, agent=AGENT, task="one")["slot"]
     mine = apart(on, "mine")
     envs: list[dict[str, Any]] = []
-    named: list[str] = []
 
     def has_both(one: dict[str, Any]) -> bool:
         nonlocal is_listening
         envs.extend(one.get("envs", ()) if one["type"] == "envs" else ())
-        named.extend([one["agent"]] if one["type"] == "opened" else ())
         is_listening |= bool(listens(one))
         return is_listening and bool(envs)
 
@@ -59,15 +59,6 @@ def held(on: Side) -> tuple[Session, dict[str, Any], str]:
     mine.until(has_both)
     # What the machine has is another on each.
     on.says("envs", [{**one, "facts": sorted(one["facts"])} for one in envs[-1:]])
-    # The name of its agent, for what is written of the chat to be compared by; what else a chat
-    # is told, its own cases compare.
-    on.kept.append(
-        {
-            "session": "mine",
-            "sub": "names",
-            "told": {"type": "opened", "agent": named[0]},
-        }
-    )
     return mine, {"sub": sub, "env": envs[-1]["id"]}, slot
 
 
@@ -81,8 +72,13 @@ def apart(on: Side, name: str) -> Session:
 
 
 def ends(client: Session, on: Side, slot: str) -> None:
+    """Ends the chat, and drops what was written of it, which its own cases compare.
+
+    How its agent was held to its permission is there, and is another on each machine.
+    """
     client.call("chat.say", workspace=str(on.project), slot=slot, text="")
     client.until(lambda one: one["type"] == "ended")
+    shutil.rmtree(on.data / "hmz/chats")
 
 
 class Asks:
@@ -181,9 +177,11 @@ def files(on: Side) -> None:
         asks("env.remove", path=path)
     asks("env.stat", path="d/e/f")
     asks("env.list", path=".", env="1:nope")
-    asks("env.find")
-    asks("env.find", limit=2)
-    asks("env.find", limit=0)
+    # Outside a repository files are listed as their directory has them.
+    on.says("found", sorted(client.call("env.find", **named)["paths"]))
+    for limit in (0, 2):
+        answer = client.call("env.find", **named, limit=limit)
+        on.says(f"found of {limit}", [len(answer["paths"]), answer["truncated"]])
     asks("env.git.status")
     asks("env.git.log")
     ends(client, on, slot)
@@ -221,6 +219,16 @@ def tree(on: Side) -> None:
     put(on, "many", "a line\n" * 50)
 
 
+def without_rg(on: Side) -> None:
+    """Gives a side every program there is but `rg`, which it would search with."""
+    tools = on.root / "tools"
+    tools.mkdir()
+    for at in (*Path("/usr/bin").iterdir(), *Path("/bin").iterdir()):
+        if at.name != "rg" and not (tools / at.name).is_symlink():
+            (tools / at.name).symlink_to(at)
+    on.env["PATH"] = f"{on.bin}:{tools}"
+
+
 def searched(on: Side) -> None:
     client, named, slot = held(on)
     answer = client.call("env.find", **named)
@@ -241,6 +249,7 @@ def searched(on: Side) -> None:
 
 @case(drives=True)
 def searched_in_a_repository(on: Side) -> None:
+    without_rg(on)
     repository(on)
     tree(on)
     put(on, ".gitignore", "node_modules/\n*.log\n")
@@ -252,12 +261,14 @@ def searched_in_a_repository(on: Side) -> None:
 
 @case(drives=True)
 def searched_in_no_repository(on: Side) -> None:
+    without_rg(on)
     tree(on)
     searched(on)
 
 
 @case(drives=True)
 def searched_with_rg(on: Side) -> None:
+    """Never recorded: what `rg` says is its version's, and a machine may have none."""
     if (rg := shutil.which("rg")) is not None:
         (on.bin / "rg").symlink_to(rg)
     repository(on)
@@ -412,7 +423,16 @@ def terminals(on: Side) -> None:
         "env.term.open", **{**named, **others}, cols=90, rows=30, term=term
     )
     replayed = base64.b64decode(joined.pop("replay"))
-    on.says("joined", {**joined, "replayed": [len(replayed), replayed[-40:].decode()]})
+    on.says(
+        "joined",
+        {
+            **joined,
+            "replayed": [
+                len(replayed),
+                replayed[-40:].decode(errors="backslashreplace"),
+            ],
+        },
+    )
     types("echo from-other\n", other, others)
     on.says(
         "both",
