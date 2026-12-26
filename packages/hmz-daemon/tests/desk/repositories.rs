@@ -413,4 +413,12 @@ async fn a_status_says_how_far_a_branch_is_from_its_upstream() {
         (&said["upstream"], &said["ahead"], &said["behind"]),
         (&json!("origin/main"), &json!(2), &json!(3))
     );
+    // Of no branch, there is none to be ahead of.
+    git(&ours, &["checkout", "-q", "--detach"]);
+    let said = client.asks("env.git.status", json!({})).await;
+    assert_eq!(
+        (&said["branch"], &said["upstream"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert_eq!(said["head"], git(&ours, &["rev-parse", "HEAD"]).trim());
 }

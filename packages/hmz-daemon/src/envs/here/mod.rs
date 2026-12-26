@@ -266,3 +266,21 @@ pub fn placed(name: &str, provider: &str, workdir: &str) -> Placement {
         machine: None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program is looked for on the PATH once, and what was found stands.
+    #[test]
+    fn a_program_is_looked_for_once() {
+        let here = Here::new(Path::new("/s"), Arc::default());
+        assert_eq!(here.has("sh"), Some(true));
+        assert_eq!(here.has("no-such-program"), Some(false));
+        for found in lock(&here.tools).values_mut() {
+            *found = !*found;
+        }
+        assert_eq!(here.has("sh"), Some(false));
+        assert_eq!(here.has("no-such-program"), Some(true));
+    }
+}

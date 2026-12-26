@@ -14,6 +14,8 @@ use crate::aichan::reach::Reach;
 use crate::api::DaemonApp;
 use crate::session::{Carried, Sessions};
 
+mod attaching;
+
 struct Daemon {
     root: tempfile::TempDir,
     app: Arc<DaemonApp>,
