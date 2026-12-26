@@ -198,7 +198,7 @@ impl Hosted {
         if !self.older {
             return Ok(());
         }
-        let mut stop = format!("hmz host stop -w {}", quoted(&self.workspace));
+        let mut stop = format!("hmz run quit -w {}", quoted(&self.workspace));
         if !self.slot.is_empty() {
             stop.push_str(&format!(" --slot {}", quoted(&self.slot)));
         }

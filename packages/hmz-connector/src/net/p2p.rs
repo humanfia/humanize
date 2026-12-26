@@ -50,6 +50,9 @@ pub const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 /// take a message of what is left, and to close.
 const CLOSING: Duration = Duration::from_secs(5);
 
+/// How often it is looked whether the other side has closed the channel.
+const LOOKS: Duration = Duration::from_millis(50);
+
 /// The bytes that may wait to leave on the channel before a write waits for them.
 const SEND_LIMIT: usize = 1024 * 1024;
 
@@ -469,6 +472,25 @@ async fn opened(channel: &Arc<dyn DataChannel>, waits: &mut Waits) -> anyhow::Re
     }
 }
 
+/// Waits for the other side to close the channel. The connection forgets one that was closed at
+/// once, but may say so only as it next has something to do, up to two seconds later.
+async fn closed(channel: &Arc<dyn DataChannel>) {
+    loop {
+        tokio::select! {
+            event = channel.poll() => {
+                if matches!(event, Some(DataChannelEvent::OnClose) | None) {
+                    return;
+                }
+            }
+            () = tokio::time::sleep(LOOKS) => {
+                if channel.ready_state().await.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
 /// An open `p2p` carrier: bytes each way until either side closes it.
 ///
 /// Shutting the stream down or dropping it closes the carrier both ways, as a text message on
@@ -572,7 +594,7 @@ async fn carry(
         // The other side closes its channel once it reads the text, after every byte before it.
         let _ = tokio::time::timeout(CLOSING, async {
             if channel.send_text(CLOSE).await.is_ok() {
-                while !matches!(channel.poll().await, Some(DataChannelEvent::OnClose) | None) {}
+                closed(&channel).await;
             }
         })
         .await;

@@ -213,7 +213,7 @@ impl Desk {
         if let Some(role) = env.worked_by(&working).await? {
             return Err(no(format!("{role} is working here; stop it first")));
         }
-        env.on(env.driver.rewind(to), PATIENCE).await?;
+        env.on(env.driver.rewind(to, false), PATIENCE).await?;
         self.used(&env, by, "rewound", None);
         Ok(Map::new())
     }

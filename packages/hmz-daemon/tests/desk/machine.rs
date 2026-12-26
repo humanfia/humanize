@@ -387,7 +387,8 @@ impl EnvDriver for Machine {
     async fn snapshot(&self, _: Option<&str>) -> Result<String, Failure> {
         unreachable!("the desk takes none")
     }
-    async fn rewind(&self, git_ref: &str) -> Result<(), Failure> {
+    async fn rewind(&self, git_ref: &str, fetches: bool) -> Result<(), Failure> {
+        assert!(!fetches, "nothing is fetched for a panel");
         if git_ref == "nope" {
             let why = "could not rewind it: git knows no commit nope";
             return Err(Failure::new("RewindError", why));

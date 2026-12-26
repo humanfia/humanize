@@ -157,18 +157,18 @@ Click **Copy link** in an epic's bar or menu to copy its page address. The link 
 
 ## From the command line
 
-Run `hmz epic export NAME` to write `<name>.hmzepic` in the current directory, and `hmz epic import FILE` to import one. `NAME` is the epic's name, as `hmz epic list` prints it.
+Run `hmz run export NAME` to write `<name>.hmzepic` in the current directory, and `hmz run import FILE` to import one. `NAME` is the epic's name, as `hmz run list` prints it.
 
 ```console
-$ hmz epic export 20261012T091500.123Z-1a2b3c -o ~/epics/
-$ hmz epic import ~/epics/20261012T091500.123Z-1a2b3c.hmzepic
+$ hmz run export 20261012T091500.123Z-1a2b3c -o ~/epics/
+$ hmz run import ~/epics/20261012T091500.123Z-1a2b3c.hmzepic
 ```
 
 | Command | What it does |
 | --- | --- |
-| `hmz epic export NAME` | Has the daemon pack the epic and writes the archive on this machine. Prints its path. |
+| `hmz run export NAME` | Has the daemon pack the epic and writes the archive on this machine. Prints its path. |
 | `-o FILE` | The file to write, or a directory to write it into. An existing file is replaced. |
-| `hmz epic import FILE` | Sends the file to the daemon and imports it. Prints `Imported <name>`, and why it cannot be resumed here if it cannot. |
+| `hmz run import FILE` | Sends the file to the daemon and imports it. Prints `Imported <name>`, and why it cannot be resumed here if it cannot. |
 | `--there` | `FILE` is an absolute path on the daemon's machine; the daemon reads it there. |
 
 Importing an epic that is already there exits 1. See [The hmz command](../reference/cli.md#hmz-run).

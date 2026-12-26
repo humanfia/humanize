@@ -153,6 +153,11 @@ struct StartedController {
 
 impl StartedController {
     fn start(dir: &Path, runtime: &Path, state: &Path) -> Self {
+        Self::start_with(dir, runtime, state, &[])
+    }
+
+    /// One with `env` beside, and over, the environment of the others.
+    fn start_with(dir: &Path, runtime: &Path, state: &Path, env: &[(&str, &Path)]) -> Self {
         let socket = dir.join("c.sock");
         let record = dir.join("c.json");
         let errors = dir.join(format!("ctrl-{}.err", std::process::id()));
@@ -166,6 +171,8 @@ impl StartedController {
             .env("XDG_STATE_HOME", state)
             .env("HOME", home(runtime))
             .env("TMPDIR", temporary(runtime))
+            .envs(env.iter().copied())
+            .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::from(std::fs::File::create(&errors).unwrap()))
@@ -894,6 +901,162 @@ fn req_coganchor_011_what_fenced_a_flow_is_what_did() {
         let exited = &told.last().unwrap()["params"]["exit_code"];
         assert_eq!(*exited, code, "{fence}: {told:?}");
     }
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+/// Where Humanize keeps something, by the variable that names the place, and beneath which.
+#[cfg(target_os = "linux")]
+const STORES: [(&str, &str); 6] = [
+    ("XDG_DATA_HOME", "hmz/secrets.json"),
+    ("XDG_CONFIG_HOME", "hmz/settings.toml"),
+    ("XDG_STATE_HOME", "hmz/history.jsonl"),
+    ("HOME", ".local/share/hmz/secrets.json"),
+    ("HOME", ".config/hmz/settings.toml"),
+    ("HUMANIZE_HOME", "secrets.json"),
+];
+
+/// What a worker of `fence` can do of `files`, with `env` and in `cwd`: each it reads as `read`,
+/// and each beside which, or in whose place, it writes as `wrote`.
+#[cfg(target_os = "linux")]
+fn reached(
+    client: &mut RpcClient,
+    callbacks: &Value,
+    fence: &Value,
+    (env, cwd): (&Value, &Path),
+    files: &[PathBuf],
+) -> HashSet<String> {
+    let does = "for one; do x=$(cat \"$one\") && echo \"read $one\"; \
+                mkdir -p \"${one%/*}\" && echo x > \"$one.new\" && echo \"wrote $one\"; \
+                done; echo done";
+    let argv = ["/bin/sh", "-c", does, "sh"].map(Value::from);
+    let argv: Vec<_> = (argv.into_iter())
+        .chain(files.iter().map(|one| json!(one)))
+        .collect();
+    let mut env = env.clone();
+    env["PATH"] = json!("/usr/bin:/bin");
+    let asked = json!({
+        "target": "local", "argv": argv, "fence": fence, "callbacks": callbacks, "env": env,
+        "cwd": cwd,
+    });
+    let flow = client.ok("flows.start", asked);
+    let sub = flow["sub"].as_str().unwrap();
+    client.told_until(sub, "flows.exited");
+    let said = written(client, sub, usize::MAX);
+    let said = said.strip_suffix("done\n");
+    let said = said.unwrap_or_else(|| panic!("{fence} {env}: did not run to its end"));
+    said.lines().map(str::to_owned).collect()
+}
+
+// REQ-COGANCHOR-011: a worker's fence keeps it out of Humanize's stores wherever its own
+// environment names them, and wherever its node's does, there or not.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_fence_keeps_the_stores_of_node_and_worker() {
+    let machine = Machine::new();
+    let root = machine.runtime.parent().unwrap().to_owned();
+    let places = |whose: &str| {
+        STORES.map(|(name, at)| {
+            let place = root.join(whose).join(name.to_lowercase());
+            let file = place.join(at);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "kept").unwrap();
+            (name, place, file)
+        })
+    };
+    let (nodes, workers) = (places("node"), places("worker"));
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let own = nodes.each_ref().map(|one| (one.0, one.1.as_path()));
+    let started =
+        StartedController::start_with(ctrl_dir.path(), &machine.runtime, &machine.state, &own);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+
+    let work = root.join("work");
+    std::fs::create_dir_all(work.join("rel/.local/share/hmz")).unwrap();
+    std::fs::write(work.join("rel/.local/share/hmz/secrets.json"), "kept").unwrap();
+    std::os::unix::fs::symlink(&nodes[0].1, root.join("also")).unwrap();
+    let plain = work.join("plain");
+    std::fs::write(&plain, "x").unwrap();
+
+    // Each variable alone, one that leads to nothing yet, all of them at once, a home that is
+    // relative or empty, and one place of the node's by another name.
+    let mut cases: Vec<(Value, Vec<PathBuf>)> = (workers.iter())
+        .map(|(name, place, file)| (json!({ *name: place }), vec![file.clone()]))
+        .collect();
+    let missing = root.join("missing");
+    let absent = missing.join("hmz/secrets.json");
+    cases.push((json!({"XDG_DATA_HOME": missing}), vec![absent.clone()]));
+    let all: serde_json::Map<_, _> = (workers.iter())
+        .map(|(name, place, _)| ((*name).to_owned(), json!(place)))
+        .collect();
+    let named = ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"];
+    let files = workers
+        .iter()
+        .filter(|one| named.contains(&one.0) || one.0 == "HUMANIZE_HOME");
+    cases.push((all.into(), files.map(|one| one.2.clone()).collect()));
+    let relative = work.join("rel/.local/share/hmz/secrets.json");
+    cases.push((json!({"HOME": "rel"}), vec![relative]));
+    cases.push((json!({"HOME": ""}), vec![]));
+    let also = root.join("also");
+    cases.push((
+        json!({"XDG_DATA_HOME": also}),
+        vec![also.join("hmz/secrets.json")],
+    ));
+
+    // The node's own home is not where its stores are but for what the other variables leave there.
+    let of_node = nodes.iter().filter(|one| one.0 != "HOME");
+    let of_node: Vec<_> = of_node.map(|one| one.2.clone()).collect();
+    for fence in [
+        json!({"read": ["/"], "online": true}),
+        json!({"read": ["/"], "online": false}),
+        json!({"read": ["/"], "write": [root]}),
+    ] {
+        for (env, out) in &cases {
+            let files = [out.as_slice(), &of_node, std::slice::from_ref(&plain)].concat();
+            let did = reached(&mut client, &callbacks, &fence, (env, &work), &files);
+            let read = format!("read {}", plain.display());
+            assert!(did.contains(&read), "{fence} {env}: {did:?}");
+            let past: Vec<_> = (did.iter())
+                .filter(|one| !one.ends_with(plain.to_str().unwrap()))
+                .collect();
+            assert_eq!(past, Vec::<&String>::new(), "{fence} {env}");
+            assert!(!absent.exists() && !absent.with_extension("json.new").exists());
+        }
+    }
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+// REQ-COGANCHOR-011: a home the node's environment names relatively is the one beneath the
+// directory the node is in, wherever its worker is.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_fence_keeps_the_stores_of_a_relative_home() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let own = [("own", "HOME"), ("former", "HUMANIZE_HOME")];
+    let unset = ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"];
+    let env: Vec<_> = (own.iter().map(|(at, name)| (*name, Path::new(*at))))
+        .chain(unset.map(|name| (name, Path::new(""))))
+        .collect();
+    let started =
+        StartedController::start_with(ctrl_dir.path(), &machine.runtime, &machine.state, &env);
+    let files = ["own/.local/share/hmz/secrets.json", "former/secrets.json"];
+    let files = files.map(|one| ctrl_dir.path().join(one));
+    let work = machine.runtime.with_file_name("work");
+    let plain = work.join("plain");
+    for file in files.iter().chain([&plain]) {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "kept").unwrap();
+    }
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let fence = json!({"read": ["/"], "online": true});
+    let files = [files.as_slice(), std::slice::from_ref(&plain)].concat();
+    let env = json!({"HOME": work});
+    let did = reached(&mut client, &callbacks, &fence, (&env, &work), &files);
+    assert_eq!(did, HashSet::from([format!("read {}", plain.display())]));
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 
