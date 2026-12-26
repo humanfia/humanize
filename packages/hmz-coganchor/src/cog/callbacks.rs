@@ -236,21 +236,10 @@ impl Dir {
 impl Drop for Dir {
     fn drop(&mut self) {
         // Taken away while it is still held: a sweep never finds it in use and gone at once.
-        // A network file system keeps a socket another descriptor still holds, renamed aside,
-        // in the directory until that one is closed, which a connection ending as the turn
-        // ends is a moment after; one held longer leaves the directory to a sweep.
-        for _ in 0..REMOVING {
-            match std::fs::remove_dir_all(&self.path) {
-                Ok(()) => return,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
-                Err(_) => std::thread::sleep(Duration::from_millis(25)),
-            }
-        }
+        // One that something holds past what this waits for is left to a sweep.
+        crate::fence::wrap::removed(&self.path);
     }
 }
-
-/// How many times a turn's directory is tried to be taken away, 25 milliseconds apart.
-const REMOVING: u32 = 20;
 
 /// How old a directory of turns must be for a sweep to look at it: its maker locks it the
 /// moment it is made, so one older than this that nothing holds is one its maker left behind.

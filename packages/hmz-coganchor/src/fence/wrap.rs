@@ -510,10 +510,26 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if self.made {
-            let _ = std::fs::remove_dir_all(&self.path);
+            removed(Path::new(&self.path));
         }
     }
 }
+
+/// Removes a directory made for one run, with everything in it. What the run started and is
+/// ending with it can still make an entry, and a network file system keeps a socket another
+/// descriptor holds, renamed aside, until that one is closed: tried again for [`REMOVING`].
+pub(crate) fn removed(path: &Path) {
+    for _ in 0..REMOVING {
+        match std::fs::remove_dir_all(path) {
+            Ok(()) => return,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(25)),
+        }
+    }
+}
+
+/// How many times a directory is tried to be removed, 25 milliseconds apart.
+const REMOVING: u32 = 20;
 
 /// Select the backend once, before preparing the paths it can hold.
 pub(crate) fn required(net: bool, what: &str, asked: Sandbox) -> Result<Backend, String> {

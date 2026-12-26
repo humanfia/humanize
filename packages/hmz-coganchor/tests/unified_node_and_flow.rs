@@ -131,6 +131,20 @@ impl Drop for AttachChannel {
     }
 }
 
+/// The home of what is started with `runtime`: a directory beside it, made as it is asked for.
+fn home(runtime: &Path) -> PathBuf {
+    let home = runtime.with_file_name("home");
+    std::fs::create_dir_all(&home).unwrap();
+    home
+}
+
+/// Its temporary directory, the same way.
+fn temporary(runtime: &Path) -> PathBuf {
+    let temporary = runtime.with_file_name("tmp");
+    std::fs::create_dir_all(&temporary).unwrap();
+    temporary
+}
+
 struct StartedController {
     pid: i32,
     socket: PathBuf,
@@ -150,6 +164,8 @@ impl StartedController {
             .args(["--idle", "60"])
             .env("XDG_RUNTIME_DIR", runtime)
             .env("XDG_STATE_HOME", state)
+            .env("HOME", home(runtime))
+            .env("TMPDIR", temporary(runtime))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::from(std::fs::File::create(&errors).unwrap()))
@@ -532,27 +548,40 @@ fn req_coganchor_012_a_flow_exits_once_however_it_ends() {
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 
-/// What a worker that says `echo "$HMZ_FLOW_CALLBACK"` first was given: its token and its socket.
-fn given(client: &mut RpcClient, sub: &str) -> (String, PathBuf) {
+/// What a worker has written to its standard output, once that ends with a line ending: at
+/// `lines` lines, or as it ended.
+fn written(client: &mut RpcClient, sub: &str, lines: usize) -> String {
     use base64::Engine as _;
-    let mut said = Vec::new();
-    while !said.contains(&b'\n') {
-        said.clear();
-        for one in client.told_until(sub, "flows.output") {
-            if one["method"] == "flows.output" && one["params"]["stream"] == 1 {
+    loop {
+        let told = |method: &'static str| {
+            move |one: &&Value| one["params"]["sub"] == sub && one["method"] == method
+        };
+        let mut said = Vec::new();
+        for one in client.told.iter().filter(told("flows.output")) {
+            if one["params"]["stream"] == 1 {
                 let data = one["params"]["data"].as_str().unwrap();
                 let engine = base64::engine::general_purpose::STANDARD;
                 said.extend(engine.decode(data).unwrap());
             }
         }
-        if !said.contains(&b'\n') {
-            let heard = client.hear();
-            client.told.push(heard);
+        if said.iter().filter(|one| **one == b'\n').count() >= lines
+            || client.told.iter().any(|one| told("flows.exited")(&one))
+        {
+            return String::from_utf8(said).unwrap();
         }
+        let heard = client.hear();
+        client.told.push(heard);
     }
-    let said = String::from_utf8(said).unwrap();
-    let (token, socket) = said.lines().next().unwrap().split_once(':').unwrap();
-    (token.to_owned(), PathBuf::from(socket))
+}
+
+/// The directories of flows and turns there are, and those of fences.
+fn left(runtime: &Path) -> Vec<PathBuf> {
+    [runtime.join("hmz/tmp"), temporary(runtime)]
+        .iter()
+        .filter_map(|under| std::fs::read_dir(under).ok())
+        .flatten()
+        .map(|one| one.unwrap().path())
+        .collect()
 }
 
 // REQ-COGANCHOR-011, REQ-COGANCHOR-013: a flow's socket stays for as long as its worker runs,
@@ -575,7 +604,9 @@ fn req_coganchor_011_013_a_flow_keeps_its_socket_however_long_it_runs() {
         }),
     );
     let sub = flow["sub"].as_str().unwrap().to_owned();
-    let (token, socket) = given(&mut client, &sub);
+    let said = written(&mut client, &sub, 1);
+    let (token, socket) = said.trim_end().split_once(':').unwrap();
+    let socket = PathBuf::from(socket);
 
     // As it is an hour on.
     let dir = std::fs::File::open(socket.parent().unwrap()).unwrap();
@@ -614,5 +645,102 @@ fn req_coganchor_011_013_a_flow_keeps_its_socket_however_long_it_runs() {
 
     client.ok("flows.stop", json!({"flow": flow["flow"]}));
     assert!(!socket.parent().unwrap().exists(), "it goes with the flow");
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+// REQ-COGANCHOR-011: a worker runs in the fence it was given, however that is said, and in none
+// only where nothing is asked to be held.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_flow_is_held_to_its_whole_fence() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let home = home(&machine.runtime);
+    let secret = home.join("secret");
+    std::fs::write(&secret, "kept\n").unwrap();
+    let start = |fence: &Value, argv: &[&str]| json!({"target": "local", "argv": argv, "fence": fence, "callbacks": callbacks});
+    let does = "echo ran; exec cat \"$0\"";
+    let argv = ["/bin/sh", "-c", does, secret.to_str().unwrap()];
+
+    let open = [
+        json!({}),
+        json!({"rules": [], "online": true, "hosts": []}),
+        json!({"write": ["/"]}),
+    ];
+    let shut = [
+        json!({"read": ["/"], "deny": [home]}),
+        json!({"read": ["/usr", "/bin", "/lib", "/lib64", "/etc"], "online": true}),
+        json!({"rules": [["/", "read"], ["~", "none"]]}),
+        json!({"rules": [["/", "read"], ["~", "none"]], "online": false}),
+    ];
+    for (fence, held) in
+        (open.iter().map(|one| (one, false))).chain(shut.iter().map(|one| (one, true)))
+    {
+        let flow = client.ok("flows.start", start(fence, &argv));
+        let sub = flow["sub"].as_str().unwrap();
+        client.told_until(sub, "flows.exited");
+        let said = written(&mut client, sub, 2);
+        assert_eq!(flow["backend"] != "open", held, "{fence}: {flow}");
+        assert_eq!(said, if held { "ran\n" } else { "ran\nkept\n" }, "{fence}");
+        assert_eq!(left(&machine.runtime), Vec::<PathBuf>::new(), "{fence}");
+    }
+
+    // What is no fence is refused, rather than run in none, and leaves nothing behind.
+    for fence in [
+        json!({"raed": ["/usr"]}),
+        json!({"rules": [], "deny": [home]}),
+        json!({"rules": {"~": "none"}}),
+        json!({"online": "no"}),
+        json!({"hosts": "example.com"}),
+    ] {
+        let said = client.call("flows.start", start(&fence, &argv));
+        assert_eq!(said["error"]["code"], -32602, "{fence}: {said}");
+        assert_eq!(left(&machine.runtime), Vec::<PathBuf>::new(), "{fence}");
+    }
+    let said = client.call("flows.start", start(&json!({}), &["/no/such/program"]));
+    assert_eq!(said["error"]["code"], 409, "{said}");
+    assert_eq!(left(&machine.runtime), Vec::<PathBuf>::new());
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+// REQ-COGANCHOR-011, REQ-COGANCHOR-012: the socket of a fenced worker is named to its fence,
+// which excepts it alone from the machine directory it keeps the worker out of, and nothing
+// the fence was given to write in outlives a flow that is stopped.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_012_a_fenced_flow_has_its_socket_and_leaves_nothing() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let does = "echo \"${HMZ_FLOW_CALLBACK#*:}\"; echo x > \"$TMPDIR/x\"; echo \"$TMPDIR\"; \
+                while :; do echo y > \"$TMPDIR/$$\"; done";
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local",
+            "argv": ["/bin/sh", "-c", does],
+            "fence": {"rules": [["/", "read"]], "online": true},
+            "callbacks": callbacks,
+        }),
+    );
+    let said = written(&mut client, flow["sub"].as_str().unwrap(), 2);
+    let (socket, scratch) = said.trim_end().split_once('\n').unwrap();
+    assert!(Path::new(socket).exists() && Path::new(scratch).join("x").exists());
+
+    let line = std::fs::read(format!("/proc/{}/cmdline", flow["pid"])).unwrap();
+    let line: Vec<_> = line.split(|one| *one == 0).collect();
+    let named = line.iter().position(|one| *one == b"--callback");
+    let named = named.map(|at| String::from_utf8_lossy(line[at + 1]).into_owned());
+    assert_eq!(named.as_deref(), Some(socket));
+
+    client.ok("flows.stop", json!({"flow": flow["flow"]}));
+    assert_eq!(left(&machine.runtime), Vec::<PathBuf>::new());
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }

@@ -16,7 +16,6 @@
 
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use rand::RngExt;
@@ -29,9 +28,11 @@ use crate::anchor::{ExportTable, server as anchor_server};
 use crate::cli::{NodeArgs, parse_capabilities};
 use crate::cog::callbacks::Dir;
 use crate::exit;
+use crate::fence::wrap::Scratch;
 use crate::node::control::{Context, Many, Notify, Ops, Refusal, Start, refuse};
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
 use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
+use crate::node::flow_fence;
 use crate::node::ops::AnchorOps;
 use crate::node::wiring;
 
@@ -53,6 +54,9 @@ struct RunningFlow {
     /// Held for as long as the worker runs: a sweep of what killed processes left behind takes
     /// away a directory that nothing holds.
     dir: Dir,
+    /// The temporary directory of the worker's fence, where it has one. It is removed here:
+    /// what put the fence up is killed with the worker as the flow is stopped.
+    scratch: Option<Scratch>,
     grants: HashMap<String, ScopeGrant>,
     stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
 }
@@ -110,7 +114,7 @@ impl FlowOps {
             })?;
         let fence = params
             .get("fence")
-            .filter(|v| v.is_object())
+            .and_then(Value::as_object)
             .ok_or_else(|| refuse(-32602, "flow.start needs fence as an object."))?
             .clone();
         let cwd = params.get("cwd").and_then(Value::as_str).map(str::to_owned);
@@ -175,26 +179,30 @@ impl FlowOps {
         });
 
         // Launch the flow worker inside its own process group, using `coganchor internal fence`
-        // whenever a non-open fence is specified.
-        let fence_rules_empty = fence
-            .get("rules")
-            .and_then(Value::as_array)
-            .is_none_or(Vec::is_empty);
-        let online = fence.get("online").and_then(Value::as_bool).unwrap_or(true);
-        let use_fence = !fence_rules_empty || !online;
-
-        let mut cmd = if use_fence {
-            let policy_json = compile_flow_fence(&fence, dir.path(), cwd.as_deref())?;
-            let exe = crate::transport::ship::myself()
-                .map_err(|e| refuse(-32603, format!("cannot locate coganchor binary: {e}")))?;
-            let mut c = Command::new(exe);
-            c.args(["internal", "fence", "--policy", &policy_json, "--"]);
-            c.args(&argv);
-            c
-        } else {
-            let mut c = Command::new(&argv[0]);
-            c.args(&argv[1..]);
-            c
+        // wherever its fence holds anything.
+        let own = dir.path().to_string_lossy();
+        let (mut cmd, scratch) = match flow_fence::held(&fence, &own, cwd.as_deref())? {
+            Some(mut fence) => {
+                let scratch = Scratch::of(&fence)
+                    .map_err(|e| refuse(-32603, format!("cannot create fence scratch: {e}")))?;
+                fence.tmp.clone_from(&scratch.path);
+                let exe = crate::transport::ship::myself()
+                    .map_err(|e| refuse(-32603, format!("cannot locate coganchor binary: {e}")))?;
+                let mut c = Command::new(exe);
+                c.args(["internal", "fence", "--policy", &fence.dumps()]);
+                // Named to the fence where it is one in the machine directory the fence keeps
+                // the worker out of, as the environment it is put up in finds that.
+                if flow_fence::beside(env_map.as_ref()) {
+                    c.arg("--callback").arg(&sock_path);
+                }
+                c.arg("--").args(&argv);
+                (c, Some(scratch))
+            }
+            None => {
+                let mut c = Command::new(&argv[0]);
+                c.args(&argv[1..]);
+                (c, None)
+            }
         };
 
         if let Some(cwd) = cwd {
@@ -224,7 +232,7 @@ impl FlowOps {
             .spawn()
             .map_err(|e| refuse(409, format!("cannot start flow worker: {e}")))?;
         let pid = child.id().unwrap_or(0) as i32;
-        let backend = if use_fence {
+        let backend = if scratch.is_some() {
             if cfg!(target_os = "macos") {
                 "seatbelt"
             } else {
@@ -246,6 +254,7 @@ impl FlowOps {
                 RunningFlow {
                     pid,
                     dir,
+                    scratch,
                     grants: HashMap::new(),
                     stop_tx: Some(stop_tx),
                 },
@@ -309,7 +318,7 @@ impl FlowOps {
                 if let Some(tx) = entry.stop_tx.take() {
                     let _ = tx.send(());
                 }
-                taken_away(entry.dir).await;
+                taken_away(entry.dir, entry.scratch).await;
             }
 
             let mut exited = json!({"flow": flow_id});
@@ -354,7 +363,7 @@ impl FlowOps {
                 nix::sys::signal::Signal::SIGKILL,
             );
         }
-        taken_away(entry.dir).await;
+        taken_away(entry.dir, entry.scratch).await;
         Ok(json!({}))
     }
 
@@ -448,7 +457,7 @@ impl Ops for FlowOps {
                     nix::sys::signal::Signal::SIGKILL,
                 );
             }
-            drop(entry.dir);
+            drop((entry.dir, entry.scratch));
         }
     }
 }
@@ -551,9 +560,9 @@ async fn serve_flow_callback(
     }
 }
 
-/// Takes away a flow's directory, which waits where it must for what ends with the flow.
-async fn taken_away(dir: Dir) {
-    let _ = tokio::task::spawn_blocking(move || drop(dir)).await;
+/// Takes away a flow's directories, which waits where it must for what ends with the flow.
+async fn taken_away(dir: Dir, scratch: Option<Scratch>) {
+    let _ = tokio::task::spawn_blocking(move || drop((dir, scratch))).await;
 }
 
 fn random_hex(bytes: usize) -> String {
@@ -711,56 +720,4 @@ pub fn main(args: NodeArgs) -> i32 {
             greeted: true,
         })
     })
-}
-
-fn compile_flow_fence(
-    fence: &Value,
-    flow_dir: &Path,
-    cwd: Option<&str>,
-) -> Result<String, Refusal> {
-    let flow_dir_str = flow_dir.to_string_lossy().into_owned();
-    let compiled = if let Ok(parsed) = crate::fence::Fence::loads(&fence.to_string()) {
-        parsed.granting(&[], &[flow_dir_str], &[], &[])
-    } else {
-        let mut rules: Vec<(String, String)> = Vec::new();
-        if let Some(arr) = fence.get("rules").and_then(Value::as_array) {
-            for item in arr {
-                let Some(pair) = item.as_array() else {
-                    return Err(refuse(-32602, "fence.rules entries must be [path, level]."));
-                };
-                let (Some(path), Some(level)) = (
-                    pair.first().and_then(Value::as_str),
-                    pair.get(1).and_then(Value::as_str),
-                ) else {
-                    return Err(refuse(-32602, "fence.rules entries must be [path, level]."));
-                };
-                rules.push((path.to_owned(), level.to_owned()));
-            }
-        }
-        let online = fence.get("online").and_then(Value::as_bool).unwrap_or(true);
-        let hosts: Vec<String> = fence
-            .get("hosts")
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let workdir = cwd.unwrap_or(&flow_dir_str);
-        crate::fence::Fence::of(
-            &rules,
-            online,
-            workdir,
-            "",
-            "",
-            &hosts,
-            &[],
-            std::slice::from_ref(&flow_dir_str),
-        )
-        .map_err(|why| refuse(409, format!("invalid flow fence: {why}")))?
-    };
-    serde_json::to_string(&compiled)
-        .map_err(|why| refuse(-32603, format!("cannot serialize flow fence: {why}")))
 }
