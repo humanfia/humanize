@@ -17,7 +17,7 @@ CARGO = """\
 #!/bin/sh
 case "$*" in
 *--no-run*) cat "$BUILT" ;;
-*--doc*) echo "documented: $*" ;;
+*--doc*) echo "documented: $*, of ${CARGO_PKG_NAME-none}" ;;
 esac
 """
 
@@ -71,14 +71,16 @@ def _ran(one: subprocess.Popen) -> tuple[int, str]:
 
 def test_each_is_run_where_cargo_runs_it_and_said_whole(tmp_path: Path) -> None:
     speaks = 'for n in 1 2 3; do echo "$0" | sed "s/.*\\///;s/-.*//;s/$/ $n/"; sleep 0.1; done'
+    told = 'echo "of $CARGO_PKG_NAME in $CARGO_MANIFEST_DIR"'
     status, said = _ran(
-        _asks(tmp_path, {"lib": speaks, "a": speaks, "b": f"{speaks}; pwd"})
+        _asks(tmp_path, {"lib": speaks, "a": speaks, "b": f"{speaks}; pwd; {told}"})
     )
     assert status == 0, said
     for name in ("lib", "a", "b"):
         assert f"{name} 1\n{name} 2\n{name} 3\n" in said
     assert f"\n{tmp_path / 'one'}\n" in said
-    assert "documented: test --locked --doc -p one\n" in said
+    assert f"\nof one in {tmp_path / 'one'}\n" in said
+    assert "documented: test --locked --doc -p one, of none\n" in said
     assert "\n4 ran in " in said
 
 

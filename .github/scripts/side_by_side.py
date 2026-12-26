@@ -87,10 +87,14 @@ class Running:
 
     def runs(self, suite: Suite) -> Ended:
         """Runs one to its end, and prints what it said."""
-        env = os.environ | {
-            "CARGO_MANIFEST_DIR": str(suite.at),
-            "CARGO_PKG_NAME": suite.at.name,
-        }
+        env = dict(os.environ)
+        # As cargo has them for an executable. Told them itself, it builds what has a build script
+        # that reads them again, and all that is built on it.
+        if suite.command[0] != "cargo":
+            env |= {
+                "CARGO_MANIFEST_DIR": str(suite.at),
+                "CARGO_PKG_NAME": suite.at.name,
+            }
         with tempfile.TemporaryFile() as out:
             began = time.monotonic()
             one = subprocess.Popen(
