@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import importlib.metadata
 import json
 import os
@@ -9,6 +10,7 @@ import plistlib
 import signal
 import subprocess
 import sys
+import time
 import types
 from typing import Any
 from unittest import mock
@@ -363,6 +365,51 @@ def test_serve_ends_with_the_controller_it_started(
     assert "ctl exited with 3" in capfd.readouterr().err
 
 
+@pytest.mark.parametrize("quiet", [False, True])
+@pytest.mark.parametrize(
+    ("mode", "why"),
+    [(0o644, errno.EACCES), (0o755, errno.ENOEXEC)],
+    ids=["not executable", "of another platform"],
+)
+def test_serve_ends_where_its_connector_cannot_be_run(
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    tmp_path: Any,
+    mode: int,
+    why: int,
+    quiet: bool,
+) -> None:
+    """hmz-serve(1): refused, exit 1: it says why, and stops the controller it started."""
+    ended = tmp_path / "ended"
+    _serve_beside(
+        tmp_path,
+        monkeypatch,
+        daemon=f"trap 'echo x > {ended}; exit 0' TERM; while :; do sleep 0.05; done",
+        connector="exit 0",
+    )
+    connector = tmp_path / "hmz-connector"
+    connector.write_bytes(b"\x7fELF of no machine there is")
+    connector.chmod(mode)
+    # Long enough for the controller to be one that is told to stop.
+    popen = subprocess.Popen
+
+    def starts(argv: list[str], **how: Any) -> Any:
+        started = popen(argv, **how)
+        if argv[-1] == "run":
+            time.sleep(0.5)
+        return started
+
+    monkeypatch.setattr(subprocess, "Popen", starts)
+
+    asked = ["serve", "--listen", "tcp://127.0.0.1:7777", *(["-q"] if quiet else [])]
+    assert main(asked) == 1
+
+    said = capfd.readouterr().err
+    reason = f"[Errno {why}] {os.strerror(why)}: '{connector}'"
+    assert said == f"hmz serve: failed to start connector-tcp: {reason}\n"
+    assert ended.is_file()
+
+
 def test_serve_goes_on_through_a_hangup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
@@ -400,6 +447,8 @@ def test_serve_says_how_a_service_finds_the_connector_it_skips_a_listener_for(
     said = capfd.readouterr().err
     assert "skipping configured listener 'p2p'" in said
     assert "run `hmz service uninstall` and `hmz service install`" in said
+    # Which ends the epics of a service that its control group ends with.
+    assert "On Linux, let running epics finish first" in said
 
 
 def test_serve_goes_on_beside_a_controller_that_came_before_its_own(
@@ -410,8 +459,9 @@ def test_serve_goes_on_beside_a_controller_that_came_before_its_own(
 
     # None is there, then a client starts one, and the one started here is refused.
     controllers = iter([None, None])
-    monkeypatch.setattr(serve, "_controller", lambda: next(controllers, os.getpid()))
-    monkeypatch.setattr(serve, "_recorded", os.getpid)
+    theirs = (os.getpid(), "")
+    monkeypatch.setattr(serve, "_controller", lambda: next(controllers, theirs))
+    monkeypatch.setattr(serve, "recorded", lambda: theirs)
     _serve_beside(
         tmp_path,
         monkeypatch,
@@ -419,6 +469,57 @@ def test_serve_goes_on_beside_a_controller_that_came_before_its_own(
         connector="exit 0",
     )
     assert main(["serve"]) == 0
+
+
+@pytest.mark.parametrize("comes", [True, False])
+def test_serve_looks_a_while_for_the_controller_that_came_first(
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    tmp_path: Any,
+    comes: bool,
+) -> None:
+    """hmz-serve(1): one that holds this machine is let be, though it does not answer yet."""
+    from hmz.cli import serve
+
+    # The record of another that has the lock is written later than the one here is refused.
+    came = tmp_path / "came"
+    monkeypatch.setattr(serve, "_GRACE", 1.5)
+    monkeypatch.setattr(
+        serve, "_controller", lambda: (os.getpid(), "") if came.exists() else None
+    )
+    monkeypatch.setattr(serve, "recorded", lambda: (os.getpid(), ""))
+    late = f"(sleep 0.8; echo > {came}; sleep 1.5; kill -TERM $PPID) & exit 1"
+    _serve_beside(
+        tmp_path,
+        monkeypatch,
+        daemon=late if comes else "exit 1",
+        connector="exit 0",
+    )
+
+    assert main(["serve"]) == (0 if comes else 1)
+    assert ("ctl exited with 1" in capfd.readouterr().err) is not comes
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_a_controller_is_told_from_what_is_left_of_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """hmz-serve(1): one that ended runs no more, though nobody reaped it or its pid is used."""
+    from hmz.cli.serve import recorded, since
+
+    running = subprocess.Popen(["sleep", "600"])
+    monkeypatch.setattr(_hmz_where, "held", lambda _: {"pid": running.pid})
+    first = recorded()
+    assert first is not None
+    assert first == recorded()
+    assert first[0] == running.pid
+    assert since(os.getpid()) not in (None, first[1])
+    running.kill()
+    os.waitid(os.P_PID, running.pid, os.WEXITED | os.WNOWAIT)
+    assert _hmz_where.alive(running.pid), "it waits to be reaped"
+    assert recorded() is None
+    running.wait()
+    assert since(running.pid) is None
 
 
 def test_service_install_missing_daemon_exits_4(

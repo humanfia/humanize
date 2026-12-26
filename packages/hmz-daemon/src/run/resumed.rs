@@ -17,6 +17,7 @@ use crate::epic::{
 use crate::places::{FileLock, Places};
 use crate::seam::money::{Budget, Cap, Counting, Limit};
 use crate::seam::record::{Ending, EpicBegins, Records};
+use crate::seam::run::Running;
 
 const REF: &str = "team/many:F";
 
@@ -195,4 +196,11 @@ async fn a_run_is_held_to_its_cost_again_as_its_epic_is_made() {
         (&why.message, ending(Err(why.clone())).how),
         (&said, "refused")
     );
+    let told = || house.run(0).budget().unwrap()["cost"].clone();
+    assert_eq!((most(), told()), (3.0, json!(3.0)));
+    // What the line spent between the two looks holds the run, and is what clients are told.
+    spends(2.0);
+    making.epic(next()).unwrap();
+    assert_eq!((most(), told()), (2.0, json!(2.0)));
+    assert_eq!(launch.budget.cost.unwrap().most, 3.0);
 }

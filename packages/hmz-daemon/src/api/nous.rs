@@ -61,9 +61,7 @@ async fn concrete(accounts: &Accounts, known: &Known) -> BTreeSet<String> {
         let held = saved.iter().filter(|saved| saved.cli == one.id());
         whose.extend(held.map(|saved| &*saved.name));
         for account in whose {
-            let models = accounts
-                .catalogue
-                .offered(&one.harness, one.info.as_ref(), account);
+            let models = accounts.offered(&one, account).models;
             let models = models
                 .iter()
                 .map(|model| spec(one.id(), &model.name, account, ""));

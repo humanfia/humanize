@@ -15,7 +15,8 @@
   - `hook`, a moment put to the owner, or `tool`, a call of a tool: what it answers is said as text;
   - `after`, a moment put to the owner once the turn is over, or `closing`, one put to it while the
     session is being closed;
-  - `wait`, for a word put into the turn, which it `took`, or `deaf`, for as long but taking none;
+  - `wait`, for a word put into the turn, which it `took`, or `deaf`, for as long, the turn taking
+    none from its beginning;
   - `stuck`, for ever, whatever cuts the turn off;
   - `fail`, a kind, with its `why` and the `data` it is said with;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
@@ -158,7 +159,10 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
         event = {**whose, "kind": kind, "text": text, **more}
         tell({"method": "turn.event", "params": event})
 
-    for step in steps(script, session["agent"]["harness"]):
+    listed = steps(script, session["agent"]["harness"])
+    if any("deaf" in step for step in listed):
+        deaf.add((session_id, turn_id))
+    for step in listed:
         match step:
             case {"say": text}:
                 says("text", text)
@@ -180,8 +184,6 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
                 answer = ask("tool.invoke", **whose, call=call)
                 says("text", json.dumps(answer, sort_keys=True))
             case {"wait": _} | {"deaf": _}:
-                if "deaf" in step:
-                    deaf.add((session_id, turn_id))
                 word = words.get()
                 if word is None:
                     text = "\n".join(said)
@@ -317,8 +319,10 @@ def serve(number: object, method: str, params: dict) -> dict:
             checked(params["agent"])
             if params["agent"]["model"] == "gone":
                 raise RefusedError("HarnessUnrecoverable", "There is no model gone.")
-            unheld = "" if params["probe"] else "It was not asked."
-            held = {"holder": "native", "why": params["permission"]["preset"]}
+            preset = params["permission"]["preset"]
+            asks = preset == "read-only" and not params["probe"]
+            unheld = "It was not asked." if asks else ""
+            held = {"holder": "native", "why": preset}
             counted = {
                 "counting": "accounted",
                 "uncounted": params["agent"]["strictness"],

@@ -201,7 +201,7 @@ async fn a_command_is_held_while_what_it_wrote_waits() {
 // kept to a bound; one signaled otherwise is held as before.
 #[tokio::test]
 async fn a_held_command_is_let_go_of_for_whoever_waits_for_its_end() {
-    let far = echoes();
+    let far = FakeController::new(|_| Does::Outlives);
     let (_session, anchor) = opened(&far).await;
     let running = anchor.start(Start::new(["cat"], "/")).await.unwrap();
     let held = || {
@@ -222,12 +222,11 @@ async fn a_held_command_is_let_go_of_for_whoever_waits_for_its_end() {
     assert_eq!(held(), Some(true));
     running.signal(libc::SIGWINCH).await.unwrap();
     assert_eq!(waits(moment).await, Some(true));
-    // The double's commands take what they are sent, as one does that sees a signal through.
-    far.fails(
-        "exec.signal",
-        Failure::new("EnvError", "taken, and lived through"),
-    );
+    // One that was never sent ends nothing.
+    far.fails("exec.signal", Failure::new("EnvError", "not sent"));
     running.signal(libc::SIGTERM).await.unwrap_err();
+    assert_eq!(waits(moment).await, Some(true));
+    running.signal(libc::SIGTERM).await.unwrap();
     settles().await;
     assert_eq!(held(), Some(true));
     assert_eq!(waits(moment).await, Some(false));
@@ -245,11 +244,14 @@ async fn a_held_command_is_let_go_of_for_whoever_waits_for_its_end() {
         _ = running.wait() => panic!("it has not ended"),
         () = writes => {}
     }
-    let mut kept = 0;
-    while let Ok(Some((_, data))) = tokio::time::timeout(moment, running.read()).await {
-        kept += data.len();
-    }
-    assert_eq!(kept, 8 << 20);
+    // It is told of what was dropped, though all that was kept fits.
+    let said = running.collect(b"", 1 << 30).await.unwrap();
+    assert_eq!(
+        (said.status, said.stdout.len()),
+        (Status::Exited(0), 8 << 20)
+    );
+    assert!(said.cut);
+    assert_eq!(running.dropped(), 6 << 20);
 }
 
 #[tokio::test]

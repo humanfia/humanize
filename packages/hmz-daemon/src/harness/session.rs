@@ -6,10 +6,11 @@ use std::sync::{Arc, Mutex, Weak};
 use async_trait::async_trait;
 use hmz_wire::flow::{Moment, Verdict};
 use hmz_wire::harness::{
-    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionKeepParams,
-    SessionNativesParams, SessionNativesResult, TurnSteerParams, method,
+    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionFenceParams,
+    SessionFenceResult, SessionKeepParams, SessionNativesParams, SessionNativesResult,
+    TurnSteerParams, method,
 };
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 use super::meter::{Meter, afford};
 use super::plan::Who;
@@ -476,6 +477,16 @@ impl AgentSession for Talk {
 
     fn runs_at(&self) -> (String, String) {
         self.current().runs_at()
+    }
+
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let live = self.current().opens().await?;
+        let asked = SessionFenceParams {
+            session_id: live.id,
+        };
+        let said = live.driving.call(method::SESSION_FENCE, &asked).await?;
+        let said: SessionFenceResult = said;
+        Ok(said.fence)
     }
 
     fn interrupt(&self) {
