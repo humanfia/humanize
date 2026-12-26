@@ -117,19 +117,21 @@ fn said(ask: &Ask, known: &Known) -> Result<Nous, RpcError> {
 /// Writes the book as `change` makes it, and answers with it.
 async fn changes(
     ask: &Ask,
-    change: impl FnOnce(&Book, &Known) -> Result<Book, RpcError>,
+    change: impl FnOnce(&Book, &Known) -> Result<Book, RpcError> + Send + 'static,
 ) -> RpcResult {
     let known = ask.app.part::<Accounts>().known();
-    let book = update_settings(&ask.app.places.settings_toml(), |settings| {
+    let at = ask.app.places.settings_toml();
+    let written = update_settings(&at, move |settings| {
         let book = change(&Book::read(settings, &known), &known)?;
         book.write(settings);
-        Ok(book)
-    })?;
+        Ok((book, known))
+    });
+    let (book, known) = written.await?;
     listed(ask, &known, &book).await
 }
 
 async fn set(ask: Ask) -> RpcResult {
-    changes(&ask, |book, known| {
+    changes(&ask.clone(), move |book, known| {
         let one = said(&ask, known)?;
         book.with(one, known).map_err(RpcError::bad_request)
     })
@@ -145,7 +147,7 @@ async fn check(ask: Ask) -> RpcResult {
 }
 
 async fn rename(ask: Ask) -> RpcResult {
-    changes(&ask, |book, known| {
+    changes(&ask.clone(), move |book, known| {
         let renamed = book.renamed(ask.text("name"), ask.text("to"), known);
         renamed.map_err(RpcError::bad_request)
     })
@@ -153,8 +155,8 @@ async fn rename(ask: Ask) -> RpcResult {
 }
 
 async fn clear(ask: Ask) -> RpcResult {
-    let name = ask.text("name");
-    changes(&ask, |book, known| {
+    changes(&ask.clone(), move |book, known| {
+        let name = ask.text("name");
         let cleared = book.cleared(name, known).map_err(RpcError::bad_request)?;
         cleared
             .ok_or_else(|| RpcError::not_found(format!("Nothing is written down against {name}.")))

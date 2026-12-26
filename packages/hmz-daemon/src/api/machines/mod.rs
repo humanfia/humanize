@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 
 use self::asking::Asking;
-use super::workspace::{self, aside};
+use super::workspace;
 use super::{Ask, DaemonApp};
 use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins};
 use crate::rpc::{RpcError, RpcResult};
@@ -143,7 +143,6 @@ async fn driving(app: &DaemonApp, driver: &str) -> Result<Asking, String> {
 
 /// The machine a call describes, which its driver takes, and which is written nowhere.
 async fn described_by(ask: &Ask) -> Result<Machine, RpcError> {
-    ask.fits()?;
     let (driver, name) = (ask.text("driver"), ask.text("name"));
     let mut fields = match ask.params.get("config") {
         Some(Value::Object(config)) => config.clone(),
@@ -191,7 +190,7 @@ pub async fn set(ask: Ask) -> RpcResult {
     within(&ask)?;
     let one = described_by(&ask).await?;
     let (settings, replace) = (ask.app.places.settings_toml(), ask.flag("replace"));
-    aside(move || machines::write(&settings, &one, replace)).await??;
+    machines::write(&settings, one, replace).await?;
     Ok(listed(&ask.app, ask.method.starts_with("runtimes.")))
 }
 
@@ -200,7 +199,7 @@ pub async fn remove(ask: Ask) -> RpcResult {
     // A file that cannot be read says nothing of whether there is one.
     settings::read_settings_json(&settings)?;
     let one = saved(&ask)?;
-    aside(move || machines::remove(&settings, &one.driver, &one.name)).await??;
+    machines::remove(&settings, one).await?;
     Ok(listed(&ask.app, ask.method.starts_with("runtimes.")))
 }
 

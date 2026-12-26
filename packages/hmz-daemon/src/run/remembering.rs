@@ -205,9 +205,9 @@ fn within<'a>(held: &'a mut Value, name: &str) -> &'a mut Value {
 impl Setup {
     /// Writes it down as what the workspace is set up to run. What it does not say is read back
     /// out of the file as this writes it.
-    pub fn write(&self, places: &Places, workspace: &Path) -> Result<(), RpcError> {
+    pub async fn write(self, places: &Places, workspace: &Path) -> Result<(), RpcError> {
         let own = resolved(workspace);
-        update_settings(&places.settings_toml(), |held| {
+        update_settings(&places.settings_toml(), move |held| {
             if !held.is_object() {
                 let named = quoted("workspaces");
                 return Err(RpcError::internal(format!("The settings hold no {named}.")));
@@ -253,5 +253,6 @@ impl Setup {
             flows[&self.flow] = Value::Object(kept);
             Ok(())
         })
+        .await
     }
 }

@@ -210,6 +210,30 @@ fn req_daemon_006_what_is_no_machine_is_refused() {
     assert_eq!(replaced["machines"][0]["config"], json!({ "host": "x" }));
 }
 
+/// REQ-DAEMON-006: a machine sent back as it was shown is the one there was, whatever its numbers.
+#[test]
+fn req_daemon_006_a_machine_sent_back_keeps_its_numbers() {
+    let hand = "\
+[machines.ssh.lab]
+host = \"lab.example\"
+
+[machines.ssh.lab.options]
+most = 18446744073709551616 # kept
+next = 9223372036854775808 # so is this
+";
+    let mut lab = lab(hand);
+    let shown = lab.client.does("machines.list", json!({}))["machines"][0].clone();
+    let mut sent = json!({ "driver": "ssh", "name": "lab", "config": shown["config"] });
+    sent["workdir"] = json!("/srv");
+    sent["replace"] = json!(true);
+    let said = lab.client.does("machines.set", sent);
+    assert_eq!(said["machines"][0]["config"], shown["config"]);
+    let kept = std::fs::read_to_string(lab.env.settings_toml()).unwrap();
+    for line in hand.lines() {
+        assert!(kept.contains(line), "{line:?} is lost: {kept}");
+    }
+}
+
 /// REQ-DAEMON-006: a whole number past 64 bits is refused, never saved as the float nearest to it.
 #[test]
 fn req_daemon_006_a_number_past_64_bits_is_refused() {
@@ -217,7 +241,7 @@ fn req_daemon_006_a_number_past_64_bits_is_refused() {
     let sent = r#"{"jsonrpc":"2.0","id":77,"method":"machines.set","params":{"driver":"ssh","name":"n","config":{"host":"h","options":{"n":18446744073709551616}}}}"#;
     lab.client.send_raw(sent);
     let said = lab.client.read_json();
-    assert_eq!(said["error"]["code"], json!(400), "{said}");
+    assert_eq!(said["error"]["code"], json!(-32602), "{said}");
     assert_eq!(
         std::fs::read_to_string(lab.env.settings_toml()).unwrap(),
         HAND

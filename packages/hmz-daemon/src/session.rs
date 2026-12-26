@@ -165,6 +165,14 @@ impl Session {
         if let Err(why) = validate_params(spec, &call.params) {
             return Some(why);
         }
+        if !call.exact {
+            return Some(RpcError::invalid_params(format!(
+                "{} takes no whole number past {} or {}.",
+                call.method,
+                i64::MIN,
+                u64::MAX
+            )));
+        }
         let idem = call.params.get("idem").and_then(Value::as_str);
         if idem.is_some_and(|key| !(1..=IDEM_MOST).contains(&key.chars().count())) {
             return Some(RpcError::invalid_params(format!(
@@ -246,7 +254,6 @@ impl Session {
             session: self.clone(),
             method: call.method.clone(),
             params: Value::Object(call.params.clone()),
-            exact: call.exact,
             cancelled: call.cancelled.clone(),
             answered: answered.clone(),
         };

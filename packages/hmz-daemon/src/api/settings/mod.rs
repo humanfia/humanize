@@ -43,26 +43,28 @@ async fn get(ask: Ask) -> RpcResult {
 async fn set(ask: Ask) -> RpcResult {
     let workspace = of(&ask, false)?;
     let flow = taken::keyed(&ask.app.places, &ask.params)?;
-    aside(move || {
-        written(&ask, &workspace, flow.as_ref())?;
-        let flow = flow.as_ref().map(|(flow, _)| flow.as_str());
-        Ok(shown(&ask.app, &workspace, flow))
-    })
-    .await?
+    let named = flow.as_ref().map(|(flow, _)| flow.clone());
+    let app = ask.app.clone();
+    let mine = workspace.clone();
+    for change in aside(move || changes(&ask, &mine, flow)).await?? {
+        let does = move |held: &mut Value| change(held.as_object_mut().expect("a table"));
+        update_settings(&app.places.settings_toml(), does).await?;
+    }
+    aside(move || shown(&app, &workspace, named.as_deref())).await
 }
 
 async fn forget(ask: Ask) -> RpcResult {
     let workspace = of(&ask, true)?;
-    aside(move || {
-        let forgot = update_settings(&ask.app.places.settings_toml(), |held| {
-            let kept = held.get_mut("workspaces").and_then(Value::as_object_mut);
-            Ok(kept.is_some_and(|kept| kept.shift_remove(&workspace).is_some()))
-        })?;
-        let mut said = shown(&ask.app, &workspace, None);
-        said["forgot"] = json!(forgot);
-        Ok(said)
-    })
-    .await?
+    let gone = workspace.clone();
+    let at = ask.app.places.settings_toml();
+    let forgot = update_settings(&at, move |held| {
+        let kept = held.get_mut("workspaces").and_then(Value::as_object_mut);
+        Ok(kept.is_some_and(|kept| kept.shift_remove(&gone).is_some()))
+    });
+    let forgot = forgot.await?;
+    let mut said = aside(move || shown(&ask.app, &workspace, None)).await?;
+    said["forgot"] = json!(forgot);
+    Ok(said)
 }
 
 /// The workspace a call is about, the home directory where it names none. `gone` where one no
@@ -89,20 +91,17 @@ fn key(said: &str) -> Result<String, RpcError> {
 }
 
 /// One change to what the settings hold.
-type Change<'a> = &'a dyn Fn(&mut Map<String, Value>) -> Result<(), RpcError>;
+type Change = Box<dyn FnOnce(&mut Map<String, Value>) -> Result<(), RpcError> + Send>;
 
-/// Makes each change that was sent, all of it read before any of it is made.
-fn written(
+/// Every change that was sent, all of it read before any of it is made: one apiece, as each part of
+/// the file is laid out by itself.
+fn changes(
     ask: &Ask,
     workspace: &str,
-    flow: Option<&(String, remembered::SetUp)>,
-) -> Result<(), RpcError> {
-    let sent = |name: &str| ask.params.get(name);
-    let at = ask.app.places.settings_toml();
-    let held = settings::read_settings_json(&at)?;
-    let flows = &held["workspaces"][workspace]["flows"];
-    let kept = flow.map_or(&Value::Null, |(flow, _)| &flows[flow]);
-    ask.fits_beside(&json!({ "remembered": kept }))?;
+    flow: Option<(String, remembered::SetUp)>,
+) -> Result<Vec<Change>, RpcError> {
+    let sent = |name: &str| ask.params.get(name).cloned();
+    let held = settings::read_settings_json(&ask.app.places.settings_toml())?;
     let chat = ask
         .said("chat")
         .map(|one| taken::chat(&ask.app.places, one));
@@ -114,63 +113,59 @@ fn written(
         taken::nous(&ask.app.places, nous)?;
     }
     let (notifications, look) = (sent("notifications"), sent("look"));
-    notifications
-        .map(|one| taken::notifications(one, &held))
-        .transpose()?;
-    look.map(|one| taken::look(one, &held)).transpose()?;
-    let listen = sent("listen").map(taken::listen).transpose()?;
-    let servers = sent("ice_servers").map(|one| taken::ice(one, &ice_servers(&held)));
+    if let Some(sent) = &notifications {
+        taken::notifications(sent, &held)?;
+    }
+    if let Some(sent) = &look {
+        taken::look(sent, &held)?;
+    }
+    let listen = sent("listen").as_ref().map(taken::listen).transpose()?;
+    let servers = sent("ice_servers").map(|one| taken::ice(&one, &ice_servers(&held)));
     let servers = servers.transpose()?;
     let backup = sent("backup");
-    backup.map(|one| taken::backup(one, &held)).transpose()?;
+    if let Some(sent) = &backup {
+        taken::backup(sent, &held)?;
+    }
 
-    // One change apiece, as each part of the file is laid out by itself.
-    let changes = |change: Change| {
-        update_settings(&at, |held| change(held.as_object_mut().expect("a table")))
-    };
-    let sets = |name: &str, value: &Value| {
-        changes(&|held| {
-            held.insert(name.to_owned(), value.clone());
-            Ok(())
-        })
-    };
+    let mut all: Vec<Change> = Vec::new();
     if let Some(sent) = backup {
-        changes(&|held| {
+        all.push(Box::new(move |held| {
             // Merged into the file as it is now, as the notifications are.
             let now = Value::Object(held.clone());
-            held.insert("backup".into(), taken::backup(sent, &now)?);
+            held.insert("backup".into(), taken::backup(&sent, &now)?);
             Ok(())
-        })?;
+        }));
     }
     if listen.is_some() || servers.is_some() || notifications.is_some() || look.is_some() {
-        changes(&|held| {
-            for (name, value) in [("listen", &listen), ("ice_servers", &servers)] {
+        all.push(Box::new(move |held| {
+            for (name, value) in [("listen", listen), ("ice_servers", servers)] {
                 if let Some(value) = value {
-                    held.insert(name.to_owned(), value.clone());
+                    held.insert(name.to_owned(), value);
                 }
             }
             let now = Value::Object(held.clone());
-            if let Some(sent) = notifications {
+            if let Some(sent) = &notifications {
                 held.insert("notifications".into(), taken::notifications(sent, &now)?);
             }
-            if let Some(sent) = look {
+            if let Some(sent) = &look {
                 held.insert(LOOK.into(), taken::look(sent, &now)?);
             }
             Ok(())
-        })?;
+        }));
     }
-    if let Some(chat) = &chat {
-        changes(&|held| {
-            let mine = table(table(held, "workspaces"), workspace);
+    if let Some(chat) = chat {
+        let workspace = workspace.to_owned();
+        all.push(Box::new(move |held| {
+            let mine = table(table(held, "workspaces"), &workspace);
             table(mine, "chat").insert("agent".into(), json!(chat));
             Ok(())
-        })?;
+        }));
     }
     if let Some(prefer) = sent("prefer") {
-        changes(&|held| {
-            table(held, "chat").insert("prefer".into(), prefer.clone());
+        all.push(Box::new(|held| {
+            table(held, "chat").insert("prefer".into(), prefer);
             Ok(())
-        })?;
+        }));
     }
     for (name, kept) in [
         ("details", "details"),
@@ -180,16 +175,20 @@ fn written(
         ("every_epic", "every_epic"),
     ] {
         if let Some(value) = sent(name) {
-            sets(kept, value)?;
+            all.push(Box::new(move |held| {
+                held.insert(kept.to_owned(), value);
+                Ok(())
+            }));
         }
     }
     if let Some((flow, set_up)) = flow {
-        changes(&|held| {
-            set_up.remember(table(table(held, "workspaces"), workspace), flow);
+        let workspace = workspace.to_owned();
+        all.push(Box::new(move |held| {
+            set_up.remember(table(table(held, "workspaces"), &workspace), &flow);
             Ok(())
-        })?;
+        }));
     }
-    Ok(())
+    Ok(all)
 }
 
 /// What a client is shown of the settings, and of one workspace's.

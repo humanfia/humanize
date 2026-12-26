@@ -278,13 +278,14 @@ fn migrated(name: &str) -> String {
 }
 
 /// Has a new chat of a workspace talk to an agent, from now on.
-pub fn remember(places: &Places, workspace: &Path, agent: &str) -> Result<(), RpcError> {
+pub async fn remember(places: &Places, workspace: &Path, agent: &str) -> Result<(), RpcError> {
     // Never by a nous's name, which names nothing once that nous is renamed or cleared.
     let agent = assistant(places, agent).map_err(RpcError::bad_request)?;
     let agent = agent.recorded(ASSISTANT, "").spec();
-    update_settings(&places.settings_toml(), |held| {
+    let workspace = workspace.to_string_lossy().into_owned();
+    update_settings(&places.settings_toml(), move |held| {
         let mut at = held;
-        for key in ["workspaces", &workspace.to_string_lossy(), "chat"] {
+        for key in ["workspaces", &workspace, "chat"] {
             let within = at.as_object_mut();
             let within = within.ok_or_else(|| RpcError::internal("settings hold no table"))?;
             let next = within.entry(key).or_insert_with(|| json!({}));
@@ -296,4 +297,5 @@ pub fn remember(places: &Places, workspace: &Path, agent: &str) -> Result<(), Rp
         at["agent"] = json!(agent);
         Ok(())
     })
+    .await
 }

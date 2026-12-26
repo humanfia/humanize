@@ -245,20 +245,23 @@ impl Chat {
 
     /// Writes the assistant down again where a `/model` or `/effort` changed it, as the chat's
     /// from then on and as the workspace's next chat's.
-    fn changed(&self, session: &Arc<dyn AgentSession>) {
+    async fn changed(&self, session: &Arc<dyn AgentSession>) {
         let (model, effort) = runs_at(session);
-        let mut state = lock(&self.state);
-        if runs(&state.runs) == (&model, &effort) {
-            return;
-        }
-        let mut now = state.runs.clone();
-        (now.model, now.effort) = (model, effort);
-        state.runs = now.clone();
-        state.agent = now.clone();
-        let mut said = Map::new();
-        said.insert("agents".into(), json!([now.to_json()]));
-        self.sets(state, said);
-        let _ = remember(&self.places, &self.spec.workspace, &now.spec());
+        let now = {
+            let mut state = lock(&self.state);
+            if runs(&state.runs) == (&model, &effort) {
+                return;
+            }
+            let mut now = state.runs.clone();
+            (now.model, now.effort) = (model, effort);
+            state.runs = now.clone();
+            state.agent = now.clone();
+            let mut said = Map::new();
+            said.insert("agents".into(), json!([now.to_json()]));
+            self.sets(state, said);
+            now
+        };
+        let _ = remember(&self.places, &self.spec.workspace, &now.spec()).await;
     }
 
     /// Has a new chat's title asked for beside it, which no turn of it waits on.
@@ -408,7 +411,7 @@ impl Chat {
             let answered = match self.turn(&session, &prompt, native).await {
                 Ok(answered) => {
                     if sets {
-                        self.changed(&session);
+                        self.changed(&session).await;
                     } else {
                         // Not by one of those, which a harness lists nothing for.
                         lock(&self.state).taken = true;

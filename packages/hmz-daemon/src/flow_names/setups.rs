@@ -119,13 +119,19 @@ fn backup(entry: &Value) -> Option<Vec<String>> {
 }
 
 /// Writes down what a workspace runs a flow with, and that it is the flow it runs.
-pub fn remember(at: &Path, workspace: &Path, flow: &str, setup: Setup) -> Result<(), RpcError> {
-    update_settings(at, |settings| {
+pub async fn remember(
+    at: &Path,
+    workspace: &Path,
+    flow: &str,
+    setup: Setup,
+) -> Result<(), RpcError> {
+    let (workspace, flow) = (workspace.to_owned(), flow.to_owned());
+    update_settings(at, move |settings| {
         respell(settings);
         let mine = within(within(settings, "workspaces"), &workspace.to_string_lossy());
         mine["flow"] = json!(flow);
         let flows = within(mine, "flows");
-        let was = flows.get(flow).cloned().unwrap_or_default();
+        let was = flows.get(&flow).cloned().unwrap_or_default();
         let kept = |given: Option<Map<String, Value>>, name: &str| {
             given.unwrap_or_else(|| table(&was[name]))
         };
@@ -152,9 +158,10 @@ pub fn remember(at: &Path, workspace: &Path, flow: &str, setup: Setup) -> Result
             named.retain(|one| seen.insert(one.clone()));
             said.insert("backup".to_owned(), json!(named));
         }
-        flows[flow] = Value::Object(said);
+        flows[&flow] = Value::Object(said);
         Ok(())
     })
+    .await
 }
 
 /// A table of the settings by name, made where there is none.

@@ -445,42 +445,59 @@ fn settings_turn_reports_on_and_off() {
     }
 }
 
-/// openrpc.json `settings.set`: "A bad value is 400 and nothing is written". A whole number past 64
-/// bits is one wherever it is sent, and is never written as the float nearest to it.
+/// openrpc.json `InvalidParams`: a whole number past 64 bits is refused wherever it is sent, and
+/// nothing is written: there is no telling it from the float nearest to it.
 #[test]
-fn settings_refuse_a_number_toml_has_no_room_for() {
+fn a_number_there_is_no_room_for_is_refused_everywhere() {
     let hand = "# mine\n";
     let mut home = home(hand);
     let here = home.here.clone();
-    let why = "A whole number is from -9223372036854775808 to 9223372036854775807.";
-    for big in [
-        "9223372036854775808",
-        "18446744073709551616",
-        "-9223372036854775809",
-        "[1, {\"deep\": [18446744073709551616]}]",
-        "{\"\\\"\": \"\\\\\", \"n\": -100000000000000000000000}",
+    let set = |big: &str| {
+        let set_up = format!(r#"{{"agents":{{}},"params":{{"n":{big}}}}}"#);
+        format!(r#""details":true,"workspace":{here:?},"flow":"./f.py","remembered":{set_up}"#)
+    };
+    let given = r#""flow":"f","agents":{},"params":{"n":-9223372036854775809}"#;
+    for (method, params) in [
+        ("settings.set", set("18446744073709551616")),
+        ("settings.set", set("-9223372036854775809")),
+        (
+            "settings.set",
+            set(r#"[1, {"deep": [18446744073709551616]}]"#),
+        ),
+        (
+            "settings.set",
+            set(r#"{"\"": "\\", "n": -100000000000000000000000}"#),
+        ),
+        ("flows.setup", format!(r#""workspace":{here:?},{given}"#)),
+        ("epic.start", format!(r#""sub":"s1",{given}"#)),
     ] {
-        let sent = format!(
-            r#"{{"jsonrpc":"2.0","id":77,"method":"settings.set","params":{{"details":true,
-            "workspace":{here:?},"flow":"./f.py","remembered":{{"agents":{{}},"params":{{"n":{big}}}}}}}}}"#
-        );
-        home.client.send_raw(&sent.replace('\n', ""));
+        let sent =
+            format!(r#"{{"jsonrpc":"2.0","id":77,"method":"{method}","params":{{{params}}}}}"#);
+        home.client.send_raw(&sent);
         let said = home.client.read_json();
+        let why = format!(
+            "{method} takes no whole number past -9223372036854775808 or 18446744073709551615."
+        );
         assert_eq!(
             said["error"],
-            json!({ "code": 400, "message": why }),
-            "{big}"
+            json!({ "code": -32602, "message": why }),
+            "{sent}"
         );
         assert_eq!(home.kept(), hand);
     }
     let params = json!({
-        "most": i64::MAX, "least": i64::MIN, "float": 1e19, "whole": -1e300,
-        "text": "18446744073709551616",
+        "most": u64::MAX, "over": 1_u64 << 63, "least": i64::MIN, "float": 1e19, "whole": -1e300,
+        "text": "18446744073709551616", "deep": [{ "n": u64::MAX }],
     });
     let set_up = json!({ "agents": {}, "params": params });
     let sent = json!({ "workspace": here, "flow": "./f.py", "remembered": set_up });
     let said = home.does("settings.set", sent);
     assert_eq!(said["remembered"]["params"], params);
+    assert!(
+        home.kept().contains("most = 18446744073709551615\n"),
+        "{}",
+        home.kept()
+    );
 }
 
 /// REQ-DAEMON-024 is for what cannot be read. A file the Python daemon wrote can be, whatever the
@@ -522,8 +539,8 @@ said = \"18446744073709551616\"
     }
 }
 
-/// openrpc.json `settings.set`: what was shown and is sent back as it was shown is kept as it is
-/// written, a number no answer has room for among it.
+/// openrpc.json `settings.set`: a number no answer has room for is shown as text, and that text
+/// sent back is the number that is written, wherever it has been moved to.
 #[test]
 fn settings_keep_a_number_sent_back_as_it_was_shown() {
     let hand = "\
@@ -533,36 +550,69 @@ agents = {}
 [workspaces.\"$HERE\".flows.\"./f.py\".params]
 seed = 18446744073709551616 # kept
 next = 9223372036854775808 # so is this
+most = -inf # and this
+said = \"-9223372036854775809\"
 born = 1979-05-27
-deep = { all = [ 1, -9223372036854775809 ] }
+seeds = [ 1, -9223372036854775809 ]
 n = 1
 ";
     let mut home = home(hand);
     let at = json!({ "workspace": home.here, "flow": "./f.py" });
-    let mut set_up = home.does("settings.get", at.clone())["remembered"].clone();
-    set_up["params"]["n"] = json!(2);
-    let mut sent = at.clone();
-    sent["remembered"] = set_up.clone();
-    let said = home.does("settings.set", sent);
-    assert_eq!(said["remembered"]["params"], set_up["params"]);
-    let kept = home.kept();
-    for line in hand.lines().skip(3).filter(|line| *line != "n = 1") {
+    let set_up = home.does("settings.get", at.clone())["remembered"].clone();
+    let shown = &set_up["params"];
+    let big = "18446744073709551616";
+    let wide = [&shown["seed"], &shown["most"], &shown["seeds"][1]];
+    assert_eq!(
+        wide,
+        [
+            &json!(big),
+            &json!("-Infinity"),
+            &json!("-9223372036854775809")
+        ]
+    );
+    let mut sets = |flow: &str, params: Value| {
+        let set_up = json!({ "agents": {}, "params": params });
+        let sent = json!({ "workspace": at["workspace"], "flow": flow, "remembered": set_up });
+        let said = home.does("settings.set", sent);
+        assert_eq!(said["remembered"]["params"], params);
+        home.kept()
+    };
+    let mut params = shown.clone();
+    params["n"] = json!(2);
+    let kept = sets("./f.py", params.clone());
+    // Text replaces a date, as any text sent does.
+    for line in hand
+        .lines()
+        .skip(3)
+        .filter(|one| !one.starts_with("n =") && !one.starts_with("born"))
+    {
         assert!(kept.contains(line), "{line:?} is lost: {kept}");
     }
-    assert!(kept.contains("n = 2"), "{kept}");
-    // The same number where the file has another is one that was made up.
-    let mut other = at;
-    other["remembered"] = json!({
-        "agents": {}, "params": { "n": 9_223_372_036_854_775_808_u64 }
+    assert!(
+        kept.contains("n = 2\nborn = \"1979-05-27\"") || kept.contains("born = \"1979-05-27\""),
+        "{kept}"
+    );
+    // Set up under another key, renamed, and moved within a list.
+    let moved = json!({
+        "again": big, "seeds": ["-9223372036854775809", 0, 9_223_372_036_854_775_808_u64, big],
     });
-    assert_eq!(home.refused("settings.set", other).0, 400);
-    assert_eq!(home.kept(), kept);
+    let kept = sets("./g.py", moved);
+    assert!(kept.contains("again = 18446744073709551616\n"), "{kept}");
+    let seeds = "seeds = [-9223372036854775809, 0, 9223372036854775808, 18446744073709551616]";
+    assert!(kept.contains(seeds), "{kept}");
 }
 
 /// openrpc.json `settings.set`: what is sent is written: a float is the one that was sent, to its
 /// last digit.
 #[test]
 fn settings_keep_a_float_to_its_last_digit() {
+    // What the daemon that ships asks for itself: `jsonschema`, which these tests alone use, turns
+    // it on for the daemon they run, whatever that one asks for.
+    let manifest = include_str!("../Cargo.toml");
+    let manifest: toml::Value = toml::from_str(manifest).unwrap();
+    let features = manifest["dependencies"]["serde_json"]["features"].as_array();
+    let is_asked = features.is_some_and(|all| all.contains(&"float_roundtrip".into()));
+    assert!(is_asked, "a float is rounded twice as it is read");
     let mut home = home("");
     let here = home.here.clone();
     let params = json!({
@@ -682,7 +732,6 @@ fn settings_take_no_value_for_a_date() {
 /// openrpc.json `settings.set`: "a word no active harness or added CLI answers to being a virtual
 /// nous by name": a CLI added under `[clis]` is a harness wherever an agent is said.
 #[test]
-#[ignore = "waits for unit 19's harness::known"]
 fn settings_know_the_clis_added() {
     let hand = "[clis.mycli]\ncommand = [\"mycli\", \"--acp\"]\n";
     let mut home = home(hand);

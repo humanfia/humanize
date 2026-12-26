@@ -13,6 +13,7 @@ mod render;
 mod spread;
 mod table;
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use serde_json::{Map, Value};
@@ -39,25 +40,35 @@ fn literal(raw: impl Into<String>) -> Value {
 }
 
 fn as_literal(value: &Value) -> Option<&str> {
-    value.as_object()?.get(&*LITERAL)?.as_str()
+    let one = value.as_object().filter(|one| one.len() == 1)?;
+    one.get(&*LITERAL)?.as_str()
 }
 
 /// The members of a table, which a date held as an object is not.
-pub fn as_table(value: &Value) -> Option<&Map<String, Value>> {
-    value.as_object().filter(|one| !one.contains_key(&*LITERAL))
+fn as_table(value: &Value) -> Option<&Map<String, Value>> {
+    value.as_object().filter(|_| as_literal(value).is_none())
 }
 
-/// What a document holds as JSON says it: a date or a time as its text, null for a float that is
-/// no number, and a whole number past 64 bits as its digits, which no float holds.
+/// A number as TOML writes it, or None for a date or a time.
+fn as_number(raw: &str) -> Option<Value> {
+    let (sign, rest) = raw.strip_prefix('-').map_or(("", raw), |rest| ("-", rest));
+    match rest {
+        "inf" => Some(format!("{sign}Infinity").into()),
+        "nan" => Some("NaN".into()),
+        _ if rest.bytes().all(|one| one.is_ascii_digit()) => {
+            let whole = raw.parse::<u64>();
+            Some(whole.map_or_else(|_| raw.into(), Value::from))
+        }
+        _ => None,
+    }
+}
+
+/// What a document holds as JSON says it, and as a client is shown it: a date or a time as its
+/// text, and so a number JSON has no room for: `Infinity`, `NaN`, or the digits of a whole one past
+/// 64 bits, which no float holds.
 pub fn plain(value: Value) -> Value {
     if let Some(raw) = as_literal(&value) {
-        return match raw.trim_start_matches('-') {
-            "inf" | "nan" => Value::Null,
-            digits if digits.bytes().all(|one| one.is_ascii_digit()) => raw
-                .parse::<u64>()
-                .map_or_else(|_| Value::String(raw.to_owned()), Value::from),
-            _ => Value::String(raw.to_owned()),
-        };
+        return as_number(raw).unwrap_or_else(|| raw.into());
     }
     match value {
         Value::Array(all) => all.into_iter().map(plain).collect(),
@@ -69,21 +80,51 @@ pub fn plain(value: Value) -> Value {
     }
 }
 
-/// What was sent, with what is there in place of each value sent back as [`plain`] shows it, which
-/// is less than a file holds.
-pub fn resent(sent: Value, was: &Value) -> Value {
-    if as_literal(was).is_some() {
-        let is_same = plain(was.clone()) == sent;
-        return if is_same { was.clone() } else { sent };
+/// What a file is to hold of what a change made of `was`, whoever made it: nothing that is null,
+/// which TOML has none of, and every number as TOML says it. Text that is how a number of the file
+/// is shown is that number sent back, wherever it was put, but where that text already was. A date
+/// something was put beside is gone, as it was taken for a table.
+pub fn settled(said: Value, was: &Value) -> Value {
+    let mut shown = HashMap::new();
+    numbers(was, &mut shown);
+    settles(said, was, &shown)
+}
+
+/// Every number of a document that is shown as text, by that text.
+fn numbers<'a>(held: &'a Value, shown: &mut HashMap<String, &'a Value>) {
+    if let Some(raw) = as_literal(held) {
+        if let Some(Value::String(text)) = as_number(raw) {
+            shown.insert(text, held);
+        }
+        return;
     }
-    match sent {
+    match held {
+        Value::Array(all) => all.iter().for_each(|one| numbers(one, shown)),
+        Value::Object(all) => all.values().for_each(|one| numbers(one, shown)),
+        _ => {}
+    }
+}
+
+fn settles(said: Value, was: &Value, shown: &HashMap<String, &Value>) -> Value {
+    if as_literal(&said).is_some() {
+        return said;
+    }
+    match said {
+        Value::Number(one) if one.is_u64() && !one.is_i64() => literal(one.to_string()),
+        Value::String(text) => match shown.get(&text) {
+            Some(number) if was.as_str() != Some(&text) => (*number).clone(),
+            _ => Value::String(text),
+        },
         Value::Array(all) => {
             let all = all.into_iter().enumerate();
-            all.map(|(at, one)| resent(one, &was[at])).collect()
+            let all = all.filter(|(_, one)| !one.is_null());
+            all.map(|(at, one)| settles(one, &was[at], shown)).collect()
         }
         Value::Object(all) => {
-            let all = all.into_iter().map(|(name, one)| {
-                let one = resent(one, &was[&name]);
+            let all = all.into_iter();
+            let all = all.filter(|(name, one)| !one.is_null() && *name != *LITERAL);
+            let all = all.map(|(name, one)| {
+                let one = settles(one, &was[&name], shown);
                 (name, one)
             });
             Value::Object(all.collect())

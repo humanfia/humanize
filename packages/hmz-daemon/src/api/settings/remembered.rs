@@ -8,7 +8,6 @@ use serde_json::{Map, Value, json};
 use super::budget;
 use crate::harness::spec::{AUTO, parted};
 use crate::store::backups;
-use crate::store::document::resent;
 use crate::store::machines::spelled;
 use crate::store::settings::table;
 
@@ -178,12 +177,9 @@ impl SetUp {
         let mut kept = Map::new();
         kept.insert("agents".into(), Value::Object(self.agents.clone()));
         for name in ["envs", "params", "budget"] {
-            let one = match self.under.get(name) {
-                Some(one) => resent(one.clone(), &was[name]),
-                None => was[name].clone(),
-            };
+            let one = self.under.get(name).unwrap_or(&was[name]);
             if one.as_object().is_some_and(|one| !one.is_empty()) {
-                kept.insert(name.into(), one);
+                kept.insert(name.into(), one.clone());
             }
         }
         for (name, said) in [

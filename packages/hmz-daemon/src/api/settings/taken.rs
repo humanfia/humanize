@@ -11,7 +11,6 @@ use crate::chat::assistant;
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::store::backups::{self, Target};
-use crate::store::document::as_table;
 use crate::store::machines::spelled;
 
 /// A value as a sentence names it: text as it is.
@@ -85,7 +84,7 @@ fn beside(now: &mut Value, was: &Value) {
     let Some(now) = now.as_object_mut() else {
         return;
     };
-    for (name, one) in as_table(was).into_iter().flatten() {
+    for (name, one) in was.as_object().into_iter().flatten() {
         if !now.contains_key(name) {
             now.insert(name.clone(), one.clone());
         }
@@ -119,7 +118,7 @@ pub fn look(sent: &Value, held: &Value) -> Result<Value, RpcError> {
             "language is one of {all}, or `` for the system's."
         )));
     }
-    let mut now = as_table(&held[LOOK]).cloned().unwrap_or_default();
+    let mut now = held[LOOK].as_object().cloned().unwrap_or_default();
     now.extend(sent.clone());
     Ok(Value::Object(now))
 }
