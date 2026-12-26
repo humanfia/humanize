@@ -1,5 +1,5 @@
 //! Starting an epic: what it is given checked against what its flow declares, the epic it picks up
-//! claimed, and what is to run handed to what runs it.
+//! found, and what is to run handed to what runs it.
 
 pub mod admission;
 pub mod budget;
@@ -11,19 +11,14 @@ pub mod figures;
 pub mod grounds;
 pub mod holding;
 pub mod items;
-pub mod lines;
-pub mod live;
 pub mod parts;
-pub mod record;
 pub mod remembering;
 pub mod resuming;
 pub mod roles;
 pub mod routes;
 pub mod setting;
 pub mod specs;
-pub mod spent;
 pub mod starting;
-pub mod taking;
 
 #[cfg(test)]
 mod admitted;
@@ -45,3 +40,7 @@ mod resumed;
 mod spelled;
 #[cfg(test)]
 mod stage;
+#[cfg(test)]
+mod stopping;
+#[cfg(test)]
+mod unrecorded;
