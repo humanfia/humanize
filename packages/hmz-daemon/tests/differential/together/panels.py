@@ -180,9 +180,18 @@ class Repository:
         if not request.get("late") and self.is_lost(paths, named):
             return False
         part = request.get("part")
+        # Told of a directory and of what is in it, git leaves the directory, and says nothing of
+        # a repository.
+        whole = [
+            one
+            for one in paths
+            if not any(
+                beneath(one, [to]) and one.rstrip("/") != to.rstrip("/") for to in paths
+            )
+        ]
         if part != "back":
             # What is new goes first, while git ignores what it did.
-            if self.git("clean", "-fdq", "--", *paths, check=False).returncode:
+            if self.git("clean", "-fdq", "--", *whole, check=False).returncode:
                 return False
             if part:
                 return True
@@ -198,7 +207,7 @@ class Repository:
         if any(beneath(one, paths) for one in unmerged):
             return False
         # It says so of a repository that it lets be.
-        left = self.git("ls-files", "-o", "--exclude-standard", "-z", "--", *paths)
+        left = self.git("ls-files", "-o", "--exclude-standard", "-z", "--", *whole)
         return b"/\0" not in left.stdout
 
     def is_lost(self, paths: Names, named: Names) -> bool:
