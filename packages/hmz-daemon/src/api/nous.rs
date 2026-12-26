@@ -10,7 +10,7 @@ use crate::accounts::known::Known;
 use crate::nous::answers::{FAULTS, POLICIES, STRATEGIES, is_policy};
 use crate::nous::book::Book;
 use crate::nous::graph::{ANY, DEFAULT, Graph, Nous};
-use crate::nous::names::{reads, spec};
+use crate::nous::names::{lacks, reads, spec};
 use crate::nous::reading::Reader;
 use crate::nous::scan::Scans;
 use crate::rpc::{RpcError, RpcResult};
@@ -82,6 +82,9 @@ async fn scan(ask: Ask) -> RpcResult {
 fn said(ask: &Ask, known: &Known) -> Result<Nous, RpcError> {
     let refused = |why: String| Err(RpcError::bad_request(why));
     let name = ask.text("name");
+    if let Some(why) = lacks(known, name) {
+        return refused(why);
+    }
     if reads(known, name).is_none() {
         return refused(format!(
             "{name} is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name."

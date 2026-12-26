@@ -16,7 +16,7 @@ use nix::sys::stat::{FileStat, Mode, SFlag, fstat, fstatat};
 use super::finding::Place;
 use super::naming::{LOCAL, USER, called, keyed, plain};
 use super::package::{Kind, read};
-use crate::epic::copying::{entered, filled};
+use crate::epic::copying::{PASSED, entered, filled};
 
 /// What an installed flow says of the release it is of, and what Python writes beside a module.
 const LEFT: [&str; 2] = [".installed.json", "__pycache__"];
@@ -47,8 +47,8 @@ pub fn fork(place: &Place<'_>, user: &Path, named: &str) -> Result<(PathBuf, Str
     // Held from here on: what is put in its place meanwhile is not what was named.
     let unread = |why: io::Error| format!("{shown} could not be read: {why}");
     let of = Area::new(found.clone()).map_err(unread)?;
-    let beside = fs::canonicalize(&place.catalog.workspace).and_then(Area::new);
-    let beside = beside.map_err(|why| format!("the workspace could not be read: {why}"))?;
+    // Where that cannot be told, no link leads into it either.
+    let beside = fs::canonicalize(&place.catalog.workspace).ok();
     let id = match read(&found) {
         Ok(Kind::Flow(flow)) => flow.id,
         Ok(Kind::Other(kind)) => return Err(format!("{shown} is a {kind}, not a flow to copy")),
@@ -85,7 +85,7 @@ pub fn fork(place: &Place<'_>, user: &Path, named: &str) -> Result<(PathBuf, Str
 }
 
 /// Copies beside its place and moves it there whole, so that half of one is never left.
-fn copied(of: Area, beside: Area, mine: &Path, id: &str, at: &Path) -> io::Result<()> {
+fn copied(of: Area, beside: Option<PathBuf>, mine: &Path, id: &str, at: &Path) -> io::Result<()> {
     fs::create_dir_all(mine)?;
     let held = tempdir(mine, id)?;
     let staged = held.join(id);
@@ -118,11 +118,13 @@ impl Area {
     /// Opens what is at a path within, none of its names a link by now, and says which virtual
     /// environment it is, or is in.
     fn opened(&self, within: &Path) -> nix::Result<(OwnedFd, Option<PathBuf>)> {
-        let mut at = openat(&self.top, ".", OPENED, Mode::empty())?;
+        let how = |last| if last { OPENED } else { PASSED };
+        let mut names = within.iter().peekable();
+        let mut at = openat(&self.top, ".", how(names.peek().is_none()), Mode::empty())?;
         let mut real = self.root.clone();
         let mut venv = is_venv(&at).then(|| real.clone());
-        for name in within {
-            at = openat(&at, name, OPENED, Mode::empty())?;
+        while let Some(name) = names.next() {
+            at = openat(&at, name, how(names.peek().is_none()), Mode::empty())?;
             real.push(name);
             if is_venv(&at) {
                 venv = Some(real.clone());
@@ -136,9 +138,10 @@ impl Area {
 struct Copying {
     /// The flow's own directory.
     of: Area,
-    /// The workspace it is copied for. No more than these two is a fork's to read
-    /// (`{flow:dir}` and `{workspace}` of effects.yaml).
-    beside: Area,
+    /// The workspace it is copied for, which no more than a link into it opens. A link is
+    /// followed into these two alone (`{flow:dir}/**` and `{workspace}/**` of effects.yaml), though
+    /// the daemon may read directories of its own as well.
+    beside: Option<PathBuf>,
     held: PathBuf,
 }
 
@@ -236,9 +239,16 @@ impl Copying {
                         continue;
                     }
                     real = led.map_err(|why| refused(&format!("leads nowhere: {why}")))?;
-                    let mut areas = [&self.of, &self.beside].into_iter();
-                    let area = areas.find(|area| real.starts_with(&area.root));
-                    let area = area.ok_or_else(|| refused("is a link out of the flow"))?;
+                    let beside;
+                    let area = if real.starts_with(&self.of.root) {
+                        &self.of
+                    } else if let Some(root) = self.is_beside(&real) {
+                        beside = Area::new(root.clone())
+                            .map_err(|why| refused(&format!("could not be read: {why}")))?;
+                        &beside
+                    } else {
+                        return Err(refused("is a link out of the flow"));
+                    };
                     whole.clone_from(&real);
                     area.opened(real.strip_prefix(&area.root).unwrap_or(&real))
                         .map(|(at, of)| {
@@ -271,6 +281,11 @@ impl Copying {
         fs::set_permissions(to, allowed)
     }
 
+    /// The workspace, where a path is in it.
+    fn is_beside(&self, at: &Path) -> Option<&PathBuf> {
+        self.beside.as_ref().filter(|root| at.starts_with(root))
+    }
+
     /// What a link of `text`, which leads to `led`, says in the copy where it stays a link: in an
     /// environment one that leads to the same in the copy, and one to a program of an
     /// environment's that is out of the flow and the workspace.
@@ -280,7 +295,7 @@ impl Copying {
             let same = from.venv.is_some() && alike && !is_left(within);
             return same.then(|| text.to_owned());
         }
-        if led.is_some_and(|at| at.starts_with(&self.beside.root)) {
+        if led.is_some_and(|at| self.is_beside(at).is_some()) {
             return None;
         }
         let own = is_programs(&from.real, from.venv.as_deref());
@@ -412,6 +427,15 @@ mod tests {
         }
     }
 
+    /// The workspace of a daemon that runs in `/` is `/`.
+    #[test]
+    fn what_is_below_the_root_is_opened() {
+        let (_kept, root, _) = flow();
+        let area = Area::new(PathBuf::from("/")).unwrap();
+        let note = root.join("deep/er/note");
+        assert!(area.opened(note.strip_prefix("/").unwrap()).is_ok());
+    }
+
     /// REQ-DAEMON-001: a flow is copied from the directory it was found at, whatever is in its
     /// place by then, and none is entered through a link.
     #[test]
@@ -421,8 +445,7 @@ mod tests {
         swapped(&root, &secrets);
         let mine = root.with_file_name("mine");
         let at = mine.join("one");
-        let beside = Area::new(mine.clone()).unwrap();
-        copied(of, beside, &mine, "one", &at).unwrap();
+        copied(of, None, &mine, "one", &at).unwrap();
         assert_eq!(fs::read_to_string(at.join("deep/er/note")).unwrap(), "how");
         assert!(!at.join("er").exists());
         assert!(entered(&root).is_err() && entered(&root.join("er")).is_err());

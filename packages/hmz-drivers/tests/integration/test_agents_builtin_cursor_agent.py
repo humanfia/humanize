@@ -706,6 +706,7 @@ def test_the_driver_keeps_its_state_here_and_reads_no_traces() -> None:
 def test_a_cursor_agent_that_is_grok_builds_names_its_first_run_stores_before_they_are_there(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(agent_module, "grok_backed", grok_backed)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("GROK_HOME", raising=False)
     grok = tmp_path / ".grok"

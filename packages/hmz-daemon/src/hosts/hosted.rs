@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -41,6 +42,8 @@ pub struct Hosted {
     /// How it stood as it went, as it said last of all.
     pub(super) last: OnceLock<Value>,
     pub(super) let_go: OnceLock<()>,
+    /// Whether it is to close: nobody attaches to it from then on.
+    closing: AtomicBool,
     pub(super) subs: Mutex<HashMap<String, Arc<Subscription>>>,
 }
 
@@ -65,6 +68,7 @@ impl Hosted {
             peer,
             last: OnceLock::new(),
             let_go: OnceLock::new(),
+            closing: AtomicBool::new(false),
             subs: Mutex::default(),
         }
     }
@@ -125,6 +129,9 @@ impl Hosted {
         since: Option<&Value>,
         user: &str,
     ) -> Result<(), RpcError> {
+        if self.closing.load(Ordering::Relaxed) {
+            return Err(RpcError::conflict(CLOSED));
+        }
         lock(&self.subs).insert(sub.tag.clone(), sub.clone());
         let (name, kind) = (sub.session.name(), sub.session.kind());
         let name = if name.is_empty() {
@@ -275,6 +282,11 @@ impl Hosted {
         let said = tokio::time::timeout(ANSWERING, self.call("detach_all", json!({}))).await;
         let said = said.map_err(|_| RpcError::internal("the host does not answer"))??;
         Ok(said["let_go"].as_u64().unwrap_or(0))
+    }
+
+    /// Has nobody attach to it any more, as is said before a stop of it is answered.
+    pub fn closes(&self) {
+        self.closing.store(true, Ordering::Relaxed);
     }
 
     /// Closes the host, which then goes: by force, where it has not within a while.

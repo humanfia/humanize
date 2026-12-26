@@ -309,7 +309,7 @@ fn an_archive_is_downloaded_again_as_it_is_fetched() {
     let held = Fixture::new();
     refers(
         &held.mine("team"),
-        "https://u:tok@127.0.0.1:1/v.tar",
+        "https://u:tok@localhost:1/v.tar",
         "flowverse",
     );
     let at = named(&held, "team").at;
@@ -318,7 +318,7 @@ fn an_archive_is_downloaded_again_as_it_is_fetched() {
     assert!(named(&held, "team").fetched);
     has(
         held.catalog.fetch("team"),
-        "https://***@127.0.0.1:1/v.tar could not be downloaded: ",
+        "https://***@localhost:1/v.tar could not be downloaded: ",
     );
     assert_eq!(fs::read_to_string(&at).unwrap(), "before");
 }

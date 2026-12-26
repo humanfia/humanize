@@ -39,7 +39,7 @@ mod files;
 mod flows;
 mod flowverses;
 mod harnessdrivers;
-mod harnesses;
+pub mod harnesses;
 mod hosts;
 mod hosts_env;
 mod machines;
