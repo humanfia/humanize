@@ -1,12 +1,14 @@
 //! What is put in its place whole or not at all, one at a time.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, SystemTime};
 
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::manifest::reason;
@@ -14,7 +16,8 @@ use super::program::{GIVEN_UP, cancelled, wanted};
 use super::source::{is_within, name_of};
 use crate::session::lock;
 
-static HELD: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+/// Each place somebody has the turn at, and what gives up whoever has it for nobody who asked.
+static HELD: Mutex<Option<HashMap<PathBuf, Option<CancellationToken>>>> = Mutex::new(None);
 static FREED: Condvar = Condvar::new();
 /// How long until one that waits looks whether its call was given up.
 const LOOKING: Duration = Duration::from_millis(50);
@@ -25,11 +28,38 @@ pub struct Turn(PathBuf);
 impl Turn {
     /// Waits for the turn at a path, for as long as the call it is for is not given up.
     pub fn at(place: &Path) -> Result<Self, String> {
+        Self::waits(place, None, false)
+    }
+
+    /// As [`Self::at`], for work nobody asked for: the call it is for is given up once somebody
+    /// asks for the turn by [`Self::ahead`].
+    pub fn unasked(place: &Path) -> Result<Self, String> {
+        Self::waits(place, Some(cancelled()), false)
+    }
+
+    /// As [`Self::at`], for what somebody asked for, which waits for none that nobody did.
+    pub fn ahead(place: &Path) -> Result<Self, String> {
+        Self::waits(place, None, true)
+    }
+
+    fn waits(
+        place: &Path,
+        gives_up: Option<CancellationToken>,
+        ahead: bool,
+    ) -> Result<Self, String> {
         let cancelled = cancelled();
         let mut held = lock(&HELD);
         while !cancelled.is_cancelled() {
-            if held.get_or_insert_default().insert(place.to_owned()) {
-                return Ok(Self(place.to_owned()));
+            match held.get_or_insert_default().entry(place.to_owned()) {
+                Entry::Vacant(free) => {
+                    free.insert(gives_up);
+                    return Ok(Self(place.to_owned()));
+                }
+                Entry::Occupied(taken) => {
+                    if let Some(unasked) = taken.get().as_ref().filter(|_| ahead) {
+                        unasked.cancel();
+                    }
+                }
             }
             let waited = FREED.wait_timeout(held, LOOKING);
             held = waited.unwrap_or_else(|gone| gone.into_inner()).0;

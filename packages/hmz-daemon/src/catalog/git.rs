@@ -21,6 +21,9 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// How long one is given that has a checkout made, for which a repository is cloned with all it was.
 const CHECKING_OUT: Duration = Duration::from_secs(120);
 
+/// What a repository is fetched over, also where its host sends git on to elsewhere.
+const ROADS: &str = "https:ssh:file";
+
 /// What every git is told of this process's environment: where it and what it runs are, where its
 /// settings are, and how it reaches a host: by which ssh, with the keys of which agent, through
 /// which proxy, and trusting whom; and what leads it, and the helpers its user set up for it, to a
@@ -131,12 +134,6 @@ pub fn git_told() -> Command {
     By::User.git()
 }
 
-/// A `git` for the repository of skills at a URL that a flow names: told nothing that would answer
-/// for a password whatever host its author wrote there.
-pub fn git_told_of_skills(url: &str) -> Command {
-    By::Flow(url).git()
-}
-
 fn git(words: &[&OsStr]) -> Result<String, String> {
     within(PATIENCE, words)
 }
@@ -148,7 +145,9 @@ fn within(patience: Duration, words: &[&OsStr]) -> Result<String, String> {
 fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, String> {
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
-    let ran = run(by.git().args(words), patience).map_err(|why| match why.kind() {
+    let mut command = by.git();
+    let command = command.args(words).env("GIT_ALLOW_PROTOCOL", ROADS);
+    let ran = run(command, patience).map_err(|why| match why.kind() {
         ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
         _ => format!("git could not be run: {}", reason(&why)),
     })?;
@@ -206,16 +205,23 @@ pub fn is_edited(clone: &Path) -> bool {
     is_clone(clone) && git(&at(clone, &said)).is_ok_and(|said| !said.trim().is_empty())
 }
 
-/// Whether a clone is known to be as it was fetched: with nothing written into it, and nothing
-/// committed or checked out there since.
+/// How the log of a clone says that [`refresh`] took it to what was fetched.
+const TAKEN: &str = "reset: moving to FETCH_HEAD";
+
+/// Whether a clone is known to be as it was fetched: with nothing written into it, and at the
+/// commit it was last taken to, by whatever way it came back there.
 pub fn is_untouched(clone: &Path) -> bool {
     let said = ["status", "--porcelain", "--untracked-files=no"];
-    let last = ["log", "--walk-reflogs", "--max-count=1", "--format=%gs"];
+    // Not with what gpg says of each, which the user's settings may ask for.
+    let log = ["log", "--walk-reflogs", "--no-show-signature"];
+    let log = [&log[..], &["--format=%H %gs"]].concat();
     is_clone(clone)
         && git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty())
-        && git(&at(clone, &last)).is_ok_and(|said| {
-            let said = said.trim();
-            said.is_empty() || said.starts_with("clone:") || said == "reset: moving to FETCH_HEAD"
+        && git(&at(clone, &log)).is_ok_and(|said| {
+            let mut all = said.lines().filter_map(|line| line.split_once(' '));
+            let fetches = |how: &str| how.starts_with("clone:") || how == TAKEN;
+            let stands = all.clone().next().map(|(commit, _)| commit);
+            stands == all.find(|(_, how)| fetches(how)).map(|(commit, _)| commit)
         })
 }
 
@@ -456,6 +462,51 @@ pub mod tests {
         assert_eq!(standing(root.path()), "");
     }
 
+    /// REQ-DAEMON-045: a clone is somebody's once they wrote into it or committed there, and not for
+    /// what they took back, nor for what gpg says of what was fetched.
+    #[test]
+    fn a_clone_is_untouched_while_it_stands_as_it_was_fetched() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        theirs.write("a", "1");
+        theirs.commit();
+        // Signed, as what is merged on GitHub is.
+        let said = theirs.git(&["cat-file", "commit", "HEAD"]);
+        let (head, why) = said.split_once("\n\n").unwrap();
+        let signed = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----";
+        let whole = theirs.0.join("signed");
+        fs::write(&whole, format!("{head}\n{signed}\n\n{why}\n")).unwrap();
+        let signed = theirs.git(&["hash-object", "-t", "commit", "-w", "signed"]);
+        fs::remove_file(&whole).unwrap();
+        theirs.git(&["reset", "--quiet", "--hard", &signed]);
+
+        let to = root.path().join("clone");
+        clone(&theirs.url(), &to, None).unwrap();
+        let mine = Repository(to.clone());
+        let gpg = root.path().join("gpg");
+        fs::write(&gpg, "#!/bin/sh\necho 'gpg: whose is it?' >&2\nexit 2\n").unwrap();
+        let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        fs::set_permissions(&gpg, runs).unwrap();
+        mine.git(&["config", "gpg.program", gpg.to_str().unwrap()]);
+        mine.git(&["config", "log.showSignature", "true"]);
+        assert!(mine.git(&["log", "-1"]).contains("whose is it?"));
+        assert!(is_untouched(&to), "as it was cloned");
+
+        for back in [&["reset", "--hard"][..], &["stash"]] {
+            mine.write("a", "mine");
+            assert!(!is_untouched(&to), "written into");
+            mine.git(back);
+            assert!(is_untouched(&to), "taken back by {back:?}");
+        }
+        mine.write("a", "mine");
+        mine.commit();
+        assert!(!is_untouched(&to), "committed");
+        mine.git(&["reset", "--hard"]);
+        assert!(!is_untouched(&to), "a commit that is there still");
+        refresh(&to, &theirs.url(), None).unwrap();
+        assert!(is_untouched(&to), "taken to what is fetched");
+    }
+
     #[test]
     fn what_cannot_be_cloned_leaves_nothing() {
         let root = tempfile::tempdir().unwrap();
@@ -586,7 +637,7 @@ pub mod tests {
         let root = tempfile::tempdir().unwrap();
         // It takes connections, and never says a word.
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("git://{}/x", silent.local_addr().unwrap());
+        let url = format!("https://{}/x", silent.local_addr().unwrap());
         let commit = "a".repeat(40);
         for (of, slow) in [(None, "ls-remote"), (Some(commit.as_str()), "clone")] {
             let given = (root.path(), url.as_str(), of);

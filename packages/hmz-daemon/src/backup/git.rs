@@ -212,7 +212,7 @@ fn gits(
         .args(hooks.map_or_else(Vec::new, |hooks| vec!["-c", hooks]))
         .args(said);
     if std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() {
-        let asks = "ssh -o BatchMode=yes -o ConnectTimeout=10";
+        let asks = "ssh -o BatchMode=yes -o ConnectTimeout=20";
         git = git.env("GIT_SSH_COMMAND", asks);
     }
     git.runs(PATIENCE).map_err(|why| match why.kind() {

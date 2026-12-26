@@ -127,7 +127,7 @@ Write each skill as a directory containing `SKILL.md`. Set `skills` on the role 
 | `"https://github.com/humanfia/flowverse#deep-research"` | The single skill `skills/deep-research` in that git repository |
 | `"https://github.com/humanfia/flowverse"` | Every skill under that repository's `skills/` |
 
-An entry with `#` or `://` is read as a git URL. A role without `skills` gets none of the flow's skills.
+An entry with `#` or `://` is read as a git URL. Its scheme is `https`, `ssh` or `file`; `git@<host>:<path>` is `ssh`, and a path is a repository on this machine. A flow that names a skill by any other scheme, such as `http`, is not installed and does not start, but one installed before keeps its skills. A role without `skills` gets none of the flow's skills.
 
 hmz resolves a role's skills once per epic, before the role's first turn. If a skill is missing from the flow's `skills/`, a repository cannot be fetched, or a `#<skill>` is not in the repository, hmz raises `FlowDefinitionError` and nothing runs.
 

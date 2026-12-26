@@ -2,17 +2,15 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::time::Duration;
 
 use hmz_wire::flow::{AgentRole, ErrorKind};
 use hmz_wire::pyjson::quoted;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
-use tokio::process::Command;
+use tokio_util::sync::CancellationToken;
 
 use super::failing::failure;
-use crate::catalog::git as repositories;
+use crate::catalog::offloaded;
+use crate::catalog::skills::repository;
 use crate::seam::Failure;
 use crate::seam::agent::Skill;
 
@@ -22,8 +20,6 @@ const SKILLS: &str = "skills";
 const CARD: &str = "SKILL.md";
 /// What an installed flow's record is called.
 const INSTALLED: &str = ".installed.json";
-/// How long one step of a fetch may take.
-const PATIENCE: Duration = Duration::from_secs(60);
 
 /// What each name a role gives came to: one skill for a name, and all it brought for a URL.
 pub type Brought = HashMap<String, Vec<Skill>>;
@@ -146,89 +142,14 @@ pub async fn brought(
     Ok(found)
 }
 
-/// What a repository's directory is called here: its owner and name, which are not its alone,
-/// and a digest of its whole URL, which is.
-fn cached(url: &str) -> String {
-    let mut parts = url.trim_end_matches('/').rsplit('/');
-    let name = parts.next().unwrap_or("");
-    let name = name.strip_suffix(".git").unwrap_or(name);
-    let safe = |said: &str| {
-        let kept = said
-            .chars()
-            .filter(|one| one.is_alphanumeric() || "._-".contains(*one));
-        let kept: String = kept.collect();
-        kept.trim_matches(['.', '-']).to_owned()
-    };
-    let digest = hex::encode(Sha256::digest(url.as_bytes()));
-    let name = if name.is_empty() { SKILLS } else { name };
-    let parts = [
-        safe(parts.next().unwrap_or("")),
-        safe(name),
-        digest[..12].to_owned(),
-    ];
-    let parts: Vec<String> = parts.into_iter().filter(|one| !one.is_empty()).collect();
-    parts.join("-")
-}
-
-/// Clones a repository, or brings its clone up to date: one that cannot be reached is worked by
-/// as it is here.
+/// The clone of a repository, brought up to date: one that cannot be reached is worked by as it is
+/// here.
 async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
-    let at = cache.join(cached(url));
-    let shown = at.to_string_lossy().into_owned();
-    if at.join(".git").exists() {
-        let fetches = ["-C", &shown, "fetch", "--depth", "1", "origin", "HEAD"];
-        if git(url, &fetches).await.is_ok() {
-            let _ = git(url, &["-C", &shown, "reset", "--hard", "FETCH_HEAD"]).await;
-        }
-        return Ok(at);
-    }
-    std::fs::create_dir_all(cache).map_err(|why| why.to_string())?;
-    // Beside it and then moved into place: what is there is nothing, or a whole repository.
-    let beside = cache.join(format!(
-        ".{}.{}",
-        cached(url),
-        uuid::Uuid::new_v4().simple()
-    ));
-    let into = beside.to_string_lossy().into_owned();
-    let cloned = git(url, &["clone", "--depth", "1", "--", url, &into]).await;
-    let moved = cloned.and_then(|()| match std::fs::rename(&beside, &at) {
-        // Cloned by another meanwhile.
-        Err(_) if at.join(".git").exists() => Ok(()),
-        moved => moved.map_err(|why| {
-            format!("{shown} is in the way of a clone of {url}, and will not go ({why})")
-        }),
-    });
-    if beside.exists() {
-        let _ = std::fs::remove_dir_all(&beside);
-    }
-    moved.map(|()| at)
-}
-
-/// Runs git for the repository at a URL.
-async fn git(url: &str, said: &[&str]) -> Result<(), String> {
-    let done = Command::from(repositories::git_told_of_skills(url))
-        .args(said)
-        .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    let done = tokio::time::timeout(PATIENCE, done)
-        .await
-        .map_err(|_| format!("git {} took longer than {}s", said[0], PATIENCE.as_secs()))?;
-    let done = done.map_err(|why| match why.kind() {
-        std::io::ErrorKind::NotFound => {
-            "git is not installed here, and this is a git repository".to_owned()
-        }
-        _ => why.to_string(),
-    })?;
-    if done.status.success() {
-        return Ok(());
-    }
-    let said_so = String::from_utf8_lossy(&done.stderr).trim().to_owned();
-    Err(if said_so.is_empty() {
-        format!("git {} failed", said[0])
-    } else {
-        said_so
-    })
+    // Its git ends with whoever waits for it.
+    let given_up = CancellationToken::new();
+    let _gives_up = given_up.clone().drop_guard();
+    let (url, cache) = (url.to_owned(), cache.to_owned());
+    offloaded(&given_up, move || repository(&cache, &url)).await
 }
 
 #[cfg(test)]
@@ -395,6 +316,62 @@ mod tests {
             "{lost}"
         );
         assert!(brings(vec!["none".into()]).await.is_err());
+    }
+
+    /// `effects.yaml`, `subprocess`: a git given up is ended with what it started, which waits for
+    /// a host for as long as that says nothing.
+    #[tokio::test]
+    async fn what_fetches_goes_with_whoever_waits_for_it() {
+        use tokio::io::AsyncReadExt;
+        let home = tempfile::tempdir().unwrap();
+        let host = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("https://{}/skills#one", host.local_addr().unwrap());
+        let (flow, cache) = (home.path().join("flow"), home.path().join("cache"));
+        let kept = cache.clone();
+        let fetches = tokio::spawn(async move {
+            brought("local/top:FLOW", &flow, &role(&[&url]), &cache)
+                .await
+                .is_ok()
+        });
+        let (mut asks, _) = host.accept().await.unwrap();
+        fetches.abort();
+        let ends = async {
+            let mut some = [0; 4096];
+            while asks.read(&mut some).await.is_ok_and(|many| many > 0) {}
+        };
+        let ends = tokio::time::timeout(std::time::Duration::from_secs(20), ends);
+        assert!(ends.await.is_ok(), "what asks the host is left running");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::fs::read_dir(&kept).unwrap().count() > 0 {
+            assert!(std::time::Instant::now() < until, "a clone is left");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
+    /// REQ-DAEMON-047 (A flow installed before with such a skill, A skill of a repository on this
+    /// machine): what installing brought is there whatever its scheme, and a path is a repository.
+    #[tokio::test]
+    async fn req_daemon_047_what_is_held_is_not_fetched_and_a_path_is() {
+        let home = tempfile::tempdir().unwrap();
+        let [flow, theirs, cache] = ["flow", "theirs", "cache"].map(|name| home.path().join(name));
+        holds(&flow, &["one"]);
+        let url = "http://example.com/skills#one";
+        let packed = json!({"skills": {url: ["one"]}});
+        std::fs::write(flow.join(INSTALLED), packed.to_string()).unwrap();
+        let of = async |said: &str| brought("@theirs/top", &flow, &role(&[said]), &cache).await;
+        let found = of(url).await.unwrap();
+        assert_eq!(names(&found, url), ["one"]);
+        assert!(found[url][0].at.starts_with(&flow) && !cache.exists());
+        let why = of("http://example.com/skills#two").await.unwrap_err();
+        assert!(why.message.contains(": http is refused"), "{why}");
+        assert!(!cache.exists());
+
+        holds(&theirs, &["two"]);
+        does(&theirs, &["init", "-q"]);
+        does(&theirs, &["add", "."]);
+        does(&theirs, &["commit", "-qm", "skills"]);
+        let path = format!("{}#two", theirs.display());
+        assert_eq!(names(&of(&path).await.unwrap(), &path), ["two"]);
     }
 
     /// What installing a flow fetched into it is brought by its URL, which need not be there any

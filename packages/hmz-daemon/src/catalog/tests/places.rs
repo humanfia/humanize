@@ -216,6 +216,47 @@ fn every_flowverse_is_fetched_but_for_one_written_into() {
     assert!(!named(&held, "aside").fetched);
 }
 
+/// REQ-DAEMON-045 (No network): what somebody asks of a flowverse does not wait for the fetch of a
+/// start, whose host does not answer.
+#[test]
+fn the_fetch_of_a_start_gives_way_to_what_is_asked() {
+    let held = Fixture::new();
+    // Written into, so that nothing outside this machine is asked for the official one.
+    let theirs = held.repository("srv/theirs.git");
+    verse(&theirs.0, "flows");
+    theirs.commit();
+    let to = named(&held, OFFICIAL).at;
+    git::clone(&theirs.url(), &to, None).unwrap();
+    fs::write(to.join(manifest::FILE), "edited").unwrap();
+    let does: [&dyn Fn(); 2] = [
+        &|| has(held.catalog.fetch("team"), "unable to access"),
+        &|| assert!(held.catalog.remove("team").unwrap()),
+    ];
+    for does in does {
+        // Whoever comes first is told nothing, and whoever comes next is sent away.
+        let host = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("git+https://{}/x", host.local_addr().unwrap());
+        let (asks, asked) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _silent = host.accept().unwrap();
+            asks.send(()).unwrap();
+            host.incoming().for_each(drop);
+        });
+        refers(&held.mine("team"), &url, "flowverse");
+        git::clone(&theirs.url(), &named(&held, "team").at, None).unwrap();
+        std::thread::scope(|scope| {
+            let fetches = scope.spawn(|| held.catalog.fetch_every());
+            asked.recv().unwrap();
+            let since = std::time::Instant::now();
+            does();
+            let took = since.elapsed();
+            assert!(took < std::time::Duration::from_secs(20), "{took:?}");
+            fetches.join().unwrap();
+        });
+    }
+    assert!(!held.catalog.kept("team").exists());
+}
+
 #[test]
 fn a_directory_or_an_archive_is_added_where_it_is() {
     let held = Fixture::new();
