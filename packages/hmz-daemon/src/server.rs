@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
+use futures_util::future::join_all;
 use serde_json::json;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -32,6 +33,10 @@ pub const TICK: Duration = Duration::from_millis(100);
 /// How long the calls still being carried out as the daemon stops are given to be given up, and the
 /// drivers it asked to end. One that takes longer goes on with that for nobody.
 pub const STOPPING: Duration = Duration::from_secs(5);
+
+/// How long the hosts that were to close are given to take that in. One that hears nothing is left
+/// to run, as is one that heeds nothing.
+const TELLING: Duration = Duration::from_secs(2);
 
 /// How long the lock of a daemon that has gone may stay held, and how often it is tried.
 const LEFT: Duration = Duration::from_secs(2);
@@ -131,14 +136,16 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     // attached to, not to hear that its host has gone.
     app.sessions.closes();
     app.part::<crate::aichan::Links>().closes();
-    app.hosts.release_all();
+    let closing = app.hosts.release_all();
     // What a call runs ends with it, and what it was making is taken away. The worker of a flow is
     // given longer, which nothing would end once this is gone.
     let (workers, going) = (app.part::<Workers>(), app.part::<Going>());
     going.stops();
     let harnesses = app.part::<Drivers>();
     let gone = async { tokio::join!(going.ended(), harnesses.close(), asked::closes(&app)) };
-    let _ = tokio::join!(workers.end(), tokio::time::timeout(patience, gone));
+    let told = closing.iter().map(|one| one.hears_to_close());
+    let told = tokio::time::timeout(TELLING, join_all(told));
+    let _ = tokio::join!(workers.end(), tokio::time::timeout(patience, gone), told);
     let _ = tokio::task::spawn_blocking(move || app.part::<Log>().closes()).await;
     Ok(status)
 }

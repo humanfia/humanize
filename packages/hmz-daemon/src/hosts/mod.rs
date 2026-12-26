@@ -354,16 +354,19 @@ impl Hosts {
         true
     }
 
-    /// Lets go of every host, as this daemon goes, leaving each running for the next one.
-    pub fn release_all(&self) {
+    /// Lets go of every host, as this daemon goes, leaving each running for the next one but those
+    /// that were to close. These are given, whose links are to stay until they have heard of it.
+    pub fn release_all(&self) -> Vec<Arc<Hosted>> {
         let held = {
             let mut state = lock(&self.state);
             state.releasing = true;
             state.held.clone()
         };
-        for one in held {
+        let (closing, kept): (Vec<_>, Vec<_>) = held.into_iter().partition(|one| one.is_closing());
+        for one in kept {
             one.peer.close();
         }
+        closing
     }
 }
 
