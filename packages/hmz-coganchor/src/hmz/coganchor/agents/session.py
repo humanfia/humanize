@@ -18,6 +18,7 @@ import weakref
 from abc import ABC, abstractmethod
 from collections import Counter, deque
 from collections.abc import Generator
+from dataclasses import replace
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -72,6 +73,10 @@ KEPT = ".kept"
 #: it could not find, put on a spawn that came back as a `FileNotFoundError` instead of as a
 #: process -- so that a CLI which is not installed reads as one failure and not as two.
 _NOTHING_TO_RUN = 127
+
+#: The faults whose process is gone, or no longer to be trusted: the next attempt resumes the
+#: conversation in a new one.
+_LOST = frozenset({"dropped", "killed"})
 
 
 class _Spent(Exception):  # noqa: N818 -- not an error: a nous with no tries left
@@ -446,6 +451,11 @@ class SessionBase(ABC):
 
     #: Whether the turn being taken is a person's native input; see :meth:`stream`.
     _native_turn: bool = False
+
+    #: Whether a new turn was taken in attempts and its prompt not said yet, whichever of its
+    #: attempts is under way. Said as it is, even in the conversation of a failed turn that was
+    #: asked the same, by a driver that would otherwise tell its CLI to go on; which clears it.
+    _anew: bool = False
 
     #: Whether this backend can be given a tool it was not shipped with, for the length of a
     #: session and without writing anything of the person at this machine's. False for one
@@ -1612,6 +1622,142 @@ class SessionBase(ABC):
                 prompt, schema=schema, effort=self._agent._turn_effort(effort)
             )
 
+    def attempt(
+        self,
+        prompt: str,
+        *,
+        schema: type[BaseModel] | None = None,
+        native: bool = False,
+        onward: bool = False,
+        effort: str | None = None,
+        goal: bool = False,
+    ) -> Iterator[Event]:
+        """One attempt at a turn, for an owner that decides what a failure is answered with.
+
+        What :meth:`stream` is without what is decided around an attempt: the prompt is sent
+        at most once, at this agent, and a failure is raised as it was classified, with what
+        lost its process let go of so that the next attempt resumes the conversation in a new
+        one. The moments that bracket a turn are not fired, nor `begins`, `ends` and `result`
+        told to whoever watches: whoever decides whether there is another attempt knows when
+        the turn begins and ends.
+
+        Args:
+          prompt: What to send.
+          schema: The shape to answer in, or None to take what the agent says.
+          native: As for :meth:`stream`.
+          onward: As for :meth:`stream`.
+          effort: The rung for this attempt alone, "auto" for the default, or None to inherit.
+          goal: Whether the prompt is the objective of the backend's own goal.
+
+        Yields:
+          What the agent said, in the order it said it, and one `result` last, whose `cut`
+          says why the attempt was cut short where it was.
+
+        Raises:
+          Unserved: If the backend has no such effort, or its model does not take it.
+          Stopped: If the agent was stopped.
+          NotImplementedError: If the backend has no goal.
+          RuntimeError: If goals are disabled for the agent, a turn of this conversation is
+            being taken on this thread, or the conversation this one is a fork of has moved on.
+          subprocess.CalledProcessError: If the attempt fails: a :class:`Failed`, which says
+            what kind of failure it was where that is known.
+        """
+        agent = self._agent
+        if goal and not agent.goals_enabled:
+            raise RuntimeError(f"{agent.id}: goals are disabled")
+        with self._lock:
+            if not onward:
+                self._anew = True
+            rung = self._rung(effort)
+            with self._taking(native=native, onward=onward):
+                if agent._stopped:
+                    raise Stopped(f"{agent.id} was stopped")
+                if self._id is None:
+                    self._at_the_boundary()
+                self._turns += 1  # what a fork of this conversation checks it against
+                self._active_effort = rung
+                self._warns_of_fence()
+                answered = Event(kind="result", text="")
+                try:
+                    for event in self._classified(prompt, schema=schema, goal=goal):
+                        if event.kind == "result":
+                            answered = event
+                            continue
+                        self._observe(event)
+                        yield event
+                except (subprocess.CalledProcessError, OSError, ValueError):
+                    if not self._cut or self._wedged:
+                        raise
+                    said = "\n".join(self._sofar).strip()
+                    answered = Event(kind="result", text=said)
+                # The next attempt is at another ask, and goes on in nothing this one lost.
+                self._faulted = ""
+                self._nth_ask += 1
+                if why := self._cutting() or answered.cut:
+                    self._short(why, answered.text)
+                    answered = replace(answered, cut=why)
+                yield answered
+
+    def _rung(self, effort: str | None) -> str | None:
+        """The rung an attempt asked for one is taken at, refused where nothing takes it.
+
+        Raises:
+          Unserved: If the backend has no such rung, or its model does not take it.
+        """
+        agent = self._agent
+        requested = agent._turn_effort(effort)
+        if not requested:
+            return None
+        rung = agent._fixed_effort() or requested
+        if requested != AUTO:
+            agent._turn_effort(rung)
+            agent._check_model(getattr(self, "model", None) or agent.config.model, rung)
+        return rung
+
+    def _classified(
+        self, prompt: str, *, schema: type[BaseModel] | None, goal: bool
+    ) -> Iterator[Event]:
+        """One try, whose failure says what kind it was and has let go of what it broke.
+
+        Raises:
+          subprocess.CalledProcessError: As for :meth:`attempt`.
+        """
+        started = time.time()
+        failed: subprocess.CalledProcessError
+        try:
+            yield from self._once(prompt, schema=schema, goal=goal)
+        except Unrecoverable:
+            self._faulted = ""
+            raise
+        except (FileNotFoundError, NotADirectoryError, PermissionError) as gone:
+            failed = self._nothing_ran(gone)
+        except OSError:
+            # What the conversation was held over is gone: the next attempt opens another.
+            self._faulted = "dropped"
+            self._shut()
+            raise
+        except subprocess.CalledProcessError as why:
+            if self._cutting():
+                raise
+            failed = why
+        else:
+            return
+        answer = self._trouble(failed, within=time.time() - started)
+        # What the next attempt goes by in going on with the work this one had done.
+        self._faulted = answer.fault
+        if answer.reopen or answer.fault in _LOST:
+            self._shut()
+        if isinstance(failed, Failed):
+            raise failed
+        raise Failed(
+            failed.returncode,
+            failed.cmd,
+            failed.output,
+            failed.stderr,
+            fault=answer.fault,
+            fix=answer.fix,
+        ) from failed
+
     @property
     def native_turn(self) -> bool:
         """Whether the turn being taken is a person's native input (see :meth:`stream`)."""
@@ -1675,8 +1821,6 @@ class SessionBase(ABC):
 
     def _goal_events(self, objective: str, trying: Attempt) -> Iterator[Event]:
         """Keep string-returning drivers and the result of a prompt-backed goal."""
-        from dataclasses import replace
-
         answer = self._pursue(objective)
         if not isinstance(answer, str):
             yield from answer
@@ -2059,38 +2203,7 @@ class SessionBase(ABC):
         """
         from hmz.coganchor import nous
 
-        session = self._standing_for or self
-        if not session._checked_fence and self._agent.config.fence is not None:
-            withdrawn, unseated, apart = self._agent._withheld()
-            if withdrawn:
-                paths = ", ".join(
-                    f"{root} (to protect {store})" for root, store in withdrawn.items()
-                )
-                session._narrates(
-                    f"Landlock made these paths read-only: {paths}. "
-                    "Start in a project directory, narrow the write rules or use bubblewrap."
-                )
-            if unseated:
-                session._narrates(
-                    "Landlock holds this fence without pseudo-terminals, so commands inside "
-                    "cannot open one: the machine cannot give it pseudo-terminals of its own. "
-                    "Allow unprivileged user namespaces there, or use bubblewrap, installed "
-                    "where your user can neither write nor own it."
-                )
-            if apart:
-                closed = ", ".join(
-                    f"{root} (to keep {kept})" for root, kept in apart.items()
-                )
-                session._narrates(
-                    f"Landlock closes these directories to new entries during each turn to "
-                    f"keep what is in them read-only: {closed}. A CLI that saves its sessions "
-                    "or databases there may lose them and be unable to resume, as Codex "
-                    "installed by its standalone installer records no thread. Where "
-                    "bubblewrap can hold the fence, auto uses it and keeps them open; Codex "
-                    "installed from npm keeps its program out of ~/.codex once the standalone "
-                    "install is gone: ~/.codex/packages and the codex command it left on PATH."
-                )
-            session._checked_fence = True
+        self._warns_of_fence()
         again_, deadline = step.rule, step.deadline
         self._nth_ask += 1
         self._faulted = ""
@@ -2130,27 +2243,8 @@ class SessionBase(ABC):
                 if self._sits(waiting) and self._cut and last is not None:
                     raise last
             started = time.time()
-            if self._id is None:
-                # An attempt at a conversation not yet opened opens one of its own, and goes
-                # by no name until its backend gives it one.
-                self._named_as = None
-            # Opened before anything of it is sent, so that what this try spends is charged to
-            # it and to nothing else, whichever way it ends.
-            trying = self._attempts()
-            streaming: Iterator[Event] | None = None
             try:
-                streaming = (
-                    self._goal_events(prompt, trying)
-                    if goal
-                    else self._stream(self._shaped_ask(prompt, schema), schema=schema)
-                )
-                for event in streaming:
-                    if event.kind == "result" and not trying.stated:
-                        # What the backend says the whole try came to, which goes beyond what
-                        # it reported as the try went only where it reported some of it here
-                        # alone; told already by a backend whose answers are told as they come.
-                        trying.states(*statement(event))
-                    yield event
+                yield from self._once(prompt, schema=schema, goal=goal)
             except Unrecoverable:
                 # A turn that would fail the same way however often it is taken, and
                 # wherever it is taken: a prompt longer than the model's context window is
@@ -2172,20 +2266,6 @@ class SessionBase(ABC):
                 answer = self._trouble(failed, within=time.time() - started)
             else:
                 return
-            finally:
-                # Let go of at once however this try is left -- a turn whose reader stopped
-                # reading included -- as `yield from` would: what holds a turn open is let go
-                # of where the try is, not whenever the collector gets to it.
-                if isinstance(streaming, Generator):
-                    streaming.close()
-                if trying.unsettled:
-                    # Left -- failed, cut off, or its reader gone -- with some of what it
-                    # reported settled by no end, whatever an earlier answer's end settled:
-                    # what its last requests spent, nothing will say.
-                    trying.inexact()
-                # What held the session as this try went, which a try in a process held
-                # otherwise, or commands fenced there by a backend not yet said, changed.
-                self._reheld()
             self._faulted = answer.fault
             # How many goes this failure is worth here, which the place and the failure
             # both have a say in: the place asks for as many as it asks for, the failure
@@ -2202,6 +2282,90 @@ class SessionBase(ABC):
         if last is None:  # nothing ran at all, which is nothing this can raise about
             raise RuntimeError("no try was taken")
         raise _Spent(last, answer, self)
+
+    def _warns_of_fence(self) -> None:
+        """Says once a session what Landlock takes away to hold this session's fence."""
+        session = self._standing_for or self
+        if not session._checked_fence and self._agent.config.fence is not None:
+            withdrawn, unseated, apart = self._agent._withheld()
+            if withdrawn:
+                paths = ", ".join(
+                    f"{root} (to protect {store})" for root, store in withdrawn.items()
+                )
+                session._narrates(
+                    f"Landlock made these paths read-only: {paths}. "
+                    "Start in a project directory, narrow the write rules or use bubblewrap."
+                )
+            if unseated:
+                session._narrates(
+                    "Landlock holds this fence without pseudo-terminals, so commands inside "
+                    "cannot open one: the machine cannot give it pseudo-terminals of its own. "
+                    "Allow unprivileged user namespaces there, or use bubblewrap, installed "
+                    "where your user can neither write nor own it."
+                )
+            if apart:
+                closed = ", ".join(
+                    f"{root} (to keep {kept})" for root, kept in apart.items()
+                )
+                session._narrates(
+                    f"Landlock closes these directories to new entries during each turn to "
+                    f"keep what is in them read-only: {closed}. A CLI that saves its sessions "
+                    "or databases there may lose them and be unable to resume, as Codex "
+                    "installed by its standalone installer records no thread. Where "
+                    "bubblewrap can hold the fence, auto uses it and keeps them open; Codex "
+                    "installed from npm keeps its program out of ~/.codex once the standalone "
+                    "install is gone: ~/.codex/packages and the codex command it left on PATH."
+                )
+            session._checked_fence = True
+
+    def _once(
+        self, prompt: str, *, schema: type[BaseModel] | None, goal: bool
+    ) -> Iterator[Event]:
+        """One try of a turn, taken here: the prompt sent once, and what came of it charged.
+
+        Args:
+          prompt: The input prompt, as the backend is to be given it.
+          schema: The shape to answer in, or None.
+          goal: Whether the prompt is a goal's objective.
+
+        Yields:
+          What the agent said, in the order it said it, its `result` last.
+        """
+        if self._id is None:
+            # An attempt at a conversation not yet opened opens one of its own, and goes
+            # by no name until its backend gives it one.
+            self._named_as = None
+        # Opened before anything of it is sent, so that what this try spends is charged to
+        # it and to nothing else, whichever way it ends.
+        trying = self._attempts()
+        streaming: Iterator[Event] | None = None
+        try:
+            streaming = (
+                self._goal_events(prompt, trying)
+                if goal
+                else self._stream(self._shaped_ask(prompt, schema), schema=schema)
+            )
+            for event in streaming:
+                if event.kind == "result" and not trying.stated:
+                    # What the backend says the whole try came to, which goes beyond what
+                    # it reported as the try went only where it reported some of it here
+                    # alone; told already by a backend whose answers are told as they come.
+                    trying.states(*statement(event))
+                yield event
+        finally:
+            # Let go of at once however this try is left -- a turn whose reader stopped
+            # reading included -- as `yield from` would: what holds a turn open is let go
+            # of where the try is, not whenever the collector gets to it.
+            if isinstance(streaming, Generator):
+                streaming.close()
+            if trying.unsettled:
+                # Left -- failed, cut off, or its reader gone -- with some of what it
+                # reported settled by no end, whatever an earlier answer's end settled:
+                # what its last requests spent, nothing will say.
+                trying.inexact()
+            # What held the session as this try went, which a try in a process held
+            # otherwise, or commands fenced there by a backend not yet said, changed.
+            self._reheld()
 
     def _sits(self, seconds: float) -> bool:
         """Waits out the pause before a turn is tried again, or less.
@@ -2297,8 +2461,6 @@ class SessionBase(ABC):
           install line for a CLI that is not here, since which line installs it is a fact
           about that CLI rather than about the kind of failure.
         """
-        from dataclasses import replace
-
         from hmz.coganchor import backends, nous
 
         backend = self._agent.backend
@@ -2795,6 +2957,14 @@ class SessionBase(ABC):
         """
         self._shut()
 
+    def starts_again(self) -> None:
+        """Puts down what this conversation is held over, between two of its turns.
+
+        The next turn resumes it in a process started anew, as the agent is set up by then.
+        """
+        with self._shutting:
+            self._lets_go()
+
     def elsewhere(self) -> bool:
         """Whether what this session is holding open was started under another account.
 
@@ -3130,6 +3300,11 @@ class SessionBase(ABC):
             return self._answered_at.forks
         profile = named(self._agent.backend)
         return profile is not None and profile.forks
+
+    @property
+    def sent(self) -> int:
+        """How many turns have been sent to this conversation, which a fork is held against."""
+        return self._turns
 
     def fork(
         self,

@@ -9,9 +9,9 @@ use async_trait::async_trait;
 use hmz_wire::blob::{Blobs, names};
 use hmz_wire::harness::{
     BlobCloseParams, BlobCreateParams, BlobCreateResult, BlobReadParams, BlobReadResult,
-    BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, ErrorData, ErrorKind, Event,
-    HookInvokeParams, Owner, Protocol, SessionRecordParams, ToolInvokeParams, ToolInvokeResult,
-    Verdict, method,
+    BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, DriverInfo, ErrorData,
+    ErrorKind, Event, HookInvokeParams, Owner, Protocol, SessionRecordParams, ToolInvokeParams,
+    ToolInvokeResult, Verdict, method,
 };
 use hmz_wire::line::{self, longest};
 use hmz_wire::peer::{CallError, Pending};
@@ -217,6 +217,14 @@ pub struct Driving {
     process: Process,
     blobs: Arc<Blobs>,
     routes: Arc<Routes>,
+    info: tokio::sync::OnceCell<DriverInfo>,
+}
+
+impl Drop for Driving {
+    /// Ends the process with the last who used it: nobody else closes its standard input.
+    fn drop(&mut self) {
+        self.process.peer.close();
+    }
 }
 
 impl Driving {
@@ -229,11 +237,12 @@ impl Driving {
             routes: routes.clone(),
         };
         let process = Process::start(plugin, Arc::new(owning))
-            .map_err(|why| Failure::new(ErrorKind::HarnessMissing.as_str(), why))?;
+            .map_err(|why| Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why))?;
         let driving = Self {
             process,
             blobs,
             routes,
+            info: tokio::sync::OnceCell::new(),
         };
         let plugin = serde_json::from_value(Process::plugin(plugin));
         let hello = DriverHelloParams {
@@ -250,6 +259,12 @@ impl Driving {
                 Err(Failure::new(ErrorKind::HarnessDropped.as_str(), why))
             }
         }
+    }
+
+    /// What the driver says it is, asked once.
+    pub async fn info(&self) -> Result<&DriverInfo, Failure> {
+        let asks = async || self.call(method::DRIVER_INFO, &json!({})).await;
+        self.info.get_or_try_init(asks).await
     }
 
     pub fn is_closed(&self) -> bool {
