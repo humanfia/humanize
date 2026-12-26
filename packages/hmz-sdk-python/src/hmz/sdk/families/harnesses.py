@@ -29,9 +29,16 @@ class Harnesses(Family):
 
     METHODS: ClassVar = ("harnesses.skills",)
 
-    def skills(self) -> list[Harness]:
-        """Every harness, in the order they are listed, and where each finds its skills."""
-        said = self._call("harnesses.skills")
+    def skills(self, *, wait: float | None = None) -> list[Harness]:
+        """Every harness, in the order they are listed, and where each finds its skills.
+
+        Args:
+          wait: How many seconds an answer is waited for, None for as long as it takes.
+
+        Raises:
+          TimeoutError: If no answer came within `wait`.
+        """
+        said = self._call("harnesses.skills", wait=wait)
         return [
             Harness(
                 str(one["harness"]),
