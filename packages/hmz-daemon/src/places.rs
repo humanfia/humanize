@@ -194,19 +194,27 @@ impl Places {
             .ok()
             .and_then(|one| one["name"].as_str().map(ToOwned::to_owned));
         set.filter(|name| !name.is_empty())
-            .or_else(|| env::var("USER").ok())
-            .or_else(|| {
-                let user = nix::unistd::User::from_uid(nix::unistd::getuid());
-                user.ok().flatten().map(|one| one.name)
-            })
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| "somebody".to_owned())
+            .unwrap_or_else(|| signed_in(|name| env::var(name).ok()))
     }
 
     pub fn host_record(&self, workspace: &str, slot: &str) -> PathBuf {
         self.hosts_dir()
             .join(format!("{}.json", Self::host_key(workspace, slot)))
     }
+}
+
+/// Who is signed in, as whatever started this says, and else as the user's number is known here:
+/// cron says *LOGNAME* alone, and a user that a directory service knows is in no file here.
+fn signed_in(var: impl Fn(&str) -> Option<String>) -> String {
+    let filled = |name: String| Some(name).filter(|name| !name.is_empty());
+    let said = ["LOGNAME", "USER"]
+        .into_iter()
+        .find_map(|name| filled(var(name)?));
+    said.or_else(|| {
+        let user = nix::unistd::User::from_uid(nix::unistd::getuid());
+        filled(user.ok().flatten()?.name)
+    })
+    .unwrap_or_else(|| "somebody".to_owned())
 }
 
 /// What a machine directory is called, named at random by whoever asks first. Linked into place,
@@ -463,6 +471,22 @@ mod tests {
             let why = why.unwrap_err().to_string();
             assert_eq!(why, "Could not determine home directory.");
         }
+    }
+
+    #[test]
+    fn who_is_signed_in_is_who_the_variables_say_and_else_the_user_of_this_process() {
+        let named = |logname: Option<&str>, user: Option<&str>| {
+            super::signed_in(|name| {
+                let said = if name == "LOGNAME" { logname } else { user };
+                said.map(ToOwned::to_owned)
+            })
+        };
+        assert_eq!(named(Some("cron's"), None), "cron's");
+        assert_eq!(named(Some("signed in"), Some("other")), "signed in");
+        assert_eq!(named(Some(""), Some("other")), "other");
+        let own = nix::unistd::User::from_uid(nix::unistd::getuid());
+        let own = own.unwrap().map_or("somebody".to_owned(), |one| one.name);
+        assert_eq!(named(None, None), own);
     }
 
     /// The directories of a process are in the bases the variables name, where those are whole
