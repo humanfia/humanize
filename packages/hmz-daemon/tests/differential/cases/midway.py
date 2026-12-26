@@ -384,7 +384,14 @@ def asked_by_its_agent(on: Side) -> None:
     noticed = on.session("noticed", apart=True)
     noticed.call("notices.subscribe")
     at = had(on, client)
+
+    def is_done(one: dict[str, Any]) -> bool:
+        return told(one) and one["notice"]["kind"] == "done"
+
     for text in ("2", "neither"):
+        # A chat is looked at every two seconds: before the next line, or it is told of one turn
+        # for both.
+        noticed.until(is_done)
         client.call("chat.say", **at, text="ask")
         question = client.until(is_asked)["question"]
         noticed.until(told)
@@ -395,10 +402,10 @@ def asked_by_its_agent(on: Side) -> None:
         client.call("epic.detach", sub=sub)
         client.call("chat.say", **at, text=text)
         client.until(listens)
+    noticed.until(is_done)
     client.call("chat.say", **at, text="")
     client.until(ended)
     looked(client, at)
-    noticed.until(lambda one: told(one) and one["notice"]["kind"] == "done")
     client.call("notices.list")
 
 
