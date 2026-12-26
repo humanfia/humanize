@@ -74,8 +74,8 @@ struct Pool {
     told: Mutex<HashMap<PathBuf, Telling>>,
     /// What each that was usable said it is, whatever became of its package since.
     kept: Mutex<HashMap<PathBuf, Arc<DriverInfo>>>,
-    /// What those edited where they are say they are.
-    edited: tokio::sync::Mutex<HashMap<PathBuf, Answer>>,
+    /// What those edited where they are say they are, each as the package it was asked of.
+    edited: tokio::sync::Mutex<HashMap<PathBuf, (Stamp, Answer)>>,
     /// The packages another was driven in place of, and why.
     passed: Mutex<HashSet<(PathBuf, String)>>,
     loading: Semaphore,
