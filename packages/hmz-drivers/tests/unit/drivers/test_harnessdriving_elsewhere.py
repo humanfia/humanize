@@ -681,6 +681,37 @@ def test_a_turn_cut_while_its_project_is_read_asks_the_cli_nothing(
     assert host.turn(session, "recall")["text"] == ""
 
 
+def test_a_turn_given_up_before_its_prompt_is_sent_is_answered_and_spends_nothing(
+    host: _Host, written: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    written.clear()
+    session = host.opens(SHADOW, HERE)
+    cancelled, reads, goes_on = Cancelled(), threading.Event(), threading.Event()
+
+    def hangs(*_: Any) -> list[str]:
+        reads.set()
+        assert goes_on.wait(60)
+        return []
+
+    monkeypatch.setattr(crossing, "found", hangs)
+    asked: dict[str, Any] = {
+        "session_id": "s1",
+        "turn_id": "cut",
+        "prompt": "never asked",
+        "hooks": [],
+    }
+    turn = Turn(session, "cut", cancelled)
+    threading.Thread(target=lambda: (reads.wait(60), cancelled.set())).start()
+    began = time.monotonic()
+    refusal(lambda: turn.taken(params.TurnStart.model_validate(asked)), "Cancelled")
+    assert time.monotonic() - began < 10
+    assert not [said for method, said in host.peer.told if method == "turn.usage"]
+
+    monkeypatch.setattr(crossing, "found", always([]))
+    assert host.turn(session, "recall")["text"] == ""
+    goes_on.set()
+
+
 # ------------------------------------------------------------------ a conversation kept
 
 

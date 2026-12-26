@@ -14,6 +14,7 @@ from hmz.flows.wire import Fault
 from .configuring import AUTO
 from .faults import missing, raised, session_error, unrecoverable, unsupported
 from .landing import crossed
+from .waiting import waited
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -50,6 +51,9 @@ class Turn:
         self._over = threading.Event()
         self._stirred = threading.Event()
         self._running = False
+        #: Whether its prompt went to the CLI, decided under the lock: never once given up.
+        self._sent = False
+        self._sending = threading.Lock()
         self._landed: dict[str, Any] = {}
         self._failed: BaseException | None = None
 
@@ -87,8 +91,7 @@ class Turn:
         self._cancelled.set()
 
     def _answer(self, channel: Channel) -> dict[str, Any]:
-        gone = not self._over.is_set()
-        if gone:
+        if self._sent and not self._over.is_set():
             # Its CLI may go on spending, which nothing counts once the turn lets go of it.
             channel.unknown()
         said = channel.ends()
@@ -107,6 +110,12 @@ class Turn:
     def _stops(self, channel: Channel) -> None:
         """Cuts the CLI off, and again until it has stopped or is given up on."""
         channel.gives_up()
+        with self._sending:
+            sent = self._sent
+        if not sent:
+            # The CLI was asked nothing, and nothing is spent: only what readies it is left.
+            self._over.wait(_AGAIN)
+            return
         threading.Thread(target=self._cuts, name=f"cut-{self.id}", daemon=True).start()
         self._over.wait(DRAIN_SECONDS)
 
@@ -140,16 +149,19 @@ class Turn:
         self._offers()
         # Read again before every turn: a turn before may have written the settings a CLI
         # reads of its project as each one starts it.
-        crossed(session.agent, session.machine, conversation.cwd)
+        waited(
+            lambda: crossed(session.agent, session.machine, conversation.cwd),
+            self._cancelled,
+        )
         conversation.strictly_capped = (
             asked.strictly_capped and engine.strictness is not Strictness.OFF
         )
         text = cut = ""
         # Once no word is on its way any more, which was put in for the turn before.
-        with session.steering:
+        with session.steering, self._sending:
             if self._cancelled:
                 raise Fault.cancelled()
-            self._running = True
+            self._running = self._sent = True
         try:
             for event in conversation.attempt(
                 asked.prompt,
