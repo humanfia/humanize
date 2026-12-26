@@ -69,6 +69,7 @@ pub struct HeldEnv {
     /// The role it was given as, or "".
     pub role: String,
     pub driver: Arc<dyn EnvDriver>,
+    pub derived: Derived,
 }
 
 /// How an environment a run holds came to be, as a frontend's panels label it.
@@ -106,10 +107,6 @@ pub trait Running: Send + Sync {
     /// The environments it holds, the oldest first: two roles of one driver each of its own.
     /// It answers them as they last stood until `run` returns.
     fn envs(&self) -> Vec<HeldEnv>;
-    /// How one of them came to be.
-    fn derived(&self, _held: &HeldEnv) -> Derived {
-        Derived::default()
-    }
     /// The flow calls going, the oldest first.
     fn calls(&self) -> Vec<LiveCall> {
         Vec::new()
