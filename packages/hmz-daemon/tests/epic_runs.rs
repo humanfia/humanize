@@ -1331,6 +1331,57 @@ fn what_is_wrong_with_a_start_is_told_before_that_its_host_takes_none() {
     );
 }
 
+/// openrpc.json, `flows.check`: it checks all that a start checks. What a flow in Python reads by a
+/// relative path, as it is imported and of its params, is in the workspace for either, and for a
+/// start that is remembered.
+#[test]
+fn a_flow_reads_in_the_workspace_whoever_asks_it() {
+    let env = IsolatedEnv::new();
+    let python = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
+    let mut command = env.cmd();
+    command.env("HMZ_PYTHON", python);
+    let _daemon = env.spawns(command);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = env.workspace.join(".hmz/flows/reads");
+    std::fs::create_dir_all(&at).unwrap();
+    let manifest = "format = \"0\"\ntype = \"flow\"\nid = \"reads\"\nname = \"reads\"\n\
+                    [entries.reads]\nfunction = \"__init__:reads\"\n";
+    std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+    let source = "from pathlib import Path\nimport pydantic\n\
+                  from hmz.flows import FlowParams, flow\n\n\
+                  Path(\"notes.md\").read_text()\n\n\
+                  class Params(FlowParams):\n    notes: pydantic.FilePath\n\n\
+                  @flow(params=Params)\nasync def reads(task, *, params, ctx):\n\
+                  \x20   \"\"\"Reads a file.\"\"\"\n    return params.notes.read_text()\n";
+    std::fs::write(at.join("__init__.py"), source).unwrap();
+    std::fs::write(env.workspace.join("notes.md"), "noted").unwrap();
+    let sub = client.does("epic.attach", json!({"workspace": env.workspace}))["sub"].clone();
+    let start = |notes: &str, remember: bool| {
+        json!({
+            "sub": sub, "flow": "@local/reads", "task": "it", "params": {"notes": notes},
+            "budget": {"duration": 60}, "remember": remember,
+        })
+    };
+    let check = |notes: &str| {
+        let mut asked = checking(&env, &start(notes, false));
+        asked.as_object_mut().unwrap().remove("remember");
+        asked
+    };
+    client.does("flows.check", check("notes.md"));
+    for remember in [false, true] {
+        client.does("epic.start", start("notes.md", remember));
+        let ended = hears(&mut client, "ended");
+        assert_eq!(ended["how"], "done", "remember {remember}: {ended}");
+        let checked = client.call("flows.check", check("none.md"));
+        let started = client.call("epic.start", start("none.md", remember));
+        let why = checked["error"]["message"].as_str().unwrap();
+        assert!(why.contains("notes"), "{checked}");
+        assert_eq!(started["error"]["message"], why, "remember {remember}");
+    }
+    leaves(&env, &mut client);
+}
+
 /// A call as it is sent, its answer not waited for.
 fn asks(method: &str, params: Value) -> String {
     json!({"jsonrpc": "2.0", "id": "start", "method": method, "params": params}).to_string()
