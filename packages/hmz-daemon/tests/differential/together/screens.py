@@ -97,12 +97,18 @@ class View:
         self.seat, self.term, self.number, self.before = seat, term, number, before
         self.since = term.seen  # how far anybody was told when it was asked for
         self.at: int | None = None  # how far it is told, or None until it is answered
+        #: Where else it may stand: a byte or two before the answer can fit both looks.
+        self.others: list[int] = []
         self.acked = self.start = 0
         self.lost = b""  # what came after a gap, until it says where it stands
         self.exits: list[int] = []
         #: What came between asking for the terminal and the answer: the last look's, or this one's.
         self.between: list[dict[str, Any]] = []
         self.refused = False
+
+    @property
+    def is_told_all(self) -> bool:
+        return self.term.most in (self.at, *self.others)
 
     @property
     def unacked(self) -> int:
@@ -147,15 +153,13 @@ class View:
         self.start = self.at
         # What the last look was told until it was over comes first, and is in the replay.
         between, self.between = self.between, []
-        for cut in range(len(between), -1, -1):
-            if self._splits(between, cut):
-                break
-        else:
-            raise AssertionError(
-                f"{term.id}: what came before the answer is of no look"
-            )
-        for message in between[cut:]:
+        cuts = [n for n in range(len(between), -1, -1) if self._splits(between, n)]
+        assert cuts, f"{term.id}: what came before the answer is of no look"
+        for message in between[cuts[0] :]:
             self.hears(message)
+        for cut in cuts[1:]:
+            data = (base64.b64decode(one.get("data", "")) for one in between[cut:])
+            self.others.append(self.start + sum(map(len, data)))
 
     def _splits(self, between: list[dict[str, Any]], cut: int) -> bool:
         """Whether so many of these messages end the last look, and the rest begin this one."""
@@ -208,6 +212,15 @@ class View:
             self.start -= len(data)
             assert self.unacked <= CREDIT, f"{self.unacked} bytes not acknowledged"
             return
+        if self.others:
+            stands = [
+                at + len(data)
+                for at in (self.at, *self.others)
+                if data == term.printed(at, at + len(data))
+            ]
+            # Where it fits none of them, something was lost.
+            self.at = stands[0] - len(data) if stands else self.at
+            self.others = stands[1:]
         end = self.at + len(data)
         if not self.lost and data == term.printed(self.at, end):
             self.at = end
@@ -479,13 +492,15 @@ class Room:
                 if term.ends and not self._held(term):
                     return all(one.exits for one in views)
                 heard = {one.get("id") for one in term.notes()}
-                return term.typed <= heard and all(one.at == term.most for one in views)
+                return term.typed <= heard and all(one.is_told_all for one in views)
 
             self._until(is_over, f"{term.id} is told whole")
-            told = [one.at for one in self._views(term)]
-            assert all(one == term.most for one in told), (
-                f"{term.id} ended at {told}, of {term.most}"
+            views = self._views(term)
+            assert all(one.is_told_all for one in views), (
+                f"{term.id} ended at {[one.at for one in views]}, of {term.most}"
             )
+            for one in views:
+                one.at, one.others = term.most, []
 
     @staticmethod
     def _held(term: Term) -> bool:
