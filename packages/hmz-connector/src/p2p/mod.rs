@@ -18,7 +18,7 @@ use tokio::signal::unix::{SignalKind, signal as unix_signal};
 use crate::ingress::carry_to_ingress;
 use crate::p2p::racing::{ChannelHandler, Serving, refresh_interval};
 use crate::secrets::SecretsStore;
-use crate::settings;
+use crate::{paths, settings};
 
 pub async fn run() -> i32 {
     let secrets = SecretsStore::default_store();
@@ -40,8 +40,7 @@ pub async fn run() -> i32 {
     // SIGHUP is ignored; secrets.json and settings.toml are reloaded on poll.
     let _sighup = unix_signal(SignalKind::hangup()).ok();
 
-    let mut current_stamp = settings::settings_stamp();
-    let mut ice = settings::read_ice_servers();
+    let mut ice = settings::Ice::new(paths::settings_path());
 
     let make_handler = || -> ChannelHandler {
         let store = secrets.clone();
@@ -53,7 +52,7 @@ pub async fn run() -> i32 {
         })
     };
 
-    let mut serving = Serving::new(ice.clone(), make_handler(), None);
+    let mut serving = Serving::new(ice.servers.clone(), make_handler(), None);
     let mut tick = tokio::time::interval(Duration::from_millis(500));
     let mut last_sync = tokio::time::Instant::now() - refresh_interval();
 
@@ -68,16 +67,10 @@ pub async fn run() -> i32 {
                 return 0;
             }
             _ = tick.tick() => {
-                let new_stamp = settings::settings_stamp();
-                if new_stamp != current_stamp {
-                    current_stamp = new_stamp;
-                    let next_ice = settings::read_ice_servers();
-                    if next_ice != ice {
-                        ice = next_ice;
-                        serving.stop_all();
-                        serving = Serving::new(ice.clone(), make_handler(), None);
-                        last_sync = tokio::time::Instant::now() - refresh_interval();
-                    }
+                if ice.is_changed() {
+                    serving.stop_all();
+                    serving = Serving::new(ice.servers.clone(), make_handler(), None);
+                    last_sync = tokio::time::Instant::now() - refresh_interval();
                 }
                 if last_sync.elapsed() >= refresh_interval() {
                     last_sync = tokio::time::Instant::now();
