@@ -13,14 +13,14 @@ use crate::seam::run::{
 };
 
 /// A flow that goes until it is told to end, however it is stopped.
-struct Flow {
+pub(super) struct Flow {
     calls: Mutex<Vec<LiveCall>>,
     at: Mutex<Option<PathBuf>>,
     budget: Mutex<Value>,
     attempt: String,
     /// Whether stopping it ends it.
     heeds: bool,
-    ends: Notify,
+    pub(super) ends: Notify,
     told: Mutex<Option<Arc<dyn Told>>>,
 }
 
@@ -88,7 +88,7 @@ impl Runs for Flows {
     }
 }
 
-fn flow(attempt: &str, heeds: bool) -> Arc<Flow> {
+pub(super) fn flow(attempt: &str, heeds: bool) -> Arc<Flow> {
     Arc::new(Flow {
         calls: Mutex::default(),
         at: Mutex::default(),
@@ -111,7 +111,7 @@ pub(crate) fn idle() -> Held {
     held("", [])
 }
 
-fn held(slot: &str, flows: impl IntoIterator<Item = Arc<Flow>>) -> Held {
+pub(super) fn held(slot: &str, flows: impl IntoIterator<Item = Arc<Flow>>) -> Held {
     let root = tempfile::tempdir().unwrap();
     let flows = Flows(Mutex::new(flows.into_iter().collect()), Notify::new());
     let flows = Arc::new(flows);
@@ -123,10 +123,10 @@ fn held(slot: &str, flows: impl IntoIterator<Item = Arc<Flow>>) -> Held {
     }
 }
 
-type Told_ = Arc<Mutex<Vec<Value>>>;
+pub(super) type Told_ = Arc<Mutex<Vec<Value>>>;
 
 impl Held {
-    fn attach(&self, since: Option<Since>) -> (String, Told_) {
+    pub(super) fn attach(&self, since: Option<Since>) -> (String, Told_) {
         let told: Told_ = Arc::default();
         let hears = told.clone();
         let heard: Heard = Arc::new(move |message| lock(&hears).push(message));
@@ -138,7 +138,7 @@ impl Held {
         self.host.asked(client, members(said)).await
     }
 
-    async fn starts(&self, client: &str, attempt: &str) -> u64 {
+    pub(super) async fn starts(&self, client: &str, attempt: &str) -> u64 {
         self.flows.1.notify_one();
         let said = json!({"do": "start", "flow": "a-flow", "attempt": attempt});
         let run = self.asks(client, said).await.unwrap()["run"].clone();
@@ -310,30 +310,6 @@ async fn req_daemon_019_snapshots_are_said_as_they_change() {
     tokio::time::sleep(TICK).await;
     assert_eq!(of(&told, "run").len(), runs + 1);
     assert_eq!(of(&told, "run").pop().unwrap()["epic"], json!("one"));
-}
-
-/// REQ-DAEMON-028: a run that outlasts the closing, as one whose worker is slow to go, is waited
-/// for once more, though not for ever.
-#[tokio::test(start_paused = true)]
-async fn a_run_that_outlasts_the_closing_is_waited_for_once_more() {
-    let one = flow("attempt-1", false);
-    let held = held("", [one.clone()]);
-    let (client, _) = held.attach(None);
-    held.starts(&client, "attempt-1").await;
-    held.host.close().await;
-    let began = Instant::now();
-    held.host.settles().await;
-    assert_eq!(began.elapsed(), LETTING_GO);
-
-    let began = Instant::now();
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        one.ends.notify_one();
-    });
-    held.host.settles().await;
-    assert_eq!(began.elapsed().as_secs(), 3);
-    held.host.settles().await;
-    assert_eq!(began.elapsed().as_secs(), 3, "none is left");
 }
 
 /// REQ-DAEMON-026: closing waits for the runs once, however often it is asked, and tells every

@@ -13,6 +13,8 @@ mod attach;
 mod board;
 mod bus;
 mod chats;
+#[cfg(test)]
+mod closing;
 mod desk;
 mod lines;
 mod questions;
@@ -50,6 +52,9 @@ const TICK: Duration = Duration::from_millis(500);
 const FOLD: Duration = Duration::from_secs(60);
 /// How long closing waits for the runs it stopped to let go of what they made.
 const LETTING_GO: Duration = Duration::from_secs(15);
+/// How long after it was first told to close its runs are waited for at most: a runner is given
+/// 40 s before it is killed, and closes its environments after them.
+const SETTLING: Duration = Duration::from_secs(35);
 
 /// What a frontend may ask, beside what `env.` and `chat.` begin.
 const ASKED: [&str; 16] = [
@@ -414,7 +419,9 @@ impl Host {
     /// Waits a while longer for the runs of a host that is closed: one waits for its worker, and
     /// writes down how it ended after.
     pub async fn settles(&self) {
-        let _ = tokio::time::timeout(LETTING_GO, self.runs_ended()).await;
+        let given_up = lock(&self.state).letting_go;
+        let until = given_up.map_or_else(Instant::now, |at| at + (SETTLING - LETTING_GO));
+        let _ = tokio::time::timeout_at(until, self.runs_ended()).await;
     }
 
     async fn runs_ended(&self) {
