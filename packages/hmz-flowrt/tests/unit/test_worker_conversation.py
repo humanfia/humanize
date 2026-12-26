@@ -317,6 +317,7 @@ def test_a_call_given_up_before_it_begins_is_answered_and_does_nothing(
     with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
         started(daemon, at, agents={"coder": "a0"}).result()
         with daemon.lock:
+            following = ""
             if first == "cancel":
                 before = str(daemon.call("flow.describe", at=str(at), entry="main").id)
                 following = f"d{int(before[1:]) + 1}"
