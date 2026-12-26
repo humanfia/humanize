@@ -1056,8 +1056,11 @@ fn a_command_that_writes_faster_than_its_client_reads_waits() {
         json!({"target": "local", "exports": exports}),
     );
     // More than may wait for a client, once it is written as the lines of a session.
-    let much = 64 << 20;
-    let writes = format!("head -c {much} /dev/zero; touch done");
+    let pieces = 96;
+    let writes = format!(
+        "i=0; while [ $i -lt {pieces} ]; do head -c 1048576 /dev/zero; i=$((i + 1)); \
+         echo $i > at; sleep 0.02; done"
+    );
     let ran = client.ok(
         "exec.start",
         json!({
@@ -1066,7 +1069,9 @@ fn a_command_that_writes_faster_than_its_client_reads_waits() {
         }),
     );
     std::thread::sleep(Duration::from_secs(5));
-    assert!(!work.join("done").exists());
+    let at = std::fs::read_to_string(work.join("at")).unwrap();
+    let at: usize = at.trim().parse().unwrap();
+    assert!(at < pieces / 2, "it wrote {at} MiB that nobody read");
     let told = client.told_until(ran["sub"].as_str().unwrap(), "exec.exited");
     assert_eq!(told.last().unwrap()["params"]["exit_code"], 0);
     let said = told.iter().filter(|one| one["method"] == "exec.output");
@@ -1074,7 +1079,7 @@ fn a_command_that_writes_faster_than_its_client_reads_waits() {
         let data = one["params"]["data"].as_str().unwrap();
         data.len() / 4 * 3 - data.bytes().rev().take_while(|one| *one == b'=').count()
     });
-    assert_eq!(wrote.sum::<usize>(), much);
+    assert_eq!(wrote.sum::<usize>(), pieces << 20);
 }
 
 /// A callback connection of a worker, greeted: `said` is what the worker wrote of
