@@ -26,11 +26,47 @@ order of their weight. Code is named by its path under `packages/hmz-sdk-python/
 - **If refused:** The SDK can start no daemon at all, and reach none by a `p2p` route.
 - **Advice:** Take it.
 
+### S3 Helpers of `hmz` that are gone
+
+- **What:** `effects.yaml` stops listing what `hmz.scratch()`, `hmz.former_homes()` and `hmz.cache()` do, and names the machine directory without `hmz.machine()`. The functions were removed in #1539, and `hmz/__init__.pyi` is empty.
+- **Where:** `protocol/sdk/effects.yaml`. The SDK looks for the machine directory by a function of its own (`_internal/places.py`), so those lines stay.
+- **Python daemon:** It did not have them any more either.
+- **If refused:** The manifest allows the SDK more than it does, and refers to functions that are not there.
+- **Advice:** Take it, with F4 of the flow's proposals.
+
 ## Inbound Contract Diff
 
 None.
 
 ## Outbound Effects Diff
+
+Header comments:
+
+```diff
+ S3
+-# member or a function of `hmz`, {arg:at:ancestor} each directory above the one it passes
+-# `hmz.scratch`, {flow:dir} the directory of a flow it passes or names, {route:...} a route of a
++# member, {flow:dir} the directory of a flow it passes or names, {route:...} a route of a
+```
+
+`filesystem` and `env.read`:
+
+```diff
+ S3, `filesystem.read`
+-    - ${XDG_RUNTIME_DIR}/  # `hmz.machine()` and `hmz.location_environment()`: whether it is a directory of this user's
++    - ${XDG_RUNTIME_DIR}/  # whether it is a directory of this user's, as the machine directory is looked for
+-    - ${XDG_RUNTIME_DIR}/hmz/  # `hmz.machine()`: whether the machine directory is a directory of this user's that nobody else can write
++    - ${XDG_RUNTIME_DIR}/hmz/  # whether the machine directory is a directory of this user's that nobody else can write
+-    - "{arg:at}/"  # `hmz.scratch(at)`: whether it is there already
+ S3, `filesystem.create`
+-    - ${TMPDIR}/hmz.*/  # a directory `hmz.scratch()` makes, which its caller removes
+-    - "{arg:at}/"  # `hmz.scratch(at)`: `at`, of mode 0700, where it is not there
+-    - "{arg:at:ancestor}/"  # each directory missing above it, of the default mode, as mkdir -p makes them
+-    - "{arg:at}/hmz.*/"  # `hmz.scratch(at)`, of mode 0700, in `at`
+ S3, `env.read`
+-    - HUMANIZE_HOME  # `hmz.former_homes()` and `hmz.location_environment()`
+-    - XDG_CACHE_HOME
+```
 
 `env.read` and `env.write`:
 

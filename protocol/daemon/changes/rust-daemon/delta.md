@@ -1,7 +1,8 @@
 # What the Rust daemon does that the contract does not say
 
 Nothing here is in force. Each proposal can be taken or refused by itself, and they are in the
-order of their weight: what a user notices or what touches security comes first. Code is named by
+order of their weight: what a user notices or what touches security comes first. D14 to D16 were
+found later and stand last, D14 and D15 being for the user to choose. Code is named by
 its path under `packages/hmz-daemon/src` unless another package is named; "the Python daemon" is
 the one this daemon replaces, at 3c92922b0.
 
@@ -115,6 +116,36 @@ the one this daemon replaces, at 3c92922b0.
 - **Where:** `places.rs:256-265`; `hmz-daemon.1.scd:129-132`; `effects.yaml:212`, `openrpc.json:4918` and `trace/when.rs` (pull request 1620).
 - **Python daemon:** The same, in the first two; it reads such a time with dateparser in its own process.
 - **If refused:** Nothing breaks; the documents stay inexact.
+
+### D14 An agent role nobody filled
+
+- **What:** The contract contradicts itself. REQ-DAEMON-012 has the daemon fill an agent role that was given nothing, from the flow's defaults or an "opt-in nous"; everything else says such a start is refused.
+- **Where it says to fill it:** `behavior.md:171`: "WHEN no explicit override is given for `flow_env`, an environment role, or an agent role, the daemon SHALL resolve the binding using flow soft defaults and auto-selection restricted exclusively to machines with `auto` set to `true` and default or opt-in nous." No setting marks a nous as opt-in, so that half has nothing to go by.
+- **Where it says to refuse:** `protocol/flow/sdk/hmz/flows/__init__.pyi`, `AgentCollection`: "every other role must be given, except `Outworlder` roles, which hmz fills". `docs/builder/agents.md:64`: "`coder` is required; a run without an agent for it is refused before starting." `docs/builder/agents.md:261`: "Omitting a required role refuses the run: `@local/careful needs an agent for 'coder'`."
+- **What the code does:** `run/roles.rs` (`Binding::agents`) refuses. It reads a role's `default_agent` nowhere, so what a flow's author wrote there has no effect at all.
+- **Python daemon:** It refused too.
+- **To choose:** Either the words change and such a start stays refused, or a role's `default_agent` fills it. The second lets a start spend money on a model, and on a signed in account, that the user never named: the author of the flow chose it, and a flow may come from anybody.
+- **If refused:** The two go on contradicting each other, and a flow's `default_agent` promises what does not happen.
+- **Advice:** Keep refusing and change the words. Who pays should name what is paid for; both daemons, the interface and the guide have it so. What is new is that the refusal names the flow's `default_agent`, so that the user can take it with one `-a`.
+
+### D15 A hard limit around a tighter graceful one
+
+- **What:** The contract contradicts itself on a turn that is under two limits of the same kind: say an epic of at most 5 dollars that is to stop at once, and in it a call of 1 dollar that lets its turn finish. By REQ-DAEMON-044 the turn is stopped when the epic reaches 5; by the interface only the tighter limit is watched, and the turn may spend 50.
+- **Where it says to stop:** `behavior.md:893`: "count it in place of the attempt's last one on the turn, its flow call and every call around it, and cancel the turn at once where a limit that is not graceful is reached". `docs/user/budgets.md:162`: "The tighter limit always wins, so a flow can never spend more than the epic's budget."
+- **Where it says otherwise:** `protocol/flow/sdk/hmz/flows/__init__.pyi`, `Budget`: "A turn is held to the least remaining of each limit, the not-graceful one winning a tie." `docs/builder/budgets.md:212`: "When budgets around a turn disagree, each limit follows the budget with the least remaining allowance. On a tie, the budget that is not graceful wins."
+- **What the code does:** The second (`flow/budget.rs`, `Least::meets`).
+- **Python daemon:** The second.
+- **To choose:** Either every hard limit holds, or the tightest alone counts. With the first, some turns are cut off that both daemons let finish.
+- **If refused:** A flow's own soft limit takes away the hard limit of the user, who is told that it holds.
+- **Advice:** Every hard limit holds. It is what the user sets it for. The flow's interface says so then (F2 of the flow's proposals), and the code is to be written.
+
+### D16 Which record cannot be read
+
+- **What:** REQ-DAEMON-029 answers `503` for an epic "whose journal is damaged", where "journal" means its record, `epic.jsonl`. Elsewhere the journal is its saved progress, `resume.jsonl`, and `openrpc.json` has `epic.start`, `flows.check` and `runs.get` refuse one that is damaged as they refuse any epic that cannot be picked up, which is `409` for a start.
+- **Where:** `behavior.md:592-595`; `epic/taking.rs:183-203`, where the code tells the two apart as `openrpc.json` does.
+- **Python daemon:** The same as the code.
+- **If refused:** Nothing breaks; whoever reads the requirement by itself takes it to ask for another answer than the methods give.
+- **Advice:** Take it.
 
 ## Inbound Contract Diff
 
@@ -353,3 +384,82 @@ IF the record of a runner that died says `group_killed`, THEN the daemon SHALL s
 - **GIVEN** a runner that died, whose record says `group_killed` true, and another program that has its number since
 - **WHEN** the next daemon starts
 - **THEN** it settles that runner's epics, and the other program runs on
+
+## MODIFIED Requirements
+
+### Requirement: REQ-DAEMON-012 Layer 2 flow defaults and opt-in auto-selection
+
+WHEN no explicit override is given for `flow_env` or an environment role, the daemon SHALL resolve the binding using flow soft defaults and auto-selection restricted exclusively to machines with `auto` set to `true`. No default fills an agent role: a start that leaves a required one unfilled is refused, naming the role.
+
+#### Scenario: Auto-selecting an opt-in machine when role binding is omitted
+- **GIVEN** a saved machine `machines.ssh.gpu-box` with `auto: true` that satisfies the flow's Layer 1 hard requirements
+- **WHEN** `epic.start` omits `flow_env` or an environment role binding
+- **THEN** the daemon selects an eligible opt-in machine matching the flow's soft defaults and hard requirements
+
+#### Scenario: Excluding non-opt-in machines from auto-selection
+- **GIVEN** a saved machine `machines.ssh.prod-box` with `auto: false` or omitted `auto` and no other eligible machine
+- **WHEN** `epic.start` omits `flow_env` or an environment role binding requiring that machine's resources
+- **THEN** the daemon does not select `prod-box` and refuses placement with `ResourceUnmet`
+
+#### Scenario: An agent role nobody filled
+- **GIVEN** a flow whose required role `coder` declares `default_agent` `claude/opus:high`
+- **WHEN** `epic.start` gives no agent for `coder`
+- **THEN** the daemon answers `409` naming `coder` and the flow's `claude/opus:high`, and no agent is started
+
+### Requirement: REQ-DAEMON-029 Resuming an epic once
+
+WHEN clients call `epic.start` with `resume` naming one ended epic, the daemon SHALL let exactly one of them carry it on, whatever number ask and in whatever order.
+
+#### Scenario: Two clients at once
+- **GIVEN** an ended epic with saved progress
+- **WHEN** two clients resume it at the same time
+- **THEN** one epic goes on from it, and the other start is refused `409` or its epic ends with `how` `refused`
+
+#### Scenario: Nothing was saved
+- **GIVEN** an ended epic that saved no progress
+- **WHEN** a client resumes it
+- **THEN** the daemon answers `409` with `data.unsaved` true and the epic is left as it was
+
+#### Scenario: Its record cannot be read
+- **GIVEN** an ended epic whose record, `epic.jsonl`, cannot be read whole
+- **WHEN** a client resumes it
+- **THEN** the daemon answers `503` with `data.unreadable` true and the files are left as they were
+
+#### Scenario: Its saved progress cannot be read
+- **GIVEN** an ended epic whose record can be read and whose saved progress, `resume.jsonl`, is damaged
+- **WHEN** a client resumes it
+- **THEN** the daemon answers `409` saying that its saved progress cannot be read, with neither `data.unreadable` nor `data.unsaved`, and the files are left as they were
+
+### Requirement: REQ-DAEMON-044 Spending counted and limited
+
+WHEN a harness driver sends `turn.usage`, the daemon SHALL price it by the epic's price list, count it in place of the attempt's last one on the turn, its flow call and every call around it, and cancel the turn at once where a limit that is not graceful is reached, on the turn or on any call around it, whatever a tighter graceful limit has left.
+
+#### Scenario: A limit reached in a turn
+- **GIVEN** a flow call with a `cost` limit that is not graceful
+- **WHEN** a `turn.usage` brings what it spent to that limit
+- **THEN** the turn's `turn.start` is cancelled and `agent.run` is answered with `data.kind` `CostExceeded`
+
+#### Scenario: A graceful limit
+- **GIVEN** the same limit, graceful
+- **WHEN** it is reached during a turn
+- **THEN** that turn ends as it would have, and the next `agent.run` under the limit is answered with `CostExceeded` before anything is sent to a harness
+
+#### Scenario: Strict cost caps
+- **GIVEN** the setting `strict_cost_caps` on, and a turn under a finite `cost` limit
+- **WHEN** a `turn.usage` holds spending that cannot be counted or priced as that setting takes it
+- **THEN** the turn's `turn.start` is cancelled and `agent.run` is answered with `CostUnknown`, graceful or not
+
+#### Scenario: A report after the turn
+- **GIVEN** a turn already answered
+- **WHEN** a `turn.usage` under its `turn_id` arrives
+- **THEN** it counts on that turn and the calls it was taken under
+
+#### Scenario: Spending nobody can tell
+- **GIVEN** a turn whose driver process died
+- **WHEN** the flow reads the usage of its session
+- **THEN** `cost_complete` is false
+
+#### Scenario: A hard limit around a tighter graceful one
+- **GIVEN** an epic with a `cost` limit of 5 that is not graceful, and in it a flow call with a graceful `cost` limit of 1
+- **WHEN** one turn in that call brings what the epic spent to 5
+- **THEN** that turn's `turn.start` is cancelled and `agent.run` is answered with `CostExceeded`
