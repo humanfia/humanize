@@ -192,6 +192,11 @@ impl Harnesses {
         self.drivers.info(plugin).await.ok()?
     }
 
+    /// Ends the processes nobody uses, and the others once nobody does.
+    pub fn rests(&self) {
+        self.drivers.rests();
+    }
+
     /// Ends every process.
     pub async fn close(&self) {
         self.drivers.close().await;

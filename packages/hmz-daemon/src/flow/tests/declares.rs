@@ -232,10 +232,13 @@ async fn a_start_is_told_what_its_check_was_told_where_nothing_has_changed() {
             });
         let at = at.clone();
         let works = tokio::spawn(async move { wire.serves(&at).await });
-        let (spec, params) = if again {
-            declaring.again(flow, given(size)).await.unwrap()
-        } else {
-            declaring.both(flow, given(size)).await.unwrap()
+        let told = match again {
+            true => declaring.told(flow, &given(size)).await,
+            false => None,
+        };
+        let (spec, params) = match told {
+            Some(told) => told,
+            None => declaring.both(flow, given(size)).await.unwrap(),
         };
         assert_eq!(params.is_ok(), size != 9);
         let started = spec.description == now;

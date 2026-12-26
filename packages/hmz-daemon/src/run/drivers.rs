@@ -78,6 +78,8 @@ pub trait Drivers: Send + Sync {
     async fn driven(&self, harness: Harness) -> Harness {
         harness
     }
+    /// Ends the processes of harness drivers nobody uses, and the others once nobody does.
+    fn rests(&self) {}
     fn envs(&self) -> BTreeMap<String, EnvKind>;
     /// How to install an env driver only the workspace has, which runs from no workspace.
     fn uninstalled(&self, _env: &str) -> Option<String> {
@@ -171,6 +173,10 @@ impl Drivers for Installed {
             cli: harness.cli,
             ..Harness::of(&one.manifest)
         }
+    }
+
+    fn rests(&self) {
+        self.harnesses.rests();
     }
 
     fn envs(&self) -> BTreeMap<String, EnvKind> {

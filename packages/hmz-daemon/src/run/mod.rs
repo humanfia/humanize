@@ -44,3 +44,4 @@ mod stage;
 mod stopping;
 #[cfg(test)]
 mod unrecorded;
+pub mod waking;

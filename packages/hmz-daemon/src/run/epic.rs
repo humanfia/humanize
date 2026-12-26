@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::admission::{Admission, Grounds, conflict};
+use super::waking::beside;
 use crate::seam::Failure;
 use crate::seam::flow::Engine;
 use crate::seam::money::Usage;
@@ -32,6 +33,9 @@ impl Epics {
         outworlder: Arc<dyn Outworlder>,
     ) -> Result<Arc<dyn Running>, Failure> {
         let made = self.made(spec, outworlder).await;
+        if made.is_err() {
+            self.grounds.drivers.rests();
+        }
         made.map_err(|why| Failure {
             code: why.code.map(conflict),
             ..why
@@ -48,9 +52,13 @@ impl Epics {
         if attempt.is_empty() {
             attempt = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
         }
-        let admission =
-            Admission::starting(self.grounds.clone(), &spec.workspace, spec.said).await?;
-        admission.admit().await?;
+        let admits = async {
+            let (grounds, said) = (self.grounds.clone(), spec.said.clone());
+            let admission = Admission::starting(grounds, &spec.workspace, said).await?;
+            admission.admit().await?;
+            Ok::<_, Failure>(admission)
+        };
+        let admission = beside(admits, self.grounds.wakes(&spec.said, false)).await?;
         let launch = admission.launch(&task, &attempt, spec.ai);
         let about = launch.admitted.about.clone();
         let running = self.engine.load(launch, outworlder).await?;

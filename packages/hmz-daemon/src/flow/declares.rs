@@ -248,11 +248,9 @@ impl Declares for Declaring {
         Ok(said)
     }
 
-    async fn again(&self, flow: &Found, given: Map<String, Value>) -> Result<Both, Failure> {
-        match self.workers.checked.told(self, flow, &given).await {
-            Some((spec, params)) => Ok((spec, Ok(params))),
-            None => self.both(flow, given).await,
-        }
+    async fn told(&self, flow: &Found, given: &Map<String, Value>) -> Option<Both> {
+        let (spec, params) = self.workers.checked.told(self, flow, given).await?;
+        Some((spec, Ok(params)))
     }
 
     async fn stays(
