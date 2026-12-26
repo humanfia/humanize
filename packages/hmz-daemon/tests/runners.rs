@@ -61,6 +61,16 @@ impl Home {
             .collect()
     }
 
+    /// The lock of the record of a runner of the workspace, whose directory is made for it.
+    fn lock(&self, slot: &str) -> PathBuf {
+        let hosts = self.env.runtime().join("hmz/hosts");
+        let private = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+        std::fs::create_dir_all(&hosts).unwrap();
+        std::fs::set_permissions(&hosts, private).unwrap();
+        let key = sha2::Sha256::digest(format!("{}\0{slot}", self.workspace()));
+        hosts.join(format!("{}.json.lock", hex::encode(&key[..8])))
+    }
+
     fn restarts(&mut self) {
         self.daemon.take();
         self.daemon = Some(self.env.spawn_foreground());
@@ -341,20 +351,13 @@ fn req_daemon_025_one_runner_is_started_however_many_ask() {
     assert_eq!(home.records().len(), 1);
 }
 
-/// REQ-DAEMON-025: a host opened while its record is held, by a runner on its way out or by one
-/// the daemon only finds out about as another it started is refused, is answered with a runner
-/// started once that let go.
+/// REQ-DAEMON-025: a host opened while the last runner there still holds its record, on its way
+/// out, is answered with a runner started once that let go.
 #[test]
-fn req_daemon_025_a_runner_that_finds_its_record_held_is_started_again() {
+fn req_daemon_025_a_runner_on_its_way_out_is_waited_out() {
     let home = Home::new();
     let workspace = home.workspace();
-    let key = sha2::Sha256::digest(format!("{workspace}\0"));
-    let hosts = home.env.runtime().join("hmz/hosts");
-    let private = std::os::unix::fs::PermissionsExt::from_mode(0o700);
-    std::fs::create_dir_all(&hosts).unwrap();
-    std::fs::set_permissions(&hosts, private).unwrap();
-    let lock = hosts.join(format!("{}.json.lock", hex::encode(&key[..8])));
-    let going = std::fs::File::create(lock).unwrap();
+    let going = std::fs::File::create(home.lock("")).unwrap();
     going.lock().unwrap();
     let mut client = home.client();
     let opens = std::thread::spawn(move || {
@@ -362,14 +365,73 @@ fn req_daemon_025_a_runner_that_finds_its_record_held_is_started_again() {
     });
     std::thread::sleep(Duration::from_millis(600));
     assert!(!opens.is_finished(), "it is held still");
-    // Not by a runner, as far as the daemon can tell; and no runner can take it.
-    going.lock_shared().unwrap();
-    std::thread::sleep(Duration::from_millis(1500));
-    assert!(!opens.is_finished(), "it is held still");
     assert!(home.records().is_empty());
     drop(going);
     assert!(opens.join().unwrap().is_u64());
     assert_eq!(home.records().len(), 1);
+}
+
+/// REQ-DAEMON-025: a runner that finds its record held, which it was not as it was started, ends;
+/// whoever opened its host is answered with another, started once that let go.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_daemon_025_a_runner_that_finds_its_record_held_is_started_again() {
+    let home = Home::new();
+    let daemon = home.daemon.as_ref().unwrap().0.id();
+    let refused = || {
+        let log = home.env.runtime().join("hmz/daemon.log");
+        let log = std::fs::read_to_string(log).unwrap_or_default();
+        log.contains(" is held by pid ")
+    };
+    // The record is to be taken after the daemon looked and before its runner does: tried until
+    // it once is.
+    for nth in 0..50 {
+        let slot = format!("exec:{nth:012x}");
+        let held = std::fs::File::create(home.lock(&slot)).unwrap();
+        let (mut client, workspace) = (home.client(), home.workspace());
+        let opens = std::thread::spawn(move || {
+            let of = json!({"workspace": workspace, "slot": slot});
+            client.does("hosts.open", of)["pid"].clone()
+        });
+        let over = Instant::now() + Duration::from_secs(20);
+        let runner = loop {
+            assert!(Instant::now() < over, "no runner is started");
+            if let Some(one) = runner_of(daemon, nth) {
+                break one;
+            }
+        };
+        signals(runner, nix::sys::signal::Signal::SIGSTOP);
+        let took = held.try_lock().is_ok();
+        signals(runner, nix::sys::signal::Signal::SIGCONT);
+        if took {
+            waits("a runner that finds its record held", refused);
+            assert!(!opens.is_finished(), "it is held still");
+        }
+        drop(held);
+        let pid = opens.join().unwrap();
+        if took {
+            assert!(pid.is_i64() && pid != json!(runner));
+            return;
+        }
+    }
+    panic!("no record was taken in time");
+}
+
+/// The runner of an `exec:` slot that a daemon started, once it is one.
+#[cfg(target_os = "linux")]
+fn runner_of(daemon: u32, nth: u32) -> Option<i64> {
+    let slot = format!("\0exec:{nth:012x}\0");
+    let tasks = std::fs::read_dir(format!("/proc/{daemon}/task")).unwrap();
+    let children = tasks
+        .flatten()
+        .map(|one| std::fs::read_to_string(one.path().join("children")).unwrap_or_default())
+        .collect::<String>();
+    let mut children = children.split_whitespace();
+    let found = children.find(|one| {
+        let line = std::fs::read(format!("/proc/{one}/cmdline")).unwrap_or_default();
+        String::from_utf8_lossy(&line).contains(&slot)
+    });
+    found?.parse().ok()
 }
 
 /// REQ-DAEMON-025: every answer about a host with nothing going, and of one no longer there.
