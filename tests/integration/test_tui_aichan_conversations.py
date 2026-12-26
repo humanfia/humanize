@@ -69,6 +69,16 @@ def _made() -> list[dict[str, Any]]:
         return [asdict(one) for one in hmz.aichan.list()]
 
 
+def _heard() -> list[str]:
+    """What her first conversation was told, oldest first: the last line of each message.
+
+    Her harness works in the conversation's own directory, which is deleted with it, and is told
+    who she is ahead of the first.
+    """
+    (hers,) = (data() / "ai").glob("*/1")
+    return [said.splitlines()[-1] for said in heard(hers)]
+
+
 async def _new(pilot: Pilot[None]) -> AiChanNew:
     """Opens `/ai` and its New form."""
     await typed(pilot, "/ai")
@@ -120,7 +130,7 @@ async def test_new_asks_the_scope_nous_and_permission_and_the_first_line_makes_i
     }
     # Hers always, and so no conversation keeps one.
     assert "network" not in made
-    assert heard(workspace) == ["hello there", "go on"]
+    assert _heard() == ["hello there", "go on"]
 
 
 @pytest.mark.usefixtures("bubblewrap")
@@ -251,6 +261,7 @@ async def test_a_conversation_is_carried_on_from_the_list_and_forgotten_there(
         await shows(pilot, "heard hello there", "Ai-chan#1 · workspace")
         await typed(pilot, "and again")
         await shows(pilot, "heard and again")
+        assert _heard()[-1] == "and again"
 
         await typed(pilot, "/ai")
         await on(pilot, AiChans)
@@ -265,7 +276,6 @@ async def test_a_conversation_is_carried_on_from_the_list_and_forgotten_there(
         await on(pilot, AiChans)
         await shows(pilot, "Deleted")
     assert _made() == []
-    assert heard(workspace)[-1] == "and again"
 
 
 async def _names(pilot: Pilot[None], nous: str) -> None:
@@ -358,7 +368,7 @@ async def test_f3_lists_her_conversations_beside_the_log_and_enter_follows_one(
         await typed(pilot, "and again")
         await shows(pilot, "heard and again")
     assert len(_made()) == 1
-    assert heard(workspace)[-1] == "and again"
+    assert _heard()[-1] == "and again"
 
     # What was pinned is pinned the next time the interface opens.
     again = Humanize()

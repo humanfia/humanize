@@ -195,7 +195,8 @@ async def test_a_line_typed_reading_the_conversation_between_turns_is_its_next_t
         # Read already: a run lands on the agent of the first conversation it opens.
         await shows(pilot, "still on it", "─ Reading ")
         await typed(pilot, "more")
-        await shows(pilot, "heard wait first then more")
+        # Between turns only once the flow asks what is next, which is after the answer is drawn.
+        await shows(pilot, "heard wait first then more", "Waiting for you")
 
         await typed(pilot, "second")
 
@@ -555,6 +556,9 @@ async def test_flow_opens_on_the_roles_of_an_epic_another_frontend_started(
             await gives_a_budget(pilot)
             await leaves(pilot)
             await shows(pilot, "changes apply to the next epic")
+            # Which is said as soon as the daemon is asked to write it down.
+            await until(
+                pilot, lambda: Settings(workspace).flow == OWN, "it to be saved"
+            )
         finally:
             link.close()
-    assert Settings(workspace).flow == OWN
