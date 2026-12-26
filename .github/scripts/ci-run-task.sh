@@ -312,9 +312,9 @@ strays() {
   for turn in {1..10}; do
     left=
     if [[ -d /proc/self ]]; then
-      for all in $(grep -lsF -- "$homes" /proc/[0-9]*/{cmdline,environ} | cut -d/ -f3 | sort -un); do
-        left+="$(ps -ww -o pid=,ppid=,args= -p "$all" || true)"$'\n'
-      done
+      # Asked of all at once: there may be hundreds.
+      all="$(grep -lsF -- "$homes" /proc/[0-9]*/{cmdline,environ} | cut -d/ -f3 | sort -un || true)"
+      [[ -z "$all" ]] || left="$(ps -ww -o pid=,ppid=,args= -p "$(paste -sd, <<<"$all")" || true)"
     else
       all="$(ps -AEww -o pid=,ppid=,command=)"
       left="$(grep -F -- "$homes" <<<"$all" || true)"
