@@ -57,7 +57,7 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
         return Ok(signals::status(how));
     }
 
-    let places = Places::resolve();
+    let places = Places::resolve()?;
     places.ensure_dirs()?;
     let _lock = tokio::select! {
         biased;
