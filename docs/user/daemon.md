@@ -139,7 +139,7 @@ The new `hmz` looks for the daemon in a different directory. It can offer to mig
 **When upgrading from 0.4.0 or later**, `hmz update` leaves the daemon and its runs alone. If the daemon is running, a successful update prints this message.
 
 ```text
-Epics running on this machine keep hmz <old> until they end; the daemon (pid <pid>) moves to hmz <new> once it restarts
+Runs active on this machine keep hmz <old> until they end; the controller (pid <pid>) moves to hmz <new> once it restarts
 ```
 
 Until it restarts, the old daemon can still start new epics on its existing hosts. Only the new daemon checks each host's release before giving it new work.

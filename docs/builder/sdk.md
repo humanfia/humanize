@@ -104,7 +104,8 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | `backup`, `profile_flow`, `profile_environment` | Start options. |
 | `names` | Agent name for each agent role. |
 | `agents` | Open sessions, oldest first. |
-| `epic` | Epic directory, once created. |
+| `attempt` | What this start is called, known before anything is sent. |
+| `epic` | The epic's name, once it has one. |
 | `running` | Whether the epic is between `start()` and completion. |
 | `result`, `raised` | Return value or exception, once ended. |
 | `unreadable()` | Budget limits that nothing in this epic can enforce, in words. |
