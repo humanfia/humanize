@@ -147,8 +147,13 @@ async def _breaks():
     raise Own("of a tool")
 
 
+async def _wordless():
+    raise ValueError
+
+
 COUNTS = ReflectiveTool("counts", "Counts.", _counts, By)
-BREAKS = ReflectiveTool("breaks", "Breaks.", _breaks)"""
+BREAKS = ReflectiveTool("breaks", "Breaks.", _breaks)
+WORDLESS = ReflectiveTool("wordless", "Breaks without a word.", _wordless)"""
 
 POOLS = """\
 class Box(Env, ShellEnvMixin, FilesEnvMixin, CPUEnvMixin):
