@@ -50,7 +50,7 @@ const TICK: Duration = Duration::from_millis(500);
 const GRACE: Duration = Duration::from_secs(60);
 /// How often the record is marked as used, which no cleaner of old files then takes.
 const RETOUCH: Duration = Duration::from_secs(3600);
-/// How long what it says last may take to go out.
+/// How long what is over as it goes is waited for.
 const LEAVING: Duration = Duration::from_secs(5);
 /// How long the driver processes are given to end once the link has closed, before those of the
 /// harnesses are killed: less than the start of another runner waits for this one's record, and
@@ -280,9 +280,7 @@ async fn carries(
         host.close().await;
         host.settles().await;
         if let Some(peer) = link.taken() {
-            let _ = peer.notify("went", carrier.status());
-            peer.flush_then_close();
-            let _ = tokio::time::timeout(LEAVING, peer.closed()).await;
+            carrier.leaves(&peer).await;
         }
     };
     tokio::pin!(closes, says);
