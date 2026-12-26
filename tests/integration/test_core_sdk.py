@@ -25,6 +25,7 @@ from hmz.sdk._internal.errors import (
     DurationExceeded,
     OutputTokensExceeded,
 )
+from hmz.sdk.running import located
 from tests.support.doubles_core import (
     AGENT,
     MODEL,
@@ -107,6 +108,16 @@ def test_a_flow_a_script_loaded_runs_as_its_ref(
     Hmz(project).run(goal, "win", agents={"worker": AGENT}, budget={"cost": 1}).run()
 
     assert _said(tmp_path) == ["/goal win"]
+
+
+def test_a_flow_a_script_loaded_is_sent_as_the_ref_it_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-FLOW-035: nothing of it is looked for, nor imported, to say where it is."""
+    monkeypatch.chdir(tmp_path)
+    for ref in ("@local/none", "none:key", "git+https://example.com/flows#check"):
+        assert located(load(ref)) == ref
+    assert located(load("./none:key")) == f"{tmp_path}/none:key"
 
 
 @pytest.fixture
