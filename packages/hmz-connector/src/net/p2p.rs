@@ -46,7 +46,8 @@ pub const CHUNK: usize = 16384;
 /// How long a carrier may take to open, from the call that starts it.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How long closing may wait for the other side before the connection is closed anyway.
+/// How long closing may wait for the other side before the connection is closed anyway: for it to
+/// take a message of what is left, and to close.
 const CLOSING: Duration = Duration::from_secs(5);
 
 /// The bytes that may wait to leave on the channel before a write waits for them.
@@ -476,6 +477,8 @@ async fn opened(channel: &Arc<dyn DataChannel>, waits: &mut Waits) -> anyhow::Re
 pub struct P2pStream {
     inner: DuplexStream,
     closed: watch::Receiver<()>,
+    /// Dropped with the stream, which is how it is known to be.
+    _held: watch::Sender<()>,
 }
 
 impl P2pStream {
@@ -486,11 +489,16 @@ impl P2pStream {
     ) -> Self {
         let (inner, pump) = tokio::io::duplex(BUFFER);
         let (carried, closed) = watch::channel(());
+        let (_held, held) = watch::channel(());
         tokio::spawn(async move {
-            carry(peer, channel, lost, pump).await;
+            carry(peer, channel, lost, held, pump).await;
             drop(carried);
         });
-        Self { inner, closed }
+        Self {
+            inner,
+            closed,
+            _held,
+        }
     }
 
     /// Ends once the carrier is closed and the other side was told, or was waited for in vain:
@@ -502,11 +510,13 @@ impl P2pStream {
 }
 
 /// Carries bytes between the stream and the channel until either ends, or until the other side is
-/// given up for lost, which the channel itself never says; then closes both.
+/// given up for lost, which the channel itself never says; then closes both. Once nothing is `held`
+/// any more, the stream was dropped, and the other side is waited for no longer than [`CLOSING`].
 async fn carry(
     peer: Arc<dyn PeerConnection>,
     channel: Arc<dyn DataChannel>,
     mut lost: watch::Receiver<bool>,
+    mut held: watch::Receiver<()>,
     pump: DuplexStream,
 ) {
     let (mut from_stream, mut to_stream) = tokio::io::split(pump);
@@ -534,25 +544,36 @@ async fn carry(
         let mut buffer = vec![0; CHUNK];
         loop {
             match from_stream.read(&mut buffer).await {
-                Ok(0) | Err(_) => return,
+                Ok(0) | Err(_) => return true,
                 Ok(n) => {
-                    if channel.send(BytesMut::from(&buffer[..n])).await.is_err() {
-                        return;
+                    // The channel waits for as long as the other side is there and takes nothing.
+                    let given_up = async {
+                        let _ = held.wait_for(|()| false).await;
+                        tokio::time::sleep(CLOSING).await;
+                    };
+                    let sent = tokio::select! {
+                        sent = channel.send(BytesMut::from(&buffer[..n])) => sent.is_ok(),
+                        () = given_up => false,
+                    };
+                    if !sent {
+                        return false;
                     }
                 }
             }
         }
     };
-    let closed_there = tokio::select! {
-        () = inbound => true,
-        () = outbound => false,
+    let is_all_sent = tokio::select! {
+        () = inbound => false,
+        is_all_sent = outbound => is_all_sent,
     };
     // Both halves go: what is read ends after the bytes already buffered, and writing fails.
     drop((from_stream, to_stream));
-    if !closed_there && channel.send_text(CLOSE).await.is_ok() {
+    if is_all_sent {
         // The other side closes its channel once it reads the text, after every byte before it.
         let _ = tokio::time::timeout(CLOSING, async {
-            while !matches!(channel.poll().await, Some(DataChannelEvent::OnClose) | None) {}
+            if channel.send_text(CLOSE).await.is_ok() {
+                while !matches!(channel.poll().await, Some(DataChannelEvent::OnClose) | None) {}
+            }
         })
         .await;
     }
@@ -717,6 +738,26 @@ mod tests {
         assert!(got == data);
         saying.await.unwrap();
         sending.await.unwrap();
+    }
+
+    /// A side that is there but reads nothing is closed soon after the other has gone.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_side_that_reads_nothing_is_closed_once_the_other_has_gone() {
+        let (a, mut b) = pair().await;
+        let (_a_read, mut a_write) = tokio::io::split(a);
+        // Until nothing more goes: all there is between the two is full.
+        let more = vec![1u8; CHUNK];
+        while let Ok(sent) = tokio::time::timeout(CLOSING, b.write_all(&more)).await {
+            sent.unwrap();
+        }
+        drop(b);
+        let closed = async {
+            while a_write.write_all(b"x").await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let closed = tokio::time::timeout(CLOSING * 3, closed).await;
+        assert!(closed.is_ok(), "it is still open");
     }
 
     #[tokio::test]
