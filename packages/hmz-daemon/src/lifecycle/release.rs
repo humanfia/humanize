@@ -15,12 +15,6 @@ use crate::plugins;
 const ASKS: &str = "from importlib.metadata import version; print(version('hmz'))";
 /// How long it is given to say.
 const ANSWERING: Duration = Duration::from_secs(10);
-/// The release this daemon is. Under test it is one: the sources say 0.0.0, behind no other.
-const OWN: &str = if cfg!(test) {
-    "1.2.0"
-} else {
-    env!("CARGO_PKG_VERSION")
-};
 
 /// Whether the release installed is later than this one; not where nothing says which it is.
 pub async fn later_installed() -> bool {
@@ -53,7 +47,7 @@ fn later(one: &str, other: &str) -> bool {
 /// What is built from the sources, which says it is 0.0.0, is behind none.
 pub fn newer(places: &Places) -> String {
     let said = std::fs::read_to_string(places.releases_json()).unwrap_or_default();
-    newer_than(OWN, &said)
+    newer_than(env!("CARGO_PKG_VERSION"), &said)
 }
 
 fn newer_than(own: &str, releases: &str) -> String {
