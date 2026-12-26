@@ -4,7 +4,7 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
@@ -260,6 +260,40 @@ fn req_daemon_015_signals_end_it_cleanly() {
     local(&env).does("hosts.list", json!({}));
     signals(pid, libc::SIGTERM);
     assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
+}
+
+/// hmz-daemon(1), `run`: it is a second interrupt that ends it at once, and one that comes while
+/// a terminate is carried out leaves nothing behind.
+#[test]
+fn req_daemon_015_an_interrupt_after_a_terminate_is_let_be() {
+    let env = IsolatedEnv::new();
+    // A log nobody reads, and full: writing the last of it is what the daemon waits for.
+    let (unread, mut full) = std::io::pipe().unwrap();
+    let how = nix::fcntl::OFlag::O_NONBLOCK;
+    nix::fcntl::fcntl(&full, nix::fcntl::FcntlArg::F_SETFL(how)).unwrap();
+    while full.write(&[b'.'; 512]).is_ok() {}
+    while full.write(b".").is_ok() {}
+    let how = nix::fcntl::OFlag::empty();
+    nix::fcntl::fcntl(&full, nix::fcntl::FcntlArg::F_SETFL(how)).unwrap();
+    let mut command = env.cmd();
+    command.arg("run").stdout(Stdio::null()).stderr(full);
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    drop(command);
+    eventually("it listens", 10, || UnixStream::connect(env.sock()).is_ok());
+    local(&env).does("hosts.list", json!({}));
+    let mut refused = RpcClient::connect(&env.ingress_sock());
+    refused.send_unless_closed("no preamble");
+    assert!(refused.is_closed_unanswered());
+    let pid = i64::from(daemon.0.id());
+    signals(pid, libc::SIGTERM);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(daemon.0.try_wait().unwrap().is_none(), "it did not wait");
+    signals(pid, libc::SIGINT);
+    assert_eq!(ended(&mut daemon.0, Duration::from_secs(5)).code(), Some(0));
+    for one in [env.sock(), env.ingress_sock(), env.daemon_json()] {
+        assert!(!one.exists(), "{} is left", one.display());
+    }
+    drop(unread);
 }
 
 /// REQ-DAEMON-015: what a daemon that was killed left is taken over; what cannot be is said, with

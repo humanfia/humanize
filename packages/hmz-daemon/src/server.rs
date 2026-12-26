@@ -69,6 +69,7 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
         places.daemon_log(),
     ]));
     let served = AtomicBool::new(false);
+    let mut cut_short = false;
     let status = {
         let adopts = async {
             app.hosts.adopted().await;
@@ -80,14 +81,18 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
             ((), ()) = async { tokio::join!(adopts, takes(&app, own, idle)) } => 0,
             () = ingress::takes(app.clone(), untrusted) => 0,
             () = comes(&mut terminated) => 0,
-            () = comes(&mut interrupted) => match served.load(Ordering::Relaxed) {
-                true => 0,
-                false => signals::status(libc::SIGINT),
-            },
+            () = comes(&mut interrupted) => {
+                cut_short = true;
+                match served.load(Ordering::Relaxed) {
+                    true => 0,
+                    false => signals::status(libc::SIGINT),
+                }
+            }
         }
     };
-    if interrupts {
-        // Another is somebody at a terminal cutting the stopping short.
+    if cut_short {
+        // Another is somebody at a terminal cutting the stopping short. One after a terminate is
+        // let be: the files are to go with the daemon.
         tokio::spawn(async move {
             comes(&mut interrupted).await;
             std::process::exit(0);

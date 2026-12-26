@@ -1,5 +1,7 @@
 //! XDG and machine directory resolution, atomic file writes, and file locking.
 
+mod reaching;
+
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
@@ -8,7 +10,10 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+
 use sha2::{Digest, Sha256};
+
+pub use reaching::{Reached, reached};
 
 #[derive(Debug, Clone)]
 pub struct Places {
@@ -273,43 +278,6 @@ pub fn ensure_own_dir(at: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The longest path of a Unix socket, in bytes: a Mac's, the shortest there is.
-const SOCKET_LONGEST: usize = 103;
-
-/// A way to a socket short enough to bind or to connect to: its path, or where that is too long
-/// one through a link under `/tmp`, taken away once this is dropped.
-pub struct Reached {
-    pub at: PathBuf,
-    linked: Option<PathBuf>,
-}
-
-pub fn reached(socket: &Path) -> std::io::Result<Reached> {
-    let whole = |at: &Path| Reached {
-        at: at.to_owned(),
-        linked: None,
-    };
-    let (Some(above), Some(name)) = (socket.parent(), socket.file_name()) else {
-        return Ok(whole(socket));
-    };
-    if socket.as_os_str().len() <= SOCKET_LONGEST {
-        return Ok(whole(socket));
-    }
-    let made = nix::unistd::mkdtemp("/tmp/hmz.XXXXXXXX")?;
-    let mut reached = whole(&made.join("at").join(name));
-    reached.linked = Some(made.clone());
-    std::os::unix::fs::symlink(above, made.join("at"))?;
-    Ok(reached)
-}
-
-impl Drop for Reached {
-    fn drop(&mut self) {
-        if let Some(made) = &self.linked {
-            let _ = fs::remove_file(made.join("at"));
-            let _ = fs::remove_dir(made);
-        }
-    }
-}
-
 /// Makes a directory private to this user. One that cannot be made so, on a file system that is
 /// only read say, is taken as it is where nobody else can write it.
 pub fn ensure_private_dir(dir: &Path) -> Result<()> {
@@ -439,22 +407,5 @@ mod tests {
         }
         let why = ensure_private_dir(shared).unwrap_err().to_string();
         assert_eq!(why, "/tmp is not private");
-    }
-
-    #[test]
-    fn a_socket_is_reached_however_long_its_path() {
-        let root = tempfile::tempdir().unwrap();
-        let short = root.path().join("s");
-        assert_eq!(reached(&short).unwrap().at, short);
-        let far = root.path().join("d".repeat(200));
-        fs::create_dir(&far).unwrap();
-        let far = far.join("s");
-        let way = reached(&far).unwrap();
-        assert!(way.at.as_os_str().len() <= SOCKET_LONGEST);
-        let _bound = std::os::unix::net::UnixListener::bind(&way.at).unwrap();
-        assert!(far.exists());
-        let made = way.linked.clone().unwrap();
-        drop(way);
-        assert!(!made.exists() && far.exists());
     }
 }
