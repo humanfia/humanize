@@ -1381,12 +1381,24 @@ def test_two_installs_of_the_login_service_at_once_leave_one_of_them_whole(
     assert manager.goes_by == second.splitlines()
 
 
+@pytest.mark.parametrize("over_nfs", [False, True])
 def test_a_login_service_installed_as_it_is_removed_is_there_afterwards(
-    unit: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    unit: Any, over_nfs: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """hmz-service(1): each does what it says, one after the other."""
     from hmz.cli import service
 
+    locks = fcntl.flock
+
+    def flock(held: int, how: int) -> None:
+        """Locks as NFS does, where a lock for one alone is for who may write."""
+        may = fcntl.fcntl(held, fcntl.F_GETFL) & os.O_ACCMODE
+        if how & fcntl.LOCK_EX and may == os.O_RDONLY:
+            raise OSError(errno.EBADF, os.strerror(errno.EBADF))
+        locks(held, how)
+
+    if over_nfs:
+        monkeypatch.setattr(fcntl, "flock", flock)
     at = tmp_path / "hmz-daemon.service"
     unit()
     written = at.read_bytes()
@@ -1398,6 +1410,7 @@ def test_a_login_service_installed_as_it_is_removed_is_there_afterwards(
         if argv[2] == "disable":
             other.start()
             other.join(1)
+            assert other.is_alive(), "it did not wait for the removal"
             return subprocess.CompletedProcess(argv, 0, "", "")
         return manager(argv)
 
@@ -1407,6 +1420,15 @@ def test_a_login_service_installed_as_it_is_removed_is_there_afterwards(
     assert said == [0]
     assert at.read_bytes() == written
     assert manager.goes_by == written.splitlines()
+
+
+def test_a_login_service_nobody_may_write_is_removed(unit: Any, tmp_path: Path) -> None:
+    """hmz-service(1): `uninstall` removes it, which takes no more than its directory."""
+    at = tmp_path / "hmz-daemon.service"
+    unit()
+    at.chmod(0o444)
+    assert main(["service", "uninstall"]) == 0
+    assert not at.exists()
 
 
 @pytest.mark.parametrize("before", ["written", "locked"])

@@ -178,13 +178,18 @@ def _alone(at: Path, *, makes: bool) -> Generator[bool]:
 
     while True:
         made = False
+        # To write, though a removal does not: over NFS nobody else is given the lock.
         try:
             held = os.open(
-                at, os.O_RDWR | os.O_CREAT | os.O_EXCL if makes else 0, 0o666
+                at, os.O_RDWR | (os.O_CREAT | os.O_EXCL if makes else 0), 0o666
             )
             made = makes
         except FileExistsError:
             held = os.open(at, os.O_RDWR | os.O_CREAT, 0o666)
+        except PermissionError:
+            if makes:
+                raise
+            held = os.open(at, os.O_RDONLY)
         try:
             # What masks it is no file of its own, and everybody's to lock.
             if not stat.S_ISREG(os.fstat(held).st_mode):

@@ -19,8 +19,8 @@ use super::reading::SPELLING;
 use super::replay::HEADER;
 use super::taking::{Taking, Uncarried, claims, taking, unclaimed};
 use super::{
-    CHATTED, HELD, JOURNAL, LOCAL, RESUME, SESSIONS, called, event, name_of, named_now,
-    record_name, under,
+    CHATTED, Calls, HELD, JOURNAL, LOCAL, RESUME, SESSIONS, called, event, name_of, named_now,
+    under,
 };
 use crate::api::workspace::resolved;
 use crate::places::Places;
@@ -37,10 +37,22 @@ struct Written {
     at: PathBuf,
     record: String,
     workspace: String,
+    /// Shared with the record of every call it makes, however deep.
+    calls: Arc<Calls>,
     writing: Mutex<()>,
 }
 
 impl Written {
+    fn new(at: PathBuf, record: &str, workspace: String) -> Self {
+        Self {
+            at,
+            record: record.to_owned(),
+            workspace,
+            calls: Arc::new(Calls::new()),
+            writing: Mutex::default(),
+        }
+    }
+
     fn writes(&self, name: &str, said: Map<String, Value>, lasts: bool) -> io::Result<()> {
         let _alone = lock(&self.writing);
         std::fs::create_dir_all(&self.at)?;
@@ -126,17 +138,16 @@ impl Record for Writing {
             return Err(io::Error::other("a chat calls no flow"));
         }
         // Of the flow and of this call of it: one called twice is two runs of it.
-        let record = record_name(flow, &hex::encode(rand::random::<[u8; 3]>()));
+        let record = self.own.calls.named(flow);
         let mut said = Map::new();
         said.insert("flow".into(), json!(flow));
         said.insert("task".into(), json!(task));
         said.insert("epic".into(), json!(record));
         self.write("called", said)?;
+        let (at, workspace) = (self.own.at.clone(), self.own.workspace.clone());
         let own = Written {
-            at: self.own.at.clone(),
-            record,
-            workspace: self.own.workspace.clone(),
-            writing: Mutex::default(),
+            calls: self.own.calls.clone(),
+            ..Written::new(at, &record, workspace)
         };
         let mut began = Map::new();
         began.insert("flow".into(), json!(flow));
@@ -236,12 +247,7 @@ impl Making {
         }
         let _ = std::fs::remove_dir(&staging);
         Ok(Writing {
-            own: Arc::new(Written {
-                at: place,
-                record: record.to_owned(),
-                workspace,
-                writing: Mutex::default(),
-            }),
+            own: Arc::new(Written::new(place, record, workspace)),
             held: Mutex::new((held, false)),
             caller: None,
         })
@@ -481,12 +487,7 @@ impl Records for Making {
         let goes = appended(&at, &event("reopened", said), true, false);
         goes.map_err(|why| unmade(&why, &at))?;
         Ok(Arc::new(Writing {
-            own: Arc::new(Written {
-                at: chat.to_owned(),
-                record: CHATTED.to_owned(),
-                workspace: String::new(),
-                writing: Mutex::default(),
-            }),
+            own: Arc::new(Written::new(chat.to_owned(), CHATTED, String::new())),
             held: Mutex::new((Some(held), false)),
             caller: None,
         }))

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::epic::Epics;
 use super::stage::bench;
@@ -111,6 +112,7 @@ async fn loads(epics: &Epics, workspace: &Path) -> Arc<dyn Running> {
         workspace: workspace.to_owned(),
         said: said.as_object().unwrap().clone(),
         ai: false,
+        left: CancellationToken::new(),
     };
     let run = epics.epic(spec, Arc::new(FakeOutworlder::default()));
     run.await.unwrap()
@@ -127,7 +129,6 @@ async fn nothing_begins_after_a_stop() {
     let epics = Epics {
         grounds: bench.grounds(&Places::under(root.path())),
         engine: engine.clone(),
-        readied: Default::default(),
     };
     for round in 0..2 * ROUNDS {
         let run = loads(&epics, root.path()).await;
@@ -157,7 +158,6 @@ async fn one_that_panics_is_run_to_nothing() {
     let epics = Epics {
         grounds: bench.grounds(&Places::under(root.path())),
         engine: engine.clone(),
-        readied: Default::default(),
     };
     let run = loads(&epics, root.path()).await;
     bench.breaks.store(true, Ordering::Relaxed);

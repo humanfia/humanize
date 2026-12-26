@@ -49,7 +49,8 @@ export function watch(name, where, told, { chat: aChat = false, had = null } = {
     // Marked first: following tells what it holds at once, which comes back through here.
     followed = key
     unfollow = follow(host, (state) => {
-      seen.held = state
+      // As it stands now: it goes on changing as the host tells more, before this is told again.
+      seen.held = { ...state }
       tell()
     })
     return true

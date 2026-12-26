@@ -13,8 +13,9 @@ as said between turns; `refuse`, refused once as one the harness will not have; 
 has nowhere to put; or `slow`, taken after `late` milliseconds.
 
 `told.jsonl` beside this file says what the agent was given, as it is: `{"how": "prompt"|"word",
-"session", "turn", "ids", "text"}`, and `{"how": "died"}` as its process ends. While there is a file
-`still` there, no turn ends by itself. A text that holds no script is answered with itself.
+"pid", "session", "turn", "ids", "text"}`, and `{"how": "died"}` as its process ends, after which
+that one notes nothing. While there is a file `still` there, no turn ends by itself. A text that
+holds no script is answered with itself.
 """
 
 import json
@@ -33,7 +34,7 @@ SCRIPT = re.compile(r"#([\w.-]+) (\{[^{}]*\})")
 
 Whose = tuple[str, str]
 
-#: Held as a word is put into a turn, or a turn is over.
+#: Held as the agent is given anything, a turn is over, or its process ends.
 deciding = threading.Lock()
 #: Whether each turn that has begun takes a word.
 hearing: dict[Whose, bool] = {}
@@ -43,7 +44,8 @@ refused: set[str] = set()
 
 def notes(how: str, whose: Whose, text: str) -> None:
     ids = [one for one, _ in SCRIPT.findall(text)]
-    said = {"how": how, "session": whose[0], "turn": whose[1], "ids": ids, "text": text}
+    of = {"pid": os.getpid(), "session": whose[0], "turn": whose[1]}
+    said = {"how": how, **of, "ids": ids, "text": text}
     with (HERE / "told.jsonl").open("ab", buffering=0) as told:
         told.write(json.dumps(said).encode() + b"\n")
 
@@ -117,7 +119,8 @@ def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
     found = None if "<user_question>" in prompt else script(prompt)
     base.sessions[whose[0]]["turns"] += 1
     if found and is_given(whose[0], found[1]):
-        notes("prompt", whose, prompt)
+        with deciding:
+            notes("prompt", whose, prompt)
     base.sessions[whose[0]]["turns"] -= 1
     return started(number, params)
 
@@ -150,8 +153,9 @@ def turned(session: str, turn: str, prompt: str, words: queue.Queue) -> object:
             del hearing[whose]
     match does["how"]:
         case "die":
-            notes("died", whose, "")
-            os._exit(3)
+            with deciding:
+                notes("died", whose, "")
+                os._exit(3)
         case "fail":
             raise base.RefusedError("HarnessRefused", "It would not.")
         case "lost":

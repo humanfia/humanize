@@ -174,19 +174,36 @@ impl Hand {
     }
 }
 
+/// What a sequence is about.
+#[derive(Clone, Copy, PartialEq)]
+enum About {
+    /// Whatever comes.
+    All,
+    /// One that reads nothing while more is said than may wait for it.
+    Floods,
+    /// An epic stopped as its daemon goes, whose host has gone when the next one comes.
+    Unseen,
+}
+
 impl Lane {
     /// Has an epic with several clients on it, each going its own way, and holds what came of it
     /// all to what is stated. The seed draws what each of them does, but not who is first.
     pub fn epic(&mut self, seed: u64) {
-        self.clients(seed, false);
+        self.clients(seed, About::All);
     }
 
     /// The same with two, one of which reads nothing until it is let go of, and comes back.
     pub fn flood(&mut self, seed: u64) {
-        self.clients(seed, true);
+        self.clients(seed, About::Floods);
     }
 
-    fn clients(&mut self, seed: u64, floods: bool) {
+    /// The same on an epic that ends while nobody is there to be told.
+    pub fn unseen(&mut self, seed: u64) {
+        self.clients(seed, About::Unseen);
+    }
+
+    fn clients(&mut self, seed: u64, about: About) {
+        let floods = about == About::Floods;
         self.count += 1;
         let mut dice = Dice::new(seed);
         let name = format!("e{}", self.count);
@@ -199,7 +216,8 @@ impl Lane {
             "agents": {"ada": "hands/m", "bob": "hands/m"},
         });
         hands[1].shuts(floods);
-        let run = hands[0].asks("epic.start", start).unwrap()["run"].clone();
+        let start = hands[0].asks("epic.start", start).unwrap();
+        let run = start["run"].clone();
         for one in hands.iter_mut().take(if floods { 1 } else { 5 }) {
             let started = |one: &Hand| {
                 let mut all = one.records();
@@ -207,8 +225,10 @@ impl Lane {
             };
             one.until("the epic", started);
         }
+        let epoch = hands[0].view().epoch.clone();
         let steps = dice.among(8, 24);
-        let restarts = !floods && dice.chance(10);
+        let unseen = about == About::Unseen;
+        let restarts = !floods && dice.chance(10) || unseen;
         let after = Duration::from_millis(dice.among(20, 300));
         if floods {
             let [one, behind] = &mut hands[..] else {
@@ -217,6 +237,7 @@ impl Lane {
             one.goes(steps, floods);
             behind.falls_behind(one);
         }
+        let mut stops = unseen.then(|| self.hand(format!("{name}s"), dice.apart(), ""));
         thread::scope(|scope| {
             for one in &mut hands {
                 one.steady = !restarts;
@@ -224,7 +245,13 @@ impl Lane {
             }
             if restarts {
                 thread::sleep(after);
-                self.restarts();
+                if let Some(mut stops) = stops.take() {
+                    // It may be over by itself, or be stopped already.
+                    let refused = stops.asks("epic.stop", json!({})).err();
+                    assert!(refused.is_none_or(|why| is_late(why.0)));
+                }
+                // Longer than a host nobody is on stays, once its epic has ended.
+                self.restarts(Duration::from_secs(if unseen { 3 } else { 0 }));
             }
         });
         self.stills(true);
@@ -246,10 +273,15 @@ impl Lane {
             if one.is_gone() {
                 one.returns();
             }
-            one.until("the end", |one| ends(one) || one.is_gone());
+            // A host whose epic was stopped goes as soon as nobody is on it, and the next knows
+            // nothing of that epic.
+            let is_elsewhere = |one: &Hand| one.view().epoch != epoch;
+            one.until("the end", |one| {
+                ends(one) || one.is_gone() || is_elsewhere(one)
+            });
         }
         self.agrees(&mut hands, "");
-        let books = Books::new(self, &hands, &run, "");
+        let books = Books::new(self, &hands, &run, "", &start["attempt"]);
         books.balance(&hands);
     }
 }

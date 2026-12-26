@@ -13,10 +13,6 @@
 //! - `ask` `{client, said}`: what that frontend asks, `said.do` naming it: the method of `epic.*`
 //!   or `env.*` without its `epic.`, beside its parameters but `sub` and `idem`. A `start` says
 //!   `attempt` too, where one was reserved.
-//! - `ready` `{client, said}`: that a `start` saying the same may follow once the daemon has
-//!   checked it. The runner may check it meanwhile, for as long as the call is not given up.
-//!   Answered `{}` once a start took what came of that, or at once; an older runner has no such
-//!   method, which changes nothing.
 //! - `chat` `{said}`: what `chat.*` asks, `said.do` naming it without its `chat.`, and `said.by`
 //!   who asks.
 //! - `env` `{said}`: a `hosts.env.*`, `said.do` naming it.
@@ -55,7 +51,6 @@ mod told;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::task::{Context, Waker};
 use std::time::{Duration, Instant};
 
 use hmz_wire::peer::CallError;
@@ -65,7 +60,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixStream;
 use tokio::sync::watch;
 
-use crate::host::{Host, answered};
+use crate::host::{Host, UNATTACHED, answered};
 use crate::hosts::CLOSED;
 use crate::lifecycle::logs;
 use crate::places::reached;
@@ -217,13 +212,9 @@ impl Carrier {
             "attach" => self.attach(&call.peer, &said)?,
             // Whoever asked it has gone with the link.
             "ask" if call.peer.is_closed() => {
-                json!({"ok": false, "why": "this frontend is not attached"})
+                json!({"ok": false, "why": UNATTACHED})
             }
             "ask" => answered(self.host.asked(&client, asked).await),
-            "ready" => {
-                self.host.readies(&client, asked).await;
-                json!({})
-            }
             "chat" => answered(self.host.chatted(asked).await),
             "env" => answered(self.host.env(asked).await),
             "env_on" => {
@@ -260,26 +251,14 @@ impl Serve for Carried {
             return call.settled(answer);
         }
         let giving = Giving::new(&self.0);
-        let is_ready = call.method == "ready";
-        let mut goes = Box::pin(async move {
+        tokio::spawn(async move {
             let carrier = &giving.0;
             if call.method == "close" {
                 return carrier.host.close().await;
             }
-            let given_up = call.cancelled.clone();
-            let answer = tokio::select! {
-                answer = carrier.answers(&mut call) => answer,
-                // Any other is carried out all the same.
-                () = given_up.cancelled(), if is_ready => Err(Fault::cancelled()),
-            };
+            let answer = carrier.answers(&mut call).await;
             call.settled(answer);
         });
-        // Begun here and now, so that the start that follows finds it: tasks run in no order.
-        let mut begins = Context::from_waker(Waker::noop());
-        if is_ready && goes.as_mut().poll(&mut begins).is_ready() {
-            return;
-        }
-        tokio::spawn(goes);
     }
 }
 

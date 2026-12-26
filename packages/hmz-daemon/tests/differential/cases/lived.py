@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import stat
 import time
@@ -91,6 +92,11 @@ def laid(on: Side, version: str) -> None:
     on.program("echo-cli", ECHO)
 
 
+#: What git copies into each repository it makes, out of a directory of its own: which files those
+#: are, and their modes, is for whoever packed the git of this machine to say.
+_TEMPLATES = re.compile(r"/\.git/(description|info/exclude|hooks(/.*)?)$")
+
+
 def stands(on: Side) -> dict[str, tuple[str, str]]:
     """What everything in the home is: its mode, and a digest of what it holds."""
     found = {}
@@ -117,6 +123,8 @@ def changed(on: Side, before: dict[str, tuple[str, str]]) -> None:
     indexes: dict[str, str] = {}
     for name in sorted(before.keys() | now.keys()):
         was, is_ = before.get(name), now.get(name)
+        if was is None and _TEMPLATES.search(name):
+            continue
         into = indexes if name.endswith("/.git/index") else said
         if was is None or is_ is None:
             into[name] = "gone" if is_ is None else f"new, {is_[0]}"
