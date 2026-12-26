@@ -222,6 +222,14 @@ impl Home {
         all.collect()
     }
 
+    /// What the logs of its epics say.
+    fn logged(&self) -> String {
+        let all = walkdir::WalkDir::new(self.env.data.join("hmz/epics")).into_iter();
+        let logs = all.flatten().filter(|one| one.file_name() == "host.log");
+        logs.map(|one| std::fs::read_to_string(one.path()).unwrap())
+            .collect()
+    }
+
     /// What the directory of the epics of the workspace is called.
     fn workspace_key(&self) -> String {
         let at = self.env.workspace.to_string_lossy().into_owned();
@@ -404,7 +412,7 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
     }
     left.remove(NOTICED);
     let more: Vec<_> = left.symmetric_difference(usual).collect();
-    assert!(more.is_empty(), "{more:?}");
+    assert!(more.is_empty(), "{more:?}\n{}", home.logged());
 }
 
 fn cuts(ends: Ends, steps: &[Step]) {
