@@ -198,8 +198,10 @@ impl Untitled {
             watch: Arc::new(Unwatched),
             record: Arc::new(Nowhere(self.at.clone())),
         };
+        // Held here, for its driver closes only what somebody still holds.
+        let mut asked_of = None;
         let asking = async {
-            let session = driver.open(opening).await?;
+            let session = asked_of.insert(driver.open(opening).await?);
             let request = TurnRequest {
                 prompt: asked(&self.task),
                 ..TurnRequest::default()
@@ -212,6 +214,9 @@ impl Untitled {
                 Err(Failure::new("Cancelled", "no title came in time"))
             }
         };
+        if let Some(session) = asked_of {
+            session.close().await;
+        }
         driver.close().await;
         answered.map(|one| titled(&one.text()))
     }

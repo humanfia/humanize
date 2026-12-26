@@ -275,6 +275,12 @@ async fn an_answer_is_text_or_a_value() {
     ] {
         let refused = alice.asks("answer", given(said.clone())).await;
         assert_eq!(refused["why"], why, "{said}");
+        // What does not fit says where, as an answer to a shaped question does.
+        if why.starts_with("the answer") {
+            assert_eq!(refused["code"], 400, "{said}");
+            let errors = json!([{"path": [], "message": "text is expected"}]);
+            assert_eq!(refused["data"], json!({ "errors": errors }), "{said}");
+        }
     }
     let said = given(json!({"text": "red", "value": null}));
     assert_eq!(alice.asks("answer", said).await, json!({"ok": true}));

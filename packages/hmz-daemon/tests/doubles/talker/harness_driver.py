@@ -9,7 +9,10 @@ What its prompts say beside what the double's do:
 - `told <name>` answers a variable of its environment.
 - `leave` takes no word, is answered once there is no file `~/.talker/busy`, and then its process
   ends, whose pid is in `~/.talker/pid`.
-- `title ...` or a prompt for a title is answered with a title.
+- `lost <why>` fails as a conversation that cannot go on, where it is the first turn of one carried
+  on.
+- `title ...` or a prompt for a title is answered with a title, or with what a file
+  `~/.talker/title` holds, once there is no file `~/.talker/titling`.
 
 It takes `/model` and `/effort` itself, unless its model is `fixed`, waiting to be told a word or
 stopped before it is moved to the model `slow`; refuses to be opened at the
@@ -18,8 +21,13 @@ model `none`, or while there is a file `~/.talker/shut`; at the model `loose` ho
 `~/.talker/slow` it opens no conversation, and while there is one `~/.talker/mute` it lists no
 commands, until that is gone. While there is one `~/.talker/sole` it makes no copy of a
 conversation, and so carries none on, as a harness of Humanize's own that cannot is refused; nor is
-one of a process that is gone at its place. While
-there is one `~/.talker/cli` it is a CLI, whose program is `talker`.
+one of a process that is gone at its place. While there is one `~/.talker/cli` it is a CLI, whose
+program is `talker`, or whose package is, where there is one `~/.talker/packaged`; and one
+`~/.talker/missing` has something it needs be missing. While there is one `~/.talker/plain` it lists
+neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it cannot say what
+sessions it had.
+
+A copy of it under another id keeps its home and what it is told by that id.
 """
 
 import json
@@ -27,12 +35,15 @@ import os
 import shlex
 import threading
 import time
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import base
 
-HOME = Path.home() / ".talker"
+#: What its manifest calls it.
+NAME = tomllib.loads(Path(__file__).with_name("hmz.toml").read_text())["id"]
+HOME = Path.home() / f".{NAME}"
 
 
 def waits(name: str) -> None:
@@ -45,7 +56,7 @@ def keeps(session: dict[str, Any], prompts: list[str]) -> None:
     """Writes prompts down, where the session is one to be kept."""
     if session["sessions"] is None:
         return
-    log = Path(session["sessions"], "talker", "logs", f"{session['named']}.jsonl")
+    log = Path(session["sessions"], NAME, "logs", f"{session['named']}.jsonl")
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("a") as kept:
         kept.writelines(f"{json.dumps({'prompt': one})}\n" for one in prompts)
@@ -55,11 +66,11 @@ def natives() -> dict[str, Any]:
     def entry(sigil: str, name: str, how: str) -> dict[str, str]:
         return {"sigil": sigil, "name": name, "about": f"It is to {how}.", "how": how}
 
+    sets = [] if (HOME / "plain").exists() else ["model", "effort"]
     return {
         "commands": [
             entry("/", "echo", "pass"),
-            entry("/", "model", "call"),
-            entry("/", "effort", "call"),
+            *(entry("/", name, "call") for name in sets),
             entry("/", "login", "refuse"),
             entry("$", "skill", "pass"),
             entry("!", "", "emulate"),
@@ -72,21 +83,22 @@ INSTALL = {"requirement": "", "programless": True}
 
 def info() -> dict[str, Any]:
     profile = {
-        "name": "talker",
-        "aliases": ["talker", "tlk"],
-        "home_var": "TALKER_HOME",
-        "home_dir": ".talker",
+        "name": NAME,
+        "aliases": [NAME, "tlk"],
+        "home_var": f"{NAME.upper()}_HOME",
+        "home_dir": f".{NAME}",
         "logs": ["logs/*.jsonl"],
         "sessions": ["logs/*"],
         "efforts": ["high", "low"],
         "forks": not (HOME / "sole").exists(),
     }
+    package = NAME if (HOME / "packaged").exists() else ""
     return {
         "profile": profile,
         "models": None,
         "accounts": None,
         "mirror": None,
-        "adoption": {"carried": True, "package": ""},
+        "adoption": {"carried": True, "package": package},
         "tally": None,
         "install": None if (HOME / "cli").exists() else INSTALL,
         "traces": True,
@@ -100,7 +112,7 @@ def adoptable(home: Path, workspace: str) -> list[dict[str, Any]]:
         first = json.loads(log.read_text().splitlines()[0])
         if first.get("cwd") != workspace:
             continue
-        said = {"title": "", "model": "", **first, "ident": log.stem, "log": str(log)}
+        said = {"title": "", "model": "", "ident": log.stem, "log": str(log), **first}
         found.append({"began": 1.5, "updated": log.stat().st_mtime, **said})
     return found
 
@@ -109,7 +121,7 @@ def collected(home: Path, named: list[str]) -> list[dict[str, Any]]:
     """The sessions asked for: a turn of half a second for each prompt, a second apart."""
     found = []
     for log in sorted(home.glob("logs/*.jsonl")):
-        key = f"talker:{log.stem}"
+        key = f"{NAME}:{log.stem}"
         if key not in named:
             continue
         lines = [json.loads(one) for one in log.read_text().splitlines()]
@@ -121,7 +133,7 @@ def collected(home: Path, named: list[str]) -> list[dict[str, Any]]:
             for n, one in enumerate((one for one in lines if "prompt" in one), start=1)
         ]  # fmt: skip
         found.append({
-            "key": key, "backend": "talker", "ident": log.stem, "label": "main", "title": "",
+            "key": key, "backend": NAME, "ident": log.stem, "label": "main", "title": "",
             "args": {"model": "m"}, "actions": turns,
         })  # fmt: skip
     return found
@@ -176,8 +188,11 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
         case "driver.info":
             return info()
         case "install.check":
-            return {"installed": True, "missing": "", "ready": True}
+            missing = "a part" if (HOME / "missing").exists() else ""
+            return {"installed": not missing, "missing": missing, "ready": True}
         case "sessions.adopt.list":
+            if (HOME / "unread").exists():
+                raise base.RefusedError("HarnessUnrecoverable", "It cannot be read.")
             return {"sessions": adoptable(Path(params["home"]), params["workspace"])}
         case "traces.collect":
             return {"sessions": collected(Path(params["home"]), params["sessions"])}
@@ -206,6 +221,8 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
     if session["agent"]["model"] == "gone":
         raise base.RefusedError("ModelUnavailable", "It was retired.")
     does, _, rest = prompt.partition(" ")
+    if does in ("/model", "/effort") and not rest:
+        return f"runs {session['agent'][does[1:]]}"
     if does in ("/model", "/effort"):
         if session["agent"]["model"] == "fixed":
             raise base.RefusedError("HarnessRefused", "It keeps its model.")
@@ -232,8 +249,15 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         ids = {"session_id": whose[0], "turn_id": whose[1]}
         said = base.ask("tool.invoke", **ids, call=call)
         return f"{said['code']} {said['out']}{said['err']}"
+    if does == "lost" and session["turns"] == 1 and session["said"]:
+        raise base.RefusedError("SessionError", rest)
     if prompt.startswith("Title this conversation"):
-        return 'Title: "A Generated Title."'
+        waits("titling")
+        title = HOME / "title"
+        said = title.read_text() if title.exists() else 'Title: "A Generated Title."'
+        if said == "fail":
+            raise base.RefusedError("HarnessUnrecoverable", "It has no title.")
+        return said
     return base.turned(*whose, prompt, base.going[whose])
 
 

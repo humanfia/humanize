@@ -18,6 +18,8 @@ mod shell;
 mod shifting;
 mod talk;
 mod telling;
+#[cfg(test)]
+mod tests;
 mod titling;
 mod turns;
 

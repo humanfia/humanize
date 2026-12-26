@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,6 +15,7 @@ use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Answer, TurnRequest};
 use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
 use crate::seam::fake::FakeAgent;
+use crate::seam::fake::placed;
 use crate::seam::money::{Usage, UsageSink};
 use crate::session::lock;
 
@@ -69,16 +71,24 @@ impl AgentSession for Fenced {
     async fn close(&self) {}
 }
 
-/// An environment of a driver, which remembers every script it ran.
+/// An environment of a driver, which remembers every script it ran, and how often it was closed.
 pub struct Here {
     driver: &'static str,
     ran: Mutex<Vec<String>>,
+    closed: AtomicUsize,
 }
 
 impl Here {
     pub fn new(driver: &'static str) -> Arc<Self> {
-        let ran = Mutex::default();
-        Arc::new(Self { driver, ran })
+        Arc::new(Self {
+            driver,
+            ran: Mutex::default(),
+            closed: AtomicUsize::new(0),
+        })
+    }
+
+    pub fn closed(&self) -> usize {
+        self.closed.load(Ordering::SeqCst)
     }
 
     pub fn ran(&self) -> Vec<String> {
@@ -110,7 +120,7 @@ impl EnvDriver for Here {
         true
     }
     fn placement(&self) -> Placement {
-        unreachable!("nothing is opened here")
+        placed("/work")
     }
     async fn exec(
         &self,
@@ -184,5 +194,7 @@ impl EnvDriver for Here {
         unserved()
     }
     async fn released(&self) {}
-    async fn close(&self) {}
+    async fn close(&self) {
+        self.closed.fetch_add(1, Ordering::SeqCst);
+    }
 }

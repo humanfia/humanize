@@ -161,6 +161,25 @@ async fn a_chat_keeps_its_harness_and_its_account() {
     assert_eq!(agent, "talker/m:auto");
 }
 
+/// REQ-DAEMON-001: her conversation is the daemon's to start, with the reach it keeps for it, and no
+/// frontend's, whatever it says.
+#[tokio::test]
+async fn a_frontend_starts_no_conversation_on_a_host_of_hers() {
+    let had = Had::with(FakeAgent::new("Otter", []));
+    let host = had.beside("ai:0a");
+    let alice = attaches(&host);
+    let hers = json!({"id": 1, "scope": "daemon", "preset": "read-only"});
+    for more in [json!({"ai": hers}), json!({})] {
+        let mut given = json!({"agent": "talker/m", "task": "hello"});
+        given.as_object_mut().unwrap().extend(members(more));
+        let why = "an Ai-chan host has her own conversation";
+        let refused = json!({"ok": false, "why": why, "code": 409});
+        assert_eq!(alice.asks("chat.start", given).await, refused);
+    }
+    assert!(alice.of("started").is_empty());
+    assert!(had.agent.sessions().0.is_empty());
+}
+
 /// REQ-DAEMON-032: a host has one chat, once, and says so where it has none.
 #[tokio::test]
 async fn a_host_has_one_chat() {

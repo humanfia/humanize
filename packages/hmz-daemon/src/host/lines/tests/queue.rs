@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use super::{came_to, said, texts, unsent};
+use super::{came_to, early, said, texts, unsent};
 use crate::host::lines::doubles::{Client, Flow, Flows, Held, Seated, paused, settles};
 use crate::seam::Failure;
 use crate::session::lock;
@@ -230,7 +230,8 @@ impl Played {
         let Some((word, lands)) = word else { return };
         let (line, ended) = self.landing[at].remove(0);
         let went = match how {
-            0 | 1 => Err(unsent()),
+            0 => Err(unsent()),
+            1 => Err(early()),
             2 => Err(Failure::new("HarnessError", "turn is over")),
             _ => Ok(()),
         };

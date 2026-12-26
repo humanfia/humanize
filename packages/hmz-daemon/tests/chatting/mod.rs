@@ -47,6 +47,45 @@ impl Home {
         home
     }
 
+    /// Installs a copy of the harness under another id, with its manifest changed so.
+    pub fn installs(&self, id: &str, changed: impl Fn(String) -> String) {
+        let package = self.env.tmp.path().join(id);
+        std::fs::create_dir(&package).unwrap();
+        for one in ["base.py", "harness_driver.py"] {
+            let from = self.env.tmp.path().join("talker").join(one);
+            std::fs::copy(from, package.join(one)).unwrap();
+        }
+        let said = std::fs::read_to_string(double("talker").join("hmz.toml")).unwrap();
+        let said = said.replace("\"talker\"", &format!("\"{id}\""));
+        let said = said.replace("[\"tlk\"]", "[]");
+        std::fs::write(package.join("hmz.toml"), changed(said)).unwrap();
+        self.client()
+            .does("harnessdrivers.install", json!({ "source": package }));
+    }
+
+    /// Has the harness be asked anew of what it is, as one that was changed is.
+    pub fn renews(&self) {
+        let at = self.env.data.join("hmz/harnessdrivers/talker/hmz.toml");
+        let said = std::fs::read_to_string(&at).unwrap();
+        std::fs::write(at, said + "\n").unwrap();
+    }
+
+    /// Writes a session the harness of an id had of its own: its first line, and its prompts.
+    pub fn logs(&self, harness: &str, ident: &str, first: Value, prompts: &[&str]) -> PathBuf {
+        let at = self.env.tmp.path().join(format!(".{harness}/logs"));
+        std::fs::create_dir_all(&at).unwrap();
+        let mut said = json!({"cwd": self.workspace()});
+        for (name, one) in first.as_object().unwrap() {
+            said[name] = one.clone();
+        }
+        let prompts = prompts.iter().map(|one| json!({"prompt": one}).to_string());
+        let lines = std::iter::once(said.to_string()).chain(prompts);
+        let lines: String = lines.map(|one| one + "\n").collect();
+        let at = at.join(format!("{ident}.jsonl"));
+        std::fs::write(&at, lines).unwrap();
+        at
+    }
+
     pub fn client(&self) -> RpcClient {
         let mut client = RpcClient::connect(&self.env.sock());
         assert!(client.hello().get("result").is_some());
@@ -141,9 +180,12 @@ impl Drop for Home {
     }
 }
 
+/// Every line written to a file so far, but for one still being written.
 pub fn lines(at: &Path) -> Vec<Value> {
     let said = std::fs::read_to_string(at).unwrap();
-    said.lines()
+    let whole = said.rfind('\n').map_or("", |end| &said[..end]);
+    whole
+        .lines()
         .map(|one| serde_json::from_str(one).unwrap())
         .collect()
 }
