@@ -5,7 +5,7 @@ description: Test what a flow decides in pytest without an agent, then run the w
 
 # Test a flow
 
-A flow runs in the daemon, with real agents on a real machine. Humanize ships no scripted agents, environments or people to put in their place: `hmz.sdk` has no `fakes`. Test a flow in two steps:
+A flow runs in the daemon, with real agents on a real machine. `hmz.sdk` has no scripted agents, environments or people to put in their place. Test a flow in two steps:
 
 1. Keep what the flow decides in functions of your own, and call them from pytest with small stand-ins you write. Nothing starts and no token is spent.
 2. Run the whole flow with `hmz.sdk`, on a cheap model or a [stand-in agent CLI](#run-it-without-spending-tokens), under a tight budget, and assert on what it returned.

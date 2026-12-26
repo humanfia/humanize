@@ -317,26 +317,28 @@ Cancel the task awaiting `run` to interrupt the agent and raise `asyncio.Cancell
 
 ## Test a session
 
-Use a scripted agent to answer each turn from a list and record prompts and sessions. See [Test a flow](testing.md).
+Run the flow under a tight budget, and count the sessions that opened and what they were told. See [Test a flow](testing.md).
 
 ```python
 # tests/test_finish.py
-from hmz.sdk import fakes
+from hmz.sdk import Hmz
 
 
-async def test_both_turns_go_to_one_session() -> None:
-    coder = fakes.FakeAgentDriver(
-        reply=["Added it.", "checkout: takes a coupon code."], output_tokens=40
+def test_both_turns_go_to_one_session() -> None:
+    run = Hmz().run(
+        "@local/finish",
+        "Add a coupon code to checkout",
+        agents={"coder": "claude/claude-haiku-4-5"},
+        budget={"output_tokens": 20000, "duration": 600},
     )
+    opened: list[str] = []
+    run.opened(lambda role, session: opened.append(role))
 
-    said = await fakes.run_fake("@local/finish", "add a coupon", agents={"coder": coder})
-
-    assert said == "checkout: takes a coupon code. (80 tokens written)"
-    assert len(coder.sessions) == 1
-    assert coder.prompts == ["add a coupon", "Say what you changed in one line."]
+    assert run.run().endswith(" tokens written)")
+    assert opened == ["coder"]
 ```
 
-Read `coder.sessions[0].steered` to inspect every steer sent to the session and its `queued` flag.
+This starts a real agent. To test what a flow says in each turn without one, put its turns in a function that takes the agent, and call it with a stand-in that keeps the prompts.
 
 ## Good to know
 

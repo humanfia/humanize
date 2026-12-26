@@ -163,48 +163,34 @@ An outworlder created with `Outworlder.new()` provides one more hook method, `on
 
 ## Test hooks
 
-A scripted agent automatically fires session start on a session's first turn, prompt submit and stop on every turn, and session end on close. Inside a reply function, use `FakeSession` methods to trigger the remaining moments: `session.tool(name, input)` fires pre-tool-use and permission-request hooks and returns whether the tool runs; `session.ask(question, options)` returns the hook's answer; `session.notify(message)` fires a notification; and `session.subagent(name, task=..., said=...)` fires subagent start and stop.
+A hook is an async function of its params, so call it from pytest with params you make. `ctx` and `session` can be anything where the hook does not read them.
 
 ```python
 # tests/test_hooks.py
-import pytest
+import asyncio
 
-from hmz.flows import CapabilityMissing
-from hmz.sdk import fakes
-
-
-async def test_the_turn_goes_on_until_tests_are_reported() -> None:
-    coder = fakes.FakeAgentDriver(reply=["Checkout takes a coupon.", "5 passed"])
-
-    said = await fakes.run_fake("@local/tested", "add a coupon", agents={"coder": coder})
-
-    assert said == "5 passed"
-    assert coder.prompts == [
-        "Keep the change small.\n\nadd a coupon",
-        "Run pytest -q and say what it printed.",
-    ]
+from hmz.flows import StopHookParams, StopHookResult
+from tested import until_tested
 
 
-async def reaches(prompt: str, *, session: fakes.FakeSession, **_: object) -> str:
-    deleted = await session.tool("Bash", {"command": "rm -rf build"})
-    picked = await session.ask("Which database?", ["sqlite", "postgres"])
-    return f"deleted={deleted} picked={picked}"
+def stops(said: str, again: int = 0) -> StopHookResult:
+    params = StopHookParams(ctx=None, session=None, said=said, again=again)
+    return asyncio.run(until_tested(params))
 
 
-async def test_a_deletion_is_refused_and_a_question_answered() -> None:
-    builder = fakes.FakeAgentDriver(reply=reaches)
-
-    said = await fakes.run_fake("@local/gated", "tidy up", agents={"builder": builder})
-
-    assert said == "deleted=False picked=sqlite"
+def test_the_turn_goes_on_until_tests_are_reported() -> None:
+    assert stops("Checkout takes a coupon.").reason == "Run pytest -q and say what it printed."
+    assert not stops("5 passed").block
 
 
-async def test_a_harness_that_never_asks_cannot_fill_the_role() -> None:
-    with pytest.raises(CapabilityMissing):
-        await fakes.run_fake("@local/gated", "x", agents={"builder": fakes.FakeAgentDriver("qwen")})
+def test_it_asks_twice_and_no_more() -> None:
+    assert stops("Done.", again=1).block
+    assert not stops("Done.", again=2).block
 ```
 
-See [Test a flow](testing.md).
+The hooks of the section before are tested the same way: `no_deleting` with a `PermissionRequestHookParams(ctx=None, session=None, tool="Bash", input={"command": "rm -rf build"})`, `decide` with an `AskUserHookParams` of a `question` and its `options`.
+
+This tests what the hook answers, not that a harness reaches the moment. To test that, run the flow with the harness you mean to use. A harness that cannot fill the role is refused before anything starts. See [Test a flow](testing.md).
 
 ## Good to know
 

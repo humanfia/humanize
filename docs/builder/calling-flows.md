@@ -205,4 +205,4 @@ Open the epic and look under **Called flows** in the **Epic** panel to see each 
 - Awaiting a flow outside an epic raises `FlowRuntimeError`. Calling a flow after your own call or the epic has finished raises `FlowCancelled`.
 - Within one epic, loading the same ref from the same module returns the same flow object, and a `git+` URL at a given revision is fetched at most once.
 - When you resume an epic, a called flow resumes if called with the same task, agents, environments, and params (see [Resumable flows](resumable.md)).
-- In tests, called flows run against the same fakes as the caller (see [Test a flow](testing.md)).
+- `load` and calling a flow work only inside an epic, so pytest cannot import a module that calls `load` at its top. Test a flow that calls others by running the whole of it (see [Test a flow](testing.md)).

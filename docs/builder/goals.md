@@ -140,30 +140,39 @@ See [Hooks](hooks.md) for stop hooks.
 
 ## Test the flow
 
-A fake agent emulates `claude` by default, or any harness you name, with that harness's exact capabilities. Use it to test both the prompt and the refusal (see [Test a flow](testing.md)).
+Humanize checks the roles before anything starts, so the refusal of a harness without goals costs nothing to test. To test the goal itself, run the flow under a tight budget. However long the agent works, it is one session.
 
 ```python
 # tests/test_aim.py
 import pytest
 
-from hmz.flows import CapabilityMissing
-from hmz.sdk import fakes
+from hmz.sdk import Hmz, Refused
+
+BUDGET = {"output_tokens": 20000, "duration": 600}
 
 
-async def test_the_task_becomes_a_goal() -> None:
-    worker = fakes.FakeAgentDriver()
+def test_a_harness_without_goals_is_refused() -> None:
+    with pytest.raises(Refused, match="GoalCommandAgentMixin"):
+        Hmz().run(
+            "@local/aim", "ship it", agents={"worker": "pi/claude-haiku-4-5"}, budget=BUDGET
+        )
 
-    await fakes.run_fake("@local/aim", "ship it", agents={"worker": worker})
 
-    assert worker.prompts == ["/goal ship it"]
+def test_the_goal_is_one_run() -> None:
+    run = Hmz().run(
+        "@local/aim",
+        "checkout takes a coupon code, and pytest -q passes",
+        agents={"worker": "claude/claude-haiku-4-5"},
+        budget=BUDGET,
+    )
+    opened: list[str] = []
+    run.opened(lambda role, session: opened.append(role))
 
-
-async def test_a_harness_without_goals_is_refused() -> None:
-    pi = fakes.FakeAgentDriver("pi")
-
-    with pytest.raises(CapabilityMissing):
-        await fakes.run_fake("@local/aim", "ship it", agents={"worker": pi})
+    assert run.run()
+    assert opened == ["worker"]
 ```
+
+The second test starts a real agent. See [Test a flow](testing.md).
 
 ## Good to know
 

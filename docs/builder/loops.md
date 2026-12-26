@@ -192,28 +192,81 @@ Write the setting in the `settings.toml` of the machine whose daemon holds the e
 
 ## Test a loop
 
-Test your loop with a scripted agent and a fake workspace without spending tokens.
+Move the loop out of the flow, into a function that takes the agent and the environment it works with:
+
+```python
+async def goes_green(task: str, coder: Agent, workspace: Workspace, rounds: int) -> bool:
+    """Has the coder work until the tests pass, and says whether they do."""
+    prompt = task
+    for _ in range(rounds):
+        session = await coder.spawn()  # a fresh conversation every round
+        try:
+            await coder.run(prompt, session=session)
+        except HarnessError:
+            prompt = f"{task}\n\nThe last turn failed. Check what is already there."
+            continue
+        status, out, _ = await workspace.exec(TESTS)
+        if status == 0:
+            return True
+        prompt = f"{task}\n\nThe tests still fail:\n{out[-2000:]}"
+    return False
+```
+
+The flow is then `return await goes_green(task, agents["coder"], envs["workspace"], params.rounds)`. Test the function with stand-ins for both, without spending tokens:
 
 ```python
 # tests/test_until_green.py
-from hmz.sdk import fakes
+import asyncio
+
+from hmz.flows import HarnessError
+from until_green import goes_green
 
 
-async def test_it_stops_at_the_first_green_run() -> None:
-    results = iter([(1, "1 failed", ""), (0, "2 passed", "")])
-    coder = fakes.FakeAgentDriver()
-    workspace = fakes.FakeEnvDriver(run=lambda argv, env: next(results))
+class Coder:
+    """Stands in for the agent: each turn answers, or raises what it is given."""
 
-    done = await fakes.run_fake(
-        "@local/until_green", "add a coupon", agents={"coder": coder}, local=workspace
-    )
+    def __init__(self, *turns: Exception | None) -> None:
+        self.turns = list(turns)
+        self.prompts: list[str] = []
+        self.sessions = 0
 
-    assert done is True
-    assert len(coder.sessions) == 2  # a fresh session each round
+    async def spawn(self) -> object:
+        self.sessions += 1
+        return object()
+
+    async def run(self, prompt: str, *, session: object) -> str:
+        self.prompts.append(prompt)
+        if failed := self.turns.pop(0):
+            raise failed
+        return "done"
+
+
+class Workspace:
+    """Stands in for the environment, and answers each command with the next result."""
+
+    def __init__(self, *results: tuple[int, str, str]) -> None:
+        self.results = list(results)
+
+    async def exec(self, argv: list[str]) -> tuple[int, str, str]:
+        return self.results.pop(0)
+
+
+def test_it_stops_at_the_first_green_run() -> None:
+    coder, workspace = Coder(None, None), Workspace((1, "1 failed", ""), (0, "2 passed", ""))
+
+    assert asyncio.run(goes_green("add a coupon", coder, workspace, 5))
+    assert coder.sessions == 2  # a fresh session each round
     assert coder.prompts[1].endswith("1 failed")
+
+
+def test_a_failed_turn_costs_one_round() -> None:
+    coder, workspace = Coder(HarnessError("lost"), None), Workspace((0, "2 passed", ""))
+
+    assert asyncio.run(goes_green("add a coupon", coder, workspace, 5))
+    assert "The last turn failed" in coder.prompts[1]
 ```
 
-See [Test a flow](testing.md).
+See [Test a flow](testing.md) for how pytest finds the flow, and for running the whole of it.
 
 ## Good to know
 
