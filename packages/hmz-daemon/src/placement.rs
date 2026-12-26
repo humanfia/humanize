@@ -1,297 +1,275 @@
-//! Unified env-spec grammar, canonical `(machine_id, uid)` identity, and 3-layer Placement Engine
-//! (`REQ-DAEMON-010`, `REQ-DAEMON-011`, `REQ-DAEMON-012`, `REQ-DAEMON-013`, `INV-DAEMON-004`, `INV-DAEMON-005`).
+//! Where a flow and its roles go: what a role must have, what it falls to, and what it is given.
+//!
+//! What a role declares is held to whatever fills it. One given a machine or an agent takes that
+//! or nothing; one given none falls to what was opted in alone, the flow's own default first.
 
-use std::collections::BTreeMap;
+use hmz_wire::flow::{AgentRole, Amounts, EnvRole, Mode};
+use hmz_wire::pyjson::quoted;
+use serde_json::Value;
 
-use regex::Regex;
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use crate::flow_names::given::{EnvSpec, parse_envs, place};
+use crate::flow_names::known::Known;
+use crate::seam::Failure;
 
-use crate::rpc::RpcError;
-use crate::store::settings::effective_machines;
-
-/// Canonical machine identity deduplicated by `(machine_id, uid)` (`REQ-FLOW-008`, `INV-FLOW-003`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct MachineId {
-    pub machine_id: String,
-    pub uid: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EnvSpec {
+/// A machine a role may be placed on.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Machine {
+    /// As `-e` spells it after the role.
+    pub spec: String,
     pub driver: String,
-    pub machine: Option<String>,
-    pub address: Option<String>,
-    pub path: String,
-}
-
-/// Parse unified env spec (`driver@machine/path`, `driver@[addr]/path`, `driver/path`, or `/abs/path`).
-/// Rejects malformed specs such as `"://invalid"` with error code `400` (`REQ-DAEMON-010`).
-pub fn parse_env_spec(raw: &str) -> Result<EnvSpec, RpcError> {
-    let s = raw.trim();
-    if s.is_empty() || s.starts_with("://") || s.contains("://") {
-        return Err(RpcError::bad_request(format!(
-            "Invalid environment specification `{raw}`."
-        )));
-    }
-    if s.starts_with('/') || s.starts_with("~/") || s == "~" {
-        return Ok(EnvSpec {
-            driver: "local".to_owned(),
-            machine: None,
-            address: None,
-            path: s.to_owned(),
-        });
-    }
-    let id_re = Regex::new(r"^[a-z][a-z0-9-]*$").unwrap();
-    if let Some((left, rest)) = s.split_once('@') {
-        if !id_re.is_match(left) {
-            return Err(RpcError::bad_request(format!(
-                "Invalid driver id `{left}` in env spec `{raw}`."
-            )));
-        }
-        if let Some(bracket_rest) = rest.strip_prefix('[') {
-            let Some((addr, after)) = bracket_rest.split_once(']') else {
-                return Err(RpcError::bad_request(format!(
-                    "Unclosed address bracket in env spec `{raw}`."
-                )));
-            };
-            if addr.is_empty() {
-                return Err(RpcError::bad_request(format!(
-                    "Empty bracketed address in env spec `{raw}`."
-                )));
-            }
-            let path = if after.is_empty() {
-                "~".to_owned()
-            } else if after.starts_with('/') {
-                after.to_owned()
-            } else {
-                return Err(RpcError::bad_request(format!(
-                    "Path after bracketed address must start with `/` in `{raw}`."
-                )));
-            };
-            return Ok(EnvSpec {
-                driver: left.to_owned(),
-                machine: None,
-                address: Some(addr.to_owned()),
-                path,
-            });
-        }
-        let (machine, path) = match rest.split_once('/') {
-            Some((m, p)) => (m, format!("/{p}")),
-            None => (rest, "~".to_owned()),
-        };
-        if machine.is_empty() || machine.contains(char::is_whitespace) {
-            return Err(RpcError::bad_request(format!(
-                "Invalid machine name in env spec `{raw}`."
-            )));
-        }
-        return Ok(EnvSpec {
-            driver: left.to_owned(),
-            machine: Some(machine.to_owned()),
-            address: None,
-            path,
-        });
-    }
-    if let Some((drv, p)) = s.split_once('/') {
-        if !id_re.is_match(drv) {
-            return Err(RpcError::bad_request(format!(
-                "Invalid driver id `{drv}` in env spec `{raw}`."
-            )));
-        }
-        return Ok(EnvSpec {
-            driver: drv.to_owned(),
-            machine: None,
-            address: None,
-            path: format!("/{p}"),
-        });
-    }
-    if id_re.is_match(s) {
-        return Ok(EnvSpec {
-            driver: s.to_owned(),
-            machine: None,
-            address: None,
-            path: "~".to_owned(),
-        });
-    }
-    Err(RpcError::bad_request(format!(
-        "Invalid environment specification `{raw}`."
-    )))
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HardRequirements {
-    pub driver: Option<String>,
-    pub mixins: Vec<String>,
-    pub cpu_count: u64,
-    pub memory: u64,
-    pub gpu_count: u64,
-    pub gpu_memory: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CandidateMachine {
-    pub driver: String,
+    /// What it is saved as, or "" for none saved.
     pub name: String,
+    /// Whether a role given none may fall to it.
     pub auto: bool,
-    pub cpu_count: u64,
-    pub memory: u64,
-    pub gpu_count: u64,
-    pub gpu_memory: u64,
-    pub mixins: Vec<String>,
+    /// What it was found to have once reached. What was not measured is None, and no role that
+    /// asks for it is placed there: its settings do not say, nor may it be taken for none.
+    pub has: Amounts,
+    /// The env mixins its driver grants, by their class names.
+    pub capabilities: Vec<String>,
 }
 
-/// Evaluate 3-layer placement (`REQ-DAEMON-011`, `REQ-DAEMON-012`, `REQ-DAEMON-013`, `INV-DAEMON-005`).
-pub fn resolve_placement(
-    settings_doc: &Value,
-    reqs: &HardRequirements,
-    explicit_override: Option<&str>,
-    soft_default_driver: Option<&str>,
-) -> Result<Value, RpcError> {
-    let machines = effective_machines(settings_doc);
-
-    // Layer 3: Explicit override takes precedence, strictly enforced against Layer 1 (no fallback).
-    if let Some(raw_spec) = explicit_override {
-        let spec = parse_env_spec(raw_spec)?;
-        if let Some(req_drv) = &reqs.driver
-            && req_drv != &spec.driver
-        {
-            return Err(RpcError::with_data(
-                400,
-                format!(
-                    "CapabilityMissing: role requires driver `{req_drv}`, got `{}`.",
-                    spec.driver
-                ),
-                json!({ "kind": "CapabilityMissing" }),
-            ));
-        }
-        if let Some(mname) = &spec.machine {
-            let entry = machines
-                .get(&spec.driver)
-                .and_then(|d| d.get(mname))
-                .ok_or_else(|| {
-                    RpcError::not_found(format!(
-                        "Machine `{}:{mname}` is not configured.",
-                        spec.driver
-                    ))
-                })?;
-            check_layer1_entry(&spec.driver, mname, entry, reqs)?;
-            return Ok(json!({
-                "driver": spec.driver,
-                "machine": mname,
-                "path": spec.path,
-                "layer": "explicit",
-            }));
-        }
-        return Ok(json!({
-            "driver": spec.driver,
-            "address": spec.address,
-            "path": spec.path,
-            "layer": "explicit",
-        }));
-    }
-
-    // Layer 2: Flow soft defaults & auto-selection restricted EXCLUSIVELY to `auto == true`.
-    let mut eligible: Vec<(String, String, Value)> = Vec::new();
-    for (drv, map) in &machines {
-        if let Some(req_drv) = &reqs.driver
-            && req_drv != drv
-        {
-            continue;
-        }
-        for (mname, mval) in map {
-            let is_auto = mval.get("auto").and_then(Value::as_bool).unwrap_or(false);
-            if !is_auto {
-                continue;
-            }
-            if check_layer1_entry(drv, mname, mval, reqs).is_ok() {
-                eligible.push((drv.clone(), mname.clone(), mval.clone()));
-            }
+impl Machine {
+    /// A machine as it is saved. Only an `auto` that is the boolean `true` opts it in.
+    pub fn saved(driver: &str, name: &str, entry: &Value) -> Self {
+        let said = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("");
+        let workdir = Some(said("workdir")).filter(|one| !one.is_empty());
+        Self {
+            spec: place(driver, name, workdir.unwrap_or("/")),
+            driver: driver.to_owned(),
+            name: name.to_owned(),
+            auto: entry.get("auto") == Some(&Value::Bool(true)),
+            ..Self::default()
         }
     }
 
-    // Prefer soft default driver when present among eligible `auto: true` candidates.
-    if let Some(pref) = soft_default_driver
-        && let Some((drv, mname, _)) = eligible.iter().find(|(d, _, _)| d == pref)
-    {
-        return Ok(json!({
-            "driver": drv,
-            "machine": mname,
-            "path": "~",
-            "layer": "auto",
-        }));
+    /// The spec a flow's own default comes to on it, or None where that names another: the
+    /// default is a driver, a machine, or a machine on a driver with a directory of its own.
+    fn named(&self, default: &str) -> Option<String> {
+        let (driver, name) = (&self.driver, &self.name);
+        let at = format!("{driver}@{name}");
+        if !name.is_empty() && default.starts_with(&format!("{at}/")) {
+            return Some(default.to_owned());
+        }
+        let is_machine = !name.is_empty()
+            && [name, &at, &format!("{driver}:{name}")].contains(&&default.to_owned());
+        (default == self.spec || default == driver || is_machine).then(|| self.spec.clone())
     }
-
-    if let Some((drv, mname, _)) = eligible.into_iter().next() {
-        return Ok(json!({
-            "driver": drv,
-            "machine": mname,
-            "path": "~",
-            "layer": "auto",
-        }));
-    }
-
-    // Local fallback only if no hard resource/driver constraints forbid local execution.
-    if reqs.driver.as_deref().unwrap_or("local") == "local"
-        && reqs.gpu_count == 0
-        && reqs.gpu_memory == 0
-    {
-        return Ok(json!({
-            "driver": "local",
-            "machine": null,
-            "path": ".",
-            "layer": "local",
-        }));
-    }
-
-    Err(RpcError::with_data(
-        400,
-        "ResourceUnmet: no eligible opt-in (`auto: true`) machine satisfies hard requirements.",
-        json!({ "kind": "ResourceUnmet" }),
-    ))
 }
 
-fn check_layer1_entry(
-    driver: &str,
-    name: &str,
-    entry: &Value,
-    reqs: &HardRequirements,
-) -> Result<(), RpcError> {
-    let cpu = entry.get("cpu_count").and_then(Value::as_u64).unwrap_or(0);
-    let mem = entry.get("memory").and_then(Value::as_u64).unwrap_or(0);
-    let gpus = entry.get("gpu_count").and_then(Value::as_u64).unwrap_or(0);
-    let gmem = entry.get("gpu_memory").and_then(Value::as_u64).unwrap_or(0);
+/// An agent a role may be filled by.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Nous {
+    /// As `-a` spells it after the role.
+    pub spec: String,
+    pub harness: String,
+    pub auto: bool,
+    pub is_default: bool,
+    /// The agent mixins its harness serves, by their class names.
+    pub capabilities: Vec<String>,
+    /// The modes of a reflective tool its harness takes.
+    pub reflective: Vec<Mode>,
+}
 
-    if reqs.gpu_count > 0 && gpus < reqs.gpu_count {
-        return Err(RpcError::with_data(
-            400,
-            format!(
-                "ResourceUnmet: machine `{driver}:{name}` has {gpus} GPUs, need {}.",
-                reqs.gpu_count
-            ),
-            json!({ "kind": "ResourceUnmet" }),
-        ));
+/// What fills a role, and what it was chosen by.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decision<'a, T> {
+    pub selected: &'a T,
+    /// As it is spelled: a flow's default may name a directory of its own on a machine.
+    pub spec: String,
+    /// 2 for one fallen to, 3 for one given.
+    pub layer: u8,
+    pub reason: String,
+}
+
+/// Refuses a machine lacking anything a role declares, before anything runs on it.
+pub fn holds_env(role: &EnvRole, machine: &Machine) -> Result<(), Failure> {
+    let (who, spec) = (&role.name, quoted(&machine.spec));
+    if let Some(driver) = role.driver.as_ref().filter(|one| **one != machine.driver) {
+        let has = &machine.driver;
+        let why = format!("{who}: requires driver {driver}, but {spec} uses {has}");
+        return Err(Failure::new("CapabilityMissing", why));
     }
-    if reqs.gpu_memory > 0 && gmem < reqs.gpu_memory {
-        return Err(RpcError::with_data(
-            400,
-            format!("ResourceUnmet: machine `{driver}:{name}` lacks required GPU memory."),
-            json!({ "kind": "ResourceUnmet" }),
-        ));
+    if let Some(names) = lacking(&role.capabilities, &machine.capabilities) {
+        let why = format!("{who}: requires {names}, which {spec} does not support");
+        return Err(Failure::new("CapabilityMissing", why));
     }
-    if reqs.cpu_count > 0 && cpu > 0 && cpu < reqs.cpu_count {
-        return Err(RpcError::with_data(
-            400,
-            format!("ResourceUnmet: machine `{driver}:{name}` lacks required CPUs."),
-            json!({ "kind": "ResourceUnmet" }),
-        ));
+    let asks = role.amounts.clone().unwrap_or_default();
+    let has = &machine.has;
+    for (asked, has, what) in [
+        (asks.cpu_count, has.cpu_count, "CPUs"),
+        (asks.memory, has.memory, "bytes of memory"),
+        (asks.gpu_count, has.gpu_count, "GPUs"),
+        (asks.gpu_memory, has.gpu_memory, "bytes of memory per GPU"),
+    ] {
+        let asked = asked.unwrap_or(0);
+        let why = match has {
+            _ if asked == 0 => continue,
+            Some(has) if has >= asked => continue,
+            Some(has) => format!("{who}: requires {asked} {what}, but {spec} has {has}"),
+            None => format!("{who}: requires {asked} {what}, and {spec} was not measured for them"),
+        };
+        return Err(Failure::new("ResourceUnmet", why));
     }
-    if reqs.memory > 0 && mem > 0 && mem < reqs.memory {
-        return Err(RpcError::with_data(
-            400,
-            format!("ResourceUnmet: machine `{driver}:{name}` lacks required memory."),
-            json!({ "kind": "ResourceUnmet" }),
-        ));
-    }
-    let _ = BTreeMap::<String, Value>::new();
     Ok(())
+}
+
+/// Refuses an agent whose harness lacks anything a role declares.
+pub fn holds_agent(role: &AgentRole, nous: &Nous) -> Result<(), Failure> {
+    let (who, spec, harness) = (&role.name, quoted(&nous.spec), &nous.harness);
+    if let Some(bound) = role.harness.as_ref().filter(|one| *one != harness) {
+        let why = format!("{who}: requires harness {bound}, but {spec} uses {harness}");
+        return Err(Failure::new("HarnessMismatch", why));
+    }
+    if let Some(names) = lacking(&role.capabilities, &nous.capabilities) {
+        let why = format!("{who}: requires {names}, which {harness} does not support");
+        return Err(Failure::new("CapabilityMissing", why));
+    }
+    match unserved(role, harness, &nous.reflective) {
+        Some(why) => Err(Failure::new("CapabilityMissing", format!("{who}: {why}"))),
+        None => Ok(()),
+    }
+}
+
+/// What of a role's reflective tools a harness cannot take, as what follows the role's name.
+pub fn unserved(role: &AgentRole, harness: &str, takes: &[Mode]) -> Option<String> {
+    let declares = |mode: Mode| role.tools.iter().any(|one| one.mode == mode);
+    if declares(Mode::Mcp) && !takes.contains(&Mode::Mcp) {
+        let instead = if takes.contains(&Mode::Cli) {
+            "; declare them mode='cli'"
+        } else {
+            ""
+        };
+        return Some(format!(
+            "declares mcp-mode tools, which {harness} cannot be handed{instead}"
+        ));
+    }
+    (declares(Mode::Cli) && !takes.contains(&Mode::Cli))
+        .then(|| format!("declares cli-mode tools, and {harness} has no shell to run them"))
+}
+
+fn lacking(declared: &[String], has: &[String]) -> Option<String> {
+    let missing = declared.iter().filter(|one| !has.contains(one));
+    let mut missing: Vec<&str> = missing.map(String::as_str).collect();
+    missing.sort_unstable();
+    missing.dedup();
+    (!missing.is_empty()).then(|| missing.join(", "))
+}
+
+/// The machine of `flow_env`, an environment role or a pool.
+///
+/// `given` is held to what the role declares and never replaced by another. Without one, only
+/// machines opted in are looked at: where none will do, why one lacked resources is said first.
+pub fn place_env<'a>(
+    role: &EnvRole,
+    machines: &'a [Machine],
+    given: Option<&'a Machine>,
+) -> Result<Decision<'a, Machine>, Failure> {
+    if let Some(given) = given {
+        return holds_env(role, given).map(|()| explicit(given, &given.spec));
+    }
+    falls_to(
+        machines.iter().filter(|one| one.auto),
+        |one| holds_env(role, one),
+        |one| one.named(role.default_env.as_deref()?),
+        |one| ("machine", &one.spec),
+    )
+    .unwrap_or_else(|| {
+        let who = &role.name;
+        let why = format!("{who}: no opt-in (auto=True) machine available for auto-selection");
+        Err(Failure::new("ResourceUnmet", why))
+    })
+}
+
+/// The agent of a role: `given` as [`place_env`] takes one, or the default nous or one opted in.
+pub fn place_agent<'a>(
+    role: &AgentRole,
+    all: &'a [Nous],
+    given: Option<&'a Nous>,
+) -> Result<Decision<'a, Nous>, Failure> {
+    if let Some(given) = given {
+        return holds_agent(role, given).map(|()| explicit(given, &given.spec));
+    }
+    falls_to(
+        all.iter().filter(|one| one.auto || one.is_default),
+        |one| holds_agent(role, one),
+        |one| role.default_agent.clone().filter(|said| *said == one.spec),
+        |one| ("nous", &one.spec),
+    )
+    .unwrap_or_else(|| {
+        let who = &role.name;
+        let why = format!("{who}: no default or opt-in nous available for auto-selection");
+        Err(Failure::new("CapabilityMissing", why))
+    })
+}
+
+fn explicit<'a, T>(selected: &'a T, spec: &str) -> Decision<'a, T> {
+    Decision {
+        selected,
+        spec: spec.to_owned(),
+        layer: 3,
+        reason: format!("explicit override {}", quoted(spec)),
+    }
+}
+
+/// The first that will do, one the flow's default names before any other; None out of none.
+fn falls_to<'a, T>(
+    all: impl Iterator<Item = &'a T>,
+    holds: impl Fn(&T) -> Result<(), Failure>,
+    by_default: impl Fn(&T) -> Option<String>,
+    said: impl Fn(&'a T) -> (&'static str, &'a String),
+) -> Option<Result<Decision<'a, T>, Failure>> {
+    let mut will_do = None;
+    let mut why: Option<Failure> = None;
+    for one in all {
+        match holds(one) {
+            Ok(()) => {
+                if let Some(spec) = by_default(one) {
+                    return Some(Ok(Decision {
+                        selected: one,
+                        layer: 2,
+                        reason: format!("flow default {}", quoted(&spec)),
+                        spec,
+                    }));
+                }
+                will_do = will_do.or(Some(one));
+            }
+            Err(error) => {
+                let is_first_of_resources = error.kind == "ResourceUnmet"
+                    && why.as_ref().is_some_and(|one| one.kind != "ResourceUnmet");
+                if why.is_none() || is_first_of_resources {
+                    why = Some(error);
+                }
+            }
+        }
+    }
+    let Some(selected) = will_do else {
+        return why.map(Err);
+    };
+    let (what, spec) = said(selected);
+    Some(Ok(Decision {
+        selected,
+        spec: spec.clone(),
+        layer: 2,
+        reason: format!("auto-selected opt-in {what} {}", quoted(spec)),
+    }))
+}
+
+/// Reads a `flow_env`: what `-e` takes after its role. None for an empty one, which gives none.
+pub fn read_flow_env(known: &dyn Known, given: &str) -> Result<Option<EnvSpec>, String> {
+    if given.is_empty() {
+        return Ok(None);
+    }
+    let read = parse_envs(known, &[format!("flow_env={given}")])?;
+    Ok(read.into_iter().next())
+}
+
+/// Refuses a `flow_env` on another driver than the one the flow is typed as.
+pub fn holds_flow_env(named: &str, role: &EnvRole, given: &EnvSpec) -> Result<(), String> {
+    match &role.driver {
+        Some(driver) if *driver != given.driver => Err(format!(
+            "{named}: flow_env is typed as {driver}'s own, and cannot be given a {} environment",
+            given.driver
+        )),
+        _ => Ok(()),
+    }
 }
