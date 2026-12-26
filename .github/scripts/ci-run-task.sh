@@ -255,8 +255,8 @@ task_pkg_coganchor_py() {
 # How many test executables of the daemon run at once, and which of them take the longest.
 SIDE_BY_SIDE=4
 LONGEST=(hmz-daemon/lib hmz-daemon/epic_backups hmz-daemon/envs hmz-daemon/epic_runs)
-# Those that need the machine for themselves.
-ALONE=()
+# Those that need the machine for themselves: one floods a client until 64 MiB wait for it, in a minute.
+ALONE=(hmz-daemon/many_hands)
 
 task_daemon_lint() {
   cargo fmt --check -p hmz-wire -p hmz-daemon
