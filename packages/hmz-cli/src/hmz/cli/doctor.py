@@ -325,6 +325,6 @@ def doctor(argv: list[str]) -> int:
             if "hint" in one:
                 print(f"       {one['hint']}")
 
-    if args.target and not reached:
+    if target != "local" and not reached:
         return UNREACHED
     return DONE if ok else REFUSED
