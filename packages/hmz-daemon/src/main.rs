@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use hmz_daemon::api::workspace;
+use hmz_daemon::lifecycle::telemetry;
 use hmz_daemon::places::Places;
 use hmz_daemon::{lifecycle, reach, runner, server};
 
@@ -109,9 +110,7 @@ fn runs<T>(does: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
     let threads = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let said = threads.block_on(does);
-    threads.shutdown_background();
-    said
+    telemetry::carried(threads, does)
 }
 
 fn main() -> ExitCode {

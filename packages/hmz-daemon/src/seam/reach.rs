@@ -166,6 +166,11 @@ pub trait Prices: Send + Sync {
     fn quote(&self, model: &str, tokens: &Tokens) -> Result<Quote, Failure>;
     /// What `session.open` hands a harness driver of the list.
     fn sheet(&self) -> Value;
+    /// These prices as they stand now, where there are any that may change: a session is priced by
+    /// the list its driver marks its requests by.
+    fn pinned(&self) -> Option<Arc<dyn Prices>> {
+        None
+    }
 }
 
 /// The coganchor controller of this machine.
