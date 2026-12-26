@@ -7,11 +7,10 @@ ignores() (
   export $shut
   git --no-optional-locks -c core.fsmonitor=false -C "$top" check-ignore -q -- "$1" 2>/dev/null
 )
-# No `.hmz` is cleaned, but one in a repository that is.
+# The `.hmz` at the top is left be, and that of the workspace, which is $under it.
+under=$(g rev-parse --show-prefix 2>/dev/null) || under=
 in_hmz() {
-  case /$1/ in */.hmz/*) ;; *) return 1 ;; esac
-  holds=/$1/; holds=${top%/}${holds%%/.hmz/*}
-  [ "$(root=$holds; g rev-parse --show-toplevel 2>/dev/null)" = "$top" ]
+  case $1/ in .hmz/* | "$under".hmz/*) ;; *) return 1 ;; esac
 }
 for at in "$@"; do
   case $at in "~") at=$HOME ;; "~/"*) at=$HOME/${at#"~/"} ;; esac

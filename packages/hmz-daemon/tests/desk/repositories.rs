@@ -471,6 +471,7 @@ async fn req_daemon_034_a_working_tree_is_one_place() {
         "nested",
         "sub/.hmz/own",
         "nested/.hmz/own",
+        "other/.hmz/own",
     ];
     for (n, at) in trees.iter().enumerate() {
         git(
@@ -491,6 +492,8 @@ async fn req_daemon_034_a_working_tree_is_one_place() {
         // Cleaning takes away a repository nothing has it leave be.
         ("work/nested", true),
         ("work/nested/.hmz/own", true),
+        // Nor is the `.hmz/` of a directory that is not the workspace's left be.
+        ("work/other/.hmz/own", true),
         ("work/.hmz/own/sub", false),
         ("work/sub/.hmz/own", false),
         ("work/ignored/tree", false),
