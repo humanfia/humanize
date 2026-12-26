@@ -238,6 +238,10 @@ def faked(
         there / "ssh.log",
     )
     (host.home / ".local" / "bin").mkdir(parents=True)
+    # Where `uv` puts a program: beside the Python it runs on, and linked to from there.
+    tool = host.home / ".local" / "share" / "uv" / "tools" / "hmz" / "bin"
+    tool.mkdir(parents=True)
+    (host.home / ".local" / "bin" / "hmz").symlink_to(tool / "hmz")
     host.humanize.mkdir()
     if shell is None:
         executable = login_shell(there / "login", profile=f"export PATH={os.defpath}")
@@ -260,9 +264,11 @@ def faked(
             ),
         ),
         (
-            host.home / ".local" / "bin" / "hmz",
+            tool / "hmz",
             _HMZ.format(python=sys.executable, path=daemons.path("$PATH")),
         ),
+        # A daemon started from a login shell there finds its Python by the `hmz` it has.
+        (tool / "python3", f'#!/bin/sh\nexec {sys.executable} "$@"\n'),
         (host.home / ".local" / "bin" / "uv", _UV),
         # Where macOS says a user's temporary directory is, which is this machine's own: its
         # daemon, running or not, is none of the machine's there.
