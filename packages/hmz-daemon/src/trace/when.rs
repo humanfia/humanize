@@ -70,8 +70,7 @@ pub async fn read(said: &[&str]) -> Result<Vec<Option<f64>>, String> {
     let python = python.map_err(|why| why.to_string())??.program;
     let why = |why: String| format!("{} does not read times: {why}.", python.display());
     let mut child = Command::new(&python)
-        .args(["-Pc", READS])
-        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .args(["-BPc", READS])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

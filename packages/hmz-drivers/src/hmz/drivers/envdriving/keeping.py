@@ -29,7 +29,8 @@ _PAUSES = (0.1, 0.5)
 #: How long trying so may take: a platform that does not answer is asked again later.
 _SOON = 5.0
 
-#: How long after one try the next is made from then on, the last of them ever again.
+#: How long after one try the next is made from then on, the last of them ever again. Once the
+#: owner is gone each is waited for once, and what is up after the last is left up.
 _LATER = (1.0, 5.0, 30.0, 60.0)
 
 
@@ -92,11 +93,7 @@ class Kept:
         why = await self._tried(held, _PAUSES, within=_SOON)
         if why is None:
             return
-        _log.error(
-            "the sandbox %s is still up, and is tried again: %s",
-            handle,
-            fault(why).message,
-        )
+        _still_up(held, why)
         later = chain(_LATER, repeat(_LATER[-1]))
         trying = asyncio.create_task(self._goes_on(held, later))
         self._trying.add(trying)
@@ -145,7 +142,7 @@ class Kept:
         return None
 
     async def closes_all(self) -> None:
-        """Takes down whatever is up, side by side."""
+        """Takes down whatever is up, side by side, or tells the log what stays up."""
         trying = list(self._trying)
         for one in trying:
             one.cancel()
@@ -160,8 +157,20 @@ class Kept:
         held.answers = 1  # Whoever was answered it is gone.
         why = await self._tried(held, _PAUSES, within=_SOON)
         if why is not None:
+            _still_up(held, why)
+            await asyncio.sleep(_LATER[0])
+            why = await self._tried(held, _LATER[1:])
+        if why is not None:
             # A driver may exit or give up here too, which is no reason to leave the others.
             _log.error("the sandbox %s is not closed", held.box.handle, exc_info=why)
+
+
+def _still_up(held: _Held, why: BaseException) -> None:
+    _log.error(
+        "the sandbox %s is still up, and is tried again: %s",
+        held.box.handle,
+        fault(why).message,
+    )
 
 
 def _is_cancelled() -> bool:
