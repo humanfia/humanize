@@ -19,6 +19,7 @@ def test_an_epic_is_found_by_how_it_went_its_flow_and_its_task() -> None:
 
     assert found(ran, "done", how="done", flow="ralph", text="fix")
     assert found(ran, "done", text="000z-ab")
+    assert found(ran, "done", text="RALPH")
     assert not found(ran, "done", how="failed")
     assert not found(ran, "done", flow="chat")
     assert not found(ran, "done", text="break")

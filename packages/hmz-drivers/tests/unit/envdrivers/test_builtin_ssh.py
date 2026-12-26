@@ -204,7 +204,7 @@ def config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Any]:
 
     def aliases(config: str | None = None) -> list[str]:
         asked.append(config)
-        return ["gpu", "box.lan", "my+host", "_", "-no"]
+        return ["gpu", "box.lan", "my+host", "_x", "_", "-no"]
 
     monkeypatch.setattr(sshconfig, "aliases", aliases)
     monkeypatch.setattr(sshconfig, "default", lambda: tmp_path / "own")
@@ -220,6 +220,7 @@ async def test_the_hosts_of_the_users_ssh_config_are_discovered_by_alias(
         ("gpu", "gpu", "imported", ""),
         ("box.lan", "box.lan", "imported", ""),
         ("my-host", "my+host", "imported", ""),
+        ("x", "_x", "imported", ""),
         ("", "_", "imported", ""),
     ]
     assert config == [None]

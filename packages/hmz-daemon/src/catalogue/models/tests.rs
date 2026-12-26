@@ -119,6 +119,12 @@ fn what_cannot_be_read_is_nothing() {
     let read = kept(&places, "codex", "");
     assert_eq!(read.models, [model("m", &["low", "3"], Some(true))]);
     assert_eq!(read.asked, "");
+    // Asked at what is no time: when that was is not known, and it is asked again.
+    let odd = r#"{"asked": "yesterday", "models": [{"name": "m", "efforts": []}]}"#;
+    std::fs::write(&at, odd).unwrap();
+    let read = kept(&places, "codex", "");
+    assert_eq!(read.models.len(), 1);
+    assert!(read.is_stale(SystemTime::now()));
 }
 
 #[test]

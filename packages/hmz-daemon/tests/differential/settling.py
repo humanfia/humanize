@@ -94,6 +94,8 @@ class _Settles:
         self._seen: dict[str, str] = {}
         self._counts: dict[str, int] = {}
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
+        # What the daemon calls it, which on a Mac is less than the whole.
+        self._own.append((socket.gethostname().partition(".")[0], "<host>"))
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
         # What each side runs on. The oracle may be a link to the one of another worktree.
@@ -157,6 +159,23 @@ class _Settles:
                 key = key.replace(name, f"{int(label[6:-1]):09}")
         return key
 
+    def _as_one_machine(self, stored: list[Any]) -> list[Any]:
+        """What several machines stored of one epic, in the order of the names it settles to.
+
+        They are told of by the machine's name, and this one's is another on each. Those that are
+        not are left as they are, to differ.
+        """
+        found: list[Any] = []
+        for _, some in itertools.groupby(
+            stored, lambda one: str(one.get("key", "")).rpartition("/")[2]
+        ):
+            told = list(some)
+            keys = [str(one.get("key", "")) for one in told]
+            if keys == sorted(keys):
+                told.sort(key=lambda one: self.text(str(one.get("key", ""))))
+            found += told
+        return found
+
     def value(self, said: Any, key: str = "") -> Any:
         match said:
             case dict() if key == "facts":
@@ -168,6 +187,8 @@ class _Settles:
                     for one in sorted(said, key=self._stands)
                 }
             case list():
+                if key == "epics":
+                    said = self._as_one_machine(said)
                 return [self.value(one, key) for one in said]
             case str() if key in {"worked", "lasting"} and _WORKED.fullmatch(said):
                 return "<lasting>"

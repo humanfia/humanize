@@ -205,6 +205,10 @@ async fn a_session_is_priced_by_the_list_it_was_opened_with() {
     };
     assert_eq!(quote(&*pinned), (5.0, true, Counting::Exact));
     assert_eq!(quote(&*kept.list), (8.0, false, Counting::Unknown));
+    // What was spent at no model in particular has no price.
+    let none = pinned.quote("", &tokens).unwrap();
+    let none = (none.dollars, none.complete, none.counting);
+    assert_eq!(none, (0.0, false, Counting::Unknown));
 }
 
 /// A price that is no number refuses every price, until its source says another or another

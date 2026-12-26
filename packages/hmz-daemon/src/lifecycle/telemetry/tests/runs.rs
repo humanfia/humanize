@@ -69,6 +69,9 @@ impl Going {
         let on = On::new().await;
         let root = tempfile::tempdir().unwrap();
         let places = Places::under(&root.path().canonicalize().unwrap());
+        let mut flows = Arc::into_inner(bench()).unwrap();
+        let rules = json!([{"path": "/secret", "access": "none"}, {"path": "b", "access": "read"}]);
+        flows.flows[0].agents[0].permission.granular = serde_json::from_value(rules).unwrap();
         let stage = Arc::new(Stage {
             loaded: Mutex::default(),
             may: Semaphore::new(Semaphore::MAX_PERMITS),
@@ -77,7 +80,7 @@ impl Going {
         });
         let engine = Arc::new(Asks(stage, Mutex::default()));
         let epics = crate::run::epic::Epics {
-            grounds: bench().grounds(&places),
+            grounds: Arc::new(flows).grounds(&places),
             engine: on.reports.watches(engine.clone()),
             readied: crate::run::readied::Readied::default(),
         };
@@ -186,10 +189,14 @@ impl crate::seam::agent::Watch for Hush {
     }
     fn said(&self, _: &Arc<dyn crate::seam::agent::AgentSession>, _: &Said) {}
     fn closed(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) {}
-    async fn waiting(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) -> Vec<String> {
+    async fn may_begin(
+        &self,
+        _: &Arc<dyn crate::seam::agent::AgentSession>,
+        _: bool,
+    ) -> Vec<String> {
         Vec::new()
     }
-    async fn may_begin(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) {}
+    fn given(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) {}
 }
 
 impl crate::seam::run::Told for Hush {
@@ -238,7 +245,7 @@ async fn an_epic_that_stands_still_is_reported() {
             "agents": [{
                 "flow": "team/one:F", "called": "coder", "cli": "claude", "model": "opus",
                 "effort": "high", "account": "work",
-                "may": "preset=workspace-write network=false rules=0", "skills": [],
+                "may": "preset=workspace-write network=false rules=2", "skills": [],
             }],
         })
     );

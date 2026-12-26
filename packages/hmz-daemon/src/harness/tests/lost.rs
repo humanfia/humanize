@@ -1,5 +1,8 @@
 //! Conversations whose process was lost, and which no other can take up.
 
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
+
 use super::*;
 
 const PLAIN: &str = "plain/m:high";
@@ -72,8 +75,11 @@ async fn req_hrndrv_028_a_conversation_its_cli_does_not_have_is_lost() {
     assert_eq!(failed.unwrap_err().lost, None);
     assert!(bench.turn(&session, "die").await.is_err());
     let written = bench.record.sessions().len();
+    lock(&bench.heard.lines).push("a line".into());
     for _ in 0..2 {
         let refused = bench.turn(&session, "echo b").await.unwrap_err();
+        // What was to go with it waits for a turn that somebody is given.
+        assert_eq!(*lock(&bench.heard.lines), ["a line"]);
         assert_eq!(refused.kind, "SessionError");
         assert_eq!(refused.message, gone(&session));
         assert!(refused.fields.get("lost").is_none());
@@ -196,13 +202,9 @@ async fn req_daemon_043_a_turn_with_nothing_tried_fails_where_its_conversation_i
         };
         std::fs::write(bench.package(at).join("sole"), "").unwrap();
         let pid = std::fs::read_to_string(bench.package(at).join("pid")).unwrap();
-        // SAFETY: a plain system call, of a process of this test.
-        assert_eq!(
-            unsafe { libc::kill(pid.parse().unwrap(), libc::SIGKILL) },
-            0
-        );
-        let process = Path::new("/proc").join(pid);
-        waited("end of the driver", || !process.exists()).await;
+        let pid = Pid::from_raw(pid.parse().unwrap());
+        kill(pid, Signal::SIGKILL).unwrap();
+        waited("end of the driver", || kill(pid, None).is_err()).await;
         let asked = || ["plain", "other"].map(|id| bench.prompts(id).len());
         let before = asked();
         // Which its owner knows once it can be asked nothing.

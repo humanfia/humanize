@@ -79,6 +79,11 @@ def _pattern(glob: str) -> re.Pattern[str]:
     out = ""
     at = 0
     while at < len(glob):
+        if glob.startswith("**/", at):
+            # No directory between is one of the ways: `docs/**/*.md` takes `docs/index.md`.
+            out += "(?:.*/)?"
+            at += 3
+            continue
         if glob.startswith("**", at):
             out += ".*"
             at += 2
@@ -214,6 +219,19 @@ def _unheld(files: set[Path], filters: list[re.Pattern[str]]) -> list[str]:
         f"protocol/{name}" for name in named if (ROOT / "protocol" / name).is_file()
     }
     return sorted(path for path in read if not any(f.fullmatch(path) for f in filters))
+
+
+def test_the_core_topic_runs_when_a_page_changed() -> None:
+    """`test_core_cli_reference.py` reads every page, and the README."""
+    filters = _filters()["integration-core"]
+    pages = [*(ROOT / "docs").rglob("*.md"), ROOT / "README.md"]
+    read = [
+        page.relative_to(ROOT).as_posix()
+        for page in pages
+        if "node_modules" not in page.parts
+    ]
+
+    assert [path for path in read if not any(f.fullmatch(path) for f in filters)] == []
 
 
 @pytest.mark.parametrize("topic", TOPICS)

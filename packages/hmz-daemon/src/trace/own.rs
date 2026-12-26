@@ -9,6 +9,7 @@ use tokio::process::{Child, Command};
 
 use super::processes::{Machine, Running, Table as _};
 use super::sampler::Roots;
+use crate::lifecycle::apart;
 use crate::session::lock;
 
 static OWN: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
@@ -34,6 +35,7 @@ impl Drop for Own {
 /// them, so that it is never taken for a program of a run.
 pub fn starts(command: &mut Command) -> io::Result<(Child, Option<Own>)> {
     let mut own = lock(&OWN);
+    apart(command.as_std_mut());
     let child = command.spawn()?;
     let pid = child.id().and_then(|one| i32::try_from(one).ok());
     own.extend(pid);

@@ -5,6 +5,7 @@ pub mod contract;
 pub mod drivers;
 pub mod flows;
 pub mod partial;
+pub mod processes;
 pub mod pythons;
 
 use std::collections::VecDeque;
@@ -92,7 +93,8 @@ impl IsolatedEnv {
             .env("XDG_CACHE_HOME", &self.cache)
             .env("XDG_RUNTIME_DIR", &self.runtime)
             .env("HOME", self.tmp.path())
-            .env("TMPDIR", self.tmp.path());
+            .env("TMPDIR", self.tmp.path())
+            .env("SHELL", double("login-shell"));
         c
     }
 
@@ -190,6 +192,34 @@ impl IsolatedEnv {
     }
 }
 
+impl Drop for IsolatedEnv {
+    fn drop(&mut self) {
+        // A runner outlives its daemon, for a next one that this home never has.
+        let hosts = std::fs::read_dir(self.runtime.join("hmz/hosts"));
+        for one in hosts.into_iter().flatten().flatten() {
+            let said = std::fs::read(one.path()).unwrap_or_default();
+            let said: Value = serde_json::from_slice(&said).unwrap_or_default();
+            let (pid, recorded) = (said["pid"].as_i64(), said["started"].as_f64());
+            if let (Some(pid), Some(recorded)) = (pid, recorded) {
+                ends_recorded(pid as i32, recorded);
+            }
+        }
+    }
+}
+
+/// Ends the process that wrote its pid down at a time, in epoch seconds, and its group. One of that
+/// pid that began later is another's, whom the pid was given to since.
+fn ends_recorded(pid: i32, recorded: f64) {
+    use hmz_daemon::trace::processes::{Machine, Table};
+    let mut there = Machine::default();
+    let is_of_then = there.one(pid).and_then(|one| there.about(&one));
+    // A system says when one began to the second.
+    if pid > 1 && is_of_then.is_some_and(|one| !one.ended && one.began <= recorded + 1.0) {
+        let pid = nix::unistd::Pid::from_raw(pid);
+        let _ = nix::sys::signal::killpg(pid, nix::sys::signal::Signal::SIGKILL);
+    }
+}
+
 pub struct DaemonGuard(pub Child);
 
 impl DaemonGuard {
@@ -240,7 +270,19 @@ impl DaemonGuard {
     }
 }
 
+/// What the system says a process does: where each of its threads is.
+#[cfg(target_os = "macos")]
+fn doing(pid: u32) -> String {
+    let mut asks = Command::new("/usr/bin/sample");
+    let asks = asks.args([&pid.to_string(), "1", "-file", "/dev/stdout"]);
+    asks.output().map_or_else(
+        |why| why.to_string(),
+        |said| String::from_utf8_lossy(&said.stdout).into_owned(),
+    )
+}
+
 /// What the system says a process does: the signals it heeds, and what each thread waits in.
+#[cfg(target_os = "linux")]
 fn doing(pid: u32) -> String {
     let at = PathBuf::from(format!("/proc/{pid}"));
     let status = std::fs::read_to_string(at.join("status")).unwrap_or_default();
@@ -270,7 +312,7 @@ impl Drop for DaemonGuard {
 }
 
 /// Which process listens at a socket, if any does.
-fn listener(at: &Path) -> Option<u32> {
+pub fn listener(at: &Path) -> Option<u32> {
     use nix::sys::socket::{getsockopt, sockopt};
     let reached = UnixStream::connect(at).ok()?;
     #[cfg(target_os = "linux")]

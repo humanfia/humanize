@@ -52,7 +52,8 @@ pub use checked::Tree;
 pub use declares::Declaring;
 pub use loading::Epics;
 pub use ready::{Printed, Ready};
-pub use workers::Workers;
+pub use socket::left as sockets_left;
+pub use workers::{DAEMON, Workers};
 
 #[cfg(test)]
 mod tests;

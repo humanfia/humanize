@@ -115,28 +115,23 @@ impl Talk {
     /// if it was.
     async fn round(&self, flight: &Flight, ask: &mut Ask) -> Result<String, Failure> {
         self.unsays();
-        // A command of the harness is only its own line.
-        if !ask.native {
-            let (cut, me) = (flight.cut(), self.me());
-            // Cut off while it waits, it takes none: a line taken then would reach no agent.
-            let words = tokio::select! {
-                biased;
-                () = cut.cancelled() => Vec::new(),
-                words = self.opening.watch.waiting(&me) => words,
-            };
-            for one in words {
-                ask.prompt = format!("{}\n\n{one}", ask.prompt);
-            }
-        }
         let (cut, me) = (flight.cut(), self.me());
-        // One cut off meanwhile goes on without: no agent is given it.
-        tokio::select! {
+        // A command of the harness is only its own line.
+        let takes = !ask.native;
+        // Cut off while it waits, it goes on without: no agent is given it, nor any line.
+        let words = tokio::select! {
             biased;
-            () = cut.cancelled() => {}
-            () = self.opening.watch.may_begin(&me) => {}
+            () = cut.cancelled() => Vec::new(),
+            words = self.opening.watch.may_begin(&me, takes) => words,
+        };
+        let own = ask.prompt.len();
+        for one in words {
+            ask.prompt = format!("{}\n\n{one}", ask.prompt);
         }
         self.tells("begins", ask.prompt.clone());
         let landed = self.walked(flight, ask).await;
+        // What no agent was given waits again as it ends, for whichever turn is next.
+        ask.prompt.truncate(own);
         let cut = flight.why();
         let ended = match landed {
             Ok((landed, turn_id)) => {

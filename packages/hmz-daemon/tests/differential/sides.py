@@ -7,20 +7,20 @@ import itertools
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
 import struct
 import subprocess
 import sys
-import tempfile
 import time
 from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 REPO = Path(__file__).resolve().parents[4]
 ORACLE = REPO / "target/oracle"
@@ -30,6 +30,9 @@ HAS_PYTHON = PYTHON.exists()
 #: Where every home is made: out of the temporary directory, which an agent's fence lets it write
 #: and Humanize's own directories may not be in, and short, for the sockets under it.
 HOMES = Path(os.environ.get("HMZ_TEST_HOMES", Path.home() / ".cache/hd"))
+#: How long the path of a home is wherever it is made: as those the goldens were recorded in, for
+#: the sizes of the links and traces that name it.
+LONG = 31
 SIDES = ("python", "rust")
 
 #: Messages of a subscription that say how things now stand, each in place of the last: how many
@@ -71,8 +74,54 @@ def listener(at: Path) -> int | None:
             reached.connect(str(at))
         except OSError:
             return None
+        if sys.platform == "darwin":
+            # `SOL_LOCAL` and `LOCAL_PEERPID`, which Python does not name.
+            return reached.getsockopt(0, 2)
         said = reached.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
         return struct.unpack("3i", said)[0]
+
+
+def environments() -> Iterator[tuple[int, list[bytes]]]:
+    """The variables every process of whoever runs this was started with, by its pid.
+
+    A Mac tells it of no program of its own, and with the arguments before it.
+    """
+    if sys.platform == "darwin":
+        said = subprocess.run(
+            ["ps", "-AEww", "-o", "pid=", "-o", "command="],
+            check=True,
+            capture_output=True,
+        )
+        for line in said.stdout.splitlines():
+            pid, _, rest = line.strip().partition(b" ")
+            yield int(pid), rest.split(b" ")
+        return
+    for one in Path("/proc").glob("[0-9]*/environ"):
+        with contextlib.suppress(OSError):
+            yield int(one.parent.name), one.read_bytes().split(b"\0")
+
+
+def programs() -> dict[int, tuple[int, list[str]]]:
+    """The parent and the command line of every process, by its pid."""
+    if sys.platform == "darwin":
+        said = subprocess.run(
+            ["ps", "-Aww", "-o", "pid=", "-o", "ppid=", "-o", "args="],
+            check=True,
+            capture_output=True,
+        )
+        lines = said.stdout.decode(errors="replace").splitlines()
+        rows = (line.split(maxsplit=2) for line in lines)
+        return {
+            int(pid): (int(above), " ".join(rest).split(" "))
+            for pid, above, *rest in rows
+        }
+    found = {}
+    for one in Path("/proc").glob("[0-9]*"):
+        with contextlib.suppress(OSError):
+            words = (one / "cmdline").read_bytes().decode(errors="replace").split("\0")
+            above = (one / "stat").read_text().rpartition(")")[2].split()[1]
+            found[int(one.name)] = int(above), words
+    return found
 
 
 class Elsewhere(Exception):  # noqa: N818 -- nothing failed
@@ -189,7 +238,7 @@ class Side:
     def __init__(self, side: str) -> None:
         self.side = side
         HOMES.mkdir(parents=True, exist_ok=True)
-        self.root = Path(tempfile.mkdtemp(prefix="", dir=HOMES)).resolve()
+        self.root = self._made(HOMES.resolve())
         self.home, self.project = self.root / "home", self.root / "project"
         self.config, self.data = self.root / "config", self.root / "data"
         self.runtime, self.bin = self.root / "run", self.root / "bin"
@@ -237,6 +286,16 @@ class Side:
             ),
         }
 
+    @staticmethod
+    def _made(above: Path) -> Path:
+        """A directory of nobody else's, of a path :data:`LONG` where `above` leaves room."""
+        letters = max(4, LONG - len(str(above)) - 1)
+        while True:
+            at = above / secrets.token_hex(letters)[:letters]
+            with contextlib.suppress(FileExistsError):
+                at.mkdir(mode=0o700)
+                return at
+
     def __enter__(self) -> Self:
         return self
 
@@ -262,10 +321,10 @@ class Side:
         """The process groups of everything still running in this home."""
         mine = f"XDG_RUNTIME_DIR={self.runtime}".encode()
         found = set()
-        for one in Path("/proc").glob("[0-9]*/environ"):
-            with contextlib.suppress(OSError):
-                if mine in one.read_bytes().split(b"\0"):
-                    found.add(os.getpgid(int(one.parent.name)))
+        for pid, said in environments():
+            if mine in said:
+                with contextlib.suppress(OSError):
+                    found.add(os.getpgid(pid))
         return found - {os.getpgid(0)}
 
     # What a case sets up before it starts the daemon.

@@ -61,6 +61,15 @@ fn a_flow_brings_its_own_skills_and_those_it_names() {
     fs::remove_dir_all(&theirs.0).unwrap();
     assert_eq!(of(&[format!("{url}#x")]).unwrap().len(), 3);
     of(&["file:///nowhere/skills".to_owned()]).unwrap_err();
+    // One kept elsewhere in the flow is the flow's.
+    skill(&at.join("more"), "shared");
+    std::os::unix::fs::symlink("../more/skills/shared", at.join("skills/shared")).unwrap();
+    let every = [
+        ("a", "this flow"),
+        ("b", "this flow"),
+        ("shared", "this flow"),
+    ];
+    assert_eq!(told(&of(&[]).unwrap()), every);
 }
 
 #[test]

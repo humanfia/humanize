@@ -107,7 +107,7 @@ impl Doing {
     /// Waits until a session's next turn may begin.
     pub async fn may_begin(&self, session: &Arc<dyn AgentSession>) {
         let told = self.told().unwrap();
-        told.may_begin(session).await;
+        told.may_begin(session, true).await;
     }
 
     /// Has a session begin a turn, or end one.

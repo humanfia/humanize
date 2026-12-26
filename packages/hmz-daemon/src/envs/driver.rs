@@ -99,9 +99,9 @@ impl Env {
 
     /// The machine, once what was given up here, or where this is derived from, is dead: whoever
     /// gives up a command and goes on finds it gone, as where giving up is waiting for that. Not
-    /// what was given up in another environment of the machine, which holds up nobody here.
+    /// what was given up in another environment of the machine, which holds up nobody here. So it is
+    /// where this is being closed, before that is said.
     async fn ready(&self) -> Result<&Arc<dyn Machine>, Failure> {
-        self.open()?;
         for one in &self.asked {
             one.buries().await;
         }

@@ -117,6 +117,8 @@ def test_a_harness_is_here_where_the_machine_cannot_fence(
     host: Host, asking: Asking, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """REQ-FLOW-004: a session held to nothing is driven there all the same."""
+    # The machine this is on can, which a Mac cannot.
+    monkeypatch.setattr("hmz.coganchor.fence.landlocked", always(said=True))
     monkeypatch.setattr("hmz.coganchor.check", always({}))
     monkeypatch.setattr("hmz.coganchor.paths.hello_fences", always(said=False))
 

@@ -127,7 +127,7 @@ impl Worker {
             () = workers.over() => return Err(over()),
             launch = launch(flow, workspace) => launch?,
         };
-        let socket = Socket::open(&places.machine, talk.clone(), dispatch);
+        let socket = Socket::open(&places.machine, &workers.whose, talk.clone(), dispatch);
         let socket = socket.map_err(|why| {
             unstarted(format!(
                 "The socket of the flow's worker cannot be made: {why}"

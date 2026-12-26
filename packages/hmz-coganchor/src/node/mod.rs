@@ -10,5 +10,6 @@ mod flow_callback;
 mod flow_fence;
 pub mod http;
 pub mod ops;
+mod queue;
 pub mod relay;
 pub mod wiring;

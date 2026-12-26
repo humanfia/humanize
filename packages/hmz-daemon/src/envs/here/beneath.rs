@@ -12,10 +12,12 @@ use nix::sys::stat::{Mode, SFlag, fstatat, mkdirat};
 
 use crate::envs::paths;
 
-/// How a directory on the way is opened: to search it, which on macOS takes reading it too.
+/// How a directory on the way is opened: to search it, which it may allow without being read.
 #[cfg(target_os = "linux")]
 const SEARCHING: OFlag = OFlag::O_PATH;
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_vendor = "apple")]
+const SEARCHING: OFlag = OFlag::from_bits_retain(libc::O_SEARCH);
+#[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
 const SEARCHING: OFlag = OFlag::O_RDONLY;
 
 /// How many links one walk may follow, as the kernel counts them.
