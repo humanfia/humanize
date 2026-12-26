@@ -1,0 +1,274 @@
+//! The socket and the lines over it: who is let in, what one connection carries, what is handed
+//! out and given up.
+
+use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
+
+use proptest::prelude::*;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::bench::{Bench, Wire, agent, env};
+use crate::seam::fake::{FakeAgent, Takes};
+use crate::seam::run::Outcome;
+
+fn done(value: Value) -> Outcome {
+    Outcome::Done(value)
+}
+
+/// REQ-FLOW-014.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_holder_of_the_token_is_answered() {
+    let bench = Bench::new(json!({}));
+    let ran = bench.runs(|wire: Wire| async move {
+        let socket = wire.socket();
+        let mode = std::fs::metadata(&socket).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert!(
+            socket
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("flow-")
+        );
+        let mut wrong = wire.connects(Some("not it")).await;
+        assert_eq!(wrong.hears().await, None);
+        Ok(json!({"value": null}))
+    });
+    assert_eq!(ran.await.unwrap(), done(Value::Null));
+}
+
+/// REQ-FLOW-014, REQ-FLOW-017.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_given_up_is_answered_so_and_its_id_is_no_other_calls() {
+    let bench = Bench::with(
+        json!({"agents": [agent("worker", json!({"capabilities": ["SteeringAgentMixin"]}))]}),
+        FakeAgent::serving("Fake1", &["steering"], [Takes::Waits]),
+    );
+    let spec = bench.launch.spec.clone();
+    let (agents, told) = (bench.agent.clone(), bench.told.clone());
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let agent = &call["agents"]["worker"]["agent"];
+        let session = wire.call("session.open", json!({"agent": agent})).await?;
+        let turn = |prompt: &str| {
+            json!({
+                "agent": agent, "session": session["session"], "prompt": prompt,
+                "default_env": call["default_env"]["env"],
+            })
+        };
+        let (gave_up, ()) = tokio::join!(wire.calls("one", "agent.run", turn("wait")), async {
+            while agents.asked().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            wire.cancels("one").await;
+        });
+        let why = gave_up.unwrap_err();
+        assert_eq!((why.code, why.kind()), (-32800, "Cancelled"));
+        while !told.all().iter().any(|one| one.0 == "ends") {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // One answered already changes nothing; one that comes first is answered as it arrives.
+        wire.cancels("one").await;
+        wire.cancels("two").await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let why = wire
+            .calls("two", "agent.run", turn("never"))
+            .await
+            .unwrap_err();
+        assert_eq!(why.kind(), "Cancelled");
+        assert_eq!(wire.call("agent.run", turn("goes")).await?["text"], "goes");
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let prompts: Vec<_> = bench.agent.asked().into_iter().map(|one| one.1).collect();
+    assert_eq!(prompts, ["wait", "goes"]);
+}
+
+/// REQ-FLOW-015.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_handed_out_is_answered_once() {
+    let bench = Bench::new(json!({}));
+    let ran = bench.runs(|wire: Wire| async move {
+        let mut line = wire.connects(None).await;
+        let twice = json!({"protocol": "1", "wait": 0});
+        let why = line.asks("t", "worker.take", twice).await.unwrap_err();
+        assert_eq!((why.code, why.kind()), (-32600, "InvalidRequest"));
+        let longest = json!({"protocol": "1", "wait": 61});
+        let why = line.asks("u", "worker.take", longest).await.unwrap_err();
+        assert_eq!(why.kind(), "InvalidParams");
+        for id in ["d99", ""] {
+            let done = wire.call("worker.done", json!({"id": id, "result": {}}));
+            assert_eq!(done.await.unwrap_err().kind(), "NotFound");
+        }
+        let why = wire.call("no.such", json!({})).await.unwrap_err();
+        assert_eq!((why.code, why.kind()), (-32601, "MethodNotFound"));
+        let why = wire
+            .call("call.end", json!({"call": "c0"}))
+            .await
+            .unwrap_err();
+        assert_eq!((why.code, why.kind()), (-32602, "InvalidParams"));
+        Ok(json!({"value": [1, 2]}))
+    });
+    assert_eq!(ran.await.unwrap(), done(json!([1, 2])));
+}
+
+/// REQ-FLOW-018, INV-FLOW-006, INV-FLOW-009.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_too_long_closes_its_connection_and_a_blob_carries_what_no_line_does() {
+    let bench = Bench::new(json!({
+        "envs": [env("files", &["FilesEnvMixin"], json!({}))],
+    }));
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let mut line = wire.connects(None).await;
+        let long = json!({"path": "x".repeat(70_000)}).to_string();
+        line.says(&long).await.unwrap();
+        let said = line.hears().await.unwrap();
+        assert_eq!(
+            (&said["error"]["code"], said.get("id")),
+            (&json!(413), None)
+        );
+        assert_eq!(line.hears().await, None);
+
+        let call = wire.begins(&spec).await?;
+        let env = &call["envs"]["files"]["env"];
+        let whole: Vec<u8> = (0..200_000u32).map(|one| (one % 251) as u8).collect();
+        let sha256 = hex::encode(Sha256::digest(&whole));
+        let made = json!({"size": whole.len(), "sha256": sha256});
+        let blob = wire.call("blob.create", made).await?["id"].clone();
+        for (at, some) in whole.chunks(32_000).enumerate() {
+            use base64::Engine as _;
+            let data = base64::engine::general_purpose::STANDARD.encode(some);
+            let piece = json!({"blob": blob, "offset": at * 32_000, "data": data});
+            wire.call("blob.write", piece).await?;
+        }
+        let data = json!({"$blob": {"id": blob, "size": whole.len(), "sha256": sha256}});
+        let write = json!({"env": env, "path": "big", "data": data});
+        wire.call("env.write", write).await?;
+        let read = json!({"env": env, "path": "big"});
+        let read = wire.call("env.read", read).await?;
+        assert_eq!(read["data"]["$blob"]["size"], 200_000);
+        assert_eq!(read["data"]["$blob"]["sha256"], json!(sha256));
+        wire.call("blob.close", json!({"blob": blob})).await?;
+        let why = wire.call("blob.read", json!({"blob": blob, "offset": 0, "length": 1}));
+        assert_eq!(why.await.unwrap_err().kind(), "NotFound");
+        Ok(json!({"value": "y".repeat(100)}))
+    });
+    ran.await.unwrap();
+}
+
+/// REQ-FLOW-016: `stop` waits for whatever was handed out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_is_told_to_stop_once_it_answered_all_it_was_handed() {
+    let talk = crate::flow::talk::Talk::new();
+    let waiting = talk.starts(hmz_wire::flow::WorkerCall::FlowDescribe(
+        hmz_wire::flow::FlowDescribeParams {
+            at: "/flow".into(),
+            entry: "FLOW".into(),
+        },
+    ));
+    let (nobody, speaker) = (Nobody, crate::flow::talk::Speaker::default());
+    let asks = async |id: &str, method: &str, params: Value| {
+        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        let said = talk
+            .answer(line.to_string().as_bytes(), &speaker, &nobody)
+            .await;
+        serde_json::from_slice::<Value>(&said.unwrap()).unwrap()
+    };
+    let take = json!({"protocol": "1", "wait": 0});
+    let taken = asks("1", "worker.take", take.clone()).await;
+    let handed = taken["result"]["calls"][0]["id"].clone();
+    assert_eq!(handed, json!(waiting.id));
+    talk.stops();
+    let taken = asks("2", "worker.take", take.clone()).await;
+    assert_eq!(taken["result"], json!({"calls": [], "stop": false}));
+    let done = json!({"id": handed, "result": {}});
+    let said = asks("3", "worker.done", done.clone()).await;
+    assert_eq!(said["result"], json!({}));
+    assert_eq!(asks("4", "worker.done", done).await["error"]["code"], 404);
+    let taken = asks("5", "worker.take", take).await;
+    assert_eq!(taken["result"], json!({"calls": [], "stop": true}));
+    assert!(talk.is_over());
+}
+
+struct Nobody;
+
+#[async_trait::async_trait]
+impl crate::flow::talk::Dispatch for Nobody {
+    async fn call(
+        &self,
+        _: &hmz_wire::flow::RequestId,
+        method: &str,
+        params: Value,
+        _: &crate::flow::talk::Speaker,
+    ) -> Result<Value, hmz_wire::Fault> {
+        assert_eq!(method, "echo");
+        Ok(params)
+    }
+}
+
+/// A text as it came, or read back piece by piece from the blob that stands for it.
+async fn redeems(
+    talk: &crate::flow::talk::Talk,
+    speaker: &crate::flow::talk::Speaker,
+    said: &Value,
+) -> String {
+    use base64::Engine as _;
+    let Some(blob) = said.get("$blob") else {
+        return said.as_str().unwrap().to_owned();
+    };
+    let size = blob["size"].as_u64().unwrap();
+    let mut whole = Vec::new();
+    while (whole.len() as u64) < size {
+        let length = (size - whole.len() as u64).min(32_768);
+        let params = json!({"blob": blob["id"], "offset": whole.len(), "length": length});
+        let line = json!({"jsonrpc": "2.0", "id": "r", "method": "blob.read", "params": params});
+        let line = line.to_string();
+        let said = talk.answer(line.as_bytes(), speaker, &Nobody).await;
+        let said: Value = serde_json::from_slice(&said.unwrap()).unwrap();
+        let data = said["result"]["data"].as_str().expect("a piece");
+        whole.extend(
+            base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .unwrap(),
+        );
+    }
+    // Of a place the contract states no shape of, it is the JSON of what was there.
+    serde_json::from_slice(&whole).unwrap()
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    /// INV-FLOW-006: whatever comes, a line answered is at most 65536 bytes, and whole JSON.
+    #[test]
+    fn no_line_answered_is_longer_than_one_may_be(
+        id in "\\PC{0,64}",
+        method in prop_oneof![Just("env.read".to_owned()), "\\PC{0,40}"],
+        text in "(?s).{0,2000}",
+        times in 1usize..40,
+    ) {
+        let text = text.repeat(times);
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let talk = crate::flow::talk::Talk::new();
+            let line = json!({
+                "jsonrpc": "2.0", "id": id, "method": "echo", "params": {"text": text},
+            });
+            let speaker = crate::flow::talk::Speaker::default();
+            let said = talk.answer(line.to_string().as_bytes(), &speaker, &Nobody).await;
+            let said = said.unwrap();
+            assert!(said.len() <= 65536, "{}", said.len());
+            assert_eq!(said.last(), Some(&b'\n'));
+            let said: Value = serde_json::from_slice(&said).unwrap();
+            if let Some(result) = said.get("result") {
+                let whole = redeems(&talk, &speaker, &result["text"]).await;
+                assert!(whole == text, "{} bytes are not the {} said", whole.len(), text.len());
+            }
+            let junk = talk.answer(format!("{method}{text}").as_bytes(), &speaker, &Nobody).await;
+            assert!(junk.is_none_or(|one| one.len() <= 65536));
+        });
+    }
+}
