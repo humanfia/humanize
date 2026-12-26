@@ -398,10 +398,11 @@ fn req_daemon_026_a_killed_runner_leaves_no_socket() {
     let machine = home.places().machine;
     let (dies, its) = flowing(&home, "");
     let (goes, others) = flowing(&home, "exec:0a");
-    // As the runner's own but for its last digits, which it did not take.
+    // As the runner's own but for its last digit, whichever that is.
     let own = its.strip_suffix(".sock").unwrap();
-    let like = |last: &str| format!("{}{last}.sock", &own[..own.len() - last.len()]);
-    let [file, link, dir] = ["f0", "f1", "f2"].map(like);
+    let like = |last: char| format!("{}{last}.sock", &own[..own.len() - 1]);
+    let mut other = "0123".chars().filter(|one| !own.ends_with(*one));
+    let [file, link, dir] = std::array::from_fn(|_| like(other.next().unwrap()));
     let nobodys = "flow-0123456789ab.sock".to_owned();
     std::fs::write(machine.join(&file), "").unwrap();
     std::os::unix::fs::symlink(machine.join(&nobodys), machine.join(&link)).unwrap();

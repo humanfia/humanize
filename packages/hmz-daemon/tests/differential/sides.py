@@ -310,11 +310,6 @@ class Side:
         self._sessions: list[Session] = []
         self._daemon: subprocess.Popen[bytes] | None = None
         self._confined = True
-        if sys.platform == "darwin":
-            # A login shell there has the system's own programs before any other, and so before
-            # what a case puts in their place.
-            for one in (".profile", ".zprofile"):
-                (self.home / one).write_text(f'PATH="{self.bin}:$PATH"\n')
         self.env = {
             "HOME": str(self.home),
             "PATH": f"{self.bin}:/usr/bin:/bin",
@@ -331,6 +326,15 @@ class Side:
                 ("http_proxy", "https_proxy", "all_proxy"), "http://127.0.0.1:9"
             ),
         }
+        if sys.platform == "darwin":
+            # A login shell there has the system's own programs before any other, and so before
+            # what a case puts in their place. This one leaves what the daemon asks it as it was.
+            shell = self.root / "shell"
+            shell.write_text(
+                '#!/bin/sh\n[ "$1" = -ilc ] && exec /bin/sh -c "$2"\nexec /bin/bash "$@"\n'
+            )
+            shell.chmod(0o755)
+            self.env["SHELL"] = str(shell)
 
     @staticmethod
     def _made(above: Path) -> Path:
