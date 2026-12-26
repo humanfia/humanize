@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
     from sides import Side
 
-__all__ = ["Case", "Meant", "case", "every", "puts"]
+__all__ = ["Case", "Meant", "case", "every", "puts", "why_ended"]
 
 #: Why something differs, and what the right side then says: a pattern of the whole of it, which
 #: anything but text is held to as JSON, or what makes it of what the left side says.
@@ -42,6 +42,17 @@ def puts(*changes: tuple[str, str]) -> Callable[[Any], object]:
         return said
 
     return made
+
+
+def why_ended(stamp: int, why: str, what: str = "epic") -> dict[str, Meant]:
+    """That why an epic or a chat ended is in its `host.log`, which Python has nothing in."""
+
+    def made(said: Any) -> object:
+        text = f"hmz-daemon: the {what} ended {why}\n"
+        return {"mode": "0o600", "text": text} if said == "<absent>" else None
+
+    at = rf"/files/data/hmz/{what}s/<root>-project/<stamp {stamp}>/host\.log"
+    return {at: ("its record has the class alone: why is kept beside it", made)}
 
 
 @dataclass(frozen=True)
