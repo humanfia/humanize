@@ -49,6 +49,7 @@ def controller(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> mock.MagicMoc
     client = mock.MagicMock()
     client.__enter__.return_value = client
     client.__exit__.return_value = None
+    client.standing = ""
     client.harnesses.skills.return_value = [
         types.SimpleNamespace(name="claude", installed=True),
         types.SimpleNamespace(name="codex", installed=False),
@@ -104,6 +105,113 @@ def test_doctor_modifies_no_files(
     controller.harnesses.skills.assert_called_once()
     assert [one.name for one in tmp_path.rglob("*")] == ["run"]
     assert said["storage"]["status"] == "ok"
+
+
+@pytest.mark.usefixtures("controller")
+def test_doctor_says_which_storage_directories_are_not_there(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    storage = _checks(capsys)["storage"]["summary"]
+    assert "can be used" not in storage
+    assert "not there yet: config, data, state, machine" in storage
+
+    (tmp_path / "data" / "hmz").mkdir(parents=True)
+    storage = _checks(capsys)["storage"]["summary"]
+    assert "data directory can be used" in storage
+    assert "not there yet: config, state, machine" in storage
+
+
+@pytest.mark.usefixtures("controller")
+def test_doctor_says_that_it_did_not_look_at_the_cache(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Its page names the cache directory, which `effects.yaml` keeps it from."""
+    assert "cache not looked at" in _checks(capsys)["storage"]["summary"]
+
+
+@pytest.mark.usefixtures("controller")
+@pytest.mark.skipif(os.getuid() == 0, reason="root may write anywhere")
+def test_doctor_fails_a_machine_directory_that_cannot_be_made(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "run").chmod(0o500)
+    try:
+        storage = _checks(capsys, status=1)["storage"]
+    finally:
+        (tmp_path / "run").chmod(0o700)
+    assert storage["status"] == "fail"
+    assert f"{tmp_path / 'run' / 'hmz'} cannot be made" in storage["summary"]
+
+
+@pytest.mark.usefixtures("controller")
+@pytest.mark.skipif(os.getuid() == 0, reason="root may look anywhere")
+@pytest.mark.parametrize("mode", [0o600, 0o000])
+def test_doctor_reports_a_machine_directory_that_cannot_be_looked_in(
+    mode: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    at = tmp_path / "run" / "hmz"
+    at.mkdir(mode=0o700)
+    at.chmod(mode)
+    try:
+        said = _checks(capsys, status=1)
+    finally:
+        at.chmod(0o700)
+    assert said["storage"]["status"] == said["sockets"]["status"] == "fail"
+    assert str(at) in said["sockets"]["summary"]
+
+
+@pytest.mark.usefixtures("controller")
+@pytest.mark.parametrize("key", ["connector", "coganchor"])
+def test_doctor_takes_a_program_of_a_user_there_is_none_of_for_none(
+    key: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    at = tmp_path / "config" / "hmz" / "settings.toml"
+    at.parent.mkdir(parents=True)
+    at.write_text(f'{key} = "~nosuchuser/x"\n')
+    said = _checks(capsys)
+    assert "nosuchuser" not in said[f"{key}s" if key == "connector" else key]["summary"]
+
+
+@pytest.mark.usefixtures("controller")
+def test_doctor_finds_the_coganchor_that_agents_are_run_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The one the setting names, else the wheel's for this machine; never one on `PATH`."""
+    import importlib.util
+    import platform
+
+    finds = importlib.util.find_spec
+
+    def found(name: str) -> object:
+        if name == "hmz.coganchor":
+            held = [str(tmp_path / "wheel")]
+            return types.SimpleNamespace(submodule_search_locations=held)
+        return finds(name)
+
+    monkeypatch.setattr(importlib.util, "find_spec", found)
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    monkeypatch.setattr("hmz.cli._internal.reach.coganchor._target", lambda: None)
+    other = tmp_path / "path" / "coganchor"
+    other.parent.mkdir()
+    other.write_text("#!/bin/sh\n")
+    other.chmod(0o755)
+    monkeypatch.setenv("PATH", str(other.parent))
+    missing = _checks(capsys)["coganchor"]
+    assert missing["status"] == "warn"
+    assert "no coganchor is built for this machine" in missing["summary"]
+
+    monkeypatch.setenv("PATH", str(tmp_path / "nowhere"))
+    built = tmp_path / "wheel" / "bin" / "linux-aarch64" / "coganchor"
+    built.parent.mkdir(parents=True)
+    built.touch()
+    said = _checks(capsys)["coganchor"]
+    assert (said["status"], said["summary"]) == ("ok", f"found at {built}")
+
+    settings = tmp_path / "config" / "hmz" / "settings.toml"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(f'coganchor = "{other}"\n')
+    assert _checks(capsys)["coganchor"]["summary"] == f"found at {other}"
 
 
 @pytest.mark.usefixtures("controller")
@@ -430,6 +538,23 @@ def test_ctl_run_status_stop_and_runners(
     assert runners[0]["workspace"] == "/w"
 
 
+def test_what_the_system_refuses_ctl_stop_has_the_code_0(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """hmz(1): the command itself refuses it, and no controller answered a code."""
+    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path)
+    monkeypatch.setattr(
+        _hmz_where, "held", mock.Mock(return_value={"pid": os.getpid()})
+    )
+    monkeypatch.setattr(_hmz_where, "connects", mock.Mock())
+    kills = mock.Mock(side_effect=PermissionError(errno.EPERM, "not permitted"))
+    monkeypatch.setattr(os, "kill", kills)
+    assert main(["ctl", "stop", "--json"]) == 1
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["code"] == 0
+    assert "not permitted" in error["message"]
+
+
 def _fills(at: Path, waiting: contextlib.ExitStack[Any]) -> None:
     """Connects to a socket that accepts nobody until it takes no more."""
     while True:
@@ -589,6 +714,31 @@ def unit(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
         ]
 
     return installed
+
+
+@pytest.mark.usefixtures("unit")
+@pytest.mark.parametrize("fault", ["unwritten", "not run", "refused"])
+def test_a_login_service_that_cannot_be_installed_has_the_code_0(
+    fault: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """hmz(1): the command itself refuses it, and no controller answered a code."""
+    from hmz.cli import service
+
+    if fault == "unwritten":
+        (tmp_path / "hmz-daemon.service").mkdir()
+    elif fault == "not run":
+        runs = mock.Mock(side_effect=FileNotFoundError(errno.ENOENT, "no systemctl"))
+        monkeypatch.setattr(service.subprocess, "run", runs)
+    else:
+        done = subprocess.CompletedProcess[str]([], 1, "", "Failed to connect to bus")
+        monkeypatch.setattr(service.subprocess, "run", mock.Mock(return_value=done))
+    assert main(["service", "install", "--json"]) == 1
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["code"] == 0
+    assert error["message"]
 
 
 def test_the_login_service_keeps_trying_where_the_daemon_cannot_start(
