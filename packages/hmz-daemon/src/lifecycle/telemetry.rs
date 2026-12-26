@@ -8,6 +8,7 @@ mod crashes;
 mod scrub;
 
 use std::collections::HashSet;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -16,7 +17,7 @@ use futures_util::future::join_all;
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use tokio::runtime::Handle;
+use tokio::runtime::{Handle, Runtime};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -38,6 +39,10 @@ const KEY: &str = "cd097c311af7e8db070f593f62697d62";
 const HALT: Duration = Duration::from_secs(300);
 /// How long sending one may take.
 const SENDING: Duration = Duration::from_secs(30);
+/// How long what a run was made of may take to say.
+const DESCRIBING: Duration = Duration::from_millis(500);
+/// How long a process that a panic ends waits for its report to go out.
+const ENDING: Duration = Duration::from_secs(2);
 
 /// What this process reports with, once it does.
 static REPORTS: OnceLock<Arc<Reports>> = OnceLock::new();
@@ -45,9 +50,13 @@ static REPORTS: OnceLock<Arc<Reports>> = OnceLock::new();
 /// Starts reporting the failures of this process, where the user said yes; says whether it does.
 /// Called on the runtime reports are sent from.
 pub fn start(places: &Places) -> bool {
+    starts(places, PROJECT)
+}
+
+fn starts(places: &Places, endpoint: &str) -> bool {
     let settings = read_settings_json(&places.settings_toml()).unwrap_or_default();
     if REPORTS.get().is_none() && settings.get("enable_sentry") == Some(&Value::Bool(true)) {
-        let reports = Arc::new(Reports::new(PROJECT, Arc::new(SystemClock)));
+        let reports = Arc::new(Reports::new(endpoint, Arc::new(SystemClock)));
         if REPORTS.set(reports.clone()).is_ok() {
             let told = std::panic::take_hook();
             std::panic::set_hook(Box::new(move |why| {
@@ -60,7 +69,8 @@ pub fn start(places: &Places) -> bool {
 }
 
 /// Says what to attach to a report as `<name>.yaml`: asked only as one is made, and answering
-/// names and counts, or None to be left out.
+/// names and counts, or None to be left out. It is asked on a thread of its own, after whatever
+/// broke has unwound, and is left out too where it panics or takes too long.
 pub fn about(name: &str, said: impl Fn() -> Option<Value> + Send + Sync + 'static) {
     if let Some(reports) = REPORTS.get() {
         reports.about(name, said);
@@ -89,6 +99,16 @@ pub async fn flushed(within: Duration) {
     if let Some(reports) = REPORTS.get() {
         reports.flushed(within).await;
     }
+}
+
+/// Carries out what a process is for. A panic that ends it goes on once its report is sent.
+pub fn carried<T>(runtime: Runtime, does: impl Future<Output = T>) -> T {
+    let said = catch_unwind(AssertUnwindSafe(|| runtime.block_on(does)));
+    if said.is_err() {
+        runtime.block_on(flushed(ENDING));
+    }
+    runtime.shutdown_background();
+    said.unwrap_or_else(|why| resume_unwind(why))
 }
 
 type About = Arc<dyn Fn() -> Option<Value> + Send + Sync>;
@@ -152,11 +172,15 @@ impl Reports {
         still
     }
 
-    /// Sends one report, whole and scrubbed, in the background.
+    /// Sends one report, whole and scrubbed, in the background. A panic says so from its hook,
+    /// where another would abort the process and what it held is held still: nothing of a run is
+    /// asked here.
     fn sends(&self, event: Value, tags: &[(&str, &str)]) {
-        let envelope = self.envelope(event, tags);
+        let event = self.event(event, tags);
+        let about = lock(&self.about).clone();
         let endpoint = self.endpoint.clone();
         let sent = self.runtime.spawn(async move {
+            let envelope = envelope(&event, &described(about).await);
             // One that cannot be sent is one nobody reads, and nothing to stop for.
             let _ = posted(&endpoint, envelope).await;
         });
@@ -165,8 +189,8 @@ impl Reports {
         sending.push(sent);
     }
 
-    /// An event and what is attached to it, as Sentry's envelopes hold them.
-    fn envelope(&self, event: Value, tags: &[(&str, &str)]) -> Vec<u8> {
+    /// What happened, with what every report says beside it.
+    fn event(&self, event: Value, tags: &[(&str, &str)]) -> Value {
         let id = uuid::Uuid::new_v4().simple().to_string();
         let now = OffsetDateTime::from(self.clock.wall());
         let now = now.format(&Rfc3339).unwrap_or_default();
@@ -183,35 +207,55 @@ impl Reports {
         if let (Value::Object(said), Value::Object(event)) = (&mut said, event) {
             said.extend(event);
         }
-        let header = json!({"event_id": id, "sent_at": now});
-        let mut envelope = format!("{header}\n").into_bytes();
-        let mut item = |mut header: Value, holds: &str| {
-            header["length"] = json!(holds.len());
-            envelope.extend(format!("{header}\n{holds}\n").into_bytes());
-        };
-        item(
-            json!({"type": "event", "content_type": "application/json"}),
-            &said.to_string(),
-        );
-        let about = lock(&self.about).clone();
-        for (name, said) in about {
-            let Some(said) = said().and_then(|one| serde_yaml_ng::to_string(&plainly(one)).ok())
-            else {
-                continue;
-            };
-            let header = json!({
-                "type": "attachment", "content_type": "application/yaml",
-                "filename": format!("{name}.yaml"),
-            });
-            item(header, &said);
-        }
-        envelope
+        said
     }
 
+    /// Waits for every report, those that sending one gives rise to as well.
     async fn flushed(&self, within: Duration) {
-        let sending = std::mem::take(&mut *lock(&self.sending));
-        let _ = tokio::time::timeout(within, join_all(sending)).await;
+        let sent = async {
+            loop {
+                let sending = std::mem::take(&mut *lock(&self.sending));
+                if sending.is_empty() {
+                    return;
+                }
+                join_all(sending).await;
+            }
+        };
+        let _ = tokio::time::timeout(within, sent).await;
     }
+}
+
+/// What a run was made of, each part under its name.
+async fn described(about: Vec<(String, About)>) -> Vec<(String, String)> {
+    let each = about.into_iter().map(|(name, said)| async {
+        let said = move || serde_yaml_ng::to_string(&plainly(said()?)).ok();
+        let said = tokio::task::spawn_blocking(said);
+        let said = tokio::time::timeout(DESCRIBING, said).await;
+        Some((name, said.ok()?.ok()??))
+    });
+    join_all(each).await.into_iter().flatten().collect()
+}
+
+/// An event and what is attached to it, as Sentry's envelopes hold them.
+fn envelope(event: &Value, about: &[(String, String)]) -> Vec<u8> {
+    let header = json!({"event_id": event["event_id"], "sent_at": event["timestamp"]});
+    let mut envelope = format!("{header}\n").into_bytes();
+    let mut item = |mut header: Value, holds: &str| {
+        header["length"] = json!(holds.len());
+        envelope.extend(format!("{header}\n{holds}\n").into_bytes());
+    };
+    item(
+        json!({"type": "event", "content_type": "application/json"}),
+        &event.to_string(),
+    );
+    for (name, said) in about {
+        let header = json!({
+            "type": "attachment", "content_type": "application/yaml",
+            "filename": format!("{name}.yaml"),
+        });
+        item(header, said);
+    }
+    envelope
 }
 
 async fn posted(endpoint: &str, envelope: Vec<u8>) -> reqwest::Result<()> {

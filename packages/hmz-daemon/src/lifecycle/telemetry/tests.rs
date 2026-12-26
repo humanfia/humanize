@@ -1,10 +1,13 @@
 //! REQ: `protocol/daemon/effects.yaml`, `observability.endpoints`: crash and halt reports, once
 //! the user says yes. Sent to a server of the test's own.
 
-use std::io::BufRead;
+use std::collections::BTreeMap;
+use std::io::{BufRead, Read};
 use std::path::Path;
+use std::process::Stdio;
 
 use flate2::read::GzDecoder;
+use tokio::io::AsyncWriteExt as _;
 
 use super::scrub::{plainer, plainly};
 use super::*;
@@ -310,4 +313,224 @@ fn a_panic_is_a_crash() {
     assert_eq!(said["mechanism"]["handled"], false);
     let file = &said["stacktrace"]["frames"][0]["filename"];
     assert_eq!(file, "packages/hmz-daemon/src/lifecycle/telemetry/tests.rs");
+}
+
+/// What a process with these settings has sent, once it did what `does` names. Reporting is one
+/// to a process, and so is what is done as one panics.
+async fn process(settings: &str, does: &str) -> Vec<Vec<Value>> {
+    let server = Server::new("200 OK", "", "{}").await;
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    std::fs::create_dir_all(&places.config).unwrap();
+    std::fs::write(places.settings_toml(), settings).unwrap();
+    let mut process = tokio::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "--ignored",
+            &format!("{}::a_process", module_path!().split_once("::").unwrap().1),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let given = json!({"root": root.path(), "url": server.url, "does": does}).to_string();
+    let mut stdin = process.stdin.take().unwrap();
+    stdin.write_all(given.as_bytes()).await.unwrap();
+    drop(stdin);
+    let ended = tokio::time::timeout(Duration::from_secs(20), process.wait()).await;
+    let ended = ended.expect("it does not hang").unwrap();
+    // The harness says 101 of a test that panicked; a signal is an abort.
+    assert_eq!(ended.code(), Some(101), "it panicked, and unwound: {ended}");
+    let heard = server.heard();
+    heard.iter().map(|one| pieces(one)).collect()
+}
+
+#[test]
+#[ignore = "what `process` starts"]
+fn a_process() {
+    let mut given = String::new();
+    std::io::stdin().read_to_string(&mut given).unwrap();
+    let given: Value = serde_json::from_str(&given).unwrap();
+    let places = Places::under(Path::new(given["root"].as_str().unwrap()));
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let held = Arc::new(Mutex::new("released"));
+    carried(runtime, async {
+        starts(&places, given["url"].as_str().unwrap());
+        about("fine", || Some(json!("fine")));
+        match given["does"].as_str().unwrap() {
+            "describes" => {
+                about("broken", || panic!("no description"));
+                about("late", || Some(json!("late")));
+                panic!("the end");
+            }
+            "holds" => {
+                let holds = held.clone();
+                about("held", move || Some(json!(*lock(&holds))));
+                let _held = lock(&held);
+                panic!("the end");
+            }
+            _ => panic!("the end"),
+        }
+    });
+}
+
+/// The values of the exceptions sent, and what was attached to each.
+fn said(sent: &[Vec<Value>]) -> BTreeMap<String, Vec<(String, String)>> {
+    let text = |one: &Value| one.as_str().unwrap().to_owned();
+    let each = sent.iter().map(|report| {
+        let about = report[3..].chunks(2);
+        let about = about.map(|one| (text(&one[0]["filename"]), text(&one[1]).trim().to_owned()));
+        (
+            text(&report[2]["exception"]["values"][0]["value"]),
+            about.collect(),
+        )
+    });
+    each.collect()
+}
+
+fn attached(names: &[(&str, &str)]) -> Vec<(String, String)> {
+    let each = names.iter();
+    each.map(|one| (format!("{}.yaml", one.0), one.1.to_owned()))
+        .collect()
+}
+
+/// A yes in the settings starts reporting, and the panic that ends the process is sent before it
+/// is gone.
+#[tokio::test]
+async fn the_panic_that_ends_a_process_is_sent() {
+    let sent = process("enable_sentry = true\n", "ends").await;
+    let fine = attached(&[("fine", "fine")]);
+    assert_eq!(said(&sent), [("the end".to_owned(), fine)].into());
+}
+
+/// `settings.schema.json`, `enable_sentry`: without a yes nothing at all is sent. What
+/// `settings.set` calls it is no answer.
+#[tokio::test]
+async fn a_process_without_a_yes_sends_nothing() {
+    for settings in [
+        "",
+        "enable_sentry = false\n",
+        "reports = true\n",
+        "enable_sentry = false\nreports = true\n",
+    ] {
+        let sent = process(settings, "ends").await;
+        assert!(sent.is_empty(), "{settings}: {sent:?}");
+    }
+}
+
+/// A description that panics is left out of the report, and is a crash of its own, once.
+#[tokio::test]
+async fn a_description_that_panics_is_left_out() {
+    let sent = process("enable_sentry = true\n", "describes").await;
+    let rest = attached(&[("fine", "fine"), ("late", "late")]);
+    assert_eq!(
+        said(&sent),
+        [
+            ("no description".to_owned(), rest.clone()),
+            ("the end".to_owned(), rest)
+        ]
+        .into()
+    );
+}
+
+/// What describes a run may take a lock that whatever panicked still held.
+#[tokio::test]
+async fn a_description_may_wait_for_what_panicked_to_let_go() {
+    let sent = process("enable_sentry = true\n", "holds").await;
+    let all = attached(&[("fine", "fine"), ("held", "released")]);
+    assert_eq!(said(&sent), [("the end".to_owned(), all)].into());
+}
+
+/// Where a failure with a traceback is said to have been raised, by the frames of its report.
+fn raised(message: &str, traceback: &str) -> Vec<u64> {
+    let crash = Crash::from(&failed(message, traceback)).to_json();
+    let frames = crash["stacktrace"]["frames"].as_array().unwrap();
+    frames
+        .iter()
+        .map(|one| one["lineno"].as_u64().unwrap())
+        .collect()
+}
+
+/// A traceback as Python prints it may hold others: of what came before, of the members of a
+/// group, and in what the exception says.
+#[test]
+fn a_crash_is_where_it_was_raised_itself() {
+    let group = r#"  + Exception Group Traceback (most recent call last):
+  |   File "/opt/flow.py", line 8, in main
+  |     try: f()
+  |          ~^^
+  |   File "/opt/flow.py", line 5, in group
+  |     raise BaseExceptionGroup(
+  |     ...<2 lines>...
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/opt/flow.py", line 3, in fails
+    |     raise ValueError("in a task")
+    | ValueError: in a task
+    +------------------------------------
+"#;
+    let grouped = "unhandled errors in a TaskGroup (1 sub-exception)";
+    assert_eq!(raised(grouped, group), [8, 5]);
+
+    let inner = r#"Traceback (most recent call last):
+  File "/opt/flow.py", line 13, in inner
+    int("x")
+ValueError: x
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/opt/flow.py", line 14, in inner
+    {}["k"]
+KeyError: 'k'
+"#;
+    let outer = r#"Traceback (most recent call last):
+  File "/opt/flow.py", line 21, in outer
+    raise RuntimeError(
+    | said)
+  [Previous line repeated 3 more times]
+  File "/opt/flow.py", line 16, in outer
+"#;
+    let message = format!("worker died:\n{inner}");
+    let embedded = format!("{outer}RuntimeError: {message}\n");
+    assert_eq!(raised(&message, &embedded), [21, 16]);
+    // A note is said after the message.
+    let noted = r#"Traceback (most recent call last):
+  File "/opt/flow.py", line 2, in noted
+RuntimeError: died
+Traceback (most recent call last):
+  File "/opt/flow.py", line 1, in noted
+OSError: x
+a note"#;
+    assert_eq!(raised("died", noted), [2]);
+
+    let cause = "\nThe above exception was the direct cause of the following exception:\n\n";
+    assert_eq!(raised("'k'", inner), [14]);
+    let after = format!("{group}{cause}{outer}RuntimeError: after\n");
+    assert_eq!(raised("after", &after), [21, 16]);
+    let after = format!("{inner}{cause}{group}");
+    assert_eq!(raised(grouped, &after), [8, 5]);
+    assert_eq!(raised("", &format!("{outer}RuntimeError\n")), [21, 16]);
+    assert_eq!(raised("x", "RuntimeError: x"), [0; 0]);
+}
+
+/// One crash in two of the same kind is told from the other by what it says, where neither says
+/// where it was; not by its numbers, which may be all that differs time after time.
+#[tokio::test]
+async fn crashes_from_nowhere_are_told_apart_by_what_they_say() {
+    let on = On::new().await;
+    for why in ["the task died", "no answer in 5 s", "no answer in 61 s"] {
+        let why = Failure::new("InternalError", why);
+        on.reports.crash(&Crash::from(&why), &[]);
+        on.reports.crash(&Crash::from(&why), &[]);
+    }
+    assert_eq!(on.sent().await.len(), 2);
 }

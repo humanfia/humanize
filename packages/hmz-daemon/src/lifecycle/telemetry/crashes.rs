@@ -15,7 +15,13 @@ use crate::seam::Failure;
 const THEIRS: &str = "<not Humanize>";
 
 /// Where Python's traceback says a call was.
-static CALL: LazyLock<Regex> = LazyLock::new(|| pattern(r#"File "([^"]+)", line (\d+), in (.+)"#));
+static CALL: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"^  File "([^"]+)", line (\d+), in (.+)"#));
+/// What Python says between the failures of a chain, the last of which was not caught.
+const CHAINED: [&str; 2] = [
+    "During handling of the above exception, another exception occurred:",
+    "The above exception was the direct cause of the following exception:",
+];
 /// The directory Humanize's own package is in, installed or in its repository.
 static OURS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"^(.*/(?:site-packages|dist-packages|packages/hmz[a-z-]*/src))/hmz/")
@@ -55,10 +61,8 @@ impl From<&Failure> for Crash {
     fn from(why: &Failure) -> Self {
         let text = |name: &str| why.fields.get(name).and_then(Value::as_str);
         let kind = text("type").unwrap_or(&why.kind);
-        // Of a chain of them, the last is what was not caught.
-        let traced = text("traceback").unwrap_or("");
-        let last = traced.rsplit("Traceback (most recent call last):").next();
-        let calls: Vec<_> = CALL.captures_iter(last.unwrap_or("")).collect();
+        let stack = own_stack(text("traceback").unwrap_or(""), &why.message);
+        let calls: Vec<_> = stack.iter().filter_map(|one| CALL.captures(one)).collect();
         let roots = roots(
             calls
                 .iter()
@@ -82,6 +86,25 @@ impl From<&Failure> for Crash {
             handled: true,
         }
     }
+}
+
+/// The lines that say where a failure itself was raised. A traceback may hold others: of what it
+/// was raised by, before it; of the members of a group, after it; and in what it says.
+fn own_stack<'a>(traced: &'a str, message: &str) -> Vec<&'a str> {
+    let before = traced.trim_end().strip_suffix(message.trim_end());
+    let mut lines: Vec<_> = before.unwrap_or(traced).lines().collect();
+    if let Some(last) = lines.iter().rposition(|one| CHAINED.contains(one)) {
+        lines.drain(..=last);
+    }
+    let header = |one: &&str| one.ends_with("Traceback (most recent call last):");
+    let after = lines.iter().position(header).map_or(0, |at| at + 1);
+    let is_group = after > 0 && lines[after - 1].starts_with("  + ");
+    let margin = if is_group { "  | " } else { "" };
+    lines
+        .drain(after..)
+        .map(|one| one.strip_prefix(margin).unwrap_or(one))
+        .take_while(|one| one.is_empty() || one.starts_with("  "))
+        .collect()
 }
 
 /// The directories whose files a report names: the one Humanize is in, which what it is
@@ -130,12 +153,17 @@ impl Crash {
         }
     }
 
-    /// What makes another crash the same one again: its kind, and where it was raised.
+    /// What makes another crash the same one again: its kind, and where it was raised. Where that
+    /// is not known, what it says, but for its numbers, which may be new each time.
     pub(super) fn place(&self) -> (String, String, u64) {
-        let last = self.frames.last();
-        let at = last.map(|one| (one.file.clone(), one.line));
-        let (file, line) = at.unwrap_or_default();
-        (self.kind.clone(), file, line)
+        let (at, line) = match self.frames.last() {
+            Some(last) => (last.file.clone(), last.line),
+            None => (
+                self.message.replace(|one: char| one.is_ascii_digit(), ""),
+                0,
+            ),
+        };
+        (self.kind.clone(), at, line)
     }
 
     pub(super) fn to_json(&self) -> Value {
