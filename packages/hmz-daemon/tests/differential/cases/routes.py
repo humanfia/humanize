@@ -135,6 +135,7 @@ async def goes(task, *, agents, envs, params, ctx):
         except HarnessError as why:
             return [type(why).__name__, str(why)]
 
+    held = None
     for which, prompt in json.loads(task):
         if prompt == "hold":
             held = asyncio.create_task(takes(which, prompt))
@@ -142,7 +143,7 @@ async def goes(task, *, agents, envs, params, ctx):
                 await asyncio.sleep(0.02)
             continue
         said.append(await takes(which, prompt))
-    if Path("held").exists():
+    if held is not None:
         Path("release").touch()
         said.append(await held)
     return {"said": said}

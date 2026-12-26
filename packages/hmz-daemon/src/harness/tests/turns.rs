@@ -834,6 +834,20 @@ async fn a_turn_its_driver_says_was_cut_off_is_told_of_once() {
     assert_eq!(bench.said("notice"), [said; 2]);
 }
 
+/// What a driver tells of a turn in no kind the contract has is dropped, and the turn goes on: how it
+/// ends is for its answer to say.
+#[tokio::test]
+async fn an_event_of_no_known_kind_is_dropped() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let turn = does(json!([{"event": "failed", "text": "no more"}, {"say": "all the same"}]));
+    assert_eq!(bench.turn(&session, &turn).await, text("all the same"));
+    assert!(bench.said("failed").is_empty());
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    // By the process there was.
+    assert_eq!(bench.asked("double", "driver.hello").len(), 1);
+}
+
 /// A turn steered before any agent had its prompt goes on with both.
 #[tokio::test]
 async fn a_prompt_nobody_was_given_is_not_lost() {

@@ -7,6 +7,7 @@ The flow menu (`/flow`) and what it is saved with, a flow started on what was ty
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -459,7 +460,7 @@ class _Flows(_Chats):
             return
         # A path is a flow of your own, which `/flow` takes as well as a name it offers.
         path = "/" in named and await asyncio.to_thread(
-            lambda: Path(named).expanduser().exists()
+            lambda: os.path.exists(Path(named).expanduser())  # noqa: PTH110 -- `Path` raises on 3.13
         )
         # The flows on offer, as this machine's daemon lists them, off the screen's thread:
         # one not reached is said so, and nothing is chosen.

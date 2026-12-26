@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from records import Record, began, journal
 from sides import Side
 
-from . import case
+from . import case, why_ended
 from .chat import AGENT, standin
 from .epic import attached, rests
 from .runs import DONE, KEPT, ONE, SPENT, TWO, by_the_other, made_by
@@ -146,7 +146,15 @@ def backed(record: Path) -> list[list[object]]:
     return sorted([one[n] for n in named] for one in said if one["event"] == "backed")
 
 
-@case(drives=True)
+@case(
+    drives=True,
+    differs=why_ended(
+        2,
+        "crashed: Traceback (most recent call last):\n  <frames>\n"
+        '  File "<root>/project/works/__init__.py", line 27, in works\n'
+        '    raise ValueError("no such thing")\nValueError: no such thing',
+    ),
+)
 def as_it_runs(on: Side) -> None:
     """An epic goes to each target as its policies say, whether it is done or fails."""
     on.program("claude", standin())
