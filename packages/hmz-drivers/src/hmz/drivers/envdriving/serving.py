@@ -143,7 +143,8 @@ class Env:
             if self._running:
                 await asyncio.wait(self._running, timeout=patience)
             await self._host.closes_all()
-            if not self._running:
+            # An open under way may have held the name of one that did not go, and ended since.
+            if not self._running and not self._host.is_keeping:
                 return
 
     async def _carries(self, call: Call, does: Awaitable[Answer]) -> None:
