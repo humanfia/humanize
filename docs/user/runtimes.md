@@ -110,7 +110,7 @@ In the form, enter a comma-separated list in `Falls back to`, such as `ssh:build
 
 ## From the command line
 
-Pass the machine name after `@` using the unified spec grammar `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`. Use `-e ROLE=SPEC` for environment roles, `--flow-env SPEC` to place the flow's own execution environment, which its `LocalEnv` roles are, and `-e SPEC` with `hmz chat`.
+Pass the machine name after `@` using the unified spec grammar `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`. Use `-e ROLE=SPEC` for environment roles, `--flow-env SPEC` to place the flow's own execution environment, which its `LocalEnv` roles are unless `-e` names them, and `-e SPEC` with `hmz chat`.
 
 ```sh
 hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box --flow-env ssh@gpu-box/srv/work -p budget.output_tokens=20000 "Add a discount code to checkout"
