@@ -57,16 +57,22 @@ if command -v rg >/dev/null 2>&1; then
     ignored=$(
       {
         leaves .
-        # Git says nothing of what is in the repositories within: they are asked themselves.
+        # Git says nothing of what is in the repositories within: they are asked themselves, eight
+        # at a time. A line is written whole, so theirs may come in any order.
         rg --no-config --files --null --hidden --no-ignore-dot --glob '**/.git' \
-          --glob '**/.git/HEAD' --glob '!**/.git/*/' -- . | tr '\n\000' '\001\n' |
+          --glob '**/.git/HEAD' --glob '!**/.git/*/' -- . | tr '\n\000' '\001\n' | {
+          asked=0
           while IFS= read -r at; do
             at=${at%/HEAD}
             at=${at%/.git}
-            [ "$at" = . ] ||
-              leaves "$(printf '%s' "$at" | tr '\001' '\n')" </dev/null |
-              while IFS= read -r name; do printf '%s\n' "${at#./}/$name"; done
+            [ "$at" != . ] || continue
+            leaves "$(printf '%s' "$at" | tr '\001' '\n')" </dev/null |
+              while IFS= read -r name; do printf '%s\n' "${at#./}/$name"; done &
+            asked=$((asked + 1))
+            [ $((asked % 8)) -ne 0 ] || wait
           done
+          wait
+        }
       } | sed -e 's/[][\\*?{} ]/\\&/g; s/\\ $/[ ]/' -e "s/$mark/$broken/g" \
         -e 's/[[:cntrl:]]$/?/' -e "s/$high$high*\$/{&}/" -e 's|^|--glob=!/|'
     )

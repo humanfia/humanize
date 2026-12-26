@@ -77,6 +77,12 @@ def ends(client: Session, on: Side, slot: str) -> None:
     """
     client.call("chat.say", workspace=str(on.project), slot=slot, text="")
     client.until(lambda one: one["type"] == "ended")
+    # The end is told before the environments of the run are closed.
+    client.until(
+        lambda one: (
+            one["type"] == "envs" and not any(env["open"] for env in one["envs"])
+        )
+    )
     shutil.rmtree(on.data / "hmz/chats")
 
 

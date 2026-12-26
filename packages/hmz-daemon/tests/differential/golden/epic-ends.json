@@ -826,18 +826,7 @@
      "type": "board"
     },
     "calls": {
-     "calls": [
-      {
-       "depth": 1,
-       "done": null,
-       "id": 0,
-       "name": "works",
-       "parent": null,
-       "ref": "works:works",
-       "since": "<float>",
-       "total": null
-      }
-     ],
+     "calls": [],
      "type": "calls"
     },
     "claims": {
@@ -857,7 +846,7 @@
     "envs": {
      "envs": [
       {
-       "available": true,
+       "available": false,
        "caps": [
         "files",
         "shell",
@@ -883,7 +872,7 @@
         "memory": "<int>"
        },
        "id": "7:local@<root>/project",
-       "open": true,
+       "open": false,
        "parent": null,
        "provider": "",
        "role": "workspace",
@@ -939,7 +928,7 @@
      ],
      "run": 7,
      "slot": "",
-     "state": "running",
+     "state": "idle",
      "stopping": null,
      "task": "hi",
      "type": "run"

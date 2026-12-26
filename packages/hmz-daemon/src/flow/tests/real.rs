@@ -178,6 +178,7 @@ async fn bench(entry: &str, takes: Vec<Takes>) -> Bench {
         flows: bench.installed.clone(),
         workspace: bench.launch.workspace.clone(),
         clock: Arc::new(SystemClock),
+        workers: Arc::default(),
     };
     bench.launch.spec = declaring.describe(&bench.launch.flow).await.unwrap();
     let given = match entry {

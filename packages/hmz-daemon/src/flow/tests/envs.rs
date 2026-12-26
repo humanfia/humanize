@@ -115,11 +115,11 @@ async fn an_environment_is_told_by_what_it_came_from() {
         let sub = derive(&scratch, json!({"kind": "subdir", "subdir": "a#b"})).await?;
         let told: Vec<_> = live
             .envs()
-            .iter()
+            .into_iter()
             .map(|held| {
-                let how = live.derived(held);
+                let how = held.derived;
                 let declared: Vec<String> = how.declared.into_iter().collect();
-                (held.role.clone(), how.chain, how.parent, declared)
+                (held.role, how.chain, how.parent, declared)
             })
             .collect();
         let chain = |env: &Value| env["chain"].as_str().unwrap().to_owned();
@@ -188,12 +188,19 @@ async fn what_is_derived_is_let_go_of_once() {
                 .unwrap()
                 .ends_with("#worktree(main,)")
         );
-        let held = live.envs().len();
+        let held = live.envs();
         for _ in 0..2 {
             wire.call("env.release", json!({"env": sub["env"]})).await?;
         }
         assert_eq!(count(&envs.log(), "released side"), 1);
-        assert_eq!(live.envs().len(), held - 1);
+        assert_eq!(live.envs().len(), held.len() - 1);
+        // One let go of since it was listed is told as what it was.
+        let chains = held.iter().map(|one| one.derived.chain.clone());
+        let chains: Vec<String> = chains.collect();
+        assert!(
+            chains.contains(&sub["chain"].as_str().unwrap().to_owned()),
+            "{chains:?}"
+        );
 
         let clone = derive(json!({"kind": "temp_clone", "id": "c"})).await?;
         wire.call("env.release", json!({"env": clone["env"]}))

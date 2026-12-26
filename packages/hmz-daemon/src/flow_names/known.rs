@@ -69,12 +69,6 @@ impl Here {
         }
     }
 
-    /// Whether a virtual nous is written under a name, wherever it starts.
-    pub fn is_nous(&self, name: &str) -> bool {
-        let all = self.settings.get("nous");
-        all.is_some_and(|all| all.get(name).is_some())
-    }
-
     fn added(&self, name: &str) -> Option<Result<(), String>> {
         let entry = self.settings.get("clis")?.get(name)?;
         let at = self.places.settings_toml();

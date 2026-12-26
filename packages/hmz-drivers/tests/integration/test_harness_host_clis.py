@@ -181,6 +181,32 @@ def test_a_new_turn_claude_never_wrote_down_is_said_again(
     assert json.loads(said) == [[0, "again\n", ""]]
 
 
+def test_a_new_turn_claude_has_worked_on_is_not_said_again(
+    owner: Owner, work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-011."""
+    talk = Talk(owner, work, agent=claude())
+    ran = tmp_path / "ran"
+    answered = {
+        "type": "assistant",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "half"}]},
+    }
+    # Killed each time it is asked, with an answer of that time written down.
+    said = json.dumps({"uuid": "answer-$n", **answered}).replace('"', '\\"')
+    dies = (
+        f"echo x >> {ran}; n=$(grep -c x {ran});"
+        f' echo "{said}" >> $(ls -t {tmp_path}/claude/projects/*/*.jsonl | head -n 1);'
+        " kill -9 $PPID"
+    )
+    prompt = f"run: {json.dumps([['/bin/sh', '-c', dies]])}"
+    assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
+    assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
+    said = talk.turn(prompt=prompt, onward=True)["text"]
+    assert said.startswith("did: Your last reply was cut off")
+    assert ran.read_text() == "x\nx\n"
+    assert len({one["session"] for one in doubles_core.started(tmp_path)}) == 1
+
+
 def test_a_session_moved_to_other_variables_is_fenced_for_them(
     owner: Owner, work: Path
 ) -> None:
