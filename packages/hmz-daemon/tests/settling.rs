@@ -15,7 +15,7 @@ use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
 
-use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double, flows};
 
 const DIED: &str = "the runner running this died\n";
 
@@ -257,15 +257,26 @@ fn req_daemon_026_what_cannot_be_settled_is_tried_again() {
     assert_eq!(opens(), next);
 }
 
+/// What takes nothing that is written to it, as a file of a full disk.
+#[cfg(target_os = "linux")]
+fn full() -> std::fs::File {
+    let full = std::fs::OpenOptions::new().write(true).open("/dev/full");
+    full.unwrap()
+}
+
+/// A Mac has no such file, and refuses what is written to a pipe nobody reads.
+#[cfg(target_os = "macos")]
+fn full() -> std::os::fd::OwnedFd {
+    nix::unistd::pipe().unwrap().1
+}
+
 /// REQ-DAEMON-026: a daemon whose log cannot be written, its disk being full, settles what died
 /// and starts the next all the same.
-#[cfg(target_os = "linux")]
 #[test]
 fn req_daemon_026_a_log_that_cannot_be_written_keeps_nobody_out() {
     let mut home = Home::new();
     home.daemon.take();
-    let full = std::fs::OpenOptions::new().write(true).open("/dev/full");
-    home.daemon = Some(home.env.spawn_logging(home.env.cmd(), full.unwrap().into()));
+    home.daemon = Some(home.env.spawn_logging(home.env.cmd(), full().into()));
     let mut client = home.client();
     let mut opens = || {
         let said = client.does("hosts.open", home.at(""));
@@ -281,19 +292,17 @@ fn req_daemon_026_a_log_that_cannot_be_written_keeps_nobody_out() {
 
 /// REQ-DAEMON-015: a runner that cannot hold its slot says why to whoever started it, though its
 /// log cannot be written.
-#[cfg(target_os = "linux")]
 #[test]
 fn req_daemon_015_a_runner_says_why_it_goes_with_no_log() {
     let home = Home::new();
     let said = home.client().does("hosts.open", home.at(""));
-    let full = std::fs::OpenOptions::new().write(true).open("/dev/full");
     // The descriptor it tells is one of its own, above the three every program has.
     let mut runner = std::process::Command::new("sh");
     let set = home.env.cmd();
     runner.envs(set.get_envs().filter_map(|(name, to)| Some((name, to?))));
     runner.args(["-c", r#"exec "$0" "$@" 3>&1"#, common::daemon_bin()]);
     runner.args(["runner", "--slot", "", "--ready-fd", "3", "--workspace"]);
-    let ran = runner.arg(home.workspace()).stderr(full.unwrap()).output();
+    let ran = runner.arg(home.workspace()).stderr(full()).output();
     let ran = ran.unwrap();
     let why = String::from_utf8(ran.stdout).unwrap();
     let held = format!(" is held by pid {}\n", said["pid"]);
@@ -332,4 +341,91 @@ fn req_daemon_026_the_next_daemon_settles_what_this_one_could_not() {
         assert_eq!(log, DIED);
         home.daemon.take();
     }
+}
+
+/// The sockets that flow workers call back on, by name.
+fn sockets(home: &Home) -> Vec<String> {
+    let all = std::fs::read_dir(home.places().machine).unwrap().flatten();
+    let names = all.map(|one| one.file_name().into_string().unwrap());
+    let mut names: Vec<_> = names
+        .filter(|one| one.starts_with("flow-") && one.ends_with(".sock"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// A runner of a slot with an epic going, and the one socket that came with it.
+fn flowing(home: &Home, slot: &str) -> (i64, String) {
+    let before = sockets(home);
+    let mut client = home.client();
+    let pid = client.does("hosts.open", home.at(slot))["pid"].as_i64();
+    let sub = client.does("epic.attach", home.at(slot))["sub"].clone();
+    let _ = std::fs::remove_file(home.env.workspace.join("tasked/waiting"));
+    client.does("epic.start", flows::tasked(&home.env, &sub, "wait"));
+    flows::waits(&home.env);
+    let mut came = Vec::new();
+    // That of whoever was asked what the flow declares goes by itself.
+    waits("one socket", || {
+        came = sockets(home);
+        came.retain(|one| !before.contains(one));
+        came.len() == 1
+    });
+    (pid.unwrap(), came.remove(0))
+}
+
+/// REQ-DAEMON-026: the socket of a flow goes with a runner killed over it, and no other file of
+/// its directory does: not the socket of a runner that goes on, nor one nobody is known to have
+/// made, nor what is no socket though it has a name like the killed runner's.
+#[test]
+fn req_daemon_026_a_killed_runner_leaves_no_socket() {
+    let home = Home::new();
+    let machine = home.places().machine;
+    let (dies, its) = flowing(&home, "");
+    let (goes, others) = flowing(&home, "exec:0a");
+    // As the runner's own but for its last digits, which it did not take.
+    let own = its.strip_suffix(".sock").unwrap();
+    let like = |last: &str| format!("{}{last}.sock", &own[..own.len() - last.len()]);
+    let [file, link, dir] = ["f0", "f1", "f2"].map(like);
+    let nobodys = "flow-0123456789ab.sock".to_owned();
+    std::fs::write(machine.join(&file), "").unwrap();
+    std::os::unix::fs::symlink(machine.join(&nobodys), machine.join(&link)).unwrap();
+    std::fs::create_dir(machine.join(&dir)).unwrap();
+    drop(std::os::unix::net::UnixListener::bind(machine.join(&nobodys)).unwrap());
+
+    kills(dies);
+    waits("its record's removal", || home.recorded() == [goes]);
+    let mut left = vec![others, file, link, dir, nobodys];
+    left.sort();
+    assert_eq!(sockets(&home), left);
+}
+
+/// REQ-DAEMON-026: the next daemon takes away the socket of a runner killed while none ran, and
+/// that of a daemon killed as it asked what a flow declares.
+#[test]
+fn req_daemon_026_the_next_daemon_takes_away_the_sockets_left() {
+    let mut home = Home::new();
+    let (dies, its) = flowing(&home, "");
+    let (goes, others) = flowing(&home, "exec:0a");
+    std::fs::write(home.env.workspace.join("tasked/hangs"), "").unwrap();
+    let workers = || std::fs::read_to_string(home.env.workspace.join("tasked/workers")).unwrap();
+    let before = workers();
+    let asked = json!({"workspace": home.workspace(), "flow": "./tasked"});
+    let asked = json!({"jsonrpc": "2.0", "id": 9, "method": "flows.check", "params": asked});
+    let mut asks = home.client();
+    asks.send_raw(&asked.to_string());
+    waits("the daemon's own", || workers().len() > before.len());
+    let hangs = workers().lines().last().unwrap().parse().unwrap();
+    assert_eq!(sockets(&home).len(), 3);
+    home.daemon.as_mut().unwrap().kill();
+    // Nothing else ends what a killed daemon had started.
+    let _ = nix::sys::signal::kill(Pid::from_raw(hangs), Signal::SIGKILL);
+    home.daemon.take();
+    kills(dies);
+    let pid = Pid::from_raw(dies as i32);
+    waits("its end", || nix::sys::signal::kill(pid, None).is_err());
+    assert!(sockets(&home).contains(&its));
+
+    home.daemon = Some(home.env.spawn_foreground());
+    waits("its settling", || home.recorded() == [goes]);
+    waits("the sockets' going", || sockets(&home) == [others.clone()]);
 }

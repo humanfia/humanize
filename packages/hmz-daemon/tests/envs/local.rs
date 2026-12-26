@@ -13,6 +13,7 @@ use hmz_daemon::seam::env::{Command, EnvDriver, Ran};
 use hmz_daemon::seam::reach::Envs;
 use proptest::prelude::*;
 
+use crate::common::processes::APART;
 use crate::home::{Home, ends, says};
 
 fn script(said: &str) -> Command {
@@ -116,11 +117,12 @@ async fn a_command_past_its_limit_is_killed_with_all_it_started() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_past_its_limit_is_over_though_something_holds_its_output() {
     let here = here().await;
-    let said = "setsid sh -c 'echo $$ >pid; exec sleep 60' & sleep 60";
+    let said = format!("{APART} sh -c 'echo $$ >pid; exec sleep 60' & sleep 60");
 
     let began = Instant::now();
-    let limit = Some(Duration::from_millis(500));
-    let why = here.env.exec(script(said), limit, &[]).await.unwrap_err();
+    // Long enough for it to have left.
+    let limit = Some(Duration::from_secs(3));
+    let why = here.env.exec(script(&said), limit, &[]).await.unwrap_err();
 
     assert_eq!(why.kind, "EnvCommandTimeout");
     assert!(
@@ -282,6 +284,13 @@ async fn a_copy_is_of_one_directory_and_never_within_it() {
     assert!(why.message.contains("would be made inside it"), "{why}");
 }
 
+/// Holds a lock as `flock` does, which a Mac has not.
+const HOLDS: &str = "import fcntl, sys, time
+held = open(sys.argv[1], 'a')
+fcntl.flock(held, fcntl.LOCK_EX)
+print('held', flush=True)
+time.sleep(60)";
+
 /// A copy is one holder's: against another of this process, and against another process, until
 /// what took it is closed.
 #[tokio::test(flavor = "multi_thread")]
@@ -299,8 +308,8 @@ async fn a_copy_is_held_against_every_other_holder() {
     again.close().await;
 
     let lock = format!("{}.lock", copy.workdir());
-    let mut other = std::process::Command::new("flock")
-        .args([&lock, "sh", "-c", "echo held; exec sleep 60"])
+    let mut other = std::process::Command::new("python3")
+        .args(["-c", HOLDS, &lock])
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
@@ -313,13 +322,7 @@ async fn a_copy_is_held_against_every_other_holder() {
         Path::new(copy.workdir()).is_dir(),
         "another process holds it"
     );
-    // Replaced by what it runs, which holds the lock too: both are ended.
-    let held = nix::unistd::Pid::from_raw(other.id() as i32);
-    let within = std::fs::read_to_string(format!("/proc/{held}/task/{held}/children")).unwrap();
-    for one in within.split_whitespace() {
-        let one = nix::unistd::Pid::from_raw(one.parse().unwrap());
-        let _ = nix::sys::signal::kill(one, nix::sys::signal::Signal::SIGKILL);
-    }
+    other.kill().unwrap();
     other.wait().unwrap();
     third.destroy_temp_clone("id").await.unwrap();
     assert!(!Path::new(copy.workdir()).exists());
@@ -499,12 +502,26 @@ fn no_link_leads_a_relative_path_out_of_the_workspace() {
     });
 }
 
-/// The same, while a directory on the way is one moment a link that leads out.
+/// Has two names of a directory trade what they are of, at once.
 #[cfg(target_os = "linux")]
+fn swap(one: &Path, other: &Path) -> nix::Result<()> {
+    use nix::fcntl::{AT_FDCWD, RenameFlags, renameat2};
+    renameat2(AT_FDCWD, one, AT_FDCWD, other, RenameFlags::RENAME_EXCHANGE)
+}
+
+#[cfg(target_os = "macos")]
+fn swap(one: &Path, other: &Path) -> nix::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let named = |at: &Path| std::ffi::CString::new(at.as_os_str().as_bytes()).unwrap();
+    let (one, other) = (named(one), named(other));
+    // SAFETY: a plain system call, on two paths that end where they should.
+    let done = unsafe { libc::renamex_np(one.as_ptr(), other.as_ptr(), libc::RENAME_SWAP) };
+    nix::errno::Errno::result(done).map(drop)
+}
+
+/// The same, while a directory on the way is one moment a link that leads out.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_directory_that_becomes_a_link_leads_nowhere() {
-    use nix::fcntl::{AT_FDCWD, RenameFlags, renameat2};
-
     let here = here().await;
     let outside = here.home.work().with_file_name("outside");
     fs::create_dir(&outside).unwrap();
@@ -518,14 +535,7 @@ async fn a_directory_that_becomes_a_link_leads_nowhere() {
 
     let swaps = std::thread::spawn(move || {
         while !done.load(Ordering::SeqCst) {
-            renameat2(
-                AT_FDCWD,
-                &dir,
-                AT_FDCWD,
-                &link,
-                RenameFlags::RENAME_EXCHANGE,
-            )
-            .unwrap();
+            swap(&dir, &link).unwrap();
         }
     });
     let mut read = 0;

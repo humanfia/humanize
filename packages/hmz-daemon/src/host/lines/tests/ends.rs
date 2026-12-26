@@ -33,6 +33,68 @@ async fn a_line_that_never_went_is_said_when_the_run_ends() {
     assert_eq!(texts(&dropped["queued"]), ["also tests"]);
 }
 
+/// REQ-DAEMON-030, "The turn ends as a line is handed over": a line in the prompt of a turn that
+/// ends, or whose session is closed, before any agent had it is first in the queue again, ahead of
+/// those said since; and it is said to be an agent's once one has it.
+#[tokio::test(start_paused = true)]
+async fn a_line_in_a_prompt_nobody_was_given_waits_for_the_next_turn() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let (seat, next) = (run.opens("A").await, run.opens("A").await);
+    said(&alice, "one", "A").await;
+    let waits = |of: &str| texts(&alice.last("waiting")[of]);
+    for closes in [false, true] {
+        assert_eq!(run.folds(&seat).await, ["one"]);
+        said(&alice, "two", "A").await;
+        settles().await;
+        assert!(lock(&seat.landing).is_empty(), "it goes with no turn yet");
+        assert_eq!(
+            (waits("queued")[0].as_str(), waits("given")),
+            ("two", vec!["one".into()])
+        );
+        let claimed = json!({"ok": false, "why": "that line has already been claimed by a turn"});
+        assert_eq!(alice.asks("unsay", json!({"id": "l1"})).await, claimed);
+        if closes {
+            run.closes(&seat).await;
+        } else {
+            run.says(&seat, "ends", "").await;
+        }
+        settles().await;
+        assert_eq!(waits("queued")[..2], ["one", "two"]);
+        assert!(waits("given").is_empty());
+    }
+    assert!(alice.of("said").is_empty());
+    assert_eq!(run.folds(&next).await, ["one"]);
+    run.gives(&next).await;
+    run.gives(&next).await;
+    settles().await;
+    assert_eq!(landing(&next).0, "two");
+    let came = alice.of("said");
+    assert_eq!(came.len(), 1);
+    assert_eq!(
+        (&came[0]["text"], &came[0]["key"]),
+        (&json!("one"), &json!("A/2"))
+    );
+    run.says(&next, "ends", "").await;
+    assert_eq!(alice.of("said").len(), 1);
+}
+
+/// REQ-DAEMON-030: a line given back so goes into a turn going that may have it.
+#[tokio::test(start_paused = true)]
+async fn a_line_nobody_was_given_goes_into_a_turn_going() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let (seat, other) = (run.opens("A").await, run.opens("B").await);
+    said(&alice, "one", "").await;
+    assert_eq!(run.folds(&seat).await, ["one"]);
+    assert!(run.begins(&other).await.is_empty());
+    run.says(&seat, "ends", "").await;
+    settles().await;
+    assert_eq!(landing(&other).0, "one");
+}
+
 /// REQ-DAEMON-030: a word still being put into a turn as it ends is settled before the next
 /// turn. One that surely never went is the next turn's; one refused after its turn ended may
 /// have gone all the same, and is not given again.

@@ -17,9 +17,12 @@ absent() {
 }
 # Of what $1, differences as `git diff-index` prints them, would have written back, the files whose
 # contents are not here: "a, b, c and 2 more", or nothing.
+#
+# A pattern of a `case` in a `$(...)` opens with its parenthesis: the bash 3.2 that is a Mac's sh
+# takes the one that closes it for the end of the `$(...)`.
 lacking() {
   before=$(printf '%s\n' "$1" | while read -r was _ id _ _ name; do
-    case $was in "" | :000000 | :160000) ;; *) printf '%s %s\n' "$id" "$name" ;; esac
+    case $was in ("" | :000000 | :160000) ;; (*) printf '%s %s\n' "$id" "$name" ;; esac
   done)
   [ -n "$before" ] || return 0
   gone=$(absent "$(printf '%s\n' "$before" | cut -d ' ' -f 1 | sort -u)")

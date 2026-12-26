@@ -36,6 +36,10 @@ struct State {
     hosted: Vec<Hosted>,
     /// The attempts of the round going that were asked for: an agent has had its prompt.
     given: HashSet<String>,
+    /// Whether anything was heard of the attempt going, so that an agent has it.
+    heard: bool,
+    /// Whether an agent is known to have the prompt of the round going.
+    told: bool,
     /// What cuts the round going off, and why.
     cut: CancellationToken,
     why: Option<&'static str>,
@@ -79,6 +83,7 @@ impl Flight {
         state.cut = CancellationToken::new();
         state.why = None;
         state.given.clear();
+        state.told = false;
         Some(std::mem::take(&mut state.steers))
     }
 
@@ -124,6 +129,20 @@ impl Flight {
         !lock(&self.state).given.is_empty()
     }
 
+    /// Notes that an agent has the attempt going. Whether it is the first known to of the round.
+    pub fn hears(&self) -> bool {
+        let mut state = lock(&self.state);
+        if state.given.is_empty() {
+            return false;
+        }
+        state.heard = true;
+        !std::mem::replace(&mut state.told, true)
+    }
+
+    pub fn is_heard(&self) -> bool {
+        lock(&self.state).heard
+    }
+
     pub fn running(&self) -> Option<Running> {
         lock(&self.state).running.clone()
     }
@@ -140,6 +159,7 @@ impl Flight {
 
     /// Notes an attempt of it, before it is asked for.
     pub fn attempts(&self, turn_id: &str) {
+        lock(&self.state).heard = false;
         lock(&self.attempts).insert(turn_id.to_owned());
     }
 

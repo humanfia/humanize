@@ -11,6 +11,7 @@ use tempfile::TempDir;
 use super::doubles::{Envs, Installed, Kept, Opened, Opens};
 use super::ending::until;
 pub use super::wire::{Said, Wire};
+pub use crate::flow::descent::is_running as runs;
 use crate::flow::{Epics, Workers};
 use crate::places::{Places, ensure_own_dir};
 use crate::seam::Failure;
@@ -95,13 +96,6 @@ pub fn over(mut whole: Value, more: Value) -> Value {
         }
     }
     whole
-}
-
-/// Whether a process runs: one that ended and is not reaped does not.
-pub fn runs(pid: i32) -> bool {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-    let state = stat.rsplit_once(") ").map(|one| one.1);
-    state.is_some_and(|one| !one.starts_with(['Z', 'X']))
 }
 
 impl Bench {

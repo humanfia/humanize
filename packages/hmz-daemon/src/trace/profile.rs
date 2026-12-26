@@ -231,13 +231,16 @@ mod tests {
             ran("left", 9, 20.0, 30.0),
             json!([1]),
             json!({"pid": 5}),
+            json!({"pid": 4, "began": 40.0}),
         ];
         wrote(epic.path(), PROFILE, &lines, "{\"pid\": 1, \"beg");
         let held = programs(epic.path());
-        assert_eq!(held.len(), 2);
+        assert_eq!(held.len(), 3);
         assert_eq!(held[0].label(), "make · 7");
         assert_eq!((held[0].began, held[0].ended), (10.5, 10.5));
         assert_eq!((held[1].began, held[1].ended), (20.5, 30.0));
+        // One that says no more than when it began ended then.
+        assert_eq!((held[2].began, held[2].ended), (40.0, 40.0));
         let thread = Thread {
             tid: 9,
             began: 20.0,

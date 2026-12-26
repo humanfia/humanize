@@ -171,6 +171,13 @@ impl Talk {
         });
     }
 
+    /// Notes that an agent has the prompt of the round going, which is said once.
+    pub fn given(&self) {
+        if self.flight().is_some_and(|flight| flight.hears()) {
+            self.opening.watch.given(&self.me());
+        }
+    }
+
     /// Says a step of a recovery to whoever follows it.
     pub fn narrates(&self, text: impl Into<String>) {
         self.tells("notice", text);
@@ -299,6 +306,8 @@ impl Talk {
             if fenced && !lock(&self.state).fenced.insert(event.text.clone()) {
                 return;
             }
+        } else {
+            self.given();
         }
         self.says(&Said {
             kind: event.kind.as_str().to_owned(),
@@ -309,6 +318,7 @@ impl Talk {
     }
 
     pub fn charged(&self, charge: Charge) {
+        self.given();
         if self.meter.charged(charge).is_some()
             && let Some(flight) = self.flight()
         {

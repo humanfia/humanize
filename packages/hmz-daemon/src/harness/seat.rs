@@ -579,11 +579,16 @@ impl Seat {
                 lock(&self.state).sent -= 1;
                 flight.takes_back(turn_id);
             }
+            // Refused before anything was heard of it: no agent had it.
+            Err(why) if why.kind == ErrorKind::SessionError.as_str() && !flight.is_heard() => {
+                flight.takes_back(turn_id);
+            }
             Err(why) if why.kind == ErrorKind::HarnessDropped.as_str() && driving.is_closed() => {
                 talk.meter.unknown(turn_id);
             }
             Err(_) => {}
         }
+        talk.given();
         answered
     }
 
@@ -709,6 +714,8 @@ impl Route for Seat {
             talk.opening.record.session(&line)
         };
         written.map_err(|why| internal(why.to_string()))?;
+        // Its CLI has begun it.
+        talk.given();
         let mut state = lock(&self.state);
         state.ident = Some(line.ident);
         state.parent = line.parent;
@@ -723,6 +730,9 @@ impl Route for Seat {
         // One that comes after its turn is of no turn: nothing it answers stops the next.
         let flight = talk.flight().filter(|one| one.attempted(&asked.turn_id));
         let cut = || talk.is_closed() || flight.as_ref().is_some_and(|one| one.is_cut());
+        if flight.is_some() {
+            talk.given();
+        }
         let hung = &talk.opening.hooks;
         let able = self.plan.capabilities();
         let answered = hooks::answers(
@@ -746,6 +756,7 @@ impl Route for Seat {
 
     async fn tool(&self, asked: ToolInvokeParams) -> Result<ToolInvokeResult, Fault> {
         let talk = self.talk().map_err(|why| hooks::fault(&why))?;
+        talk.given();
         Ok(tools::calls(&talk.opening.tools, asked.call).await)
     }
 }

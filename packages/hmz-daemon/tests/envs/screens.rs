@@ -139,6 +139,11 @@ async fn a_terminal_goes_with_its_environment() {
         env.close().await;
         assert_eq!(soon(first.wait()).await, 137);
         ends(one).await;
+        let shell = Some(vec!["/bin/sh".to_owned()]);
+        let Err(why) = env.pty(shell, 80, 24).await else {
+            panic!("a terminal of an environment that is closed");
+        };
+        assert!(why.message.contains("closed"), "{why}");
     }
 }
 

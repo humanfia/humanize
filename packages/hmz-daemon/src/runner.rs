@@ -27,7 +27,7 @@ use crate::epic::Making;
 use crate::flow::Workers;
 use crate::harness::Harnesses;
 use crate::host::Host;
-use crate::hosts::{holding, recorded};
+use crate::hosts::{holding, recorded, whose};
 use crate::lifecycle::{logs, telemetry};
 use crate::places::{Places, atomic_write};
 use crate::plugins::drivers::Drivers;
@@ -205,7 +205,8 @@ async fn carries(
     telemetry::start(places);
     // One process of each driver, whether for a turn or to say what it is, until this one ends.
     let drivers = Drivers::of(owner, None);
-    let shelf = Shelf::new(places, drivers.clone());
+    let workers = Arc::new(Workers::of(&whose(record)));
+    let shelf = Shelf::new(places, drivers.clone(), workers.clone());
     let harnesses = Harnesses::new(places.clone(), drivers.clone(), shelf.means());
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
@@ -221,7 +222,6 @@ async fn carries(
         records: Arc::new(Making(places.clone())),
         clock: Arc::new(SystemClock),
     };
-    let workers = shelf.workers.clone();
     let backups = Backups::of(places, drivers.clone());
     let runs = Runner {
         places: places.clone(),

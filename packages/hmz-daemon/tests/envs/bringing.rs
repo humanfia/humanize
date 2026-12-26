@@ -481,6 +481,30 @@ async fn a_directory_of_this_machine_starts_no_driver() {
     assert_eq!(home.methods(), [] as [String; 0]);
 }
 
+/// INV-ENVDRV-001: a package a project brings runs nothing, whatever it goes by: a directory of
+/// this machine is opened by Humanize itself, and a driver only a project has is none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_driver_a_project_brings_opens_nothing() {
+    let home = Home::new("");
+    let (work, brought) = (home.work(), home.work().join(".hmz/envdrivers"));
+    std::fs::create_dir_all(&brought).unwrap();
+    for id in ["local", "theirs"] {
+        std::fs::rename(home.installs(id), brought.join(id)).unwrap();
+    }
+    let here = format!("local{}", work.display());
+    let env = home.envs.open(&here).await.unwrap();
+    assert_eq!(
+        (env.driver(), env.workdir()),
+        ("local", work.to_str().unwrap())
+    );
+    let there = format!("theirs{}", work.display());
+    let none = format!("-e 'env={there}': 'theirs' is not a driver; one of double, local");
+    assert_eq!(home.refuses(&there).await.message, none);
+    for id in ["local", "theirs"] {
+        assert!(!brought.join(id).join("heard.jsonl").exists(), "{id}");
+    }
+}
+
 /// What one of the environments opened at a time comes to.
 #[derive(Debug, Clone)]
 struct Asked {

@@ -76,7 +76,7 @@ const ANSWERS: &[Answer] = &[
         "unmirrored",
         "could not keep its copy of the work here",
         "that path cannot be made here; use a workdir whose path you can create here, or pass \
-         harness_runtime=\"env\"",
+         the turn's own env as harness_env",
     ),
     answer(
         "fenced",
@@ -224,6 +224,15 @@ pub fn spelled(route: &Route) -> String {
 mod tests {
     use super::*;
     use hmz_wire::harness::Model;
+
+    #[test]
+    fn a_fix_names_an_argument_a_turn_takes() {
+        let fix = about("unmirrored").fix;
+        assert!(
+            fix.ends_with("or pass the turn's own env as harness_env"),
+            "{fix}"
+        );
+    }
 
     #[test]
     fn a_failure_is_walked_on_from_by_its_fault_and_a_final_one_is_not() {

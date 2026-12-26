@@ -62,6 +62,11 @@ impl Reaches {
         called.map(|one| one.1.clone()).collect()
     }
 
+    /// Every call taken so far, by its method.
+    pub fn calls(&self) -> Vec<String> {
+        lock(&self.called).iter().map(|one| one.0.clone()).collect()
+    }
+
     pub fn says(&self, method: &str, said: Value) {
         if let Some(follows) = &*lock(&self.follows) {
             let _ = follows.send((method.to_owned(), said));
