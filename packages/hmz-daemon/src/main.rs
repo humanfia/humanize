@@ -1,4 +1,6 @@
 //! `hmz-daemon` (`protocol/daemon/hmz-daemon.1.scd`).
+// `lifecycle::logs` instead: that panics where the log cannot be written.
+#![deny(clippy::print_stderr)]
 
 use std::fs::File;
 use std::io::Write;
@@ -8,6 +10,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use hmz_daemon::api::workspace;
+use hmz_daemon::lifecycle::telemetry;
 use hmz_daemon::places::Places;
 use hmz_daemon::{lifecycle, reach, runner, server};
 
@@ -109,9 +112,7 @@ fn runs<T>(does: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
     let threads = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let said = threads.block_on(does);
-    threads.shutdown_background();
-    said
+    telemetry::carried(threads, does)
 }
 
 fn main() -> ExitCode {
@@ -154,7 +155,8 @@ fn main() -> ExitCode {
         Ok(status) => return ExitCode::from(status),
         Err(why) => format!("{why:#}"),
     };
-    eprintln!("hmz-daemon: {why}");
+    // Told first: whoever waits for it learns it whatever becomes of the log.
     telling.says(&why);
+    lifecycle::logs(&why);
     ExitCode::FAILURE
 }

@@ -1,13 +1,10 @@
-"""The engine `hmz.flows` hands four calls to, as this layer declares it.
+"""The engine `hmz.flows` hands four calls to, as the flow API declares it.
 
 :func:`~hmz.flows.flow`, :func:`~hmz.flows.load`, :func:`~hmz.flows.current_env` and
-`Outworlder.new` are each the engine's work, and the engine is a layer above this one. So the
-flow API declares here what it needs of an engine, as :class:`Engine`, and the engine registers
-itself with :func:`register` when it is imported; the flow API imports nothing of it. A flow
-loaded and run by the engine finds it registered. A program that defines or loads a flow
-before anything imported the engine -- a script handing its own flow to `hmz.sdk` -- has
-Humanize's own located by name, :data:`DEFAULT`, the first time one is needed, which is the
-one place the flow API reaches above itself, and only then.
+`Outworlder.new` are each the engine's work. The flow API declares here what it needs of one, as
+:class:`Engine`, and an engine registers itself with :func:`register` when it is imported.
+Humanize's own is :data:`DEFAULT`, which runs flows in a worker process of the daemon's and is
+imported the first time one is needed: importing `hmz.flows` to write a flow costs none of it.
 
 Not part of what a flow imports: `hmz.flows` does not re-export these.
 """
@@ -62,7 +59,7 @@ class Engine(Protocol):
 
 
 #: Humanize's own engine, imported by name when none is registered: it registers itself.
-DEFAULT = "hmz.runtime.flowing.engine"
+DEFAULT = "hmz.flows._internal.engine"
 
 #: The engine registered, or None before one is.
 _engine: Engine | None = None
@@ -89,8 +86,8 @@ def registered() -> Engine:
       The engine.
 
     Raises:
-      RuntimeError: If none is registered and :data:`DEFAULT` is not installed, which the
-        daemon of hmz ships, or importing it registers none.
+      RuntimeError: If none is registered and :data:`DEFAULT` is not installed, or importing it
+        registers none.
     """
     if _engine is None:
         try:
@@ -104,7 +101,7 @@ def registered() -> Engine:
                 raise
             raise RuntimeError(
                 f"no flow engine is registered, and {DEFAULT} is not installed: "
-                "install the daemon of hmz, which ships it"
+                "install hmz-flowrt whole, which ships it"
             ) from missing
     if _engine is None:
         raise RuntimeError(

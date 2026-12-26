@@ -5,6 +5,8 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
+from sides import PATIENCE
+
 from . import case
 from .chat import AGENT, standin
 
@@ -44,6 +46,7 @@ class Params(FlowParams):
 @flow(agents=Agents, envs=Envs, params=Params)
 async def works(task, *, agents, envs, params, ctx):
     """Ends as it is told to."""
+    Path("going").touch()
     while params.how == "waits":
         await asyncio.sleep(0.05)
     if params.how == "catches":
@@ -96,6 +99,23 @@ def attached(client: Session, where: str, slot: str = "", **more: Any) -> str:
     said = client.call("epic.attach", workspace=where, slot=slot, **more)
     client.until(lambda one: one["type"] == "live")
     return said["sub"]
+
+
+def goes(on: Side, client: Session, run: int) -> None:
+    """Waits until a run has its epic, and its flow is called.
+
+    One stopped before leaves no epic at all, and what is told of the run before names that
+    one's epic until this one has its own.
+    """
+    client.until(
+        lambda told: told["type"] == "run" and told["run"] == run and told["epic"]
+    )
+    going = on.project / "going"
+    until = time.monotonic() + PATIENCE
+    while not going.exists():
+        if time.monotonic() > until:
+            raise AssertionError(f"the flow of run {run} was never called")
+        time.sleep(0.02)
 
 
 def rests(client: Session, sub: str) -> None:
@@ -174,8 +194,11 @@ def ends(on: Side) -> None:
         client.call("epic.start", sub=sub, task="hi", params={"how": how}, **good)
         client.until(ended)
     for how, does in (("waits", "stop"), ("catches", "stop"), ("waits", "force")):
-        client.call("epic.start", sub=sub, task="hi", params={"how": how}, **good)
-        client.until(lambda told: told["type"] == "run" and told["epic"])
+        (on.project / "going").unlink()
+        started = client.call(
+            "epic.start", sub=sub, task="hi", params={"how": how}, **good
+        )
+        goes(on, client, started["run"])
         client.call("epic.start", sub=sub, task="another", **good)
         client.call(f"epic.{does}", sub=sub)
         client.until(ended)

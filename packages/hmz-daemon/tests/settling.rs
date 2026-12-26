@@ -259,7 +259,7 @@ fn req_daemon_026_a_log_that_cannot_be_written_keeps_nobody_out() {
     let mut home = Home::new();
     home.daemon.take();
     let full = std::fs::OpenOptions::new().write(true).open("/dev/full");
-    home.daemon = Some(home.env.spawn_logging(full.unwrap().into()));
+    home.daemon = Some(home.env.spawn_logging(home.env.cmd(), full.unwrap().into()));
     let mut client = home.client();
     let mut opens = || {
         let said = client.does("hosts.open", home.at(""));

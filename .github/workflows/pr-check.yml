@@ -99,7 +99,11 @@ jobs:
               - *unit
               - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-flowrt/tests/unit/**
+              - tests/support/core/doubles_callback.py
+              - tests/support/core/doubles_drivers.py
               - tests/support/core/doubles_flows.py
+              - protocol/flow/**
+              - docs/**/*.md
             unit-hmz-drivers:
               - *unit
               - packages/hmz-drivers/src/hmz/**
@@ -159,6 +163,8 @@ jobs:
               - tests/support/daemon/**
               - tests/support/doubles_agents.py
               - tests/support/doubles_anchor.py
+              - tests/support/envdriver_process.py
+              - protocol/envdriver/openrpc.json
               - tests/e2e/harnessdrivers/**
               - docs/builder/harness-drivers.md
             integration-core:
@@ -407,7 +413,8 @@ jobs:
                   else [] end)
               + (if hit("rust-hmz-daemon") then
                    [item("hmz-daemon"; "hmz-daemon"; {
-                     timeout: 30, needs_rust: true, rust_cache_key: "daemon-native"
+                     timeout: 30, needs_rust: true, rust_cache_key: "daemon-native",
+                     needs_debug_bins: true, needs_bwrap: true
                    })]
                  else [] end)
               + ( (hit("unit-hmz-drivers")) as $u
@@ -545,6 +552,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends bubblewrap tcsh zsh
+
+      - name: Install ripgrep
+        if: ${{ matrix.task == 'hmz-daemon' }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ripgrep
 
       - name: Run check
         env:

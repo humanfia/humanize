@@ -182,6 +182,15 @@ pub struct Link {
     refused: bool,
 }
 
+/// Closed however the runner ends: one that a panic is ending answers nobody.
+impl Drop for Link {
+    fn drop(&mut self) {
+        if let Some(peer) = &self.peer {
+            peer.close();
+        }
+    }
+}
+
 impl Link {
     pub fn new(sock: PathBuf) -> Self {
         Self {
@@ -194,8 +203,8 @@ impl Link {
     }
 
     /// The link there is, taken from this for what is said last.
-    pub fn taken(self) -> Option<Peer> {
-        self.peer
+    pub fn taken(mut self) -> Option<Peer> {
+        self.peer.take()
     }
 
     /// Dials where there is no link, and waits for the one there is to close. Dropped while it

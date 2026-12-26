@@ -252,6 +252,13 @@ pub fn opened(at: &Path) -> io::Result<File> {
     }
 }
 
+/// Opens the directory at a path to be read, reached from `/` through no link, as [`opened`] does.
+pub(crate) fn entered(at: &Path) -> io::Result<OwnedFd> {
+    let (above, name) = above(at)?;
+    let how = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    Ok(openat(&above, name, how, Mode::empty())?)
+}
+
 /// Whether a path is a regular file reached from `/` through no link. It is not opened: a
 /// database this process holds open would lose its locks as it closed.
 pub fn reached(at: &Path) -> bool {

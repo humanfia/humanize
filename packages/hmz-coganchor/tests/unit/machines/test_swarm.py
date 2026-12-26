@@ -522,6 +522,22 @@ def test_a_task_stopped_and_started_again_is_a_service_of_its_own(
     machine.stop()
 
 
+def test_a_service_that_is_not_removed_is_told_of_and_removed_again(
+    runs: Runs, handshake: Handshake
+) -> None:
+    a_swarm(runs, task("running"))
+    machine = SwarmConfig(workspace="/w").create()
+    machine.start()
+    runs.on("service", "rm", status=1, err="rpc error: the swarm has no leader")
+
+    assert "has no leader" in (machine.stop() or "")
+
+    runs.on("service", "rm", status=1, err="Error: No such service: svc")
+    assert machine.stop() is None
+    assert machine.stop() is None
+    assert len(runs.called("service", "rm", "svc")) == 2
+
+
 def test_stopping_removes_the_service_once(runs: Runs, handshake: Handshake) -> None:
     a_swarm(runs, task("running"))
     machine = SwarmConfig(workspace="/w").create()

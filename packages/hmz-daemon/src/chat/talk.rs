@@ -84,9 +84,12 @@ fn unfinished(what: &str) -> Failure {
     Failure::refused(-32603, format!("{what} is not implemented yet."))
 }
 
-/// A failure before anything is written down, which the start is refused with.
+/// A failure before anything is written down, which the start is refused with. What went wrong
+/// here turned nothing down, and is given no code: the chat crashed.
 fn refused(mut why: Failure) -> Failure {
-    why.code.get_or_insert(400);
+    if why.kind != "InternalError" {
+        why.code.get_or_insert(400);
+    }
     why
 }
 
