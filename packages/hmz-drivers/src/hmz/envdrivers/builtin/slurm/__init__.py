@@ -27,13 +27,12 @@ with its host and process -- the hmz process the driver is imported into -- and
 from __future__ import annotations
 
 import asyncio
-import contextlib
+import logging
 import math
 import os
 import re
 import secrets
 import shutil
-import subprocess
 import time
 from typing import TYPE_CHECKING, Any, cast
 
@@ -51,6 +50,8 @@ from hmz.envdrivers import (
     hints,
     sharing,
 )
+from hmz.envdrivers._leaving import LeftUpError
+from hmz.envdrivers._threads import over, to_its_end
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -59,6 +60,8 @@ if TYPE_CHECKING:
     from hmz.coganchor.machines import Slurm
 
 __all__ = ["NAME", "ClusterConfig", "SlurmDriver"]
+
+_log = logging.getLogger(__name__)
 
 #: The driver's id, which its lock and its messages name it by.
 _ID = "slurm"
@@ -264,14 +267,16 @@ class SlurmDriver:
         try:
             async with sharing.held_async(_ID, provider):
                 try:
-                    held = await asyncio.to_thread(
-                        jobs, {sharing.PROVIDER: provider}, seconds=_ASKING
+                    held = await to_its_end(
+                        asyncio.to_thread(
+                            jobs, {sharing.PROVIDER: provider}, seconds=_ASKING
+                        )
                     )
                 except OSError as error:
                     raise EnvConnectionError(
                         f"could not connect to {where}: {error}"
                     ) from error
-                live = await _swept(held)
+                live = await to_its_end(_swept(held))
                 share = _shared(config, req, live, where=where, role=role)
                 cpus = math.ceil(share.cpus) if share.cpus else None
                 try:
@@ -289,17 +294,9 @@ class SlurmDriver:
                         python=config.python,
                         via=config.via,
                         sbatch_args=config.run_args,
-                        labels={
-                            **sharing.labels(
-                                provider,
-                                req.role,
-                                share,
-                                {**req.labels, NAME: req.name},
-                            ),
-                            # The process this host opens machines for, which outlives a
-                            # host of it that died and was started again.
-                            sharing.PID: _opener(),
-                        },
+                        labels=sharing.labels(
+                            provider, req.role, share, {**req.labels, NAME: req.name}
+                        ),
                         placing=float(config.max_wait) if config.max_wait else None,
                     ).create()
                 except ValueError as error:
@@ -308,11 +305,17 @@ class SlurmDriver:
             tell(f"job {job} submitted to {where}, waiting for a node")
             await _placed(slurm, config, where, tell)
             anchor = await _finished(slurm.start, where)
-        except BaseException:
+        except BaseException as error:
             if slurm is not None:
                 # Whether it was given up on or failed: a job left waiting holds its share.
-                with contextlib.suppress(OSError):
-                    await asyncio.shield(asyncio.to_thread(slurm.stop))
+                why = await asyncio.shield(asyncio.to_thread(slurm.stop))
+                if why is not None:
+                    box = Sandbox(
+                        handle=f"{slurm.job}:{name}",
+                        target=f"slurm://{slurm.job}",
+                        workdir=workdir,
+                    )
+                    raise LeftUpError(box, why, error) from error
             raise
         given: dict[str, int] = {"gpu_count": req.gpu_count}
         if cpus is not None:
@@ -329,7 +332,11 @@ class SlurmDriver:
         )
 
     async def close(self, sandbox: Sandbox) -> None:
-        """Cancels a job `open` submitted; Humanize takes away the mirrors kept of it here."""
+        """Cancels a job `open` submitted; Humanize takes away the mirrors kept of it here.
+
+        Raises:
+          EnvConnectionError: If it may still be there. It may be closed again.
+        """
         job, _, name = sandbox.handle.partition(":")
         for opened, box in list(self._opened.items()):
             if box.handle == sandbox.handle:
@@ -337,8 +344,9 @@ class SlurmDriver:
                 self._opening.pop(opened, None)
         del name
         if job.isdigit():
-            with contextlib.suppress(OSError):
-                await asyncio.to_thread(_cancelled, job)
+            why = await to_its_end(asyncio.to_thread(_cancelled, job))
+            if why is not None:
+                raise EnvConnectionError(f"job {job} may still be there: {why}")
 
     async def sweep(self, config: ClusterConfig) -> None:
         """Cancels every job of this user's runs on the runtime whose run is gone.
@@ -352,12 +360,14 @@ class SlurmDriver:
         provider = config.name or _DEFAULTS
         async with sharing.held_async(_ID, provider):
             try:
-                held = await asyncio.to_thread(
-                    jobs, {sharing.PROVIDER: provider}, seconds=_ASKING
+                held = await to_its_end(
+                    asyncio.to_thread(
+                        jobs, {sharing.PROVIDER: provider}, seconds=_ASKING
+                    )
                 )
             except OSError:
                 return  # what cannot be asked now is swept by the next run
-            await _swept(held)
+            await to_its_end(_swept(held))
 
     # --- saying whether one is usable
 
@@ -368,7 +378,7 @@ class SlurmDriver:
         runtime's partition -- the cluster's default where it names none -- and what each has
         are then held up against what it was written down as handing out.
         """
-        return await asyncio.to_thread(_checked, config, _CHECKING)
+        return await to_its_end(asyncio.to_thread(_checked, config, _CHECKING))
 
 
 def _expanded(path: str) -> str:
@@ -382,13 +392,19 @@ async def _swept(held: Sequence[Any]) -> list[Any]:
     Each with the mirrors kept of it here. Called holding the runtime, as the jobs were
     listed.
     """
+    from hmz.coganchor.machines import asking
+
     live: list[Any] = []
     for one in held:
         if not sharing.stale(sharing.allocation(one.name, one.labels)):
             live.append(one)
             continue
-        with contextlib.suppress(OSError):
-            await asyncio.to_thread(_cancelled, one.name)
+        asking.goes_on()
+        why = await asyncio.to_thread(_cancelled, one.name)
+        if why is not None:
+            _log.warning(
+                "job %s, which a dead run left, may still be there: %s", one.name, why
+            )
         named = one.labels.get(NAME, "") or one.name
         await asyncio.to_thread(shutil.rmtree, _mirrors(named), ignore_errors=True)
     return live
@@ -485,8 +501,7 @@ async def _finished[T](call: Callable[[], T], where: str) -> T:
     try:
         return await asyncio.shield(running)
     except asyncio.CancelledError:
-        with contextlib.suppress(Exception):
-            await running
+        await over(running)
         raise
     except Unplaced as error:
         raise ResourceUnmet(f"{where}: {error}") from error
@@ -517,7 +532,7 @@ async def _placed(
     state, reason = "", ""
     while True:
         try:
-            seen = await asyncio.to_thread(slurm.poll)
+            seen = await to_its_end(asyncio.to_thread(slurm.poll))
         except RuntimeError as error:
             raise EnvUnavailable(f"{where}: {error}") from error
         if seen is not None:
@@ -541,44 +556,32 @@ async def _placed(
         pause = min(pause * 2, POLL_MOST)
 
 
-def _opener() -> str:
-    """The process machines are opened for: this one, which the driver is imported into."""
-    return str(os.getpid())
-
-
-def _cancelled(job: str) -> None:
+def _cancelled(job: str) -> str | None:
     """Cancels a job, asking for so long at most.
 
-    Raises:
-      OSError: If it could not be asked.
+    Returns:
+      None where it is over, or why it may still be there.
     """
-    try:
-        subprocess.run(
-            ["scancel", job],
-            capture_output=True,
-            stdin=subprocess.DEVNULL,
-            timeout=_ASKING,
-            check=False,
-            # In a session of its own: an interrupt typed at a terminal the process opening
-            # environments runs in must not end the cleanup it is doing.
-            start_new_session=True,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise OSError(f"job {job} was not cancelled within {_ASKING:g}s") from error
+    from hmz.coganchor.machines.slurm import cancelled
+
+    # In a session of its own: an interrupt typed at a terminal the process opening
+    # environments runs in must not end the cleanup it is doing.
+    return cancelled(job, start_new_session=True)
 
 
 def _asked(argv: list[str], seconds: float) -> tuple[int, str, str]:
-    """Runs one short question for the cluster, for its status and both streams."""
+    """Runs one short question for the cluster, for its status and both streams.
+
+    Raises:
+      GivenUpError: If whoever checks gave it up.
+    """
+    from hmz.coganchor.machines import asking
+
     try:
-        said = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=seconds,
-            stdin=subprocess.DEVNULL,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
+        said = asking.run(argv, seconds)
+    except asking.GivenUpError:
+        raise
+    except TimeoutError:
         return 124, "", f"it did not answer within {seconds:g}s"
     except OSError as error:
         return 127, "", str(error)
