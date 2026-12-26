@@ -391,6 +391,8 @@ def resumed(on: Side) -> None:
     chat = client.call("chat.list", workspace=where)["chats"][0]["id"]
     on.stop()
     client = on.start()
+    # Its runner dials this daemon by itself, in its own time.
+    waits(on, lambda: client.call("hosts.status", **at).get("pending"))
     given = {"workspace": where, "agent": AGENT, "resume": chat}
     client.call("chat.start", **given, task="")
     client.call("epic.attach", **at)

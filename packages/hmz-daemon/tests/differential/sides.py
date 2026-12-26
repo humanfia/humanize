@@ -274,6 +274,11 @@ class Side:
             if "told" in one:
                 sub = subs.setdefault(one["sub"], {"records": [], "stands": {}})
                 message = one["told"]
+                if message.get("type") == "sessions" and self.side == "python":
+                    # Once a run is over, Python says a conversation of it open for as long as no
+                    # garbage is collected.
+                    if any(one.get("type") == "ended" for one in sub["records"]):
+                        message = {**message, "open": []}
                 if message.get("type") in SNAPSHOTS:
                     sub["stands"][message["type"]] = message
                 elif message.get("type") == "live":
@@ -288,12 +293,6 @@ class Side:
                     }  # fmt: skip
                 else:
                     sub["records"].append(message)
-        for sub in subs.values():
-            # Python goes on saying a conversation open for as long as no garbage is collected.
-            held = sub["stands"].get("sessions")
-            ends = any(one.get("type") == "ended" for one in sub["records"])
-            if self.side == "python" and held is not None and ends:
-                held["open"] = []
         files = {
             f"{base.name}/{at.relative_to(base)}": self._read(at)
             for base in (self.config, self.data)
