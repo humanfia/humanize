@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import signal
 from typing import TYPE_CHECKING, Any
 
@@ -103,7 +104,33 @@ def came_to(client: Session, how: str, text: str) -> None:
     client.until(lambda one: one["type"] == how and one.get("text") == text)
 
 
-@case(drives=True)
+#: The turn that takes a line said between turns as it begins, and that line, as they are recorded.
+TAKES = {
+    "agent": "<agent 1>", "at": "<float>", "cli": "claude", "cost": "null", "ident": "<uuid 1>",
+    "kind": "begins", "model": "claude-haiku-4-5", "money": "", "mono": "<float>",
+    "session": "<agent 1>/1", "spent": "{}", "text": "wait\n\nfor later", "tokens": "{}",
+    "type": "event", "whose": "",
+}  # fmt: skip
+TAKEN = {"by": "test", "client": "c1", "text": "for later", "type": "said"}
+
+
+def the_other_way_round(first: int, why: str) -> dict[str, tuple[str, str]]:
+    """Declares the line, which is recorded there, to be recorded right after its turn begins."""
+    return {
+        f"/told/0/records/{first + n}/{key}": (why, re.escape(one.get(key, "<absent>")))
+        for n, one in enumerate((TAKES, TAKEN))
+        for key in {*TAKES, *TAKEN}
+    }
+
+
+@case(
+    drives=True,
+    differs=the_other_way_round(
+        13,
+        "REQ-DAEMON-030: what became of a line is recorded once, so not before an agent has it: "
+        "one that no agent was given is first in the queue again",
+    ),
+)
 def steered(on: Side) -> None:
     """Lines said by a person to the agents of a run: into a turn, between two, and to nobody."""
     given = ready(on, "wait", "wait", "one")
