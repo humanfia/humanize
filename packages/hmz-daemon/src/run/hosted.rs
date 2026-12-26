@@ -176,27 +176,37 @@ async fn a_host_starts_what_its_slot_is_for() {
     assert!(house.stage.loaded.lock().unwrap().is_empty());
 }
 
-/// A host closed while a flow loads starts nothing of it.
+/// A host closed while a flow is asked or loads starts nothing of it, and says that it has closed.
 #[tokio::test]
 async fn a_host_closed_meanwhile_starts_nothing() {
-    let house = House::new("", "", true);
-    let one = house.attaches();
-    house
-        .stage
-        .may
-        .forget_permits(tokio::sync::Semaphore::MAX_PERMITS);
-    let (said, ()) = tokio::join!(one.starts(json!({"attempt": "a"})), async {
-        eventually("it is starting", || !house.host.is_idle()).await;
-        house.host.close().await;
-        house.stage.may.add_permits(1);
-    });
-    let no = said.unwrap_err();
-    assert_eq!(
-        (no.code, no.why.as_str()),
-        (Some(409), "this host has closed")
-    );
-    assert_eq!(*lock(&house.run(0).asked), Vec::<&str>::new());
-    assert!(house.host.status()["starting"] == json!([]));
+    for at_once in [true, false] {
+        let house = House::new("", "", true);
+        let one = house.attaches();
+        house
+            .stage
+            .may
+            .forget_permits(tokio::sync::Semaphore::MAX_PERMITS);
+        let (said, ()) = tokio::join!(one.starts(json!({"attempt": "a"})), async {
+            if at_once {
+                assert!(!house.host.is_idle(), "it is starting");
+            } else {
+                eventually("it is starting", || !house.host.is_idle()).await;
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            house.host.close().await;
+            house.stage.may.add_permits(1);
+        });
+        let no = said.unwrap_err();
+        assert_eq!(
+            (no.code, no.why.as_str()),
+            (Some(409), "this host has closed"),
+            "at once: {at_once}"
+        );
+        for run in lock(&house.stage.loaded).iter() {
+            assert_eq!(*lock(&run.asked), Vec::<&str>::new());
+        }
+        assert!(house.host.status()["starting"] == json!([]));
+    }
 }
 
 /// What a start is called is what it was given, or a name of the runner's own; it is said to be

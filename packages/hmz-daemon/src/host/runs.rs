@@ -13,6 +13,7 @@ use tokio::time::Instant;
 use super::questions::Outside;
 use super::{By, Done, FOLD, Host, No, State, UNATTACHED, members};
 use crate::epic::HOST_LOG;
+use crate::hosts::CLOSED;
 use crate::lifecycle::telemetry::{self, Crash};
 use crate::lifecycle::{adds, logs};
 use crate::run::ending::{End, ending};
@@ -241,7 +242,13 @@ impl Host {
             host: Arc::downgrade(self),
             run: number,
         });
-        let run = self.runs.epic(spec, outside).await?;
+        let run = self.runs.epic(spec, outside).await.map_err(|why| {
+            // Whoever a closing host let go of is told that it closed, as where it was too late.
+            if why.message == UNATTACHED && lock(&self.state).closed {
+                return No::with(409, CLOSED);
+            }
+            why.into()
+        })?;
         let mut all = run.about();
         all.extend(members(json!({
             "run": number, "kind": run.kind(), "flow": flow, "task": task, "by": by.name,
@@ -267,7 +274,7 @@ impl Host {
     ) -> Result<(), No> {
         let mut state = lock(&self.state);
         if state.closed {
-            return Err(No::with(409, "this host has closed"));
+            return Err(No::with(409, CLOSED));
         }
         starting.settles(&mut state);
         let attempt = started.get("attempt").and_then(Value::as_str).unwrap_or("");
