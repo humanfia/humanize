@@ -32,7 +32,7 @@ _KINDS = (
     ("uuid", r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
     ("secret", r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}"),
     ("hex", r"(?<![0-9A-Za-z])(?=[a-f]*[0-9])[0-9a-f]{8,64}(?![0-9A-Za-z])"),
-    ("lasting", r"PT\d+(?:\.\d+)?S"),
+    ("lasting", r"PT(?:\d+H)?(?:\d+M)?\d+(?:\.\d+)?S"),
 )
 #: How long something worked, as a list of chats or runs says it.
 _WORKED = re.compile(r"\d+[dhms](?: ?\d+[dhms])*")
