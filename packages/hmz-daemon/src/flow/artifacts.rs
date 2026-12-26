@@ -1,13 +1,12 @@
 //! The files a run's flows register, each kept once by its SHA-256 beside the run's record.
 
 use std::collections::HashMap;
-use std::io;
+use std::fs;
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
-use crate::epic::numbered;
 use crate::places::atomic_write;
 
 /// Where they are kept, in the run's directory.
@@ -59,6 +58,12 @@ fn named(name: &str) -> Result<&str, String> {
     Ok(shown)
 }
 
+/// Whether a file has these bytes already, whole: kept by a try whose line was not written.
+fn holds(at: &Path, data: &[u8]) -> bool {
+    let long = fs::metadata(at).map(|one| one.len());
+    long.is_ok_and(|long| long == data.len() as u64) && fs::read(at).is_ok_and(|had| had == data)
+}
+
 impl Artifacts {
     /// Keeps one file in the run's directory, and has it written down, or says why it is not to
     /// be. One that is not written down is none of what the run registered.
@@ -67,7 +72,7 @@ impl Artifacts {
         run: &Path,
         name: &str,
         data: &[u8],
-        records: impl FnOnce(&Artifact) -> io::Result<()>,
+        records: impl FnOnce(&Artifact) -> Result<(), String>,
     ) -> Result<(), String> {
         let shown = named(name)?;
         let size = data.len() as u64;
@@ -91,15 +96,17 @@ impl Artifacts {
                 ));
             }
             let at = run.join(ARTIFACTS).join(&digest);
-            atomic_write(&at, data, 0o600)
-                .map_err(|why| format!("{shown} could not be kept: {why:#}"))?;
+            if !holds(&at, data) {
+                atomic_write(&at, data, 0o600)
+                    .map_err(|why| format!("{shown} could not be kept: {why:#}"))?;
+            }
         }
         let one = Artifact {
             name: shown.to_owned(),
             size,
             digest,
         };
-        records(&one).map_err(|why| numbered(&why))?;
+        records(&one)?;
         self.count += 1;
         self.kept.insert(one.digest, size);
         Ok(())
@@ -108,7 +115,6 @@ impl Artifacts {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::os::unix::fs::MetadataExt;
 
     use super::*;
@@ -124,7 +130,7 @@ mod tests {
             .join(ARTIFACTS)
             .join(hex::encode(Sha256::digest(data)));
         let mut artifacts = Artifacts::default();
-        let refused = artifacts.keeps(root.path(), "one", data, |_| Err(io::Error::other("full")));
+        let refused = artifacts.keeps(root.path(), "one", data, |_| Err("full".to_owned()));
         assert_eq!(refused.unwrap_err(), "full");
         let first = fs::metadata(&at).unwrap().ino();
         for _ in 0..2 {
