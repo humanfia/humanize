@@ -113,6 +113,8 @@ hmz connector list
 
 The login service looks on the `PATH` of the shell where you ran `hmz service install`. If the program is in a directory that was not on it, set `connector`, or uninstall and install the service again.
 
+**A service installed by 0.5.0-beta.1 or earlier recorded no `PATH`**, on Linux and macOS, and skips its listeners after you upgrade even if your shell finds the program. Run `hmz service uninstall`, then `hmz service install`. On Linux, [let running epics finish first](daemon.md#run-it-at-login).
+
 A command that needs it and does not find it exits with status `4` and says where to get it. `hmz update` leaves it alone: download it again when you update `hmz`.
 
 ## Update

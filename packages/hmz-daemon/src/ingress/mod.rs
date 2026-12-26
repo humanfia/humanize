@@ -39,9 +39,7 @@ pub async fn takes(app: Arc<DaemonApp>, listener: UnixListener) {
             continue;
         }
         let Ok(place) = pending.clone().try_acquire_owned() else {
-            if !app.sessions.is_closed() {
-                log.refuses(format!("{PENDING} clients are awaiting admission already"));
-            }
+            log.refuses(format!("{PENDING} clients are awaiting admission already"));
             continue;
         };
         let (app, log) = (app.clone(), log.clone());
@@ -141,6 +139,7 @@ async fn preamble(from: &mut (impl AsyncRead + Unpin)) -> Result<String, &'stati
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use tokio::io::AsyncWriteExt;
 
     use super::*;
@@ -193,12 +192,20 @@ mod tests {
             }
             let (mut ours, theirs) = tokio::io::duplex(1024);
             let line = PHONE.replace("phone", device);
+            let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}});
+            let hello =
+                json!({"jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": hello});
+            let line = format!("{line}{hello}\n");
             ours.write_all(line.as_bytes()).await.unwrap();
             let why = refused(&app, &mut Some(tokio::io::split(theirs))).await;
             let whole = said.map(|said| format!("{said} (ingress.sock)"));
             assert_eq!(why, whole, "{device}, as it stops: {stops}");
+            let mut answered = String::new();
+            let reads = ours.read_to_string(&mut answered);
+            let closed = tokio::time::timeout(Duration::from_secs(5), reads).await;
+            assert!(closed.is_ok(), "{device} is still connected");
+            assert_eq!(answered, "");
         }
-        assert!(app.sessions.listed().is_empty());
     }
 
     /// REQ-DAEMON-023: a secret changed as a client is let in under it leaves no session of it.
