@@ -16,7 +16,6 @@ from hmz.flows import (
     REFLECTIVE_MODES,
     AskUserHookAgentMixin,
     BlockingPreToolUseHookAgentMixin,
-    FlowRuntimeError,
     ForkAgentMixin,
     ForkInPlaceAgentMixin,
     GoalCommandAgentMixin,
@@ -79,11 +78,6 @@ def test_each_harness_protocol_serves_what_its_driver_says() -> None:
         assert _served(protocol) == set[type]().union(*named), kind
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=FlowRuntimeError,
-    reason="hmz.flows asks the daemon of a flow worker for the modes, which a test is not",
-)
 def test_each_harness_takes_the_modes_of_reflective_tool_its_driver_says() -> None:
     for name, said in _builtin().items():
         assert REFLECTIVE_MODES[HarnessKind(name)] == frozenset(said.reflective), name
