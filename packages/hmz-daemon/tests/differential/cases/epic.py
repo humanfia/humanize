@@ -118,6 +118,22 @@ def goes(on: Side, client: Session, run: int) -> None:
         time.sleep(0.02)
 
 
+def saves(on: Side) -> None:
+    """Waits until the flow of an epic has something saved in the epic's journal.
+
+    One stopped before leaves nothing to pick up. Read from the journal itself, since the flow
+    and what writes its journal may be processes of their own.
+    """
+    until = time.monotonic() + PATIENCE
+    while not any(
+        '"t":"set"' in journal.read_text("utf-8")
+        for journal in on.data.glob("hmz/epics/*/*/resume.jsonl")
+    ):
+        if time.monotonic() > until:
+            raise AssertionError("no flow saved anything")
+        time.sleep(0.02)
+
+
 def rests(client: Session, sub: str) -> None:
     """Waits until what a host looks at twice a second has been looked at."""
     time.sleep(1.2)
@@ -242,6 +258,7 @@ def picked_up(on: Side) -> None:
     }  # fmt: skip
     client.call("epic.start", sub=sub, task="one", **good)
     client.until(lambda one: one["type"] == "run" and one["epic"])
+    saves(on)
     client.call("epic.start", sub=sub, task="two", resume=True, **good)
     client.call("epic.stop", sub=sub)
     client.until(lambda one: one["type"] == "ended")
