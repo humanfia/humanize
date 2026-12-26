@@ -74,7 +74,7 @@ impl Epic {
         self.ending.cancel();
         for call in self.going() {
             if self.ended(&call) {
-                self.closes_out(&call, false);
+                self.closes_out(&call, false, None);
                 let me = self.own();
                 self.reaps(async move { me.over(&call).await });
             }

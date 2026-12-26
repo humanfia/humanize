@@ -740,7 +740,16 @@ fn methods(table: &mut Table) {
             }),
         ],
     );
-    table.params::<CallEndParams>(M, method::CALL_END, vec![json!({"call": "c1", "ok": true})]);
+    table.params::<CallEndParams>(
+        M,
+        method::CALL_END,
+        vec![
+            json!({"call": "c1", "ok": true}),
+            json!({"call": "c1", "ok": false, "cause": "spent"}),
+            json!({"call": "c1", "ok": false, "cause": "cancelled"}),
+            json!({"call": "c1", "ok": false, "cause": "raised"}),
+        ],
+    );
     table.result::<Nothing>(M, method::CALL_END, nothing());
     table.params::<CallStatusParams>(M, method::CALL_STATUS, vec![json!({"call": "c1"})]);
     table.result::<CallStatusResult>(
