@@ -132,7 +132,7 @@ fn main() -> ExitCode {
             lifecycle::signals::keeps();
             let listens = |places: &Places| {
                 if let Err(why) = lifecycle::writes_to_log(places) {
-                    eprintln!("hmz-daemon: daemon.log cannot be written: {why}");
+                    lifecycle::logs(format_args!("daemon.log cannot be written: {why}"));
                 }
                 telling.says("listening");
             };

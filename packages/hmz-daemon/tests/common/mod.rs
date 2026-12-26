@@ -104,11 +104,16 @@ impl IsolatedEnv {
     }
 
     pub fn spawn_foreground(&self) -> DaemonGuard {
+        self.spawn_logging(Stdio::piped())
+    }
+
+    /// As [`Self::spawn_foreground`], with its log going where it is said.
+    pub fn spawn_logging(&self, log: Stdio) -> DaemonGuard {
         let child = self
             .cmd()
             .arg("run")
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(log)
             .spawn()
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);

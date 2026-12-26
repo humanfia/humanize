@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::api::DaemonApp;
 use crate::api::workspace::resolved;
+use crate::lifecycle::logs;
 use crate::places::{Places, atomic_write, ensure_private_dir};
 
 const RECORD: &str = "migration.json";
@@ -41,12 +42,12 @@ const ENVS: &str = "envs";
 /// one, or why that cannot be told.
 pub fn begins(app: &Arc<DaemonApp>) {
     match checked(&app.places) {
-        Ok(true) => eprintln!(
-            "hmz-daemon: Earlier Humanize paths were found. Run `hmz migrate` to continue later."
-        ),
+        Ok(true) => logs("Earlier Humanize paths were found. Run `hmz migrate` to continue later."),
         Ok(false) => {}
         Err(why) => {
-            eprintln!("hmz-daemon: Could not check for earlier Humanize paths: {why}");
+            logs(format_args!(
+                "Could not check for earlier Humanize paths: {why}"
+            ));
         }
     }
 }

@@ -22,6 +22,7 @@ use crate::epic::Making;
 use crate::harness::{Harnesses, Means};
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
+use crate::lifecycle::logs;
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
@@ -108,7 +109,9 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
     let done = carries(&places, workspace, slot, ready, &record, &mut terminated).await;
     let status = i32::from(done.is_err());
     if let Err(why) = writes.says("ended", Some(status)) {
-        eprintln!("hmz-daemon: the record of this runner cannot be written: {why:#}");
+        logs(format_args!(
+            "the record of this runner cannot be written: {why:#}"
+        ));
     }
     done
 }

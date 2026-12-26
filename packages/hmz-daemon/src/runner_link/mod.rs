@@ -54,6 +54,7 @@ use tokio::net::UnixStream;
 
 use crate::host::{Host, answered};
 use crate::hosts::CLOSED;
+use crate::lifecycle::logs;
 use crate::places::reached;
 use crate::rpc::PROTOCOL_VERSION;
 use told::told;
@@ -221,7 +222,7 @@ impl Link {
             }
             Err(Some(why)) => {
                 if !std::mem::replace(&mut self.refused, true) {
-                    eprintln!("hmz-daemon: {why}");
+                    logs(why);
                 }
                 self.next = Instant::now() + REFUSED;
             }

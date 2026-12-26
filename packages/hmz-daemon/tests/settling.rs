@@ -251,6 +251,28 @@ fn req_daemon_026_what_cannot_be_settled_is_tried_again() {
     assert_eq!(opens(), next);
 }
 
+/// REQ-DAEMON-026: a daemon whose log cannot be written, its disk being full, settles what died
+/// and starts the next all the same.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_daemon_026_a_log_that_cannot_be_written_keeps_nobody_out() {
+    let mut home = Home::new();
+    home.daemon.take();
+    let full = std::fs::OpenOptions::new().write(true).open("/dev/full");
+    home.daemon = Some(home.env.spawn_logging(full.unwrap().into()));
+    let mut client = home.client();
+    let mut opens = || {
+        let said = client.does("hosts.open", home.at(""));
+        said["pid"].as_i64().unwrap()
+    };
+    let pid = opens();
+    let stuck = home.epic(pid).path().to_owned();
+    may(&stuck.join(epic::JOURNAL), 0o400);
+    kills(pid);
+    waits("its record's removal", || home.recorded().is_empty());
+    assert_ne!(opens(), pid);
+}
+
 /// REQ-DAEMON-026: an epic that could not be ended for as long as its daemon ran is not the next
 /// one's to end, which has no word of its runner: it stays as one that was killed where it stood.
 #[test]

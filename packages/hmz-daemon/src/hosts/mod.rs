@@ -26,6 +26,7 @@ use serde_json::Value;
 use tokio::sync::{oneshot, watch};
 use tokio::time::Instant;
 
+use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::reach::Prices;
@@ -64,6 +65,12 @@ struct State {
     /// Every start of an epic reserved, by workspace and what it is called: whose it is, and
     /// whether it is being handed to the host.
     attempts: HashMap<Key, (Arc<Subscription>, bool)>,
+    /// Every runner whose record could be neither removed nor emptied, by that and what it says of
+    /// it: killed and settled already, though it reads as neither.
+    settled: HashSet<(PathBuf, Option<i64>, u64)>,
+    /// What dead runners left that is still to be settled, by workspace, and how often each was
+    /// tried again: one task sees to those of each.
+    unsettled: HashMap<String, Vec<(Left, u32)>>,
     ever: bool,
     /// Whether this daemon is going, and leaves every runner to the next one.
     releasing: bool,
@@ -178,7 +185,9 @@ impl Hosts {
                 let (settles, starting) = watch::channel(None);
                 state.starting.insert(key.clone(), starting.clone());
                 let hosts = self.clone();
+                let held = Starting(self.clone(), key.clone(), starting.clone());
                 tokio::spawn(async move {
+                    let _held = held;
                     let _ = settles.send(Some(hosts.comes_up(&key).await));
                 });
                 starting
@@ -280,7 +289,7 @@ impl Hosts {
         if let Some(ai) = self.ai.get().filter(|_| hosted.is_ai()).cloned() {
             tokio::spawn(async move {
                 if let Err(why) = ai.again(&hosted).await {
-                    eprintln!("hmz-daemon: {} is not followed: {why:#}", hosted.slot);
+                    logs(format_args!("{} is not followed: {why:#}", hosted.slot));
                 }
             });
         }
@@ -351,6 +360,21 @@ impl Hosts {
         };
         for one in held {
             one.peer.close();
+        }
+    }
+}
+
+/// A start under way, whose slot is let go of however it ends, a panic among them.
+struct Starting(Arc<Hosts>, Key, Started);
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        let mut state = lock(&self.0.state);
+        // Not another's, begun since this one was settled.
+        let own = state.starting.get(&self.1);
+        if own.is_some_and(|one| one.same_channel(&self.2)) {
+            state.starting.remove(&self.1);
+            state.since = Some(Instant::now());
         }
     }
 }

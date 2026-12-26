@@ -21,6 +21,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
+use crate::lifecycle::logs;
 use crate::plugins::{DiscoveredPlugin, Process};
 use crate::seam::Failure;
 use crate::session::lock;
@@ -121,7 +122,10 @@ impl Owning {
             Ok(())
         });
         if let Err(why) = taken {
-            eprintln!("hmz-daemon: a driver's {} was dropped: {why}", call.method);
+            logs(format_args!(
+                "a driver's {} was dropped: {why}",
+                call.method
+            ));
         }
     }
 

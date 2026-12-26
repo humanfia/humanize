@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 
 use super::document::{self, Document};
+use crate::lifecycle::logs;
 use crate::places::{atomic_write, ensure_private_dir};
 use crate::rpc::RpcError;
 
@@ -101,7 +102,7 @@ where
     atomic_write(path, text.as_bytes(), mode)
         .map_err(|why| failed(format!("cannot be written: {why:#}")))?;
     for one in done {
-        eprintln!("hmz-daemon: {one} in {}", path.display());
+        logs(format_args!("{one} in {}", path.display()));
     }
     Ok(answer)
 }

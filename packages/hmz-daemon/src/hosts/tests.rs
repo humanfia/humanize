@@ -96,13 +96,25 @@ struct Settled {
     /// How many more times it fails.
     fails: Mutex<usize>,
     held: Mutex<Option<std::process::Child>>,
+    /// The record there must still be as it is first asked.
+    record: Mutex<Option<PathBuf>>,
+    /// How often it was asked, how many times at once now, and at most.
+    asked: Mutex<(usize, usize, usize)>,
 }
 
 #[async_trait]
 impl Settling for Settled {
     async fn settles(&self, left: &Left) -> anyhow::Result<()> {
+        if let Some(record) = lock(&self.record).take() {
+            assert!(record.exists(), "its record went before it was settled");
+        }
+        {
+            let mut asked = lock(&self.asked);
+            *asked = (asked.0 + 1, asked.1 + 1, asked.2.max(asked.1 + 1));
+        }
         // Long enough for another to come upon it.
         tokio::time::sleep(Duration::from_millis(50)).await;
+        lock(&self.asked).1 -= 1;
         if *lock(&self.fails) > 0 {
             *lock(&self.fails) -= 1;
             anyhow::bail!("not now");
@@ -135,8 +147,10 @@ async fn req_daemon_026_what_a_runner_left_is_settled() {
     let mut said = left("running", Value::Null);
     said["pid"] = json!(999_999_999);
     let (record, _) = daemon.record("", &said);
+    *lock(&settled.record) = Some(record.clone());
     assert!(hosts.settles(&record).await.unwrap());
     assert!(!record.exists());
+    assert_eq!(*lock(&settled.record), None);
     let theirs = Left {
         workspace: "/work".to_owned(),
         slot: String::new(),
@@ -241,6 +255,76 @@ async fn req_daemon_026_a_record_that_stays_names_nobody() {
     }
     may(0o700);
     assert_eq!(recorded(&record), Value::Null);
+    assert_eq!(lock(&settled.all).len(), 1);
+}
+
+/// REQ-DAEMON-026: a runner whose record can be neither removed nor emptied has its group killed
+/// and its runs settled once, however often its slot is opened.
+#[tokio::test]
+async fn req_daemon_026_a_record_nobody_can_change_is_settled_once() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let settled = Arc::new(Settled::default());
+    hosts.settled_by(settled.clone());
+    let (pid, mut first) = leaderless();
+    let mut said = left("running", Value::Null);
+    said["pid"] = json!(pid);
+    let (record, _) = daemon.record("", &said);
+    let may = |mode, of| {
+        fs::set_permissions(&record, fs::Permissions::from_mode(of)).unwrap();
+        let mode = fs::Permissions::from_mode(mode);
+        fs::set_permissions(record.parent().unwrap(), mode).unwrap();
+    };
+    may(0o500, 0o400);
+    assert!(hosts.settles(&record).await.is_err());
+    // Another in that group, which the first, dead and not reaped, still keeps.
+    let mut other = std::process::Command::new("sleep")
+        .arg("600")
+        .process_group(pid as i32)
+        .spawn()
+        .unwrap();
+    assert!(hosts.settles(&record).await.is_err());
+    may(0o700, 0o600);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let spared = other.try_wait().unwrap().is_none();
+    let _ = other.kill();
+    other.wait().unwrap();
+    assert!(!first.wait().unwrap().success());
+    assert!(spared, "its group was killed again");
+    assert_eq!(lock(&settled.all).len(), 1);
+    // Gone once it can be, and then it is anybody's.
+    assert!(hosts.settles(&record).await.unwrap());
+    assert!(!record.exists());
+    assert_eq!(lock(&settled.all).len(), 1);
+}
+
+/// REQ-DAEMON-026: what can never be settled is not tried for ever, nor by one task for each
+/// runner that died in the workspace.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_026_settling_is_given_up() {
+    const HOUR: Duration = Duration::from_secs(3600);
+    let daemon = Daemon::new();
+    let settled = Arc::new(Settled::default());
+    daemon.hosts().settled_by(settled.clone());
+    *lock(&settled.fails) = usize::MAX;
+    let dies = async || {
+        let (record, _) = daemon.record("", &left("running", Value::Null));
+        assert!(daemon.hosts().settles(&record).await.unwrap());
+    };
+    for _ in 0..3 {
+        dies().await;
+    }
+    tokio::time::sleep(HOUR).await;
+    let (often, _, most) = *lock(&settled.asked);
+    assert!(often > 3 * 5, "tried {often} times");
+    assert_eq!(most, 1, "tried by more than one at once");
+    tokio::time::sleep(HOUR).await;
+    assert_eq!(lock(&settled.asked).0, often, "it goes on for ever");
+
+    // Which is said of those alone: another that dies there is tried again as they were.
+    dies().await;
+    *lock(&settled.fails) = 1;
+    tokio::time::sleep(HOUR).await;
     assert_eq!(lock(&settled.all).len(), 1);
 }
 
@@ -352,6 +436,7 @@ struct Talks {
 impl Conversations for Talks {
     async fn before(&self, _: &str, slot: &str) -> Result<Vec<(String, String)>, RpcError> {
         lock(&self.said).push(format!("before {slot}"));
+        assert_ne!(slot, "ai:ff", "a slot that panics");
         if slot == "ai:00" {
             return Err(RpcError::not_found("none such"));
         }
@@ -434,6 +519,21 @@ async fn req_daemon_025_hosts_of_ai_chan() {
     let (_far, _asked) = daemon.dials("ai:0b", "9999.0");
     while !talks.said().contains(&"again ai:0b".to_owned()) {
         tokio::task::yield_now().await;
+    }
+}
+
+/// REQ-DAEMON-025: a start that panics holds its slot no longer than it lasts.
+#[tokio::test]
+async fn req_daemon_025_a_start_that_panics_lets_go_of_its_slot() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let talks = Talks::new(false);
+    hosts.converses(talks.clone());
+    for _ in 0..2 {
+        let why = hosts.opened("/work", "ai:ff").await.err().unwrap();
+        assert_eq!(why.code, RpcError::internal("").code);
+        assert_eq!(talks.said(), ["before ai:ff"]);
+        assert!(hosts.alone().0.is_some());
     }
 }
 

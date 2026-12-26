@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::api::{Ask, DaemonApp, Handler, served};
 use crate::hosts::{Hosted, Subscription};
+use crate::lifecycle::logs;
 use crate::rpc::{RpcError, catalog, validate_params};
 use greeting::{Greeting, Hello};
 use idems::Idems;
@@ -265,7 +266,7 @@ impl Session {
         let method = call.method.clone();
         let doing = async move {
             tokio::spawn(does(ask)).await.unwrap_or_else(|why| {
-                eprintln!("hmz-daemon: {method} failed: {why}");
+                logs(format_args!("{method} failed: {why}"));
                 Err(RpcError::internal("the daemon could not carry it out"))
             })
         };

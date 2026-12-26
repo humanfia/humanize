@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{ASSISTANT, Kind, PERMISSION, assistant, preferred, preset, resolve};
 use crate::epic::{Agent, note};
+use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Hook, HookTable, Opening, TurnRequest};
@@ -147,7 +148,7 @@ impl Chat {
             (None, None) => return,
         };
         if let Err(why) = written {
-            eprintln!("hmz-daemon: a chat's record cannot be written: {why}");
+            logs(format_args!("a chat's record cannot be written: {why}"));
         }
     }
 
@@ -277,7 +278,7 @@ impl Chat {
         said.insert("output_tokens".into(), json!(usage.output_tokens));
         said.insert("seconds".into(), json!(usage.duration));
         if let Err(why) = record.keep("usage", said) {
-            eprintln!("hmz-daemon: what a chat spent cannot be written: {why}");
+            logs(format_args!("what a chat spent cannot be written: {why}"));
         }
     }
 }
@@ -365,7 +366,7 @@ impl Running for Chat {
             Err(_) => Ending::Failed(String::new()),
         };
         if let Err(why) = record.end(how) {
-            eprintln!("hmz-daemon: a chat's end cannot be written: {why}");
+            logs(format_args!("a chat's end cannot be written: {why}"));
         }
         ended.map(|()| Outcome::Stopped)
     }

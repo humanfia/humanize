@@ -1,5 +1,6 @@
 //! The runner of a host: started apart from this daemon, found again, and settled once ended.
 
+use std::collections::hash_map::Entry;
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -19,6 +20,7 @@ use tokio::time::Instant;
 
 use super::{Hosted, Hosts, Left, REDIALLING};
 use crate::epic::under;
+use crate::lifecycle::logs;
 use crate::places::ensure_private_dir;
 use crate::plugins;
 use crate::rpc::RpcError;
@@ -31,6 +33,8 @@ const BACKING: Duration = Duration::from_secs(15);
 /// How long after it failed to settle what a runner left it is tried again, first and at most.
 const RETRYING: Duration = Duration::from_secs(1);
 const RETRIED: Duration = Duration::from_secs(60);
+/// How many times: for about a quarter of an hour. What is never to be read ends there.
+const RETRIES: u32 = 20;
 /// How long a runner that let its record go is given to be gone itself.
 const EXITING: Duration = Duration::from_secs(1);
 /// How long a runner whose link closed is given to end, after which it is let be.
@@ -312,8 +316,12 @@ impl Hosts {
         let (workspace, slot) = (said["workspace"].as_str(), said["slot"].as_str());
         let status = said["status"].as_i64();
         let well = said["state"] == "ended" && status == Some(0);
-        if let (Some(workspace), Some(slot), false) = (workspace, slot, well) {
-            let pid = said["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
+        let started = said["started"].as_f64().unwrap_or(0.0);
+        let whose = (record.to_owned(), said["pid"].as_i64(), started.to_bits());
+        // Its number may be another's by the next time, where its record cannot be changed.
+        let first = lock(&self.state).settled.insert(whose.clone());
+        if let (Some(workspace), Some(slot), true) = (workspace, slot, first && !well) {
+            let pid = whose.1.and_then(|pid| i32::try_from(pid).ok());
             let pid = pid.filter(|pid| *pid > 1);
             if let Some(pid) = pid.filter(|_| !before_boot(&said["started"])) {
                 kills_left(pid).await;
@@ -322,18 +330,19 @@ impl Hosts {
                 workspace: workspace.to_owned(),
                 slot: slot.to_owned(),
                 pid: pid.map(i32::unsigned_abs),
-                started: said["started"].as_f64().unwrap_or(0.0),
+                started,
                 status: status.and_then(|one| i32::try_from(one).ok()),
             };
             if let Err(why) = self.ends_runs(&left).await {
-                eprintln!(
-                    "hmz-daemon: the runs of the runner of {workspace} could not be settled: {why:#}"
-                );
-                tokio::spawn(self.clone().ends_runs_yet(left));
+                logs(format_args!(
+                    "the runs of the runner of {workspace} could not be settled: {why:#}"
+                ));
+                self.ends_runs_later(left);
             }
         }
         // Emptied where it cannot be removed, so that nobody reads its number off it again.
         fs::remove_file(record).or_else(|_| fs::write(record, ""))?;
+        lock(&self.state).settled.remove(&whose);
         Ok(true)
     }
 
@@ -343,16 +352,50 @@ impl Hosts {
         settling.settles(left).await
     }
 
-    /// Tries again to settle the runs of a runner whose record has gone, until they are, or this
-    /// daemon goes: the next has no word of them.
-    async fn ends_runs_yet(self: Arc<Self>, left: Left) {
+    /// Has the runs of a runner whose record has gone settled yet, along with those of any other
+    /// that died in that workspace.
+    fn ends_runs_later(self: &Arc<Self>, left: Left) {
+        let workspace = left.workspace.clone();
+        match lock(&self.state).unsettled.entry(workspace.clone()) {
+            Entry::Occupied(mut others) => others.get_mut().push((left, 0)),
+            Entry::Vacant(none) => {
+                none.insert(vec![(left, 0)]);
+                tokio::spawn(self.clone().ends_runs_yet(workspace));
+            }
+        }
+    }
+
+    /// Tries again to settle what dead runners left in a workspace, until it all is or was tried
+    /// [`RETRIES`] times, or this daemon goes: the next has no word of them.
+    async fn ends_runs_yet(self: Arc<Self>, workspace: String) {
         let mut pause = RETRYING;
         loop {
             tokio::time::sleep(pause).await;
-            if lock(&self.state).releasing || self.ends_runs(&left).await.is_ok() {
+            pause = (pause * 2).min(RETRIED);
+            let trying = {
+                let mut state = lock(&self.state);
+                if state.releasing {
+                    return;
+                }
+                // Left there, empty: it says that this goes on.
+                state.unsettled.get_mut(&workspace).map(std::mem::take)
+            };
+            let mut still = Vec::new();
+            for (left, tried) in trying.unwrap_or_default() {
+                match self.ends_runs(&left).await {
+                    Ok(()) => {}
+                    Err(_) if tried + 1 < RETRIES => still.push((left, tried + 1)),
+                    Err(why) => logs(format_args!(
+                        "the runs of the runner of {workspace} are given up, unsettled: {why:#}"
+                    )),
+                }
+            }
+            let mut state = lock(&self.state);
+            still.extend(state.unsettled.remove(&workspace).unwrap_or_default());
+            if still.is_empty() {
                 return;
             }
-            pause = (pause * 2).min(RETRIED);
+            state.unsettled.insert(workspace.clone(), still);
         }
     }
 
@@ -379,7 +422,7 @@ impl Hosts {
 
 /// Says that nothing can be told of a dead runner's record, or done with it.
 fn unsettled(record: &Path, why: &std::io::Error) {
-    eprintln!("hmz-daemon: {} is left as it is: {why}", record.display());
+    logs(format_args!("{} is left as it is: {why}", record.display()));
 }
 
 /// Whether a runner started before this machine did, or does not say when: nothing it started is
@@ -414,7 +457,9 @@ async fn kills_left(pid: i32) {
     let until = Instant::now() + EXITING;
     while exists(pid) {
         if Instant::now() > until {
-            return eprintln!("hmz-daemon: the pid {pid} of a dead runner is another's by now");
+            return logs(format_args!(
+                "the pid {pid} of a dead runner is another's by now"
+            ));
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
