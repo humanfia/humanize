@@ -59,9 +59,15 @@ async fn a_turn_is_bracketed_by_its_hooks() {
         })
     });
     let ended = bench.hangs(HookKind::SessionEnd, |_| Ok(Verdict::SessionEnd {}));
-    let session = bench.session().await;
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
     assert!(lock(&started.asked).is_empty());
-    assert_eq!(bench.turn(&session, "go").await, text("more 1"));
+    let go = TurnRequest {
+        effort: Some("low".into()),
+        ..asks("go")
+    };
+    let landed = session.turn(go, bench.spent.clone()).await;
+    assert_eq!(landed, text("more 1"));
     assert_eq!(
         bench.prompts("double"),
         ["before\n\ngo\n\nafter", "more 0", "more 1"]
@@ -82,6 +88,10 @@ async fn a_turn_is_bracketed_by_its_hooks() {
     let onward = bench.asked("double", "turn.start");
     let onward: Vec<_> = onward.iter().map(|one| one["onward"].clone()).collect();
     assert_eq!(onward, [false, true, true]);
+    // What a hook adds goes at the effort of its turn.
+    let efforts = bench.asked("double", "turn.start").into_iter();
+    let efforts: Vec<_> = efforts.map(|one| one["effort"].clone()).collect();
+    assert_eq!(efforts, ["low", "low", "low"]);
     assert_eq!(bench.count("begins"), 3);
     assert_eq!(bench.count("ends"), 3);
 

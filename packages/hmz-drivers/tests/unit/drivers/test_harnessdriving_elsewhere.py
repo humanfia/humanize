@@ -464,9 +464,62 @@ def test_a_question_given_up_on_is_taken_down_once_it_has_started(
     assert asked.sent == [signal.SIGKILL]
 
 
-def test_a_harness_is_put_on_another_environment_s_machine(host: _Host) -> None:
-    assert runs(host.opens(SHADOW, GPU)) == AFAR
+def test_a_harness_is_put_on_another_environment_s_machine(
+    host: _Host, tmp_path: Path
+) -> None:
+    beside = tmp_path / "beside"
+    beside.mkdir()
+    (beside / "keep.txt").write_text("untouched", encoding="utf-8")
+    session = host.opens(SHADOW, {**GPU, "on": {**GPU["on"], "workdir": str(beside)}})
+    assert runs(session) == AFAR
+    host.turn(session)
+    session.closes()
+    # Its mirror is kept apart: nothing is written where that environment works.
+    (kept,) = beside.iterdir()
+    assert kept.read_text(encoding="utf-8") == "untouched"
     assert runs(host.opens(SHADOW, HERE)) == IN_MIRROR
+
+
+def test_a_machine_reached_two_ways_is_one(host: _Host, asking: _Asking) -> None:
+    del asking
+    known = {"machine_id": "m-1", "uid": 1000}
+    asked = {**GPU, "on": {**GPU["on"], **known}}
+
+    assert runs(host.opens(SHADOW, asked, where=known)) == NATIVE
+    # Another user there reaches other files.
+    assert runs(host.opens(SHADOW, asked, where={**known, "uid": 0})) == AFAR
+
+
+@pytest.mark.parametrize("asked", [AUTO, ENV, HERE, GPU])
+def test_a_session_has_its_tools_and_skills_wherever_its_harness_is(
+    host: _Host, asking: _Asking, tmp_path: Path, asked: dict[str, Any]
+) -> None:
+    del asking
+    tool: dict[str, Any] = {"name": "note", "about": "Notes.", "takes": {}}
+    skill = {"name": "review", "at": str(tmp_path)}
+
+    session = host.opens(SHADOW, asked, tools=[tool], skills=[skill])
+
+    assert json.loads(host.turn(session, "where")["text"])["offered"] == ["note"]
+    assert [(one.name, str(one.at)) for one in session.engine.loaded] == [
+        ("review", str(tmp_path))
+    ]
+
+
+def test_a_session_that_moved_ends_the_cli_it_left_as_it_closes(host: _Host) -> None:
+    session = host.opens(SHADOW, HERE)
+    host.turn(session)
+    stopped: list[int] = []
+
+    def ends(n: int) -> Callable[[], None]:
+        return lambda: stopped.append(n)
+
+    session.engine.stop = ends(0)
+    assert moves(session, SHADOW, workdir="/w/other")
+    session.engine.stop = ends(1)
+    session.closes()
+
+    assert sorted(stopped) == [0, 1]
 
 
 def test_a_harness_elsewhere_is_refused_for_work_on_a_tcp_target(host: _Host) -> None:
@@ -505,7 +558,15 @@ def test_a_harness_that_starts_no_program_is_refused_anywhere_asked(
     refused = refusal(lambda: host.opens(SHADOW, HERE), "UnsupportedOperation")
 
     assert "starts no program" in refused
-    assert runs(host.opens(SHADOW)) is None
+    tool: dict[str, Any] = {"name": "note", "about": "Notes.", "takes": {}}
+    session = host.opens(SHADOW, tools=[tool])
+    built = session.engine
+    assert runs(session) is None
+    # A hook hung later leaves it as it was built.
+    said = host.turn(session, "where", hooks=("ask_user",))
+    assert json.loads(said["text"])["offered"] == ["note"]
+    assert session.engine is built
+    assert runs(session) is None
 
 
 # ------------------------------------------------------------------ once it was put there
@@ -1060,6 +1121,31 @@ def test_a_fence_is_drawn_around_the_work_where_the_cli_has_it(
         "HarnessUnrecoverable",
     )
     assert said == "no such scope"
+
+
+@pytest.mark.parametrize("network", [True, False])
+def test_the_web_tools_of_a_cli_are_on_where_its_permission_has_the_network(
+    network: bool,
+) -> None:
+    from hmz.drivers.harnessdriving import configuring, fencing
+
+    before = harnessed.register(None)
+    try:
+        for name, model in (("claude", "claude-haiku-4-5"), ("dsh", "deepseek/m")):
+            served = Served(
+                Plugin(id=name, root=BUILTIN / name, format="0", object="x:y")
+            )
+            served.registers()
+            named = {**opening("/")["agent"], "harness": name, "model": model}
+            said = params.Agent.model_validate(named)
+            agent = configuring.configured(served, said, Cancelled())
+            granted = {"preset": "read-only", "network": network}
+            permission = fencing.permitted(params.Permission.model_validate(granted))
+            placement = placing.placed(params.Placement.model_validate(there(None)))
+            config = agent.settled(permission, placement, frozenset(), None)
+            assert config.web_search is network, name
+    finally:
+        harnessed.register(before)
 
 
 @pytest.mark.parametrize("tooled", [True, False])

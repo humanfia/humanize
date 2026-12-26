@@ -7,6 +7,7 @@ use proptest::prelude::*;
 
 use super::super::meter::Meter;
 use super::*;
+use crate::seam::money::UsageSink;
 
 /// One report: which attempt, how much of `m` and `n` it wrote and read in all, how well counted,
 /// and whether a subscription covers it.
@@ -128,6 +129,46 @@ fn metered(prices: Option<Arc<dyn Prices>>) -> (Meter, Arc<Spent>) {
     meter.begin(sink.clone(), Limits::default());
     meter.opens("t0");
     (meter, sink)
+}
+
+/// REQ-DAEMON-044: a turn is over only once all that was charged to it is where it is added up.
+#[test]
+fn a_turn_waits_for_what_was_charged_to_it() {
+    struct Slow {
+        taken: Mutex<Vec<u64>>,
+        entered: Mutex<std::sync::mpsc::Sender<()>>,
+        released: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+    impl UsageSink for Slow {
+        fn add(&self, more: Usage) {
+            if more.output_tokens > 0 {
+                lock(&self.entered).send(()).unwrap();
+                lock(&self.released).recv().unwrap();
+            }
+            lock(&self.taken).push(more.output_tokens);
+        }
+    }
+    let (enters, entered) = std::sync::mpsc::channel();
+    let (releases, released) = std::sync::mpsc::channel();
+    let sink = Arc::new(Slow {
+        taken: Mutex::default(),
+        entered: Mutex::new(enters),
+        released: Mutex::new(released),
+    });
+    let meter = Meter::new(FakeClock::new(false), None);
+    meter.begin(sink.clone(), Limits::default());
+    meter.opens("t0");
+    std::thread::scope(|scope| {
+        scope.spawn(|| meter.charged(charge(&(0, 3, 0, 1, 0, false))));
+        entered.recv().unwrap();
+        let ending = scope.spawn(|| meter.ends());
+        std::thread::sleep(Duration::from_millis(100));
+        let early = ending.is_finished();
+        releases.send(()).unwrap();
+        ending.join().unwrap().unwrap();
+        assert!(!early);
+    });
+    assert_eq!(*lock(&sink.taken), [3, 0]);
 }
 
 /// REQ-DAEMON-044: what has no price is no money, and is not said to be all that was spent.

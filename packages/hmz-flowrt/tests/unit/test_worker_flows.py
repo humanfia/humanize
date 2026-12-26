@@ -190,6 +190,15 @@ def test_the_manifest_says_what_a_flow_is_shown_as(tmp_path: Path) -> None:
             "FlowDefinitionError",
             "not an EnvPoolCollection",
         ),
+        (
+            "main",
+            (
+                "class P(EnvPoolCollection):\n    boxes: LocalEnv\n"
+                "@flow(pools=P)\nasync def main(task: str, *, pools): ..."
+            ),
+            "FlowDefinitionError",
+            "not an EnvPool of one",
+        ),
     ],
 )
 def test_a_flow_that_is_none_is_refused(
@@ -200,7 +209,7 @@ def test_a_flow_that_is_none_is_refused(
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         asked: list[tuple[str, dict[str, Any]]] = [("flow.describe", {})]
         # What a role declares is no part of what its params are.
-        if says not in ("Missing", "conflicts"):
+        if says not in ("Missing", "conflicts", "not an EnvPool of one"):
             asked.append(("flow.params", {"params": {}}))
         for method, more in asked:
             with pytest.raises(Failed, match=says) as failed:
