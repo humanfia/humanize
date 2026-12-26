@@ -125,6 +125,27 @@ def test_a_program_is_built_for_every_platform(job: str) -> None:
     assert {one["platform"] for one in built} == set(UNIX)
 
 
+def test_the_programs_attested_are_the_ones_the_guide_says() -> None:
+    guide = " ".join((ROOT / "docs/maintainer/releasing.md").read_text().split())
+    (said,) = re.findall(
+        r"((?:`[\w-]+`(?:, | and )?)+)(?:, each for [^;`]*,)? attested;", guide
+    )
+    programs = {
+        "coganchor": "coganchor",
+        "connector": "hmz-connector",
+        "daemon": "hmz-daemon",
+    }
+    attested = {
+        program
+        for job, program in programs.items()
+        if any(
+            "attest-build-provenance" in step.get("uses", "")
+            for step in _jobs()[job]["steps"]
+        )
+    }
+    assert set(re.findall(r"`([\w-]+)`", said)) == attested
+
+
 def _checked(
     tmp_path: Path, dist: set[str], assets: set[str]
 ) -> subprocess.CompletedProcess[str]:

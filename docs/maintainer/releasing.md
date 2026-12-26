@@ -37,14 +37,14 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
 **`publish.yml`**, dispatched on `release/X.Y` with the version:
 
 1. **plan** (`release-line.sh plan`): the version is `X.Y.0-beta.N` or `X.Y.Z`; the run is on
-   `release/X.Y`; and neither the tag nor PyPI has the version yet, of any of the packages. What it refuses it names, and
-   nothing is built.
+   `release/X.Y`; and neither the tag nor PyPI has the version yet, of any of the packages. What
+   it refuses it names, and nothing is built.
 2. **suite**: every check of `full-check.yml` (`dispatch` → 4-runtime `run` → `analyze`, with
    `post_issue: false`) on every system, on that commit. One release runs at a time, queued in its
    own concurrency group rather than waiting on `full-check.yml`.
 3. **builds**: `coganchor`, `hmz-connector` and `hmz-daemon`, each for Linux and macOS on x86-64
-   and arm64, attested; a wheel and an sdist of each PyPI package but `hmz-daemon`, with the four
-   `coganchor` builds in `hmz-coganchor`; four wheels of `hmz-daemon`, one for each platform; all
+   and arm64, with `hmz-connector` and `hmz-daemon` attested; a wheel and an sdist of each PyPI
+   package but `hmz-daemon`, with the four `coganchor` builds in `hmz-coganchor`; four wheels of `hmz-daemon`, one for each platform; all
    of them checked with `twine check --strict`, and `hmz` installed from them on Linux x86-64 and
    run; and the attested apps, `humanize-X.Y.Z-macos-universal.dmg` and `humanize-X.Y.Z-windows-x64-setup.exe`, with their
    updates.
