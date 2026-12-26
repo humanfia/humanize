@@ -54,29 +54,40 @@ fn processes() -> Vec<Process> {
 }
 
 /// Whether a process was started with a text in its environment, as all a worker starts is, unless
-/// it was given another: what lost its parent is still told by it.
+/// it was given another: what lost its parent is still told by it. Where there is no `/proc` it is
+/// not, and outlives the worker.
 fn says(pid: i32, text: &str) -> bool {
     let environ = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
     let mut all = environ.windows(text.len());
     all.any(|one| one == text.as_bytes())
 }
 
-/// Kills a worker, and all it started that stayed in this process's group. `token` is what the
-/// environment of the worker alone says.
+/// Kills a worker that this process started and has not waited for, whichever process group it is
+/// in, and all it started that is in the group of either. `token` is what the environment of the
+/// worker alone says.
 pub fn kills(worker: i32, token: &str) {
     // SAFETY: plain system calls.
     let (own, group) = unsafe { (libc::getpid(), libc::getpgid(0)) };
+    let mut groups = HashSet::from([group]);
     let mut its = HashSet::from([worker]);
     // Again until none is left: one may have started another as it was looked for.
     for _ in 0..100 {
         let all = processes();
         let mut found = Vec::new();
+        // It may have put itself in a group of its own, as `timeout` and `setsid` do.
+        if let Some(one) = all
+            .iter()
+            .find(|one| one.pid == worker && one.parent == own)
+        {
+            groups.insert(one.group);
+            found.push(one.pid);
+        }
         loop {
             let more = all.iter().filter(|one| {
-                one.group == group
+                groups.contains(&one.group)
                     && one.pid != own
                     && !found.contains(&one.pid)
-                    && (its.contains(&one.pid) || its.contains(&one.parent) || says(one.pid, token))
+                    && (its.contains(&one.parent) || says(one.pid, token))
             });
             let more: Vec<i32> = more.map(|one| one.pid).collect();
             if more.is_empty() {

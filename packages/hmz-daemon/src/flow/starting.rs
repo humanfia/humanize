@@ -10,6 +10,7 @@ use hmz_wire::flow::{
 };
 use serde_json::{Map, Value, json};
 
+use super::calls::away;
 use super::declares::reads;
 use super::epic::{Agent, above};
 use super::failing::{answered, failure};
@@ -24,6 +25,7 @@ use super::running::Flowing;
 use super::sessions::Line;
 use super::talk::Dispatch;
 use super::worker::{Worker, unstarted};
+use crate::harness::spec::Spec;
 use crate::seam::Failure;
 use crate::seam::record::EpicBegins;
 use crate::session::lock;
@@ -80,17 +82,28 @@ impl Flowing {
 
     fn begins(&self, params: Map<String, Value>) -> EpicBegins {
         let (launch, loaded) = (&self.epic.launch, &self.epic.loaded);
-        let up = self.epic.up();
+        let (up, admitted) = (self.epic.up(), &launch.admitted);
         let agents = loaded.agents.iter().flat_map(|(role, drivers)| {
             let many = self.is_many(role);
+            let concrete = admitted.concrete.iter().find(|one| one.0 == *role);
             drivers.iter().enumerate().map(move |(at, one)| {
+                // Where its first turn is taken, whatever virtual nous it is named by.
+                let starts = concrete.and_then(|all| all.1.get(at));
+                let starts = starts.and_then(|said| Spec::read(said, &|_| Ok(true)).ok());
+                let starts = starts.unwrap_or_else(|| Spec {
+                    harness: one.harness().to_owned(),
+                    provider: one.provider().to_owned(),
+                    model: one.model().to_owned(),
+                    effort: one.effort().to_owned(),
+                });
+                let said = starts.recorded(&labeled(role, at, many), one.name());
                 json!({
-                    "agent": labeled(role, at, many),
-                    "name": one.name(),
-                    "backend": one.harness(),
-                    "model": one.model(),
-                    "effort": one.effort(),
-                    "provider": one.provider(),
+                    "agent": said.role,
+                    "name": said.name,
+                    "backend": said.backend,
+                    "model": said.model,
+                    "effort": said.effort,
+                    "provider": said.provider,
                 })
             })
         });
@@ -100,8 +113,9 @@ impl Flowing {
             format!("{role}={used}")
         });
         let envs = launch.envs.iter();
-        let mut budget = launch.budget.to_json();
-        budget["duration"] = json!(launch.budget.duration.map(|one| one.most));
+        // As it was asked for: what the epics before it spent is said beside it.
+        let mut budget = admitted.budgets[0].clone();
+        budget["duration"] = json!(admitted.asked.duration.map(|one| one.most));
         EpicBegins {
             flow: launch.flow.named.clone(),
             task: launch.task.clone(),
@@ -119,7 +133,7 @@ impl Flowing {
             profile_flow: launch.profile_flow,
             profile_environment: launch.profile_environment,
             backup: launch.backup.clone(),
-            ai: false,
+            ai: admitted.ai,
             resumes: launch.resume.clone(),
             cap: launch.admitted.cap.clone(),
         }
@@ -131,22 +145,24 @@ impl Flowing {
     }
 
     /// Puts the record in place, and what the epic keeps of its progress in it.
-    pub(super) fn records(&self, params: Map<String, Value>) -> Result<(), Failure> {
+    pub(super) async fn records(&self, params: Map<String, Value>) -> Result<(), Failure> {
         let epic = &self.epic;
-        let record = epic
-            .parts
-            .records
-            .epic(self.begins(params))
-            .map_err(refused)?;
-        let _ = epic.record.set(record.clone());
-        if epic.launch.spec.resumable {
-            let journal = Journal::open(record.path(), epic.loaded.past.as_ref());
-            let journal = journal.map_err(|why| {
-                let why = format!("The journal of the epic cannot be made: {why}");
-                failure(ErrorKind::FlowRuntimeError, why)
-            })?;
-            let _ = epic.journal.set(journal);
-        }
+        let (begins, me) = (self.begins(params), epic.clone());
+        // It waits on the disk, and for an epic picked up on `git`.
+        let made = away(move || -> Result<(), Failure> {
+            let record = me.parts.records.epic(begins).map_err(refused)?;
+            let _ = me.record.set(record.clone());
+            if me.launch.spec.resumable {
+                let journal = Journal::open(record.path(), me.loaded.past.as_ref());
+                let journal = journal.map_err(|why| {
+                    let why = format!("The journal of the epic cannot be made: {why}");
+                    failure(ErrorKind::FlowRuntimeError, why)
+                })?;
+                let _ = me.journal.set(journal);
+            }
+            Ok(())
+        });
+        made.await??;
         let _ = epic.root.set(above(epic));
         let root = epic.root.get().expect("just set").clone();
         lock(&epic.calls).insert(0, root);

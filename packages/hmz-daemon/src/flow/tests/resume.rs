@@ -357,7 +357,7 @@ fn what_begins_as_no_journal_is_none() {
 }
 
 /// Every JSON value, the numbers Python alone writes included.
-fn jsons() -> impl Strategy<Value = String> {
+pub fn jsons() -> impl Strategy<Value = String> {
     let leaf = prop_oneof![
         Just("null".to_owned()),
         Just("NaN".to_owned()),
