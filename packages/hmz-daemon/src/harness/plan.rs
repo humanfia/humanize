@@ -87,6 +87,7 @@ pub struct Who {
     pub effort: String,
     pub own: Arc<Plan>,
     pub nous: Option<Arc<dyn Nous>>,
+    /// The price list as it stood when the agent was opened.
     pub prices: Option<Arc<dyn Prices>>,
 }
 
@@ -96,6 +97,20 @@ pub(super) fn named(effort: &str) -> Option<&str> {
 }
 
 impl Who {
+    /// What its sessions are priced by: the list of its run, where it is of one.
+    pub fn prices(&self) -> Option<Arc<dyn Prices>> {
+        let own = self.how.prices.as_ref().and_then(|one| one.get());
+        own.or(self.prices.as_ref()).cloned()
+    }
+
+    /// The book a turn from `root` is walked by: the one its run read, or as it stands now.
+    pub async fn book(&self, root: &str) -> Result<Option<Arc<dyn Nous>>, Failure> {
+        match (&self.how.nous, &self.harnesses.means.nous) {
+            (None, Some(books)) => books.read(&[root.to_owned()]).await.map(Some),
+            _ => Ok(self.nous.clone()),
+        }
+    }
+
     pub fn strictness(&self) -> Strictness {
         self.how.strictness.unwrap_or(Strictness::Off)
     }

@@ -45,12 +45,13 @@ impl Epics {
         spec: &FlowSpec,
         given: &[(String, Vec<String>)],
         opened: &Mutex<Vec<Arc<dyn AgentDriver>>>,
+        how: &Driving,
     ) -> Result<Vec<(String, Vec<Arc<dyn AgentDriver>>)>, Failure> {
         let mut agents = Vec::new();
         for (name, specs) in given {
             let mut drivers = Vec::new();
             for spec in specs {
-                let driver = self.parts.agents.open(spec, Driving::default()).await?;
+                let driver = self.parts.agents.open(spec, how.clone()).await?;
                 lock(opened).push(driver.clone());
                 drivers.push(driver);
             }
@@ -76,8 +77,15 @@ impl Epics {
         let places: Vec<&str> = envs.iter().map(|one| one.0.as_str()).collect();
         let drawn: Vec<&str> = drawn.iter().map(|one| one.0.as_str()).collect();
         are_given(spec, &agents, &places, &drawn)?;
+        let admitted = &launch.admitted;
+        let how = Driving {
+            strictness: Some(admitted.cap.level).filter(|_| launch.strictly_capped),
+            nous: admitted.nous.clone(),
+            prices: Some(admitted.prices.clone()),
+            ..Driving::default()
+        };
         let past = launch.resume.as_deref().map(Past::of).transpose()?;
-        let agents = self.agents(spec, &launch.agents, opened).await?;
+        let agents = self.agents(spec, &launch.agents, opened, &how).await?;
         Ok(Loaded { agents, past })
     }
 

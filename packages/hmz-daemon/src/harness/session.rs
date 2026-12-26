@@ -20,6 +20,7 @@ use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Answer, Opening, Said, TurnRequest};
 use crate::seam::env::Placement;
 use crate::seam::money::{Usage, UsageSink};
+use crate::seam::reach::Picked;
 use crate::session::lock;
 
 struct State {
@@ -37,6 +38,8 @@ struct State {
     sofar: Vec<String>,
     turns: u64,
     started: bool,
+    /// What the walks of its turns picked, which its next turn tries first.
+    picked: Picked,
     closed: bool,
 }
 
@@ -99,7 +102,7 @@ impl Talk {
             }
             Self {
                 me: me.clone(),
-                meter: Meter::new(who.harnesses.means.clock.clone(), who.prices.clone()),
+                meter: Meter::new(who.harnesses.means.clock.clone(), who.prices()),
                 id: uuid::Uuid::new_v4().simple().to_string(),
                 turning: Arc::default(),
                 state: Mutex::new(State {
@@ -112,12 +115,17 @@ impl Talk {
                     sofar: Vec::new(),
                     turns: 0,
                     started: false,
+                    picked: Picked::default(),
                     closed: false,
                 }),
                 who,
                 opening,
             }
         })
+    }
+
+    pub fn picked(&self) -> Picked {
+        lock(&self.state).picked.clone()
     }
 
     pub fn weak(&self) -> Weak<Self> {

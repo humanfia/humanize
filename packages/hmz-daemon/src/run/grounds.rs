@@ -11,12 +11,8 @@ use super::holding::Reach;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::flow::{Declares, Flows};
-use crate::seam::reach::{Accounts, Nous, Prices, Route as Turn};
-
-/// Reads the nous book as it now stands.
-pub trait Books: Send + Sync {
-    fn read(&self) -> Result<Arc<dyn Nous>, Failure>;
-}
+pub use crate::seam::reach::Books;
+use crate::seam::reach::{Accounts, Prices, Route as Turn};
 
 /// The price list, kept and fetched.
 #[async_trait]

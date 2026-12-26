@@ -33,7 +33,7 @@ use crate::plugins::{DiscoveredPlugin, Kind, find_plugin};
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::seam::reach::{
-    Accounts, Agents, Clock, Driving as How, Models, Nous, Prices, Route, SystemClock,
+    Accounts, Agents, Books, Clock, Driving as How, Models, Nous, Prices, Route, SystemClock,
 };
 use crate::session::lock;
 
@@ -75,7 +75,7 @@ pub type Reads<T> = Arc<dyn Fn() -> Result<Arc<T>, Failure> + Send + Sync>;
 #[derive(Clone)]
 pub struct Means {
     pub prices: Option<Reads<dyn Prices>>,
-    pub nous: Option<Reads<dyn Nous>>,
+    pub nous: Option<Arc<dyn Books>>,
     pub accounts: Option<Arc<dyn Accounts>>,
     pub models: Option<Arc<dyn Models>>,
     pub clock: Arc<dyn Clock>,
@@ -204,7 +204,11 @@ impl Harnesses {
 impl Agents for Arc<Harnesses> {
     async fn open(&self, spec: &str, how: How) -> Result<Arc<dyn AgentDriver>, Failure> {
         let prices = self.means.prices.as_ref().map(|one| one()).transpose()?;
-        let nous = self.means.nous.as_ref().map(|one| one()).transpose()?;
+        let nous = match (&how.nous, &self.means.nous) {
+            (Some(nous), _) => Some(nous.clone()),
+            (None, Some(books)) => Some(books.read(&[spec.to_owned()]).await?),
+            (None, None) => None,
+        };
         let (route, named) = self.entry(spec, nous.as_deref())?;
         let none = || bad(format!("{} is no harness.", route.harness));
         let found = self.finds(&route.harness).map_err(bad)?;

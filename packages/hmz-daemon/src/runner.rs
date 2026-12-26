@@ -21,17 +21,17 @@ use crate::chat::Chat;
 use crate::coganchor::{CogAnchorClient, Kind};
 use crate::envs::Environments;
 use crate::epic::Making;
-use crate::harness::{Harnesses, Means};
+use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
 use crate::lifecycle::telemetry;
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
-use crate::run::parts::epics;
+use crate::run::parts::{Shelf, epics};
 use crate::runner_link::{Carrier, Link};
 use crate::seam::Failure;
-use crate::seam::reach::{Parts, SystemClock};
+use crate::seam::reach::{Controller, Parts, SystemClock};
 use crate::seam::run::{ChatSpec, Chatting, EpicSpec, Outworlder, Person, Running, Runs};
 use crate::store::secrets::utc_stamp;
 
@@ -159,33 +159,27 @@ async fn carries(
         run: None,
     };
     telemetry::start(places);
-    let prices = PriceList::new(places.clone(), Arc::new(SystemClock));
-    let list = prices.clone();
-    let means = Means {
-        // As they stand when an agent is opened, which it keeps.
-        prices: Some(Arc::new(move || {
-            Ok(list.pinned().unwrap_or_else(|| list.clone()))
-        })),
-        ..Means::default()
-    };
-    let harnesses = Harnesses::new(places.clone(), owner, means);
+    let shelf = Shelf::new(places);
+    let harnesses = Harnesses::new(places.clone(), owner, shelf.means());
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),
         run: None,
     };
-    let controller: Arc<dyn Controller> = Arc::new(CogAnchorClient::of(places.clone(), Kind::Worker));
+    let controller: Arc<dyn Controller> =
+        Arc::new(CogAnchorClient::of(places.clone(), Kind::Worker));
     let envs = Environments::new(places.clone(), env_owner, Some(controller.clone()));
+    let parts = Parts {
+        agents: Arc::new(harnesses.clone()),
+        envs: Arc::new(envs.clone()),
+        records: Arc::new(Making(places.clone())),
+        clock: Arc::new(SystemClock),
+    };
     let runs = Runner {
         places: places.clone(),
-        parts: Parts {
-            agents: Arc::new(harnesses.clone()),
-            envs: Arc::new(envs.clone()),
-            records: Arc::new(Making(places.clone())),
-            clock: Arc::new(SystemClock),
-        },
-        prices,
-        epics: epics(places, workspace, &harnesses),
+        epics: epics(&shelf, workspace, &harnesses, parts.clone(), controller),
+        parts,
+        prices: shelf.prices,
     };
     let named = workspace.to_string_lossy().into_owned();
     let host = Host::new(places.clone(), &named, slot, Arc::new(runs));

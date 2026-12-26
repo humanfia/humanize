@@ -59,6 +59,16 @@ impl Walk for Walks {
     }
 }
 
+/// What reads one book, whatever is asked of it.
+struct Written(Arc<Book>);
+
+#[async_trait]
+impl Books for Written {
+    async fn read(&self, _: &[String]) -> Result<Arc<dyn Nous>, Failure> {
+        Ok(self.0.clone())
+    }
+}
+
 impl Nous for Book {
     fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure> {
         let steps = self.roots.get(root).cloned();
@@ -236,8 +246,7 @@ impl Bench {
     }
 
     fn walked(mut self, book: Book) -> Self {
-        let book = Arc::new(book);
-        self.means.nous = Some(Arc::new(move || Ok(book.clone())));
+        self.means.nous = Some(Arc::new(Written(Arc::new(book))));
         self
     }
 
