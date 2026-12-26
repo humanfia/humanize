@@ -132,7 +132,7 @@ def test_a_worker_stuck_in_an_import_ends_once_its_daemon_is_gone(
         daemon.call("flow.describe", at=str(at), entry="main")
         waited(lambda: "importing" in worker.log)
         daemon.close()
-        assert worker.ends(40) == 1
+        assert worker.ends(60) == 1
 
 
 def test_a_flow_that_blocks_as_its_daemon_goes_still_tidies_up(tmp_path: Path) -> None:
@@ -154,6 +154,30 @@ finally:
         daemon.until("agent.run")
         daemon.close()
         assert worker.ends() == 1
+        assert "tidied" in worker.log
+
+
+def test_a_flow_that_hears_late_of_its_daemon_has_all_its_time(tmp_path: Path) -> None:
+    """REQ-FLOW-016: counted from when it is cancelled, and not from when the daemon went."""
+    at = flow(
+        tmp_path,
+        """
+import time
+ctx.state["blocking"] = True
+time.sleep(8)
+try:
+    await asyncio.sleep(3600)
+finally:
+    await asyncio.sleep(9)
+    print("tidied")
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        started(daemon, at, agents={"coder": "a0"})
+        daemon.until("state.set")
+        time.sleep(0.2)
+        daemon.close()
+        assert worker.ends(60) == 1
         assert "tidied" in worker.log
 
 

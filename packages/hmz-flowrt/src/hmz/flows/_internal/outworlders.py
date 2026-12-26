@@ -14,6 +14,7 @@ from . import link
 from .actors import checked_effort
 from .answers import answered, away_answer, schema_of
 from .environments import EnvView
+from .leaving import joined, stays
 from .nodes import CALLING, asking
 from .saying import budget_said
 from .sessions import SessionView
@@ -201,14 +202,15 @@ class OutworlderView:
             hasattr(face, one) for one in ("html", "title", "hash")
         ):
             raise TypeError(f"face={face!r} is not a Face")
-        self._asking()
+        node = self._asking()
         view = SessionView(self, None, Conversation(self.made, face))
         if self.made is not None:
             return view
         said: dict[str, Any] = {"outworlder": self.id}
         if face is not None:
             said["face"] = {"html": face.html, "title": face.title, "hash": face.hash}
-        opened = await link.calls("outworlder.open", said)
+        async with node.run.asked(node):
+            opened = await link.calls("outworlder.open", said)
         view.id = opened["session"]
         return view
 
@@ -317,10 +319,10 @@ class OutworlderView:
         try:
             # In a task of its own, which the end of the run cancels though the one that asks
             # was cancelled before.
-            answering = asyncio.ensure_future(hook(params))
+            answering = asyncio.create_task(stays(lambda: hook(params)))
         finally:
             CALLING.reset(token)
-        result = await answering
+        result = await joined(answering)
         node.check()
         return answered(result.output, model, self._role or "outworlder")
 

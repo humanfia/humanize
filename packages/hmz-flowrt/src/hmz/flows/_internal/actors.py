@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
     from hmz.flows.agents import Budget
     from hmz.flows.hooks import HookParams, HookResult
+    from hmz.flows.wire import Fault
 
     from .nodes import Call
     from .reflective import ReflectiveTool
@@ -231,11 +232,12 @@ class AgentView:
     async def _opened(
         self, view: SessionView, whence: Mapping[str, Any]
     ) -> SessionView:
-        said = await link.calls(
-            "session.open",
-            {"agent": self.id, **whence},
-            undo=lambda opened: ("session.close", {"session": opened["session"]}),
-        )
+        async with self.node.run.asked(self.node):
+            said = await link.calls(
+                "session.open",
+                {"agent": self.id, **whence},
+                undo=lambda opened: ("session.close", {"session": opened["session"]}),
+            )
         view.id = said["session"]
         context = contextvars.copy_context()
         context.run(CALLING.set, self.node)
@@ -311,10 +313,13 @@ class AgentView:
         if opened is not None:
             opened.context = contextvars.copy_context()
         try:
-            async with run.asked(self.node, id_):
-                return await link.calls(
-                    "agent.run", said, id=id_, refused=taken.refused
-                )
+            async with run.asked(self.node, id_) as asked:
+
+                def refused(fault: Fault) -> None:
+                    taken.refused(fault)
+                    asked.hooked = "raised" in fault.data
+
+                return await link.calls("agent.run", said, id=id_, refused=refused)
         finally:
             if opened is not None and before is not None:
                 # Not held for longer: the flow may hold the session itself in it.
