@@ -143,6 +143,31 @@ fn req_daemon_001_a_harness_that_forks_nothing_keeps_its_model() {
     assert!(of(&home, &chat.chat, "set").is_empty());
 }
 
+/// REQ-DAEMON-001: so does one whose driver says it copies none, whatever its manifest names, both
+/// while the chat is held and once it has ended.
+#[test]
+fn req_daemon_001_a_driver_that_copies_nothing_keeps_its_model() {
+    let home = Home::new();
+    home.told("sole");
+    home.renews();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let name = chat.chat.clone();
+    let gives = |agent: &str| {
+        let given = json!({"chat": name, "agent": agent});
+        home.client().call("chat.agent", given)
+    };
+    let why = "talker cannot carry a conversation on with another model or effort; start a new \
+               chat for another";
+    assert_eq!(refused(&gives("talker/n:high")), (409, why.to_owned()));
+    assert!(gives("talker/m:high").get("result").is_some());
+    chat.ends();
+    assert_eq!(refused(&gives("talker/n:high")), (409, why.to_owned()));
+    assert!(gives("talker/m:high").get("result").is_some());
+    assert_eq!(home.get(&chat.chat)["agent"], json!("talker/m:high"));
+    assert!(of(&home, &chat.chat, "set").is_empty());
+}
+
 /// REQ-DAEMON-016: a permission set before any turn was taken loses no conversation, there being
 /// none yet, and nothing is said of one.
 #[test]
@@ -225,6 +250,35 @@ fn req_daemon_016_what_a_record_could_not_say_it_says_once_it_can() {
     assert_eq!(set.len(), 1, "{set:?}");
     assert_eq!(set[0]["permission"], json!("read-only"));
     assert_eq!(home.get(&chat.chat)["permission"], json!("read-only"));
+}
+
+/// REQ-DAEMON-016: a chat refused a permission its record cannot say is not set to what it was to
+/// prefer with it; and once its record says it, it says both.
+#[test]
+fn req_daemon_016_a_permission_refused_leaves_the_preference() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let record = home.record(&chat.chat).join("chat.jsonl");
+    let mode = |mode| std::fs::set_permissions(&record, Permissions::from_mode(mode)).unwrap();
+    let both = json!({"permission": "read-only", "prefer": "flow"});
+    let was = chat.calls("chat.commands", json!({}));
+    mode(0o444);
+    assert_eq!(refused(&chat.calls("chat.set", both.clone())).0, 409);
+    let now = chat.calls("chat.commands", json!({}));
+    for of in ["prefer", "prefer_from"] {
+        assert!(was["result"][of].is_string(), "{was}");
+        assert_eq!(now["result"][of], was["result"][of]);
+    }
+    mode(0o644);
+    assert_eq!(chat.calls("chat.set", both)["result"], json!({}));
+    let now = chat.calls("chat.commands", json!({}));
+    assert_eq!(now["result"]["prefer"], json!("flow"));
+    chat.ends();
+    let set = of(&home, &chat.chat, "set");
+    assert_eq!(set.len(), 2, "{set:?}");
+    assert_eq!(set[0]["permission"], json!("read-only"));
+    assert_eq!(set[1]["prefer"], json!("flow"));
 }
 
 /// REQ-DAEMON-016: a chat set to the permission it has is changed in nothing: its record says no

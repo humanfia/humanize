@@ -139,7 +139,9 @@ before a change to either needs those commits backported in a pull request again
 
 `tools/daemon_wheel.py` puts a built `hmz-daemon` into the wheel of the platform the program says
 it is for, and prints the wheel's path. On Linux it takes a static build alone, so that one wheel
-runs on every distribution. `hmz-daemon` has no sdist: what an install built from one would be is
+runs on every distribution. It is linked with the Zig `publish.yml` pins: from 0.16 on, Zig puts an
+allocator of its own in the place of musl's, which gives no memory back, and
+`.github/scripts/static-program.sh` refuses a program that has it. `hmz-daemon` has no sdist: what an install built from one would be is
 a Rust build on the person's machine. So `hmz` installs only where one of the four wheels fits.
 
 **Checking the packages without releasing**, on Linux:

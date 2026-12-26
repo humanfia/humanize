@@ -1,6 +1,6 @@
 //! What each driver says it is, asked once for whoever wants to know.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,7 +11,7 @@ use serde_json::json;
 use tokio::sync::{SemaphorePermit, watch};
 use tokio::time::Instant;
 
-use super::files::{self, Files, written};
+use super::files::{self, Files, stamp, written};
 use super::{Drivers, PREPARING, Stamp};
 use crate::plugins::DiscoveredPlugin;
 use crate::seam::Failure;
@@ -21,6 +21,15 @@ use crate::session::lock;
 pub(super) const DESCRIBING: Duration = Duration::from_secs(60);
 /// How long one that could not say what it is is not asked again.
 const FAILED: Duration = Duration::from_secs(10);
+/// A file written as its driver was asked this many times in a row is taken for the driver's own.
+const SEVERAL: usize = 3;
+/// How long the changes of such a file have its driver not asked again: it may be somebody's who
+/// works on it after all.
+pub(super) const LATER: Duration = Duration::from_secs(600);
+
+/// The files of a package that were written as its driver was asked, by the driver or whoever works
+/// on it, each with how many times in a row it was.
+pub(super) type Written = HashMap<PathBuf, usize>;
 
 type Said = Result<Arc<DriverInfo>, Failure>;
 
@@ -30,8 +39,7 @@ pub(super) struct Answer {
     /// What its package was as it was asked, and as it was answered what its driver is taken to
     /// have written meanwhile.
     pub of: Files,
-    /// What was written there meanwhile, by its driver or whoever works on it.
-    pub written: HashSet<PathBuf>,
+    pub written: Written,
     pub said: Said,
 }
 
@@ -39,16 +47,21 @@ impl Answer {
     /// The answer of one asked as its package, at `root`, was of `files`. What was written there
     /// as it was asked may be an edit, or the driver's own doing. What was written as it was asked
     /// `before` too is taken for that, or a driver that writes as it starts would be asked for ever,
-    /// but is looked at from here on: it may be whoever works on it who wrote it both times.
+    /// but is looked at from here on: it may be whoever works on it who wrote it both times. See
+    /// [`Self::holds`] for one that writes on.
     pub fn now(
         root: &Path,
         mut files: Files,
         said: Result<DriverInfo, Failure>,
-        before: &HashSet<PathBuf>,
+        before: &Written,
     ) -> Self {
         let now = files::files(root);
-        let written = written(&files, &now);
-        for at in written.intersection(before) {
+        let times = |at: PathBuf| {
+            let times = before.get(&at).map_or(1, |before| before + 1);
+            (at, times)
+        };
+        let written: Written = written(&files, &now).into_iter().map(times).collect();
+        for (at, _) in written.iter().filter(|(_, times)| **times > 1) {
             match (files.get_mut(at), now.get(at)) {
                 (Some(was), Some(now)) => *was = *now,
                 (Some(_), None) => drop(files.remove(at)),
@@ -62,6 +75,18 @@ impl Answer {
             written,
             said: said.map(Arc::new),
         }
+    }
+
+    /// Whether nothing of what the package was asked as was edited since. A file that was not there
+    /// then is its driver's own, or one an edited file brought; and one that its driver seems to
+    /// write whenever it is asked has it asked again only [`LATER`].
+    pub fn holds(&self) -> bool {
+        let is_own = |at: &Path| {
+            let times = self.written.get(at);
+            times.is_some_and(|times| *times >= SEVERAL) && self.at.elapsed() < LATER
+        };
+        let mut files = self.of.iter();
+        files.all(|(at, was)| stamp(at) == Some(*was) || is_own(at))
     }
 
     /// Whether it failed long enough ago to ask again.
@@ -92,13 +117,13 @@ impl Telling {
         self.of != now || failed
     }
 
-    /// Whether it was answered, and by a package that `holds` still.
-    pub fn is_as_asked(&self, holds: impl Fn(&Files) -> bool) -> bool {
-        matches!(&*self.said.borrow(), Some(answer) if holds(&answer.of))
+    /// Whether it was answered, and by a package that is as it was.
+    pub fn is_as_asked(&self) -> bool {
+        matches!(&*self.said.borrow(), Some(answer) if answer.holds())
     }
 
     /// What was written in its package as it was asked, once it was answered.
-    pub fn written(&self) -> Option<HashSet<PathBuf>> {
+    pub fn written(&self) -> Option<Written> {
         self.said.borrow().as_ref().map(|one| one.written.clone())
     }
 
@@ -170,7 +195,7 @@ impl Drivers {
         plugin: &DiscoveredPlugin,
         now: Stamp,
         patience: Duration,
-        before: HashSet<PathBuf>,
+        before: Written,
     ) -> Telling {
         let (tells, said) = watch::channel(None);
         let (begins, begun) = watch::channel(false);

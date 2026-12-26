@@ -19,20 +19,22 @@ use super::journal::Journal;
 use super::loading::refused;
 use super::mixins;
 use super::pools::{Pool, PoolView};
+use super::ready::Reloads;
 use super::remote::Far;
 use super::roles::Grant;
 use super::running::Flowing;
 use super::sessions::Line;
 use super::talk::Dispatch;
-use super::worker::{Worker, unstarted};
+use super::worker::{Prints, Worker, unstarted};
 use crate::harness::spec::Spec;
 use crate::seam::Failure;
 use crate::seam::record::EpicBegins;
 use crate::session::lock;
 
 impl Flowing {
-    /// Starts the worker where the flow is to run, and answers where the flow's files are there.
-    pub(super) async fn starts(&self) -> Result<(Worker, String), Failure> {
+    /// Starts the worker where the flow is to run, and answers where the flow's files are there,
+    /// and what is done with what it prints until it has loaded the flow, where that was told.
+    pub(super) async fn starts(&self) -> Result<(Worker, String, Option<Arc<Reloads>>), Failure> {
         let epic = &self.epic;
         let (flow, clock) = (&epic.launch.flow, epic.parts.clock.clone());
         let canonical = epic.canonical().to_owned();
@@ -49,7 +51,13 @@ impl Flowing {
             && let Some(kept) = ready.taken().await
         {
             let _ = epic.talk.set(kept.talk.clone());
-            return Ok((kept.serves(dispatch, prints), here()));
+            return Ok((kept.serves(dispatch, prints), here(), None));
+        }
+        let mut prints: Prints = prints;
+        let printed = epic.launch.admitted.printed.as_ref();
+        let reloads = printed.map(|printed| Reloads::new(printed, prints.clone()));
+        if let Some(reloads) = reloads.clone() {
+            prints = Arc::new(move |line| reloads.prints(line));
         }
         let with = (epic.talk().clone(), dispatch);
         let workers = &*self.workers;
@@ -61,7 +69,7 @@ impl Flowing {
             let at = own.unwrap_or(&epic.launch.workspace);
             let places = (&epic.installed.places, clock);
             let worker = Worker::here(flow, Some(at), places, with, prints, workers).await?;
-            return Ok((worker, here()));
+            return Ok((worker, here(), reloads));
         };
         let controller = self.controller.clone().ok_or_else(|| {
             unstarted(format!(
@@ -74,7 +82,7 @@ impl Flowing {
         let at = epic.installed.puts(&flow.at).await.map_err(unstarted)?;
         let by = (controller, clock);
         let worker = Worker::far(&far, (flow, &at), by, with, prints, workers).await?;
-        Ok((worker, at))
+        Ok((worker, at, reloads))
     }
 
     /// The params as the flow's own model writes them, which its record says.

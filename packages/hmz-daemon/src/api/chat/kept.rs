@@ -8,10 +8,11 @@ use serde_json::{Map, Value, json};
 use super::super::files::aside;
 use super::super::{Ask, DaemonApp, backups, workspace};
 use super::hosted;
+use crate::accounts::Accounts;
 use crate::aichan::reach::Held as Reaching;
-use crate::chat::carried_as;
 use crate::chat::rows::{TITLE, cut, detail, row};
 use crate::chat::shelf::Shelf;
+use crate::chat::{carried_as, uncopied};
 use crate::epic::{Had, folded, forked, going, note, strerror};
 use crate::rpc::{RpcError, RpcResult};
 use crate::trace::runs::Runs;
@@ -188,9 +189,18 @@ pub async fn agent(ask: Ask) -> RpcResult {
         return Err(RpcError::conflict(why));
     };
     let wanted = carried_as(&ask.app.places, now, ask.text("agent"))?;
+    if wanted.spec() == now.spec() {
+        return sets(&ask, &story, &stands, None);
+    }
+    let accounts = ask.app.part::<Accounts>();
+    if let Some(harness) = accounts.known().named(&now.backend) {
+        let info = accounts.drivers.tell(harness).await?.info;
+        if info.is_some_and(|one| one.profile.forks != Some(true)) {
+            return Err(uncopied(&now.backend).into());
+        }
+    }
     let said = json!([wanted.to_json()]);
-    let said = (wanted.spec() != now.spec()).then_some(("agents", said));
-    sets(&ask, &story, &stands, said)
+    sets(&ask, &story, &stands, Some(("agents", said)))
 }
 
 pub async fn fork(ask: Ask) -> RpcResult {

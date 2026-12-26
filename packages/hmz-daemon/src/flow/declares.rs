@@ -173,7 +173,7 @@ impl Declaring {
             };
             if is_kept {
                 tokio::select! {
-                    () = worker.catches_up() => {}
+                    _ = worker.catches_up() => {}
                     () = tells.closed() => {}
                     () = workers.over() => {}
                     // One that prints faster than it is read: the rest is told as it comes.

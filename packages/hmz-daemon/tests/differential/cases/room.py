@@ -162,23 +162,28 @@ def keeping(on: Side, client: Session, how: Callable[..., Any]) -> None:
     ends(on)
 
 
-_NO = r"\[Errno (13|28)\] .*"
+_NO = r"\[Errno (13\] Permission denied: '<root>/[^']+'|28\] No space left on device)"
 _ABSENT = "<absent>"
+_SETTINGS = (
+    "openrpc.json, settings.set: it answers as settings.get does, which says that none "
+    "of it is kept; and REQ-DAEMON-024, where the file cannot be read"
+)
+_SECRETS = (
+    "openrpc.json, secrets.*: they fail with InternalError, and never with Unavailable"
+)
 #: Of the calls of `keeping`, those that keep a setting and those that keep a secret.
 _REFUSED: dict[str, Meant] = {
     r"/calls/[46]/error": (
-        (
-            "openrpc.json, settings.set: it answers as settings.get does, which says that none "
-            "of it is kept; and REQ-DAEMON-024, where the file cannot be read"
-        ),
+        _SETTINGS,
         (
             r'\{"code": -32603, "message": "Something went wrong here: '
-            r"(\[Errno (13|28)\] .*|.*/settings\.toml cannot be read: correct or remove it)\"\}"
+            rf"({_NO}|<root>/config/hmz/settings\.toml cannot be read: correct or remove it)"
+            r'"\}'
         ),
     ),
     r"/calls/[46]/result": ("the same", _ABSENT),
     r"/calls/[789]/error/code": (
-        "openrpc.json, secrets.*: they fail with InternalError, and never with Unavailable",
+        _SECRETS,
         "-32603",
     ),
     r"/calls/[789]/error/message": (
@@ -289,9 +294,49 @@ _UNMADE: dict[str, Meant] = {
     ),
     r"/(told/\d+/records/\d+|calls/\d+/result/ended)/why": (
         _WHY,
-        "The record cannot be made: " + _NO,
+        puts((r"(?s)^.*\n(PermissionError|OSError): ", "The record cannot be made: ")),
     ),
 }
+
+
+@case(
+    drives=True,
+    differs={
+        r"/calls/1/error": (
+            _SETTINGS,
+            r'\{"code": -32603, "message": "Something went wrong here: ' + _NO + r'"\}',
+        ),
+        r"/calls/1/result": ("the same", _ABSENT),
+        r"/calls/2/error/code": (_SECRETS, "-32603"),
+        r"/calls/2/error/message": (
+            "the same",
+            puts(("^", "Something went wrong here: ")),
+        ),
+        r"/calls/4/error/message": _UNMADE[r"/calls/\d+/error/message"],
+    },
+)
+def bare(on: Side) -> None:
+    """Nothing was kept yet, and no directory for it can be made: the one refused is named."""
+    on.program("claude", talker())
+    client, shut = on.start(), Shut(on)
+    at = {"workspace": str(on.project)}
+
+    def asks() -> str:
+        client.call("settings.set", details=True)
+        client.call("secrets.generate", name="new")
+        client.call(
+            "accounts.create", cli="claude", name="new", way="key",
+            answers={"ANTHROPIC_API_KEY": "sk-new"},
+        )  # fmt: skip
+        return client.call("chat.start", **at, agent=AGENT, task="one").get("slot", "")
+
+    for one in (on.config, on.data):
+        (one / "hmz").mkdir(mode=0o700, exist_ok=True)
+    with shut.at(on.config / "hmz", on.data / "hmz"):
+        asks()
+    beside(on)
+    follows(on, client, asks(), on.project)
+    ends(on)
 
 
 def beginning(on: Side, how: Callable[[Shut], Any]) -> None:
@@ -386,12 +431,18 @@ def unhosted(on: Side) -> None:
 
 
 #: What a flow is told of what could not be kept for it.
-_TOLD: dict[str, Meant] = {
-    r"/told/\d+/records/\d+/result/\d": (
-        "a flow is another process, and is told by a kind of failure of its wire",
-        r"FlowRuntimeError: keeps:keeps: (shut\.txt could not be kept: )?" + _NO,
-    ),
-}
+def _told(of: str = "") -> dict[str, Meant]:
+    return {
+        r"/told/\d+/records/\d+/result/\d": (
+            "a flow is another process, and is told by a kind of failure of its wire",
+            puts(
+                (
+                    r"^(PermissionError|OSError): ",
+                    f"FlowRuntimeError: keeps:keeps: {of}",
+                )
+            ),
+        ),
+    }
 
 
 def running(on: Side, what: str, how: Callable[[Shut, Path], Any]) -> None:
@@ -444,18 +495,18 @@ def _within(epic: Path) -> list[Path]:
     return [epic, *(one for one in epic.rglob("*") if not one.is_symlink())]
 
 
-@case(drives=True, differs=_TOLD)
+@case(drives=True, differs=_told("shut.txt could not be kept: "))
 def artifacts(on: Side) -> None:
     running(on, "artifact", lambda shut, epic: shut.at(*_within(epic)))
 
 
-@case(drives=True, differs=_TOLD)
+@case(drives=True, differs=_told())
 def registrations(on: Side) -> None:
     """More of them than a run may have, of which none is written down."""
     running(on, "many", lambda shut, epic: shut.at(epic / "epic.jsonl"))
 
 
-@case(drives=True, differs=_TOLD)
+@case(drives=True, differs=_told("shut.txt could not be kept: "))
 def artifacts_full(on: Side) -> None:
     running(on, "artifact", lambda shut, epic: shut.full(epic / "epic.jsonl"))
 
@@ -525,3 +576,9 @@ def carried(on: Side) -> None:
 @case(differs=KEPT)
 def carried_full(on: Side) -> None:
     carrying(on, lambda shut: shut.full())
+
+
+@case(differs=KEPT)
+def carried_crowded(on: Side) -> None:
+    """There is room for bytes, and none for a file or a directory more."""
+    carrying(on, lambda shut: shut.crowded())

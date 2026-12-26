@@ -210,13 +210,17 @@ impl Worker {
         }
     }
 
-    /// Waits until what it printed so far, on this machine, has been passed on.
-    pub async fn catches_up(&self) {
-        let Some(catches) = &self.catches else { return };
+    /// Waits until what it printed so far has been passed on, and answers whether it was: nothing
+    /// tells of a worker on another machine.
+    pub async fn catches_up(&self) -> bool {
+        let Some(catches) = &self.catches else {
+            return false;
+        };
         let (tells, told) = oneshot::channel();
         if catches.send(tells).is_ok() {
             let _ = told.await;
         }
+        true
     }
 
     /// Has it stop, and waits until it is gone: killed where it is still there 20 s after.

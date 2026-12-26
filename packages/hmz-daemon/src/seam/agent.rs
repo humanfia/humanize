@@ -183,6 +183,9 @@ pub struct Opened {
     pub forks: bool,
     /// Where its conversations are kept, laid out as its CLI lays out its home, or "".
     pub kept: String,
+    /// The directory of its run for the conversations of every CLI, whether its own keeps them
+    /// there or not.
+    pub sessions: PathBuf,
     /// Where it works, or None for one that works nowhere.
     pub placement: Option<Placement>,
     /// Where its harness ran, for work on another machine: `local`, `env` or a machine; or "".

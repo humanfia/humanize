@@ -1,6 +1,6 @@
 //! One conversation at one route, in whichever process of its harness driver serves it now.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
@@ -18,8 +18,7 @@ use super::plan::{Plan, Who};
 use super::process::Route;
 use super::session::Talk;
 use super::turn::{Flight, Running};
-use super::{driver, fence, hooks, said, tools};
-use crate::accounts::profile;
+use super::{driver, fence, hooks, keeping, said, tools};
 use crate::plugins::drivers::Using;
 use crate::seam::Failure;
 use crate::seam::env::Placement;
@@ -58,7 +57,8 @@ impl From {
     pub fn fork(of: Arc<Seat>) -> Self {
         let closed = of.talk.upgrade().filter(|one| one.is_closed());
         if let (Some(talk), Some(id)) = (closed, of.ident()) {
-            return Self::Kept(of.kept(talk.sessions(), id));
+            let home = lock(&of.state).home.clone();
+            return Self::Kept(of.kept(talk.sessions(), home.as_deref(), id));
         }
         let sent = lock(&of.state).sent;
         Self::Fork(of, sent)
@@ -98,6 +98,8 @@ struct State {
     /// What the CLI calls the conversation, and what holds it.
     ident: Option<String>,
     holder: Option<Value>,
+    /// The own home of its CLI, where that keeps it.
+    home: Option<PathBuf>,
     /// What it was forked from, or "".
     parent: String,
     /// What the session it is had in now goes on from in a copy, or "": a conversation that one
@@ -239,6 +241,7 @@ impl Seat {
             named: false,
             ident: None,
             holder: None,
+            home: None,
             copies: parent.clone(),
             parent,
             model: plan.model.clone(),
@@ -255,6 +258,13 @@ impl Seat {
         })
     }
 
+    /// Whether its harness copies a conversation, by what its driver says of it where that has.
+    pub fn forks(&self) -> bool {
+        let talk = self.talk.upgrade();
+        let info = talk.and_then(|talk| talk.who.harnesses.known(&self.plan.plugin));
+        self.plan.forks() && info.is_none_or(|one| one.profile.forks == Some(true))
+    }
+
     pub fn ident(&self) -> Option<String> {
         lock(&self.state).ident.clone()
     }
@@ -266,11 +276,13 @@ impl Seat {
         self.ident().filter(|_| goes_on)
     }
 
-    /// The conversation, as it is kept with others of its harness.
-    fn kept(&self, sessions: &Path, id: String) -> Kept {
+    /// The conversation, as it is kept with others of its harness: in the home of that, or else
+    /// with those of its run.
+    fn kept(&self, sessions: &Path, home: Option<&Path>, id: String) -> Kept {
         let harness = self.plan.harness.clone();
+        let home = home.map(|home| std::path::absolute(home).unwrap_or(home.to_owned()));
         Kept {
-            at: said(&sessions.join(&harness)),
+            at: said(&home.unwrap_or_else(|| sessions.join(&harness))),
             harness,
             id,
         }
@@ -301,7 +313,8 @@ impl Seat {
 
     /// What a new session of a process goes on from: the conversation it had, however its process
     /// went, or what it was to begin with.
-    fn goes_on(&self, driving: &Using) -> Result<GoesOn, Failure> {
+    /// `leaves` where a copy of its own goes on instead of that.
+    fn goes_on(&self, driving: &Using, leaves: bool) -> Result<GoesOn, Failure> {
         if self.is_outrun() {
             return Err(session_error(format!(
                 "{}: the conversation this one was forked from has taken a turn since; fork it \
@@ -313,9 +326,11 @@ impl Seat {
         let state = lock(&self.state);
         let none = GoesOn::default();
         if let Some(ident) = &state.ident {
+            // Its driver goes on in its place with one of its run alone, and looks for it itself.
+            let home = state.home.as_deref().filter(|_| leaves);
             return Ok(GoesOn {
-                carry_on: Some(self.kept(talk.sessions(), ident.clone())),
-                regain: true,
+                carry_on: Some(self.kept(talk.sessions(), home, ident.clone())),
+                regain: !leaves,
                 ..none
             });
         }
@@ -326,9 +341,9 @@ impl Seat {
                 ..none
             }),
             From::Fork(of, _) => {
-                let (live, named) = {
+                let (live, named, home) = {
                     let of = lock(&of.state);
-                    (of.live.clone(), of.named)
+                    (of.live.clone(), of.named, of.home.clone())
                 };
                 let has_had = |one: &Live| named || one.regains;
                 let live = live.filter(|one| has_had(one) && one.driving.is(driving));
@@ -340,7 +355,7 @@ impl Seat {
                 }
                 let ident = of.ident().ok_or_else(|| session_error(UNNAMED))?;
                 Ok(GoesOn {
-                    carry_on: Some(of.kept(talk.sessions(), ident)),
+                    carry_on: Some(of.kept(talk.sessions(), home.as_deref(), ident)),
                     ..none
                 })
             }
@@ -450,14 +465,19 @@ impl Seat {
         self.held(talk, &placement)?;
         let who = &talk.who;
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
-        let mut from = self.goes_on(&driving)?;
-        from.regain &= !leaves;
+        if let Some(info) = who.harnesses.known(&self.plan.plugin) {
+            // Before its driver says where the conversation is written down.
+            let ran = ran_at(&placement, None);
+            let looks = who.harnesses.looks(&info.profile, talk.sessions(), &ran);
+            looks.await;
+        }
+        let mut from = self.goes_on(&driving, leaves)?;
         let unkept = |one: &&mut Kept| !Path::new(&one.at).is_absolute();
         if let Some(kept) = from.carry_on.as_mut().filter(unkept)
             && let Some(profile) = who.profile(&self.plan).await
         {
             // No run keeps it, so it is where its CLI keeps its own.
-            let home = profile::directory(&profile);
+            let home = keeping::own(&self.plan, &profile, &placement);
             kept.at = said(&std::path::absolute(&home).unwrap_or(home));
         }
         let opening = &talk.opening;
@@ -664,7 +684,8 @@ impl Seat {
     fn renames(&self, talk: &Talk) {
         let mut state = lock(&self.state);
         if let Some(was) = state.ident.take() {
-            state.from = From::Kept(self.kept(talk.sessions(), was.clone()));
+            let home = state.home.take();
+            state.from = From::Kept(self.kept(talk.sessions(), home.as_deref(), was.clone()));
             state.copies.clone_from(&was);
             state.parent = was;
         }
@@ -677,6 +698,7 @@ impl Seat {
         state.from = From::Nothing;
         state.ident = None;
         state.holder = None;
+        state.home = None;
         state.parent.clear();
         state.copies.clear();
         state.landed = false;
@@ -715,12 +737,18 @@ impl Route for Seat {
     fn recorded(&self, record: SessionRecordParams) -> Result<(), Fault> {
         let internal = |why: String| ErrorKind::InternalError.fault(why);
         let talk = self.talk().map_err(|why| internal(why.message))?;
+        let placement = self.placed(talk.placement().wire);
+        let harness = ran_at(&placement, record.harness);
+        let info = talk.who.harnesses.known(&self.plan.plugin);
+        let profile = info.as_ref().map(|one| &one.profile);
+        let harnesses = &talk.who.harnesses;
         let line = SessionLine {
             agent: talk.who.name.clone(),
             backend: self.plan.harness.clone(),
             provider: self.plan.provider.clone(),
             holder: record.holder.as_ref().map(|one| json!(one)),
-            harness: ran_at(&self.placed(talk.placement().wire), record.harness),
+            kept: harnesses.homes(&self.plan, profile, talk.sessions(), (&placement, &harness)),
+            harness,
             ident: record.conversation,
             ..SessionLine::default()
         };
@@ -748,6 +776,7 @@ impl Route for Seat {
         let mut state = lock(&self.state);
         state.ident = Some(line.ident);
         state.parent = line.parent;
+        state.home = line.kept;
         state.holder = line.holder.or(state.holder.take());
         state.named = true;
         state.from = From::Nothing;
