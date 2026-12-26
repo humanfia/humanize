@@ -334,7 +334,9 @@ async fn one_still_asked_as_they_are_closed_is_not_started_again() {
     })
     .await;
     pool.close().await;
-    assert_eq!(asked.await.unwrap().unwrap_err().kind, "Cancelled");
+    let said = tokio::time::timeout(Duration::from_secs(20), asked).await;
+    let said = said.expect("it was asked again");
+    assert_eq!(said.unwrap().unwrap_err().kind, "Cancelled");
     assert_eq!(hellos(root.path()), 1);
     assert!(pool.using(&one).await.is_err());
 }
