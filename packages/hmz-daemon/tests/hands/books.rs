@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::Lane;
 use super::hand::{Done, Hand};
+use super::told::told;
 use crate::chatting::lines;
 
 /// What became of a line, by the last record of it, and to whom it was given by then.
@@ -33,6 +34,8 @@ pub struct Books {
     told: Vec<Value>,
     /// What the flow says its questions were answered.
     answered: Vec<Value>,
+    /// Whether nobody was there to be told the last of it.
+    is_cut: bool,
 }
 
 fn text<'a>(of: &'a Value, name: &str) -> &'a str {
@@ -46,8 +49,9 @@ fn all(at: &std::path::Path) -> Vec<Value> {
 }
 
 impl Books {
-    /// Those of one run, every client of which was told the same of it.
-    pub fn new(lane: &Lane, hands: &[Hand], run: &Value, slot: &str) -> Self {
+    /// Those of one run, every client of which was told the same of it. An epic that is `attempt`
+    /// may have ended with nobody there, where its own record says that it has.
+    pub fn new(lane: &Lane, hands: &[Hand], run: &Value, slot: &str, attempt: &Value) -> Self {
         let fresh = lane.hand("last".into(), super::dice::Dice::new(1), slot);
         // Once the run is over a host all of whose clients go at once goes too, and who comes after
         // finds another: what became of the run is what they were told by the one that had it.
@@ -72,11 +76,16 @@ impl Books {
         let story: Vec<_> = story.range(first..=last).map(|one| one.1.clone()).collect();
         assert_eq!(story[0]["type"], "started");
         assert_eq!(story.len() as u64, last - first + 1, "records are missing");
-        assert_eq!(story.last().unwrap()["type"], "ended");
+        let is_cut = story.last().unwrap()["type"] != "ended";
+        if is_cut {
+            assert!(!attempt.is_null(), "nobody was told of the end");
+            lane.is_over(attempt);
+        }
         Self {
             story,
             told: all(&lane.harness().join("told.jsonl")),
             answered: all(&lane.flow().join("answered.jsonl")),
+            is_cut,
         }
     }
 
@@ -114,44 +123,21 @@ impl Books {
         fates
     }
 
-    /// Everything the harness was told that holds a line. A turn whose process died under it is had
-    /// again in another, which is told all of it again: that is once. A word whose process died
-    /// before it answered is refused and given back, which counts as told to nobody.
+    /// Everything the harness was told that holds a line, and counts.
     fn told(&self, line: &str) -> Vec<&Value> {
         let ident = line.trim_start_matches("/echo ").trim_start_matches('#');
         let ident = ident.split(' ').next().unwrap();
-        let holds = |one: &&Value| {
-            one["ids"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|one| one == ident)
-        };
         let is_lost = |one: &&Value| {
             one["text"] == line
                 && text(one, "because").starts_with("The driver process of hands is gone")
         };
-        let mut lost = self.of("refused").filter(is_lost).count();
-        let mut told: Vec<&Value> = Vec::new();
-        let mut died = false;
-        for one in &self.told {
-            died |= one["how"] == "died";
-            if !holds(&one) {
-                continue;
-            }
-            let again = |last: &&Value| died && last["text"] == one["text"];
-            if !told.last().is_some_and(again) {
-                told.push(one);
-            }
-            died = false;
-        }
-        // Whether that process had read it, only its own notes say.
+        let lost = match self.is_cut {
+            // It may have been given back with nobody there.
+            true => usize::MAX,
+            false => self.of("refused").filter(is_lost).count(),
+        };
         let least = usize::from(self.fates(line) == [Fate::Said]);
-        while lost > 0 && told.len() > least && told[0]["how"] == "word" {
-            told.remove(0);
-            lost -= 1;
-        }
-        told
+        told(&self.told, ident, lost, least)
     }
 
     /// Whether a line is in the prompt of a turn nothing was ever heard of: its process went, or
@@ -183,14 +169,21 @@ impl Books {
                 Done::Unsaid { text: None } => maybe += 1,
                 Done::Unsaid { text: Some(text) } => {
                     unsaid += 1;
-                    assert_eq!(self.fates(text), [Fate::Unsaid], "{text}");
+                    let fates = self.fates(text);
+                    let is_untold = self.is_cut && fates.is_empty();
+                    assert!(is_untold || fates == [Fate::Unsaid], "{text}: {fates:?}");
+                    assert!(
+                        self.told(text).is_empty(),
+                        "{text} was taken back, and told"
+                    );
                 }
                 Done::Answered { .. } | Done::Stopped => {}
             }
         }
         let back = self.of("unsaid").count();
+        let least = if self.is_cut { 0 } else { unsaid };
         assert!(
-            (unsaid..=unsaid + maybe).contains(&back),
+            (least..=unsaid + maybe).contains(&back),
             "{back} lines were taken back"
         );
         self.questions(&done().collect::<Vec<_>>(), is_chat);
@@ -220,8 +213,11 @@ impl Books {
             assert!(fates.is_empty() && told.is_empty(), "refused: {}", why());
             return;
         }
-        assert_eq!(fates.len(), 1, "settled once: {}", why());
         assert!(told.len() <= 1, "told once at most: {}", why());
+        if self.is_cut && fates.is_empty() {
+            return;
+        }
+        assert_eq!(fates.len(), 1, "settled once: {}", why());
         let is_told = match fates[0] {
             Fate::Said => (!self.is_unheard(line)).then_some(true),
             // In a chat it is what its next turn is about.
@@ -249,7 +245,9 @@ impl Books {
             let is = |one: &&Value| one["question"] == ident;
             let answers: Vec<_> = self.of("answered").filter(is).collect();
             let gone = self.of("withdrawn").filter(is).count();
-            assert_eq!(answers.len() + gone, 1, "{asked}: {answers:?}, {gone}");
+            let closed = answers.len() + gone;
+            let is_open = self.is_cut && closed == 0;
+            assert!(is_open || closed == 1, "{asked}: {answers:?}, {gone}");
             let taken = done.iter().filter_map(|one| match one {
                 Done::Answered {
                     question,
@@ -260,15 +258,17 @@ impl Books {
             });
             let taken: Vec<&String> = taken.collect();
             assert!(
-                taken.len() <= answers.len(),
+                taken.len() <= if is_open { 1 } else { answers.len() },
                 "{asked}: {taken:?} {answers:?}"
             );
             let compact = |one: &str| one.replace(' ', "");
-            if let Some(taken) = taken.first() {
+            if let Some(taken) = taken.first()
+                && !is_open
+            {
                 let said = text(answers[0], "text");
                 assert_eq!(compact(said), compact(taken), "{asked}");
             }
-            if is_chat {
+            if is_chat || is_open {
                 continue;
             }
             // What the flow has of it.

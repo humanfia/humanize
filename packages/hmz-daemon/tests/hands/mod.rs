@@ -7,6 +7,7 @@ pub mod dice;
 pub mod epic;
 pub mod hand;
 pub mod resume;
+mod told;
 mod view;
 mod wire;
 
@@ -56,9 +57,11 @@ impl Lane {
         }
     }
 
-    /// Has the daemon go as one that is killed does, and another come, which the hosts go on under.
-    fn restarts(&mut self) {
+    /// Has the daemon go as one that is killed does, and another come so long after, which the hosts
+    /// go on under.
+    fn restarts(&mut self, after: Duration) {
         self.daemon.take();
+        std::thread::sleep(after);
         self.daemon = Some(self.env.spawn_foreground());
     }
 
@@ -77,6 +80,27 @@ impl Lane {
                 true => std::fs::write(at, "").unwrap(),
                 false => std::fs::remove_file(at).unwrap(),
             }
+        }
+    }
+
+    /// Holds an epic to be over, as its own record says, which it is found by as it was started.
+    fn is_over(&self, attempt: &Value) {
+        let mut client = RpcClient::connect(&self.env.sock());
+        client.hello();
+        let of = json!({"workspace": self.env.workspace, "attempt": attempt});
+        let found = client.does("runs.attempt", of);
+        assert_eq!(found["state"], "present", "{found}");
+        let until = Instant::now() + PATIENCE;
+        loop {
+            let epic = client.does("runs.get", json!({"name": found["epic"]}));
+            let how = epic["how"].as_str().unwrap();
+            if ["done", "failed", "stopped"].contains(&how) {
+                return;
+            }
+            // Its lock may be held a moment after its end is written.
+            assert_eq!(how, "running", "{epic}");
+            assert!(Instant::now() < until, "it goes on, on no host: {epic}");
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 

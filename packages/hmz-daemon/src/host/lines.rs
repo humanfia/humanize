@@ -42,7 +42,7 @@ pub(super) struct Line {
     number: u64,
     /// Whether it was given to an agent and came back, ahead of all that never were.
     back: bool,
-    /// How often a turn that was going had nowhere to put it yet.
+    /// How often a turn that was going had nowhere to put it yet, since it was last refused.
     early: u32,
     pub text: String,
     pub by: String,
@@ -240,6 +240,11 @@ impl State {
         Some((id, session))
     }
 
+    /// Whether one of these waits for a turn that is going to have somewhere to put it.
+    fn is_early(&self, these: impl Fn(&Line) -> bool) -> bool {
+        self.queue.iter().any(|one| one.early > 0 && these(one))
+    }
+
     /// Puts a line given to an agent first in the queue again, behind any said before it that
     /// came back too.
     fn gives_back(&mut self, mut line: Line) {
@@ -280,14 +285,14 @@ impl State {
                 None
             }
             Went::Unsent(because) => {
-                let given = self.given.remove(at);
-                self.gives_back(given.line);
+                let line = self.given.remove(at).line;
+                self.gives_back(Line { early: 0, ..line });
                 Some(because)
             }
             Went::Refused(because) => {
                 if !ended {
-                    let given = self.given.remove(at);
-                    self.gives_back(given.line);
+                    let line = self.given.remove(at).line;
+                    self.gives_back(Line { early: 0, ..line });
                 }
                 Some(because)
             }
@@ -557,6 +562,10 @@ impl Host {
                 if let Some(again) = again {
                     if !again.is_zero() {
                         tokio::time::sleep(again).await;
+                        // Its turn may have been heard and have refused it since.
+                        if !lock(&host.state).is_early(|one| one.id == id) {
+                            return;
+                        }
                     }
                     host.hands_over();
                 }
@@ -633,12 +642,13 @@ impl Host {
     pub(super) fn folded(self: &Arc<Self>, number: u64, session: &Arc<dyn AgentSession>) {
         {
             let mut state = lock(&self.state);
-            let Some((_, key)) = state.whose(number, session) else {
+            let Some((agent, key)) = state.whose(number, session) else {
                 return;
             };
             let folded = state.takes_folded(number, &key);
-            if folded.is_empty() {
-                // Nothing waited for them, and a line it refused would be put to it again.
+            let waits = |one: &Line| is_for(&one.to, &agent, &key);
+            if folded.is_empty() && !state.is_early(waits) {
+                // Nothing waited for this, and a line it refused would be put to it again.
                 return;
             }
             for line in folded {

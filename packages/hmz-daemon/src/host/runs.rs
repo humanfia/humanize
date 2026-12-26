@@ -11,8 +11,9 @@ use serde_json::{Map, Value, json};
 use tokio::time::Instant;
 
 use super::questions::Outside;
-use super::{By, Done, FOLD, Host, No, State, members};
+use super::{By, Done, FOLD, Host, No, State, UNATTACHED, members};
 use crate::epic::HOST_LOG;
+use crate::hosts::CLOSED;
 use crate::lifecycle::telemetry::{self, Crash};
 use crate::lifecycle::{adds, logs};
 use crate::run::ending::{End, ending};
@@ -195,25 +196,6 @@ impl State {
 }
 
 impl Host {
-    /// Has an epic made ready that a frontend is to start once it is checked, where it could be
-    /// started now, for as long as this is waited for.
-    pub async fn readies(&self, client: &str, mut said: Map<String, Value>) {
-        said.shift_remove("do");
-        let spec = {
-            let state = lock(&self.state);
-            let is_there = state.frontends.values().any(|one| one.client == client);
-            if !is_there || !state.takes_a_start().is_empty() {
-                return;
-            }
-            EpicSpec {
-                workspace: state.workspace.clone().into(),
-                said,
-                ai: state.slot.starts_with("ai:"),
-            }
-        };
-        self.runs.readies(spec).await;
-    }
-
     /// Loads a flow and starts it.
     pub(super) async fn start(self: &Arc<Self>, by: &By, mut said: Map<String, Value>) -> Done {
         said.shift_remove("do");
@@ -232,33 +214,41 @@ impl Host {
         if backup.is_some_and(|one| !one.as_array().is_some_and(named)) {
             return Err(No::new("backup is a list of backup target names"));
         }
-        let (number, workspace, ai) = {
+        let (number, workspace, ai, left) = {
             let mut state = lock(&self.state);
-            let why = match state.takes_a_start() {
-                "" if !state.frontends.contains_key(&by.id) => "this frontend is not attached",
-                why => why,
-            };
+            let why = state.takes_a_start();
             if !why.is_empty() {
                 return Err(No::new(why));
             }
+            let Some(front) = state.frontends.get(&by.id) else {
+                return Err(No::new(UNATTACHED));
+            };
+            let left = front.left.0.clone();
             state.starting = true;
             if !attempt.is_empty() {
                 state.unsettled.push((attempt.clone(), None));
             }
             let ai = state.slot.starts_with("ai:");
-            (state.numbered + 1, state.workspace.clone(), ai)
+            (state.numbered + 1, state.workspace.clone(), ai, left)
         };
         let starting = Starting::new(self, attempt);
         let spec = EpicSpec {
             workspace: workspace.into(),
             said,
             ai,
+            left,
         };
         let outside = Arc::new(Outside {
             host: Arc::downgrade(self),
             run: number,
         });
-        let run = self.runs.epic(spec, outside).await?;
+        let run = self.runs.epic(spec, outside).await.map_err(|why| {
+            // Whoever a closing host let go of is told that it closed, as where it was too late.
+            if why.message == UNATTACHED && lock(&self.state).closed {
+                return No::with(409, CLOSED);
+            }
+            why.into()
+        })?;
         let mut all = run.about();
         all.extend(members(json!({
             "run": number, "kind": run.kind(), "flow": flow, "task": task, "by": by.name,
@@ -284,7 +274,7 @@ impl Host {
     ) -> Result<(), No> {
         let mut state = lock(&self.state);
         if state.closed {
-            return Err(No::with(409, "this host has closed"));
+            return Err(No::with(409, CLOSED));
         }
         starting.settles(&mut state);
         let attempt = started.get("attempt").and_then(Value::as_str).unwrap_or("");

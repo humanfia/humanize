@@ -56,6 +56,11 @@ fn req_daemon_020_one_that_falls_behind_an_epic_comes_back() {
 }
 
 #[test]
+fn req_daemon_029_030_an_epic_ends_with_nobody_there() {
+    each(0, 4, Lane::unseen);
+}
+
+#[test]
 fn req_daemon_030_032_several_clients_share_a_chat() {
     each(0, 24, Lane::chat);
 }

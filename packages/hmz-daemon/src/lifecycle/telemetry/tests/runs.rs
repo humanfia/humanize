@@ -3,6 +3,7 @@
 use async_trait::async_trait;
 use hmz_wire::harness::{Permission, Preset};
 use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::run::stage::{Acting, House, Stage, bench};
@@ -82,7 +83,6 @@ impl Going {
         let epics = crate::run::epic::Epics {
             grounds: Arc::new(flows).grounds(&places),
             engine: on.reports.watches(engine.clone()),
-            readied: crate::run::readied::Readied::default(),
         };
         let slow = Arc::new(Slow::default());
         let (run, ended) = begins(&epics, &engine, &slow, agent, &root).await;
@@ -158,6 +158,7 @@ async fn begins(
         workspace: root.path().to_owned(),
         said: said.as_object().unwrap().clone(),
         ai: false,
+        left: CancellationToken::new(),
     };
     let running = epics.epic(spec, slow.clone()).await.unwrap();
     let ended = tokio::spawn(running.run(Arc::new(Hush)));

@@ -9,7 +9,7 @@ use hmz_wire::harness::{DriverInfo, ErrorKind, method};
 use serde_json::json;
 
 use super::telling::{Answer, DESCRIBING, Telling};
-use super::{Drivers, unanswered};
+use super::{Drivers, Stamp, unanswered};
 use crate::catalog::manifest::FILE;
 use crate::harness::Driving;
 use crate::plugins::DiscoveredPlugin;
@@ -75,7 +75,10 @@ impl Drivers {
             return Ok(said);
         }
         let mut edited = self.0.edited.lock().await;
-        if let Some(answer) = edited.get(root)
+        // As the package is now: what is not of its files, as its manifest, only that says.
+        let now = Stamp::of(root);
+        if let Some((of, answer)) = edited.get(root)
+            && *of == now
             && answer.holds()
             && !answer.is_over()
         {
@@ -88,11 +91,11 @@ impl Drivers {
             said = self.asks_apart(plugin).await;
         }
         let told = || lock(&self.0.told).get(root).and_then(Telling::written);
-        let before = edited.get(root).map(|one| one.written.clone());
+        let before = edited.get(root).map(|(_, one)| one.written.clone());
         let before = before.or_else(told).unwrap_or_default();
         let answer = Answer::now(root, of, said, &before);
         let said = answer.said.clone();
-        edited.insert(root.clone(), answer);
+        edited.insert(root.clone(), (now, answer));
         said
     }
 
