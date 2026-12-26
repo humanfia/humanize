@@ -474,6 +474,8 @@ class Swarm(MachineBase):
                     *(("--cap-add", "SYS_PTRACE") if config.traced else ()),
                     *config.run_args,
                     *self._resources(),
+                    # An image spelled as an option is still the image, for docker to refuse.
+                    "--",
                     config.image,
                     # What the task does while the turns come and go, as a container of
                     # :mod:`.docker` does.
