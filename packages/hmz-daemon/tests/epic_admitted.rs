@@ -201,6 +201,9 @@ impl Home {
             let ours = ["held", "pids", "__pycache__", "heard.jsonl", "workers"];
             let named = |part: &str| {
                 let is_epic = part.len() > 20 && part.contains("Z-") && part.contains('T');
+                if part.starts_with("conversation-") {
+                    return "<conversation>".to_owned();
+                }
                 match (is_epic, part.starts_with('.')) {
                     (true, true) => ".<epic>".to_owned(),
                     (true, false) => "<epic>".to_owned(),
