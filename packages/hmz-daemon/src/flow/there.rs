@@ -13,7 +13,7 @@ use tokio::sync::{oneshot, watch};
 
 use super::failing::failure;
 use super::talk::Talk;
-use super::worker::{DRAINING, PRINTED, Prints, ended, passes};
+use super::worker::{DRAINING, Prints, ended, passes};
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, ControllerSession};
 
@@ -76,7 +76,7 @@ pub async fn followed(
     tells: watch::Sender<bool>,
 ) {
     // Read as what a worker here prints is.
-    let (mut printing, from) = tokio::io::duplex(PRINTED);
+    let (mut printing, from) = tokio::io::duplex(1 << 16);
     let printed = tokio::spawn(passes(Some(from), prints));
     let mut ends = true;
     let mut how = "as its machine was lost".to_owned();

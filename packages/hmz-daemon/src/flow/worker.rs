@@ -7,7 +7,7 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-use hmz_wire::line::{Read, next};
+use hmz_wire::line::{Read, longest, next};
 use tokio::io::{AsyncRead, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
@@ -35,8 +35,8 @@ pub const STARTING: Duration = Duration::from_secs(120);
 const LOSING: Duration = Duration::from_secs(30);
 /// How long what one that ended still had to print is waited for.
 pub const DRAINING: Duration = Duration::from_secs(1);
-/// The most of one printed line that is passed on at once.
-pub const PRINTED: usize = 1 << 16;
+/// The longest printed line that is told: no line of a session carries more.
+const PRINTED: usize = longest::SESSION;
 
 /// The variable that says how a worker calls back.
 const CALLBACK: &str = "HMZ_FLOW_CALLBACK";
@@ -263,7 +263,7 @@ pub async fn passes(from: Option<impl AsyncRead + Unpin>, prints: Prints) {
     let mut from = BufReader::new(from);
     loop {
         match next(&mut from, PRINTED, true).await {
-            Ok(Read::Line(line)) => prints(String::from_utf8_lossy(&line).trim_end()),
+            Ok(Read::Line(line)) => prints(&String::from_utf8_lossy(&line)),
             // Once it ends: the rest of a line this long is none anybody reads.
             Ok(Read::TooLong) => prints("(a line too long to be shown)"),
             Ok(Read::End) | Err(_) => return,

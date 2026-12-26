@@ -77,8 +77,9 @@ fn req_daemon_028_an_epic_ends_as_its_flow_does() {
     leaves(&env, &mut client);
 }
 
-/// REQ-DAEMON-028: what a flow prints is told, and what it or a program it starts writes straight
-/// to its standard error is only kept, in the log beside the record of its epic.
+/// REQ-DAEMON-028: what a flow prints is told as it is, a line at a time, and what it or a program
+/// it starts writes straight to its standard error is only kept, in the log beside the record of
+/// its epic.
 #[test]
 fn req_daemon_028_what_is_written_past_a_flows_printing_is_kept_beside_its_record() {
     let env = IsolatedEnv::new();
@@ -97,7 +98,9 @@ fn req_daemon_028_what_is_written_past_a_flows_printing_is_kept_beside_its_recor
             _ => {}
         }
     }
-    assert_eq!(printed, [json!("said")]);
+    assert_eq!(printed.len(), 3);
+    assert_eq!(printed[..2], [json!("  said \t"), json!("")]);
+    assert_eq!(printed[2], json!("x".repeat(70_000)));
     let kept = std::fs::read_dir(env.data.join("hmz/epics")).unwrap();
     let mut kept =
         kept.flat_map(|one| std::fs::read_dir(one.unwrap().path()).into_iter().flatten());

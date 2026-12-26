@@ -23,6 +23,7 @@ import json
 import os
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -116,7 +117,8 @@ def main() -> None:
             (HERE / "waiting").touch()
             return {}
         if run["task"] == "print":
-            os.write(1, b"said\n")
+            sys.stdout.buffer.write(b"  said \t\n\n" + b"x" * 70_000 + b"\n")
+            sys.stdout.buffer.flush()
             os.write(2, b"written\n")
             subprocess.run(["/bin/sh", "-c", "echo by another >&2"], check=True)
         returns = run["task"] in ("return", "print")
