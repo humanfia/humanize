@@ -18,6 +18,7 @@ import asyncio
 import contextlib
 import json
 import shutil
+import tempfile
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -105,7 +106,13 @@ class Commands:
             "-c",
             cmd,
             cwd=self._home,
-            env={"HOME": str(self._home), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"},
+            # The temporary directory of whoever runs the platform: what a command finds its
+            # own by there, a `coganchor` among them, is not shared with this machine's `/tmp`.
+            env={
+                "HOME": str(self._home),
+                "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+                "TMPDIR": tempfile.gettempdir(),
+            },
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,

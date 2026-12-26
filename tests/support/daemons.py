@@ -17,6 +17,8 @@ import contextlib
 import os
 import shutil
 import signal
+import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -146,32 +148,81 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
         )
 
 
-def of_this_test(runtime: str) -> list[tuple[int, str]]:
-    """Every other process whose runtime directory is this one, and the program each runs.
+#: What a process finds its machine directory by, and so is told apart from another test's by.
+_FOUND_BY = (b"XDG_RUNTIME_DIR", b"TMPDIR")
 
-    Or is that of a machine the test moved to (`homes.rehome`), which is named after this one.
-    Read out of `/proc`, and so none but on Linux.
+
+def of_this_test(*places: str) -> list[tuple[int, str]]:
+    """Every other process that was given one of these directories, and the program each runs.
+
+    As its runtime or its temporary directory: one of them, one under it, or that of a machine
+    the test moved to (`homes.rehome`), which is named after it. Read out of `/proc`, and so
+    none but on Linux.
     """
-    mine = f"XDG_RUNTIME_DIR={runtime}".encode()
-    moved = mine + b"."
+    exact = {os.fsencode(one) for one in places}
+    under = tuple(at + after for at in exact for after in (b"/", b"."))
     found: list[tuple[int, str]] = []
     for one in Path("/proc").glob("[0-9]*"):
         with contextlib.suppress(OSError):
-            held = (one / "environ").read_bytes().split(b"\0")
-            if any(each == mine or each.startswith(moved) for each in held):
+            given = {
+                value
+                for each in (one / "environ").read_bytes().split(b"\0")
+                for name, _, value in (each.partition(b"="),)
+                if name in _FOUND_BY
+            }
+            if any(value in exact or value.startswith(under) for value in given):
                 found.append((int(one.name), (one / "exe").readlink().name))
     return [one for one in found if one[0] != os.getpid()]
+
+
+#: Waits for the end of its input, which the suite's process holds, however that ends; then ends
+#: every process that has the directory it is given for its runtime or temporary directory.
+_REAPER = """
+import os, signal, sys, time
+from tests.support.daemons import of_this_test
+
+sys.stdin.read()
+for _ in range(20):
+    left = of_this_test(sys.argv[1])
+    for pid, _ in left:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if not left:
+        break
+    time.sleep(0.1)
+"""
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _nothing_outlives_the_suite(_sockets: Path) -> Iterator[None]:
+    """Ends what the tests started where the suite is cut off, before any fixture ends it.
+
+    A daemon and a `coganchor` are in sessions of their own, which no signal sent to the
+    suite's process group reaches.
+    """
+    ends = subprocess.Popen(
+        [sys.executable, "-c", _REAPER, str(_sockets)],
+        cwd=Path(__file__).resolve().parents[2],
+        stdin=subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        yield
+    finally:
+        ends.communicate()
 
 
 @pytest.fixture(autouse=True)
 def _daemons_end_with_their_test(
     request: pytest.FixtureRequest, _machine_temp: None
 ) -> Iterator[None]:
-    """Ends every process a test left in its own runtime directory: a daemon, its runners.
+    """Ends every process a test left in its own runtime or temporary directory.
 
     Read out of `/proc`; where there is none, those its machine directory names.
     """
-    runtime = os.environ["XDG_RUNTIME_DIR"]
+    places = os.environ["XDG_RUNTIME_DIR"], os.environ["TMPDIR"]
     yield
     if not {"integration", "e2e"} & set(request.path.parts):
         return
@@ -180,7 +231,7 @@ def _daemons_end_with_their_test(
 
         with hosting():
             return
-    left = of_this_test(runtime)
+    left = of_this_test(*places)
     for pid, _ in left:
         with contextlib.suppress(OSError):
             os.kill(pid, signal.SIGKILL)

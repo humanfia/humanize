@@ -182,7 +182,7 @@ def _controllers_end_with_their_test(
 
     Under its `TMPDIR`, and under its runtime directory where it has one of its own.
     """
-    if not _is_integration_test(request.path):
+    if not {"integration", "e2e"} & set(request.path.parts):
         yield
         return
     under = [Path(os.environ["TMPDIR"])]
