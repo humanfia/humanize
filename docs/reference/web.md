@@ -236,7 +236,8 @@ While the state is `asking`, answer with one JSON text message:
 | `1008` | `<route> is not a route.` | `route` cannot be read as a route. |
 | `1008` | `<route> is not dialed here.` | A `unix:` route, which `/rpc` covers. |
 | `1008` | `<route> needs the secret of the daemon it reaches.` | The first message of a `tcp` or `p2p` route was not `{"secret": "…"}`. |
-| `1011` | What went wrong, as `failed` said it, such as `<name> did not accept this secret.` | The route did not open. |
+| `1008` | `<route> did not accept this secret.` | The daemon refused the secret. |
+| `1011` | What went wrong, as `failed` said it, such as `hmz is not installed on <host>.` | The route did not open for any other reason. |
 | `1000` | What the route said as it ended, or `The daemon closed.` | The far end closed. |
 | `1000` | none | The page closed, sent a text message other than the secret or `{"install": <boolean>}` before `up`, sent any text message after `up`, or sent bytes before `up`. |
 

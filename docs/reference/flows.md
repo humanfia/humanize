@@ -174,9 +174,9 @@ class Artifacts(Protocol):
 ```
 
 `ctx.artifacts.add` keeps one file with the epic, under a name whoever lists the epic's files
-reads. `/` separates the parts of a name. The same contents added twice are kept once. An epic
-keeps at most 256 files of 64 MiB each, and 256 MiB of different contents in all; one more, or a
-name with a control character in it, raises `FlowRuntimeError`.
+reads. `/` separates the parts of a name. The same contents added twice are kept once, and count
+as two files. An epic takes at most 256 files of 64 MiB each, and 256 MiB of different contents
+in all; one more, or a name with a control character in it, raises `FlowRuntimeError`.
 
 ### FlowState
 

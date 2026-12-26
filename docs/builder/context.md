@@ -24,7 +24,7 @@ Read `ctx` to inspect the current `FlowContext`. Each flow call gets its own con
 | `ctx.attempt` | `str` | What the start of this epic is called, the same in every call of it: the starter's `Run.attempt`, or one Humanize made. A resumed epic has an attempt of its own. |
 | `ctx.state` | `FlowState` or `None` | State kept across runs for a resumable flow, or `None` if the flow is not resumable. |
 | `ctx.progress` | method | A method to report how far along this call is, shown beside it while it runs: `done` of `total`, in units the flow picks. |
-| `ctx.artifacts` | `Artifacts` | `ctx.artifacts.add(name, data)` keeps a file with the epic: at most 256 files of 64 MiB each, and 256 MiB of different contents in all. Raises `FlowRuntimeError` for one it cannot keep. |
+| `ctx.artifacts` | `Artifacts` | `ctx.artifacts.add(name, data)` keeps a file with the epic: at most 256 files of 64 MiB each, where the same contents added twice count twice, and 256 MiB of different contents in all. Raises `FlowRuntimeError` for one it cannot keep. |
 
 `ctx.budget` holds the total limits, not the remaining budget. Subtract `ctx.usage` to find the cost or tokens that remain:
 
