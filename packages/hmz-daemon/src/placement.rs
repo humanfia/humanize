@@ -62,18 +62,16 @@ pub struct Nous {
     /// As `-a` spells it after the role.
     pub spec: String,
     pub harness: String,
-    pub auto: bool,
-    pub is_default: bool,
     /// The agent mixins its harness serves, by their class names.
     pub capabilities: Vec<String>,
     /// The modes of a reflective tool its harness takes.
     pub reflective: Vec<Mode>,
 }
 
-/// What fills a role, and what it was chosen by.
+/// The machine that fills a role, and what it was chosen by.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Decision<'a, T> {
-    pub selected: &'a T,
+pub struct Decision<'a> {
+    pub selected: &'a Machine,
     /// As it is spelled: a flow's default may name a directory of its own on a machine.
     pub spec: String,
     /// 2 for one fallen to, 3 for one given.
@@ -170,7 +168,7 @@ pub fn place_env<'a>(
     machines: &'a [Machine],
     given: Option<&'a Machine>,
     here: Option<&'a Machine>,
-) -> Result<Decision<'a, Machine>, Failure> {
+) -> Result<Decision<'a>, Failure> {
     if let Some(given) = given {
         return holds_env(role, given).map(|()| explicit(given, &given.spec));
     }
@@ -187,49 +185,14 @@ pub fn place_env<'a>(
     let opted_in = machines.iter().filter(|one| one.auto && !role.local);
     // Only an opted in machine is ever fallen to out of those saved.
     let here = here.filter(|one| one.name.is_empty());
-    falls_to(
-        opted_in.chain(here),
-        |one| holds_env(role, one),
-        |one| one.named(role.default_env.as_deref()?),
-        |one| {
-            let what = if one.auto {
-                "auto-selected opt-in machine"
-            } else {
-                "this machine"
-            };
-            (what, &one.spec)
-        },
-    )
-    .unwrap_or_else(|| {
+    falls_to(role, opted_in.chain(here)).unwrap_or_else(|| {
         let who = &role.name;
         let why = format!("{who}: no opt-in (auto=True) machine available for auto-selection");
         Err(Failure::new("ResourceUnmet", why))
     })
 }
 
-/// The agent of a role: `given` as [`place_env`] takes one, or the default nous or one opted in.
-pub fn place_agent<'a>(
-    role: &AgentRole,
-    all: &'a [Nous],
-    given: Option<&'a Nous>,
-) -> Result<Decision<'a, Nous>, Failure> {
-    if let Some(given) = given {
-        return holds_agent(role, given).map(|()| explicit(given, &given.spec));
-    }
-    falls_to(
-        all.iter().filter(|one| one.auto || one.is_default),
-        |one| holds_agent(role, one),
-        |one| role.default_agent.clone().filter(|said| *said == one.spec),
-        |one| ("auto-selected opt-in nous", &one.spec),
-    )
-    .unwrap_or_else(|| {
-        let who = &role.name;
-        let why = format!("{who}: no default or opt-in nous available for auto-selection");
-        Err(Failure::new("CapabilityMissing", why))
-    })
-}
-
-fn explicit<'a, T>(selected: &'a T, spec: &str) -> Decision<'a, T> {
+fn explicit<'a>(selected: &'a Machine, spec: &str) -> Decision<'a> {
     Decision {
         selected,
         spec: spec.to_owned(),
@@ -239,16 +202,15 @@ fn explicit<'a, T>(selected: &'a T, spec: &str) -> Decision<'a, T> {
 }
 
 /// The first that will do, one the flow's default names before any other; None out of none.
-fn falls_to<'a, T>(
-    all: impl Iterator<Item = &'a T>,
-    holds: impl Fn(&T) -> Result<(), Failure>,
-    by_default: impl Fn(&T) -> Option<String>,
-    said: impl Fn(&'a T) -> (&'static str, &'a String),
-) -> Option<Result<Decision<'a, T>, Failure>> {
+fn falls_to<'a>(
+    role: &EnvRole,
+    all: impl Iterator<Item = &'a Machine>,
+) -> Option<Result<Decision<'a>, Failure>> {
     let mut will_do = None;
     let mut why: Option<Failure> = None;
+    let by_default = |one: &Machine| one.named(role.default_env.as_deref()?);
     for one in all {
-        match holds(one) {
+        match holds_env(role, one) {
             Ok(()) => {
                 if let Some(spec) = by_default(one) {
                     return Some(Ok(Decision {
@@ -272,12 +234,16 @@ fn falls_to<'a, T>(
     let Some(selected) = will_do else {
         return why.map(Err);
     };
-    let (what, spec) = said(selected);
+    let what = if selected.auto {
+        "auto-selected opt-in machine"
+    } else {
+        "this machine"
+    };
     Some(Ok(Decision {
         selected,
-        spec: spec.clone(),
+        spec: selected.spec.clone(),
         layer: 2,
-        reason: format!("{what} {}", quoted(spec)),
+        reason: format!("{what} {}", quoted(&selected.spec)),
     }))
 }
 

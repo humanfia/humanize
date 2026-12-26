@@ -30,6 +30,10 @@ const KEPT: u64 = 1 << 30;
 /// answered already may be among them, and never comes.
 const GIVEN_UP: usize = 1024;
 
+/// How long the process of a worker that hung up is given to have ended: more than what it printed
+/// last is waited for, after which it is said how it did.
+const GOING: Duration = Duration::from_secs(2);
+
 /// What carries out what a worker asks.
 #[async_trait]
 pub trait Dispatch: Send + Sync {
@@ -348,9 +352,16 @@ impl Talk {
         Some(line)
     }
 
-    /// A connection closed: the worker is gone where it is the one it takes its calls over.
-    pub fn hung_up(&self, speaker: &Speaker) {
-        if speaker.is_taking() {
+    /// A connection closed: the worker is gone where it is the one it takes its calls over, for
+    /// how its process ended where it did.
+    pub async fn hung_up(&self, speaker: &Speaker) {
+        if !speaker.is_taking() {
+            return;
+        }
+        let mut fate = self.fate();
+        let over = fate.wait_for(|one| matches!(one, Fate::Stopped | Fate::Gone(_)));
+        let is_left = tokio::time::timeout(GOING, over).await.is_err();
+        if is_left {
             let why = "The worker of the flow closed its connection before the flow was over.";
             self.gone(Failure::new("FlowRuntimeError", why));
         }
