@@ -43,6 +43,36 @@ async fn req_hrndrv_020_an_agent_is_refused_before_it_runs() {
     assert_eq!(agent.reflective(), ["cli", "mcp"].map(str::to_owned).into());
 }
 
+/// REQ-HRNDRV-020: a refusal of its driver names an agent as whoever gave it knows it: by its role,
+/// as `-a` spells it.
+#[tokio::test]
+async fn a_refusal_names_an_agent_by_its_role() {
+    let bench = Bench::new();
+    let refuses = async |spec: &str, role: &str| {
+        let opening = Opening {
+            role: role.into(),
+            ..bench.opening()
+        };
+        let why = bench.agent(spec).await.open(opening).await.err().unwrap();
+        assert_eq!(why.kind, "HarnessSandboxed");
+        why.message
+    };
+    let no = "cannot put the fence up here";
+    let whole = format!("worker=double/unfenced:high: {no}");
+    assert_eq!(refuses("double/unfenced:high", "worker").await, whole);
+    assert_eq!(refuses("double/unfenced:high", "worker[1]").await, whole);
+    assert_eq!(
+        refuses("double/unfenced:high", "").await,
+        format!("Ada=double/unfenced:high: {no}")
+    );
+
+    let session = bench.session().await;
+    let failed = bench
+        .turn(&session, "fail HarnessError Ada=double/m:high: no")
+        .await;
+    assert_eq!(why(failed).1, "worker=double/m:high: no");
+}
+
 /// An account is found by its name, and one nobody saved is not run as another.
 #[tokio::test]
 async fn an_agent_runs_as_its_account() {

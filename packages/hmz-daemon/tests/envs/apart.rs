@@ -246,7 +246,7 @@ async fn an_environment_its_machine_holds_falls_back_nowhere() {
     let home = Home::new(two);
     let (tells, told) = std::sync::mpsc::channel();
 
-    let moved = move |line: String| tells.send(line).unwrap();
+    let moved = move |line: String, _: String| tells.send(line).unwrap();
     let (spec, need) = (home.spec("a"), need("worker"));
     let env = home.envs.open_for(&spec, &need, &moved).await.unwrap();
 

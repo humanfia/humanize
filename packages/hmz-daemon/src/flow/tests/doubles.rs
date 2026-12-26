@@ -457,12 +457,13 @@ impl OpensEnvs for Envs {
         &self,
         spec: &str,
         need: &Need,
-        moved: &(dyn Fn(String) + Send + Sync),
+        moved: &(dyn Fn(String, String) + Send + Sync),
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
+        let env = self.open(spec).await?;
         if spec == "moves" {
-            moved(format!("{}: moved", need.role));
+            moved(format!("{}: moved", need.role), env.spelled());
         }
-        self.open(spec).await
+        Ok(env)
     }
 }
 
