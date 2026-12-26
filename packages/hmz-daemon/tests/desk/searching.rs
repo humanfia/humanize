@@ -480,26 +480,40 @@ async fn a_glob_leaves_out_what_a_repository_within_ignores() {
     }
 }
 
-/// Of many repositories within, each is asked what it ignores, and what they say is not mixed up.
+/// Of many repositories within, each is asked what it ignores: several at a time, as one after
+/// another takes long, and no more than eight, as each is a few processes. What they say is not
+/// mixed up, though each names something longer than a pipe holds.
 #[tokio::test]
 async fn many_repositories_within_each_say_what_they_ignore() {
     let root = tempfile::tempdir().unwrap();
     let work = root.path().join("work");
     std::fs::create_dir(&work).unwrap();
-    let Some(machine) = with_rg(&work, &root.path().join("tools")) else {
+    let tools = root.path().join("tools");
+    let Some(machine) = with_rg(&work, &tools) else {
         return;
     };
     repository(&work);
-    let long = "x".repeat(200);
     for n in 0..20 {
         let within = work.join(format!("got{n:02}"));
         put(&within, "kept.ts", "a needle\n");
         put(&within, ".gitignore", "*.log.ts\n");
         for one in 0..30 {
-            put(&within, &format!("{one}{long}.log.ts"), "a needle\n");
+            put(&within, &format!("{one}.log.ts"), "a needle\n");
         }
         git(&within, &["init", "-q"]);
     }
+    let asked = root.path().join("asked");
+    let script = format!(
+        "case $* in *ls-files*) ;; *) exec /usr/bin/git \"$@\" ;; esac
+echo begins >>'{asked}'
+sleep 0.2
+printf '%070000d\\0' 0
+/usr/bin/git \"$@\"
+echo ends >>'{asked}'",
+        asked = asked.display()
+    );
+    stands_in(&tools, "git", &script);
+    std::os::unix::fs::symlink("/bin/sleep", tools.join("sleep")).unwrap();
     let (_doing, client) = going(machine).await;
     let said = json!({"query": "needle", "glob": "*.ts"});
     let said = client.asks("env.search", said).await;
@@ -507,6 +521,14 @@ async fn many_repositories_within_each_say_what_they_ignore() {
     paths.sort();
     let kept: Vec<String> = (0..20).map(|n| format!("got{n:02}/kept.ts")).collect();
     assert_eq!(paths, kept);
+    let asked = std::fs::read_to_string(asked).unwrap();
+    let (mut going, mut most) = (0, 0);
+    for one in asked.lines() {
+        going += if one == "begins" { 1 } else { -1 };
+        most = most.max(going);
+    }
+    assert_eq!(asked.lines().count(), 2 * 21, "{asked}");
+    assert!((2..=8).contains(&most), "{most} at once");
 }
 
 /// Whoever wrote a repository within has nothing run by a search, though it is asked what it
