@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::machine::Machine;
 use crate::running::{Doing, going, hosting};
-use crate::{MIB, TOOLS, bare, put};
+use crate::{MIB, TOOLS, UNCLOSED, bare, put};
 
 fn code(said: &Value) -> (i64, &str) {
     (
@@ -174,7 +174,7 @@ async fn an_epics_environments_are_worked_in_from_outside_it() {
             .as_str()
             .unwrap()
             .to_lowercase()
-            .contains("unmatched")
+            .contains(UNCLOSED)
     );
     let no = asks("grep", json!({"pattern": "x", "limit": 0})).await;
     assert_eq!(

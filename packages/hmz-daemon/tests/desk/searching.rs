@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::machine::Machine;
 use crate::running::going;
-use crate::{TOOLS, b64, bare, git, hostile, put, repository};
+use crate::{TOOLS, UNCLOSED, b64, bare, git, hostile, put, repository};
 
 pub fn found(said: &Value) -> Vec<(String, u64, u64, String)> {
     let text = |one: &Value, name: &str| one[name].as_str().unwrap().to_owned();
@@ -132,7 +132,7 @@ async fn what_is_found_is_what_is_searched() {
         let no = client
             .refused("env.search", json!({"query": "wor(", "regex": true}))
             .await;
-        assert!(no.to_lowercase().contains("unmatched"), "{no}");
+        assert!(no.to_lowercase().contains(UNCLOSED), "{no}");
     }
     let (_doing, client) = going(Machine::at(&work)).await;
     let no = client.refused("env.search", json!({"query": ""})).await;

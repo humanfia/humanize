@@ -158,12 +158,12 @@ pub fn mkdir_beneath(root: &str, path: &str) -> io::Result<()> {
 
 /// Removes a tree, making writable what stands in the way. One that is not there is no matter.
 pub fn remove(path: &Path) -> io::Result<()> {
-    let is_dir = match path.symlink_metadata() {
-        Ok(there) => there.is_dir(),
+    let there = match path.symlink_metadata() {
+        Ok(there) => there,
         Err(why) if gone(&why) => return Ok(()),
         Err(why) => return Err(why),
     };
-    if !is_dir {
+    if !there.is_dir() {
         return match fs::remove_file(path) {
             Err(why) if why.kind() == io::ErrorKind::NotFound => Ok(()),
             done => done,
@@ -178,7 +178,20 @@ pub fn remove(path: &Path) -> io::Result<()> {
         std::process::id()
     ));
     let aside = path.with_file_name(name);
-    match fs::rename(path, &aside) {
+    let mode = there.mode() & MODE;
+    let moved = match fs::rename(path, &aside) {
+        // macOS moves no directory its owner may not write into.
+        Err(why) if why.kind() == io::ErrorKind::PermissionDenied && mode & 0o200 == 0 => {
+            fs::set_permissions(path, Permissions::from_mode(mode | 0o200))?;
+            let moved = fs::rename(path, &aside);
+            if moved.is_err() {
+                fs::set_permissions(path, Permissions::from_mode(mode))?;
+            }
+            moved
+        }
+        moved => moved,
+    };
+    match moved {
         Err(why) if why.kind() == io::ErrorKind::NotFound => return Ok(()),
         moved => moved?,
     }

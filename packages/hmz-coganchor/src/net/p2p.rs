@@ -472,14 +472,19 @@ async fn opened(channel: &Arc<dyn DataChannel>, waits: &mut Waits) -> anyhow::Re
     }
 }
 
-/// Waits for the other side to close the channel. The connection forgets one that was closed at
-/// once, but may say so only as it next has something to do, up to two seconds later.
+/// Waits for the other side to close the channel, or to say that it does as this one has: it reads
+/// nothing after that. The connection forgets a channel that was closed at once, but may say so
+/// only as it next has something to do, up to two seconds later.
 async fn closed(channel: &Arc<dyn DataChannel>) {
     loop {
         tokio::select! {
             event = channel.poll() => {
-                if matches!(event, Some(DataChannelEvent::OnClose) | None) {
-                    return;
+                match event {
+                    Some(DataChannelEvent::OnMessage(message)) if !message.is_string => {}
+                    Some(DataChannelEvent::OnMessage(_) | DataChannelEvent::OnClose) | None => {
+                        return;
+                    }
+                    Some(_) => {}
                 }
             }
             () = tokio::time::sleep(LOOKS) => {
@@ -793,6 +798,20 @@ mod tests {
         };
         let closed = tokio::time::timeout(CLOSING * 3, closed).await;
         assert!(closed.is_ok(), "it is still open");
+    }
+
+    /// Two sides that go at once wait for each other no longer than for one that stays.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn sides_that_go_at_once_are_closed_at_once() {
+        for _ in 0..5 {
+            let (a, b) = pair().await;
+            // What carries for a side holds this until it is done.
+            let (one, other) = (a._held, b._held);
+            drop((a.inner, b.inner));
+            let closed = async { tokio::join!(one.closed(), other.closed()) };
+            let closed = tokio::time::timeout(CLOSING / 2, closed).await;
+            assert!(closed.is_ok(), "each still waits for the other");
+        }
     }
 
     #[tokio::test]

@@ -14,7 +14,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::api::{BEGUN, DaemonApp};
-use crate::flow::Workers;
+use crate::flow::{self, Workers};
 use crate::going::Going;
 use crate::hosts;
 use crate::ingress;
@@ -66,6 +66,10 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
         lock = alone(&places) => lock?,
     };
     let bound = Bound::new(&places);
+    // Those of a daemon that was killed: this is the only one there is.
+    for one in flow::sockets_left(&places.machine, flow::DAEMON) {
+        let _ = fs::remove_file(one);
+    }
     let (own, untrusted) = (
         bound.listen(&places.daemon_sock())?,
         bound.listen(&places.ingress_sock())?,
@@ -242,6 +246,15 @@ impl Drop for Bound {
     }
 }
 
+/// Whose process is at the other end of a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Whose {
+    Ours,
+    Others,
+    /// Nobody can tell any more: macOS does not say it of one that has closed its end.
+    Gone,
+}
+
 /// Whether this user's own process is at the other end of a socket.
 pub fn is_own(stream: &UnixStream) -> std::io::Result<bool> {
     let peer = stream.peer_cred()?.uid();
@@ -250,13 +263,22 @@ pub fn is_own(stream: &UnixStream) -> std::io::Result<bool> {
     Ok(peer == nix::unistd::getuid().as_raw())
 }
 
-/// Whether a connection is of this user's own process. One that is not is logged.
+/// Whose a connection is, as the system says it.
+pub fn whose(stream: &UnixStream) -> Whose {
+    match is_own(stream) {
+        Ok(true) => Whose::Ours,
+        Err(why) if why.raw_os_error() == Some(libc::ENOTCONN) => Whose::Gone,
+        _ => Whose::Others,
+    }
+}
+
+/// Whether a connection is of this user's own process. One of another's is logged.
 pub fn is_ours(stream: &UnixStream, log: &Log) -> bool {
-    let ours = is_own(stream).unwrap_or(false);
-    if !ours {
+    let whose = whose(stream);
+    if whose == Whose::Others {
         log.turns_away();
     }
-    ours
+    whose == Whose::Ours
 }
 
 /// Takes the clients of this machine, until the daemon has nothing left to stay for.

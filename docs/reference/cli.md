@@ -104,7 +104,7 @@ The first matching rule sets colour per stream:
 
 Spinners and the live clock require both a terminal and escapes. `FORCE_COLOR` does not enable them.
 
-## hmz run
+## hmz run {#hmz-run-flow}
 
 Run one flow in the current directory as a new epic, to completion, with no interface. The command answers any flow question immediately with nothing or with its defaults.
 

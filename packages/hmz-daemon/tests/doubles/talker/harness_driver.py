@@ -21,15 +21,17 @@ model `none`, or while there is a file `~/.talker/shut`; at the model `loose` ho
 `~/.talker/slow` it opens no conversation, and while there is one `~/.talker/mute` it lists no
 commands, until that is gone. While there is one `~/.talker/sole` it makes no copy of a
 conversation, and so carries none on, as a harness of Humanize's own that cannot is refused; nor is
-one of a process that is gone at its place. While there is one `~/.talker/stale` one carried on
-takes no first turn. While there is one `~/.talker/cli` it is a CLI, whose program is `talker`, or
-whose package is, where there is one `~/.talker/packaged`; and one `~/.talker/missing` has something
-it needs be missing. What `~/.talker/named` says is a skill of its own as well. While there is one
-`~/.talker/plain` it lists neither `/model` nor `/effort`, and while there is one `~/.talker/unread`
-it cannot say what sessions it had. While there is one `~/.talker/down` every turn fails before its
-conversation is named.
+one of a process that is gone at its place. While there is one `~/.talker/cli` it is a CLI, whose
+program is `talker`, or whose package is, where there is one `~/.talker/packaged`; and one
+`~/.talker/missing` has something it needs be missing. While there is one `~/.talker/plain` it lists
+neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it cannot say what
+sessions it had. While there is one `~/.talker/down` every turn fails before its conversation is
+named, and while there is one `~/.talker/deaf` no turn that begins takes a word.
 
 A copy of it under another id keeps its home and what it is told by that id.
+
+While there is one `~/.talker/stale` a conversation carried on takes no first turn. What
+`~/.talker/named` says is a skill of its own as well.
 """
 
 import json
@@ -273,6 +275,8 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
 def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
     session = base.sessions[params["session_id"]]
     whose = (params["session_id"], params["turn_id"])
+    if (HOME / "deaf").exists():
+        base.deaf.add(whose)
     try:
         if session["carries"] and (HOME / "missing").exists():
             why = "nothing of it is kept"

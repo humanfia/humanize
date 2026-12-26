@@ -11,6 +11,7 @@ use tokio::process::Command;
 
 use crate::envs::machine::Env;
 use crate::envs::trouble::Trouble;
+use crate::lifecycle::apart;
 use crate::seam::Failure;
 
 /// Where a program is looked for where no PATH says.
@@ -30,6 +31,7 @@ pub unsafe fn command(
     let execs = Execs::new(argv, env)?;
     let mut command = Command::new(&argv[0]);
     command.args(&argv[1..]).current_dir(cwd);
+    apart(command.as_std_mut());
     // SAFETY: what is run between the fork and the exec allocates nothing, and is system calls on
     // what was made before.
     unsafe {

@@ -17,9 +17,9 @@ Humanize stores its settings in `~/.config/hmz/settings.toml`: `settings.toml` u
 | No null | TOML has no null: a key with no value is left out. A change that clears a key removes it. |
 | Unlisted keys | Preserved at the top level and inside workspace entries. |
 | Writing | One change per write. The writer locks `.settings.toml.lock`, re-reads the file, applies its change, writes a new file, and renames it into place. Concurrent changes are preserved, and so are comments beside keys the change leaves alone. |
-| Exists but unreadable or invalid TOML | Never overwritten. Fix or remove the file. |
+| Exists but unreadable or invalid TOML | Never overwritten. A change is refused with `<path> cannot be read: correct or remove it` until you do. |
 | `settings.yaml` from an earlier release | `hmz migrate` can convert it to `settings.toml` with mode `0600` and drop YAML nulls. The YAML file stays until you separately approve cleanup. An existing TOML file takes precedence. |
-| Failed write | A change to `nous`, `clis`, `daemons`, `notifications`, `listen`, `ice_servers`, or a runtime is refused with an error naming the file. Any other change stays in effect for the running process only, with no error. |
+| Failed write | The change is refused with an error naming the file, and does not take effect. |
 | Secrets | Account credentials are never stored here: accounts appear only as names after `@` and live elsewhere in the home; see [Files on disk](files.md). The file does hold the `secret` of each entry in `daemons` and each TURN `credential` in `ice_servers`. The secrets this machine's daemon accepts are not here: they are in `secrets.json`. |
 
 A writer waits up to 30 seconds for the lock, then writes without it.

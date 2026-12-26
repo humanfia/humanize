@@ -38,25 +38,22 @@ use running::going;
 
 const MIB: usize = 1 << 20;
 
+/// What tells a file's digest: a Mac has another.
+const DIGESTS: &[&str] = match cfg!(target_os = "macos") {
+    true => &["shasum", "-a", "256"],
+    false => &["sha256sum"],
+};
+
+/// What a grep says of a parenthesis nobody closed: that of a Mac in other words.
+const UNCLOSED: &str = match cfg!(target_os = "macos") {
+    true => "parentheses not balanced",
+    false => "unmatched",
+};
+
 /// What a machine with nothing but its system has.
 const TOOLS: &[&str] = &[
-    "sh",
-    "head",
-    "git",
-    "grep",
-    "find",
-    "tr",
-    "cmp",
-    "base64",
-    "wc",
-    "readlink",
-    "cat",
-    "tail",
-    "cut",
-    "sha256sum",
-    "dirname",
-    "xargs",
-    "sed",
+    "sh", "head", "git", "grep", "find", "tr", "cmp", "base64", "wc", "readlink", "cat", "tail",
+    "cut", DIGESTS[0], "dirname", "xargs", "sed",
 ];
 
 fn b64(data: impl AsRef<[u8]>) -> String {

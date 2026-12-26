@@ -299,8 +299,11 @@ def test_a_program_touches_what_the_manifest_declares_and_nothing_else(
         ],
         "listen": manifest["network"]["listen"],
     }
-    # The interpreter's own, and what is imported.
+    # The interpreter's own, and what is imported. `sysconfig` on a Mac works out where the
+    # interpreter keeps its programs by the version of macOS.
     python = (sys.prefix, sys.base_prefix, str(PROTOCOL.parent / "packages"))
+    if sys.platform == "darwin":
+        python += ("/System/Library/CoreServices/SystemVersion.plist",)
     temporary = machine.env["TMPDIR"] + "/"
     held = {
         kind: _declared(entries, machine.env, given)

@@ -254,7 +254,7 @@ fn req_daemon_042_a_failed_install_leaves_what_was_there() {
         assert_eq!(is(), "1");
         assert_eq!(at.parent().unwrap().read_dir().unwrap().count(), 1);
     };
-    symlink("/etc/hostname", from.join("link")).unwrap();
+    symlink("/etc/hosts", from.join("link")).unwrap();
     fails("driver contains a symbolic link: ");
     std::fs::remove_file(from.join("link")).unwrap();
     own(&from, "env", "one", "exec.setup = [\"false\"]");
@@ -358,7 +358,9 @@ fn req_daemon_042_the_data_directory_may_be_a_link() {
     assert_eq!(said["removed"], true);
 }
 
-/// REQ-DAEMON-042: what is no driver is passed over with why, however it is named.
+/// REQ-DAEMON-042: what is no driver is passed over with why, however it is named. On Linux alone:
+/// the file system of a Mac holds no name that is not text.
+#[cfg(target_os = "linux")]
 #[test]
 fn req_daemon_042_a_name_that_is_no_text_is_listed() {
     use std::os::unix::ffi::OsStrExt;

@@ -82,12 +82,35 @@ fn does(asked: &str, given: &[Value]) -> Value {
     }
 }
 
+/// The errors other systems number, or say, otherwise than the Linux that was recorded on.
+const ERRORS: [(i32, i32, &str); 7] = [
+    (39, libc::ENOTEMPTY, "Directory not empty"),
+    (40, libc::ELOOP, "Too many levels of symbolic links"),
+    (95, libc::ENOTSUP, "Operation not supported"),
+    (104, libc::ECONNRESET, "Connection reset by peer"),
+    (107, libc::ENOTCONN, "Transport endpoint is not connected"),
+    (110, libc::ETIMEDOUT, "Connection timed out"),
+    (111, libc::ECONNREFUSED, "Connection refused"),
+];
+
+/// A recorded failure, its error the same one by its number and words here.
+fn here(asked: &str, mut given: Vec<Value>, then: Value) -> (Vec<Value>, Value) {
+    let error = ERRORS.iter().find(|one| given[0] == one.0);
+    let Some((_, number, said)) = error.filter(|_| asked == "failure") else {
+        return (given, then);
+    };
+    given[0] = json!(number);
+    let whole = text(&then[1]).replace(said, &strerror(*number));
+    (given, json!([then[0], whole]))
+}
+
 #[test]
 fn words_paths_and_errors_are_the_python_daemons() {
     let recorded = include_str!("../../../tests/differential/envs/words.txt");
     let mut differs = Vec::new();
     for line in recorded.lines() {
         let (asked, given, then): (String, Vec<Value>, Value) = serde_json::from_str(line).unwrap();
+        let (given, then) = here(&asked, given, then);
         let now = does(&asked, &given);
         if now != then {
             differs.push(format!("{asked} {given:?}\n  then {then}\n  now  {now}"));

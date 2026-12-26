@@ -23,7 +23,7 @@ import pytest
 
 from hmz.drivers.envdriving import finding
 from tests.support import doubles_anchor as doubles
-from tests.support.envdriver_process import Owner, request, until
+from tests.support.envdriver_process import Owner, lives, request, until
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -166,6 +166,12 @@ class Between:
         return [int(one) for one in held.read_text().split()] if held.exists() else []
 
 
+@pytest.fixture(autouse=True)
+def _linux(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What a container or a node of a cluster is, which each stand-in of one runs here."""
+    monkeypatch.setenv(doubles.LINUX, "1")
+
+
 type Stands = Callable[..., Between]
 
 
@@ -191,16 +197,8 @@ def stands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Stands]:
 
     yield puts
     for pid in made.pids():
-        if _lives(pid):
+        if lives(pid):
             os.kill(pid, signal.SIGKILL)
-
-
-def _lives(pid: int) -> bool:
-    try:
-        said = Path(f"/proc/{pid}/stat").read_text()
-    except OSError:
-        return False
-    return said.rpartition(")")[2].split()[0] != "Z"
 
 
 class Daemon:
@@ -598,7 +596,7 @@ def test_the_container_of_an_owner_that_is_killed_goes_with_it(
         os.killpg(owner.pid, signal.Signals[sent])
         owner.wait(30)
         until(lambda: daemon.names() == [])
-        until(lambda: not Path(f"/proc/{driver}").exists())
+        until(lambda: not lives(driver))
     finally:
         if owner.poll() is None:
             os.killpg(owner.pid, signal.SIGKILL)
@@ -1035,7 +1033,7 @@ def test_a_question_that_is_not_answered_is_given_up_with_its_call(
             owner.ends_input()
             assert owner.process.wait(10) == 0
         (pid,) = platform.between.pids()
-        assert not _lives(pid)
+        assert not lives(pid)
     # Nor was anything asked after it.
     assert not any("run" in one for one in platform.fakes.calls("docker"))
 
@@ -1064,7 +1062,7 @@ def test_an_open_given_up_at_a_question_is_over_with_it(
             owner.ends_input()
             assert owner.process.wait(10) == 0
         (pid,) = platform.between.pids()
-        assert not _lives(pid)
+        assert not lives(pid)
     assert platform.names() == []
 
 

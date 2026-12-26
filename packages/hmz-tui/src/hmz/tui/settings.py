@@ -796,8 +796,11 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         """Puts up the screen of pages, or the page that is open, and the bar under it.
 
         On the themes and the language, what the cursor is on is shown first, so that the
-        page itself is drawn in it.
+        page itself is drawn in it. What a page waited for may come once this is closed, and
+        there is nothing left to put it up on.
         """
+        if not self._up():
+            return
         if not self._home and self._tab in (_THEMES, _LANGUAGE):
             # The row the cursor is on, or the one it is about to be put on.
             self._shows_as(self._candidate(self.under() or self._was))

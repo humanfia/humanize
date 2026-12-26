@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import sys
 import threading
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +31,10 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.timeout(120),
+    pytest.mark.skipif(
+        sys.platform == "darwin",
+        reason="Ai-chan runs on Linux, under bubblewrap, and not yet on macOS",
+    ),
 ]
 
 

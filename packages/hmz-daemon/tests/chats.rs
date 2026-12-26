@@ -11,6 +11,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use chatting::{Chat, Home, eventually, refused};
+use common::processes::is_there;
 
 fn events(written: &[Value]) -> Vec<&str> {
     let events = written.iter().map(|one| one["event"].as_str().unwrap());
@@ -121,8 +122,8 @@ fn req_daemon_032_a_conversation_lost_between_turns_takes_what_is_said() {
 fn left(home: &Home) {
     let pid = home.env.tmp.path().join(".talker/pid");
     let pid = eventually("its pid", || std::fs::read_to_string(&pid).ok());
-    let process = Path::new("/proc").join(pid);
-    eventually("gone", || (!process.exists()).then_some(()));
+    let pid = pid.trim().parse().unwrap();
+    eventually("gone", || (!is_there(pid)).then_some(()));
 }
 
 /// REQ-DAEMON-032: the person may stop what they said while another conversation is being opened
@@ -238,12 +239,12 @@ fn req_daemon_032_a_command_is_run_though_the_conversation_is_lost() {
 fn req_daemon_032_a_message_said_again_takes_no_other_with_it() {
     let home = Home::new();
     home.told("sole");
+    // What is said while the first is answered would be a word of that turn otherwise.
+    home.told("deaf");
     let busy = home.told("busy");
     let mut chat = Chat::start(&home, "leave");
-    let deaf = busy.with_file_name("pid");
-    eventually("the turn that takes no word", || {
-        deaf.exists().then_some(())
-    });
+    let pid = busy.with_file_name("pid");
+    eventually("the turn that takes no word", || pid.exists().then_some(()));
     chat.say("echo first");
     chat.say("echo second");
     // Nothing is taken from the lines until its commands are asked after, which is not before the
@@ -1711,6 +1712,40 @@ fn req_daemon_034_an_epic_is_working_where_a_chat_rewinds() {
     assert_eq!(said["result"], json!({}), "{said}");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "was");
     assert_eq!(chat.answered("echo two"), "two");
+}
+
+/// REQ-DAEMON-034: from a workspace below the top of its repository, what is ignored now is left
+/// though it was not then, a worktree an agent works in too, and so is the workspace's `.hmz/`.
+#[test]
+fn req_daemon_034_a_chat_rewinds_nothing_ignored_nor_its_flows() {
+    let home = Home::new();
+    let file = committed(&home);
+    let work = file.with_file_name("");
+    std::fs::write(work.join(".gitignore"), "tree/\n.env\n").unwrap();
+    git(&work, &["worktree", "add", "-q", "-b", "within", "tree"]);
+    let held = [".env", "tree/new", "sub/.env", "sub/.hmz/flows/mine/f"];
+    for name in held {
+        let at = work.join(name);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, "mine").unwrap();
+    }
+    std::fs::write(work.join("sub/new"), "new").unwrap();
+    let mut working = Chat::with(
+        &home,
+        json!({"agent": "talker/m:high", "task": "echo one",
+            "env": format!("local{}", work.join("tree").display())}),
+    );
+    working.between();
+    working.say("wait");
+    working.hears("text");
+    let env = format!("local{}", work.join("sub").display());
+    let (_chat, said) = rewinds(&home, json!({ "env": env }));
+    assert_eq!(said["result"], json!({}), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "was");
+    for name in held {
+        assert_eq!(std::fs::read_to_string(work.join(name)).unwrap(), "mine");
+    }
+    assert!(!work.join("sub/new").exists() && !work.join(".gitignore").exists());
 }
 
 /// REQ-DAEMON-034: a chat works in the worktree it was moved to, and no more in the one it left.
