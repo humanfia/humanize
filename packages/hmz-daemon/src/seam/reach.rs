@@ -28,12 +28,13 @@ pub struct Driving {
     /// How well what its turns spend is to be counted, for the finite cost limits of its run to
     /// hold them; None where any counting will do.
     pub strictness: Option<Strictness>,
-    /// The nous book its run goes by to its end, or None for the one that stands
-    /// as it is opened.
+    /// The nous book its run goes by to its end, or None for it to be read for each turn.
     pub nous: Option<Arc<dyn Nous>>,
     /// The price list its run goes by to its end, set before a session of it is opened; or None
     /// for the one kept as it is opened.
     pub prices: Option<Arc<OnceLock<Arc<dyn Prices>>>>,
+    /// Whether it is a copy of another agent opened here, whose sessions it may fork then.
+    pub copies: bool,
 }
 
 /// Opens agents.
@@ -161,8 +162,14 @@ pub struct Picked(pub Arc<Mutex<HashMap<String, String>>>);
 pub trait Nous: Send + Sync {
     /// The walk of the first turn of a conversation.
     fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure>;
-    /// The walk of a turn of a conversation whose earlier ones landed as `picked` holds.
-    fn carries(&self, root: &str, _picked: &Picked) -> Result<Box<dyn Walk>, Failure> {
+    /// The walk of a turn of a conversation whose earlier ones landed as `picked` holds. `prices`
+    /// is what the `cost` strategy goes by.
+    fn carries(
+        &self,
+        root: &str,
+        _picked: &Picked,
+        _prices: Option<Arc<dyn Prices>>,
+    ) -> Result<Box<dyn Walk>, Failure> {
         self.walk(root)
     }
     /// Every route a turn at a nous may take.
@@ -174,6 +181,14 @@ pub trait Nous: Send + Sync {
         let named = hmz_wire::pyjson::quoted(root);
         first.ok_or_else(|| Failure::refused(400, format!("{named} names no nous to start at")))
     }
+}
+
+/// Reads the nous book as it now stands.
+#[async_trait]
+pub trait Books: Send + Sync {
+    /// For turns at `roots`, each a nous by its name or as `-a` spells an agent: the drivers of
+    /// the harnesses they may come to are asked what those are.
+    async fn read(&self, roots: &[String]) -> Result<Arc<dyn Nous>, Failure>;
 }
 
 /// What some tokens came to.

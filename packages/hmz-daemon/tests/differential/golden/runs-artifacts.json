@@ -243,35 +243,35 @@
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 2>": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "<p>"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 3>": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "odd"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 4>": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "123456"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 5>": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "[]"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 7>": {
    "link": "<root>/home"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 8>": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "1,2"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.inner.1.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"event\": \"artifact\", \"name\": \"inner.csv\", \"size\": 3, \"digest\": \"<hex 8>\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
-   "mode": "0o664",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"artifact\", \"name\": \"report.html\", \"size\": 3, \"digest\": \"<hex 2>\"}\n{\"event\": \"artifact\", \"name\": \"a\\u202eb\\n.txt\", \"size\": 3, \"digest\": \"<hex 3>\"}\n{\"event\": \"artifact\", \"name\": \"again.html\", \"size\": 3, \"digest\": \"<hex 2>\"}\n{\"event\": \"artifact\", \"name\": \"longer.bin\", \"size\": 5, \"digest\": \"<hex 4>\"}\n{\"event\": \"artifact\", \"name\": \"other.json\", \"size\": 2, \"digest\": \"<hex 5>\"}\n{\"event\": \"artifact\", \"name\": \"gone.png\", \"size\": 3, \"digest\": \"<hex 6>\"}\n{\"event\": \"artifact\", \"name\": \"link\", \"size\": 6, \"digest\": \"<hex 7>\"}\n"
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"artifact\", \"name\": \"report.html\", \"size\": 3, \"digest\": \"<hex 2>\"}\n{\"event\": \"artifact\", \"name\": \"a\\u202eb\\n.txt\", \"size\": 3, \"digest\": \"<hex 3>\"}\n{\"event\": \"artifact\", \"name\": \"again.html\", \"size\": 3, \"digest\": \"<hex 2>\"}\n{\"event\": \"artifact\", \"name\": \"longer.bin\", \"size\": 5, \"digest\": \"<hex 4>\"}\n{\"event\": \"artifact\", \"name\": \"other.json\", \"size\": 2, \"digest\": \"<hex 5>\"}\n{\"event\": \"artifact\", \"name\": \"gone.png\", \"size\": 3, \"digest\": \"<hex 6>\"}\n{\"event\": \"artifact\", \"name\": \"link\", \"size\": 6, \"digest\": \"<hex 7>\"}\n"
   }
  },
  "told": []

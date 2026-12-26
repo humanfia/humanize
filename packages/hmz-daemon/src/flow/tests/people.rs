@@ -15,9 +15,10 @@ fn asks() -> Bench {
     }))
 }
 
-/// REQ-FLOW-028.
+/// REQ-FLOW-028, REQ-DAEMON-031: whoever answers is told what the flow's model finds wrong, of the
+/// one question asked.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_answer_the_flow_refuses_is_asked_for_again() {
+async fn an_answer_the_flow_refuses_leaves_the_question_open() {
     let bench = asks();
     lock(&bench.person.answers).extend([
         json!("blue"),
@@ -112,12 +113,11 @@ async fn an_answer_the_flow_refuses_is_asked_for_again() {
         .map(|one| (one.0.as_str(), one.1.session.as_str()))
         .collect();
     let own = ("user", "user/1");
-    assert_eq!(sessions, [own, own, own, own, ("user", "other/1")]);
+    assert_eq!(sessions, [own, own, own, ("user", "other/1")]);
     assert_eq!(asked[0].1.face, "h");
-    assert!(asked[1].1.errors.is_empty());
     assert_eq!(
-        asked[2].1.errors,
-        [json!({"path": ["size"], "message": "not a number"})]
+        *lock(&person.refused),
+        [[json!({"path": ["size"], "message": "not a number"})]]
     );
     assert_eq!(lock(&person.faces)[0].html, "<p>");
     assert_eq!(lock(&person.shown).len(), 1);

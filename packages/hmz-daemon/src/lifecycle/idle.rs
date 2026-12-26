@@ -32,9 +32,7 @@ impl Idle {
             tokio::time::sleep(TICK).await;
             if alone(app) || left_with_runners(app) && self.superseded(&later).await {
                 // Asking takes a while, in which somebody may have come.
-                // A backup asked for is seen through, though nobody waits for it.
-                let backed = app.part::<Kept>().0.idle();
-                if backed && (alone(app) || left_with_runners(app)) {
+                if alone(app) || left_with_runners(app) {
                     return;
                 }
             }
@@ -59,6 +57,9 @@ fn served(app: &DaemonApp) -> (Option<Duration>, bool) {
 
 /// Whether nobody is served and no host is held, and have not been for long enough.
 fn alone(app: &DaemonApp) -> bool {
+    if backs_up(app) {
+        return false;
+    }
     let (Some(sessions), served) = served(app) else {
         return false;
     };
@@ -69,11 +70,16 @@ fn alone(app: &DaemonApp) -> bool {
     sessions.min(hosts) > long
 }
 
+/// Whether an epic is being backed up, which is seen through though nobody waits for it.
+fn backs_up(app: &DaemonApp) -> bool {
+    !app.part::<Kept>().0.idle()
+}
+
 /// Whether nobody is served, and every host can be left to the next daemon: Ai-chan's tools reach
 /// her through this one.
 fn left_with_runners(app: &DaemonApp) -> bool {
     let quiet = served(app).0.is_some_and(|one| one > LINGERING);
-    quiet && {
+    quiet && !backs_up(app) && {
         let hosts = app.hosts.listed();
         !hosts.is_empty() && !hosts.iter().any(|one| one.slot.starts_with("ai:"))
     }
