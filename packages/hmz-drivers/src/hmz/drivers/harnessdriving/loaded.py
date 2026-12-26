@@ -121,7 +121,8 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
             forget_modules(root)
         try:
             found = _made(package, root, site_at)
-        except Exception as why:
+        except (Exception, SystemExit) as why:
+            # A module that exits as it is imported ends no process of ours.
             refused = (
                 why
                 if isinstance(why, ValueError | OSError)

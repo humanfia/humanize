@@ -170,8 +170,12 @@ class Harness:
                     result = does(asked)
                 finally:
                     lets_go()
-            except Exception as error:  # noqa: BLE001 -- whatever it is, the call is answered
-                call.fails(error)
+            except BaseException as error:  # noqa: BLE001 -- whatever it is, the call is answered
+                call.fails(
+                    error
+                    if isinstance(error, Exception)
+                    else raised(error, self._served.id)
+                )
             else:
                 call.answers(result)
             finally:
