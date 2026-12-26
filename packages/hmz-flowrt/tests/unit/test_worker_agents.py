@@ -614,7 +614,7 @@ return [said, loop.time() - before]
         daemon.on["call.status"] = lambda _: status
         said, took = started(daemon, at, agents=GIVEN).result()["value"]
         assert said == ["another's"] * 5
-        assert took < 2
+        assert took < 5
 
 
 def test_a_hook_given_up_is_cancelled_and_the_turn_goes_on(tmp_path: Path) -> None:

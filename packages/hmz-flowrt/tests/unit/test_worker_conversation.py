@@ -164,11 +164,11 @@ def test_a_flow_that_hears_late_of_its_daemon_has_all_its_time(tmp_path: Path) -
         """
 import time
 ctx.state["blocking"] = True
-time.sleep(8)
+time.sleep(12)
 try:
     await asyncio.sleep(3600)
 finally:
-    await asyncio.sleep(9)
+    await asyncio.sleep(6)
     print("tidied")
 """,
     )

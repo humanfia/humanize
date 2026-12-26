@@ -468,7 +468,7 @@ return [refused, loop.time() - before]
             daemon.tells("call.expire", call="epic", message="time is up")
         refused, took = run.result()["value"]
         assert refused == 10
-        assert took < 2
+        assert took < 5
 
 
 # ------------------------------------------------------------------ what the end finds going

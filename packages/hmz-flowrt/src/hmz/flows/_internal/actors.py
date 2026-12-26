@@ -232,12 +232,12 @@ class AgentView:
     async def _opened(
         self, view: SessionView, whence: Mapping[str, Any]
     ) -> SessionView:
-        async with self.node.run.asked(self.node):
-            said = await link.calls(
-                "session.open",
-                {"agent": self.id, **whence},
-                undo=lambda opened: ("session.close", {"session": opened["session"]}),
-            )
+        said = await self.node.run.at_once(
+            self.node,
+            "session.open",
+            {"agent": self.id, **whence},
+            undo=lambda opened: ("session.close", {"session": opened["session"]}),
+        )
         view.id = said["session"]
         context = contextvars.copy_context()
         context.run(CALLING.set, self.node)

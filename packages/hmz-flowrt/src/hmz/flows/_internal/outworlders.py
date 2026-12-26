@@ -209,8 +209,7 @@ class OutworlderView:
         said: dict[str, Any] = {"outworlder": self.id}
         if face is not None:
             said["face"] = {"html": face.html, "title": face.title, "hash": face.hash}
-        async with node.run.asked(node):
-            opened = await link.calls("outworlder.open", said)
+        opened = await node.run.at_once(node, "outworlder.open", said)
         view.id = opened["session"]
         return view
 
@@ -225,10 +224,11 @@ class OutworlderView:
         """Tells whoever is outside something, with nothing to answer."""
         said = _said(_blocks(context))
         taken = self._own(session)
-        self._asking()
+        node = self._asking()
         if self.made is not None or not said:
             return
-        await link.calls(
+        await node.run.at_once(
+            node,
             "outworlder.show",
             {"outworlder": self.id, "session": taken.id, "context": said},
         )

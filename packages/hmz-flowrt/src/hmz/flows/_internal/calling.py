@@ -304,11 +304,14 @@ async def _runs(
 ) -> Any:
     """Begins a call, runs its function, and ends it."""
     began = run.loop.time()
-    begun = await link.calls(
-        "call.begin",
-        said,
-        undo=lambda late: ("call.end", {"call": late["call"], "ok": False}),
-    )
+
+    def undo(late: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        return "call.end", {"call": late["call"], "ok": False}
+
+    if parent is None:
+        begun = await link.calls("call.begin", said, undo=undo)
+    else:
+        begun = await run.at_once(parent, "call.begin", said, undo=undo)
     node = Call(run, parent, flow, begun["call"], began, resumed=begun["resumed"])
     if budget is not None:
         node.limited(budget)
@@ -317,7 +320,7 @@ async def _runs(
     value: Any = None
     raised: BaseException | None = None
     try:
-        run.begins(node)
+        await run.begins(node)
         value = await _function(node, task, params, begun, made)
     except GeneratorExit as gone:
         # Closed where it stood, and so with nothing to wait on.
@@ -329,8 +332,7 @@ async def _runs(
         raised = error
     came = node.settles(raised)
     try:
-        async with run.asked(node):
-            await link.calls("call.end", {"call": node.id, "ok": came is None})
+        await run.at_once(node, "call.end", {"call": node.id, "ok": came is None})
     except Exception as error:
         if came is None:
             raise
