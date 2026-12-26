@@ -339,17 +339,19 @@ def test_a_workspace_is_mirrored_unless_both_are_one_machine(
 def test_a_harness_is_put_on_another_environment_s_machine(
     host: Host, tmp_path: Path
 ) -> None:
-    """REQ-FLOW-006."""
+    """REQ-FLOW-006, INV-FLOW-004: no mirror is asked for where that environment works."""
     beside = tmp_path / "beside"
     beside.mkdir()
     (beside / "keep.txt").write_text("untouched", encoding="utf-8")
     session = host.opens(SHADOW, {**GPU, "on": {**GPU["on"], "workdir": str(beside)}})
+    # That machine is given no place for the mirror, and is told of that directory by nothing.
     assert runs(session) == AFAR
+    assert str(beside) not in repr(session.machine)
     host.turn(session)
+    during = {one.name: one.read_text(encoding="utf-8") for one in beside.iterdir()}
     session.closes()
-    # Its mirror is kept apart: nothing is written where that environment works.
-    (kept,) = beside.iterdir()
-    assert kept.read_text(encoding="utf-8") == "untouched"
+    after = {one.name: one.read_text(encoding="utf-8") for one in beside.iterdir()}
+    assert during == after == {"keep.txt": "untouched"}
     assert runs(host.opens(SHADOW, HERE)) == IN_MIRROR
 
 
