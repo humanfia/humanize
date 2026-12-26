@@ -37,6 +37,7 @@ fn crashes(kind: &str) -> bool {
         kind,
         "Raised"
             | "InternalError"
+            | "ParseError"
             | "InvalidRequest"
             | "MethodNotFound"
             | "InvalidParams"
@@ -82,9 +83,12 @@ pub fn ending(said: Result<Outcome, Failure>) -> End {
         };
     }
     let kind = why.kind.as_str();
+    // What went wrong here is answered with a code of its own, and turned nothing down.
+    let internal = why.code.is_some_and(|code| code < 0);
     // A limit that cannot count what is spent against it ends its run as one refused.
     let refused = why.code.is_some() || matches!(kind, "Refused" | "CostUnknown");
     let how = match kind {
+        _ if internal => "crashed",
         _ if refused => "refused",
         _ if budgeted(kind) => "budget",
         _ if crashes(kind) => "crashed",
@@ -129,6 +133,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::rpc::RpcError;
 
     fn end(why: Failure) -> (&'static str, String, String, Value) {
         let said = ending(Err(why));
@@ -154,6 +159,7 @@ mod tests {
             ("FlowException", "failed", "failed"),
             ("Raised", "crashed", "failed"),
             ("InternalError", "crashed", "failed"),
+            ("ParseError", "crashed", "failed"),
         ] {
             let said = ending(Err(Failure::new(kind, "why")));
             assert_eq!((said.how, said.recorded()), (how, recorded), "{kind}");
@@ -196,6 +202,24 @@ mod tests {
         for why in [refused("CostExceeded"), unread] {
             assert_eq!(end(why), ("refused", words("no"), String::new(), json!({})));
         }
+    }
+
+    /// What went wrong here turned nothing down, whatever a client is answered with for it.
+    #[test]
+    fn an_internal_failure_is_no_refusal() {
+        for why in [
+            RpcError::internal("the disk is full").into(),
+            Failure {
+                code: Some(-32603),
+                ..Failure::new("EnvUnavailable", "the disk is full")
+            },
+        ] {
+            let said = end(why);
+            assert_eq!((said.0, &*said.2), ("crashed", ""), "{}", said.1);
+            assert!(said.1.ends_with("the disk is full"), "{}", said.1);
+        }
+        let turned: Failure = RpcError::conflict("it is held").into();
+        assert_eq!(end(turned).0, "refused");
     }
 
     #[test]
