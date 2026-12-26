@@ -244,6 +244,12 @@ task_pkg_coganchor_py() {
   task_pkg_python hmz-coganchor
 }
 
+# How many test executables of the daemon run at once, and which of them take the longest.
+SIDE_BY_SIDE=4
+LONGEST=(hmz-daemon/golden hmz-daemon/lib hmz-daemon/epic_backups hmz-daemon/envs hmz-daemon/epic_runs)
+# Those that need the machine for themselves.
+ALONE=()
+
 # All of the task that needs no other program of the workspace.
 build_pkg_daemon() {
   cargo fmt --check -p hmz-wire -p hmz-daemon
@@ -259,24 +265,20 @@ task_pkg_daemon() {
   # The golden records were made where bubblewrap works: without it a permission that Landlock
   # alone cannot hold is refused, as Python's daemon refuses it too.
   ensure_linux_userns_open
-  # The golden records mostly wait, so they are gone through beside every other test.
-  local golden status=0 goldens=0 homes left
+  local status=0 homes left
   # Every home of these tests, and nobody else's, of a path short enough for the sockets in it.
   homes="$(mktemp -d /tmp/hmz.XXXXXX)"
-  TMPDIR="$homes" cargo test --locked -p hmz-wire -p hmz-daemon --test golden >"$homes/golden.log" 2>&1 &
-  golden=$!
-  TMPDIR="$homes" cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon -- --exact --skip every_golden_is_met || status=$?
-  wait "$golden" || goldens=$?
-  cat "$homes/golden.log"
+  # They mostly wait for processes, so several executables run beside each other.
+  TMPDIR="$homes" python3 .github/scripts/side_by_side.py --jobs "$SIDE_BY_SIDE" \
+    "${LONGEST[@]/#/--first=}" "${ALONE[@]/#/--alone=}" hmz-wire hmz-daemon || status=$?
   left="$(strays "$homes")"
   rm -rf "$homes" || true
-  if ((status != 0 || goldens != 0)); then
-    echo "::error::the golden records ended with $goldens, every other test with $status" >&2
-    return 1
-  fi
   if [[ -n "$left" ]]; then
     printf '%s\n' "$left" >&2
     echo "::error::a test ends what it started, and these were left" >&2
+    return 1
+  fi
+  if ((status != 0)); then
     return 1
   fi
   if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
