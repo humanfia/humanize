@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::ending::ending;
+use super::stage::House;
 use crate::chat::Chat;
 use crate::envs::Environments;
 use crate::epic::Making;
@@ -134,17 +134,25 @@ async fn a_chat_refused_its_agent_is_refused() {
     }
 }
 
-/// REQ-DAEMON-028: a run whose record cannot be made crashed.
-#[test]
-fn a_run_whose_record_cannot_be_made_crashed() {
-    let machine = Machine::new();
-    let begins = EpicBegins {
+/// REQ-DAEMON-028: every client is told that a run whose record cannot be made crashed.
+#[tokio::test]
+async fn a_run_whose_record_cannot_be_made_crashed() {
+    let house = House::new("", "", true);
+    let (workspace, places) = house.places();
+    let mut one = house.attaches();
+    one.starts(json!({})).await.unwrap();
+    let _ = std::fs::remove_dir(places.epics_dir());
+    std::fs::create_dir_all(places.epics_dir().parent().unwrap()).unwrap();
+    std::fs::write(places.epics_dir(), "").unwrap();
+    let made = Making(places).epic(EpicBegins {
         flow: "one".to_owned(),
-        workspace: machine.workspace.clone(),
+        workspace,
         ..EpicBegins::default()
-    };
-    let made = Making(machine.places.clone()).epic(begins);
-    let end = ending(Err(made.err().expect("nothing keeps it")));
-    assert_eq!(end.how, "crashed", "{end:?}");
-    assert!(end.why.contains("The record cannot be made: "), "{end:?}");
+    });
+    let why = made.err().expect("nothing keeps it");
+    house.run(0).ends(Err(why));
+    let ended = one.hears("ended").await;
+    assert_eq!(ended["how"], json!("crashed"), "{ended}");
+    let why = ended["why"].as_str().unwrap();
+    assert!(why.contains("The record cannot be made: "), "{ended}");
 }

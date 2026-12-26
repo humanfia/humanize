@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use hmz_wire::flow::ErrorKind;
-use hmz_wire::harness::Strictness;
 
 use super::epic::{Epic, Loaded};
 use super::failing::failure;
