@@ -325,10 +325,11 @@ impl Serving {
             params,
             said: said.clone(),
         };
-        let mut answer = admission.check(start).await?;
+        // Both start drivers to ask, which take their time.
+        let declared = async { Ok(self.declared(workspace, flow, &loaded).await) };
+        let (mut answer, declared) = tokio::try_join!(admission.check(start), declared)?;
         answer.insert("flow".into(), json!(flow));
         answer.insert("ref".into(), json!(loaded.1.r#ref));
-        let declared = self.declared(workspace, flow, &loaded).await;
         answer.insert("declared".into(), declared);
         Ok(Value::Object(answer))
     }

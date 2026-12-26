@@ -1535,6 +1535,51 @@ async fn a_check_is_admitted_and_answered() {
     }
 }
 
+/// Goes on once what is asked beside it was asked too.
+struct Beside(tokio::sync::Barrier);
+
+impl Beside {
+    async fn meets(&self) {
+        let met = tokio::time::timeout(std::time::Duration::from_secs(10), self.0.wait()).await;
+        met.expect("the other is asked meanwhile");
+    }
+}
+
+#[async_trait]
+impl Installed for Beside {
+    async fn clis(&self, workspace: &Path) -> Vec<(String, Nous)> {
+        self.meets().await;
+        Clis.clis(workspace).await
+    }
+
+    async fn backends(&self, workspace: &Path) -> Map<String, Value> {
+        Clis.backends(workspace).await
+    }
+}
+
+#[async_trait]
+impl Admission for Beside {
+    async fn check(&self, start: Start) -> Result<Map<String, Value>, RpcError> {
+        self.meets().await;
+        Admits(Mutex::default()).check(start).await
+    }
+}
+
+/// The drivers a check asks and those that say what may be given are asked at the same time.
+#[tokio::test]
+async fn a_check_asks_for_what_may_be_given_meanwhile() {
+    let mut served = Served::new();
+    let beside = Arc::new(Beside(tokio::sync::Barrier::new(2)));
+    served.serving.installed = beside.clone();
+    let workspace = &served.home.env.workspace;
+    let said = json!({"flow": "goal", "agents": {"coder": "double/m"}});
+    let checked = served.serving;
+    let checked = checked.checked(workspace, said.as_object().unwrap(), &*beside);
+    let checked = answers("flows.check", checked.await).unwrap();
+    assert_eq!(checked["names"], json!({"coder": "x"}));
+    assert_eq!(checked["declared"]["name"], "goal");
+}
+
 /// REQ-DAEMON-011: a `flow_env` on another driver than the flow is typed as is refused.
 #[tokio::test]
 async fn a_flow_env_on_another_driver_is_refused() {
