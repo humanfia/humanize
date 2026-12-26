@@ -669,7 +669,7 @@ class _Handler(BaseHTTPRequestHandler):
             raise _Refusal("Open this as a WebSocket.", 400)
         from .bridge import WebSocket, dials, rpc
 
-        opened = WebSocket.accepted(self, self.HEADERS)
+        opened = WebSocket.accepted(self)
         if opened is None:
             raise _Refusal("Open this as a WebSocket.", 400)
         self.close_connection = True
