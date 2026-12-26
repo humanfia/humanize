@@ -192,6 +192,8 @@ impl Catalog {
             if !chosen.commit.is_empty()
                 && (&have.version, &have.commit) == (&chosen.version, &chosen.commit)
             {
+                // One that an earlier release installed is as the umask had it.
+                keeps_private(&place)?;
                 return Ok(have);
             }
         }

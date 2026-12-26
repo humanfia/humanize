@@ -332,13 +332,18 @@ def nested(on: Side) -> None:
     taken(on)
 
 
-@case(drives=True, differs=NAMED)
-def two_accounts(on: Side) -> None:
-    """An account that fails is gone on from as the next, at the same model."""
+def as_accounts() -> None:
+    """Leaves a case that has turns taken as an account to a machine that can."""
     if sys.platform == "darwin":
         raise Elsewhere(
             "a turn as an account needs a program's paths answered, which a Mac cannot"
         )
+
+
+@case(drives=True, differs=NAMED)
+def two_accounts(on: Side) -> None:
+    """An account that fails is gone on from as the next, at the same model."""
+    as_accounts()
     among = ["claude@first/m", "claude@second/m", "claude@third/m"]
     on.settings(limited(*among[:2]) + f"[nous.v]\ngraph = {json.dumps(among)}\n")
     client, sub = flowed(on)

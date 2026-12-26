@@ -245,6 +245,7 @@ def remotes(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     registry = mock.Mock()
     registry.return_value.remotes.return_value = held
     held.asked_of = registry.return_value.remotes
+    held.state.return_value = {"state": "up", "detail": "", "version": "1.2.3"}
     monkeypatch.setattr(_hmz_reach_daemons, "Daemons", registry)
     return held
 
@@ -258,14 +259,16 @@ def test_a_daemon_of_the_registry_is_reached_by_name_and_let_go_of_whole(
     session.peer.call.return_value = []
     remotes.client.return_value = Client(session)
 
+    remotes.state.return_value["detail"] = "hmz 1.2.3 is there"
     client = Client.named("gpu", kind="cli")
 
     # Reached as what it is, and handed out as the SDK's own client: nothing of the
     # runtime's is reached into.
-    remotes.asked_of.assert_called_once_with(kind="cli")
+    remotes.asked_of.assert_called_once_with(kind="cli", replace=True)
     remotes.client.assert_called_once_with("gpu", Client)
     assert client is remotes.client.return_value
     assert client.version == "1.2.3"
+    assert client.standing == "hmz 1.2.3 is there"
     assert client.secrets.list() == []
     remotes.close.assert_not_called()
     client.close()

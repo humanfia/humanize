@@ -306,9 +306,11 @@ def test_what_is_done_where_no_hmz_is_found_is_said_as_remotes_are_made(
     assert ASKING == "asking"
     assert isinstance(Daemons().remotes("1.2.3", install=install), Made)
     assert isinstance(Daemons().remotes(), Made)
+    assert isinstance(Daemons().remotes(replace=False), Made)
     assert made == [
-        ("1.2.3", {"install": install, "kind": "sdk"}),
-        (None, {"install": False, "kind": "sdk"}),
+        ("1.2.3", {"install": install, "replace": True, "kind": "sdk"}),
+        (None, {"install": False, "replace": True, "kind": "sdk"}),
+        (None, {"install": False, "replace": False, "kind": "sdk"}),
     ]
 
 

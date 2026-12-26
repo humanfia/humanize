@@ -179,7 +179,7 @@ def _manage(*, install: bool, as_json: bool) -> int:
             at.write_bytes(definition)
         except (OSError, ValueError) as why:
             if as_json:
-                print(json.dumps({"error": {"code": 500, "message": str(why)}}))
+                print(json.dumps({"error": {"code": 0, "message": str(why)}}))
             else:
                 print(f"hmz service: {why}", file=sys.stderr)
             return REFUSED
@@ -189,14 +189,14 @@ def _manage(*, install: bool, as_json: bool) -> int:
             ran = subprocess.run(step, capture_output=True, text=True, check=False)
         except OSError as why:
             if as_json:
-                print(json.dumps({"error": {"code": 500, "message": str(why)}}))
+                print(json.dumps({"error": {"code": 0, "message": str(why)}}))
             else:
                 print(f"hmz service: {why}", file=sys.stderr)
             return REFUSED
         if ran.returncode:
             msg = (ran.stderr or ran.stdout).strip()
             if as_json:
-                print(json.dumps({"error": {"code": 500, "message": msg}}))
+                print(json.dumps({"error": {"code": 0, "message": msg}}))
             else:
                 print(f"hmz service: {msg}", file=sys.stderr)
             return REFUSED

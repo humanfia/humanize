@@ -12,7 +12,9 @@ use tokio::time::Instant;
 
 use super::questions::Outside;
 use super::{By, Done, FOLD, Host, No, State, members};
+use crate::epic::HOST_LOG;
 use crate::lifecycle::telemetry::{self, Crash};
+use crate::lifecycle::{adds, logs};
 use crate::run::ending::{End, ending};
 use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Opened, Said, Watch};
@@ -353,6 +355,18 @@ impl Host {
         if let Some(why) = failed.as_ref().filter(|why| how == "crashed" && !why.told) {
             let doing = format!("a {}", run.kind());
             telemetry::crash(&Crash::from(why), &[("doing", &doing)]);
+        }
+        if !why.is_empty() {
+            // Before anybody is told, and there though nobody is: its record has the class alone.
+            let kind = if run.kind() == "flow" { "epic" } else { "chat" };
+            let said = format!("the {kind} ended {how}: {why}");
+            match run.at() {
+                Some(at) => adds(
+                    &at.join(HOST_LOG),
+                    format!("hmz-daemon: {said}\n").as_bytes(),
+                ),
+                None => logs(said),
+            }
         }
         let (usage, budget) = (run.usage(), run.budget().unwrap_or(Value::Null));
         let mut state = lock(&self.state);

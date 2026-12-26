@@ -8,7 +8,17 @@ from typing import TYPE_CHECKING, Any
 
 from . import case
 from .chat import listens
-from .routes import NAMED, balanced, flowed, follows, goes, limited, program, taken
+from .routes import (
+    NAMED,
+    as_accounts,
+    balanced,
+    flowed,
+    follows,
+    goes,
+    limited,
+    program,
+    taken,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -71,6 +81,7 @@ def chatted(on: Side, first: list[Callable[[Session], object]], *turns: object) 
 @case(drives=True, differs=NAMED)
 def removed(on: Side) -> None:
     """An agent goes on as the accounts it took turns as, and others as those there are."""
+    as_accounts()
     on.program("claude", program())
     on.settings(along(FIRST, SECOND, THIRD))
     has = [makes("first", "sk-refused"), makes("second", "sk"), makes("third", "sk-3")]
@@ -81,6 +92,7 @@ def removed(on: Side) -> None:
 @case(drives=True, differs=NAMED)
 def put_right(on: Side) -> None:
     """A key corrected is the next agent's, and one removed and made again too."""
+    as_accounts()
     on.settings(along(FIRST, SECOND) + limited(FIRST))
     client, sub = flowed(on)
     makes("first", "sk-throttled")(client)
@@ -99,6 +111,7 @@ def put_right(on: Side) -> None:
 @case(drives=True, differs=NAMED)
 def balanced_among(on: Side) -> None:
     """One that is limited is left for last a while, by whatever the others are picked."""
+    as_accounts()
     ways = ("round-robin", "least-busy")
     among = {FIRST: 1, SECOND: 1, THIRD: 1}
     on.settings(
@@ -116,6 +129,7 @@ def balanced_among(on: Side) -> None:
 @case(drives=True, differs=NAMED)
 def signed_into_again(on: Side) -> None:
     """A sign-in of the CLI's own that expires in a turn, is had again, and is taken away."""
+    as_accounts()
     begins = '    way = (key or model).rpartition("-")[2]\n'
     assert begins in program()
     on.program("claude", program().replace(begins, SIGNED + begins))
