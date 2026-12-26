@@ -17,7 +17,7 @@ use crate::seam::agent::Opening;
 use crate::seam::fake::{FakeAgent, FakeClock, FakeOutworlder, FakeRecord, Heard};
 use crate::seam::flow::{Admitted, Engine, Found, Launch};
 use crate::seam::money::Budget;
-use crate::seam::reach::{Controller, Parts};
+use crate::seam::reach::{Controller, Driving, Parts};
 use crate::seam::record::Records;
 use crate::seam::run::{Outcome, Running};
 use crate::session::lock;
@@ -38,6 +38,8 @@ pub struct Bench {
     pub agent: Arc<FakeAgent>,
     /// What each session was opened with.
     pub openings: Arc<Mutex<Vec<Opening>>>,
+    /// How each agent was to be driven.
+    pub driven: Arc<Mutex<Vec<Driving>>>,
     pub envs: Arc<Envs>,
     pub kept: Arc<Kept>,
     pub installed: Arc<Installed>,
@@ -144,6 +146,7 @@ impl Bench {
             clock: FakeClock::new(false),
             agent,
             openings: Arc::default(),
+            driven: Arc::default(),
             envs: Envs::under(home.path()),
             kept: Kept::under(home.path().join("epics")),
             installed: Arc::default(),
@@ -182,7 +185,11 @@ impl Bench {
         Epics {
             places: self.places(),
             parts: Parts {
-                agents: Arc::new(Opens(self.agent.clone(), self.openings.clone())),
+                agents: Arc::new(Opens(
+                    self.agent.clone(),
+                    self.openings.clone(),
+                    self.driven.clone(),
+                )),
                 envs: self.envs.clone(),
                 records: match &self.records {
                     Some(records) => records.clone(),

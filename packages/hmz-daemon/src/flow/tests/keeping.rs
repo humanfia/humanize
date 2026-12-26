@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hmz_wire::flow::ErrorKind;
+use hmz_wire::harness::Strictness;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -17,6 +18,7 @@ use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::money::{Budget, Counting, Limit, Usage};
 use crate::seam::run::Outcome;
+use crate::session::lock;
 
 /// An epic whose record is made as the daemon makes them, and where it is.
 async fn ran<Fut>(
@@ -194,6 +196,12 @@ async fn a_strict_cap_is_held_by_an_accounted_cost_where_that_is_enough() {
         });
         let ran = ran.await;
         assert_eq!(ran.is_ok(), accounted, "{ran:?}");
+        let level = if accounted {
+            Strictness::Accounted
+        } else {
+            Strictness::Exact
+        };
+        assert_eq!(lock(&bench.driven)[0].strictness, Some(level));
     }
 }
 

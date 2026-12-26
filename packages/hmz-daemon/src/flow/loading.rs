@@ -4,7 +4,8 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use hmz_wire::flow::{ErrorKind, FlowSpec};
+use hmz_wire::flow::ErrorKind;
+use hmz_wire::harness::Strictness;
 
 use super::epic::{Epic, Loaded};
 use super::failing::failure;
@@ -42,15 +43,27 @@ pub fn refused(why: Failure) -> Failure {
 impl Epics {
     async fn agents(
         &self,
-        spec: &FlowSpec,
-        given: &[(String, Vec<String>)],
+        launch: &Launch,
         opened: &Mutex<Vec<Arc<dyn AgentDriver>>>,
     ) -> Result<Vec<(String, Vec<Arc<dyn AgentDriver>>)>, Failure> {
+        let spec = &launch.spec;
+        // Told before anything it runs is asked what it costs.
+        let strictness = launch
+            .strictly_capped
+            .then_some(if launch.admitted.accounted {
+                Strictness::Accounted
+            } else {
+                Strictness::Exact
+            });
+        let driving = Driving {
+            strictness,
+            ..Driving::default()
+        };
         let mut agents = Vec::new();
-        for (name, specs) in given {
+        for (name, specs) in &launch.agents {
             let mut drivers = Vec::new();
             for spec in specs {
-                let driver = self.parts.agents.open(spec, Driving::default()).await?;
+                let driver = self.parts.agents.open(spec, driving.clone()).await?;
                 lock(opened).push(driver.clone());
                 drivers.push(driver);
             }
@@ -77,7 +90,7 @@ impl Epics {
         let drawn: Vec<&str> = drawn.iter().map(|one| one.0.as_str()).collect();
         are_given(spec, &agents, &places, &drawn)?;
         let past = launch.resume.as_deref().map(Past::of).transpose()?;
-        let agents = self.agents(spec, &launch.agents, opened).await?;
+        let agents = self.agents(launch, opened).await?;
         Ok(Loaded { agents, past })
     }
 
