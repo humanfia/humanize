@@ -249,6 +249,11 @@ impl Drivers {
         done
     }
 
+    /// Whether none was asked anything.
+    pub fn is_unused(&self) -> bool {
+        lock(&self.held).is_empty()
+    }
+
     /// Ends every process, once the sandboxes given up are closed.
     pub async fn close(&self) {
         let mut late = JoinSet::new();

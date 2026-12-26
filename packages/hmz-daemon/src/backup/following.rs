@@ -67,6 +67,9 @@ impl Watch for Following {
     async fn waiting(&self, session: &Arc<dyn AgentSession>) -> Vec<String> {
         self.told.waiting(session).await
     }
+    async fn may_begin(&self, session: &Arc<dyn AgentSession>) {
+        self.told.may_begin(session).await;
+    }
 }
 
 impl Told for Following {

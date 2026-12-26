@@ -47,7 +47,7 @@ directory. The directory decides when a test runs; there is no marker to write.
   every test tree, sees to it. A scratch script outside `tests/` and `packages/*/tests/` sets
   them itself.
 - The TCP fixtures use `doubles_daemon.serve_tcp` to run `hmz ctl run` with a standalone TCP
-  connector (`hmz-connector-tcp`) without a controlling terminal and with a stand-in login shell.
+  connector (`hmz-connector tcp`) without a controlling terminal and with a stand-in login shell.
   The daemon environment test supplies a profile of its own and checks its exports.
 - The simulated SSH host's default account shell resets `PATH` at login. Agent doubles it
   needs go in that host's `~/.local/bin`. Shell-compatibility cases can select an installed

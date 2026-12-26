@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
@@ -23,7 +23,7 @@ use super::failure::Failure;
 use super::money::{Usage, UsageSink};
 use super::reach::{Agents, Clock, Driving};
 use super::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
-use super::run::{Ask, Checks, Face, Outworlder, Person, Told};
+use super::run::{Ask, Checks, Face, Outworlder, Person, Running, Told};
 use crate::session::lock;
 
 /// A directory of this machine, as an agent is placed in it.
@@ -243,6 +243,7 @@ impl AgentDriver for FakeAgent {
             ident,
             script: self.script.clone(),
             capabilities: self.capabilities.clone(),
+            placement: Mutex::new(opening.placement.clone()),
             opening,
             turning: tokio::sync::Mutex::new(()),
             working: AtomicBool::new(false),
@@ -277,6 +278,7 @@ pub struct FakeSession {
     script: Arc<Script>,
     capabilities: BTreeSet<String>,
     opening: Opening,
+    placement: Mutex<Placement>,
     turning: tokio::sync::Mutex<()>,
     working: AtomicBool,
     steered: Mutex<VecDeque<String>>,
@@ -346,6 +348,7 @@ impl AgentSession for FakeSession {
         for one in self.opening.watch.waiting(&me).await {
             request.prompt = format!("{}\n\n{one}", request.prompt);
         }
+        self.opening.watch.may_begin(&me).await;
         lock(&self.script.asked).push((self.ident.clone(), request.clone()));
         self.interrupted.store(false, Ordering::SeqCst);
         self.working.store(true, Ordering::SeqCst);
@@ -409,8 +412,13 @@ impl AgentSession for FakeSession {
     }
 
     async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {
-        lock(&self.script.relocated).push(placement);
+        lock(&self.script.relocated).push(placement.clone());
+        *lock(&self.placement) = placement;
         Ok(false)
+    }
+
+    fn placement(&self) -> Option<Placement> {
+        Some(lock(&self.placement).clone())
     }
 
     async fn natives(&self) -> Vec<NativeCommand> {
@@ -595,6 +603,9 @@ pub struct Heard {
     pub panics: Mutex<Option<&'static str>>,
     /// The kinds of token the CLI of each session opened counts.
     pub counts: Mutex<Vec<Vec<String>>>,
+    /// The run whose environments are looked at as it says that it changed: their roles are its
+    /// words then.
+    pub looks: Mutex<Option<Weak<dyn Running>>>,
 }
 
 impl Heard {
@@ -625,6 +636,7 @@ impl Watch for Heard {
     async fn waiting(&self, _session: &Arc<dyn AgentSession>) -> Vec<String> {
         std::mem::take(&mut *lock(&self.lines))
     }
+    async fn may_begin(&self, _session: &Arc<dyn AgentSession>) {}
 }
 
 impl Told for Heard {
@@ -638,7 +650,10 @@ impl Told for Heard {
         self.hears("printed", text);
     }
     fn changed(&self) {
-        self.hears("changed", "");
+        let run = lock(&self.looks).as_ref().and_then(Weak::upgrade);
+        let envs = run.map(|run| run.envs()).unwrap_or_default();
+        let roles: Vec<_> = envs.into_iter().map(|one| one.role).collect();
+        self.hears("changed", &roles.join(" "));
     }
 }
 

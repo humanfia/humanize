@@ -171,8 +171,13 @@ fn holds_to(
 fn placed(row: &[Value], said: &Value) -> Value {
     let asked = row[0].as_str().unwrap().trim();
     if naming::is_path(asked) && asked.contains('#') {
-        let whole = asked.rsplit_once(':').is_none_or(|(_, key)| key.contains('/'));
-        assert!(whole, "{asked} names an entry point, which this does not read");
+        let whole = asked
+            .rsplit_once(':')
+            .is_none_or(|(_, key)| key.contains('/'));
+        assert!(
+            whole,
+            "{asked} names an entry point, which this does not read"
+        );
         return json!({ "is": [null, null, asked, ""] });
     }
     protected(row, said)

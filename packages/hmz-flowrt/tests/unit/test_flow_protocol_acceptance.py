@@ -117,7 +117,7 @@ print(DID, end="")
 
 
 def test_a_worker_touches_nothing_but_the_socket_it_was_given(tmp_path: Path) -> None:
-    """REQ-FLOW-013, INV-FLOW-004: a turn whose harness runs elsewhere among what it does."""
+    """REQ-FLOW-013: a turn whose harness runs elsewhere among what it does."""
     at = package(
         tmp_path / "demo",
         f"""{AUDITED}

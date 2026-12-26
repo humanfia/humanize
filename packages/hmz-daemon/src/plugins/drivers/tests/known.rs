@@ -277,10 +277,9 @@ async fn one_installed_again_logs_where_it_did_as_its_pool_ends() {
     assert_eq!(hellos(&at), 0);
 }
 
-/// REQ-DAEMON-036: a harness whose nearest package was edited into what does not load still logs
-/// where that one did, whatever the package behind it says.
+/// REQ-DAEMON-036: what a package said it is is known once the one behind it is driven instead.
 #[tokio::test(flavor = "multi_thread")]
-async fn one_that_loaded_is_known_before_the_one_behind_it() {
+async fn one_that_loaded_is_known_once_another_is_driven() {
     let root = tempfile::tempdir().unwrap();
     let places = Places::under(root.path());
     let none = Err("no Python".to_owned());

@@ -194,6 +194,8 @@ pub struct Seated {
     pub ident: String,
     forks: bool,
     copies: Option<Copies>,
+    /// Where it was moved to, if it was.
+    pub moved: Mutex<Option<Placement>>,
     /// Each word being put into its turn.
     pub landing: Mutex<VecDeque<(String, Lands)>>,
 }
@@ -220,8 +222,13 @@ impl AgentSession for Seated {
     async fn keep(&self, _: &Path) -> Result<Kept, Failure> {
         Err(Failure::new("UnsupportedOperation", "nothing is kept"))
     }
-    async fn relocate(&self, _: Placement) -> Result<bool, Failure> {
-        Ok(false)
+    async fn relocate(&self, to: Placement) -> Result<bool, Failure> {
+        *lock(&self.moved) = Some(to);
+        Ok(true)
+    }
+    fn placement(&self) -> Option<Placement> {
+        let moved = lock(&self.moved).clone();
+        Some(moved.unwrap_or_else(|| placed("/work")))
     }
     async fn natives(&self) -> Vec<NativeCommand> {
         Vec::new()
