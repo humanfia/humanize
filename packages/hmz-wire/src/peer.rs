@@ -239,6 +239,8 @@ struct State {
     /// How many bytes were ever queued, and how many of them were written.
     queued: u64,
     written: u64,
+    /// How often the notifications waiting were dropped.
+    falls: u64,
     /// Written out, then closed: nothing queued after this was set is sent.
     flushing: bool,
     why: Option<String>,
@@ -298,6 +300,11 @@ impl Peer {
         (state.queued, state.written)
     }
 
+    /// How often more than [`PeerConfig::behind`] waited, for [`Self::notify_since`].
+    pub fn falls(&self) -> u64 {
+        self.0.lock().falls
+    }
+
     /// What the pipe said as it failed, where that is what closed the session.
     pub fn why(&self) -> Option<String> {
         self.0.lock().why.clone()
@@ -322,7 +329,7 @@ impl Peer {
             }
             state.pending.insert(id, settles);
         }
-        self.queue(line, false);
+        self.queue(line, false, None);
         Ok(Pending {
             peer: Arc::downgrade(&self.0),
             id,
@@ -338,12 +345,22 @@ impl Peer {
 
     /// Sends a notification. One too long for a line is dropped.
     pub fn notify(&self, method: &str, params: Value) -> Result<(), Closed> {
+        self.notifies(method, params, None)
+    }
+
+    /// Sends a notification that follows on others, or drops it too where any were dropped since
+    /// there were so many [`Self::falls`]: what is sent is then no more than the first of them.
+    pub fn notify_since(&self, falls: u64, method: &str, params: Value) -> Result<(), Closed> {
+        self.notifies(method, params, Some(falls))
+    }
+
+    fn notifies(&self, method: &str, params: Value, since: Option<u64>) -> Result<(), Closed> {
         if self.is_closed() {
             return Err(Closed);
         }
         let message = json!({"jsonrpc": "2.0", "method": method, "params": params});
         if let Some(line) = line::encode(&message, self.0.config.longest) {
-            self.queue(line, true);
+            self.queue(line, true, since);
         }
         Ok(())
     }
@@ -436,14 +453,15 @@ impl Peer {
             )))
         });
         if let Some(said) = said {
-            self.queue(said, false);
+            self.queue(said, false, None);
         }
     }
 
-    fn queue(&self, line: Vec<u8>, told: bool) {
+    fn queue(&self, line: Vec<u8>, told: bool, since: Option<u64>) {
         let dropped = {
             let mut state = self.0.lock();
-            if self.is_closed() || state.flushing {
+            let fell = since.is_some_and(|falls| falls != state.falls);
+            if self.is_closed() || state.flushing || fell {
                 return;
             }
             state.size += line.len();
@@ -452,6 +470,7 @@ impl Peer {
             state.waiting.push_back((line, told));
             let over = self.0.config.behind.is_some_and(|most| state.size > most);
             over.then(|| {
+                state.falls += 1;
                 let (told, kept): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut state.waiting)
                     .into_iter()
                     .partition(|one| one.1);
