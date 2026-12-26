@@ -14,17 +14,17 @@ use std::time::Duration;
 use serde_json::{Map, json};
 
 use crate::api::{DaemonApp, Part};
-use crate::epic::{JOURNAL, MANIFEST, note, strerror};
+use crate::epic::{MANIFEST, journal, note, strerror};
 use crate::places::Places;
 use crate::session::lock;
 use crate::store::backends::Backends;
 use crate::store::beneath;
-use crate::store::bundle::{Laying, laid_out};
+use crate::store::bundle::{Laying, laid_out, plain};
 use crate::store::epics::{Harnesses, name_of};
 
 pub use keeping::Keeping;
 pub use stored::{Failed, Stored};
-pub use targets::{POLICIES, Target, configured, plain};
+pub use targets::{POLICIES, Target, configured};
 
 use git::Clone;
 
@@ -154,7 +154,7 @@ impl Backups {
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(backs_up));
             let error = match done {
                 Ok(Ok(())) => String::new(),
-                Ok(Err(why)) => plain(&strerror(&why)),
+                Ok(Err(why)) => strerror(&why),
                 Err(_) => "it failed unexpectedly".to_owned(),
             };
             went(&next.epic, name, &error, &next.why);
@@ -197,21 +197,22 @@ impl Backups {
     }
 }
 
-/// Writes in an epic how a backup of it went, `error` being "" for one that worked.
+/// Writes in an epic how a backup of it went, `error` being "" for one that worked, and said
+/// without a credential.
 fn went(epic: &Path, name: &str, error: &str, why: &str) {
     let mut said = Map::new();
     said.insert("to".into(), json!(name));
     said.insert("ok".into(), json!(error.is_empty()));
-    said.insert("error".into(), json!(error));
+    said.insert("error".into(), json!(plain(error)));
     said.insert("why".into(), json!(why));
     // One that has gone meanwhile has nowhere to say it.
     let _ = note(epic, "backed", said);
 }
 
-/// Takes out of an epic's copy how it was backed up, which is the epic's own to say: carried,
+/// Takes out of an epic's or a chat's copy how it was backed up, which is its own to say: carried,
 /// it would have every copy differ from the last.
 fn unbacked(at: &Path) -> io::Result<()> {
-    let at = at.join(JOURNAL);
+    let at = journal(at);
     let Ok(file) = beneath::opened(&at) else {
         return Ok(());
     };
@@ -222,4 +223,74 @@ fn unbacked(at: &Path) -> io::Result<()> {
         .filter(|one| !backed(one))
         .collect();
     std::fs::write(at, kept)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::epic::{CHATTED, JOURNAL, chatted};
+    use crate::store::epics::Harness;
+    use crate::store::running::Program;
+
+    struct NoHarness;
+
+    impl Harnesses for NoHarness {
+        fn named(&self, _name: &str) -> Result<Option<Harness>, String> {
+            Ok(None)
+        }
+    }
+
+    fn git(at: &Path, said: &[&str]) -> String {
+        match Program::git(at).args(said).runs(Duration::from_secs(60)) {
+            Ok(crate::store::running::Ended::Done(said, _)) => String::from_utf8(said).unwrap(),
+            went => panic!("{went:?}"),
+        }
+    }
+
+    /// REQ-DAEMON-037: how a backup went is no change of what is backed up, of an epic as of a
+    /// chat: unchanged, it is committed once, and says nothing there of its backups.
+    #[test]
+    fn what_has_not_changed_is_committed_once() {
+        for record in [JOURNAL, CHATTED] {
+            let root = tempfile::tempdir().unwrap();
+            let places = Places::under(root.path());
+            let kept = root.path().join("kept.git");
+            std::fs::create_dir(&kept).unwrap();
+            git(&kept, &["init", "-q", "--bare"]);
+            std::fs::create_dir_all(&places.config).unwrap();
+            let said = format!(
+                "[[backup.targets]]\nname = \"own\"\nurl = \"{}\"\n",
+                kept.display()
+            );
+            std::fs::write(places.settings_toml(), said).unwrap();
+            let chat = record == CHATTED;
+            let within = if chat {
+                places.chats_dir()
+            } else {
+                places.epics_dir()
+            };
+            let epic = within.join("-w/20260102T000000.000Z-aaaaaa");
+            std::fs::create_dir_all(&epic).unwrap();
+            let (kind, flow) = if chat {
+                ("chat", "")
+            } else {
+                ("flow", "ralph")
+            };
+            let began = json!({"event": "began", "at": "2026-01-02T00:00:00Z", "kind": kind,
+                               "flow": flow, "workspace": "/w"});
+            std::fs::write(epic.join(record), format!("{began}\n")).unwrap();
+            assert_eq!(chatted(&epic), chat);
+            let backups = Backups::new(places, Arc::new(NoHarness));
+            for many in 1..=3 {
+                backups.push(&epic, &["own".to_owned()], "interval");
+                assert!(backups.wait(Duration::from_secs(60)));
+                let said = std::fs::read_to_string(epic.join(record)).unwrap();
+                assert_eq!(said.matches(r#""ok": true"#).count(), many, "{said}");
+            }
+            assert_eq!(git(&kept, &["rev-list", "--count", "main"]).trim(), "1");
+            let at = format!("main:{}/{record}", stored::goes(&epic));
+            let said = git(&kept, &["show", &at]);
+            assert!(said.contains("began") && !said.contains("backed"), "{said}");
+        }
+    }
 }

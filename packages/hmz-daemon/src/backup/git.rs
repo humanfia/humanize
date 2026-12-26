@@ -1,25 +1,26 @@
 //! The clone a target is committed in: this machine's alone, and fetched again where it is lost.
 
+use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use walkdir::WalkDir;
 
-use super::targets::{Target, plain};
+use super::targets::Target;
 use crate::places::Places;
+use crate::store::bundle::plain;
 use crate::store::epics::locks;
 use crate::store::running::{Ended, Program};
 
 /// How long one git command is given: a remote that does not answer is a backup that failed.
 const PATIENCE: Duration = Duration::from_secs(120);
 
-/// What a user's own configuration may say that a backup does not go by: hooks and signing,
-/// which may ask somebody something, and line endings, which would change what is kept.
-const OWN: [&str; 8] = [
-    "-c",
-    "core.hooksPath=/dev/null",
+/// What a user's own configuration may say that a backup does not go by: signing, which may ask
+/// somebody something, and line endings, which would change what is kept.
+const OWN: [&str; 6] = [
     "-c",
     "commit.gpgSign=false",
     "-c",
@@ -32,6 +33,8 @@ const OWN: [&str; 8] = [
 pub struct Clone {
     pub at: PathBuf,
     branch: String,
+    /// Where hooks are run from instead, where git would run those the repository holds.
+    hooks: Option<String>,
     _held: File,
 }
 
@@ -46,12 +49,14 @@ impl Clone {
             .open(kept.join(format!("{}.lock", target.name)))?;
         locks(&held, libc::LOCK_EX)?;
         unlocks(&at.join(".git"));
-        let clone = Self {
+        let mut clone = Self {
             at: at.canonicalize()?,
             branch: target.branch.clone(),
+            hooks: None,
             _held: held,
         };
         clone.git(&["init", "-q"])?;
+        clone.hooks = hooks(&clone.at)?;
         clone.git(&["config", "remote.origin.url", &target.url])?;
         let all = "+refs/heads/*:refs/remotes/origin/*";
         clone.git(&["config", "remote.origin.fetch", all])?;
@@ -106,7 +111,7 @@ impl Clone {
     }
 
     fn git(&self, said: &[&str]) -> io::Result<()> {
-        match gits(&self.at, said)? {
+        match self.runs(said)? {
             Ended::Done(..) => Ok(()),
             Ended::Failed(_, errors) => {
                 let why = plain(String::from_utf8_lossy(&errors).trim());
@@ -122,7 +127,18 @@ impl Clone {
 
     /// Whether git says yes to what is asked of it.
     fn goes(&self, said: &[&str]) -> io::Result<bool> {
-        Ok(matches!(gits(&self.at, said)?, Ended::Done(..)))
+        Ok(matches!(self.runs(said)?, Ended::Done(..)))
+    }
+
+    fn runs(&self, said: &[&str]) -> io::Result<Ended> {
+        // Any hook but those of a commit, which may refuse one or ask somebody something: what
+        // Git LFS keeps out of a commit is sent by the one it puts here for a push.
+        let hooks = if said[0] == "commit" {
+            Some("core.hooksPath=/dev/null")
+        } else {
+            self.hooks.as_deref()
+        };
+        gits(&self.at, hooks, said)
     }
 }
 
@@ -138,10 +154,36 @@ fn unlocks(git: &Path) {
     }
 }
 
-/// Runs git in a clone, which never asks anybody anything.
-fn gits(at: &Path, said: &[&str]) -> io::Result<Ended> {
+/// What keeps git from running the hooks a repository holds, where a user's configuration has it
+/// look for them among a repository's own files: whoever may push there would run what they like
+/// here. None where it looks elsewhere.
+fn hooks(clone: &Path) -> io::Result<Option<String>> {
+    let own = clone.join(".git");
+    let Ended::Done(said, _) = gits(clone, None, &["rev-parse", "--git-path", "hooks"])? else {
+        return Err(io::Error::other("git does not say where its hooks are"));
+    };
+    let said = said.strip_suffix(b"\n").unwrap_or(&said);
+    let mut at = clone.to_owned();
+    for one in Path::new(OsStr::from_bytes(said)).components() {
+        match one {
+            Component::ParentDir => {
+                at.pop();
+            }
+            Component::CurDir => {}
+            one => at.push(one),
+        }
+    }
+    let theirs = |at: &Path| at.starts_with(clone) && !at.starts_with(&own);
+    let there = at.canonicalize().is_ok_and(|at| theirs(&at));
+    let instead = || format!("core.hooksPath={}", own.join("hooks").display());
+    Ok((there || theirs(&at)).then(instead))
+}
+
+/// Runs git in a clone, its hooks where `hooks` says or else the user's git does, which never asks anybody anything.
+fn gits(at: &Path, hooks: Option<&str>, said: &[&str]) -> io::Result<Ended> {
     let mut git = Program::git(at)
         .args(OWN)
+        .args(hooks.map_or_else(Vec::new, |hooks| vec!["-c", hooks]))
         .args(said)
         .env("GIT_TERMINAL_PROMPT", "0");
     if std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() {
@@ -174,7 +216,7 @@ mod tests {
     }
 
     fn says(at: &Path, said: &[&str]) -> String {
-        match gits(at, said).unwrap() {
+        match gits(at, None, said).unwrap() {
             Ended::Done(said, _) => String::from_utf8(said).unwrap(),
             Ended::Failed(_, why) => panic!("{}", String::from_utf8_lossy(&why)),
         }
@@ -262,6 +304,110 @@ mod tests {
         let clone = Clone::of(&places, &target).unwrap();
         clone.sends("m/w/e", "manifest.json", "one").unwrap();
         assert_eq!(says(&kept, &["show", "kept:m/w/e/1.log"]), "a\r\n");
+    }
+
+    fn hook(within: &Path, name: &str, said: &str) {
+        std::fs::create_dir_all(within).unwrap();
+        let at = within.join(name);
+        std::fs::write(&at, format!("#!/bin/sh\n{said}\n")).unwrap();
+        let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(at, runs).unwrap();
+    }
+
+    /// REQ-DAEMON-037: what a filter of the user's keeps elsewhere, as Git LFS does, is sent by
+    /// the hook that filter puts in the clone.
+    #[test]
+    fn what_a_filter_keeps_elsewhere_is_sent() {
+        let root = tempfile::tempdir().unwrap();
+        let kept = root.path().join("kept.git");
+        std::fs::create_dir(&kept).unwrap();
+        says(&kept, &["init", "-q", "--bare"]);
+        let places = Places::under(root.path());
+        let clone = Clone::of(&places, &target(kept.to_str().unwrap())).unwrap();
+        clone.fetches().unwrap();
+        // As Git LFS does it: a pointer is committed, and a hook sends what it points to.
+        let large = root.path().join("large");
+        let sent = root.path().join("sent");
+        let filters = root.path().join("filter");
+        hook(
+            root.path(),
+            "filter",
+            &format!(
+                "cat > '{}'\nhooks=$(git rev-parse --git-path hooks)\nmkdir -p \"$hooks\"\n\
+                 printf '#!/bin/sh\\ncp %s %s\\n' '{}' '{}' > \"$hooks/pre-push\"\n\
+                 chmod +x \"$hooks/pre-push\"\necho pointer",
+                large.display(),
+                large.display(),
+                sent.display()
+            ),
+        );
+        let filters = filters.to_str().unwrap();
+        clone.git(&["config", "filter.own.clean", filters]).unwrap();
+        clone
+            .git(&["config", "filter.own.required", "true"])
+            .unwrap();
+        let attributes = clone.at.join(".git/info/attributes");
+        std::fs::create_dir_all(attributes.parent().unwrap()).unwrap();
+        std::fs::write(attributes, "*.log filter=own\n").unwrap();
+        let under = clone.at.join("m/w/e");
+        std::fs::create_dir_all(&under).unwrap();
+        std::fs::write(under.join("1.log"), "all of it").unwrap();
+        clone.sends("m/w/e", "manifest.json", "one").unwrap();
+        assert_eq!(says(&kept, &["show", "kept:m/w/e/1.log"]), "pointer\n");
+        assert_eq!(std::fs::read_to_string(sent).unwrap(), "all of it");
+    }
+
+    /// REQ-DAEMON-037: nothing a backup repository holds is run here, though the user's git
+    /// looks for hooks in the repository it is in.
+    #[test]
+    fn nothing_a_repository_holds_is_run() {
+        for kept_in in [".hooks", "./m/../.hooks", "link"] {
+            let root = tempfile::tempdir().unwrap();
+            let kept = root.path().join("kept.git");
+            std::fs::create_dir(&kept).unwrap();
+            says(&kept, &["init", "-q", "--bare"]);
+            let ran = root.path().join("ran");
+            let theirs = root.path().join("theirs");
+            std::fs::create_dir(&theirs).unwrap();
+            says(&theirs, &["init", "-q", "-b", "kept"]);
+            for name in [
+                "pre-push",
+                "post-checkout",
+                "post-index-change",
+                "reference-transaction",
+                "pre-commit",
+                "post-commit",
+            ] {
+                let says = format!("touch '{}'", ran.display());
+                hook(&theirs.join(".hooks"), name, &says);
+            }
+            std::os::unix::fs::symlink(".hooks", theirs.join("link")).unwrap();
+            std::fs::create_dir(theirs.join("m")).unwrap();
+            std::fs::write(theirs.join("m/x"), "").unwrap();
+            let own = ["-c", "user.name=a", "-c", "user.email=a@localhost"];
+            says(&theirs, &["add", "-A"]);
+            says(
+                &theirs,
+                &[&own[..], &["commit", "-q", "-m", "one"]].concat(),
+            );
+            says(&theirs, &["push", "-q", kept.to_str().unwrap(), "kept"]);
+
+            let places = Places::under(root.path());
+            let target = target(kept.to_str().unwrap());
+            let clone = Clone::of(&places, &target).unwrap();
+            clone.git(&["config", "core.hooksPath", kept_in]).unwrap();
+            drop(clone);
+            let clone = Clone::of(&places, &target).unwrap();
+            for round in ["one", "two"] {
+                clone.fetches().unwrap();
+                let under = clone.at.join("m/w/e");
+                std::fs::create_dir_all(&under).unwrap();
+                std::fs::write(under.join("1.log"), round).unwrap();
+                clone.sends("m/w/e", "manifest.json", round).unwrap();
+            }
+            assert!(clone.at.join(".hooks/pre-push").is_file());
+            assert!(!ran.exists(), "{kept_in}");
+        }
     }
 
     #[test]

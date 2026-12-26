@@ -82,12 +82,6 @@ fn target(said: &Value) -> Option<Target> {
     })
 }
 
-/// A text with whatever was signed into a URL in it taken out.
-pub fn plain(said: &str) -> String {
-    static SIGNED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"//[^/@]+@").expect("a pattern"));
-    SIGNED.replace_all(said, "//***@").into_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,14 +142,5 @@ mod tests {
         assert_eq!(defaults, ["b", "a"]);
         std::fs::write(places.settings_toml(), "backup = [").unwrap();
         assert_eq!(configured(&places), (Vec::new(), Vec::new()));
-    }
-
-    #[test]
-    fn what_is_signed_into_a_url_is_not_said() {
-        assert_eq!(
-            plain("fatal: https://me:t0ken@host/a and ssh://git@host/b"),
-            "fatal: https://***@host/a and ssh://***@host/b"
-        );
-        assert_eq!(plain("git@host:a"), "git@host:a");
     }
 }

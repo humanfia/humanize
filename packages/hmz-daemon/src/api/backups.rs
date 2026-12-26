@@ -9,8 +9,9 @@ use super::Ask;
 use super::files::aside;
 use super::runs::{Recorded, sentence};
 use super::workspace::resolved;
-use crate::backup::{Failed, Kept, plain};
+use crate::backup::{Failed, Kept};
 use crate::rpc::{RpcError, RpcResult};
+use crate::store::bundle::plain;
 use crate::store::epics::{RanIn, name_of};
 
 methods! {
@@ -18,7 +19,7 @@ methods! {
     "backups.pull" => pull,
 }
 
-/// Why a target did not do what was asked of it, with nothing signed into a URL.
+/// Why a target did not do what was asked of it, with no credential.
 fn failed(target: &str, why: &Failed) -> RpcError {
     match why {
         Failed::Refused(why) => RpcError::bad_request(sentence(&plain(why))),

@@ -10,8 +10,8 @@ mod staging;
 mod tests;
 
 pub use export::{Laying, bundle, laid_out};
-pub use import::{imported, placed};
-pub use scrub::REDACTED;
+pub use import::{imported, placed, whole};
+pub use scrub::{REDACTED, plain};
 pub use staging::Refused;
 
 /// What a bundle's name ends in.

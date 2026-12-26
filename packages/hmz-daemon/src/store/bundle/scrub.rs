@@ -168,7 +168,7 @@ impl Scrubber {
                 said = Cow::Owned(said.replace(&**one, REDACTED));
             }
         }
-        shaped(&said)
+        plain(&said)
     }
 }
 
@@ -212,8 +212,9 @@ fn spellings(value: &str) -> BTreeSet<String> {
     all
 }
 
-/// A text with whatever is shaped as a credential struck out.
-fn shaped(said: &str) -> String {
+/// A text with whatever is shaped as a credential struck out: whatever an answer or a record
+/// says that a program or a setting said first.
+pub fn plain(said: &str) -> String {
     let shapes = shapes();
     let instead = |found: &Captures<'_>| {
         let part = |name| found.name(name).map_or("", |one| one.as_str());
@@ -286,13 +287,37 @@ mod tests {
         Scrubber::striking(values, &read_by.iter().copied().collect())
     }
 
+    /// REQ-DAEMON-037: what is signed into a URL is not said, however it is.
+    #[test]
+    fn what_is_signed_into_a_url_is_not_said() {
+        for (said, struck) in [
+            (
+                "fatal: https://me:t0ken@host/a and ssh://git@host/b",
+                "fatal: https://[redacted]@host/a and ssh://[redacted]@host/b",
+            ),
+            (
+                "unable to access 'https://host/r.git?private_token=glpat-ABCDEFGHIJKLMNOP/'",
+                "unable to access 'https://host/r.git?private_token=[redacted]'",
+            ),
+            (
+                "remote: ghp_ABCDEFGHIJKLMNOP is revoked",
+                "remote: [redacted] is revoked",
+            ),
+            ("git@host:a", "git@host:a"),
+        ] {
+            assert_eq!(plain(said), struck);
+            // Said again of what was said already.
+            assert_eq!(plain(struck), struck);
+        }
+    }
+
     /// REQ-DAEMON-036: what Python struck out of the same texts, as JSON: a text, and it struck.
     #[test]
     fn every_shape_python_strikes_is_struck() {
         let mut checked = 0;
         for line in include_str!("scrub.jsonl").lines() {
             let [said, struck]: [String; 2] = serde_json::from_str(line).unwrap();
-            assert_eq!(shaped(&said), struck, "{said}");
+            assert_eq!(plain(&said), struck, "{said}");
             checked += 1;
         }
         assert!(checked >= 1000, "{checked}");
@@ -303,7 +328,7 @@ mod tests {
     fn a_value_json_names_is_struck_to_its_end() {
         let mut said = json!({"api_token": "ab\"cd\\", "n": "kept"}).to_string();
         for _ in 0..3 {
-            let struck = shaped(&said);
+            let struck = plain(&said);
             assert!(
                 !struck.contains("cd") && struck.contains("kept"),
                 "{struck}"
@@ -315,12 +340,12 @@ mod tests {
             assert_eq!(inner, json!({"api_token": REDACTED, "n": "kept"}));
             said = json!(said).to_string();
         }
-        assert_eq!(shaped(r#"{"token": "abc"}"#), r#"{"token": "abc"}"#);
+        assert_eq!(plain(r#"{"token": "abc"}"#), r#"{"token": "abc"}"#);
         assert_eq!(
-            shaped(r#"{"input_tokens": "12345"}"#),
+            plain(r#"{"input_tokens": "12345"}"#),
             r#"{"input_tokens": "12345"}"#
         );
-        assert_eq!(shaped(r#"{"token": "abcd"#), r#"{"token": "[redacted]"#);
+        assert_eq!(plain(r#"{"token": "abcd"#), r#"{"token": "[redacted]"#);
     }
 
     #[test]
@@ -329,7 +354,7 @@ mod tests {
             "\u{952e}sk-abcdefghijklmnop\u{662f}",
             "\u{952e}MY_TOKEN=abcdef",
         ] {
-            let struck = shaped(said);
+            let struck = plain(said);
             assert!(!struck.contains("abcdef"), "{struck}");
         }
     }

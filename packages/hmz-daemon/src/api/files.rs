@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use super::Ask;
 use crate::rpc::{RpcError, RpcResult};
+use crate::store::bundle::plain;
 use crate::store::files::{CHUNK, LARGEST};
 
 methods! {
@@ -18,7 +19,8 @@ pub async fn aside<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, RpcError> + Send + 'static,
 ) -> Result<T, RpcError> {
     let done = tokio::task::spawn_blocking(work).await;
-    done.unwrap_or_else(|why| Err(RpcError::internal(format!("{why}."))))
+    // Why a thread panicked may quote what it was working on.
+    done.unwrap_or_else(|why| Err(RpcError::internal(plain(&format!("{why}.")))))
 }
 
 /// A whole number a call says, or what it is where it says none: refused out of its range.
@@ -81,4 +83,16 @@ async fn close(ask: Ask) -> RpcResult {
         Ok(json!({}))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn what_a_panic_quotes_is_said_without_a_credential() {
+        let went = aside::<()>(|| panic!("no such thing: glpat-ABCDEFGHIJKLMNOP")).await;
+        let said = went.unwrap_err().message;
+        assert!(said.contains("no such thing: [redacted]"), "{said}");
+    }
 }

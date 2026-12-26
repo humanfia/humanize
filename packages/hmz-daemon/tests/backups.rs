@@ -193,3 +193,62 @@ fn a_backup_outlasts_whoever_asked_for_it() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// REQ-DAEMON-037: what is signed into a target's url, however it is, is in no record and no
+/// answer: of a backup that failed, of a target not reached, and of an epic pulled.
+#[test]
+fn nothing_signed_into_a_target_is_said() {
+    const TOKEN: &str = "glpat-ABCDEFGHIJKLMNOP";
+    let home = Home::new();
+    // Repositories git reaches as paths, and names as it was given them where they fail.
+    let kept = repository(&home, &format!("kept.git?private_token={TOKEN}"));
+    let gone = home.env.tmp.path().join("gone.git");
+    let gone = gone.display();
+    let lost = [
+        ("query", format!("{gone}?private_token={TOKEN}")),
+        ("minted", format!("{gone}/{TOKEN}")),
+        ("named", format!("{gone}/GIT_TOKEN=hunter2hunter2")),
+    ];
+    let mut said = target("own", &kept);
+    for (name, url) in &lost {
+        said += &target(name, Path::new(url));
+    }
+    home.settings(&said);
+    let epic = home.epic(ONE);
+    let home = home.started();
+    let mut client = home.client();
+    let plain = |said: &Value| {
+        let said = said.to_string();
+        assert!(!said.contains(TOKEN) && !said.contains("hunter2"), "{said}");
+        said
+    };
+    let names = ["own", "query", "minted", "named"];
+    client.does("runs.backup", json!({"name": ONE, "to": names}));
+    let went = backed(&epic, 4);
+    for one in &went {
+        let said = plain(one);
+        assert_eq!(one["ok"], one["to"] == "own", "{said}");
+        assert_eq!(said.contains("[redacted]"), one["to"] != "own", "{said}");
+    }
+    plain(&client.does("runs.get", json!({"name": ONE})));
+    plain(&client.does("runs.list", json!({})));
+    for (name, _) in &lost {
+        for (method, also) in [("backups.epics", None), ("backups.pull", Some("m/w/e"))] {
+            let mut asked = json!({"target": name});
+            if let Some(key) = also {
+                asked["key"] = json!(key);
+            }
+            let refused = client.call(method, asked);
+            assert_eq!(refused["error"]["code"], 502, "{refused}");
+            assert!(plain(&refused).contains("[redacted]"), "{refused}");
+        }
+    }
+    let held = client.does("backups.epics", json!({"target": "own"}));
+    let key = held["epics"][0]["key"].clone();
+    std::fs::remove_dir_all(&epic.at).unwrap();
+    client.does("backups.pull", json!({"target": "own", "key": key}));
+    let record = epic.record();
+    let last = record.last().unwrap();
+    assert_eq!(last["event"], "imported");
+    assert!(plain(last).contains("private_token=[redacted]"), "{last}");
+}

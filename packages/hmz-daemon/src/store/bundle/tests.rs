@@ -199,6 +199,135 @@ fn a_chat_kept_as_an_epic_is_a_chat() {
     assert!(matches!(again, Err(Refused::Here { .. })), "{again:?}");
 }
 
+/// An archive of one epic, whose manifest is told, with whatever `also` puts in after it.
+fn odd(here: &Here, manifest: &Value, also: impl FnOnce(&mut tar::Builder<Vec<u8>>)) -> PathBuf {
+    let mut tar = tar::Builder::new(Vec::new());
+    let record = lines(&[began(json!({}))]);
+    for (name, said) in [
+        ("1/epic.jsonl", record),
+        ("1/manifest.json", manifest.to_string()),
+    ] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(said.len() as u64);
+        tar.append_data(&mut header, name, said.as_bytes()).unwrap();
+    }
+    also(&mut tar);
+    let at = here.root.path().join("x.hmzepic");
+    let mut gzip = GzEncoder::new(fs::File::create(&at).unwrap(), Compression::fast());
+    std::io::Write::write_all(&mut gzip, &tar.into_inner().unwrap()).unwrap();
+    gzip.finish().unwrap();
+    at
+}
+
+/// What is said of a bundle that is refused, and leaves nothing.
+fn refused(here: &Here, archive: &std::path::Path) -> String {
+    let went = imported(&here.places, archive);
+    let Err(Refused::Bad(why)) = went else {
+        panic!("{went:?}");
+    };
+    assert_eq!(here.kept(), Vec::<String>::new());
+    why
+}
+
+/// REQ-DAEMON-036: a member with holes in it, which may say it is longer than any disk, is not
+/// read, wherever it would land.
+#[test]
+fn a_member_with_holes_refuses_a_bundle() {
+    let digest = "a".repeat(64);
+    for name in ["1/sessions/a/x".to_owned(), format!("1/artifacts/{digest}")] {
+        let here = here();
+        // Little enough of nothing for a machine to live through where it is read after all.
+        let hole: u64 = 4 << 30;
+        let archive = odd(&here, &json!({}), |tar| {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(EntryType::GNUSparse);
+            header.set_path(&name).unwrap();
+            header.set_size(512);
+            let gnu = header.as_gnu_mut().unwrap();
+            let number = |held: &mut [u8; 12], said: u64| {
+                held.fill(0);
+                held[0] = 0x80;
+                held[4..].copy_from_slice(&said.to_be_bytes());
+            };
+            number(&mut gnu.sparse[0].offset, hole);
+            number(&mut gnu.sparse[0].numbytes, 512);
+            number(&mut gnu.realsize, hole + 512);
+            header.set_cksum();
+            tar.append(&header, &[1; 512][..]).unwrap();
+        });
+        let why = refused(&here, &archive);
+        assert!(why.contains(&name), "{why}");
+    }
+    // The same as pax says it, which would be put in place as its map and not as itself.
+    let here = here();
+    let archive = odd(&here, &json!({}), |tar| {
+        let said = [("GNU.sparse.major", &b"1"[..]), ("GNU.sparse.minor", b"0")];
+        tar.append_pax_extensions(said).unwrap();
+        let mut header = tar::Header::new_gnu();
+        header.set_size(4);
+        tar.append_data(&mut header, "1/sessions/a/x", &b"1\n0\n"[..])
+            .unwrap();
+    });
+    let why = refused(&here, &archive);
+    assert!(why.contains("1/sessions/a/x"), "{why}");
+}
+
+/// REQ-DAEMON-036: an artifact is of the size the manifest says before a byte of it is read,
+/// and of the bytes it says before anything is written.
+#[test]
+fn an_artifact_is_what_the_manifest_says() {
+    use sha2::{Digest, Sha256};
+
+    let digest = hex::encode(Sha256::digest(b"made"));
+    let told = |size: usize| {
+        let one = json!({"name": "a", "digest": digest, "size": size, "names": ["a"]});
+        json!({"artifacts": {"records": [one], "carried": [one]}})
+    };
+    let brings = |size: usize, bytes: &[u8]| {
+        let here = here();
+        let archive = odd(&here, &told(size), |tar| {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(bytes.len() as u64);
+            let name = format!("1/artifacts/{digest}");
+            tar.append_data(&mut header, name, bytes).unwrap();
+        });
+        (here, archive)
+    };
+    let (here, archive) = brings(4, b"made longer");
+    assert!(refused(&here, &archive).ends_with("is not the size it recorded"));
+    let (here, archive) = brings(4, b"mad!");
+    assert!(refused(&here, &archive).ends_with("is not the bytes it recorded"));
+    let (here, archive) = brings(4, b"made");
+    let at = imported(&here.places, &archive).unwrap();
+    assert_eq!(
+        fs::read(at.join("artifacts").join(&digest)).unwrap(),
+        b"made"
+    );
+}
+
+/// REQ-DAEMON-036: what comes before a member, its name and what is said of it, is held in
+/// memory, and so is not as long as whoever sent it likes.
+#[test]
+fn what_is_said_of_a_member_is_no_longer_than_a_name() {
+    for kind in [EntryType::GNULongName, EntryType::XHeader] {
+        let here = here();
+        let archive = odd(&here, &json!({}), |tar| {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(kind);
+            header.set_path("x").unwrap();
+            header.set_size(64 << 20);
+            header.set_cksum();
+            let long = std::io::Read::take(std::io::repeat(b'a'), 64 << 20);
+            tar.append(&header, long).unwrap();
+            let mut header = tar::Header::new_gnu();
+            header.set_size(0);
+            tar.append_data(&mut header, "1/a", &b""[..]).unwrap();
+        });
+        let why = refused(&here, &archive);
+        assert!(why.contains("more is said of a member"), "{why}");
+    }
+}
+
 /// REQ-DAEMON-037: a repository whose epic holds a link, or artifacts, is read no further.
 #[test]
 fn what_a_repository_holds_is_checked_as_a_bundle_is() {

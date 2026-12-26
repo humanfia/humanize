@@ -1,15 +1,15 @@
 //! What a target holds, and an epic of it brought in here.
 
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
 use super::git::Clone;
-use super::{Backups, Target, configured, plain};
+use super::{Backups, Target, configured};
 use crate::epic::{CHATTED, JOURNAL, MANIFEST, chatted, loads, strerror, text};
 use crate::store::beneath;
-use crate::store::bundle::placed;
+use crate::store::bundle::{placed, plain, whole};
 use crate::store::epics::name_of;
 
 /// Why a target could not be asked, or what it was asked for is not to be had.
@@ -125,7 +125,7 @@ impl Backups {
         if !clone.holds(key) || !(recorded(JOURNAL) || recorded(CHATTED)) {
             return Err(Failed::Refused(format!("{name} holds no epic at {key}")));
         }
-        // Said with nothing signed into it: whoever reads the epic reads this.
+        // Said with no credential in it: whoever reads the epic reads this.
         let origin = format!("{key} on {name} ({})", plain(&target.url));
         placed(&self.places, &epic, &origin).map_err(|why| Failed::Refused(why.to_string()))
     }
@@ -146,19 +146,12 @@ fn within(at: &Path) -> Vec<PathBuf> {
 
 /// One epic of a clone, or None for a directory that is none.
 fn stored(at: &Path) -> Option<Stored> {
-    let read = |name: &str| {
-        let mut said = Vec::new();
-        beneath::opened(&at.join(name))
-            .ok()?
-            .read_to_end(&mut said)
-            .ok()?;
-        Some(said)
-    };
-    if read(JOURNAL).is_none() {
-        read(CHATTED)?;
+    let opened = |name: &str| beneath::opened(&at.join(name)).ok();
+    if opened(JOURNAL).is_none() {
+        opened(CHATTED)?;
     }
     let chat = chatted(at);
-    let manifest = loads(&read(MANIFEST)?).filter(Value::is_object)?;
+    let manifest = loads(&whole(opened(MANIFEST)?, MANIFEST).ok()?).filter(Value::is_object)?;
     let (run, ran_in) = (&manifest["run"], &manifest["workspace"]);
     let of = |said: &Value, name: &str| text(said.get(name));
     let ended = of(run, "ended");

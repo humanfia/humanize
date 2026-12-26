@@ -1,11 +1,13 @@
 //! A bundle read back in, or an epic laid out as one, every member of it checked before
 //! anything is written.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use flate2::read::MultiGzDecoder;
@@ -22,6 +24,9 @@ use crate::store::epics::{Kind, name_of};
 /// The most of a manifest, and of a record, that is read of an archive somebody sent.
 const MANIFEST_MOST: u64 = 64 << 20;
 const RECORD_MOST: u64 = 512 << 20;
+/// The most of an archive that is read before a member's own bytes: its header, a name too long
+/// for that, and whatever else is said of it.
+const SAID_MOST: u64 = 1 << 20;
 
 /// Reads one bundle in as an epic of the workspace it says it ran in: where it is now.
 pub fn imported(places_: &Places, archive: &Path) -> Result<PathBuf, Refused> {
@@ -76,7 +81,10 @@ pub fn placed(places_: &Places, epic: &Path, origin: &str) -> Result<PathBuf, Re
         ));
     }
     one(origin, &members, record).map_err(Refused::Bad)?;
-    let read = |name: &str| std::fs::read(epic.join(name)).map_err(bad);
+    let read = |name: &str| {
+        let read = File::open(epic.join(name)).and_then(|one| whole(one, name));
+        read.map_err(bad)
+    };
     let arriving = Arriving {
         name: &name,
         manifest: &read(MANIFEST)?,
@@ -113,19 +121,83 @@ struct Opened {
     record: Vec<u8>,
 }
 
-/// What an archive holds that lands where artifacts are kept: its name, size and digest.
+/// What an archive holds that lands where artifacts are kept: its name, where, and its size.
 struct Blob {
     named: String,
     lands: String,
     size: u64,
-    digest: String,
 }
 
-type Archive = tar::Archive<MultiGzDecoder<BufReader<File>>>;
+/// What is read of an archive, for so many bytes more at most.
+struct Metered {
+    reading: MultiGzDecoder<BufReader<File>>,
+    left: Rc<Cell<u64>>,
+}
 
-fn opened(archive: &Path) -> io::Result<Archive> {
-    let reading = BufReader::new(File::open(archive)?);
-    Ok(tar::Archive::new(MultiGzDecoder::new(reading)))
+impl Read for Metered {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        let left = self.left.get();
+        if left == 0 {
+            return Err(io::Error::other(
+                "more is said of a member than of any file",
+            ));
+        }
+        let most = into.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+        let read = self.reading.read(&mut into[..most])?;
+        self.left.set(left - read as u64);
+        Ok(read)
+    }
+}
+
+type Entry<'a> = tar::Entry<'a, Metered>;
+
+/// Visits every member of an archive, to the end of what holds it, which says whether it is as
+/// it was written.
+///
+/// One with holes in it is refused where it is met: neither daemon writes one, and it may say
+/// it is longer than any disk while it takes nothing here.
+fn each<E>(
+    archive: &Path,
+    bad: impl Fn(io::Error) -> E,
+    mut visit: impl FnMut(&mut Entry<'_>, String, Member) -> Result<(), E>,
+) -> Result<(), E> {
+    let left = Rc::new(Cell::new(u64::MAX));
+    let reading = BufReader::new(File::open(archive).map_err(&bad)?);
+    let mut reading = tar::Archive::new(Metered {
+        reading: MultiGzDecoder::new(reading),
+        left: left.clone(),
+    });
+    let mut entries = reading.entries().map_err(&bad)?;
+    loop {
+        // Held in memory by what reads it.
+        left.set(SAID_MOST);
+        let Some(entry) = entries.next() else { break };
+        left.set(u64::MAX);
+        let mut entry = entry.map_err(&bad)?;
+        let (named, kind) = member(&mut entry).map_err(&bad)?;
+        visit(&mut entry, named, kind)?;
+        io::copy(&mut entry, &mut io::sink()).map_err(&bad)?;
+    }
+    left.set(u64::MAX);
+    io::copy(&mut reading.into_inner(), &mut io::sink()).map_err(&bad)?;
+    Ok(())
+}
+
+/// Reads the manifest or the record of an epic, whichever `what` is, into memory: no more of it
+/// than one is ever long.
+pub fn whole(from: impl Read, what: &str) -> io::Result<Vec<u8>> {
+    let most = if what == MANIFEST {
+        MANIFEST_MOST
+    } else {
+        RECORD_MOST
+    };
+    let mut said = Vec::new();
+    from.take(most + 1).read_to_end(&mut said)?;
+    if said.len() as u64 > most {
+        let why = format!("its {what} is larger than a run's");
+        return Err(io::Error::other(why));
+    }
+    Ok(said)
 }
 
 /// Where a member lands, whatever its name repeats or says of where it is already.
@@ -139,17 +211,32 @@ fn lands(name: &str) -> String {
     first.into_iter().chain(parts).collect::<Vec<_>>().join("/")
 }
 
-fn member<R: Read>(entry: &tar::Entry<'_, R>) -> io::Result<(String, Member)> {
+fn member(entry: &mut Entry<'_>) -> io::Result<(String, Member)> {
     let named = String::from_utf8(entry.path_bytes().into_owned())
         .map_err(|_| io::Error::other("a name in it is no text"))?;
-    let kind = match entry.header().entry_type() {
+    let kind = entry.header().entry_type();
+    let mut holes = kind == EntryType::GNUSparse;
+    for one in entry.pax_extensions()?.into_iter().flatten() {
+        holes |= one?.key_bytes().starts_with(b"GNU.sparse.");
+    }
+    if holes {
+        return Err(io::Error::other(format!("{named} has holes in it")));
+    }
+    let kind = match kind {
         // As archives named a directory before there was a type for one.
         EntryType::Regular if named.ends_with('/') => Member::Directory,
-        EntryType::Regular | EntryType::Continuous | EntryType::GNUSparse => Member::File,
+        EntryType::Regular | EntryType::Continuous => Member::File,
         EntryType::Directory => Member::Directory,
         _ => Member::Other,
     };
     Ok((named, kind))
+}
+
+/// Under what name in an epic's artifacts a member lands, or None for one that does not.
+fn artifact(at: &str, kind: Member) -> Option<&str> {
+    let within = at.split_once('/').map_or("", |(_, within)| within);
+    let (top, name) = within.split_once('/').unwrap_or((within, ""));
+    (kind == Member::File && top.to_lowercase() == ARTIFACTS).then_some(name)
 }
 
 impl Opened {
@@ -158,50 +245,42 @@ impl Opened {
         let mut members = Vec::new();
         let (mut manifest, mut record) = (Vec::new(), Vec::new());
         let mut blobs = Vec::new();
-        let mut reading = opened(archive).map_err(bad)?;
-        for entry in reading.entries().map_err(bad)? {
-            let mut entry = entry.map_err(bad)?;
-            let (named, kind) = member(&entry).map_err(bad)?;
+        each(archive, bad, |entry, named, kind| {
             let at = lands(&named);
-            let mut parts = at.split('/').skip(1);
-            let top = parts.next().unwrap_or("");
-            let deep = parts.clone().next().is_some();
-            if kind == Member::File && !deep && [MANIFEST, JOURNAL].contains(&top) {
-                let most = if top == MANIFEST {
-                    MANIFEST_MOST
-                } else {
-                    RECORD_MOST
-                };
-                let mut said = Vec::new();
-                (&mut entry)
-                    .take(most + 1)
-                    .read_to_end(&mut said)
-                    .map_err(bad)?;
-                if said.len() as u64 > most {
-                    return Err(format!("{source} holds a {top} larger than a run's"));
-                }
-                // Of two, the one that lands last is what stays.
-                *(if top == MANIFEST {
-                    &mut manifest
-                } else {
-                    &mut record
-                }) = said;
-            } else if kind == Member::File && top.to_lowercase() == ARTIFACTS {
-                let (size, digest) = hashed(&mut entry).map_err(bad)?;
+            if let Some(digest) = artifact(&at, kind) {
                 blobs.push(Blob {
                     named,
-                    lands: parts.collect::<Vec<_>>().join("/"),
-                    size,
-                    digest,
+                    lands: digest.to_owned(),
+                    size: entry.size(),
                 });
+            } else if kind == Member::File {
+                // Of two, the one that lands last is what stays.
+                match at.split_once('/') {
+                    Some((_, MANIFEST)) => manifest = whole(entry, MANIFEST).map_err(bad)?,
+                    Some((_, JOURNAL)) => record = whole(entry, JOURNAL).map_err(bad)?,
+                    _ => {}
+                }
             }
             members.push((at, kind));
-        }
-        // To the end of what holds it, which says whether it is as it was written.
-        let mut rest = reading.into_inner();
-        io::copy(&mut rest, &mut io::sink()).map_err(bad)?;
+            Ok(())
+        })?;
         let name = one(source, &members, JOURNAL)?;
         artifacts(&name, &manifest, &blobs)?;
+        if !blobs.is_empty() {
+            each(archive, bad, |entry, named, kind| {
+                let at = lands(&named);
+                let Some(digest) = artifact(&at, kind) else {
+                    return Ok(());
+                };
+                // Of the size the manifest says, and so of one a run may keep.
+                let (_, holds) = hashed(entry.take(MOST_BYTES)).map_err(bad)?;
+                if holds == digest {
+                    return Ok(());
+                }
+                let why = format!("{name}'s artifact {digest} is not the bytes it recorded");
+                Err(why)
+            })?;
+        }
         Ok(Self {
             name,
             manifest,
@@ -210,8 +289,8 @@ impl Opened {
     }
 }
 
-/// Checks that the bytes that land as artifacts are those the manifest says are carried, each
-/// once, at the size and digest its records say.
+/// Checks that what lands as artifacts is what the manifest says is carried, each once and at the
+/// size its records say, none of it read.
 fn artifacts(name: &str, manifest: &[u8], blobs: &[Blob]) -> Result<(), String> {
     let carried = carried(manifest)?;
     let mut found = HashSet::new();
@@ -232,11 +311,6 @@ fn artifacts(name: &str, manifest: &[u8], blobs: &[Blob]) -> Result<(), String> 
         if *size != one.size {
             return Err(format!(
                 "{name}'s artifact {digest} is not the size it recorded"
-            ));
-        }
-        if one.digest != digest {
-            return Err(format!(
-                "{name}'s artifact {digest} is not the bytes it recorded"
             ));
         }
     }
@@ -333,41 +407,43 @@ fn carried(manifest: &[u8]) -> Result<HashMap<String, u64>, String> {
 /// Writes every member of an archive, checked already, under a directory nothing else is in.
 fn extracts(archive: &Path, into: &Path) -> io::Result<()> {
     let odd = || io::Error::other("it is not what it was as it was checked");
-    for entry in opened(archive)?.entries()? {
-        let mut entry = entry?;
-        let (named, kind) = member(&entry)?;
-        let name = lands(&named);
-        if name.is_empty() || name.starts_with('/') || name.split('/').any(|one| one == "..") {
-            return Err(odd());
-        }
-        let at = into.join(name);
-        match kind {
-            Member::Other => return Err(odd()),
-            Member::Directory => std::fs::create_dir_all(&at)?,
-            Member::File => {
-                std::fs::create_dir_all(at.parent().ok_or_else(odd)?)?;
-                match std::fs::remove_file(&at) {
-                    Err(why) if why.kind() != ErrorKind::NotFound => return Err(why),
-                    _ => {}
-                }
-                let mut file = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .mode(0o600)
-                    .open(&at)?;
-                io::copy(&mut entry, &mut file)?;
-                file.flush()?;
-                // Written by its owner alone, and run by nobody it was not run by.
-                let mode = entry.header().mode().unwrap_or(0o600);
-                let runs = if mode & 0o100 == 0 { 0o644 } else { 0o755 };
-                let mode = mode & runs | 0o600;
-                file.set_permissions(std::fs::Permissions::from_mode(mode))?;
-                let when = entry.header().mtime().unwrap_or(0);
-                if let Some(when) = UNIX_EPOCH.checked_add(Duration::from_secs(when)) {
-                    let _ = file.set_modified(when);
+    each(
+        archive,
+        |why| why,
+        |entry, named, kind| {
+            let name = lands(&named);
+            if name.is_empty() || name.starts_with('/') || name.split('/').any(|one| one == "..") {
+                return Err(odd());
+            }
+            let at = into.join(name);
+            match kind {
+                Member::Other => return Err(odd()),
+                Member::Directory => std::fs::create_dir_all(&at)?,
+                Member::File => {
+                    std::fs::create_dir_all(at.parent().ok_or_else(odd)?)?;
+                    match std::fs::remove_file(&at) {
+                        Err(why) if why.kind() != ErrorKind::NotFound => return Err(why),
+                        _ => {}
+                    }
+                    let mut file = OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .mode(0o600)
+                        .open(&at)?;
+                    io::copy(entry, &mut file)?;
+                    file.flush()?;
+                    // Written by its owner alone, and run by nobody it was not run by.
+                    let mode = entry.header().mode().unwrap_or(0o600);
+                    let runs = if mode & 0o100 == 0 { 0o644 } else { 0o755 };
+                    let mode = mode & runs | 0o600;
+                    file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+                    let when = entry.header().mtime().unwrap_or(0);
+                    if let Some(when) = UNIX_EPOCH.checked_add(Duration::from_secs(when)) {
+                        let _ = file.set_modified(when);
+                    }
                 }
             }
-        }
-    }
-    Ok(())
+            Ok(())
+        },
+    )
 }
