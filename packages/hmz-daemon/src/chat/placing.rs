@@ -19,20 +19,25 @@ const LOCAL: &str = "local";
 
 /// An environment, read and checked against the drivers installed and the machines saved.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Place(EnvSpec);
+pub struct Place {
+    spec: EnvSpec,
+    /// Whether it is a directory worked in without a driver: its driver is Humanize's own `local`,
+    /// and not another package of that name, whose machines are wherever it has them.
+    is_here: bool,
+}
 
 impl Place {
     pub fn spelled(&self) -> String {
-        place(&self.0.driver, &self.0.provider, &self.0.workdir)
+        place(&self.spec.driver, &self.spec.provider, &self.spec.workdir)
     }
 
     /// The directory of this machine it is, where it is one and can be told which.
     pub fn here(&self) -> Option<PathBuf> {
-        if self.0.driver != LOCAL {
+        if !self.is_here {
             return None;
         }
-        let Some(within) = self.0.workdir.strip_prefix('~') else {
-            return Some(self.0.workdir.clone().into());
+        let Some(within) = self.spec.workdir.strip_prefix('~') else {
+            return Some(self.spec.workdir.clone().into());
         };
         if !within.is_empty() && !within.starts_with('/') {
             return None;
@@ -43,25 +48,25 @@ impl Place {
 
     /// Whether it may be `/` where it is: said so, or known only once it is opened.
     pub fn rooted(&self, places: &Places) -> bool {
-        let own = discover_plugins(places, Kind::Env).remove(&self.0.driver);
+        let own = discover_plugins(places, Kind::Env).remove(&self.spec.driver);
         let own = own.is_some_and(|one| one.origin == "builtin");
-        !own || rooted(&self.0.workdir)
+        !own || rooted(&self.spec.workdir)
     }
 
     /// Its directory, as it was said.
     pub fn workdir(&self) -> &str {
-        &self.0.workdir
+        &self.spec.workdir
     }
 
     /// The machine it is on, without where on it.
     pub fn runtime(&self) -> String {
-        runtime(&self.0.driver, &self.0.provider)
+        runtime(&self.spec.driver, &self.spec.provider)
     }
 
     /// Whether the driver of its machine says its machines cannot fence, asked before any is
     /// brought up; None where it does not say, as Humanize's own do not.
     pub async fn unfenced(&self, places: &Places, envs: &dyn Envs) -> Option<bool> {
-        let (driver, name) = (&self.0.driver, &self.0.provider);
+        let (driver, name) = (&self.spec.driver, &self.spec.provider);
         let own = discover_plugins(places, Kind::Env).remove(driver);
         // The settings of a machine named by its address are read only as it is opened.
         if own.is_none_or(|one| one.origin == "builtin") || name.starts_with('[') {
@@ -79,15 +84,20 @@ impl Place {
     /// Reads one, refused in the words `-e` refuses it with.
     pub fn read(places: &Places, said: &str) -> Result<Self, String> {
         let read = read_env(places, "workspace", said.trim());
-        read.map(|(spec, _)| Self(spec)).map_err(|why| why.message)
+        let (spec, _) = read.map_err(|why| why.message)?;
+        let is_here = spec.driver == LOCAL && {
+            let found = discover_plugins(places, Kind::Env).remove(LOCAL);
+            found.is_none_or(|one| one.origin == "builtin")
+        };
+        Ok(Self { spec, is_here })
     }
 
     /// Opens it: refused where it cannot be reached, or is not there.
     pub async fn open(&self, envs: &dyn Envs) -> Result<std::sync::Arc<dyn EnvDriver>, Failure> {
         match self.here() {
             Some(at) if at.is_absolute() => envs.local(&at).await,
-            None if self.0.driver == LOCAL => {
-                let named = &self.0.workdir;
+            None if self.is_here => {
+                let named = &self.spec.workdir;
                 let why = format!("{named} is in the home of another user; write its whole path");
                 Err(Failure::refused(400, why))
             }

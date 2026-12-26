@@ -32,6 +32,12 @@ fn said(command: &str, ran: Result<Ran, Failure>, held: bool) -> Ran {
     }
 }
 
+/// Whether an environment is a directory of this machine: its driver's name alone does not say, as
+/// another package may be `local`.
+fn is_here(local: &Arc<dyn EnvDriver>) -> bool {
+    local.driver() == LOCAL && local.placement().wire.anchor.is_none()
+}
+
 /// What a command that nothing would hold is said as.
 pub fn unheld(command: &str, why: Failure) -> Ran {
     said(command, Err(why), true)
@@ -55,7 +61,7 @@ pub async fn runs(
         }
         Ok(Some(fence)) => {
             let ran = match controller {
-                Some(_) if local.driver() != LOCAL => {
+                Some(_) if !is_here(local) => {
                     Err("it works on another machine, where nothing here can hold it")
                 }
                 Some(controller) => Ok(controller),
@@ -183,7 +189,8 @@ mod tests {
         for (fence, driver, is_controlled, why) in [
             (Err(unsaid), LOCAL, true, "what holds it cannot be said"),
             (Ok(Some(fence())), LOCAL, false, "no controller"),
-            (Ok(Some(fence())), "ssh", true, "on another machine"),
+            (Ok(Some(fence())), "ssh@far", true, "on another machine"),
+            (Ok(Some(fence())), "local@far", true, "on another machine"),
         ] {
             let (ran, here, asked) = taken(fence, driver, is_controlled).await;
             assert_eq!((ran.status, &*ran.stdout), (126, ""), "{why}");
@@ -198,7 +205,7 @@ mod tests {
     /// environment itself run it, wherever that is.
     #[tokio::test]
     async fn a_command_of_an_assistant_held_to_nothing_is_run_where_it_works() {
-        for driver in [LOCAL, "ssh"] {
+        for driver in [LOCAL, "ssh@far", "local@far"] {
             let (ran, here, asked) = taken(Ok(None), driver, true).await;
             assert_eq!((ran.status, &*ran.stdout), (0, "here\n"));
             assert_eq!(here, ["ls"]);

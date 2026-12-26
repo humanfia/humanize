@@ -1492,6 +1492,37 @@ fn req_daemon_016_a_machine_that_cannot_fence_holds_no_permission() {
     assert!(opened());
 }
 
+/// REQ-DAEMON-012: a chat in `local/<directory>` works on a machine of whichever package is `local`,
+/// as an epic does, and not in that directory here behind the back of another's.
+#[test]
+fn req_daemon_012_a_chat_is_opened_by_whichever_package_is_local() {
+    let home = Home::new();
+    let from = common::double("env");
+    let at = home.env.data.join("hmz/envdrivers/local");
+    std::fs::create_dir_all(&at).unwrap();
+    for name in ["env_driver.py", "env_exec.py"] {
+        std::fs::copy(from.join(name), at.join(name)).unwrap();
+    }
+    let manifest = std::fs::read_to_string(from.join("hmz.toml")).unwrap();
+    let manifest = manifest.replace("id = \"double\"", "id = \"local\"");
+    std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+    let there = home.env.workspace.join("there");
+    std::fs::create_dir(&there).unwrap();
+    let mut chat = Chat::with(
+        &home,
+        json!({
+            "workspace": home.workspace(), "agent": "talker/m:high", "task": "echo one",
+            "env": format!("local{}", there.display()), "permission": "danger-full-access",
+        }),
+    );
+    assert_eq!(chat.between(), "one");
+    let heard = std::fs::read_to_string(at.join("heard.jsonl")).unwrap_or_default();
+    assert!(
+        heard.contains("env.open"),
+        "it was asked for no machine: {heard}"
+    );
+}
+
 /// REQ-DAEMON-001: an account nobody saved is no account to carry a chat on as.
 #[test]
 fn req_daemon_001_an_account_nobody_saved_is_refused() {
