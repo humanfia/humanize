@@ -142,6 +142,7 @@ jobs:
               - *unit
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - packages/hmz-sdk-python/tests/unit/**
+              - protocol/daemon/openrpc.json
               - tests/support/core/doubles_trust.py
               - tests/support/core/memory.py
             unit-hmz-tui:
