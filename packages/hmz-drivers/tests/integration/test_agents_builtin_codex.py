@@ -2467,7 +2467,7 @@ def test_live_model_checks_prompts_and_goals_but_not_settings(
     session = _agent(effort="high").new(tmp_path)
     assert "gpt-y" in _native(session, "/model gpt-y")
     session("inherited")
-    with pytest.raises(Failed, match="check again"):
+    with pytest.raises(Failed, match="Refresh models"):
         list(session.stream("too-high", effort="high"))
     with pytest.raises(Failed) as raised:
         session.pursue("goal-too-high", effort="high")
