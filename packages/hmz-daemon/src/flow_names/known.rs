@@ -13,7 +13,7 @@ use crate::accounts::known::Known as Harnesses;
 use crate::nous::book::Book;
 use crate::nous::routes::entry;
 use crate::places::Places;
-use crate::plugins::{Kind, discover_plugins, load_manifest};
+use crate::plugins::{Kind, discover_plugins, lacks, load_manifest};
 use crate::store::settings::{effective_machines, read_settings_json};
 
 /// The harness of a CLI somebody added, which is driven over this protocol.
@@ -45,7 +45,8 @@ pub trait Known: Send + Sync {
     fn nous(&self, name: &str) -> Result<String, String>;
     /// The env drivers there are, by id.
     fn drivers(&self) -> BTreeMap<String, Driver>;
-    /// How to install the driver of a name that is only a workspace's source, where one is.
+    /// How to install the driver of a name that is only a workspace's source, where one is, or why
+    /// one of Humanize's own is not here.
     fn uninstalled(&self, kind: Kind, name: &str) -> Option<String>;
     /// The entry of a machine saved for a driver, whatever it holds.
     fn saved(&self, driver: &str, name: &str) -> Option<Value>;
@@ -94,14 +95,20 @@ impl Known for Here {
                 harness: id,
             }));
         }
-        let added = self.added(name).transpose()?;
-        Ok(added.map(|()| Cli {
-            name: name.to_owned(),
-            harness: ACP.to_owned(),
-        }))
+        if self.added(name).transpose()?.is_some() {
+            return Ok(Some(Cli {
+                name: name.to_owned(),
+                harness: ACP.to_owned(),
+            }));
+        }
+        lacks(Kind::Harness, name).map_or(Ok(None), Err)
     }
 
     fn nous(&self, name: &str) -> Result<String, String> {
+        // One of Humanize's own that is not here is a harness's name all the same.
+        if let Some(why) = lacks(Kind::Harness, name) {
+            return Err(why);
+        }
         let known = Harnesses::read(&self.places);
         entry(&Book::read(&self.settings, &known), &known, name)
     }
@@ -121,6 +128,9 @@ impl Known for Here {
     }
 
     fn uninstalled(&self, kind: Kind, name: &str) -> Option<String> {
+        if let Some(why) = lacks(kind, name) {
+            return Some(why);
+        }
         let (directory, short) = match kind {
             Kind::Env => ("envdrivers", "env"),
             Kind::Harness => ("harnessdrivers", "harness"),

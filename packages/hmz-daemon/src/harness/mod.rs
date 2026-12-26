@@ -29,7 +29,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::places::Places;
-use crate::plugins::{DiscoveredPlugin, Kind, find_plugin};
+use crate::plugins::{DiscoveredPlugin, Kind, find_plugin, lacks};
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::seam::reach::{
@@ -55,7 +55,7 @@ fn finds(places: &Places, name: &str) -> Result<Option<Found>, String> {
         return Ok(Some((plugin, None, harness)));
     }
     let Some(command) = added::added(places, name)? else {
-        return Ok(None);
+        return lacks(Kind::Harness, name).map_or(Ok(None), Err);
     };
     let plugin = find_plugin(places, Kind::Harness, added::DRIVER);
     let none = || format!("no harness driver named {} runs {name}", added::DRIVER);

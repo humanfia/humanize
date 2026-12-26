@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use crate::places::Places;
-use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins};
+use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, lacks};
 use crate::store::settings;
 
 /// How a harness is reached.
@@ -73,6 +73,14 @@ impl Known {
     pub fn named(&self, name: &str) -> Option<&Harness> {
         let own = self.0.iter().find(|one| one.id == name);
         own.or_else(|| self.0.iter().find(|one| one.answers_to(name)))
+    }
+
+    /// Whether there is a harness of a name, or why there is not where one is Humanize's own.
+    pub fn there(&self, name: &str) -> Result<bool, String> {
+        match self.named(name) {
+            Some(_) => Ok(true),
+            None => lacks(Kind::Harness, name).map_or(Ok(false), Err),
+        }
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Harness> {

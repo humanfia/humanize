@@ -36,13 +36,16 @@ impl Profiles {
 
 /// The concrete nous a turn at `name` is first taken at, by the first of every node.
 pub fn entry(book: &Book, known: &Known, name: &str) -> Result<String, String> {
-    let unwritten = || format!("{} is no nous written down", quoted(name));
+    let unwritten = |at: &str| {
+        let none = || format!("{} is no nous written down", quoted(name));
+        book.lacks(known, at).unwrap_or_else(none)
+    };
     let mut seen = HashSet::new();
     let mut at = reads(known, name).unwrap_or_else(|| name.to_owned());
     while !at.contains('/') {
-        let graph = book.ruled(&at).graph.ok_or_else(unwritten)?;
-        if !seen.insert(at) {
-            return Err(unwritten());
+        let graph = book.ruled(&at).graph.ok_or_else(|| unwritten(&at))?;
+        if !seen.insert(at.clone()) {
+            return Err(unwritten(&at));
         }
         let first = graph.node(&graph.start);
         let first = first.and_then(|one| one.names().first().map(|one| (*one).to_owned()));
@@ -60,7 +63,7 @@ pub fn starts(places: &Places, said: &str) -> Result<(String, Spec), String> {
     let known = Known::of(places, &settings);
     let name = said.trim();
     let first = entry(&Book::read(&settings, &known), &known, name)?;
-    let read = Spec::read(&first, &|harness| Ok(known.named(harness).is_some()))?;
+    let read = Spec::read(&first, &|harness| known.there(harness))?;
     Ok((name.to_owned(), read))
 }
 

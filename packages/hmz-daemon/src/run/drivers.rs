@@ -12,7 +12,7 @@ use crate::flow_names::known::taken;
 use crate::placement::Machine;
 use crate::places::Places;
 use crate::plugins::{
-    DiscoveredPlugin, Kind, PluginManifest, discover_plugins, find_plugin, load_manifest,
+    DiscoveredPlugin, Kind, PluginManifest, discover_plugins, find_plugin, lacks, load_manifest,
 };
 use crate::store::settings::effective_machines;
 
@@ -171,7 +171,8 @@ impl Drivers for Installed {
     }
 
     fn uninstalled(&self, env: &str) -> Option<String> {
-        self.project(Kind::Env, env)
+        let lacks = || lacks(Kind::Env, env);
+        self.project(Kind::Env, env).or_else(lacks)
     }
 }
 

@@ -6,6 +6,7 @@ pub mod finding;
 pub mod installing;
 mod process;
 mod python;
+mod shipped;
 pub mod site;
 
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ use serde_json::Value;
 pub use driven::Unusable;
 pub use process::Process;
 pub use python::{NAMED, Python, find as python};
+pub use shipped::lacks;
 
 use crate::catalog::manifest::{self, Manifest, ORDERLESS};
 use crate::catalog::scan::children;

@@ -231,7 +231,7 @@ async fn login(ask: Ask) -> RpcResult {
 async fn correct(ask: Ask) -> RpcResult {
     let (cli, name) = (ask.text("cli"), ask.text("name"));
     let accounts = ask.app.part::<Accounts>();
-    let found = found(&accounts, cli, name).filter(|_| !name.is_empty());
+    let found = found(&accounts, cli, name)?.filter(|_| !name.is_empty());
     let gone = || {
         let called = called(name);
         RpcError::not_found(format!("{cli} has no account called {called} to correct."))
@@ -282,16 +282,19 @@ fn called(name: &str) -> &str {
     }
 }
 
-/// The account a call names, by any name of its harness.
-fn found(accounts: &Accounts, cli: &str, name: &str) -> Option<Saved> {
+/// The account a call names, by any name of its harness, or why there is no such harness now.
+fn found(accounts: &Accounts, cli: &str, name: &str) -> Result<Option<Saved>, RpcError> {
     let known = accounts.known();
-    accounts.store.find(&known.named(cli)?.id, name)
+    known.there(cli).map_err(RpcError::bad_request)?;
+    let harness = known.named(cli);
+    Ok(harness.and_then(|one| accounts.store.find(&one.id, name)))
 }
 
 async fn remove(ask: Ask) -> RpcResult {
     let (cli, name) = (ask.text("cli"), ask.text("name"));
     let accounts = ask.app.part::<Accounts>();
     let known = accounts.known();
+    known.there(cli).map_err(RpcError::bad_request)?;
     let harness = known.named(cli);
     let harness = harness.ok_or_else(|| RpcError::bad_request(format!("{cli}: unknown agent")))?;
     {
@@ -313,7 +316,7 @@ fn nobody(cli: &str, name: &str) -> RpcError {
 async fn models(ask: Ask) -> RpcResult {
     let (cli, name) = (ask.text("cli"), ask.text("name"));
     let accounts = ask.app.part::<Accounts>();
-    let one = found(&accounts, cli, name).ok_or_else(|| nobody(cli, called(name)))?;
+    let one = found(&accounts, cli, name)?.ok_or_else(|| nobody(cli, called(name)))?;
     let silent =
         |why: String| RpcError::new(502, format!("{cli} would not say what it runs: {why}"));
     let harness = accounts.harness(cli).await;
@@ -326,7 +329,7 @@ async fn models(ask: Ask) -> RpcResult {
 async fn copy(ask: Ask) -> RpcResult {
     let (cli, name, into) = (ask.text("cli"), ask.text("name"), ask.text("into"));
     let accounts = ask.app.part::<Accounts>();
-    let one = found(&accounts, cli, name).ok_or_else(|| nobody(cli, name))?;
+    let one = found(&accounts, cli, name)?.ok_or_else(|| nobody(cli, name))?;
     let harness = accounts.harness(into).await?;
     let profile = harness.as_ref().and_then(Told::profile);
     let env = profile.and_then(|profile| crate::accounts::profile::serves(&one.env, profile));
