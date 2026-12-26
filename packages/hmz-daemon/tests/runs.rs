@@ -4,15 +4,21 @@ mod common;
 mod written;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::process::Command;
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
+
+use sha2::{Digest, Sha256};
 
 use written::{Home, Member, archive, bundled, carried, lines, sent, unpacked};
 
 const ONE: &str = "20260102T000000.000Z-aaaaaa";
 const TWO: &str = "20260103T000000.000Z-bbbbbb";
 const THREE: &str = "20260104T000000.000Z-cccccc";
+const FOUR: &str = "20260105T000000.000Z-dddddd";
+const FIVE: &str = "20260106T000000.000Z-eeeeee";
 /// Shaped as no known credential is, so that only an account's values say it is one.
 const SECRET: &str = "correct horse battery";
 
@@ -27,6 +33,13 @@ fn epics_are_listed_filtered_and_paged() {
                     "error": "FlowError"}),
     );
     home.epic_of(THREE, json!({"workspace": "/elsewhere/kept"}));
+    // Ai-chan's: one marked so, and one a conversation of hers kept says is its own.
+    home.epic_of(FOUR, json!({"ai": true}));
+    home.epic(FIVE);
+    let hers = home.env.data.join("hmz/ai/here");
+    fs::create_dir_all(&hers).unwrap();
+    let kept = json!([{"id": "1", "record": FIVE}]).to_string();
+    fs::write(hers.join("conversations.yaml"), kept).unwrap();
     let home = home.started();
     let mut client = home.client();
 
@@ -62,6 +75,8 @@ fn epics_are_listed_filtered_and_paged() {
         (json!({"q": "AAAAAA"}), vec![ONE]),
         (json!({"offset": 1, "limit": 1}), vec![TWO]),
         (json!({"offset": 9}), vec![]),
+        // A workspace that is not there any more is one its epics were run in.
+        (json!({"workspace": "/elsewhere/kept"}), vec![THREE]),
     ] {
         assert_eq!(
             names(&client.does("runs.list", filter.clone())),
@@ -106,12 +121,45 @@ fn an_epic_that_cannot_be_read_is_said() {
     }
 }
 
+/// INV-DAEMON-002: epics that cannot be listed are said to be so, and never read as none.
+#[test]
+fn epics_that_cannot_be_listed_are_said() {
+    let home = Home::new();
+    home.epic(ONE);
+    let linked = home.epic(TWO);
+    std::os::unix::fs::symlink("epic.jsonl", linked.at.join("epic.inner_ab12cd34.jsonl")).unwrap();
+    let home = home.started();
+    let mut client = home.client();
+
+    let said = client.does("runs.get", json!({"name": TWO}));
+    let why = "epic.inner_ab12cd34.jsonl is no file of a record";
+    assert_eq!(said["unread"], why, "{said}");
+    let kept = home.kept(&home.workspace());
+    let may = |mode| fs::set_permissions(&kept, fs::Permissions::from_mode(mode)).unwrap();
+    may(0o300);
+    if fs::read_dir(&kept).is_ok() {
+        eprintln!("not asked: whoever runs this may read anywhere");
+        return;
+    }
+    let refused = client.call("runs.list", json!({"workspace": home.workspace()}));
+    may(0o755);
+    assert_eq!(refused["error"]["code"], 503, "{refused}");
+    assert_eq!(refused["error"]["data"], json!({"unreadable": true}));
+}
+
 /// INV-DAEMON-002: one epic whole: what it was given, opened, called and kept.
 #[test]
 fn an_epic_is_shown_whole() {
     let home = Home::new();
     let epic = home.begun(ONE, json!({"resumable": true, "params": {"n": 1}}));
     epic.session("s-1", "{}\n");
+    for at in ["ssh@box", "ssh:box", "local"] {
+        epic.says(json!({
+            "event": "opened", "at": "2026-01-02T00:00:01.000Z", "agent": "NeiKos496",
+            "backend": "logger", "session": at, "name": "NeiKos496-logger@local-s",
+            "where": "sessions/logger", "harness": at,
+        }));
+    }
     epic.says(
         json!({"event": "called", "at": "2026-01-02T00:00:02.000Z", "flow": "inner",
                      "task": "do", "epic": "epic.inner_ab12cd34.jsonl"}),
@@ -152,6 +200,9 @@ fn an_epic_is_shown_whole() {
     assert_eq!(said["agents"][0]["provider"], "work");
     assert_eq!(said["sessions"][0]["ident"], "s-1");
     assert_eq!(said["sessions"][0]["where"], "sessions/logger");
+    for (at, spelled) in ["ssh@box", "ssh:box", "local"].iter().enumerate() {
+        assert_eq!(said["sessions"][at + 1]["harness"], *spelled, "{said}");
+    }
     let call = &said["calls"][0];
     assert_eq!(
         (&call["flow"], &call["how"]),
@@ -250,6 +301,14 @@ fn a_bundle_holds_no_credential() {
     let epic = home.epic(ONE);
     epic.session("s-1", &format!("{{\"said\": \"it is {SECRET}\"}}\n"));
     let digest = epic.artifact("out.txt", SECRET.as_bytes());
+    // A link an agent leaves among its logs hands on nothing of what it leads to.
+    let outside = home.env.tmp.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("s-1.jsonl"), "not the epic's\n").unwrap();
+    let logs = epic.at.join("sessions/logger/projects");
+    std::os::unix::fs::symlink(&outside, logs.join("q")).unwrap();
+    fs::create_dir(logs.join("r")).unwrap();
+    std::os::unix::fs::symlink(outside.join("s-1.jsonl"), logs.join("r/s-1.jsonl")).unwrap();
     let home = home.started();
     let mut client = home.client();
 
@@ -263,6 +322,7 @@ fn a_bundle_holds_no_credential() {
     for (name, one) in &held {
         let said = String::from_utf8_lossy(one);
         assert!(!said.contains(SECRET), "{name}: {said}");
+        assert!(!said.contains("not the epic's"), "{name}: {said}");
         assert!(!name.contains("/artifacts/"), "{name}");
     }
     let (_, said) = held.iter().find(|(name, _)| *name == log).unwrap();
@@ -325,6 +385,193 @@ fn a_driver_that_changed_is_asked_again() {
         1,
         "the driver that was edited was gone by"
     );
+}
+
+/// REQ-DAEMON-036: what a bundle holds of the files registered: the bytes of each once, those of a
+/// called flow too, and why any is left out, which is said of them where it is brought in.
+#[test]
+fn files_left_out_of_a_bundle_are_said_to_be() {
+    const INNER: &str = "epic.inner_ab12cd34.jsonl";
+    let home = Home::new();
+    let epic = home.begun(ONE, json!({}));
+    let kept = epic.artifact("out/report.html", b"<p>done</p>");
+    epic.artifact("again.txt", b"<p>done</p>");
+    let gone = epic.artifact("gone.png", b"png");
+    fs::remove_file(epic.at.join("artifacts").join(&gone)).unwrap();
+    let hurt = epic.artifact("hurt.bin", b"abcd");
+    epic.holds(&format!("artifacts/{hurt}"), b"abce");
+    let at = "2026-01-02T00:00:02.000Z";
+    epic.says(json!({
+        "event": "called", "at": at, "flow": "inner", "task": "do", "epic": INNER,
+    }));
+    epic.says_in(
+        INNER,
+        json!({
+            "event": "began", "at": at, "flow": "inner", "task": "do",
+            "workspace": home.workspace(), "resumable": false, "under": "epic.jsonl",
+        }),
+    );
+    let inner = hex::encode(Sha256::digest(b"inner"));
+    epic.holds(&format!("artifacts/{inner}"), b"inner");
+    let said = json!({
+        "event": "artifact", "at": at, "name": "inner.txt", "size": 5, "digest": inner,
+    });
+    epic.says_in(INNER, said);
+    epic.says(json!({
+        "event": "opened", "at": at, "agent": "NeiKos496", "backend": "nobody", "session": "s-2",
+        "name": "NeiKos496-nobody@local-s-2", "where": "sessions/nobody",
+    }));
+    epic.says(json!({"event": "ended", "at": at, "how": "done"}));
+    let home = home.started();
+    let mut client = home.client();
+
+    let (manifest, whole) = bundled(&mut client, ONE, true);
+    let said = &manifest["artifacts"];
+    let carried = json!([
+        {"digest": kept, "size": 11, "names": ["out/report.html", "again.txt"]},
+        {"digest": inner, "size": 5, "names": ["inner.txt"]},
+    ]);
+    assert_eq!(said["carried"], carried);
+    let omitted = json!([
+        {"digest": gone, "reason": "missing", "names": ["gone.png"]},
+        {"digest": hurt, "reason": "damaged", "names": ["hurt.bin"]},
+    ]);
+    assert_eq!(said["omitted"], omitted);
+    let held = unpacked(&whole).into_iter();
+    let held = held.filter(|(name, _)| name.contains("/artifacts/"));
+    let held: Vec<(String, Vec<u8>)> = held.collect();
+    let member = |digest: &str| format!("{ONE}/artifacts/{digest}");
+    let carried = [
+        (member(&kept), b"<p>done</p>".to_vec()),
+        (member(&inner), b"inner".to_vec()),
+    ];
+    assert_eq!(held, carried);
+    assert_eq!(manifest["called"][0]["flow"], "inner");
+    let because = manifest["sessions"][0]["because"].as_str().unwrap();
+    assert!(
+        because.contains("knows no backend called 'nobody'"),
+        "{because}"
+    );
+
+    let (_, bare) = bundled(&mut client, ONE, false);
+    for (bytes, stood) in [
+        (
+            whole,
+            ["present", "present", "missing", "damaged", "present"],
+        ),
+        (bare, ["excluded"; 5]),
+    ] {
+        let other = Home::new().started();
+        let mut client = other.client();
+        let handle = sent(&mut client, "e.hmzepic", &bytes);
+        client.does("runs.import", json!({"handle": handle}));
+        let said = client.does("runs.artifacts", json!({"name": ONE}));
+        let said = said["artifacts"].as_array().unwrap().iter();
+        let said: Vec<&str> = said
+            .map(|one| match one["status"].as_str().unwrap() {
+                "omitted" => one["reason"].as_str().unwrap(),
+                "present" => "present",
+                other => panic!("{other} of {one}"),
+            })
+            .collect();
+        assert_eq!(said, stood);
+    }
+}
+
+/// REQ-DAEMON-036: a bundle that finds no room for what it writes fails, and leaves nothing of it
+/// and the last one as it was.
+#[test]
+fn a_bundle_that_finds_no_room_leaves_the_last_one() {
+    const ROOM: u64 = 2 << 20;
+    let home = Home::new();
+    let epic = home.epic(ONE);
+    let log = |long: u64| "a line of what was said\n".repeat(long as usize / 24);
+    // Too long to be held in memory, and short enough for the room there is.
+    epic.session("s-1", &log(ROOM * 3 / 4));
+    let mut daemon = home.env.cmd();
+    // None of it goes where anybody's temporary files do.
+    daemon.env("TMPDIR", home.env.tmp.path().join("nowhere"));
+    // SAFETY: two async-signal-safe calls between the fork and the exec.
+    unsafe {
+        std::os::unix::process::CommandExt::pre_exec(&mut daemon, || {
+            let room = libc::rlimit {
+                rlim_cur: ROOM,
+                rlim_max: ROOM,
+            };
+            // A write past it fails, as one to a full disk does, in place of ending who writes.
+            libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+            libc::setrlimit(libc::RLIMIT_FSIZE, &raw const room);
+            Ok(())
+        });
+    }
+    let _daemon = home.env.spawns(daemon);
+    let mut client = home.client();
+    let asked = json!({"name": ONE});
+    let last = client.does("runs.bundle", asked.clone());
+    let beside = || -> Vec<_> {
+        let held = walkdir::WalkDir::new(home.env.tmp.path()).into_iter();
+        let held = held.flatten().filter(|one| {
+            let name = one.file_name().to_string_lossy();
+            name.contains(".hmzepic") || name.ends_with(".spool")
+        });
+        held.map(|one| one.path().to_owned()).collect()
+    };
+    let before = beside();
+    assert_eq!(before.len(), 1, "{before:?}");
+
+    epic.holds("sessions/logger/projects/p/s-1.jsonl", log(ROOM * 2));
+    let refused = client.call("runs.bundle", asked);
+    let why = refused["error"]["message"].as_str().unwrap();
+    assert!(why.ends_with(" File too large."), "{refused}");
+    assert_eq!(beside(), before);
+    let bytes = carried(&mut client, last["handle"].as_str().unwrap(), 1 << 20);
+    let held = unpacked(&bytes);
+    let (_, said) = held
+        .iter()
+        .find(|(name, _)| name.ends_with("s-1.jsonl"))
+        .unwrap();
+    assert!(*said == log(ROOM * 3 / 4).into_bytes());
+}
+
+fn git(at: &str, asked: &[&str]) -> String {
+    let mut git = Command::new("git");
+    git.args(["-c", "user.name=a", "-c", "user.email=a@b", "-C", at]);
+    let said = git.args(asked).output().unwrap();
+    assert!(said.status.success(), "{said:?}");
+    String::from_utf8(said.stdout).unwrap().trim().to_owned()
+}
+
+/// REQ-DAEMON-036: an epic brought in and gone on with here goes out again with the logs it came
+/// with and those made here, and says the commit it was on there.
+#[test]
+fn an_epic_brought_in_goes_out_again_with_all_it_has() {
+    let home = Home::new();
+    let there = home.workspace();
+    git(&there, &["init", "--quiet"]);
+    git(&there, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+    let head = git(&there, &["rev-parse", "HEAD"]);
+    home.epic(ONE).session("s-1", "there\n");
+    let home = home.started();
+    let (manifest, bytes) = bundled(&mut home.client(), ONE, false);
+    assert_eq!(manifest["workspace"]["head"], json!(head));
+
+    git(&there, &["commit", "--quiet", "--allow-empty", "-m", "two"]);
+    let other = Home::new().started();
+    let mut client = other.client();
+    let handle = sent(&mut client, "e.hmzepic", &bytes);
+    client.does("runs.import", json!({"handle": handle}));
+    let here = written::Written {
+        at: other.kept(&there).join(ONE),
+    };
+    here.session("s-2", "here\n");
+    let (manifest, bytes) = bundled(&mut client, ONE, false);
+    assert_eq!(manifest["workspace"]["head"], json!(head));
+    let held = unpacked(&bytes);
+    for (ident, log) in [("s-1", "there\n"), ("s-2", "here\n")] {
+        let name = format!("{ONE}/sessions/NeiKos496-logger@work-{ident}/projects/p/{ident}.jsonl");
+        let (_, said) = held.iter().find(|one| one.0 == name).expect(ident);
+        assert_eq!(said, log.as_bytes(), "{ident}");
+    }
 }
 
 /// REQ-DAEMON-036: a bundle imported elsewhere is the epic it was, and is refused where it is.
@@ -456,6 +703,60 @@ fn a_damaged_bundle_writes_nothing() {
             ]),
         ),
     ];
+    let mut bad = bad;
+    // Where it lands is what it is, however that is spelled.
+    for spelled in ["./artifacts", "/artifacts", "ARTIFACTS"] {
+        let blob = within(&format!("{spelled}/00"));
+        let members = [
+            Member::File(&says, manifest),
+            Member::File(&journal, record),
+            Member::File(&blob, b"x"),
+        ];
+        bad.push((spelled, archive(&members)));
+    }
+    // Each of another flow's record, which leads out of the epic as well as its own does.
+    let inner = "epic.inner_ab12cd34.jsonl";
+    let line = |said: Value| format!("{said}\n");
+    let began = json!({"event": "began", "at": "2026-01-02T00:00:00.000Z", "flow": "inner"});
+    for (key, wrong) in [
+        ("where", "../../x"),
+        ("name", "a/b"),
+        ("session", "../x"),
+        ("backend", ".."),
+        ("epic", "../epic.x_1.jsonl"),
+    ] {
+        let mut said = if key == "epic" {
+            json!({"event": "called", "at": "", "flow": "f", "task": "", "epic": inner})
+        } else {
+            json!({"event": "opened", "at": "", "agent": "a", "backend": "logger",
+                   "provider": "", "session": "s", "name": "a-1", "where": "sessions/logger"})
+        };
+        for right in [true, false] {
+            if !right {
+                said[key] = json!(wrong);
+            }
+            let own = line(json!({
+                "event": "called", "at": "", "flow": "inner", "task": "", "epic": inner,
+            }));
+            let own = [record, own.as_bytes()].concat();
+            let called = line(began.clone()) + &line(said.clone());
+            let called_at = within(inner);
+            let bytes = archive(&[
+                Member::File(&says, manifest),
+                Member::File(&journal, &own),
+                Member::File(&called_at, called.as_bytes()),
+            ]);
+            if !right {
+                bad.push((key, bytes));
+                continue;
+            }
+            // It is that key alone which refuses it.
+            let other = Home::new().started();
+            let mut client = other.client();
+            let handle = sent(&mut client, "e.hmzepic", &bytes);
+            client.does("runs.import", json!({"handle": handle}));
+        }
+    }
     let epics = home.env.data.join("hmz/epics");
     for (what, bytes) in bad {
         let handle = sent(&mut client, "e.hmzepic", &bytes);
@@ -463,6 +764,16 @@ fn a_damaged_bundle_writes_nothing() {
         assert_eq!(refused["error"]["code"], 400, "{what}: {refused}");
         let left = walkdir(&epics);
         assert!(left.is_empty(), "{what}: {left:?}");
+    }
+    let long = "a".repeat(256);
+    for name in ["", "..", "a/b", "a\\b", "a\0b", &long] {
+        let handle = sent(&mut client, name, &archive(&good));
+        let refused = client.call("runs.import", json!({"handle": handle}));
+        assert_eq!(refused["error"]["code"], 400, "{name}: {refused}");
+        assert_eq!(refused["error"]["message"], "That is not a file name.");
+        let again = client.call("runs.import", json!({"handle": handle}));
+        assert_eq!(again["error"]["code"], 404, "{name}: {again}");
+        assert!(walkdir(&epics).is_empty(), "{name}");
     }
     let handle = sent(&mut client, "e.hmzepic", &archive(&good));
     client.does("runs.import", json!({"handle": handle}));
@@ -493,6 +804,7 @@ fn usage_sums_what_epics_spent() {
         today.day()
     );
     let at = format!("{day}T00:00:00.000Z");
+    let earlier = (today - time::Duration::days(9)).date();
     for (name, flow, cost) in [(ONE, "ralph", Some(0.25)), (TWO, "tidy", None)] {
         let epic = home.begun(name, json!({"at": at, "flow": flow}));
         let mut said = json!({"event": "usage", "at": at, "output_tokens": 10, "seconds": 5.0});
@@ -503,6 +815,8 @@ fn usage_sums_what_epics_spent() {
         epic.says(json!({"event": "ended", "at": at, "how": "done"}));
     }
     home.epic(THREE);
+    let earlier = format!("{earlier}T00:00:00.000Z");
+    home.epic_of(FOUR, json!({"at": earlier, "workspace": "/elsewhere/kept"}));
     let home = home.started();
     let mut client = home.client();
 
@@ -520,10 +834,15 @@ fn usage_sums_what_epics_spent() {
     assert_eq!(said["flows"][0]["flow"], "ralph");
     assert_eq!(said["flows"][0]["money"], "$0.25");
     assert_eq!(said["ended"], json!({"done": 2}));
-    assert_eq!(
-        client.call("runs.usage", json!({"days": 0}))["error"]["code"],
-        -32602
+    for days in [0, 366] {
+        let refused = client.call("runs.usage", json!({"days": days}));
+        assert_eq!(refused["error"]["code"], -32602, "{days}");
+    }
+    let whole = client.does(
+        "runs.usage",
+        json!({"days": 365, "workspace": "/elsewhere/kept"}),
     );
+    assert_eq!(whole["whole"]["runs"], 1, "of a workspace since removed");
 }
 
 /// INV-DAEMON-002: a start is found by what its starter called it, or said to be nowhere.
