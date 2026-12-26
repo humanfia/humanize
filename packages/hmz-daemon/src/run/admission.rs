@@ -422,6 +422,11 @@ impl Admission {
         .to_json()
     }
 
+    /// Whether the worker its flow was asked in is there for the epic, which then runs in it.
+    pub fn is_kept(&self) -> bool {
+        self.ready.as_ref().is_some_and(|one| one.stands())
+    }
+
     /// What is to run, as it is handed to what runs it. `task` is what it is to do, and `attempt`
     /// what this start is called.
     pub fn launch(&self, task: &str, attempt: &str, ai: bool) -> Launch {

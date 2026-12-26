@@ -168,6 +168,11 @@ impl Ready {
         given.await.ok()
     }
 
+    /// Whether the worker is there, for an epic to take.
+    pub fn stands(&self) -> bool {
+        lock(&self.0).as_ref().is_some_and(|one| !one.is_closed())
+    }
+
     /// Has it end where nothing took it, which is not waited for.
     pub fn lets_go(&self) {
         lock(&self.0).take();
