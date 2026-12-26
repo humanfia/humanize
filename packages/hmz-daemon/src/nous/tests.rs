@@ -16,6 +16,7 @@ use super::reading::Reading;
 use super::routes::{Profiles, entry, level};
 use super::walk::Means;
 use crate::accounts::known::Known;
+use crate::accounts::profile::takes;
 use crate::places::Places;
 use crate::seam::fake::FakeClock;
 use crate::seam::reach::{Again, Nous as _, Picked, Step};
@@ -357,6 +358,18 @@ fn book() -> impl Strategy<Value = Value> {
     })
 }
 
+/// Whether two entries say the same. A chain is written as the nous on it alone, so the names of
+/// its nodes are not kept; of any other graph everything is.
+fn alike(one: &Nous, was: &Nous) -> bool {
+    let chain = |of: &Option<Graph>| of.as_ref().is_some_and(|of| !of.written().is_object());
+    let kept = |of: &Nous| Nous {
+        graph: of.graph.clone().filter(|_| !chain(&of.graph)),
+        then: of.then.clone().filter(|_| !chain(&of.then)),
+        ..of.clone()
+    };
+    kept(one) == kept(was) && one.written() == was.written()
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
@@ -367,7 +380,11 @@ proptest! {
         let book = Book::read(&json!({"nous": rows}), known);
         let mut settings = json!({"language": "en", "fallbacks": []});
         book.write(&mut settings);
-        prop_assert_eq!(&Book::read(&settings, known), &book);
+        let again = Book::read(&settings, known);
+        prop_assert_eq!(again.iter().count(), book.iter().count());
+        for (one, was) in again.iter().zip(book.iter()) {
+            prop_assert!(alike(one, was), "{was:?}\nis read back as {one:?}");
+        }
         prop_assert_eq!(settings.as_object().unwrap().len(), 2);
     }
 
@@ -394,7 +411,9 @@ proptest! {
                     clock.passes(lasting);
                 }
                 Step::Take(route) => {
-                    prop_assert!(routes.iter().any(|one| at(one) == at(&route)), "{route:?}");
+                    // Where the harness takes no such effort, whoever takes the turn skips it.
+                    let profile = reading.profiles.get(&route.harness).unwrap();
+                    prop_assert_eq!(routes.contains(&route), takes(profile, &route.effort));
                     let (kind, lasted) = gone.next().unwrap();
                     fault = Some(super::answers::FAULTS.get(*kind).copied().unwrap_or(""));
                     clock.passes(Duration::from_secs(*lasted));
