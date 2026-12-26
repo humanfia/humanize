@@ -242,7 +242,7 @@ pub async fn delete(ask: Ask) -> RpcResult {
     // A worktree it worked in is never removed.
     std::fs::remove_dir_all(&story.at)
         .map_err(|why| RpcError::new(503, format!("Chat {name} cannot be deleted: {why}.")))?;
-    let held = ask.app.hosts.listed();
+    let of = workspace::resolved(story.workspace.as_ref());
     ask.app.hosts.sweeps(&of);
     Ok(json!({}))
 }
