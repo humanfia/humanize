@@ -38,6 +38,19 @@ pub(super) enum From {
     /// for that many turns.
     Fork(Arc<Seat>, u64),
     Kept(Kept),
+    /// Its own, as it was had at that placement: it moved, and has had no turn since.
+    Moved(Kept, Box<harness::Placement>),
+}
+
+/// What a session is asked to go on from, of what its harness has.
+#[derive(Default)]
+struct GoesOn {
+    fork_of: Option<String>,
+    carry_on: Option<Kept>,
+    /// Whether that is its own conversation, gone on with in its place.
+    regain: bool,
+    /// Where that is, for one that is to be moved from there.
+    at: Option<harness::Placement>,
 }
 
 impl From {
@@ -160,7 +173,7 @@ impl Seat {
         let parent = match &from {
             From::Nothing => String::new(),
             From::Fork(of, _) => of.ident().unwrap_or_default(),
-            From::Kept(kept) => kept.id.clone(),
+            From::Kept(kept) | From::Moved(kept, _) => kept.id.clone(),
         };
         let state = State {
             live: None,
@@ -211,7 +224,7 @@ impl Seat {
 
     /// What a new session of a process goes on from: the conversation it had, however its process
     /// went, or what it was to begin with.
-    fn goes_on(&self, driving: &Using) -> Result<(Option<String>, Option<Kept>), Failure> {
+    fn goes_on(&self, driving: &Using) -> Result<GoesOn, Failure> {
         if self.is_outrun() {
             return Err(session_error(format!(
                 "{}: the conversation this one was forked from has taken a turn since; fork it \
@@ -228,12 +241,28 @@ impl Seat {
                 at: said(&sessions),
             })
         };
+        let none = GoesOn::default();
         if let Some(ident) = &state.ident {
-            return Ok((None, Some(kept(self, ident.clone())?)));
+            return Ok(GoesOn {
+                carry_on: Some(kept(self, ident.clone())?),
+                regain: true,
+                ..none
+            });
         }
         match &state.from {
-            From::Nothing => Ok((None, None)),
-            From::Kept(kept) => Ok((None, Some(kept.clone()))),
+            From::Nothing => Ok(none),
+            // Here a copy is made of it wherever it moved to, though where it was is gone since.
+            // On another machine it can only be moved again from where it is.
+            From::Moved(kept, at) if at.anchor.is_some() => Ok(GoesOn {
+                carry_on: Some(kept.clone()),
+                regain: true,
+                at: Some((**at).clone()),
+                ..none
+            }),
+            From::Kept(kept) | From::Moved(kept, _) => Ok(GoesOn {
+                carry_on: Some(kept.clone()),
+                ..none
+            }),
             From::Fork(of, _) => {
                 let (live, named) = {
                     let of = lock(&of.state);
@@ -241,11 +270,17 @@ impl Seat {
                 };
                 let live = live.filter(|one| named && one.driving.is(driving));
                 if let Some(live) = live {
-                    return Ok((Some(live.id), None));
+                    return Ok(GoesOn {
+                        fork_of: Some(live.id),
+                        ..none
+                    });
                 }
-                let none = "the session to fork has taken no turn to carry on from";
-                let ident = of.ident().ok_or_else(|| session_error(none))?;
-                Ok((None, Some(kept(of, ident)?)))
+                let unnamed = "the session to fork has taken no turn to carry on from";
+                let ident = of.ident().ok_or_else(|| session_error(unnamed))?;
+                Ok(GoesOn {
+                    carry_on: Some(kept(of, ident)?),
+                    ..none
+                })
             }
         }
     }
@@ -300,6 +335,21 @@ impl Seat {
         }
     }
 
+    /// Has the conversation it is a fork of open again, where its process is gone and it is on
+    /// another machine: nothing here has it to make a copy of.
+    async fn regains(&self) -> Result<(), Failure> {
+        let of = match &lock(&self.state).from {
+            From::Fork(of, _) => of.clone(),
+            _ => return Ok(()),
+        };
+        let away = |talk: &Arc<Talk>| talk.placement().wire.anchor.is_some() && !talk.is_closed();
+        let away = of.talk.upgrade().is_some_and(|talk| away(&talk));
+        if away && of.ident().is_some() && self.ident().is_none() && !self.is_outrun() {
+            Box::pin(of.opens()).await?;
+        }
+        Ok(())
+    }
+
     /// Opens a session for it to go on in from what it goes on from.
     async fn begins(&self, talk: &Talk) -> Result<Live, Failure> {
         if talk.is_closed() {
@@ -310,8 +360,11 @@ impl Seat {
             fence::held(&self.plan.harness, &talk.opening.permission, &placement)?;
         }
         let who = &talk.who;
+        self.regains().await?;
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
-        let (fork_of, carry_on) = self.goes_on(&driving)?;
+        let from = self.goes_on(&driving)?;
+        let placement = self.placed(placement);
+        let moves = from.at.as_ref().map(|_| placement.clone());
         let opening = &talk.opening;
         let (model, effort) = self.runs_at();
         let (tools, clis) = tools::offers(&opening.tools);
@@ -323,7 +376,7 @@ impl Seat {
         let asked = SessionOpenParams {
             session_id: id.clone(),
             agent: who.agent(&self.plan, &model, &effort, opening.memory.as_deref())?,
-            placement: self.placed(placement),
+            placement: from.at.unwrap_or(placement),
             permission: opening.permission.clone(),
             skills: skills.collect(),
             hooks: hooks::hung(&opening.hooks, &self.plan.capabilities()),
@@ -334,8 +387,9 @@ impl Seat {
                 Some(Value::Object(sheet)) => sheet,
                 _ => Map::new(),
             },
-            fork_of,
-            carry_on,
+            fork_of: from.fork_of,
+            carry_on: from.carry_on,
+            regain: from.regain.then_some(true),
         };
         // Before it is asked for: what the driver says of it may come ahead of the answer.
         let route: Weak<dyn Route> = self.me.clone();
@@ -345,7 +399,18 @@ impl Seat {
             driving: driving.clone(),
         };
         let mut opens = Opens(Some(live.clone()));
-        let opened = driving.call::<Nothing>(method::SESSION_OPEN, &asked).await;
+        let mut opened = driving.call::<Nothing>(method::SESSION_OPEN, &asked).await;
+        if let (Ok(_), Some(placement)) = (&opened, &moves) {
+            let asked = SessionMoveParams {
+                session_id: live.id.clone(),
+                placement: placement.clone(),
+            };
+            let moved = driving.call::<SessionMoveResult>(method::SESSION_MOVE, &asked);
+            if let Err(why) = moved.await {
+                live.closes().await;
+                opened = Err(why);
+            }
+        }
         opens.0 = None;
         if let Err(mut why) = opened {
             driving.unroutes(&live.id);
@@ -360,7 +425,8 @@ impl Seat {
         {
             let mut state = lock(&self.state);
             state.live = Some(live.clone());
-            state.named = false;
+            // Its own has had turns, though none in this process.
+            state.named = from.regain && moves.is_none();
         }
         if talk.is_closed() {
             // Closed meanwhile, which found none to close here.
@@ -453,13 +519,16 @@ impl Seat {
         let moved = live.driving.call(method::SESSION_MOVE, &asked);
         let moved: SessionMoveResult = moved.await?;
         if moved.renamed {
+            let talk = self.talk()?;
             let mut state = lock(&self.state);
             if let Some(was) = state.ident.take() {
-                state.from = From::Kept(Kept {
+                let kept = Kept {
                     harness: self.plan.harness.clone(),
-                    at: said(&self.talk()?.sessions().join(&self.plan.harness)),
+                    at: said(&talk.sessions().join(&self.plan.harness)),
                     id: was.clone(),
-                });
+                };
+                let at = self.placed(talk.placement().wire);
+                state.from = From::Moved(kept, Box::new(at));
                 state.parent = was;
             }
             state.holder = None;

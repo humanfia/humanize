@@ -7,6 +7,7 @@ mod limits;
 mod lost;
 mod metering;
 mod orders;
+mod regained;
 mod sessions;
 mod turns;
 mod walks;

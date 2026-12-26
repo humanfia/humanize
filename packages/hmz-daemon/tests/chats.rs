@@ -73,10 +73,10 @@ fn req_daemon_032_a_conversation_lost_says_why_ahead_of_a_new_one() {
     assert_eq!(again.answered("recall"), "echo two");
 }
 
-const NO_COPY: &str = "This conversation could not be carried on (talker cannot fork a session), \
-                       so this is a new one.";
+const NOT_KEPT: &str = "This conversation could not be carried on (nothing of it is kept), so this \
+                        is a new one.";
 
-/// REQ-DAEMON-032: a chat whose harness goes in the middle of a turn, and can carry nothing on in
+/// REQ-DAEMON-032: a chat whose harness goes in the middle of a turn, and finds nothing again in
 /// another process, goes on in a new conversation, which that turn is not taken in again.
 #[test]
 fn req_daemon_032_a_conversation_lost_with_its_process_is_a_new_one() {
@@ -86,7 +86,7 @@ fn req_daemon_032_a_conversation_lost_with_its_process_is_a_new_one() {
     chat.between();
     chat.say("die");
     let said = chat.between();
-    let lost = format!("{NO_COPY}\n\nThat turn could not be taken: ");
+    let lost = format!("{NOT_KEPT}\n\nThat turn could not be taken: ");
     assert!(said.starts_with(&lost), "{said}");
     assert!(!said[lost.len()..].contains("fork"), "{said}");
     chat.say("echo two");
@@ -108,7 +108,7 @@ fn req_daemon_032_a_conversation_lost_between_turns_takes_what_is_said() {
     assert_eq!(chat.between(), "gone");
     left(&home);
     chat.say("echo two");
-    assert_eq!(chat.between(), format!("{NO_COPY}\n\ntwo"));
+    assert_eq!(chat.between(), format!("{NOT_KEPT}\n\ntwo"));
     assert_eq!(home.prompts(), ["leave", "echo two"]);
 }
 
@@ -143,7 +143,7 @@ fn req_daemon_032_a_turn_is_stopped_while_another_conversation_is_opened() {
     assert_eq!(chat.between(), "That turn was stopped.");
     std::fs::remove_file(slow).unwrap();
     chat.say("echo three");
-    assert_eq!(chat.between(), format!("{NO_COPY}\n\nthree"));
+    assert_eq!(chat.between(), format!("{NOT_KEPT}\n\nthree"));
     assert_eq!(home.prompts(), ["leave", "echo three"]);
 }
 
@@ -165,7 +165,7 @@ fn req_daemon_032_a_command_is_run_though_the_conversation_is_lost() {
     chat.between();
     chat.say("echo two");
     let said = chat.between();
-    assert!(said.starts_with(NO_COPY), "{said}");
+    assert!(said.starts_with(NOT_KEPT), "{said}");
     assert!(said.ends_with("echo two"), "{said}");
 }
 
@@ -194,7 +194,7 @@ fn req_daemon_032_a_message_said_again_takes_no_other_with_it() {
     }
     let prompts = home.prompts();
     assert_eq!(prompts, ["leave", "echo first", "echo second"], "{shown:?}");
-    assert!(shown.contains(&format!("{NO_COPY}\n\nfirst")), "{shown:?}");
+    assert!(shown.contains(&format!("{NOT_KEPT}\n\nfirst")), "{shown:?}");
 }
 
 /// REQ-DAEMON-032, REQ-DAEMON-041: so is one had at a route its nous went on to.
@@ -263,7 +263,7 @@ fn req_daemon_032_a_conversation_is_kept_until_another_can_be_had() {
     assert_eq!(chat.between(), why);
     std::fs::remove_file(shut).unwrap();
     chat.say("echo two");
-    assert_eq!(chat.between(), format!("{NO_COPY}\n\ntwo"));
+    assert_eq!(chat.between(), format!("{NOT_KEPT}\n\ntwo"));
 }
 
 /// REQ-DAEMON-032: carried on with nothing said, a chat stands by with nothing of it opened or
