@@ -8,6 +8,7 @@ use crate::seam::Failure;
 use crate::session::lock;
 
 mod ends;
+mod queue;
 
 fn texts(said: &Value) -> Vec<String> {
     let said = said.as_array().unwrap().iter();
@@ -156,26 +157,46 @@ struct Played {
 impl Played {
     /// Plays one, and keeps which words another passed meanwhile.
     async fn plays(&mut self, one: Moves) {
-        let going = (0..SEATS.len()).filter(|&at| self.working[at]);
-        let going = going.flat_map(|at| {
-            let landing = lock(&self.seats[at].landing);
-            landing.iter().map(|one| one.0.clone()).collect::<Vec<_>>()
-        });
-        let going: Vec<String> = going.collect();
+        let going = self.going();
         let (queued, before) = (self.queued(), self.said.len());
         self.moves(one).await;
         let left = self.queued();
         let went = |(at, one): &(usize, &(String, &str))| {
             (*at >= before || queued.contains(&one.0)) && !left.contains(&one.0)
         };
-        let went = self.said.iter().enumerate().filter(went);
-        let went: Vec<&str> = went.map(|(_, one)| one.1).collect();
+        let gone = self.said.iter().enumerate().filter(went);
+        let gone: Vec<&str> = gone.map(|(_, one)| one.1).collect();
         let passed = |text: &String| {
             let mut said = self.said.iter();
-            said.any(|one| one.0 == *text && went.contains(&one.1))
+            said.any(|one| one.0 == *text && gone.contains(&one.1))
         };
-        let passed: Vec<_> = going.into_iter().filter(passed).collect();
+        let mut passed: Vec<_> = going.iter().filter(|one| passed(one)).cloned().collect();
+        // Or put into it and passed in this one move: it left the queue ahead of what passed it.
+        for text in self.going().into_iter().filter(|one| !going.contains(one)) {
+            let to = self.said.iter().find(|one| one.0 == text).map(|one| one.1);
+            let mut others = self.said.iter().enumerate().filter(went);
+            if others.any(|(_, one)| Some(one.1) == to && self.last(&text) < self.last(&one.0)) {
+                passed.push(text);
+            }
+        }
         self.passed.extend(passed);
+    }
+
+    /// The words being put into turns still going.
+    fn going(&self) -> Vec<String> {
+        let going = (0..SEATS.len()).filter(|&at| self.working[at]);
+        let going = going.flat_map(|at| {
+            let landing = lock(&self.seats[at].landing);
+            landing.iter().map(|one| one.0.clone()).collect::<Vec<_>>()
+        });
+        going.collect()
+    }
+
+    /// When a line was last said to be in the queue.
+    fn last(&self, text: &String) -> Option<usize> {
+        let waiting = self.alice.of("waiting");
+        let is_in = |one: &Value| texts(&one["queued"]).contains(text);
+        waiting.iter().rposition(is_in)
     }
 
     fn queued(&self) -> Vec<String> {
@@ -253,42 +274,40 @@ impl Played {
     /// The lines said to one, by when each last left the queue for good, in the order they were
     /// said: but for those taken back, and those passed.
     fn left(&self, to: &str, came: &[(String, &'static str)]) -> Vec<(String, usize)> {
-        let waiting: Vec<_> = self.alice.of("waiting");
-        let waiting: Vec<_> = waiting.iter().map(|one| texts(&one["queued"])).collect();
         let kept = |text: &String| {
             !self.passed.contains(text) && !came.contains(&(text.clone(), "unsaid"))
         };
         let said = self.said.iter().filter(|one| one.1 == to && kept(&one.0));
         let left = said.map(|(text, _)| {
-            let last = waiting.iter().rposition(|one| one.contains(text));
+            let last = self.last(text);
             (text.clone(), last.expect("every line waits first"))
         });
         left.collect()
     }
+}
 
-    /// What each line came to, as the records say it, in order.
-    fn came_to(&self) -> Vec<(String, &'static str)> {
-        let heard = lock(&self.alice.heard);
-        let mut came = Vec::new();
-        for one in heard.iter() {
-            let text = |one: &Value| one["text"].as_str().unwrap().to_owned();
-            match one["type"].as_str().unwrap() {
-                "said" => came.push((text(one), "said")),
-                "unsaid" => came.push((text(one), "unsaid")),
-                "unheld" => {
-                    let texts = one["texts"].as_array().unwrap().iter();
-                    came.extend(texts.map(|one| (one.as_str().unwrap().to_owned(), "unheld")));
-                }
-                "dropped" => {
-                    let given = one["given"].as_array().unwrap().iter();
-                    let queued = one["queued"].as_array().unwrap().iter();
-                    came.extend(given.chain(queued).map(|one| (text(one), "dropped")));
-                }
-                _ => {}
+/// What each line came to, as the records say it, in order.
+fn came_to(alice: &Client) -> Vec<(String, &'static str)> {
+    let heard = lock(&alice.heard);
+    let mut came = Vec::new();
+    for one in heard.iter() {
+        let text = |one: &Value| one["text"].as_str().unwrap().to_owned();
+        match one["type"].as_str().unwrap() {
+            "said" => came.push((text(one), "said")),
+            "unsaid" => came.push((text(one), "unsaid")),
+            "unheld" => {
+                let texts = one["texts"].as_array().unwrap().iter();
+                came.extend(texts.map(|one| (one.as_str().unwrap().to_owned(), "unheld")));
             }
+            "dropped" => {
+                let given = one["given"].as_array().unwrap().iter();
+                let queued = one["queued"].as_array().unwrap().iter();
+                came.extend(given.chain(queued).map(|one| (text(one), "dropped")));
+            }
+            _ => {}
         }
-        came
     }
+    came
 }
 
 /// Plays them all and lets the run end, and says whether each line came to one thing, in order.
@@ -323,7 +342,7 @@ async fn comes_out(all: Vec<Moves>) -> Result<(), TestCaseError> {
     played.run.ends();
     settles().await;
 
-    let came = played.came_to();
+    let came = came_to(&played.alice);
     for (text, to) in &played.said {
         let of: Vec<_> = came.iter().filter(|one| one.0 == *text).collect();
         prop_assert_eq!(of.len(), 1, "{} to {:?} came to {:?}", text, to, of);
@@ -356,6 +375,24 @@ async fn comes_out(all: Vec<Moves>) -> Result<(), TestCaseError> {
     let reached: Vec<u32> = reached.map(|one| number(&one.0)).collect();
     prop_assert!(reached.is_sorted(), "out of order: {:?}", reached);
     Ok(())
+}
+
+/// A line put into a turn that is going, as a turn that waited begins and has the next.
+#[test]
+fn a_line_passed_as_it_is_put_into_a_turn_going_is_no_disorder() {
+    use Moves::{Begins, Ends, Lands, Says};
+    let all = [
+        Says(0),
+        Says(1),
+        Begins(0, 0),
+        Begins(1, 0),
+        Says(0),
+        Says(0),
+        Ends(0),
+        Begins(0, 0),
+        Lands(1, 0),
+    ];
+    paused(comes_out(all.into())).unwrap();
 }
 
 /// A turn that waits for a word of a conversation's turn before the one it has going now.
