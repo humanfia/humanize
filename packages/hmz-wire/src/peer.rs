@@ -36,6 +36,9 @@ pub struct PeerConfig {
     /// How much may wait to be written before the notifications waiting are dropped and
     /// [`Serve::behind`] is told. None for as much as there is.
     pub behind: Option<usize>,
+    /// How much but notifications may wait to be written while more is read: what the other end
+    /// asks on without reading its answers is left where it is. None for as much as there is.
+    pub unread: Option<usize>,
 }
 
 impl PeerConfig {
@@ -46,6 +49,7 @@ impl PeerConfig {
         kinds: false,
         reads_past: false,
         behind: None,
+        unread: None,
     };
     /// A harness-driver or env-driver process.
     pub const DRIVER: Self = Self {
@@ -54,6 +58,7 @@ impl PeerConfig {
         kinds: true,
         reads_past: true,
         behind: None,
+        unread: None,
     };
 }
 
@@ -215,6 +220,8 @@ struct Inner {
     state: Mutex<State>,
     /// Something is waiting to be written, or nothing more will be.
     writes: Notify,
+    /// Less than [`PeerConfig::unread`] is waiting by now.
+    reads: Notify,
     closed: CancellationToken,
     /// Everything of this end is done: `Serve::closed` has returned.
     ended: AtomicBool,
@@ -226,6 +233,8 @@ struct State {
     serving: HashMap<String, CancellationToken>,
     waiting: VecDeque<(Vec<u8>, bool)>,
     size: usize,
+    /// How much of that is no notification.
+    unread: usize,
     /// How many bytes were ever queued, and how many of them were written.
     queued: u64,
     written: u64,
@@ -253,6 +262,7 @@ impl Peer {
             ids: AtomicI64::new(1),
             state: Mutex::default(),
             writes: Notify::new(),
+            reads: Notify::new(),
             closed: CancellationToken::new(),
             ended: AtomicBool::new(false),
         }));
@@ -352,6 +362,7 @@ impl Peer {
             state.why = why;
             state.waiting.clear();
             state.size = 0;
+            state.unread = 0;
             (
                 std::mem::take(&mut state.pending),
                 std::mem::take(&mut state.serving),
@@ -422,6 +433,7 @@ impl Peer {
                 return;
             }
             state.size += line.len();
+            state.unread += if told { 0 } else { line.len() };
             state.queued += line.len() as u64;
             state.waiting.push_back((line, told));
             let over = self.0.config.behind.is_some_and(|most| state.size > most);
@@ -450,8 +462,10 @@ impl Peer {
             let next = {
                 let mut state = self.0.lock();
                 let next = state.waiting.pop_front();
-                if let Some((line, _)) = &next {
+                if let Some((line, told)) = &next {
                     state.size -= line.len();
+                    state.unread -= if *told { 0 } else { line.len() };
+                    self.0.reads.notify_one();
                 }
                 (next, state.flushing)
             };
@@ -488,6 +502,15 @@ impl Peer {
     {
         let config = &self.0.config;
         let why = loop {
+            while config
+                .unread
+                .is_some_and(|most| self.0.lock().unread > most)
+            {
+                tokio::select! {
+                    () = self.0.reads.notified() => {}
+                    () = self.closed() => return,
+                }
+            }
             let read = tokio::select! {
                 read = line::next(&mut from, config.longest, config.reads_past) => read,
                 () = self.closed() => return,
