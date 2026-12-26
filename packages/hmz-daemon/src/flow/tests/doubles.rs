@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::flow::journal::RESUME;
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Opening};
+use crate::seam::agent::{AgentDriver, AgentSession, Opening, Rung};
 use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
 use crate::seam::fake::{FakeAgent, FakeRecord, placed};
 use crate::seam::flow::{Flows, Found};
@@ -86,6 +86,12 @@ impl AgentDriver for Opener {
         let mut takes = self.0.reflective();
         takes.retain(|one| !self.is_direct() || one == "mcp");
         takes
+    }
+    async fn words(&self, effort: &str) -> Result<(), Failure> {
+        self.0.words(effort).await
+    }
+    async fn reaches(&self, asked: &Rung) -> Result<(), Failure> {
+        self.0.reaches(asked).await
     }
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
         lock(&self.1).push(opening.clone());
@@ -486,6 +492,7 @@ impl Records for Kept {
         if begins.task == "unwritable" {
             return Err(Failure::new("InternalError", "No space left on device"));
         }
+        assert_ne!(begins.task, "panics", "over the record");
         let unjournaled = begins.task == "unjournaled";
         lock(&self.begins).push(begins);
         let mut made = lock(&self.made);

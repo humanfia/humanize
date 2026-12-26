@@ -338,6 +338,40 @@ return [*said, await refused(coder.run("four", session=second))]
         assert said == [kind, kind, "said two", "SessionError"]
 
 
+def test_an_effort_is_refused_before_where_the_turn_works(tmp_path: Path) -> None:
+    """REQ-FLOW-001."""
+    at = flow(
+        tmp_path,
+        """
+session = await coder.spawn()
+await coder.run("one", session=session)
+child = await coder.fork(session)
+said = []
+for effort in ("unmet", "high", "auto", None):
+    for where in ({"env": 3}, {"harness_env": 3}, {"env": 3, "harness_env": 4}):
+        said.append(await refused(coder.run("bad", session=session, effort=effort, **where)))
+return [*said, await coder.run("two", session=child)]
+""",
+    )
+
+    def turns(ask: Ask) -> Any:
+        if ask.params["prompt"] != "bad":
+            return daemon.model.answers(ask)
+        if ask.params["effort"] == "unmet":
+            raise Refused("HarnessMissing", "no model for it")
+        assert ask.params["default_env"] not in {
+            ask.params.get(one) for one in ("env", "harness_env")
+        }
+        raise Refused("NotFound", "There is no such environment.")
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["agent.run"] = turns
+        said = started(daemon, at, agents=GIVEN).result()["value"]
+        assert said == [*["HarnessMissing"] * 3, *["TypeError"] * 9, "said two"]
+        # Only one that names an effort has the daemon to ask.
+        assert len(daemon.seen("agent.run")) == 1 + 6 + 1
+
+
 def test_a_session_nothing_holds_is_closed_while_the_flow_goes_on(
     tmp_path: Path,
 ) -> None:

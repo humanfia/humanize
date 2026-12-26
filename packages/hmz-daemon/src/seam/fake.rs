@@ -15,7 +15,9 @@ use hmz_wire::harness::{self, Kept, NativeCommand};
 use serde_json::{Map, Value};
 use tokio::sync::Notify;
 
-use super::agent::{AgentDriver, AgentSession, Answer, Opened, Opening, Said, TurnRequest, Watch};
+use super::agent::{
+    AgentDriver, AgentSession, Answer, Opened, Opening, Rung, Said, TurnRequest, Watch,
+};
 use super::env::Placement;
 use super::failure::Failure;
 use super::money::{Usage, UsageSink};
@@ -67,6 +69,8 @@ struct Script {
     asked: Mutex<Vec<(String, TurnRequest)>>,
     opened: Mutex<Vec<String>>,
     closed: Mutex<Vec<String>>,
+    /// Every turn at an effort of its own it was asked about.
+    rungs: Mutex<Vec<Rung>>,
     /// Whether its sessions can be kept by nobody.
     unkept: AtomicBool,
     over: AtomicBool,
@@ -75,6 +79,8 @@ struct Script {
 }
 
 /// An agent whose turns are written ahead: past the last, each answers its prompt.
+///
+/// It has no word for the effort `bogus`, and no route that takes a turn at `unmet`.
 pub struct FakeAgent {
     name: String,
     harness: String,
@@ -144,6 +150,11 @@ impl FakeAgent {
             .collect()
     }
 
+    /// The turns at an effort of their own it was asked about before they were taken.
+    pub fn rungs(&self) -> Vec<Rung> {
+        lock(&self.script.rungs).clone()
+    }
+
     /// Has every session list these commands of its harness's own.
     pub fn lists(&self, natives: Vec<NativeCommand>) {
         *lock(&self.script.natives) = natives;
@@ -178,6 +189,23 @@ impl AgentDriver for FakeAgent {
     }
     fn reflective(&self) -> BTreeSet<String> {
         self.reflective.clone()
+    }
+
+    async fn words(&self, effort: &str) -> Result<(), Failure> {
+        if effort != "bogus" {
+            return Ok(());
+        }
+        let why = "fake cannot be asked to think at 'bogus'; expected one of high, low";
+        Err(Failure::new("ValueError", why))
+    }
+
+    async fn reaches(&self, asked: &Rung) -> Result<(), Failure> {
+        lock(&self.script.rungs).push(asked.clone());
+        if asked.effort != "unmet" {
+            return Ok(());
+        }
+        let why = "fake/model has no model for effort 'unmet'.";
+        Err(Failure::new("HarnessMissing", why))
     }
 
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
@@ -523,6 +551,8 @@ pub struct Heard {
     pub lines: Mutex<Vec<String>>,
     /// The kind of thing the next of which has it panic.
     pub panics: Mutex<Option<&'static str>>,
+    /// The kinds of token the CLI of each session opened counts.
+    pub counts: Mutex<Vec<Vec<String>>>,
 }
 
 impl Heard {
@@ -541,6 +571,7 @@ impl Heard {
 #[async_trait]
 impl Watch for Heard {
     fn opened(&self, _session: &Arc<dyn AgentSession>, about: &Opened) {
+        lock(&self.counts).push(about.counts.clone());
         self.hears("opened", &about.role);
     }
     fn said(&self, _session: &Arc<dyn AgentSession>, said: &Said) {

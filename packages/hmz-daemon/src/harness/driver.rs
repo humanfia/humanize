@@ -11,7 +11,7 @@ use super::seat::{Seat, absent, ran_at, session_error};
 use super::session::Talk;
 use super::walk::admits;
 use crate::seam::Failure;
-use crate::seam::agent::{Admission, Admitted, AgentDriver, AgentSession, Opened, Opening};
+use crate::seam::agent::{Admission, Admitted, AgentDriver, AgentSession, Opened, Opening, Rung};
 use crate::seam::env::Placement;
 use crate::seam::reach::Picked;
 use crate::session::lock;
@@ -24,18 +24,6 @@ pub(super) struct Driver {
 
 fn unserved(why: String) -> Failure {
     Failure::new(ErrorKind::UnsupportedOperation.as_str(), why)
-}
-
-/// The kinds of token the CLI of a harness of Humanize's own counts, sorted. The contract has no
-/// driver say which its CLI does, so that nothing is said of any other's.
-fn counts(harness: &str) -> &'static [&'static str] {
-    match harness {
-        "agy" => &["cache_read", "input", "output", "reasoning"],
-        "mimo" | "opencode" => &["cache_read", "cache_write", "input", "output", "reasoning"],
-        "claude" | "codex" | "cursor-agent" | "devin" | "dsh" | "grok" | "kimi" | "litellm"
-        | "mcode" | "omp" | "pi" | "qwen" => &["cache_read", "cache_write", "input", "output"],
-        _ => &[],
-    }
 }
 
 /// Whether two placements are on one machine.
@@ -62,6 +50,12 @@ impl Driver {
         lock(&self.open).as_ref().map(all).unwrap_or_default()
     }
 
+    /// A session it may fork, by whoever holds it.
+    pub fn talk(&self, of: &Arc<dyn AgentSession>) -> Option<Arc<Talk>> {
+        let same = |one: &Arc<Talk>| std::ptr::addr_eq(Arc::as_ptr(one), Arc::as_ptr(of));
+        self.sessions().into_iter().find(same)
+    }
+
     async fn admitted(&self, at: &Plan, asked: &Admission) -> Result<AgentCheckResult, Failure> {
         let effort = self.who.rung(at, &at.effort, None).await;
         admits(&self.who, at, (&at.model, &effort), asked).await
@@ -73,9 +67,7 @@ impl Driver {
         of: &Arc<dyn AgentSession>,
         placement: &Placement,
     ) -> Result<(Arc<Seat>, Picked), Failure> {
-        let sessions = self.sessions();
-        let same = |one: &&Arc<Talk>| std::ptr::addr_eq(Arc::as_ptr(one), Arc::as_ptr(of));
-        let Some(of) = sessions.iter().find(same) else {
+        let Some(of) = self.talk(of) else {
             let why = "a session is forked only by the agent it is a session of";
             return Err(session_error(why));
         };
@@ -176,6 +168,14 @@ impl AgentDriver for Driver {
         Ok(said)
     }
 
+    async fn words(&self, effort: &str) -> Result<(), Failure> {
+        self.has_word(effort).await
+    }
+
+    async fn reaches(&self, asked: &Rung) -> Result<(), Failure> {
+        self.is_met(asked).await
+    }
+
     async fn starts(&self, asked: &Admission) -> Result<Admitted, Failure> {
         let own = &self.who.own;
         Ok(Admitted {
@@ -215,13 +215,13 @@ impl AgentDriver for Driver {
         if let Some(why) = absent(&opening.placement) {
             return Err(why);
         }
-        let about = Opened {
+        let mut about = Opened {
             role: opening.role.clone(),
             agent: self.who.name.clone(),
             cli: own.harness.clone(),
             model: own.model.clone(),
             provider: own.provider.clone(),
-            counts: counts(harness).iter().map(|&one| one.to_owned()).collect(),
+            counts: Vec::new(),
             forks: own.forks(),
             kept: super::kept(&opening.sessions)
                 .map_or(String::new(), |one| super::said(&one.join(&own.harness))),
@@ -245,6 +245,9 @@ impl AgentDriver for Driver {
             open.retain(|one| one.strong_count() > 0);
             open.push(Arc::downgrade(&talk));
         }
+        // Asked once its process is up, which answers at once. What it does not say is unknown.
+        let info = self.who.harnesses.info(&own.plugin).await;
+        about.counts = info.and_then(|one| one.counts.clone()).unwrap_or_default();
         let session: Arc<dyn AgentSession> = talk;
         watch.opened(&session, &about);
         Ok(session)

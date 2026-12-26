@@ -137,6 +137,6 @@ async fn carried<T: Send + 'static>(
 ) -> Result<T, Failure> {
     match tokio::spawn(does).await {
         Ok(said) => said,
-        Err(why) => Err(Failure::new("InternalError", why.to_string())),
+        Err(why) => Err(Failure::unanswered(&why)),
     }
 }

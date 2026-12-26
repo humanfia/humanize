@@ -27,6 +27,8 @@ struct Host {
     asked: Mutex<Vec<Value>>,
     /// What each turn answers; past the last, `an answer`.
     answers: Mutex<VecDeque<Result<&'static str, RpcError>>>,
+    /// Held up, a side conversation is opened once it is let on.
+    opening: AtomicBool,
     /// Held up, a turn waits until it is let on.
     held: AtomicBool,
     goes: Notify,
@@ -44,6 +46,7 @@ impl Host {
             told: Mutex::default(),
             asked: Mutex::default(),
             answers: Mutex::default(),
+            opening: AtomicBool::new(false),
             held: AtomicBool::new(false),
             goes: Notify::new(),
             attached: Mutex::default(),
@@ -133,6 +136,9 @@ impl Linked for Link {
             return Ok(json!({}));
         }
         if said["side"].is_null() {
+            if host.opening.load(Ordering::SeqCst) {
+                host.goes.notified().await;
+            }
             let forked = host.forks && said["fork"] == true;
             return Ok(json!({"side": format!("s{opened}"), "forked": forked}));
         }
@@ -248,6 +254,33 @@ async fn a_fork_that_will_not_answer_is_asked_as_a_copy() {
     }
 }
 
+/// `btw.ask`: a copy is told what its own agent did and what the flow said, and nothing of another
+/// agent.
+#[tokio::test(start_paused = true)]
+async fn a_copy_is_told_of_its_own_agent_alone() {
+    let mut host = Host::new("", "e1", "");
+    host.forks = false;
+    let held = Held::new([host]);
+    held.ask("a", "", "q").await.unwrap();
+    let host = &held.hosts[0];
+    for (agent, text) in [("coder", "mine"), ("critic", "another's")] {
+        let said = json!({
+            "type": "event", "seq": 3, "run": 1, "agent": agent, "kind": "text", "text": text,
+            "tokens": {}, "spent": {}, "cost": null, "mono": 1.0,
+        });
+        host.tells(said).await;
+    }
+    host.tells(json!({"type": "printed", "seq": 4, "text": "the flow's\n"}))
+        .await;
+    held.ask("b", "", "q").await.unwrap();
+    let told = host.prompts().pop().unwrap();
+    assert!(
+        told.contains("mine") && told.contains("the flow's"),
+        "{told}"
+    );
+    assert!(!told.contains("another's"), "{told}");
+}
+
 /// `btw.ask`: 400 for what is no session, attaching to nothing, and 404 for a session the epic
 /// going did not open.
 #[tokio::test(start_paused = true)]
@@ -332,6 +365,26 @@ async fn leaving_closes_one_aside_or_every_one() {
     let closed = asked.iter().filter(|one| one["do"] == "unaside");
     let closed: Vec<_> = closed.map(|one| one["side"].as_str().unwrap()).collect();
     assert_eq!(closed, ["s2", "s1", "s3"]);
+}
+
+/// `btw.leave`: a side conversation still being opened is closed as it comes, and asked nothing:
+/// nobody would be left to close it.
+#[tokio::test(start_paused = true)]
+async fn a_side_that_comes_once_it_was_left_is_closed() {
+    let held = Held::new([Host::new("", "e1", "")]);
+    let host = &held.hosts[0];
+    host.opening.store(true, Ordering::SeqCst);
+    let leaves = async {
+        settles().await;
+        held.asides.leave(Some("a")).await;
+        host.goes.notify_one();
+    };
+    let (said, ()) = tokio::join!(held.ask("a", "", "q"), leaves);
+    assert_eq!(said.unwrap_err().code, 409);
+    let opens = json!({"key": "coder/1", "fork": true, "do": "aside"});
+    let closes = json!({"do": "unaside", "side": "s1"});
+    assert_eq!(host.asked(), [opens, closes]);
+    assert_eq!(held.asides.listed(""), Vec::<Value>::new());
 }
 
 /// `btw.ask`: a new epic starting, or the host going, closes the asides about the one going,

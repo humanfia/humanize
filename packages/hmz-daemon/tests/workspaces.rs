@@ -286,6 +286,52 @@ fn paths_list_a_directory_of_a_machine() {
     assert_eq!(refused["error"]["code"], 404, "{refused}");
 }
 
+/// openrpc.json `paths.list` with `env`: "`~` expanded": a directory under the home there is
+/// answered whole, as the machine says it, and so is the one above it, which a client goes up to.
+#[test]
+fn paths_list_the_home_of_a_machine_whole() {
+    let env = IsolatedEnv::new();
+    let home = env.tmp.path().to_owned();
+    std::fs::create_dir_all(home.join("work/repo")).unwrap();
+    std::fs::write(home.join("work/notes.md"), "").unwrap();
+    std::os::unix::fs::symlink("nowhere", home.join("work/link")).unwrap();
+    ssh(&env);
+    std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
+    std::fs::write(env.settings_toml(), "[machines.ssh.box]\n").unwrap();
+    let _daemon = env.spawn_foreground();
+    let mut client = client(&env);
+
+    for (at, whole) in [
+        ("~/work", home.join("work")),
+        ("~", home.clone()),
+        ("", home.clone()),
+    ] {
+        let asked = json!({ "at": at, "files": true, "env": "ssh@box" });
+        let said = client.does("paths.list", asked);
+        let up = whole.parent().unwrap().to_string_lossy();
+        let whole = whole.to_string_lossy();
+        assert_eq!(
+            (&said["whole"], &said["up"]),
+            (&json!(whole), &json!(up)),
+            "{at}"
+        );
+        if at == "~/work" {
+            // Where a link leads is the machine's to say.
+            let entry = |name: &str, dir: bool| json!({ "name": name, "dir": dir });
+            let entries = [
+                entry("link", true),
+                entry("repo", true),
+                entry("notes.md", false),
+            ];
+            assert_eq!(said["entries"], json!(entries));
+        }
+    }
+    let refused = client.call("paths.list", json!({ "at": "~/none", "env": "ssh@box" }));
+    assert_eq!(refused["error"]["code"], 404, "{refused}");
+    let why = refused["error"]["message"].as_str().unwrap();
+    assert!(why.starts_with("~/none cannot be read: "), "{why}");
+}
+
 /// openrpc.json `paths.list` with `env`: a machine that is not this one is reached through the
 /// coganchor controller, and what keeps it from being reached is said.
 #[test]

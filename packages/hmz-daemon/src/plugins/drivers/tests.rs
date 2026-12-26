@@ -85,6 +85,13 @@ async fn until(what: &str, holds: impl AsyncFn() -> bool) {
     }
 }
 
+/// Has a while pass for whoever waits, at once.
+async fn passes(a_while: Duration) {
+    tokio::time::pause();
+    tokio::time::sleep(a_while).await;
+    tokio::time::resume();
+}
+
 /// REQ-DAEMON-016: one process serves whoever asks, until nobody has for a while.
 #[tokio::test]
 async fn a_process_is_shared_and_ends_once_it_is_idle() {
@@ -161,29 +168,72 @@ async fn a_process_that_dies_fails_its_call_and_is_started_again() {
     );
 }
 
-/// REQ-DAEMON-022: an install given up takes with it what installs the dependencies.
+/// REQ-DAEMON-022: an install given up takes with it what installs the dependencies. A harness
+/// driver that does not go once its input ended is ended.
 #[tokio::test]
 async fn one_no_longer_prepared_is_ended() {
     let root = tempfile::tempdir().unwrap();
-    let says = r#"{"driver.prepare": {"hang": 1}}"#;
-    let mut one = package(root.path(), "env-driver", says);
+    let mut one = harness(root.path(), r#"{"driver.prepare": {"hang": 1}}"#);
     let command = &mut one.manifest.exec.as_mut().unwrap().command;
     let pid = lasting(root.path(), command);
     let pool = pool(None);
     let heard = || std::fs::read_to_string(root.path().join("heard")).unwrap_or_default();
-    let asked = async {
-        while !heard().contains("driver.prepare") {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    };
     let call = CancellationToken::new();
     let gives_up = async {
-        asked.await;
+        until("it was not asked", async || {
+            heard().contains("driver.prepare")
+        })
+        .await;
         call.cancel();
     };
     let (prepared, ()) = tokio::join!(pool.prepare(&one, &call), gives_up);
     assert_eq!(prepared.unwrap_err(), GIVEN_UP);
+    passes(Process::ENDING * 2).await;
     until("it was left running", async || is_gone(&pid)).await;
+}
+
+/// REQ-ENVDRV-020: an env driver whose input ended takes as long as it needs to go, whether what
+/// it was preparing is done or given up.
+#[tokio::test]
+async fn an_env_driver_that_prepared_is_let_finish() {
+    for says in [
+        r#"{"driver.prepare": {"answer": {}}}"#,
+        r#"{"driver.prepare": {"hang": 1}}"#,
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let mut one = package(root.path(), "env-driver", says);
+        let at = |name: &str| root.path().join(name);
+        let command = &mut one.manifest.exec.as_mut().unwrap().command;
+        let script = format!(
+            "{}; cd {}; touch began; while [ -e closing ]; do sleep 0.02; done; touch closed",
+            command.join(" "),
+            root.path().display()
+        );
+        *command = vec!["sh".into(), "-c".into(), script];
+        std::fs::write(at("closing"), "").unwrap();
+        let pool = pool(None);
+        let given_up = says.contains("hang");
+        let call = CancellationToken::new();
+        let heard = || std::fs::read_to_string(at("heard")).unwrap_or_default();
+        let ends = async {
+            until("it was not asked", async || {
+                heard().contains("driver.prepare")
+            })
+            .await;
+            if given_up {
+                call.cancel();
+            }
+            until("its input did not end", async || at("began").exists()).await;
+            // Whoever waits for it waits no longer than this.
+            passes(Process::ENDING * 2).await;
+        };
+        let (prepared, ()) = tokio::join!(pool.prepare(&one, &call), ends);
+        assert_eq!(prepared.is_err(), given_up, "{says}: {prepared:?}");
+        passes(Process::ENDING * 2).await;
+
+        std::fs::remove_file(at("closing")).unwrap();
+        until("it was ended", async || at("closed").exists()).await;
+    }
 }
 
 /// REQ-DAEMON-016 (A driver that does not answer): the call is given up, and says so.

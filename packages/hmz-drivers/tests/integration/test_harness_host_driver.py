@@ -6,6 +6,7 @@ answers, of Humanize's own drivers and of a format 0 package of somebody else's.
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import shutil
@@ -15,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.coganchor.agents import KINDS
 from hmz.drivers.manifest import HarnessDriver, read
 from tests.support.harness_owner import BUILTIN, ROOT, SCRIPTED, Owner
 from tests.support.harness_talk import Talk, agent, allowed, homed
@@ -116,6 +118,32 @@ def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> N
                 assert isinstance(call.result(), dict)
             else:
                 assert call.refused().kind == "UnsupportedOperation"
+
+
+@pytest.mark.parametrize("name", IDS)
+def test_every_kind_of_token_a_cli_reports_is_told(work: Path, name: str) -> None:
+    """REQ-HRNDRV-029: what its agents read out of its reports, and no other."""
+    del work
+    manifest = read(BUILTIN / name)
+    assert isinstance(manifest, HarnessDriver)
+    module, _, made = manifest.driver.object.partition(":")
+    drives = getattr(importlib.import_module(module), made)()
+    with Owner(BUILTIN / name) as owner:
+        said = owner.call("driver.info")["counts"]
+    assert said == sorted(drives.agent.counts)
+    if name == "acp":  # any CLI added by hand
+        assert said == []
+    else:
+        assert {"input", "output"} <= set(said) <= set(KINDS)
+
+
+def test_a_driver_that_does_not_know_what_its_cli_reports_tells_none(
+    work: Path,
+) -> None:
+    """REQ-HRNDRV-029."""
+    del work
+    with Owner(SCRIPTED) as owner:
+        assert owner.call("driver.info")["counts"] == []
 
 
 def test_a_package_of_another_format_is_served_as_it_was_written(work: Path) -> None:
