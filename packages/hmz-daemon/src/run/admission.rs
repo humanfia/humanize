@@ -19,6 +19,7 @@ use super::roles::{Agents, Binding, labelled, openable, refused};
 use super::routes::Routes;
 use super::setting::{Settings, Strict, backup};
 use super::specs::EnvSpec;
+use crate::flow::Ready;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::flow::{Admitted, Found, Launch};
@@ -64,6 +65,8 @@ pub struct Admission {
     others: Vec<EnvSpec>,
     /// As the flow's own model writes them.
     params: Map<String, Value>,
+    /// The worker its flow was asked in, which it is to run in.
+    ready: Option<Arc<Ready>>,
     asked: Asked,
     left: Budget,
     strict: Strict,
@@ -108,6 +111,25 @@ impl Admission {
         workspace: &Path,
         said: Map<String, Value>,
     ) -> Result<Self, Failure> {
+        Self::admits(grounds, workspace, said, false).await
+    }
+
+    /// The same, of an epic that starts here: it runs in the worker its flow was asked in, where
+    /// it runs in the workspace.
+    pub async fn starting(
+        grounds: Grounds,
+        workspace: &Path,
+        said: Map<String, Value>,
+    ) -> Result<Self, Failure> {
+        Self::admits(grounds, workspace, said, true).await
+    }
+
+    async fn admits(
+        grounds: Grounds,
+        workspace: &Path,
+        said: Map<String, Value>,
+        starts: bool,
+    ) -> Result<Self, Failure> {
         let named = said
             .get("flow")
             .and_then(Value::as_str)
@@ -116,8 +138,13 @@ impl Admission {
         let found = grounds.flows.find(workspace, &named, None).await;
         let found = found.map_err(turned_down)?;
         let params = object(said.get("params"));
-        let both = grounds.declares.both(&found, params).await;
-        let (spec, params) = both.map_err(turned_down)?;
+        let declares = &grounds.declares;
+        let asked = if starts {
+            declares.stays(&found, params).await
+        } else {
+            declares.both(&found, params).await.map(|both| (both, None))
+        };
+        let ((spec, params), ready) = asked.map_err(turned_down)?;
         let settings = Settings::read(&grounds.places);
         let machines = Machines::of(&settings.held);
         // Read once: a nous written meanwhile is the next run's.
@@ -135,6 +162,7 @@ impl Admission {
         let agents = binding.agents(&object(said.get("agents")))?;
         let (envs, more) = binding.envs(&object(said.get("envs")))?;
         others.extend(more);
+        let ready = ready.filter(|_| flow_env.is_none());
         let params = params.map_err(turned_down)?;
         let asked = match said.get("budget") {
             Some(Value::Object(said)) => budget::read(said)
@@ -206,6 +234,7 @@ impl Admission {
             envs,
             others,
             params,
+            ready,
             asked,
             left,
             strict,
@@ -444,6 +473,7 @@ impl Admission {
                 cap: Cap::new(self.asked.budget, self.strict.level),
                 budgets: [self.asked.to_json(), self.said_budget()],
                 params: self.params.clone(),
+                ready: self.ready.clone(),
                 ai,
                 concrete: spelled(&super::specs::AgentSpec::concrete),
                 others,

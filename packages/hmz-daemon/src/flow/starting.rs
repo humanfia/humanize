@@ -43,6 +43,12 @@ impl Flowing {
             }
         });
         let dispatch: Arc<dyn Dispatch> = epic.clone();
+        let here = || flow.at.to_string_lossy().into_owned();
+        let ready = epic.launch.admitted.ready.as_ref();
+        let ready = ready.and_then(|one| one.taken(&epic.talk, dispatch.clone(), prints.clone()));
+        if let Some(worker) = ready {
+            return Ok((worker, here()));
+        }
         let with = (epic.talk.clone(), dispatch);
         let elsewhere = epic.up().flow_env.as_ref();
         let elsewhere = elsewhere.filter(|one| one.placement().wire.anchor.is_some());
@@ -52,7 +58,7 @@ impl Flowing {
             let at = own.unwrap_or(&epic.launch.workspace);
             let places = (&epic.installed.places, clock);
             let worker = Worker::here(flow, Some(at), places, with, prints, None).await?;
-            return Ok((worker, flow.at.to_string_lossy().into_owned()));
+            return Ok((worker, here()));
         };
         let controller = self.controller.clone().ok_or_else(|| {
             unstarted(format!(

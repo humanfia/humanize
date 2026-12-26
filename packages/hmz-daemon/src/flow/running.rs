@@ -413,6 +413,9 @@ impl Running for Flowing {
             } else {
                 self.runs(told).await
             };
+            if let Some(ready) = &self.epic.launch.admitted.ready {
+                ready.ends().await;
+            }
             self.closes_given().await;
             ran
         });

@@ -177,6 +177,9 @@ impl Epic {
             (true, Strictness::Accounted) => Counting::Accounted,
             (true, _) => Counting::Exact,
         };
+        let ready = launch.admitted.ready.as_ref();
+        let ready = ready.filter(|_| launch.flow_env.is_none());
+        let talk = ready.and_then(|one| one.talk()).unwrap_or_else(Talk::new);
         let journaled = AtomicU64::new(loaded.past.as_ref().map_or(0, Past::last));
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
@@ -185,7 +188,7 @@ impl Epic {
             parts,
             installed,
             person,
-            talk: Talk::new(),
+            talk,
             strict,
             told: OnceLock::new(),
             record: OnceLock::new(),

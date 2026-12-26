@@ -23,6 +23,7 @@ mod outworlders;
 mod permission;
 mod pools;
 mod questions;
+mod ready;
 mod remote;
 mod resolving;
 mod roles;
@@ -45,6 +46,7 @@ mod worker;
 pub use declares::Declaring;
 pub use loading::Epics;
 pub use questions::Questions;
+pub use ready::Ready;
 
 #[cfg(test)]
 mod tests;

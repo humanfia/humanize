@@ -73,3 +73,20 @@ fn req_daemon_028_an_epic_ends_as_its_flow_does() {
     }
     leaves(&env, &mut client);
 }
+
+/// REQ-DAEMON-014: a flow is loaded once by the daemon that checks its start and once by the
+/// runner, which runs it in the worker that said what it declares.
+#[test]
+fn req_daemon_014_an_epic_runs_where_its_flow_was_asked() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let workspace = env.workspace.to_string_lossy().into_owned();
+    let sub = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
+    client.does("epic.start", tasked(&env, &sub, "return"));
+    assert_eq!(hears(&mut client, "ended")["how"], "done");
+    let started = std::fs::read_to_string(env.workspace.join("tasked/workers")).unwrap();
+    assert_eq!(started.lines().count(), 2, "{started}");
+    leaves(&env, &mut client);
+}

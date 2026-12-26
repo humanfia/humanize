@@ -12,7 +12,7 @@ use crate::seam::flow::Declares;
 use crate::seam::reach::SystemClock;
 use crate::session::lock;
 
-fn declaring(bench: &Bench) -> Declaring {
+pub fn declaring(bench: &Bench) -> Declaring {
     Declaring {
         places: bench.places(),
         flows: bench.installed.clone(),
@@ -22,7 +22,7 @@ fn declaring(bench: &Bench) -> Declaring {
     }
 }
 
-async fn gone(bench: &Bench) {
+pub async fn gone(bench: &Bench) {
     let gone = async {
         while bench.is_up() {
             tokio::time::sleep(Duration::from_millis(5)).await;

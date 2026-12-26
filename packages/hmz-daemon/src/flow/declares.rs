@@ -17,6 +17,7 @@ use tokio::sync::oneshot;
 
 use super::failing::{answered, failure, fault};
 use super::questions::Questions;
+use super::ready::{Hands, Ready};
 use super::resolving::Installed;
 use super::rpc::{read, written};
 use super::talk::{Dispatch, Speaker, Talk};
@@ -76,27 +77,46 @@ pub fn reads<T: DeserializeOwned>(method: &str, said: Value) -> Result<T, Failur
     })
 }
 
+/// What was answered, up to the first refusal, and the worker where it stays.
+type Answers = Result<(Vec<Result<Value, Failure>>, Option<Arc<Ready>>), Failure>;
+
 impl Declaring {
-    /// Asks questions of a worker started for them, one after another until one is refused. It
-    /// ends once it answered, is out of time, or is not waited for any more.
-    async fn asks(
+    async fn declares(
         &self,
         flow: &Found,
-        calls: Vec<WorkerCall>,
-    ) -> Result<Vec<Result<Value, Failure>>, Failure> {
+        given: Map<String, Value>,
+        stays: bool,
+    ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
+        let calls = vec![describes(flow), takes(flow, given)];
+        let (said, ready) = self.asks(flow, calls, stays).await?;
+        let mut said = said.into_iter();
+        let mut next = || said.next().expect("a question is answered or refused");
+        let spec = reads(method::FLOW_DESCRIBE, next()?)?;
+        let params = next().and_then(|said| reads(method::FLOW_PARAMS, said));
+        let params = params.map(|said: FlowParamsResult| said.params);
+        Ok(((spec, params), ready))
+    }
+
+    /// Asks questions of a worker started for them, one after another until one is refused. It
+    /// ends once it answered, is out of time, or is not waited for any more. One that `stays`, in
+    /// the workspace, is answered too where it refused nothing.
+    async fn asks(&self, flow: &Found, calls: Vec<WorkerCall>, stays: bool) -> Answers {
         let (places, clock) = (self.places.clone(), self.clock.clone());
         let installed = Installed::new(places, self.flows.clone(), self.workspace.clone());
         let (flow, questions) = (flow.clone(), self.questions.clone());
         let (mut tells, told) = oneshot::channel();
+        let workspace = stays.then(|| self.workspace.clone());
         let asking = async move {
             let talk = Talk::new();
-            let prints = Arc::new(|line: &str| eprintln!("{line}"));
             let places = installed.places.clone();
+            let hands = Hands::new(Arc::new(Loading(installed)));
+            let serves = hands.clone();
+            let prints = Arc::new(move |line: &str| serves.prints(line));
             let worker = Worker::here(
                 &flow,
-                None,
+                workspace.as_deref(),
                 (&places, clock.clone()),
-                (talk.clone(), Arc::new(Loading(installed))),
+                (talk.clone(), hands.clone()),
                 prints,
                 questions,
             );
@@ -132,8 +152,17 @@ impl Declaring {
                 said = answers => said,
                 () = tells.closed() => Err(failure(ErrorKind::Cancelled, "Nobody waits for it.")),
             };
+            if stays
+                && let Ok(all) = &said
+                && all.iter().all(Result::is_ok)
+            {
+                let ready = Arc::new(Ready::new(worker, talk, hands));
+                // Let go of, it ends: nobody may wait for it any more.
+                let _ = tells.send(said.map(|all| (all, Some(ready))));
+                return;
+            }
             // What its flow started may keep it from going for long.
-            let _ = tells.send(said);
+            let _ = tells.send(said.map(|all| (all, None)));
             worker.ends().await;
         };
         tokio::spawn(asking);
@@ -149,7 +178,7 @@ impl Declaring {
         call: WorkerCall,
     ) -> Result<T, Failure> {
         let method = call.method();
-        let said = self.asks(flow, vec![call]).await?.pop();
+        let said = self.asks(flow, vec![call], false).await?.0.pop();
         reads(method, said.expect("a question is answered or refused")?)
     }
 }
@@ -185,11 +214,14 @@ impl Declares for Declaring {
     }
 
     async fn both(&self, flow: &Found, given: Map<String, Value>) -> Result<Both, Failure> {
-        let calls = vec![describes(flow), takes(flow, given)];
-        let mut said = self.asks(flow, calls).await?.into_iter();
-        let mut next = || said.next().expect("a question is answered or refused");
-        let spec = reads(method::FLOW_DESCRIBE, next()?)?;
-        let params = next().and_then(|said| reads(method::FLOW_PARAMS, said));
-        Ok((spec, params.map(|said: FlowParamsResult| said.params)))
+        Ok(self.declares(flow, given, false).await?.0)
+    }
+
+    async fn stays(
+        &self,
+        flow: &Found,
+        given: Map<String, Value>,
+    ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
+        self.declares(flow, given, true).await
     }
 }
