@@ -172,3 +172,36 @@ pub async fn lets_go(one: &dyn Releasable) {
         logs(format_args!("cleaning up after a flow failed: {why}"));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use async_trait::async_trait;
+
+    use super::*;
+    use crate::seam::Failure;
+
+    /// What a call opened, which writes down that it was let go of.
+    struct Opened(&'static str, Arc<Mutex<Vec<&'static str>>>);
+
+    #[async_trait]
+    impl Releasable for Opened {
+        async fn release(&self) -> Result<(), Failure> {
+            lock(&self.1).push(self.0);
+            match self.0 {
+                "broken" => Err(Failure::new("SessionError", "it does not close")),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    /// REQ-DAEMON-028: one session that goes wrong in closing keeps none after it open.
+    #[tokio::test]
+    async fn what_goes_wrong_in_closing_keeps_nothing_after_it_open() {
+        let closed = Arc::default();
+        let opened = |name| Arc::new(Opened(name, Arc::clone(&closed))) as Arc<dyn Releasable>;
+        releases(["one", "broken", "two"].map(opened).into()).await;
+        assert_eq!(*lock(&closed), ["one", "broken", "two"]);
+    }
+}

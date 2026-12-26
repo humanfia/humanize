@@ -13,24 +13,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hmz.harnessdrivers import Adoption, Listing, Mirroring
-from hmz.harnessdrivers.builtin.mimo.mimo_agent import (
-    MimoCodeAgent,
-    MimoCodeAgentConfig,
-    MimoCodeSession,
-)
-from hmz.harnessdrivers.builtin.mimo.mimo_profile import PROFILE
+from hmz.harnessdrivers.builtin.mimo.mimo_profile import DATABASE, PROFILE
 from hmz.harnessdrivers.builtin.opencode import opencode_rows
 from hmz.harnessdrivers.builtin.opencode.opencode_driver import read_models
 from hmz.harnessdrivers.builtin.opencode.opencode_listed import listed
 
 if TYPE_CHECKING:
+    from hmz.harnessdrivers.builtin.mimo.mimo_agent import (
+        MimoCodeAgent,
+        MimoCodeAgentConfig,
+    )
     from hmz.harnessdrivers.engine import Session
 
 __all__ = ["DATABASE", "MimoDriver", "vendored"]
-
-#: What the database is called under mimocode's share directory: the one every turn is told
-#: to keep its session in (:attr:`MimoCodeSession.database`).
-DATABASE = MimoCodeSession.database
 
 #: How mimocode is asked which models it runs: as opencode is.
 _LISTING = Listing(read=read_models)
@@ -77,8 +72,20 @@ class MimoDriver:
     """mimocode: its profile, the agent driving it and its config, and what else it can do."""
 
     profile = PROFILE
-    agent = MimoCodeAgent
-    config = MimoCodeAgentConfig
+
+    @property
+    def agent(self) -> type[MimoCodeAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from hmz.harnessdrivers.builtin.mimo.mimo_agent import MimoCodeAgent
+
+        return MimoCodeAgent
+
+    @property
+    def config(self) -> type[MimoCodeAgentConfig]:
+        """What that is built from."""
+        from hmz.harnessdrivers.builtin.mimo.mimo_agent import MimoCodeAgentConfig
+
+        return MimoCodeAgentConfig
 
     def listing(self) -> Listing:
         """How it is asked which models it runs: ``mimo models``."""

@@ -55,20 +55,20 @@ pub fn ends(since: Instant, seconds: f64) -> Instant {
 /// The least a limit leaves of all those met, and whether it is hard: as hard as the hardest of
 /// those that leave as little.
 #[derive(Clone, Copy)]
-pub struct Least<T> {
-    pub left: Option<T>,
-    pub hard: bool,
+struct Least<T> {
+    left: Option<T>,
+    hard: bool,
 }
 
 impl<T: PartialOrd + Copy> Least<T> {
-    pub fn none() -> Self {
+    fn none() -> Self {
         Self {
             left: None,
             hard: false,
         }
     }
 
-    pub fn meets(&mut self, left: T, hard: bool) {
+    fn meets(&mut self, left: T, hard: bool) {
         match self.left {
             Some(least) if left > least => {}
             Some(least) if left == least => self.hard |= hard,
@@ -88,7 +88,8 @@ pub fn out_of(canonical: &str, kind: ErrorKind) -> Failure {
 }
 
 /// What a turn is held to: by its driver, and by the engine itself, which holds it to a hard
-/// deadline due after the graceful one its driver is told of.
+/// deadline due after the graceful one its driver is told of. A hard cost or number of tokens is
+/// held the same way, by [`super::cutting`].
 #[derive(Debug, Clone, Copy)]
 pub struct Held {
     pub limits: Limits,

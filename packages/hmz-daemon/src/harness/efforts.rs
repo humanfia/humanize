@@ -1,7 +1,9 @@
 //! An effort of one turn, asked about before anything is opened for it.
 
+use std::pin::pin;
 use std::sync::Arc;
 
+use futures_util::stream::{self, StreamExt};
 use hmz_wire::harness::{ErrorKind, Permission};
 use hmz_wire::pyjson::quoted;
 
@@ -15,9 +17,12 @@ use crate::seam::Failure;
 use crate::seam::agent::Rung;
 
 /// The conversation of a route, among those a session was had in.
-pub(super) fn held(seats: &[Arc<Seat>], at: &Arc<Plan>) -> Option<Arc<Seat>> {
+pub(super) fn held(who: &Who, seats: &[Arc<Seat>], at: &Arc<Plan>) -> Option<Arc<Seat>> {
     let same = |one: &&Arc<Seat>| {
-        Arc::ptr_eq(&one.plan, at) || spelled(&one.plan.route()) == spelled(&at.route())
+        Arc::ptr_eq(&one.plan, at)
+            // Its own conversation is the entry's alone, whatever rung that was opened at.
+            || !Arc::ptr_eq(&one.plan, &who.own)
+                && spelled(&one.plan.route()) == spelled(&at.route())
     };
     seats.iter().find(same).cloned()
 }
@@ -70,15 +75,25 @@ impl Driver {
                 (elsewhere.unwrap_or_else(|| who.root.clone()), vec![seat])
             }
         };
-        let routes = if let Some(nous) = who.book(&root).await? {
+        let nous = who.book()?;
+        let begins = nous.as_deref().and_then(|nous| who.begins(nous));
+        let routes = if let Some(nous) = nous {
             nous.candidates(&root)?
         } else {
             let at = talk.as_ref().map(|talk| talk.current().plan.route());
             vec![at.unwrap_or_else(|| who.own.route())]
         };
         let goal = objective(who, &asked.prompt).is_some();
-        for route in routes {
-            let Some(plan) = who.plan(&route).await else {
+        // Made out at once, so that the drivers not ready are waited for together, and none that
+        // comes after a route that takes it.
+        let at_once = routes.len().max(1);
+        let plans = stream::iter(routes).map(async |route| {
+            let plan = who.plan(&route, begins.as_deref()).await;
+            plan.map(|plan| (route, plan))
+        });
+        let mut plans = pin!(plans.buffered(at_once));
+        while let Some(made) = plans.next().await {
+            let Some((route, plan)) = made else {
                 continue;
             };
             let own = Arc::ptr_eq(&plan, &who.own);
@@ -86,8 +101,9 @@ impl Driver {
             if !pursues || !asked.modes.is_subset(&plan.reflective()) {
                 continue;
             }
-            let rung = who.rung(&plan, Some(&asked.effort)).await;
-            let at = held(&seats, &plan);
+            let pin = who.pins(&plan, &route);
+            let rung = who.rung(&plan, pin, Some(&asked.effort)).await;
+            let at = held(who, &seats, &plan);
             if is_taken(who, &plan, (at.as_ref(), &rung), &asked.permission).await {
                 return Ok(());
             }

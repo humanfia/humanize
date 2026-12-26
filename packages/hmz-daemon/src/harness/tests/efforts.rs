@@ -84,6 +84,35 @@ async fn an_effort_is_met_where_a_route_takes_it() {
     assert_eq!(began(&bench, "double"), 0);
 }
 
+/// A nous somebody wrote holds its entry to the rung it names, and the turn is asked about at that
+/// one there; at a route that names none, at its own.
+#[tokio::test]
+async fn an_effort_is_asked_about_at_the_rung_a_route_is_pinned_to() {
+    let steps = [take("double/m:max"), take("other/n:low"), take("other/k")];
+    let bench = Bench::new().walked(book(&[("mine", &steps), ("other/x", &steps[1..])]));
+    bench.installs("other", |said| said);
+    let agent = bench.agent("mine").await;
+    agent.reaches(&at(&bench, "odd")).await.unwrap();
+    let checked = |harness: &str| {
+        let all = bench.asked(harness, "agent.check").into_iter();
+        let of = |one: serde_json::Value| {
+            (
+                one["agent"]["model"].clone(),
+                one["agent"]["effort"].clone(),
+            )
+        };
+        all.map(of).collect::<Vec<_>>()
+    };
+    // Opened, it was checked once already.
+    assert_eq!(
+        checked("double"),
+        [(); 2].map(|()| (json!("m"), json!("max")))
+    );
+    let agent = bench.agent("other/x").await;
+    agent.reaches(&at(&bench, "high")).await.unwrap();
+    assert_eq!(checked("other").pop(), Some((json!("n"), json!("low"))));
+}
+
 /// A route that takes the effort but not the tools of the role, or not a goal, meets it for none
 /// of those; the agent's own is held to the tools too.
 #[tokio::test]

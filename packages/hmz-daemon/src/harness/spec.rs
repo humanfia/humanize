@@ -64,7 +64,8 @@ impl Spec {
             && !said.contains('/')
             && let Some((named, _)) = harness.split_once(':')
         {
-            found = known(named.trim()).unwrap_or(false);
+            // One that cannot be used is there too, and is not what is wrong first.
+            found = known(named.trim()).unwrap_or(true);
         }
         if !found {
             let harness = hmz_wire::pyjson::quoted(harness);

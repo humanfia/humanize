@@ -8,7 +8,8 @@ use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::money::{Budget, Counting, Usage};
 use crate::seam::run::Outcome;
 
-/// Every budget over a turn holds it, the least of what each leaves.
+/// REQ-DAEMON-044: every budget over a turn holds it. Its driver is told the least of what each
+/// leaves, and one that is not graceful stops it whatever its driver was told.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_is_held_to_every_budget_over_it() {
     let spends = |cost, output_tokens| {
@@ -47,7 +48,9 @@ async fn a_turn_is_held_to_every_budget_over_it() {
             wire.call("agent.run", turn).await
         };
         turn(&sub, &sub["agents"]["a"]["agent"], json!(null)).await?;
-        turn(&top, worker, json!({"cost": 0.125})).await?;
+        // Its own graceful limit is the least, and the hard one of the run holds it all the same.
+        let cut = turn(&top, worker, json!({"cost": 0.125})).await;
+        assert_eq!(cut.unwrap_err().kind(), "CostExceeded");
         let status = wire
             .call("call.status", json!({"call": sub["call"]}))
             .await?;

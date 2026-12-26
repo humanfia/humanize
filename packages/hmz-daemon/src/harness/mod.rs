@@ -5,6 +5,7 @@ mod answers;
 mod check;
 mod driver;
 mod efforts;
+pub mod fence;
 mod hooks;
 mod meter;
 mod names;
@@ -28,7 +29,7 @@ use hmz_wire::harness::{Account, DriverInfo, ErrorKind, Permission, Preset};
 
 use crate::places::Places;
 use crate::plugins::drivers::{Drivers, Using};
-use crate::plugins::{self, DiscoveredPlugin, Kind, finding};
+use crate::plugins::{self, DiscoveredPlugin, Kind, finding, lacks};
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::seam::reach::{
@@ -57,7 +58,7 @@ fn named<'a>(
         return Ok(Some((driver, None, driver.id().to_owned())));
     }
     let Some(command) = added::added(places, name)? else {
-        return Ok(None);
+        return lacks(Kind::Harness, name).map_or(Ok(None), Err);
     };
     let none = || format!("no harness driver named {} runs {name}", added::DRIVER);
     let driver = found.find(added::DRIVER).ok_or_else(none)?;
@@ -204,7 +205,7 @@ impl Agents for Arc<Harnesses> {
         let prices = self.means.prices.as_ref().map(|one| one()).transpose()?;
         let nous = match (&how.nous, &self.means.nous) {
             (Some(nous), _) => Some(nous.clone()),
-            (None, Some(books)) => Some(books.read(&[spec.to_owned()]).await?),
+            (None, Some(books)) => Some(books.read()?),
             (None, None) => None,
         };
         let (route, named) = self.entry(spec, nous.as_deref())?;

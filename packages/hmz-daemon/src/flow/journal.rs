@@ -441,6 +441,28 @@ mod tests {
 
     use super::*;
 
+    /// What is no state of a flow is on disk soon after, though the flow sets none: a process
+    /// killed an hour into a turn leaves its calls and sessions to be picked up.
+    #[tokio::test]
+    async fn what_waits_is_written_when_its_time_comes() {
+        let at = tempfile::tempdir().unwrap();
+        let journal = Journal::open(at.path(), None).unwrap();
+        journal.call(1, 0, "d", 0, "local/top:FLOW");
+        journal.notes(&json!({
+            "t": "session", "id": 1, "role": "r", "harness": "h", "model": "m", "session": "s",
+        }));
+        let read = || std::fs::read(&journal.path).unwrap();
+        let written = async {
+            while !read().windows(9).any(|one| one == b"\"session\"") {
+                tokio::time::sleep(BATCH / 10).await;
+            }
+        };
+        let written = tokio::time::timeout(Duration::from_secs(20), written).await;
+        written.expect("it is written though nothing else is");
+        let past = Past::read(&read()).unwrap();
+        assert_eq!(past.call(1).unwrap().notes.len(), 1);
+    }
+
     #[tokio::test]
     async fn a_journal_is_read_by_whom_the_umask_lets() {
         let at = tempfile::tempdir().unwrap();

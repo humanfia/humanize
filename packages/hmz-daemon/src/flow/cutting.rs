@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use hmz_wire::flow::ErrorKind;
 use tokio_util::sync::CancellationToken;
 
-use super::budget::{Least, finite, general, out_of};
+use super::budget::{finite, general, out_of};
 use super::failing::failure;
 use super::tree::Call;
 use crate::seam::Failure;
@@ -20,10 +20,18 @@ enum Why {
     /// What was spent under a finite cost over it cannot be counted, and whether it is the one
     /// that spent that.
     Uncounted { itself: bool },
-    /// A hard cost of a call around it is spent.
-    Cost,
-    /// Hard output tokens of one are.
-    OutputTokens,
+    /// A cost over it that is not graceful is spent.
+    Cost(Whose),
+    /// Output tokens that are not graceful are.
+    OutputTokens(Whose),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    /// A call around the turn.
+    Around,
+    /// The turn itself.
+    Own,
 }
 
 /// One turn, held by every budget over it.
@@ -42,7 +50,8 @@ pub struct Bound {
 #[derive(Default)]
 struct State {
     why: Option<Why>,
-    /// What the turn itself spent, and the most dollars that ever were.
+    /// What the turn itself spent, and the most dollars that ever were: a correction takes back
+    /// no limit reached.
     cost: f64,
     peak: f64,
     output_tokens: u64,
@@ -96,9 +105,16 @@ impl Bound {
                 );
                 failure(ErrorKind::CostUnknown, why)
             }
-            Why::Cost => out_of(self.call.canonical(), ErrorKind::CostExceeded),
-            Why::OutputTokens => out_of(self.call.canonical(), ErrorKind::OutputTokensExceeded),
+            Why::Cost(whose) => self.spent(whose, ErrorKind::CostExceeded),
+            Why::OutputTokens(whose) => self.spent(whose, ErrorKind::OutputTokensExceeded),
         })
+    }
+
+    fn spent(&self, whose: Whose, kind: ErrorKind) -> Failure {
+        match whose {
+            Whose::Around => out_of(self.call.canonical(), kind),
+            Whose::Own => out_of(&self.role, kind),
+        }
     }
 
     /// Stops it, for the first reason there is.
@@ -107,53 +123,47 @@ impl Bound {
         self.cut.cancel();
     }
 
-    /// Which limits of the calls around it that are not graceful are spent, unless a graceful one
-    /// has less left: that is the one the turn follows, to its end. What its own driver stops it
-    /// for is left to that.
+    /// Which limit over it that is not graceful is spent, however little a graceful one has left.
+    /// What its own driver stops it for is left to that, which was told of the least of each kind.
     fn reached(&self) -> Option<Why> {
-        let (mut cost, mut tokens) = (Least::none(), Least::none());
-        let left = |most: u64, spent: u64| i128::from(most) - i128::from(spent);
-        {
+        let (peak, wrote) = {
             let state = lock(&self.state);
-            let (is, limits) = (&*state, &self.limits);
-            if !limits.cost_graceful && limits.cost.is_some_and(|most| is.cost >= most)
-                || !limits.output_tokens_graceful
-                    && limits
-                        .output_tokens
-                        .is_some_and(|most| is.output_tokens >= most)
-            {
-                return None;
-            }
-            let own = self.own.as_ref();
-            if let Some(most) = own.and_then(|one| one.cost).filter(|one| one.graceful) {
-                cost.meets(most.most - is.peak, false);
-            }
-            if let Some(most) = own
-                .and_then(|one| one.output_tokens)
-                .filter(|one| one.graceful)
-            {
-                tokens.meets(left(most.most, is.output_tokens), false);
-            }
+            (state.peak, state.output_tokens)
+        };
+        let is_over = |own: &Budget, peak: f64, wrote: u64| {
+            let cost = own.cost.filter(|one| !one.graceful && one.most.is_finite());
+            let tokens = own.output_tokens.filter(|one| !one.graceful);
+            (
+                cost.is_some_and(|one| peak >= one.most),
+                tokens.is_some_and(|one| wrote >= one.most),
+            )
+        };
+        let limits = &self.limits;
+        let cost = limits.cost.filter(|_| !limits.cost_graceful);
+        let tokens = limits
+            .output_tokens
+            .filter(|_| !limits.output_tokens_graceful);
+        if cost.is_some_and(|most| peak >= most) || tokens.is_some_and(|most| wrote >= most) {
+            return None;
         }
-        for one in self.call.around() {
-            let Some(own) = &one.own else { continue };
-            let (peak, wrote) = {
-                let live = lock(&one.live);
-                (live.peak, live.spent.output_tokens)
-            };
-            if let Some(most) = own.cost.filter(|one| one.most.is_finite()) {
-                cost.meets(most.most - peak, !most.graceful);
-            }
-            if let Some(most) = own.output_tokens {
-                tokens.meets(left(most.most, wrote), !most.graceful);
-            }
-        }
-        if cost.hard && cost.left.is_some_and(|left| left <= 0.0) {
-            Some(Why::Cost)
-        } else if tokens.hard && tokens.left.is_some_and(|left| left <= 0) {
-            Some(Why::OutputTokens)
-        } else {
-            None
+        let around = self.call.around().filter_map(|one| {
+            let live = lock(&one.live);
+            Some(is_over(
+                one.own.as_ref()?,
+                live.peak,
+                live.spent.output_tokens,
+            ))
+        });
+        let around = around.fold((false, false), |all, one| (all.0 || one.0, all.1 || one.1));
+        let own = self
+            .own
+            .map_or((false, false), |own| is_over(&own, peak, wrote));
+        match (around, own) {
+            ((true, _), _) => Some(Why::Cost(Whose::Around)),
+            ((_, true), _) => Some(Why::OutputTokens(Whose::Around)),
+            (_, (true, _)) => Some(Why::Cost(Whose::Own)),
+            (_, (_, true)) => Some(Why::OutputTokens(Whose::Own)),
+            _ => None,
         }
     }
 

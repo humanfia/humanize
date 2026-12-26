@@ -113,13 +113,18 @@ fn whose(call: &Call, why: Failure, budget: Option<&Budget>, now: Instant) -> Fa
 }
 
 impl Epic {
-    /// What a turn of a call may spend now: a cost that could not count what was spent is kept
-    /// for the end of the epic to say.
+    /// What a turn of a call may spend now.
     pub fn limits(&self, call: &Call, budget: Option<&Budget>) -> Result<Held, Failure> {
         let held = call.limits(budget, self.parts.clock.now(), self.strict);
-        held.map_err(|why| self.told_of(why))
+        held.map_err(|why| {
+            if is_spent(&why) {
+                call.runs_out();
+            }
+            self.told_of(why)
+        })
     }
 
+    /// Keeps what could not be counted for the end of the epic to say.
     fn told_of(&self, why: Failure) -> Failure {
         if why.kind == ErrorKind::CostUnknown.as_str() {
             return self.uncountable(why);
@@ -164,6 +169,7 @@ impl Epic {
         let call = &agent.call;
         let busy = self.takes(&agent, &session)?;
         self.accounted(call.canonical())?;
+        call.asks_more();
         let asked = self.limits(call, budget)?;
         let works = agent.driver.needs_environment();
         if !works {
@@ -253,7 +259,7 @@ impl Epic {
                 Err(whose(call, why, budget, now))
             }
             Err(why) if is_spent(&why) => Err(whose(call, why, budget, now)),
-            _ if let Some(why) = stopped => Err(why),
+            _ if let Some(why) = stopped => Err(whose(call, why, budget, now)),
             Err(why) if why.is_cancelled() => {
                 call.goes_on()?;
                 let why = format!("{}: the turn was interrupted", agent.role);
@@ -263,6 +269,9 @@ impl Epic {
             // One that lands once the call is over reaches no code of the flow's.
             Ok(answer) => call.goes_on().map(|()| answer.text()),
         };
+        if text.as_ref().is_err_and(is_spent) {
+            call.runs_out();
+        }
         drop(under_way);
         drop(busy);
         text

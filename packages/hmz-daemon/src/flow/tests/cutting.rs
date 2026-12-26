@@ -1,12 +1,17 @@
-//! Turns at once under any budgets, whatever each spends and in whichever order that is told.
+//! Turns under any budgets, alone and at once, whatever each spends and in whichever order that is
+//! told.
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use proptest::prelude::*;
+use serde_json::json;
 use tokio::sync::Notify;
 
-use super::calls::limit;
+use super::bench::{Bench, Wire, agent};
+use super::calls::{begins, limit};
+use super::real::limited;
+use super::steps::{Moment, Stepped, Steps, Then};
 use crate::flow::cutting::{Bound, Turns};
 use crate::flow::tree::{Call, Live, Writes};
 use crate::seam::money::{Budget, Counting, Limit, Usage};
@@ -59,26 +64,71 @@ impl Sum {
     }
 }
 
-/// Which hard limit of the calls around it stops a turn: one that is spent, where no graceful one
-/// has less left.
-fn stops(around: &[(Budget, Sum)], own: (&Budget, Sum)) -> Option<&'static str> {
-    let left = |(budget, sum): (&Budget, Sum)| {
-        let cost = budget
-            .cost
-            .map(|one| ((one.most * 8.0) as i64 - sum.1, one.graceful));
-        let tokens = budget.output_tokens;
-        let tokens = tokens.map(|one| (one.most as i64 - sum.2, one.graceful));
-        [cost, tokens]
+/// Which limit that is not graceful stops a turn: of the calls around it first, then its own.
+fn stops(around: &[(Budget, Sum)], own: (Budget, Sum)) -> Option<&'static str> {
+    let is_spent = |(budget, sum): &(Budget, Sum)| {
+        let cost = budget.cost.filter(|one| !one.graceful);
+        let tokens = budget.output_tokens.filter(|one| !one.graceful);
+        let cost = cost.is_some_and(|one| dollars(sum.1) >= one.most);
+        let tokens = tokens.is_some_and(|one| sum.2 >= one.most as i64);
+        [(cost, "CostExceeded"), (tokens, "OutputTokensExceeded")]
     };
-    let kinds = ["CostExceeded", "OutputTokensExceeded"];
-    kinds.into_iter().enumerate().find_map(|(at, kind)| {
-        let all = around.iter().filter_map(|one| left((&one.0, one.1))[at]);
-        let (graceful, hard): (Vec<_>, Vec<_>) = all.partition(|one| one.1);
-        let hard = hard.into_iter().map(|one| one.0).min()?;
-        let own = left(own)[at].filter(|one| one.1);
-        let mut graceful = graceful.into_iter().chain(own).map(|one| one.0);
-        (hard <= 0 && graceful.all(|one| one >= hard)).then_some(kind)
-    })
+    let of = |all: &[(Budget, Sum)]| {
+        let all: Vec<_> = all.iter().map(is_spent).collect();
+        let kind = |at: usize| all.iter().find(|one| one[at].0).map(|one| one[at].1);
+        kind(0).or(kind(1))
+    };
+    of(around).or(of(&[own]))
+}
+
+/// REQ-DAEMON-044: a limit that is not graceful cuts a turn off as it is reached, whether of a
+/// call around it or of the turn itself, though a graceful one of its call was spent before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hard_limit_holds_around_a_tighter_graceful_one() {
+    let cases = [
+        // The turn goes on past the one dollar of its call, and not past the five of the epic.
+        (json!(null), 5.0, true),
+        (json!(null), 4.0, false),
+        (
+            json!({"cost": 2.0, "graceful": {"duration": true, "cost": false, "output_tokens": true}}),
+            2.0,
+            true,
+        ),
+    ];
+    for (own, spends, is_cut) in cases {
+        let flow = json!({"agents": [agent("worker", json!(null))]});
+        let mut bench = Bench::new(flow.clone());
+        bench.launch.budget.cost = limit(5.0, false);
+        let steps = Steps::new(|prompt| prompt.parse().unwrap());
+        steps.at(move |moment, _| match moment {
+            // It has spent that, and works on until it is stopped.
+            Moment::Answered if is_cut => Then::Holds,
+            _ => Then::GoesOn,
+        });
+        bench.agents = Some(Arc::new(Stepped(steps.clone())));
+        let spec = bench.launch.spec.clone();
+        let ran = bench.runs(|wire: Wire| async move {
+            let top = wire.begins(&spec).await?;
+            let worker = &top["agents"]["worker"]["agent"];
+            let given = json!({"agents": {"worker": worker}, "budget": {"cost": 1.0}});
+            let sub = wire.call("call.begin", begins(&top, flow, given)).await?;
+            let agent = &sub["agents"]["worker"]["agent"];
+            let session = wire.opens(agent).await?;
+            let mut more = json!({"prompt": spends.to_string()});
+            if !own.is_null() {
+                more["budget"] = own;
+            }
+            let answered = wire.turns(&sub, (agent, &session), more).await;
+            if is_cut {
+                assert_eq!(answered.unwrap_err().kind(), "CostExceeded");
+            } else {
+                answered?;
+            }
+            Ok(json!({"value": null}))
+        });
+        limited(async { ran.await.unwrap() }).await;
+        assert_eq!(steps.spent().cost, spends);
+    }
 }
 
 struct Turn {
@@ -100,7 +150,7 @@ impl Turn {
         let tokens = limits
             .output_tokens
             .filter(|_| !limits.output_tokens_graceful);
-        cost.is_some_and(|most| dollars(self.spent.0) >= most)
+        cost.is_some_and(|most| dollars(self.spent.1) >= most)
             || tokens.is_some_and(|most| self.spent.2 >= most as i64)
     }
 }
@@ -109,7 +159,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
 
     /// REQ-DAEMON-044, pbt: no turn goes on past the booking, of any turn, that spent a hard limit
-    /// over it, none is stopped before, and each call has spent what was booked under it, once.
+    /// over it, whatever a graceful one has left, none is stopped before, and each call has spent what was booked under it, once.
     #[test]
     fn none_goes_on_past_the_booking_that_reached_a_limit(
         calls in proptest::collection::vec((any::<prop::sample::Index>(), budgets()), 1..6),
@@ -164,7 +214,7 @@ proptest! {
             for one in begun.iter_mut().flatten().filter(|one| one.under_way) {
                 let around = one.around.iter().map(|at| (tree[*at].0.own.unwrap(), sums[*at]));
                 let around: Vec<_> = around.collect();
-                let why = stops(&around, (&one.own, one.spent)).filter(|_| !one.is_done_for());
+                let why = stops(&around, (one.own, one.spent)).filter(|_| !one.is_done_for());
                 one.stopped = one.stopped.or(why);
             }
             // What comes once a turn is over still counts, and stops the others.
