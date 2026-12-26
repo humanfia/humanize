@@ -150,4 +150,15 @@ fn paths_list_one_directory() {
         let said = client.call("paths.list", json!({ "at": at }));
         assert_eq!(said["error"], json!({ "code": 404, "message": why }));
     }
+    let there = |env: &str| json!({ "at": "~/src", "files": true, "hidden": true, "env": env });
+    for env in ["local", "docker"] {
+        assert_eq!(client.does("paths.list", there(env)), expected);
+    }
+    let unlisted = "The directories of docker@box cannot be listed from here; write the path.";
+    let none = "-e 'workspace=nope/~/src': 'nope' is not a driver; one of apple-container, docker, \
+                local, slurm, ssh, swarm";
+    for (env, why) in [("docker@box", unlisted), ("nope", none)] {
+        let said = client.call("paths.list", there(env));
+        assert_eq!(said["error"], json!({ "code": 404, "message": why }));
+    }
 }
