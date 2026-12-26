@@ -1,190 +1,399 @@
-//! Named device secrets store (`secrets.json`), conforming to `protocol/daemon/schemas/secrets.schema.json`.
+//! `secrets.json`: the named secrets other machines come in under, one to a device.
+//!
+//! What only looks at the file takes nothing from one it cannot read, and nothing from an entry
+//! that is no secret as `secrets.schema.json` has it. What changes it changes one entry of the
+//! file as it is, and refuses a file it cannot read whole.
 
-use std::collections::BTreeMap;
+use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::io::ErrorKind;
+use std::path::PathBuf;
+use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 
 use hmac::{Hmac, KeyInit, Mac};
 use rand::RngExt;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde_json::{Map, Value, json};
 use sha2::Sha256;
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
+use time::format_description::BorrowedFormatItem;
+use time::macros::format_description;
+use time::{OffsetDateTime, PrimitiveDateTime};
 
+use crate::api::{DaemonApp, Part};
 use crate::places::atomic_write;
-use crate::rpc::{RpcError, RpcResult};
+use crate::rpc::RpcError;
+use crate::session::lock;
 
-const BASE32_ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
+const ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SecretRecord {
-    pub secret: String,
-    pub created: String,
-    pub used: Option<String>,
-}
+/// How a moment is written, in UTC and to the second.
+const STAMP: &[BorrowedFormatItem<'_>] =
+    format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]Z");
 
-pub type SecretsMap = BTreeMap<String, SecretRecord>;
+/// How often `used` is written of one secret, at most.
+const USED_EVERY: Duration = Duration::from_secs(60);
 
-pub fn valid_secret_name(name: &str) -> bool {
-    if name == "local" || name.is_empty() || name.len() > 32 {
-        return false;
-    }
-    let re = Regex::new(r"^[a-z0-9][a-z0-9-]{0,31}$").unwrap();
-    re.is_match(name)
-}
-
-pub fn generate_secret_text() -> String {
-    let mut rng = rand::rng();
-    let mut bytes = [0u8; 20];
-    rng.fill(&mut bytes);
-    // Encode 20 bytes (160 bits) as 32 lowercase RFC 4648 base32 chars grouped 8x4 with '-'
-    let mut chars = Vec::with_capacity(32);
-    let mut acc: u32 = 0;
-    let mut bits: u32 = 0;
-    for b in bytes {
-        acc = (acc << 8) | u32::from(b);
-        bits += 8;
-        while bits >= 5 {
-            bits -= 5;
-            let idx = ((acc >> bits) & 0x1f) as usize;
-            chars.push(BASE32_ALPHABET[idx] as char);
-        }
-    }
-    let mut out = String::with_capacity(39);
-    for (i, ch) in chars.into_iter().enumerate() {
-        if i > 0 && i % 4 == 0 {
-            out.push('-');
-        }
-        out.push(ch);
-    }
-    out
+pub fn stamp(at: OffsetDateTime) -> String {
+    at.format(STAMP).expect("a year of four digits")
 }
 
 pub fn utc_stamp() -> String {
-    let now = OffsetDateTime::now_utc();
-    // Format YYYY-MM-DDTHH:MM:SSZ (exact 20 chars required by secrets.schema.json)
-    let trunc = now.replace_nanosecond(0).unwrap_or(now);
-    trunc
-        .format(&Rfc3339)
-        .unwrap_or_else(|_| "2026-01-01T00:00:00Z".to_owned())
+    stamp(OffsetDateTime::now_utc())
 }
 
-/// The secrets held: none where there is no file, an error where it cannot be read.
-pub fn read_secrets(path: &Path) -> Result<SecretsMap, RpcError> {
-    let unreadable = || {
-        RpcError::internal(format!(
-            "{} cannot be read: correct or remove it",
-            path.display()
-        ))
+fn moment(said: &str) -> Option<OffsetDateTime> {
+    let said = PrimitiveDateTime::parse(said, STAMP).ok()?;
+    Some(said.assume_utc())
+}
+
+/// Whether a text may name a secret, which `local` may not.
+pub fn is_name(said: &str) -> bool {
+    static NAME: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new("^[a-z0-9][a-z0-9-]{0,31}$").expect("a regex"));
+    said != "local" && NAME.is_match(said)
+}
+
+/// The 20 bytes of a secret.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Secret([u8; 20]);
+
+impl Secret {
+    fn new() -> Self {
+        let mut bytes = [0; 20];
+        rand::rng().fill(&mut bytes);
+        Self(bytes)
+    }
+
+    /// One as somebody may have typed it: its capitals, spaces and `-` as they like.
+    fn read(said: &str) -> Option<Self> {
+        let (mut held, mut bits, mut raw) = (0_u32, 0, Vec::with_capacity(20));
+        let digits = said
+            .chars()
+            .filter(|one| *one != '-' && !one.is_whitespace());
+        for one in digits {
+            let one = u8::try_from(one.to_ascii_lowercase()).ok()?;
+            let digit = ALPHABET.iter().position(|digit| *digit == one)?;
+            held = (held << 5 | digit as u32) & 0xfff;
+            bits += 5;
+            if bits >= 8 {
+                bits -= 8;
+                raw.push((held >> bits) as u8);
+            }
+        }
+        // Exactly: a digit more would leave bits over.
+        (bits == 0).then_some(())?;
+        Some(Self(raw.try_into().ok()?))
+    }
+
+    /// As it is shown, typed and kept: eight groups of four.
+    fn text(self) -> String {
+        let mut text = String::with_capacity(39);
+        for (at, five) in self.0.chunks(5).enumerate() {
+            let held = five
+                .iter()
+                .fold(0_u64, |held, one| held << 8 | u64::from(*one));
+            for digit in 0..8 {
+                if digit % 4 == 0 && at + digit > 0 {
+                    text.push('-');
+                }
+                text.push(ALPHABET[(held >> (35 - 5 * digit)) as usize & 31] as char);
+            }
+        }
+        text
+    }
+
+    /// The PSK identity a client offers: hex of `HMAC-SHA256(s, "hmz id")[:16]`.
+    fn identity(self) -> String {
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).expect("any length is a key");
+        mac.update(b"hmz id");
+        hex::encode(&mac.finalize().into_bytes()[..16])
+    }
+}
+
+/// The secret an entry holds, however it is written and whatever else the entry is.
+fn held_by(entry: &Value) -> Option<Secret> {
+    Secret::read(entry["secret"].as_str()?)
+}
+
+/// Whether an entry is one as the schema has it.
+fn is_entry(entry: &Value) -> bool {
+    let Some(entry) = entry.as_object().filter(|one| one.len() == 3) else {
+        return false;
     };
-    match fs::read_to_string(path) {
-        Ok(raw) => serde_json::from_str(&raw).map_err(|_| unreadable()),
-        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-        Err(_) => Err(unreadable()),
+    let said = |name: &str| entry.get(name).and_then(Value::as_str);
+    let written =
+        said("secret").is_some_and(|text| Secret::read(text).is_some_and(|one| one.text() == text));
+    let created = said("created").is_some_and(|one| moment(one).is_some());
+    let used = entry.get("used");
+    let used = used
+        .is_some_and(|one| one.is_null() || one.as_str().is_some_and(|one| moment(one).is_some()));
+    written && created && used
+}
+
+/// The entries that admit somebody. None of a secret two entries hold does: which of the two a
+/// device came in under could not be told.
+fn valid(held: &Map<String, Value>) -> Vec<(&str, Secret, &Value)> {
+    let all: Vec<_> = held.values().filter_map(held_by).collect();
+    let entries = held.iter().filter_map(|(name, entry)| {
+        let secret = held_by(entry).filter(|_| is_name(name) && is_entry(entry))?;
+        let alone = all.iter().filter(|one| **one == secret).count() == 1;
+        alone.then_some((name.as_str(), secret, entry))
+    });
+    entries.collect()
+}
+
+/// JSON of which no object names a member twice.
+struct Once(Value);
+
+impl<'de> Deserialize<'de> for Once {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct Reads;
+        impl<'de> Visitor<'de> for Reads {
+            type Value = Once;
+
+            fn expecting(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+                to.write_str("JSON")
+            }
+            fn visit_bool<E>(self, said: bool) -> Result<Once, E> {
+                Ok(Once(said.into()))
+            }
+            fn visit_i64<E>(self, said: i64) -> Result<Once, E> {
+                Ok(Once(said.into()))
+            }
+            fn visit_u64<E>(self, said: u64) -> Result<Once, E> {
+                Ok(Once(said.into()))
+            }
+            fn visit_f64<E>(self, said: f64) -> Result<Once, E> {
+                Ok(Once(said.into()))
+            }
+            fn visit_str<E>(self, said: &str) -> Result<Once, E> {
+                Ok(Once(said.into()))
+            }
+            fn visit_unit<E>(self) -> Result<Once, E> {
+                Ok(Once(Value::Null))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut from: A) -> Result<Once, A::Error> {
+                let mut held = Vec::new();
+                while let Some(Once(one)) = from.next_element()? {
+                    held.push(one);
+                }
+                Ok(Once(held.into()))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut from: A) -> Result<Once, A::Error> {
+                let mut held = Map::new();
+                while let Some((name, Once(one))) = from.next_entry::<String, _>()? {
+                    if held.insert(name, one).is_some() {
+                        return Err(serde::de::Error::custom("a member is named twice"));
+                    }
+                }
+                Ok(Once(held.into()))
+            }
+        }
+        from.deserialize_any(Reads)
     }
 }
 
-pub fn write_secrets(path: &Path, map: &SecretsMap) -> Result<(), RpcError> {
-    let bytes = serde_json::to_vec_pretty(map).map_err(|e| RpcError::internal(e.to_string()))?;
-    atomic_write(path, &bytes, 0o600).map_err(|e| RpcError::internal(e.to_string()))
+/// A secret made or taken away: the text of the new one, and the identity of the one it was.
+pub struct Changed {
+    pub text: String,
+    pub gone: Option<String>,
 }
 
-/// The PSK identity of the secret held under a name: hex of `HMAC-SHA256(s, "hmz id")[:16]`.
-/// None where none is held, or the secrets cannot be read.
-pub fn identity(path: &Path, name: &str) -> Option<String> {
-    if !valid_secret_name(name) {
-        return None;
+/// The secrets of this machine.
+pub struct Secrets {
+    at: PathBuf,
+    /// Held from reading the file to writing it.
+    writing: Mutex<()>,
+}
+
+impl Part for Secrets {
+    fn new(app: &DaemonApp) -> Self {
+        Self::of(app.places.secrets_json())
     }
-    let held = read_secrets(path).ok()?;
-    let (mut raw, mut held_bits, mut bits) = (Vec::new(), 0u32, 0);
-    for said in held.get(name)?.secret.bytes().filter(|one| *one != b'-') {
-        let digit = BASE32_ALPHABET.iter().position(|one| *one == said)?;
-        held_bits = (held_bits << 5) | digit as u32;
-        bits += 5;
-        if bits >= 8 {
-            bits -= 8;
-            raw.push((held_bits >> bits) as u8);
+}
+
+impl Secrets {
+    fn of(at: PathBuf) -> Self {
+        Self {
+            at,
+            writing: Mutex::default(),
         }
     }
-    let mut mac = Hmac::<Sha256>::new_from_slice(&raw).ok()?;
-    mac.update(b"hmz id");
-    Some(hex::encode(&mac.finalize().into_bytes()[..16]))
-}
 
-pub fn list(path: &Path) -> RpcResult {
-    let map = read_secrets(path)?;
-    let rows: Vec<Value> = map
-        .into_iter()
-        .map(|(name, rec)| {
-            json!({
-                "name": name,
-                "created": rec.created,
-                "used": rec.used,
-            })
+    /// The file whole, empty where there is none, or why it cannot be read.
+    fn held(&self) -> Result<Map<String, Value>, String> {
+        let text = match fs::read_to_string(&self.at) {
+            Ok(text) => text,
+            Err(why) if why.kind() == ErrorKind::NotFound => return Ok(Map::new()),
+            Err(why) => return Err(format!("{}: {why}", self.at.display())),
+        };
+        match serde_json::from_str(&text) {
+            Ok(Once(Value::Object(held))) => Ok(held),
+            Ok(_) => Err(format!(
+                "{} is not a JSON object of secrets",
+                self.at.display()
+            )),
+            Err(why) => Err(format!("{}: {why}", self.at.display())),
+        }
+    }
+
+    fn write(&self, held: &Map<String, Value>) -> Result<(), String> {
+        let text = serde_json::to_string_pretty(held).expect("JSON of JSON") + "\n";
+        if let Some(above) = self.at.parent() {
+            crate::places::ensure_private_dir(above).map_err(|why| why.to_string())?;
+        }
+        atomic_write(&self.at, text.as_bytes(), 0o600).map_err(|why| format!("{why:#}"))
+    }
+
+    /// Every secret by name, when it was made and when it was last used.
+    pub fn listed(&self) -> Value {
+        let held = self.held().unwrap_or_default();
+        let mut held = valid(&held);
+        held.sort_by_key(|one| one.0);
+        let row = |(name, _, entry): &(&str, Secret, &Value)| json!({"name": name, "created": entry["created"], "used": entry["used"]});
+        held.iter().map(row).collect()
+    }
+
+    /// The PSK identity of the secret a name is held under, where it admits anybody.
+    pub fn identity(&self, name: &str) -> Option<String> {
+        let held = self.held().ok()?;
+        let held = valid(&held).into_iter().find(|one| one.0 == name)?;
+        Some(held.1.identity())
+    }
+
+    /// Makes a secret under a name none is held under.
+    pub fn generate(&self, name: &str) -> Result<Changed, RpcError> {
+        self.changes(name, |held| {
+            if held.contains_key(name) {
+                let why = format!("There is already a secret {name}; rotate it instead.");
+                return Err(RpcError::conflict(why));
+            }
+            Ok(())
         })
-        .collect();
-    Ok(Value::Array(rows))
+    }
+
+    /// Makes another in the place of the one held under a name.
+    pub fn rotate(&self, name: &str) -> Result<Changed, RpcError> {
+        self.changes(name, |held| {
+            held.contains_key(name)
+                .then_some(())
+                .ok_or_else(|| unknown(name))
+        })
+    }
+
+    fn changes(
+        &self,
+        name: &str,
+        may: impl FnOnce(&Map<String, Value>) -> Result<(), RpcError>,
+    ) -> Result<Changed, RpcError> {
+        named(name)?;
+        let _writing = lock(&self.writing);
+        let mut held = self.held().map_err(unwritten)?;
+        may(&held)?;
+        let text = Secret::new().text();
+        let entry = json!({"secret": text, "created": utc_stamp(), "used": null});
+        let was = held.insert(name.to_owned(), entry);
+        self.write(&held).map_err(unwritten)?;
+        let gone = was.as_ref().and_then(held_by).map(Secret::identity);
+        Ok(Changed { text, gone })
+    }
+
+    /// Takes the secret of a name away, and says the identity it had.
+    pub fn revoke(&self, name: &str) -> Result<Option<String>, RpcError> {
+        named(name)?;
+        let _writing = lock(&self.writing);
+        let mut held = self.held().map_err(unwritten)?;
+        let was = held.shift_remove(name).ok_or_else(|| unknown(name))?;
+        self.write(&held).map_err(unwritten)?;
+        Ok(held_by(&was).map(Secret::identity))
+    }
+
+    /// Writes down that a device was admitted at a moment under the secret of an identity, where
+    /// that can be: it is no reason to turn the device away.
+    pub fn used(&self, identity: &str, now: OffsetDateTime) {
+        let _writing = lock(&self.writing);
+        let Ok(mut held) = self.held() else {
+            return;
+        };
+        let name = valid(&held).into_iter().find_map(|(name, secret, entry)| {
+            let last = entry["used"].as_str().and_then(moment);
+            let due = last.is_none_or(|last| now - last >= USED_EVERY);
+            (due && secret.identity() == identity).then(|| name.to_owned())
+        });
+        if let Some(name) = name {
+            held[&name]["used"] = json!(stamp(now));
+            let _ = self.write(&held);
+        }
+    }
 }
 
-pub fn generate(path: &Path, name: &str) -> RpcResult {
-    if !valid_secret_name(name) {
-        return Err(RpcError::bad_request(format!(
-            "Invalid secret name `{name}`."
-        )));
+fn named(name: &str) -> Result<(), RpcError> {
+    if is_name(name) {
+        return Ok(());
     }
-    let mut map = read_secrets(path)?;
-    if map.contains_key(name) {
-        return Err(RpcError::conflict(format!(
-            "Secret `{name}` already exists."
-        )));
-    }
-    let rec = SecretRecord {
-        secret: generate_secret_text(),
-        created: utc_stamp(),
-        used: None,
-    };
-    let out = json!({
-        "name": name,
-        "secret": rec.secret,
-        "created": rec.created,
-    });
-    map.insert(name.to_owned(), rec);
-    write_secrets(path, &map)?;
-    Ok(out)
+    let why = format!("{name} is not a secret name.");
+    Err(RpcError::bad_request(why))
 }
 
-pub fn rotate(path: &Path, name: &str) -> RpcResult {
-    if !valid_secret_name(name) {
-        return Err(RpcError::bad_request(format!(
-            "Invalid secret name `{name}`."
-        )));
-    }
-    let mut map = read_secrets(path)?;
-    if !map.contains_key(name) {
-        return Err(RpcError::not_found(format!("No such secret `{name}`.")));
-    }
-    let rec = SecretRecord {
-        secret: generate_secret_text(),
-        created: utc_stamp(),
-        used: None,
-    };
-    let out = json!({
-        "name": name,
-        "secret": rec.secret,
-        "created": rec.created,
-    });
-    map.insert(name.to_owned(), rec);
-    write_secrets(path, &map)?;
-    Ok(out)
+fn unknown(name: &str) -> RpcError {
+    RpcError::not_found(format!("There is no secret {name}."))
 }
 
-pub fn revoke(path: &Path, name: &str) -> RpcResult {
-    let mut map = read_secrets(path)?;
-    if map.remove(name).is_none() {
-        return Err(RpcError::not_found(format!("No such secret `{name}`.")));
+fn unwritten(why: String) -> RpcError {
+    RpcError::internal(format!("The secrets could not be written: {why}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// The text and the identity were worked out apart from this.
+    #[test]
+    fn a_secret_is_read_however_it_is_typed() {
+        let bytes: Vec<u8> = (0..20).collect();
+        let secret = Secret(bytes.try_into().unwrap());
+        let text = "aaaq-eaye-auda-ocaj-bifq-ydio-b4ib-ceqt";
+        assert_eq!(secret.text(), text);
+        assert_eq!(secret.identity(), "7f48aab3910967b7f6a31796802e7bfc");
+        let typed = secret.text().to_uppercase().replace('-', " ");
+        assert!(Secret::read(&typed) == Some(secret));
+        for bad in ["", "abcd", &secret.text()[1..], &(secret.text() + "a"), "é"] {
+            assert!(Secret::read(bad).is_none(), "{bad}");
+        }
     }
-    write_secrets(path, &map)?;
-    Ok(json!({ "name": name, "revoked": true }))
+
+    #[test]
+    fn a_use_is_written_once_a_minute_and_on_its_own_secret() {
+        let root = tempfile::tempdir().unwrap();
+        let secrets = Secrets::of(root.path().join("secrets.json"));
+        secrets.generate("phone").unwrap();
+        let identity = secrets.identity("phone").unwrap();
+        let used = || secrets.listed()[0]["used"].clone();
+        let at = moment("2026-01-02T03:04:05Z").unwrap();
+        secrets.used(&identity, at);
+        assert_eq!(used(), "2026-01-02T03:04:05Z");
+        secrets.used(&identity, at + Duration::from_secs(59));
+        assert_eq!(used(), "2026-01-02T03:04:05Z");
+        secrets.used(&identity, at + Duration::from_secs(60));
+        assert_eq!(used(), "2026-01-02T03:05:05Z");
+        let changed = secrets.rotate("phone").unwrap();
+        assert_eq!(changed.gone.as_ref(), Some(&identity));
+        secrets.used(&identity, at + Duration::from_secs(600));
+        assert_eq!(used(), Value::Null);
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { failure_persistence: None, ..Default::default() })]
+
+        #[test]
+        fn a_secret_reads_back_as_it_was_written(bytes: [u8; 20]) {
+            let text = Secret(bytes).text();
+            prop_assert_eq!(text.len(), 39);
+            prop_assert!(Secret::read(&text) == Some(Secret(bytes)));
+        }
+    }
 }

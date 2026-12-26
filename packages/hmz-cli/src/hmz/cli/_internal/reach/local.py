@@ -8,7 +8,7 @@
 
 One daemon per machine and user, reached through one socket in the machine's temporary
 directory, and holding the runs of every workspace there, each by a host of its own
-(:mod:`hmz.daemon`). This is a client's end of it, which reaches it only by that socket: which
+(`hmz-daemon`). This is a client's end of it, which reaches it only by that socket: which
 hosts it holds (:func:`running`, :func:`daemons`), each a :class:`Daemon` to ask about, and a
 host started and attached to (:func:`host`, :func:`attach`) -- the daemon itself started first,
 apart from any terminal, where none is (:func:`start`). A frontend attached is a
@@ -530,15 +530,14 @@ def _listening(at: Path) -> bool:
 def _spawns(said: Sequence[str], seconds: float) -> None:
     """Starts a process apart from the terminal, and comes back once it is up.
 
-    A fresh interpreter running :mod:`hmz.daemon.detached` -- never a fork of this process,
-    whose threads a fork would copy in whatever state they were in -- in a session of its own,
-    which is what keeps a hangup from reaching it, with nothing to read and the daemon's log to
-    write to. It says down a pipe that it is listening, or why it could not be, and this waits
-    for that. It runs in this process's environment: the daemon's first client's.
+    `hmz-daemon` in a session of its own, which is what keeps a hangup from reaching it, with
+    nothing to read and the daemon's log to write to. It says down a pipe that it is listening,
+    or why it could not be, and this waits for that. It runs in this process's environment: the
+    daemon's first client's.
 
     Args:
-      said: What it is, as :mod:`hmz.daemon.detached` reads it after the descriptor it says it
-        is listening on: `daemon`.
+      said: What it is, as `hmz-daemon` reads it before `--ready-fd` and the descriptor it says
+        it is listening on: `daemon`.
       seconds: How long to wait for it to say so.
 
     Raises:

@@ -70,21 +70,10 @@ def test_the_sdk_has_no_daemon_or_runtime_references() -> None:
 
     root = Path(hmz.sdk.__file__).parent
     for path in sorted(root.rglob("*.py")):
-        rel = path.relative_to(root).as_posix()
-        source = path.read_text("utf-8")
-        # Ensure zero imports or string handoffs to hmz.runtime/hmz.daemon exist in
-        # executable code (only `_internal/reach/local.py` may spawn `hmz.daemon.detached`
-        # as a separate OS subprocess when auto-starting a local daemon).
-        for line in source.splitlines():
-            stripped = line.strip()
-            if stripped.startswith(("import ", "from ")):
-                assert "hmz.runtime" not in stripped, f"{path}: {stripped}"
-                assert "hmz.daemon" not in stripped, f"{path}: {stripped}"
-            assert '"hmz.runtime' not in stripped, f"{path}: {stripped}"
-            assert "'hmz.runtime" not in stripped, f"{path}: {stripped}"
-            if rel != "_internal/reach/local.py":
-                assert '"hmz.daemon' not in stripped, f"{path}: {stripped}"
-                assert "'hmz.daemon" not in stripped, f"{path}: {stripped}"
+        for line in path.read_text("utf-8").splitlines():
+            # Neither imported, named to be started, nor pointed at from a docstring.
+            assert "hmz.runtime" not in line, f"{path}: {line}"
+            assert "hmz.daemon" not in line, f"{path}: {line}"
 
 
 def test_the_sdk_offers_no_host() -> None:

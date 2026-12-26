@@ -169,7 +169,7 @@
     "pid": "<int>",
     "protocol": "4.16.0",
     "slot": "exec:0a",
-    "started": "<time 1>",
+    "started": "<time>",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -200,7 +200,7 @@
     "protocol": "4.16.0",
     "run": 0,
     "slot": "exec:0a",
-    "started": "<time 1>",
+    "started": "<time>",
     "starting": [],
     "state": "idle",
     "task": "",
