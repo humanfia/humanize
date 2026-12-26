@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::workspace::{absolute, named, resolved};
 use super::{Ask, DaemonApp, Part};
-use crate::flow::Declaring;
+use crate::flow::{Declaring, Questions};
 use crate::flow_names::agents::Agents;
 use crate::flow_names::finding::Finding;
 use crate::flow_names::serving::{Serving, Whose};
@@ -33,6 +33,7 @@ impl Part for Serving {
         let places = app.places.clone();
         let flows: Arc<dyn Flows> = Arc::new(Finding::new(&places));
         let asked = (places.clone(), flows.clone());
+        let questions = app.part::<Questions>();
         Self {
             places,
             flows,
@@ -42,6 +43,7 @@ impl Part for Serving {
                     flows: asked.1.clone(),
                     workspace: workspace.to_owned(),
                     clock: Arc::new(SystemClock),
+                    questions: Some(questions.clone()),
                 })
             }),
             installed: Arc::new(Agents(app.part())),
@@ -100,7 +102,6 @@ async fn check(ask: Ask) -> RpcResult {
     let flows = ask.app.part::<Serving>();
     let starts = Starts {
         grounds: checking(&ask.app, &workspace),
-        declares: flows.declares.clone(),
     };
     flows.checked(&workspace, &said(&ask), &starts).await
 }

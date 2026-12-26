@@ -3,12 +3,19 @@
 - `spec.json`: its `flow.describe`.
 - `params.json`: its `flow.params`, or `{"refused": [...]}`, the errors of a `ParamsError`.
 
-Every call it takes is kept in `heard.jsonl`.
+Every call it takes is kept in `heard.jsonl`, and each time it starts its pid in `workers`.
+Where these are there, as when its flow is imported or once it is told to stop:
+
+- `starts`: it starts a program that stays, whose pid is kept in `children`.
+- `hangs`: it goes no further.
+- `lingers`: it does not go.
 """
 
 import json
 import os
 import socket
+import subprocess
+import time
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -30,7 +37,18 @@ def answered(method: str, params: dict) -> dict:
     }
 
 
+def keeps(name: str, pid: int) -> None:
+    with (HERE / name).open("a") as kept:
+        kept.write(f"{pid}\n")
+
+
 def main() -> None:
+    if (HERE / "starts").exists():
+        keeps("children", subprocess.Popen(["sleep", "600"]).pid)
+    keeps("workers", os.getpid())
+    if (HERE / "hangs").exists():
+        time.sleep(600)
+
     token, _, at = os.environ["HMZ_FLOW_CALLBACK"].partition(":")
     link = socket.socket(socket.AF_UNIX)
     link.connect(at)
@@ -58,6 +76,8 @@ def main() -> None:
             if "id" in one:
                 said = answered(one["method"], one["params"])
                 asks("worker.done", {"id": one["id"], **said})
+    if (HERE / "lingers").exists():
+        time.sleep(600)
 
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ mod opening;
 mod outworlders;
 mod permission;
 mod pools;
+mod questions;
 mod remote;
 mod resolving;
 mod roles;
@@ -43,6 +44,7 @@ mod worker;
 
 pub use declares::Declaring;
 pub use loading::Epics;
+pub use questions::Questions;
 
 #[cfg(test)]
 mod tests;

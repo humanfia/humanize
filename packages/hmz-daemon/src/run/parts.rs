@@ -18,7 +18,7 @@ use crate::api::{DaemonApp, Part};
 use crate::catalogue::PriceList;
 use crate::flow::{self, Declaring};
 use crate::flow_names::finding::Finding;
-use crate::flow_names::serving::Serving;
+use crate::flow_names::serving::{Loads, Serving};
 use crate::harness::{Asking, Harnesses, Means};
 use crate::nous::reading::Reader;
 use crate::places::Places;
@@ -34,6 +34,7 @@ use crate::store::secrets::utc_stamp;
 pub struct Shelf {
     pub places: Places,
     pub flows: Arc<dyn Flows>,
+    pub declares: Loads,
     pub accounts: Arc<Accounts>,
     pub nous: Arc<Reader>,
     pub prices: Arc<PriceList>,
@@ -42,9 +43,21 @@ pub struct Shelf {
 impl Shelf {
     pub fn new(places: &Places) -> Self {
         let accounts = Arc::new(Accounts::over(places.clone()));
+        let flows: Arc<dyn Flows> = Arc::new(Finding::new(places));
+        let asked = (places.clone(), flows.clone());
         Self {
             places: places.clone(),
-            flows: Arc::new(Finding::new(places)),
+            flows,
+            declares: Arc::new(move |workspace: &Path| {
+                Arc::new(Declaring {
+                    places: asked.0.clone(),
+                    flows: asked.1.clone(),
+                    workspace: workspace.to_owned(),
+                    clock: Arc::new(SystemClock),
+                    // A runner leads the process group its workers are in.
+                    questions: None,
+                })
+            }),
             nous: Arc::new(Reader::over(accounts.clone(), Arc::new(SystemClock))),
             accounts,
             prices: PriceList::new(places.clone(), Arc::new(SystemClock)),
@@ -65,9 +78,11 @@ impl Shelf {
 
 impl Part for Shelf {
     fn new(app: &DaemonApp) -> Self {
+        let serving = app.part::<Serving>();
         Self {
             places: app.places.clone(),
-            flows: app.part::<Serving>().flows.clone(),
+            flows: serving.flows.clone(),
+            declares: serving.declares.clone(),
             accounts: app.part(),
             nous: app.part(),
             prices: PriceList::new(app.places.clone(), Arc::new(SystemClock)),
@@ -108,12 +123,7 @@ pub fn grounds(shelf: &Shelf, workspace: &Path, harnesses: &Arc<Harnesses>) -> G
     Grounds {
         places: shelf.places.clone(),
         flows: shelf.flows.clone(),
-        declares: Arc::new(Declaring {
-            places: shelf.places.clone(),
-            flows: shelf.flows.clone(),
-            workspace: workspace.to_owned(),
-            clock: Arc::new(SystemClock),
-        }),
+        declares: (shelf.declares)(workspace),
         drivers: Arc::new(Installed {
             places: shelf.places.clone(),
             workspace: workspace.to_owned(),
