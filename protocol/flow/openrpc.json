@@ -3136,7 +3136,7 @@
         ]
       },
       "ErrorData": {
-        "description": "data of every error. The fields after kind are the class's own: one is there where the kind has it and the exception holds a value of the type stated.",
+        "description": "data of every error. The fields after kind are the class's own, but for refused, which stands beside any kind, and for the returncode of the exception it names: one is there where the kind has it and the exception holds a value of the type stated.",
         "type": "object",
         "required": [
           "kind"

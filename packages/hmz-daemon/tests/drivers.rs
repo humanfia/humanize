@@ -711,6 +711,43 @@ fn git(at: &Path, all: &[&str]) {
     );
 }
 
+/// REQ-DAEMON-042: a driver whose package a flowverse holds itself is installed out of it, at the
+/// one version it has there, and no flow is listed by its id.
+#[test]
+fn req_daemon_042_a_driver_a_flowverse_holds_is_taken_from_it() {
+    let home = Home::new();
+    let mut client = home.client();
+    let verse = home.at("verse");
+    put(
+        &verse.join("hmz.toml"),
+        "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \"flows\"\n",
+    );
+    own(&verse.join("flows/envdrivers/one"), "env", "one", "");
+    put(&verse.join("flows/envdrivers/one/kept"), "theirs");
+    client.does("flowverses.add", json!({ "url": verse, "name": "theirs" }));
+    let said = client.does("envdrivers.install", json!({ "source": "@theirs/one" }));
+    assert_eq!(said["said"], "installed @theirs/one current");
+    let at = home.data("flowverses/theirs/envdrivers/one");
+    let one = &said["touched"];
+    assert_eq!(
+        (&one["origin"], &one["verse"], &one["at"]),
+        (&json!("flowverse"), &json!("theirs"), &json!(at))
+    );
+    let kept = &one["installed"];
+    assert_eq!(
+        (&kept["version"], &kept["path"]),
+        (&json!("current"), &json!("flows/envdrivers/one"))
+    );
+    assert_eq!(std::fs::read_to_string(at.join("kept")).unwrap(), "theirs");
+    let said = client.does("flowverses.get", json!({ "name": "theirs" }));
+    assert_eq!(said["flows"], json!([]));
+    refused(
+        &client.call("flowverses.install", json!({ "flow": "@theirs/one" })),
+        400,
+        "lists no flow called one",
+    );
+}
+
 /// REQ-DAEMON-042: a driver is installed out of a repository, an archive, a ref to one, and a
 /// flowverse, and each copy says where it came from.
 #[test]

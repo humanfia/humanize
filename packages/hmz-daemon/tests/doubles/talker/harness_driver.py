@@ -20,11 +20,12 @@ model `none`, or while there is a file `~/.talker/shut`; at the model `loose` ho
 `read-only`; and at the model `gone` takes no turn, as one that was retired. While there is a file
 `~/.talker/slow` it opens no conversation, and while there is one `~/.talker/mute` it lists no
 commands, until that is gone. While there is one `~/.talker/sole` it makes no copy of a
-conversation, and so carries none on, as a harness of Humanize's own that cannot is refused. While
-there is one `~/.talker/cli` it is a CLI, whose program is `talker`, or whose package is, where
-there is one `~/.talker/packaged`; and one `~/.talker/missing` has something it needs be missing.
-While there is one `~/.talker/plain` it lists neither `/model` nor `/effort`, and while there is one
-`~/.talker/unread` it cannot say what sessions it had.
+conversation, and so carries none on, as a harness of Humanize's own that cannot is refused; nor is
+one of a process that is gone at its place. While there is one `~/.talker/cli` it is a CLI, whose
+program is `talker`, or whose package is, where there is one `~/.talker/packaged`; and one
+`~/.talker/missing` has something it needs be missing. While there is one `~/.talker/plain` it lists
+neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it cannot say what
+sessions it had.
 
 A copy of it under another id keeps its home and what it is told by that id.
 """
@@ -147,8 +148,11 @@ def unheld(params: dict[str, Any]) -> str:
 
 def carried_on(params: dict[str, Any]) -> None:
     """Refuses to carry a conversation on where none is."""
-    if params.get("carry_on") is not None and (HOME / "sole").exists():
-        raise base.RefusedError("UnsupportedOperation", "talker cannot fork a session")
+    if params.get("carry_on") is None or not (HOME / "sole").exists():
+        return
+    if params.get("regain"):
+        raise base.RefusedError("SessionError", "nothing of it is kept")
+    raise base.RefusedError("UnsupportedOperation", "talker cannot fork a session")
 
 
 def opened(params: dict[str, Any]) -> dict[str, Any]:
@@ -173,6 +177,8 @@ def opened(params: dict[str, Any]) -> dict[str, Any]:
             raise base.RefusedError("SessionError", "nothing of it is kept")
         lines = [json.loads(one) for one in log.read_text().splitlines()]
         session["said"] = [one["prompt"] for one in lines if "prompt" in one]
+        if params.get("regain"):
+            session["named"] = kept["id"]
     base.sessions[params["session_id"]] = session
     return {}
 

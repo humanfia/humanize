@@ -68,6 +68,8 @@ struct Script {
     /// Every turn asked for, with the session it was asked of.
     asked: Mutex<Vec<(String, TurnRequest)>>,
     opened: Mutex<Vec<String>>,
+    /// Where each later turn was to work.
+    relocated: Mutex<Vec<Placement>>,
     closed: Mutex<Vec<String>>,
     /// Every turn at an effort of its own it was asked about.
     rungs: Mutex<Vec<Rung>>,
@@ -143,6 +145,10 @@ impl FakeAgent {
     }
 
     /// Every turn as it was asked for.
+    pub fn relocated(&self) -> Vec<Placement> {
+        lock(&self.script.relocated).clone()
+    }
+
     pub fn requests(&self) -> Vec<TurnRequest> {
         lock(&self.script.asked)
             .iter()
@@ -391,7 +397,8 @@ impl AgentSession for FakeSession {
         })
     }
 
-    async fn relocate(&self, _placement: Placement) -> Result<bool, Failure> {
+    async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {
+        lock(&self.script.relocated).push(placement);
         Ok(false)
     }
 

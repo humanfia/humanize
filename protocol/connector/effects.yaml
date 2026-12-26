@@ -93,6 +93,7 @@ env:
     - HTTPS_PROXY
     - ALL_PROXY
     - NO_PROXY
+    # http_proxy, https_proxy, all_proxy and no_proxy, which this file has no form for: each read where the same name in capitals is not set
   write: []
 
 subprocess:
