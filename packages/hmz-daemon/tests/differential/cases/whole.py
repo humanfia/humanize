@@ -12,12 +12,14 @@ from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE, REPO
 
-from . import case, puts
+from . import case
 from .chat import AGENT, standin
 from .epic import attached, rests
 
 if TYPE_CHECKING:
     from sides import Session, Side
+
+    from . import Meant
 
 MCODE_AGENT = "mcode/custom_provider:gateway/minimax-stand-in"
 
@@ -316,24 +318,23 @@ def cli_killed(on: Side) -> None:
     lost(on, AGENT, "waits", cli)
 
 
-# In Python the driver is the daemon itself, and it is the CLI that is killed.
-APART = {
-    r"/told/0/records/\d+/text": (
-        "REQ-HRNDRV-027: the harness is lost with the driver that is killed, and not killed",
-        puts(
+def apart(harness: str, session: str) -> dict[str, Meant]:
+    """What is told where a driver of its own is killed: in Python it is the CLI that is."""
+    return {
+        r"/told/0/records/\d+/text": (
             (
-                (
-                    r"^(\w+) was killed rather than answered "
-                    r"\(the machine it runs on may be out of memory\);"
-                ),
-                r"\1 lost the connection;",
-            )
-        ),
-    )
-}
+                "REQ-HRNDRV-027: the harness is lost with its driver, and not killed; how long is "
+                "waited is drawn, up to a second"
+            ),
+            (
+                rf"{harness} lost the connection; reopening and resuming {session}; "
+                r"trying again in [01]s \(1 of 1\)"
+            ),
+        )
+    }
 
 
-@case(drives=True, differs=APART)
+@case(drives=True, differs=apart("claude", "<uuid 1>"))
 def driver_killed(on: Side) -> None:
     lost(on, AGENT, "waits", driver)
 
@@ -348,6 +349,6 @@ def unforked_cli_killed(on: Side) -> None:
     lost(on, MCODE_AGENT, "waits", cli)
 
 
-@case(drives=True, differs=APART)
+@case(drives=True, differs=apart("mcode", "mvs_stand_in"))
 def unforked_driver_killed(on: Side) -> None:
     lost(on, MCODE_AGENT, "waits", driver)

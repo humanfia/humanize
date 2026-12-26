@@ -8,6 +8,7 @@ import gzip
 import hashlib
 import io
 import json
+import platform
 import random
 import tarfile
 from pathlib import Path
@@ -311,7 +312,22 @@ def bundled(on: Side) -> None:
     client.call("runs.bundle", name="none")
 
 
-@case(drives=True, unrecorded="needs both daemons")
+@case(
+    drives=True,
+    unrecorded="needs both daemons",
+    differs={
+        r"/files/data/hmz/epics/<root>-project/<stamp \d+>/manifest\.json/text": (
+            "each is brought what the other made, and keeps who made it",
+            puts(
+                (r'"python": ""', '"python": "<version>"'),
+                (
+                    r'"machine": "<machine>"',
+                    f'"machine": "<machine>-with-{"".join(platform.libc_ver())}"',
+                ),
+            ),
+        )
+    },
+)
 def crossed(on: Side) -> None:
     """A bundle the other daemon made is brought in here."""
     with Side("rust" if on.side == "python" else "python") as other:

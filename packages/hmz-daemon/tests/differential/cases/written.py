@@ -524,8 +524,11 @@ def raced(on: Side) -> None:
             went = list(pool.map(picks, (0, 1)))
             both = list(pool.map(carries_on, (0, 1)))
         (on.project / "go").touch()
-        if True in went:
-            clients[went.index(True)].until(lambda one: one["type"] == "ended")
+        # REQ-DAEMON-029: the other is refused as it is asked for, or as its epic ends.
+        for n in (0, 1):
+            if went[n]:
+                how = clients[n].until(lambda one: one["type"] == "ended")["how"]
+                went[n] = how != "refused"
         made = [one for one in epic.parent.iterdir() if one.is_dir()]
         said = {
             "epics": sorted(went), "chats": sorted(both), "there are": len(made),
