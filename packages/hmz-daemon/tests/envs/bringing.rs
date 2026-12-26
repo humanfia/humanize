@@ -85,7 +85,7 @@ async fn a_refusal_moves_an_environment_to_the_next_machine() {
     let moved = Arc::new(Mutex::new(Vec::new()));
     let kept = moved.clone();
 
-    let told = move |line: String| kept.lock().unwrap().push(line);
+    let told = move |line: String, at: String| kept.lock().unwrap().push((line, at));
     let (spec, need) = (home.spec("a"), need("worker"));
     let env = home.envs.open_for(&spec, &need, &told).await.unwrap();
 
@@ -96,7 +96,8 @@ async fn a_refusal_moves_an_environment_to_the_next_machine() {
     assert_eq!(heard[1]["request"]["role"], "worker");
     let line = "double:a cannot hold 'worker': one GPU is asked for, and none is left; \
                 using double:b";
-    assert_eq!(*moved.lock().unwrap(), [line]);
+    let at = home.spec("b");
+    assert_eq!(*moved.lock().unwrap(), [(line.to_owned(), at)]);
 }
 
 /// REQ-ENVDRV-011: the machines tried are those the first one names, in its order, and none that
@@ -316,7 +317,8 @@ async fn a_sandbox_is_closed_though_whoever_closes_it_gives_up() {
     };
     let (envs, spec) = (home.envs.clone(), home.spec("a"));
 
-    let asked = tokio::spawn(async move { envs.open_for(&spec, &two, &|_| ()).await.map(|_| ()) });
+    let asked =
+        tokio::spawn(async move { envs.open_for(&spec, &two, &|_, _| ()).await.map(|_| ()) });
     home.hears("env.close", 1).await;
     asked.abort();
     assert!(asked.await.unwrap_err().is_cancelled());

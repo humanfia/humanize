@@ -163,6 +163,18 @@ async fn a_worker_that_runs_no_flow_is_served_what_flows_refer_to_alone() {
     let bench = Bench::new(json!({}));
     let other = bench.home.path().join("other");
     lock(&bench.installed.0).insert("local/other:SUB".into(), other.clone());
+    for (id, driver) in [
+        ("echo", "agent-mixins = [\"fork-in-place\"]"),
+        ("bare", "environment = false"),
+    ] {
+        let at = bench.places().data.join("harnessdrivers").join(id);
+        std::fs::create_dir_all(&at).unwrap();
+        let manifest = format!(
+            "format = \"1\"\ntype = \"harness-driver\"\nid = \"{id}\"\nname = \"{id}\"\n\
+             [exec]\ncommand = [\"true\"]\n[driver]\n{driver}\n"
+        );
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+    }
     let declaring = declaring(&bench);
     let flow = &bench.launch.flow;
     let wire = Wire::default();
@@ -175,6 +187,18 @@ async fn a_worker_that_runs_no_flow_is_served_what_flows_refer_to_alone() {
         let harness = json!({"type": "harness", "id": "no-such-harness"});
         let why = wire.call("driver.get", harness).await.unwrap_err();
         assert_eq!(why.kind(), "NotFound");
+        for (id, serves) in [
+            (
+                "echo",
+                json!([["ForkInPlaceAgentMixin"], ["cli", "mcp"], true]),
+            ),
+            ("bare", json!([[], ["mcp"], false])),
+        ] {
+            let harness = json!({"type": "harness", "id": id});
+            let said = wire.call("driver.get", harness).await.unwrap();
+            let said = ["agent_mixins", "reflective", "environment"].map(|name| &said[name]);
+            assert_eq!(json!(said), serves, "{id}");
+        }
         let why = wire
             .call("call.check", json!({"call": "c0"}))
             .await

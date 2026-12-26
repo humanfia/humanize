@@ -144,7 +144,7 @@ async fn a_machine_that_cannot_be_read_is_not_opened() {
         let home = Home::new(&saved);
 
         let (spec, worker) = (home.spec("a"), need("worker"));
-        let opened = soon(home.envs.open_for(&spec, &worker, &|_| ())).await;
+        let opened = soon(home.envs.open_for(&spec, &worker, &|_, _| ())).await;
 
         let why = opened.err().expect("it is refused");
         let said = format!(

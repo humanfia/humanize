@@ -390,7 +390,7 @@ impl Epic {
             elsewhere: is_of_the_machine(&why),
             why: Box::new(why),
         };
-        let root = self.opens_for(canonical, at, role).await.map_err(of)?;
+        let (root, _) = self.opens_for(canonical, at, role).await.map_err(of)?;
         let serves = serves(canonical, role, &*root).and_then(|()| meets(canonical, role, &*root));
         let made = match serves {
             Ok(()) => root.scratch(scratch).await.map_err(of),

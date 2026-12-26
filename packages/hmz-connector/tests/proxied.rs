@@ -229,8 +229,22 @@ async fn fails(medium: &Arc<dyn Medium>) -> String {
         Arc::new(|_| [7; 32]),
         Arc::new(|_| true),
     );
-    let asked = tokio::time::timeout(Duration::from_secs(20), asks).await;
-    asked.expect("an answer in time").unwrap_err().to_string()
+    // One that goes on trying says it beside.
+    let troubles = async {
+        while medium.trouble().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        medium.trouble().join("; ")
+    };
+    let said = async {
+        tokio::select! {
+            asked = asks => asked.unwrap_err().to_string(),
+            said = troubles => said,
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), said)
+        .await
+        .expect("an answer in time")
 }
 
 fn runs(does: impl Future<Output = ()>) {

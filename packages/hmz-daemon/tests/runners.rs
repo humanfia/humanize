@@ -826,18 +826,18 @@ fn req_daemon_026_a_runner_ends_while_no_daemon_runs() {
     let mut home = Home::new();
     let mut client = home.client();
     let workspace = home.workspace();
-    let slots = [json!(""), json!("exec:")].map(|slot| {
+    let slots = [json!(""), json!("exec:0a1b")].map(|slot| {
         let at = json!({"workspace": workspace, "slot": slot});
         client.does("hosts.open", at)["pid"].as_i64().unwrap()
     });
     let runs = |at: usize, slot: &str| json!([slot, slots[at], "running", null]);
-    assert_eq!(home.stated(), [runs(0, ""), runs(1, "exec:")]);
+    assert_eq!(home.stated(), [runs(0, ""), runs(1, "exec:0a1b")]);
     home.daemon.take();
     let ended = nix::unistd::Pid::from_raw(slots[0] as i32);
     nix::sys::signal::kill(ended, nix::sys::signal::Signal::SIGTERM).unwrap();
     waits("its end", || nix::sys::signal::kill(ended, None).is_err());
     let left = json!(["", slots[0], "ended", 0]);
-    assert_eq!(home.stated(), [left, runs(1, "exec:")]);
+    assert_eq!(home.stated(), [left, runs(1, "exec:0a1b")]);
     home.restarts();
     let mut client = home.client();
     waits("the other's dialling", || {
@@ -1091,6 +1091,39 @@ fn req_daemon_019_claims_and_away() {
     let none = "no flow is running, so there is nothing to stop";
     refused(&late.call("epic.stop", json!({"sub": third})), 409, none);
     refused(&late.call("epic.force", json!({"sub": third})), 409, none);
+}
+
+/// openrpc.json, `epic.face`: a face is answered with its html and its title, as whoever holds the
+/// epic has them.
+#[test]
+fn a_face_is_read_of_whoever_holds_the_epic() {
+    let home = Home::new();
+    let hash = "ab".repeat(32);
+    let known = hash.clone();
+    let others = idle(json!({}));
+    let runner = Played::dials(
+        &home,
+        "runner",
+        hello(&home, "", json!({})),
+        Box::new(move |played, method, params| {
+            if method != "ask" {
+                return others(played, method, params);
+            }
+            let asked = json!({"do": "face", "hash": known});
+            assert_eq!(params["said"], asked);
+            Some(json!({"ok": true, "html": "<p>pick</p>", "title": "Pick"}))
+        }),
+    )
+    .unwrap();
+    let mut client = home.client();
+    let at = json!({"workspace": home.workspace()});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let face = client.does("epic.face", json!({"sub": sub, "hash": hash}));
+    assert_eq!(
+        (&face["html"], &face["title"]),
+        (&json!("<p>pick</p>"), &json!("Pick"))
+    );
+    assert!(runner.was_asked("ask").is_some());
 }
 
 /// REQ-DAEMON-019: who asked for figures is told them as they change, and nobody else is.

@@ -8,8 +8,10 @@ use serde_json::{Value, json};
 use super::bench::{Bench, Wire, agent};
 use super::calls::begins;
 use crate::flow::roles::agents_serve;
+use crate::run::doubles::Book;
 use crate::seam::agent::AgentDriver;
 use crate::seam::fake::FakeAgent;
+use crate::seam::reach::Nous;
 use crate::session::lock;
 
 fn role(more: Value) -> AgentRole {
@@ -92,17 +94,21 @@ async fn every_agent_handed_to_a_role_of_several_is_held_to_it() {
     ran.await.unwrap();
 }
 
-/// The agents of a run are opened with the harness's own memory of other work left out, and are
-/// priced by the list the run was admitted by.
+/// The agents of a run are opened with the harness's own memory of other work left out, are priced
+/// by the list the run was admitted by, and go by the nous book it was.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_agents_of_a_run_are_driven_as_it_was_admitted() {
-    let bench = Bench::new(json!({"agents": [agent("worker", json!(null))]}));
+    let mut bench = Bench::new(json!({"agents": [agent("worker", json!(null))]}));
+    let book: Arc<dyn Nous> = Arc::new(Book::default());
+    bench.launch.admitted.nous = Some(book.clone());
     let ran = bench.runs(|_| async { Ok(json!({"value": null})) });
     ran.await.unwrap();
     let driven = lock(&bench.driven);
     assert!(!driven[0].memory);
     let prices = driven[0].prices.as_ref().unwrap();
     assert!(Arc::ptr_eq(prices, &bench.launch.admitted.prices));
+    let nous = driven[0].nous.as_ref().expect("a run holds one reading");
+    assert!(Arc::ptr_eq(nous, &book));
 }
 
 /// A session is written down by its agent's own name, in the record of the call that opened it.

@@ -11,6 +11,7 @@ use super::telling::{Answer, DESCRIBING};
 use super::{Drivers, unanswered};
 use crate::harness::Driving;
 use crate::plugins::DiscoveredPlugin;
+use crate::plugins::driven::agrees;
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -81,7 +82,12 @@ impl Drivers {
             return answer.said.clone();
         }
         let of = files(root);
-        let answer = Answer::now(of, self.asks_apart(plugin).await);
+        let mut said = self.asks_apart(plugin).await;
+        if said.is_err() {
+            // That a process died once says nothing of the edit.
+            said = self.asks_apart(plugin).await;
+        }
+        let answer = Answer::now(of, said);
         let said = answer.said.clone();
         edited.insert(root.clone(), answer);
         said
@@ -97,9 +103,12 @@ impl Drivers {
         };
         let said = tokio::time::timeout(DESCRIBING, asked).await;
         process.close().await;
-        said.unwrap_or_else(|_| {
+        let info = said.unwrap_or_else(|_| {
             let why = unanswered(&plugin.manifest.id, method::DRIVER_INFO, DESCRIBING);
             Err(Failure::new(ErrorKind::HarnessDropped.as_str(), why))
-        })
+        })?;
+        let refused = |why| Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why);
+        agrees(&plugin.manifest, &info).map_err(refused)?;
+        Ok(info)
     }
 }
