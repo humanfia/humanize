@@ -196,6 +196,52 @@ async fn one_no_longer_prepared_is_ended() {
     until("it was left running", async || is_gone(&pid)).await;
 }
 
+/// REQ-DAEMON-016: every process of a harness driver has ended once they are closed, one that hangs
+/// as it ends among them: at rest, renewed, or used on by somebody where its package is another.
+#[tokio::test]
+async fn none_that_hangs_as_it_ends_is_left_by_closing() {
+    let mut left = Vec::new();
+    for how in ["rests", "renewed", "replaced"] {
+        let root = tempfile::tempdir().unwrap();
+        let mut one = harness(root.path(), "{}");
+        let command = &mut one.manifest.exec.as_mut().unwrap().command;
+        let pid = lasting(root.path(), command);
+        let pool = pool(None);
+        let used = pool.using(&one).await.unwrap();
+        let slot = lock(&pool.0.held)[root.path()].clone();
+        let is_let_go = async || slot.process.lock().await.is_none();
+        let mut held = Vec::new();
+        match how {
+            "rests" => {
+                drop(used);
+                pool.rests();
+                until("it was kept", is_let_go).await;
+            }
+            "renewed" => {
+                drop(used);
+                pool.renews(&one).await;
+                until("it was kept", is_let_go).await;
+            }
+            _ => {
+                held.push(used);
+                std::fs::remove_file(root.path().join(FILE)).unwrap();
+                let other = harness(root.path(), "{}");
+                held.push(pool.using(&other).await.unwrap());
+                assert!(!held[1].is(&held[0]));
+            }
+        }
+        assert!(!is_gone(&pid), "{how}");
+        tokio::time::pause();
+        pool.close().await;
+        tokio::time::resume();
+        if !is_gone(&pid) {
+            left.push(how);
+        }
+        drop(held);
+    }
+    assert_eq!(left, [""; 0], "left running");
+}
+
 /// REQ-ENVDRV-020: an env driver whose input ended takes as long as it needs to go, whether what
 /// it was preparing is done or given up.
 #[tokio::test]
