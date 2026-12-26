@@ -21,6 +21,11 @@ use crate::session::lock;
 /// would be ahead of, were it given back.
 const LANDING: Duration = Duration::from_secs(5);
 
+/// How long after a turn had nowhere to put a word yet it is tried again, the first time: twice
+/// as long each time after, up to [`LATEST`]. Nothing says when it has.
+const AGAIN: Duration = Duration::from_millis(250);
+const LATEST: Duration = Duration::from_secs(30);
+
 /// What a line said to whoever is outside a flow is addressed to, ahead of the role.
 pub(super) const OUTWORLDER: &str = "outworlder:";
 /// What a native line said in a chat is addressed to: the next turn alone, which it is.
@@ -36,6 +41,8 @@ pub(super) struct Line {
     number: u64,
     /// Whether it was given to an agent and came back, ahead of all that never were.
     back: bool,
+    /// How often a turn that was going had nowhere to put it yet.
+    early: u32,
     pub text: String,
     pub by: String,
     pub client: String,
@@ -66,6 +73,8 @@ pub(super) struct Given {
 /// How a word put into a turn went.
 enum Went {
     Written,
+    /// Nothing of it went: the turn is not at its agent yet, or not again.
+    Early,
     /// Nothing of it went, and why where the harness has nowhere to put one.
     Unsent(Option<String>),
     Refused(String),
@@ -75,7 +84,8 @@ impl From<Failure> for Went {
     fn from(why: Failure) -> Self {
         let refusal = why.fields.get("refusal").and_then(Value::as_str);
         match refusal {
-            Some("no-turn" | "between-turns") => Self::Unsent(None),
+            Some("no-turn") => Self::Unsent(None),
+            Some("between-turns") => Self::Early,
             _ if why.kind == "UnsupportedOperation" => Self::Unsent(Some(why.message)),
             _ if why.message.is_empty() => Self::Refused("the agent refused it".to_owned()),
             _ => Self::Refused(why.message),
@@ -110,6 +120,7 @@ impl State {
             id: format!("l{}", self.saying),
             number: self.saying,
             back: false,
+            early: 0,
             text: text.to_owned(),
             by: by.to_owned(),
             client: client.to_owned(),
@@ -229,11 +240,12 @@ impl State {
     /// queue again, and so is one refused, unless its turn had ended first: a backend may refuse
     /// a word that went all the same, so that is said to be held, and is not given again.
     ///
-    /// Answers whether what it held back may go into turns going now: once its turn has ended.
-    fn settles(&mut self, run: u64, id: &str, went: Went) -> bool {
+    /// Answers after how long the queue is to be looked at again, if at all: at once where its turn
+    /// has ended, for what it held back may go into turns going now.
+    fn settles(&mut self, run: u64, id: &str, went: Went) -> Option<Duration> {
         let Some(at) = self.given.iter().position(|one| one.line.id == id) else {
             self.wakes();
-            return false;
+            return None;
         };
         self.given[at].landing = false;
         let ended = self.given[at].ended;
@@ -241,8 +253,17 @@ impl State {
             let one = &self.given[at];
             (one.agent.clone(), one.line.text.clone())
         };
+        let mut again = ended.then_some(Duration::ZERO);
         let because = match went {
             Went::Written => None,
+            Went::Early => {
+                let mut line = self.given.remove(at).line;
+                let waits = AGAIN * 2u32.saturating_pow(line.early.min(16));
+                again = again.or(Some(waits.min(LATEST)));
+                line.early += 1;
+                self.gives_back(line);
+                None
+            }
             Went::Unsent(because) => {
                 let given = self.given.remove(at);
                 self.gives_back(given.line);
@@ -266,7 +287,7 @@ impl State {
         self.snap_waiting();
         self.listened();
         self.wakes();
-        ended
+        again
     }
 
     /// Takes a word off what is given, its agent having said it has it. Whether it was one.
@@ -478,8 +499,11 @@ impl Host {
             tokio::spawn(async move {
                 let went = session.interject(&text).await;
                 let went = went.map_or_else(Went::from, |()| Went::Written);
-                let goes = lock(&host.state).settles(run, &id, went);
-                if goes {
+                let again = lock(&host.state).settles(run, &id, went);
+                if let Some(again) = again {
+                    if !again.is_zero() {
+                        tokio::time::sleep(again).await;
+                    }
                     host.hands_over();
                 }
             });
