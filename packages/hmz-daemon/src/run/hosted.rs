@@ -8,10 +8,12 @@ use hmz_wire::harness::{Permission, Preset};
 use serde_json::{Value, json};
 
 use super::stage::{Client, House};
+use crate::envs::LocalEnvs;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, HookTable, Opening, Said};
 use crate::seam::fake::{FakeAgent, FakeRecord, placed};
-use crate::seam::run::Outcome;
+use crate::seam::reach::Envs;
+use crate::seam::run::{Derived, HeldEnv, Outcome};
 use crate::session::lock;
 
 const STRICT: &str = "strict_cost_caps = true\n";
@@ -32,6 +34,45 @@ fn runs(house: &House, at: usize) -> bool {
 
 async fn status(client: &Client) -> Value {
     Value::Object(client.asks(json!({"do": "status"})).await.unwrap())
+}
+
+/// The environments of an epic are listed as it says they came to be: one derived from another is
+/// no root of its own, and none that is asked for by its role from outside.
+#[tokio::test]
+async fn an_epics_derived_environments_are_told_from_its_roots() {
+    let house = House::new("", "", true);
+    let client = house.attaches();
+    client.starts(json!({})).await.unwrap();
+    eventually("it runs", || lock(&house.run(0).told).is_some()).await;
+    let root = tempfile::tempdir().unwrap();
+    let held = async |id: &str, chain: &str, parent: Option<&str>| {
+        let env = HeldEnv {
+            id: id.to_owned(),
+            role: "repo".to_owned(),
+            driver: LocalEnvs.local(root.path()).await.unwrap(),
+        };
+        let derived = Derived {
+            chain: chain.to_owned(),
+            parent: parent.map(str::to_owned),
+            ..Derived::default()
+        };
+        (env, derived)
+    };
+    let all = vec![
+        held("e1", "local@x", None).await,
+        held("e2", "local@x#subdir(a)", Some("local@x")).await,
+    ];
+    *lock(&house.run(0).held) = all;
+    let told = lock(&house.run(0).told).clone().unwrap();
+    told.changed();
+    let mut late = house.attaches();
+    let envs = late.hears("envs").await["envs"].clone();
+    assert_eq!(envs[1]["parent"], envs[0]["id"], "{envs}");
+    assert_eq!(envs[1]["chain"], "repo#subdir(a)");
+    let asks = json!({"do": "hosts.env.list"});
+    let outside = house.host.env(asks.as_object().unwrap().clone()).await;
+    let outside = outside.unwrap()["envs"].as_array().unwrap().len();
+    assert_eq!(outside, 1);
 }
 
 /// REQ-DAEMON-005: an epic starting or going refuses another start, and goes on as it was; one

@@ -13,7 +13,6 @@ use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::coganchor::CogAnchorClient;
-use crate::desk::DeskState;
 use crate::hosts::{Hosts, Records};
 use crate::places::Places;
 use crate::rpc::{RpcError, RpcResult};
@@ -175,7 +174,6 @@ pub struct DaemonApp {
     pub sessions: Sessions,
     pub hosts: Arc<Hosts>,
     pub files: FileStore,
-    pub desk: DeskState,
     pub coganchor: CogAnchorClient,
     parts: Mutex<HashMap<TypeId, Arc<OnceLock<Kept>>>>,
 }
@@ -198,7 +196,6 @@ impl DaemonApp {
             hosts,
             files: FileStore::new(&places.cache),
             sessions: Sessions::default(),
-            desk: DeskState::default(),
             parts: Mutex::default(),
             coganchor: CogAnchorClient::new(places.clone()),
             places,
