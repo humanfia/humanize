@@ -80,7 +80,7 @@ def _asks(on: Side) -> None:
         {"end": "2026-01-01T00:00:02Z", "keep": False},
         {"start": "Jan 1 2026 00:00:30 UTC", "keep": False},
         {"start": "1 janvier 2026 00:00:30 EST", "keep": False},
-        {"start": "2026-01-01 00:00:30 -0130", "keep": False},
+        {"start": "2026-01-01 00:00:30 -0330", "keep": False},
         {"start": "01/02/2026", "end": "two weeks ago", "keep": False},
         {},
     )

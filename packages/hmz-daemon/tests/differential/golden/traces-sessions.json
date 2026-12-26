@@ -34,7 +34,7 @@
          "prompt": "do it",
          "prompt_id": null
         },
-        "at": "<time 1>",
+        "at": "<time>",
         "category": "turn",
         "name": "turn: do it",
         "seconds": "<float>",
@@ -48,7 +48,7 @@
           "output_tokens": 3
          }
         },
-        "at": "<time 1>",
+        "at": "<time>",
         "category": "llm",
         "name": "think",
         "seconds": "<float>",
@@ -63,7 +63,7 @@
          "output": "built",
          "tool": "Bash"
         },
-        "at": "<time 2>",
+        "at": "<time>",
         "category": "tool",
         "name": "Bash: make",
         "seconds": "<float>",
@@ -73,7 +73,7 @@
         "args": {
          "text": "Building."
         },
-        "at": "<time 2>",
+        "at": "<time>",
         "category": "message",
         "name": "say: Building.",
         "seconds": "<float>",
@@ -531,7 +531,7 @@
      "record": "",
      "task": "do it"
     },
-    "at": "<time 3>",
+    "at": "<time>",
     "cat": "flow",
     "depth": 0,
     "dur": 600000000,
@@ -554,7 +554,7 @@
     "args": {
      "frame": "main flow.py:3"
     },
-    "at": "<time 3>",
+    "at": "<time>",
     "cat": "sample",
     "depth": 0,
     "dur": 2000000,
@@ -577,7 +577,7 @@
     "args": {
      "frame": "step flow.py:9"
     },
-    "at": "<time 4>",
+    "at": "<time>",
     "cat": "sample",
     "depth": 1,
     "dur": 1000000,
@@ -600,7 +600,7 @@
     "args": {
      "frame": "main flow.py:5"
     },
-    "at": "<time 5>",
+    "at": "<time>",
     "cat": "sample",
     "depth": 0,
     "dur": 1000000,
@@ -629,7 +629,7 @@
      "session": "claude:one",
      "sessionId": "one"
     },
-    "at": "<time 1>",
+    "at": "<time>",
     "cat": "session",
     "depth": 0,
     "dur": 70000000,
@@ -654,7 +654,7 @@
      "prompt_id": null,
      "session": "claude:one"
     },
-    "at": "<time 1>",
+    "at": "<time>",
     "cat": "turn",
     "depth": 1,
     "dur": 70000000,
@@ -682,7 +682,7 @@
       "output_tokens": 3
      }
     },
-    "at": "<time 1>",
+    "at": "<time>",
     "cat": "llm",
     "depth": 2,
     "dur": 10000000,
@@ -711,7 +711,7 @@
      "session": "claude:one",
      "tool": "Bash"
     },
-    "at": "<time 2>",
+    "at": "<time>",
     "cat": "tool",
     "depth": 2,
     "dur": 60000000,
@@ -735,7 +735,7 @@
      "session": "claude:one",
      "text": "Building."
     },
-    "at": "<time 2>",
+    "at": "<time>",
     "cat": "message",
     "depth": 3,
     "dur": 0,
@@ -762,7 +762,7 @@
      "ppid": 1,
      "tid": 7
     },
-    "at": "<time 6>",
+    "at": "<time>",
     "cat": "process",
     "depth": 0,
     "dur": 39000000,
@@ -789,7 +789,7 @@
      "ppid": 7,
      "tid": 8
     },
-    "at": "<time 7>",
+    "at": "<time>",
     "cat": "process",
     "depth": 0,
     "dur": 38980000,
@@ -836,52 +836,129 @@
    "result": {
     "at": "",
     "filename": "<stamp 1>.trace.json",
-    "handle": "<handle>",
+    "handle": "<handle 1>",
     "size": 4267
    },
    "session": "test"
   },
   {
    "case": "trace",
-   "found": "{\"traceEvents\": [{\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"ada · opus · 1 session\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 1}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"session\", \"name\": \"main · one · do it\", \"ts\": <hex 5>, \"dur\": <hex 6>, \"args\": {\"log\": \"<root>/data/hmz/epics/-somewhere/<stamp 1>/sessions/claude/projects/-p/one.jsonl\", \"cwd\": \"<root>/project\", \"sessionId\": \"one\", \"model\": \"opus\", \"agent\": \"ada · opus\", \"parent\": null, \"at\": \"<time 1>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"turn\", \"name\": \"turn: do it\", \"ts\": <hex 5>, \"dur\": <hex 6>, \"args\": {\"prompt_id\": null, \"prompt\": \"do it\", \"at\": \"<time 1>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"llm\", \"name\": \"think\", \"ts\": <hex 5>, \"dur\": <hex 7>, \"args\": {\"model\": \"opus\", \"usage\": {\"input_tokens\": 7, \"output_tokens\": 3}, \"at\": \"<time 1>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"tool\", \"name\": \"Bash: make\", \"ts\": <hex 8>, \"dur\": <hex 9>, \"args\": {\"tool\": \"Bash\", \"input\": {\"command\": \"make\"}, \"output\": \"built\", \"error\": false, \"at\": \"<time 2>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"message\", \"name\": \"say: Building.\", \"ts\": <hex 8>, \"dur\": 1, \"args\": {\"text\": \"Building.\", \"at\": \"<time 2>\", \"session\": \"claude:one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"make · 7\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 2}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"make · 7\", \"ts\": <hex 10>, \"dur\": <hex 11>, \"args\": {\"pid\": <int>, \"ppid\": 1, \"argv\": \"make -j a b\", \"cpu\": 1.5, \"at\": \"<time 6>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"cc · 8\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 3}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"cc · 8\", \"ts\": <hex 12>, \"dur\": <hex 13>, \"args\": {\"pid\": <int>, \"ppid\": 7, \"argv\": \"/usr/bin/cc é.c\", \"cpu\": 0.0, \"at\": \"<time 7>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"python\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 4}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"flow\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:3\", \"ts\": <hex 14>, \"dur\": 2000000, \"args\": {\"at\": \"<time 3>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"step flow.py:9\", \"ts\": <hex 15>, \"dur\": 1000000, \"args\": {\"at\": \"<time 4>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:5\", \"ts\": <hex 16>, \"dur\": 1000000, \"args\": {\"at\": \"<time 5>\"}}], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\", \"agents\": \"ada · opus\", \"backends\": \"claude\", \"sessions\": \"1\", \"slices\": \"4\", \"tracks\": \"4\", \"start\": \"<time 3>\", \"end\": \"<time 8>\", \"programs\": \"2\"}}"
+   "found": "{\"traceEvents\": [{\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"ada · opus · 1 session\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 1}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"session\", \"name\": \"main · one · do it\", \"ts\": <hex 5>, \"dur\": <hex 6>, \"args\": {\"log\": \"<root>/data/hmz/epics/-somewhere/<stamp 1>/sessions/claude/projects/-p/one.jsonl\", \"cwd\": \"<root>/project\", \"sessionId\": \"one\", \"model\": \"opus\", \"agent\": \"ada · opus\", \"parent\": null, \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"turn\", \"name\": \"turn: do it\", \"ts\": <hex 5>, \"dur\": <hex 6>, \"args\": {\"prompt_id\": null, \"prompt\": \"do it\", \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"llm\", \"name\": \"think\", \"ts\": <hex 5>, \"dur\": <hex 7>, \"args\": {\"model\": \"opus\", \"usage\": {\"input_tokens\": 7, \"output_tokens\": 3}, \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"tool\", \"name\": \"Bash: make\", \"ts\": <hex 8>, \"dur\": <hex 9>, \"args\": {\"tool\": \"Bash\", \"input\": {\"command\": \"make\"}, \"output\": \"built\", \"error\": false, \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"message\", \"name\": \"say: Building.\", \"ts\": <hex 8>, \"dur\": 1, \"args\": {\"text\": \"Building.\", \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"make · 7\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 2}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"make · 7\", \"ts\": <hex 10>, \"dur\": <hex 11>, \"args\": {\"pid\": <int>, \"ppid\": 1, \"argv\": \"make -j a b\", \"cpu\": 1.5, \"at\": \"<time>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"cc · 8\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 3}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"cc · 8\", \"ts\": <hex 12>, \"dur\": <hex 13>, \"args\": {\"pid\": <int>, \"ppid\": 7, \"argv\": \"/usr/bin/cc é.c\", \"cpu\": 0.0, \"at\": \"<time>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"python\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 4}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"flow\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:3\", \"ts\": <hex 14>, \"dur\": 2000000, \"args\": {\"at\": \"<time>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"step flow.py:9\", \"ts\": <hex 15>, \"dur\": 1000000, \"args\": {\"at\": \"<time>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:5\", \"ts\": <hex 16>, \"dur\": 1000000, \"args\": {\"at\": \"<time>\"}}], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\", \"agents\": \"ada · opus\", \"backends\": \"claude\", \"sessions\": \"1\", \"slices\": \"4\", \"tracks\": \"4\", \"start\": \"<time>\", \"end\": \"<time>\", \"programs\": \"2\"}}"
   },
   {
    "method": "runs.traced",
    "params": {
     "keep": false,
     "name": "<stamp 1>",
-    "start": "<time 9>"
+    "start": "<time>"
    },
    "result": {
     "at": "",
     "filename": "<stamp 1>.trace.json",
-    "handle": "<handle>",
+    "handle": "<handle 1>",
     "size": 1573
    },
    "session": "test"
   },
   {
    "case": "trace",
-   "found": "{\"traceEvents\": [{\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"make · 7\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 1}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"make · 7\", \"ts\": <hex 10>, \"dur\": <hex 11>, \"args\": {\"pid\": <int>, \"ppid\": 1, \"argv\": \"make -j a b\", \"cpu\": 1.5, \"at\": \"<time 6>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"cc · 8\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 2}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"cc · 8\", \"ts\": <hex 12>, \"dur\": <hex 13>, \"args\": {\"pid\": <int>, \"ppid\": 7, \"argv\": \"/usr/bin/cc é.c\", \"cpu\": 0.0, \"at\": \"<time 7>\"}}], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\", \"agents\": \"\", \"backends\": \"\", \"sessions\": \"0\", \"slices\": \"0\", \"tracks\": \"2\", \"start\": \"<time 7>\", \"end\": \"<time 10>\", \"programs\": \"2\"}}"
+   "found": "{\"traceEvents\": [{\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"make · 7\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 1}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"make · 7\", \"ts\": <hex 10>, \"dur\": <hex 11>, \"args\": {\"pid\": <int>, \"ppid\": 1, \"argv\": \"make -j a b\", \"cpu\": 1.5, \"at\": \"<time>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"cc · 8\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 2}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"cc · 8\", \"ts\": <hex 12>, \"dur\": <hex 13>, \"args\": {\"pid\": <int>, \"ppid\": 7, \"argv\": \"/usr/bin/cc é.c\", \"cpu\": 0.0, \"at\": \"<time>\"}}], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\", \"agents\": \"\", \"backends\": \"\", \"sessions\": \"0\", \"slices\": \"0\", \"tracks\": \"2\", \"start\": \"<time>\", \"end\": \"<time>\", \"programs\": \"2\"}}"
   },
   {
    "method": "runs.traced",
    "params": {
-    "end": "<time 11>",
+    "end": "<time>",
     "keep": false,
     "name": "<stamp 1>"
    },
    "result": {
     "at": "",
     "filename": "<stamp 1>.trace.json",
-    "handle": "<handle>",
+    "handle": "<handle 1>",
     "size": 1061
    },
    "session": "test"
   },
   {
    "case": "trace",
-   "found": "{\"traceEvents\": [{\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"python\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 1}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"flow\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:3\", \"ts\": <hex 14>, \"dur\": 2000000, \"args\": {\"at\": \"<time 3>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"step flow.py:9\", \"ts\": <hex 15>, \"dur\": 1000000, \"args\": {\"at\": \"<time 4>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:5\", \"ts\": <hex 16>, \"dur\": 1000000, \"args\": {\"at\": \"<time 5>\"}}], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\", \"agents\": \"\", \"backends\": \"\", \"sessions\": \"0\", \"slices\": \"0\", \"tracks\": \"1\", \"start\": \"<time 3>\", \"end\": \"<time 12>\"}}"
+   "found": "{\"traceEvents\": [{\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"python\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 1}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"flow\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:3\", \"ts\": <hex 14>, \"dur\": 2000000, \"args\": {\"at\": \"<time>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"step flow.py:9\", \"ts\": <hex 15>, \"dur\": 1000000, \"args\": {\"at\": \"<time>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:5\", \"ts\": <hex 16>, \"dur\": 1000000, \"args\": {\"at\": \"<time>\"}}], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\", \"agents\": \"\", \"backends\": \"\", \"sessions\": \"0\", \"slices\": \"0\", \"tracks\": \"1\", \"start\": \"<time>\", \"end\": \"<time>\"}}"
+  },
+  {
+   "method": "runs.traced",
+   "params": {
+    "keep": false,
+    "name": "<stamp 1>",
+    "start": "Jan 1 2026 00:00:30 UTC"
+   },
+   "result": {
+    "at": "",
+    "filename": "<stamp 1>.trace.json",
+    "handle": "<handle 1>",
+    "size": 1573
+   },
+   "session": "test"
+  },
+  {
+   "case": "trace",
+   "found": "{\"traceEvents\": [{\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"make · 7\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 1}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"make · 7\", \"ts\": <hex 10>, \"dur\": <hex 11>, \"args\": {\"pid\": <int>, \"ppid\": 1, \"argv\": \"make -j a b\", \"cpu\": 1.5, \"at\": \"<time>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"cc · 8\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 2}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"cc · 8\", \"ts\": <hex 12>, \"dur\": <hex 13>, \"args\": {\"pid\": <int>, \"ppid\": 7, \"argv\": \"/usr/bin/cc é.c\", \"cpu\": 0.0, \"at\": \"<time>\"}}], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\", \"agents\": \"\", \"backends\": \"\", \"sessions\": \"0\", \"slices\": \"0\", \"tracks\": \"2\", \"start\": \"<time>\", \"end\": \"<time>\", \"programs\": \"2\"}}"
+  },
+  {
+   "method": "runs.traced",
+   "params": {
+    "keep": false,
+    "name": "<stamp 1>",
+    "start": "1 janvier 2026 00:00:30 EST"
+   },
+   "result": {
+    "at": "",
+    "filename": "<stamp 1>.trace.json",
+    "handle": "<handle 1>",
+    "size": 78
+   },
+   "session": "test"
+  },
+  {
+   "case": "trace",
+   "found": "{\"traceEvents\": [], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\"}}"
+  },
+  {
+   "method": "runs.traced",
+   "params": {
+    "keep": false,
+    "name": "<stamp 1>",
+    "start": "<time> -0330"
+   },
+   "result": {
+    "at": "",
+    "filename": "<stamp 1>.trace.json",
+    "handle": "<handle 1>",
+    "size": 78
+   },
+   "session": "test"
+  },
+  {
+   "case": "trace",
+   "found": "{\"traceEvents\": [], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\"}}"
+  },
+  {
+   "method": "runs.traced",
+   "params": {
+    "end": "two weeks ago",
+    "keep": false,
+    "name": "<stamp 1>",
+    "start": "01/02/2026"
+   },
+   "result": {
+    "at": "",
+    "filename": "<stamp 1>.trace.json",
+    "handle": "<handle 1>",
+    "size": 78
+   },
+   "session": "test"
+  },
+  {
+   "case": "trace",
+   "found": "{\"traceEvents\": [], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\"}}"
   },
   {
    "method": "runs.traced",
@@ -891,14 +968,14 @@
    "result": {
     "at": "<root>/data/hmz/epics/-somewhere/<stamp 1>/traces/<stamp 2>.trace.json",
     "filename": "<stamp 2>.trace.json",
-    "handle": "<handle>",
+    "handle": "<handle 1>",
     "size": 4267
    },
    "session": "test"
   },
   {
    "case": "trace",
-   "found": "{\"traceEvents\": [{\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"ada · opus · 1 session\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 1}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"session\", \"name\": \"main · one · do it\", \"ts\": <hex 5>, \"dur\": <hex 6>, \"args\": {\"log\": \"<root>/data/hmz/epics/-somewhere/<stamp 1>/sessions/claude/projects/-p/one.jsonl\", \"cwd\": \"<root>/project\", \"sessionId\": \"one\", \"model\": \"opus\", \"agent\": \"ada · opus\", \"parent\": null, \"at\": \"<time 1>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"turn\", \"name\": \"turn: do it\", \"ts\": <hex 5>, \"dur\": <hex 6>, \"args\": {\"prompt_id\": null, \"prompt\": \"do it\", \"at\": \"<time 1>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"llm\", \"name\": \"think\", \"ts\": <hex 5>, \"dur\": <hex 7>, \"args\": {\"model\": \"opus\", \"usage\": {\"input_tokens\": 7, \"output_tokens\": 3}, \"at\": \"<time 1>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"tool\", \"name\": \"Bash: make\", \"ts\": <hex 8>, \"dur\": <hex 9>, \"args\": {\"tool\": \"Bash\", \"input\": {\"command\": \"make\"}, \"output\": \"built\", \"error\": false, \"at\": \"<time 2>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"message\", \"name\": \"say: Building.\", \"ts\": <hex 8>, \"dur\": 1, \"args\": {\"text\": \"Building.\", \"at\": \"<time 2>\", \"session\": \"claude:one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"make · 7\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 2}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"make · 7\", \"ts\": <hex 10>, \"dur\": <hex 11>, \"args\": {\"pid\": <int>, \"ppid\": 1, \"argv\": \"make -j a b\", \"cpu\": 1.5, \"at\": \"<time 6>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"cc · 8\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 3}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"cc · 8\", \"ts\": <hex 12>, \"dur\": <hex 13>, \"args\": {\"pid\": <int>, \"ppid\": 7, \"argv\": \"/usr/bin/cc é.c\", \"cpu\": 0.0, \"at\": \"<time 7>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"python\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 4}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"flow\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:3\", \"ts\": <hex 14>, \"dur\": 2000000, \"args\": {\"at\": \"<time 3>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"step flow.py:9\", \"ts\": <hex 15>, \"dur\": 1000000, \"args\": {\"at\": \"<time 4>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:5\", \"ts\": <hex 16>, \"dur\": 1000000, \"args\": {\"at\": \"<time 5>\"}}], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\", \"agents\": \"ada · opus\", \"backends\": \"claude\", \"sessions\": \"1\", \"slices\": \"4\", \"tracks\": \"4\", \"start\": \"<time 3>\", \"end\": \"<time 8>\", \"programs\": \"2\"}}"
+   "found": "{\"traceEvents\": [{\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"ada · opus · 1 session\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 1}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"session\", \"name\": \"main · one · do it\", \"ts\": <hex 5>, \"dur\": <hex 6>, \"args\": {\"log\": \"<root>/data/hmz/epics/-somewhere/<stamp 1>/sessions/claude/projects/-p/one.jsonl\", \"cwd\": \"<root>/project\", \"sessionId\": \"one\", \"model\": \"opus\", \"agent\": \"ada · opus\", \"parent\": null, \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"turn\", \"name\": \"turn: do it\", \"ts\": <hex 5>, \"dur\": <hex 6>, \"args\": {\"prompt_id\": null, \"prompt\": \"do it\", \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"llm\", \"name\": \"think\", \"ts\": <hex 5>, \"dur\": <hex 7>, \"args\": {\"model\": \"opus\", \"usage\": {\"input_tokens\": 7, \"output_tokens\": 3}, \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"tool\", \"name\": \"Bash: make\", \"ts\": <hex 8>, \"dur\": <hex 9>, \"args\": {\"tool\": \"Bash\", \"input\": {\"command\": \"make\"}, \"output\": \"built\", \"error\": false, \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"message\", \"name\": \"say: Building.\", \"ts\": <hex 8>, \"dur\": 1, \"args\": {\"text\": \"Building.\", \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"make · 7\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 2}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"make · 7\", \"ts\": <hex 10>, \"dur\": <hex 11>, \"args\": {\"pid\": <int>, \"ppid\": 1, \"argv\": \"make -j a b\", \"cpu\": 1.5, \"at\": \"<time>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"cc · 8\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 3}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"cc · 8\", \"ts\": <hex 12>, \"dur\": <hex 13>, \"args\": {\"pid\": <int>, \"ppid\": 7, \"argv\": \"/usr/bin/cc é.c\", \"cpu\": 0.0, \"at\": \"<time>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"python\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 4}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"flow\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:3\", \"ts\": <hex 14>, \"dur\": 2000000, \"args\": {\"at\": \"<time>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"step flow.py:9\", \"ts\": <hex 15>, \"dur\": 1000000, \"args\": {\"at\": \"<time>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:5\", \"ts\": <hex 16>, \"dur\": 1000000, \"args\": {\"at\": \"<time>\"}}], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\", \"agents\": \"ada · opus\", \"backends\": \"claude\", \"sessions\": \"1\", \"slices\": \"4\", \"tracks\": \"4\", \"start\": \"<time>\", \"end\": \"<time>\", \"programs\": \"2\"}}"
   },
   {
    "error": {
@@ -909,6 +986,42 @@
    "params": {
     "name": "<stamp 1>",
     "start": "gibberish"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Cannot parse time: 2026-02-30."
+   },
+   "method": "runs.traced",
+   "params": {
+    "name": "<stamp 1>",
+    "start": "2026-02-30"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Cannot parse time: last monday."
+   },
+   "method": "runs.traced",
+   "params": {
+    "name": "<stamp 1>",
+    "start": "last monday"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Cannot parse time: '); 1/0 #."
+   },
+   "method": "runs.traced",
+   "params": {
+    "name": "<stamp 1>",
+    "start": "'); 1/0 #"
    },
    "session": "test"
   },
@@ -952,24 +1065,24 @@
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
   },
   "data/hmz/epics/-somewhere/<stamp 1>/epic.jsonl": {
-   "mode": "0o664",
-   "text": "{\"event\": \"began\", \"at\": \"<time 3>\", \"flow\": \"ship\", \"kind\": \"flow\", \"task\": \"do it\", \"workspace\": \"<root>/project\", \"agents\": [{\"agent\": \"coder\", \"backend\": \"claude\", \"model\": \"opus\", \"effort\": \"auto\", \"provider\": \"local\", \"name\": \"ada\"}]}\n{\"event\": \"opened\", \"at\": \"<time 4>\", \"agent\": \"ada\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"one\", \"name\": \"ada-one\", \"where\": \"sessions/claude\"}\n{\"event\": \"ended\", \"at\": \"<time 13>\", \"how\": \"done\"}\n"
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"ship\", \"kind\": \"flow\", \"task\": \"do it\", \"workspace\": \"<root>/project\", \"agents\": [{\"agent\": \"coder\", \"backend\": \"claude\", \"model\": \"opus\", \"effort\": \"auto\", \"provider\": \"local\", \"name\": \"ada\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"ada\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"one\", \"name\": \"ada-one\", \"where\": \"sessions/claude\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
   },
   "data/hmz/epics/-somewhere/<stamp 1>/flow-profile.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"t\": <hex 17>.0, \"dt\": 1.0, \"stack\": [\"main flow.py:3\"]}\n{\"t\": <hex 18>.0, \"dt\": 1.0, \"stack\": [\"main flow.py:3\", \"step flow.py:9\"]}\n{\"t\": <hex 19>.0, \"dt\": 1.0, \"stack\": [\"main flow.py:5\"]}\n"
   },
   "data/hmz/epics/-somewhere/<stamp 1>/profile.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"event\": \"ran\", \"pid\": <int>, \"ppid\": 1, \"name\": \"make\", \"argv\": [\"make\", \"-j\", \"a b\"], \"began\": <float>, \"seen\": <hex 3>.02, \"ended\": <float>, \"threads\": [[7, <hex 3>.0, <hex 3>.0, 0.0]]}\n{\"event\": \"ran\", \"pid\": <int>, \"ppid\": 7, \"name\": \"cc\", \"argv\": [\"/usr/bin/cc\", \"\\u00e9.c\"], \"began\": <float>, \"seen\": <hex 3>.02, \"ended\": <float>, \"threads\": []}\n{\"event\": \"left\", \"pid\": <int>, \"ppid\": 7, \"name\": \"cc\", \"argv\": [\"/usr/bin/cc\", \"\\u00e9.c\"], \"began\": <float>, \"seen\": <hex 3>.02, \"ended\": <float>, \"threads\": []}\n{\"event\": \"left\", \"pid\": <int>, \"ppid\": 1, \"name\": \"make\", \"argv\": [\"make\", \"-j\", \"a b\"], \"began\": <float>, \"seen\": <hex 3>.02, \"ended\": <float>, \"threads\": [[7, <hex 3>.0, <hex 20>.0, 1.5]]}\n"
   },
   "data/hmz/epics/-somewhere/<stamp 1>/sessions/claude/projects/-p/one.jsonl": {
-   "mode": "0o664",
-   "text": "{\"type\": \"user\", \"sessionId\": \"one\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time 14>\", \"message\": {\"role\": \"user\", \"content\": \"do it\"}}\n{\"type\": \"assistant\", \"sessionId\": \"one\", \"requestId\": \"r1\", \"timestamp\": \"<time 15>\", \"message\": {\"role\": \"assistant\", \"id\": \"m1\", \"model\": \"opus\", \"content\": [{\"type\": \"text\", \"text\": \"Building.\"}, {\"type\": \"tool_use\", \"id\": \"t1\", \"name\": \"Bash\", \"input\": {\"command\": \"make\"}}], \"usage\": {\"input_tokens\": 7, \"output_tokens\": 3}}}\n{\"type\": \"user\", \"sessionId\": \"one\", \"timestamp\": \"<time 16>\", \"message\": {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"t1\", \"content\": \"built\"}]}}\n"
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"one\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"message\": {\"role\": \"user\", \"content\": \"do it\"}}\n{\"type\": \"assistant\", \"sessionId\": \"one\", \"requestId\": \"r1\", \"timestamp\": \"<time>\", \"message\": {\"role\": \"assistant\", \"id\": \"m1\", \"model\": \"opus\", \"content\": [{\"type\": \"text\", \"text\": \"Building.\"}, {\"type\": \"tool_use\", \"id\": \"t1\", \"name\": \"Bash\", \"input\": {\"command\": \"make\"}}], \"usage\": {\"input_tokens\": 7, \"output_tokens\": 3}}}\n{\"type\": \"user\", \"sessionId\": \"one\", \"timestamp\": \"<time>\", \"message\": {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"t1\", \"content\": \"built\"}]}}\n"
   },
   "data/hmz/epics/-somewhere/<stamp 1>/traces/<stamp 2>.trace.json": {
    "mode": "0o600",
-   "text": "{\"traceEvents\": [{\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"ada · opus · 1 session\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 1}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"session\", \"name\": \"main · one · do it\", \"ts\": <hex 5>, \"dur\": <hex 6>, \"args\": {\"log\": \"<root>/data/hmz/epics/-somewhere/<stamp 1>/sessions/claude/projects/-p/one.jsonl\", \"cwd\": \"<root>/project\", \"sessionId\": \"one\", \"model\": \"opus\", \"agent\": \"ada · opus\", \"parent\": null, \"at\": \"<time 1>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"turn\", \"name\": \"turn: do it\", \"ts\": <hex 5>, \"dur\": <hex 6>, \"args\": {\"prompt_id\": null, \"prompt\": \"do it\", \"at\": \"<time 1>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"llm\", \"name\": \"think\", \"ts\": <hex 5>, \"dur\": <hex 7>, \"args\": {\"model\": \"opus\", \"usage\": {\"input_tokens\": 7, \"output_tokens\": 3}, \"at\": \"<time 1>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"tool\", \"name\": \"Bash: make\", \"ts\": <hex 8>, \"dur\": <hex 9>, \"args\": {\"tool\": \"Bash\", \"input\": {\"command\": \"make\"}, \"output\": \"built\", \"error\": false, \"at\": \"<time 2>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"message\", \"name\": \"say: Building.\", \"ts\": <hex 8>, \"dur\": 1, \"args\": {\"text\": \"Building.\", \"at\": \"<time 2>\", \"session\": \"claude:one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"make · 7\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 2}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"make · 7\", \"ts\": <hex 10>, \"dur\": <hex 11>, \"args\": {\"pid\": <int>, \"ppid\": 1, \"argv\": \"make -j a b\", \"cpu\": 1.5, \"at\": \"<time 6>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"cc · 8\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 3}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"cc · 8\", \"ts\": <hex 12>, \"dur\": <hex 13>, \"args\": {\"pid\": <int>, \"ppid\": 7, \"argv\": \"/usr/bin/cc é.c\", \"cpu\": 0.0, \"at\": \"<time 7>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"python\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 4}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"flow\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:3\", \"ts\": <hex 14>, \"dur\": 2000000, \"args\": {\"at\": \"<time 3>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"step flow.py:9\", \"ts\": <hex 15>, \"dur\": 1000000, \"args\": {\"at\": \"<time 4>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:5\", \"ts\": <hex 16>, \"dur\": 1000000, \"args\": {\"at\": \"<time 5>\"}}], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\", \"agents\": \"ada · opus\", \"backends\": \"claude\", \"sessions\": \"1\", \"slices\": \"4\", \"tracks\": \"4\", \"start\": \"<time 3>\", \"end\": \"<time 8>\", \"programs\": \"2\"}}"
+   "text": "{\"traceEvents\": [{\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"ada · opus · 1 session\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 1}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"session\", \"name\": \"main · one · do it\", \"ts\": <hex 5>, \"dur\": <hex 6>, \"args\": {\"log\": \"<root>/data/hmz/epics/-somewhere/<stamp 1>/sessions/claude/projects/-p/one.jsonl\", \"cwd\": \"<root>/project\", \"sessionId\": \"one\", \"model\": \"opus\", \"agent\": \"ada · opus\", \"parent\": null, \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"turn\", \"name\": \"turn: do it\", \"ts\": <hex 5>, \"dur\": <hex 6>, \"args\": {\"prompt_id\": null, \"prompt\": \"do it\", \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"llm\", \"name\": \"think\", \"ts\": <hex 5>, \"dur\": <hex 7>, \"args\": {\"model\": \"opus\", \"usage\": {\"input_tokens\": 7, \"output_tokens\": 3}, \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"tool\", \"name\": \"Bash: make\", \"ts\": <hex 8>, \"dur\": <hex 9>, \"args\": {\"tool\": \"Bash\", \"input\": {\"command\": \"make\"}, \"output\": \"built\", \"error\": false, \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"message\", \"name\": \"say: Building.\", \"ts\": <hex 8>, \"dur\": 1, \"args\": {\"text\": \"Building.\", \"at\": \"<time>\", \"session\": \"claude:one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"make · 7\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 2}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"make · 7\", \"ts\": <hex 10>, \"dur\": <hex 11>, \"args\": {\"pid\": <int>, \"ppid\": 1, \"argv\": \"make -j a b\", \"cpu\": 1.5, \"at\": \"<time>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"cc · 8\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 3}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"main\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_sort_index\", \"args\": {\"sort_index\": 100}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"process\", \"name\": \"cc · 8\", \"ts\": <hex 12>, \"dur\": <hex 13>, \"args\": {\"pid\": <int>, \"ppid\": 7, \"argv\": \"/usr/bin/cc é.c\", \"cpu\": 0.0, \"at\": \"<time>\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_name\", \"args\": {\"name\": \"python\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_sort_index\", \"args\": {\"sort_index\": 4}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 0, \"name\": \"process_labels\", \"args\": {\"labels\": \"one\"}}, {\"ph\": \"M\", \"pid\": <int>, \"tid\": 100, \"name\": \"thread_name\", \"args\": {\"name\": \"flow\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:3\", \"ts\": <hex 14>, \"dur\": 2000000, \"args\": {\"at\": \"<time>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"step flow.py:9\", \"ts\": <hex 15>, \"dur\": 1000000, \"args\": {\"at\": \"<time>\"}}, {\"ph\": \"X\", \"pid\": <int>, \"tid\": 100, \"cat\": \"sample\", \"name\": \"main flow.py:5\", \"ts\": <hex 16>, \"dur\": 1000000, \"args\": {\"at\": \"<time>\"}}], \"displayTimeUnit\": \"ms\", \"otherData\": {\"selected\": \"one\", \"agents\": \"ada · opus\", \"backends\": \"claude\", \"sessions\": \"1\", \"slices\": \"4\", \"tracks\": \"4\", \"start\": \"<time>\", \"end\": \"<time>\", \"programs\": \"2\"}}"
   }
  },
  "told": []
