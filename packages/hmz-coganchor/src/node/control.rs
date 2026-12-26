@@ -1681,9 +1681,7 @@ fn read_or_write_machine_uuid(dir: &Path, candidate: &str) -> Option<String> {
     use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 
     let path = dir.join("machine-id");
-    if let Ok(raw) = std::fs::read_to_string(&path)
-        && let Some(uuid) = valid_uuid(&raw)
-    {
+    if let Some(uuid) = read_machine_uuid(&path) {
         return Some(uuid);
     }
     if std::fs::DirBuilder::new()
@@ -1710,12 +1708,52 @@ fn read_or_write_machine_uuid(dir: &Path, candidate: &str) -> Option<String> {
         return None;
     }
     drop(file);
-    if std::fs::rename(&tmp, &path).is_ok() {
-        Some(candidate.to_owned())
-    } else {
-        let _ = std::fs::remove_file(&tmp);
-        None
+    let settled = settled_machine_uuid(&tmp, &path, candidate);
+    let _ = std::fs::remove_file(&tmp);
+    settled
+}
+
+/// The one identity at `path` for every node starting here at once: `candidate`, which `tmp`
+/// holds, where this is the first to put one there, and otherwise what the first put there.
+fn settled_machine_uuid(tmp: &Path, path: &Path, candidate: &str) -> Option<String> {
+    use std::os::unix::fs::MetadataExt as _;
+    let replaced = || {
+        std::fs::rename(tmp, path)
+            .is_ok()
+            .then(|| candidate.to_owned())
+    };
+    loop {
+        match std::fs::hard_link(tmp, path) {
+            Ok(()) => return Some(candidate.to_owned()),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            // A file system without hard links.
+            Err(_) => return replaced(),
+        }
+        if let Some(uuid) = read_machine_uuid(path) {
+            return Some(uuid);
+        }
+        // Something is there that is no identity. Whoever holds it locked replaces it, and the
+        // others, who then find another file there, take what that one says.
+        let broken = std::fs::File::open(path).ok().and_then(|file| {
+            nix::fcntl::Flock::lock(file, nix::fcntl::FlockArg::LockExclusive).ok()
+        });
+        let Some(broken) = broken else {
+            return replaced();
+        };
+        let same = |there: std::fs::Metadata| {
+            broken
+                .metadata()
+                .is_ok_and(|held| (held.dev(), held.ino()) == (there.dev(), there.ino()))
+        };
+        // Looked at again: what was opened may be what another put there since.
+        if std::fs::metadata(path).is_ok_and(same) && read_machine_uuid(path).is_none() {
+            return replaced();
+        }
     }
+}
+
+fn read_machine_uuid(path: &Path) -> Option<String> {
+    valid_uuid(&std::fs::read_to_string(path).ok()?)
 }
 
 fn persisted_machine_uuid() -> Option<String> {

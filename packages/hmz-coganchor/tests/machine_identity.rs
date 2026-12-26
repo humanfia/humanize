@@ -473,6 +473,54 @@ fn req_coganchor_005_node_hello_returns_stable_machine_id_and_uid() {
     );
 }
 
+// REQ-COGANCHOR-005: nodes started at once where no identity is kept, or a broken one, all tell
+// the one that is kept from then on.
+#[test]
+fn req_coganchor_005_nodes_started_at_once_tell_one_machine_id() {
+    for round in 0..40 {
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let (runtime, state) = (dir.path().join("run"), dir.path().join("state"));
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::create_dir_all(state.join("hmz")).unwrap();
+        let kept = state.join("hmz/machine-id");
+        if round % 2 == 1 {
+            std::fs::write(&kept, "broken").unwrap();
+        }
+        let start = || {
+            Command::new(BIN)
+                .args(["anchor", "--control", "stdio"])
+                .env("XDG_RUNTIME_DIR", &runtime)
+                .env("XDG_STATE_HOME", &state)
+                .env("HOME", dir.path())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        let tells = |mut child: Child| {
+            let stdin = child.stdin.take();
+            let stdout = BufReader::new(child.stdout.take().unwrap());
+            let mut node = AttachChannel {
+                child,
+                stdin,
+                stdout,
+                next: 1,
+            };
+            let hello = node.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+            hello["machine_id"].as_str().unwrap().to_owned()
+        };
+        let children: Vec<Child> = (0..4).map(|_| start()).collect();
+        let mut told: HashSet<String> = children.into_iter().map(tells).collect();
+        told.insert(tells(start()));
+        assert_eq!(told.len(), 1, "round {round}: {told:?}");
+        let kept = std::fs::read_to_string(&kept).unwrap();
+        assert!(told.iter().all(|one| one.starts_with(kept.trim())));
+        let left = std::fs::read_dir(state.join("hmz")).unwrap().count();
+        assert_eq!(left, 1, "round {round}: only machine-id is kept");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // REQ-COGANCHOR-006: Machine identity propagation in controller RPCs
 // ---------------------------------------------------------------------------
