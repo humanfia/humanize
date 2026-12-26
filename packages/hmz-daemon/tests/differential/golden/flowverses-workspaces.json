@@ -1,0 +1,691 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.list",
+   "params": {},
+   "result": {
+    "installed": [],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/flows/no name",
+      "why": "'no name' is not a flowverse name"
+     },
+     {
+      "at": "<root>/data/hmz/flows/official",
+      "why": "official is always a flowverse of its own; name the directory otherwise"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "alpha",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/there"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "installed": [],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/flows/no name",
+      "why": "'no name' is not a flowverse name"
+     },
+     {
+      "at": "<root>/data/hmz/flows/official",
+      "why": "official is always a flowverse of its own; name the directory otherwise"
+     },
+     {
+      "at": "<root>/project/.hmz/flows/alpha",
+      "why": "<root>/data/hmz/flows/deep/alpha names a flowverse alpha already"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "alpha",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/there"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "near",
+      "origin": "workspace",
+      "source": "local",
+      "url": "<root>/there"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "alpha"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": false,
+    "flows": [
+     {
+      "default": "current",
+      "description": "About a",
+      "entries": [
+       {
+        "description": "",
+        "key": "main",
+        "name": "main"
+       }
+      ],
+      "flow": "@alpha/a",
+      "id": "a",
+      "installed": "",
+      "kind": "flow",
+      "name": "The a",
+      "path": "a",
+      "url": "<root>/there",
+      "versions": [
+       {
+        "commit": "",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     }
+    ],
+    "name": "alpha",
+    "origin": "user",
+    "skipped": [],
+    "source": "local",
+    "url": "<root>/there"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "alpha",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": false,
+    "flows": [
+     {
+      "default": "current",
+      "description": "About a",
+      "entries": [
+       {
+        "description": "",
+        "key": "main",
+        "name": "main"
+       }
+      ],
+      "flow": "@alpha/a",
+      "id": "a",
+      "installed": "",
+      "kind": "flow",
+      "name": "The a",
+      "path": "a",
+      "url": "<root>/there",
+      "versions": [
+       {
+        "commit": "",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     }
+    ],
+    "name": "alpha",
+    "origin": "user",
+    "skipped": [],
+    "source": "local",
+    "url": "<root>/there"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no flowverse near."
+   },
+   "method": "flowverses.get",
+   "params": {
+    "name": "near"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "near",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": false,
+    "flows": [
+     {
+      "default": "current",
+      "description": "About a",
+      "entries": [
+       {
+        "description": "",
+        "key": "main",
+        "name": "main"
+       }
+      ],
+      "flow": "@near/a",
+      "id": "a",
+      "installed": "",
+      "kind": "flow",
+      "name": "The a",
+      "path": "a",
+      "url": "<root>/there",
+      "versions": [
+       {
+        "commit": "",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     }
+    ],
+    "name": "near",
+    "origin": "workspace",
+    "skipped": [],
+    "source": "local",
+    "url": "<root>/there"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "local"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": true,
+    "flows": [],
+    "name": "local",
+    "origin": "",
+    "skipped": [],
+    "source": "",
+    "url": "your own flows in .hmz/flows"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "local",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": true,
+    "flows": [],
+    "name": "local",
+    "origin": "",
+    "skipped": [
+     {
+      "at": "<root>/project/.hmz/flows/wrong",
+      "why": "hmz.toml says type = 'nope'; it is one of flow, flowverse, env-driver, harness-driver, ref"
+     },
+     {
+      "at": "<root>/project/.hmz/flows/alpha",
+      "why": "<root>/data/hmz/flows/deep/alpha names a flowverse alpha already"
+     }
+    ],
+    "source": "",
+    "url": "your own flows in .hmz/flows"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "user"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": true,
+    "flows": [],
+    "name": "user",
+    "origin": "",
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/flows/bad",
+      "why": "hmz.toml (ref): ref.url: 'git+file:///x#../y': '../y' is not a directory inside the root"
+     },
+     {
+      "at": "<root>/data/hmz/flows/own2",
+      "why": "<root>/data/hmz/flows/own is a flow called own already"
+     },
+     {
+      "at": "<root>/data/hmz/flows/no name",
+      "why": "'no name' is not a flowverse name"
+     },
+     {
+      "at": "<root>/data/hmz/flows/official",
+      "why": "official is always a flowverse of its own; name the directory otherwise"
+     }
+    ],
+    "source": "",
+    "url": "your own flows in <root>/data/hmz/flows"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "user",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": true,
+    "flows": [],
+    "name": "user",
+    "origin": "",
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/flows/bad",
+      "why": "hmz.toml (ref): ref.url: 'git+file:///x#../y': '../y' is not a directory inside the root"
+     },
+     {
+      "at": "<root>/data/hmz/flows/own2",
+      "why": "<root>/data/hmz/flows/own is a flow called own already"
+     },
+     {
+      "at": "<root>/data/hmz/flows/no name",
+      "why": "'no name' is not a flowverse name"
+     },
+     {
+      "at": "<root>/data/hmz/flows/official",
+      "why": "official is always a flowverse of its own; name the directory otherwise"
+     }
+    ],
+    "source": "",
+    "url": "your own flows in <root>/data/hmz/flows"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@near/a",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "",
+      "flow": "@near/a",
+      "id": "a",
+      "path": "a",
+      "skills": {},
+      "url": "<root>/there",
+      "verse": "near",
+      "version": "current"
+     }
+    ],
+    "said": "@near/a current",
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/flows/no name",
+      "why": "'no name' is not a flowverse name"
+     },
+     {
+      "at": "<root>/data/hmz/flows/official",
+      "why": "official is always a flowverse of its own; name the directory otherwise"
+     },
+     {
+      "at": "<root>/project/.hmz/flows/alpha",
+      "why": "<root>/data/hmz/flows/deep/alpha names a flowverse alpha already"
+     }
+    ],
+    "touched": [
+     {
+      "commit": "",
+      "flow": "@near/a",
+      "id": "a",
+      "path": "a",
+      "skills": {},
+      "url": "<root>/there",
+      "verse": "near",
+      "version": "current"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "alpha",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/there"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "near",
+      "origin": "workspace",
+      "source": "local",
+      "url": "<root>/there"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.list",
+   "params": {},
+   "result": {
+    "installed": [
+     {
+      "commit": "",
+      "flow": "@near/a",
+      "id": "a",
+      "path": "a",
+      "skills": {},
+      "url": "<root>/there",
+      "verse": "near",
+      "version": "current"
+     }
+    ],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/flows/no name",
+      "why": "'no name' is not a flowverse name"
+     },
+     {
+      "at": "<root>/data/hmz/flows/official",
+      "why": "official is always a flowverse of its own; name the directory otherwise"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "alpha",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/there"
+     },
+     {
+      "edited": false,
+      "error": "no ref names it any more; remove it",
+      "fetched": false,
+      "fixed": false,
+      "installed": 1,
+      "name": "near",
+      "origin": "user",
+      "source": "",
+      "url": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.remove",
+   "params": {
+    "name": "near",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "installed": [],
+    "said": "removed near",
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/flows/no name",
+      "why": "'no name' is not a flowverse name"
+     },
+     {
+      "at": "<root>/data/hmz/flows/official",
+      "why": "official is always a flowverse of its own; name the directory otherwise"
+     },
+     {
+      "at": "<root>/project/.hmz/flows/alpha",
+      "why": "<root>/data/hmz/flows/deep/alpha names a flowverse alpha already"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "alpha",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/there"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "installed": [],
+    "skipped": [
+     {
+      "at": "<root>/data/hmz/flows/no name",
+      "why": "'no name' is not a flowverse name"
+     },
+     {
+      "at": "<root>/data/hmz/flows/official",
+      "why": "official is always a flowverse of its own; name the directory otherwise"
+     },
+     {
+      "at": "<root>/project/.hmz/flows/alpha",
+      "why": "<root>/data/hmz/flows/deep/alpha names a flowverse alpha already"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "alpha",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/there"
+     }
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/flows/bad/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = \"git+file:///x#../y\"\n"
+  },
+  "data/hmz/flows/deep/alpha/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = \"<root>/there\"\n"
+  },
+  "data/hmz/flows/no name/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = \"<root>/there\"\n"
+  },
+  "data/hmz/flows/official/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = \"<root>/there\"\n"
+  },
+  "data/hmz/flows/own/__init__.py": {
+   "mode": "0o644",
+   "text": "def main(): ...\n"
+  },
+  "data/hmz/flows/own/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"flow\"\nid = \"own\"\nname = \"The own\"\ndescription = \"About own\"\n[entries.main]\nfunction = \"__init__:main\"\nname = \"main\"\n"
+  },
+  "data/hmz/flows/own2/__init__.py": {
+   "mode": "0o644",
+   "text": "def main(): ...\n"
+  },
+  "data/hmz/flows/own2/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"flow\"\nid = \"own\"\nname = \"The own\"\ndescription = \"About own\"\n[entries.main]\nfunction = \"__init__:main\"\nname = \"main\"\n"
+  }
+ },
+ "told": []
+}

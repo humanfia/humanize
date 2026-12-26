@@ -4,22 +4,22 @@
 pub mod drivers;
 pub mod known;
 pub mod login;
-pub mod models;
 pub mod profile;
 pub mod store;
 
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use hmz_wire::harness::{Model, Way};
 
 use crate::api::{DaemonApp, Part};
+use crate::catalogue::models::{self, Catalogue};
 use crate::places::Places;
 use crate::rpc::RpcError;
 
 use drivers::{Drivers, Told};
-use known::Known;
-use models::Catalogue;
-use profile::ways;
+use known::{Known, Source};
+use profile::{UNSAID, ways};
 use store::{Saved, Store, Variables};
 
 /// The accounts of this machine, as its daemon keeps them.
@@ -27,7 +27,6 @@ pub struct Accounts {
     places: Places,
     pub drivers: Arc<Drivers>,
     pub store: Store,
-    pub catalogue: Catalogue,
     /// Held while an account is written, so that of two making one, one finds it made.
     pub writing: tokio::sync::Mutex<()>,
 }
@@ -43,7 +42,6 @@ impl Accounts {
         Self {
             drivers: Drivers::new(places.clone()),
             store: Store::new(places.clone()),
-            catalogue: Catalogue::new(&places),
             writing: tokio::sync::Mutex::default(),
             places,
         }
@@ -75,16 +73,36 @@ impl Accounts {
     /// Why it would not say holds nothing the account does. What one gone or corrected meanwhile
     /// runs is not kept.
     pub async fn ask(&self, one: &Told, account: &Saved) -> Result<Vec<Model>, String> {
-        let kept = self.catalogue.kept(one.id(), &account.name);
+        let places = &self.places;
+        let kept = models::kept(places, one.id(), &account.name).models;
         let handed = self.store.handed(account);
         let models = self.drivers.models(one, handed, !kept.is_empty()).await;
         let models = models.map_err(|why| hushed(&why.message, &account.env))?;
         let _writing = self.writing.lock().await;
         let same = self.store.find(one.id(), &account.name).as_ref() == Some(account);
         if let (Some(models), true) = (models, same) {
-            self.catalogue.keep(one.id(), &account.name, &models)?;
+            let now = SystemTime::now();
+            let keeping = models::keep(places, one.id(), &account.name, Some(models), now);
+            keeping.map_err(|why| why.to_string())?;
         }
-        Ok(self.catalogue.kept(one.id(), &account.name))
+        Ok(models::kept(places, one.id(), &account.name).models)
+    }
+
+    /// What an account may be run at, and when it was last asked: the models it said, or what is
+    /// known of a harness never asked.
+    pub fn offered(&self, one: &Told, account: &str) -> Catalogue {
+        let mut kept = models::kept(&self.places, one.id(), account);
+        if let Some(info) = &one.info {
+            let named = match (&one.harness.source, &info.models) {
+                // One, for an agent on it to be configured at all.
+                (Source::Added(_), _) => &[UNSAID.to_owned()][..],
+                (Source::Driver(_), Some(listing)) => &listing.advisory,
+                (Source::Driver(_), None) => &[],
+            };
+            let swarms = info.profile.swarms == Some(true);
+            kept.models = kept.offered(named, &info.profile.efforts, swarms);
+        }
+        kept
     }
 }
 

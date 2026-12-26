@@ -16,6 +16,7 @@ use super::known::Known;
 use super::profile::{ENV, credentials, normal};
 use crate::api::workspace::resolved;
 use crate::places::{Places, atomic_write};
+use crate::seam::reach::Offered;
 use crate::store::secrets::utc_stamp;
 
 /// Variables and what they are set to, in the order they were set.
@@ -231,6 +232,17 @@ impl crate::seam::reach::Accounts for Store {
         let one = known.named(harness);
         let one = one.and_then(|one| Self::find(self, &one.id, name));
         Ok(one.and_then(|one| self.handed(&one)))
+    }
+}
+
+impl crate::seam::reach::Models for Store {
+    fn offered(&self, harness: &str, account: &str) -> Option<Offered> {
+        let kept = crate::catalogue::models::kept(&self.places, harness, account);
+        let asked = kept.asked.split('T').next().unwrap_or_default().to_owned();
+        (!kept.models.is_empty()).then_some(Offered {
+            models: kept.models,
+            asked,
+        })
     }
 }
 

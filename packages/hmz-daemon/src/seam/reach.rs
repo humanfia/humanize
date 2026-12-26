@@ -68,6 +68,7 @@ pub trait Envs: Send + Sync {
     async fn open(&self, spec: &str) -> Result<Arc<dyn EnvDriver>, Failure>;
     /// The environment an `-e` spells for a role, opened on the first machine that can hold it:
     /// the one named, and then each it falls back to, which `moved` is told of in a line.
+    /// Dropped before it answers, it leaves nothing open.
     async fn open_for(
         &self,
         spec: &str,

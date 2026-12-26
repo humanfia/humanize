@@ -73,10 +73,11 @@ impl Reader {
     /// What agents are driven by in this process: the book, the accounts and what those were
     /// offered, each as it stands when it is asked.
     pub fn means(self: &Arc<Self>) -> harness::Means {
+        let kept = Arc::new(self.accounts.store.clone());
         harness::Means {
             nous: Some(self.clone()),
-            accounts: Some(Arc::new(self.accounts.store.clone())),
-            models: Some(Arc::new(self.accounts.catalogue.clone())),
+            accounts: Some(kept.clone()),
+            models: Some(kept),
             clock: self.clock.clone(),
             ..harness::Means::default()
         }

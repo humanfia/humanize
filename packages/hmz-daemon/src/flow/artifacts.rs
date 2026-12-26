@@ -1,0 +1,96 @@
+//! The files a run's flows register, each kept once by its SHA-256 beside the run's record.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use sha2::{Digest, Sha256};
+use unicode_general_category::{GeneralCategory, get_general_category};
+
+use crate::places::atomic_write;
+
+/// Where they are kept, in the run's directory.
+const ARTIFACTS: &str = "artifacts";
+const NAME: usize = 255;
+const MOST_BYTES: u64 = 64 << 20;
+const MOST: usize = 256;
+const MOST_TOTAL: u64 = 256 << 20;
+
+/// What a run has registered so far.
+#[derive(Default)]
+pub struct Artifacts {
+    count: usize,
+    /// The size of each file kept, by its digest.
+    kept: HashMap<String, u64>,
+}
+
+pub struct Artifact {
+    pub name: String,
+    pub size: u64,
+    pub digest: String,
+}
+
+/// A name as it is shown, or why it is none: what is not drawn is refused, that it may hide
+/// nothing.
+fn named(name: &str) -> Result<&str, String> {
+    let shown = name.trim();
+    if shown.is_empty() {
+        return Err("an artifact needs a name".to_owned());
+    }
+    if shown.chars().count() > NAME {
+        return Err(format!("an artifact's name is at most {NAME} characters"));
+    }
+    let hidden = |one| {
+        use GeneralCategory::{
+            Control, Format, LineSeparator, ParagraphSeparator, PrivateUse, Surrogate,
+        };
+        matches!(
+            get_general_category(one),
+            Control | Format | LineSeparator | ParagraphSeparator | PrivateUse | Surrogate
+        )
+    };
+    if shown.chars().any(hidden) {
+        return Err("an artifact's name is made of characters that are drawn".to_owned());
+    }
+    if shown.split('/').any(|one| matches!(one, "" | "." | "..")) {
+        return Err("an artifact's name is a name, not a path".to_owned());
+    }
+    Ok(shown)
+}
+
+impl Artifacts {
+    /// Keeps one file in the run's directory, or says why it is not to be.
+    pub fn keeps(&mut self, run: &Path, name: &str, data: &[u8]) -> Result<Artifact, String> {
+        let shown = named(name)?;
+        let size = data.len() as u64;
+        if size > MOST_BYTES {
+            return Err(format!(
+                "an artifact is at most {MOST_BYTES} bytes, and {shown} is {size}"
+            ));
+        }
+        if self.count >= MOST {
+            return Err(format!(
+                "a run takes at most {MOST} artifact registrations, and took {}",
+                self.count
+            ));
+        }
+        let digest = hex::encode(Sha256::digest(data));
+        if !self.kept.contains_key(&digest) {
+            if self.kept.values().sum::<u64>() + size > MOST_TOTAL {
+                return Err(format!(
+                    "a run keeps at most {MOST_TOTAL} bytes of artifacts, and {shown} would \
+                     take it past that"
+                ));
+            }
+            let at = run.join(ARTIFACTS).join(&digest);
+            atomic_write(&at, data, 0o600)
+                .map_err(|why| format!("{shown} could not be kept: {why:#}"))?;
+            self.kept.insert(digest.clone(), size);
+        }
+        self.count += 1;
+        Ok(Artifact {
+            name: shown.to_owned(),
+            size,
+            digest,
+        })
+    }
+}

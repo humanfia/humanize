@@ -25,6 +25,9 @@ fn home() -> (IsolatedEnv, DaemonGuard, RpcClient) {
     assert!(client.hello().get("result").is_some());
     let source = json!({"source": double("harness")});
     client.does("harnessdrivers.install", source);
+    // What its install asked it, in a process of its own that is over, is none of a chat's.
+    let heard = env.data.join("hmz/harnessdrivers/double/heard.jsonl");
+    std::fs::remove_file(heard).expect("its install asked the driver");
     (env, daemon, client)
 }
 
