@@ -28,6 +28,53 @@ OUTWARD = (
     "opencode", "npm", "npx", "node", "pip", "uv", "sudo", "nvidia-smi",
 )  # fmt: skip
 
+#: A flow that asks a person one thing after another for as long as it runs, every other one held to
+#: a schema, and has no turn of an agent open for a line to go into.
+ASKS = '''
+from pydantic import BaseModel, field_validator
+
+from hmz.flows import AgentCollection, EnvCollection, LocalEnv, Outworlder, flow
+
+
+class Agents(AgentCollection):
+    human: Outworlder
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+
+
+class Many(BaseModel):
+    many: int
+
+    @field_validator("many")
+    @classmethod
+    def is_even(cls, many: int) -> int:
+        if many % 2:
+            raise ValueError(f"{many} is odd")
+        return many
+
+
+@flow(agents=Agents, envs=Envs)
+async def asks(task, *, agents, envs, params, ctx):
+    """Asks how many and why, over and over."""
+    human = agents["human"]
+    session = await human.spawn()
+    while True:
+        await human.run("how many?", session=session, output_schema=Many)
+        await human.run("why?", session=session)
+'''
+MANIFEST = """\
+format = "0"
+type = "flow"
+id = "asks"
+name = "asks"
+
+[entries.asks]
+function = "__init__:asks"
+description = "Asks how many and why, over and over."
+"""
+
 
 def _git(at: Path, *words: str) -> None:
     alone = {"PATH": "/usr/bin:/bin", "HOME": str(at), "GIT_CONFIG_SYSTEM": "/dev/null"}
@@ -45,8 +92,9 @@ def laid(on: Side) -> None:
     for at, said in {
         "project/a.txt": "one\ntwo\n", "project/d/e/f": "deep", "project/é ü": "odd",
         "project/empty": "", "other/x": "x", "beside/kept": "kept", "beside/hmz.toml": "[",
-        "home/kept": "kept", "project/.gitignore": "ignored\nworks/\ngoing\n",
-        "project/ignored": "ignored",
+        "home/kept": "kept", "project/.gitignore": "ignored\nworks/\nasks/\ngoing\n",
+        "project/ignored": "ignored", "project/asks/__init__.py": ASKS,
+        "project/asks/hmz.toml": MANIFEST,
     }.items():  # fmt: skip
         to = on.root / at
         to.parent.mkdir(parents=True, exist_ok=True)
@@ -93,9 +141,9 @@ def _records(on: Side) -> None:
 
 
 #: The prologues whose host the second session follows too.
-FOLLOWED = {"chat", "host"}
+FOLLOWED = {"chat", "asks", "host"}
 #: What a sequence begins with, each asked by the first session: nothing, a chat between two turns,
-#: a run whose flow goes on, or a host that has none.
+#: a run whose flow goes on, one whose flow waits for an answer, or a host that has none.
 PROLOGUES = {
     "nothing": [],
     "chat": [
@@ -116,6 +164,18 @@ PROLOGUES = {
             },
         ),
     ],
+    "asks": [
+        ("epic.attach", {"workspace": "{root}/project"}),
+        (
+            "epic.start",
+            {
+                "sub": "{sub}",
+                "flow": "./asks:asks",
+                "task": "x",
+                "budget": {"duration": 600},
+            },
+        ),
+    ],
     "host": [("epic.attach", {"workspace": "{root}/project"})],
 }  # fmt: skip
 
@@ -125,11 +185,18 @@ def is_ready(prologue: str, message: dict[str, Any], has: set[str]) -> bool:
     kind = message.get("type")
     if kind == "asked" and message.get("mode") == "listen":
         has.add("listens")
+    if kind == "pending" and message.get("pending"):
+        has.add("asks")
     if kind == "envs" and message.get("envs"):
         has.add("envs")
     if kind == "live":
         has.add("live")
-    needs = {"chat": {"listens", "envs"}, "flow": {"live", "envs"}, "host": {"live"}}
+    needs = {
+        "chat": {"listens", "envs"},
+        "flow": {"live", "envs"},
+        "asks": {"live", "envs", "asks"},
+        "host": {"live"},
+    }
     return needs[prologue] <= has
 
 

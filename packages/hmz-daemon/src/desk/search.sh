@@ -137,7 +137,7 @@ else
         # the text has that byte, another such stands for it, which is read as the same.
         for f do
           kill -0 "$PPID" 2>/dev/null || exit
-          tr -d "\000" <"$f" | cmp -s - "$f" || continue
+          LC_ALL=C tr -d "\000" <"$f" | cmp -s - "$f" || continue
           printf "/%s\n" "${f##*"$nl"}"
           grep "-n$how" -e "$q" -- "$f"
         done | {

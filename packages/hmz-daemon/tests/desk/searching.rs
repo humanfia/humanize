@@ -668,6 +668,12 @@ pub fn stands_in(tools: &Path, name: &str, script: &str) {
     std::fs::set_permissions(at, mode).unwrap();
 }
 
+/// A `tr` that ends at a byte that is in no character, as a Mac's does, unless it is told that each
+/// byte is one.
+pub const TR_OF_CHARACTERS: &str = "PATH=/usr/bin:/bin\n\
+    if [ \"$LC_ALL\" = C ]; then exec tr \"$@\"; fi\n\
+    iconv -f UTF-8 -t UTF-8 2>/dev/null | tr \"$@\"";
+
 /// A search answers once it has the lines it is asked for, and nothing goes on searching: each
 /// tool here prints enough, and then would search on for minutes, finding no more.
 #[tokio::test]
