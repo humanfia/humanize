@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{Ask, workspace};
-use crate::hosts::Subscription;
+use crate::hosts::{CLOSED, Subscription, checked};
 use crate::rpc::{RpcError, RpcResult};
 use crate::session::lock;
 
@@ -30,6 +30,12 @@ methods! {
 async fn attach(ask: Ask) -> RpcResult {
     let app = &ask.app;
     let slot = workspace::slot(ask.said("slot"), true)?;
+    let attempt = ask.said("attempt");
+    if let Some(attempt) = attempt {
+        // Before any host is opened, or any workspace made, for it.
+        let flows = !slot.starts_with("chat:") && !slot.starts_with("ai:");
+        checked(attempt, flows, || app.places.daemon_id())?;
+    }
     let workspace = if ask.flag("scratch") {
         let made = app.places.nofolder();
         made.map_err(|why| RpcError::new(503, why.to_string()))?
@@ -43,27 +49,39 @@ async fn attach(ask: Ask) -> RpcResult {
     } else {
         return Err(RpcError::invalid_params("epic.attach needs workspace."));
     };
-    let hosted = app.hosts.opened(&workspace, &slot).await?;
-    let sub = Subscription::new(ask.session.clone(), hosted.clone());
-    let replay = ask.params.get("replay") != Some(&json!(false));
-    let since = ask.params.get("since").filter(|one| one.is_object());
-    let user = app.places.user();
-    if let Err(why) = hosted.attach(&sub, replay, since, &user).await {
+    let sub = loop {
+        let hosted = app.hosts.opened(&workspace, &slot).await?;
+        let figures = ask.flag("figures");
+        let sub = Subscription::new(&app.hosts, ask.session.clone(), hosted.clone(), figures);
+        let replay = ask.params.get("replay") != Some(&json!(false));
+        let since = ask.params.get("since").filter(|one| one.is_object());
+        let Err(why) = hosted.attach(&sub, replay, since, &app.places.user()).await else {
+            break sub;
+        };
         lock(&ask.session.subs).remove(&sub.sub);
-        return Err(why);
-    }
+        // Ai-chan's host closing as it is attached to is started again once it has gone.
+        let again = slot.starts_with("ai:") && why.message == CLOSED;
+        if !again || !app.hosts.outwaited(&hosted).await {
+            return Err(why);
+        }
+    };
     if ask.session.is_closed() {
         sub.dropped();
         let why = "the frontend went while it was saying hello";
         return Err(RpcError::conflict(why));
     }
-    if let Some(attempt) = ask.said("attempt") {
-        if let Err(why) = app.hosts.reserve(&workspace, attempt, &sub) {
-            sub.dropped();
-            return Err(why);
-        }
-        *lock(&sub.attempt) = attempt.to_owned();
+    if let Some(attempt) = attempt
+        && let Err(why) = app.hosts.reserves(attempt, &sub).await
+    {
+        sub.dropped();
+        return Err(why);
     }
+    if sub.is_gone() {
+        // Its client was told of no `sub` yet, so it is told of no end either.
+        sub.dropped();
+        return Err(RpcError::conflict("This frontend has gone."));
+    }
+    let hosted = &sub.hosted;
     Ok(json!({
         "sub": sub.sub, "client": sub.client(),
         "workspace": hosted.workspace, "slot": hosted.slot,

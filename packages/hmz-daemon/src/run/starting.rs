@@ -3,8 +3,6 @@
 
 use std::path::Path;
 
-use hmz_wire::harness::Strictness;
-use semver::Version;
 use serde_json::{Map, Value, json};
 
 use super::admission::{Grounds, check, conflict};
@@ -15,32 +13,6 @@ use super::{budget, drivers::Machines, parts};
 use crate::api::Ask;
 use crate::rpc::{RpcError, RpcResult};
 use crate::session::lock;
-
-/// From which protocol on a runner says what each start it takes is called.
-const NAMING: (u64, u64) = (4, 5);
-/// From which on one holds finite cost limits strictly.
-const STRICTNESS: (u64, u64) = (4, 13);
-
-/// Refuses a runner that cannot carry a start out as this daemon says it will. One that says no
-/// protocol is this process's own.
-pub fn speaks(protocol: &str, strict: Strictness) -> Result<(), RpcError> {
-    if protocol.is_empty() {
-        return Ok(());
-    }
-    let read = Version::parse(protocol)
-        .ok()
-        .map(|one| (one.major, one.minor));
-    let cannot = match read {
-        Some(read) if read >= STRICTNESS => return Ok(()),
-        Some(read) if read >= NAMING && strict == Strictness::Off => return Ok(()),
-        Some(read) if read >= NAMING => "hold strict cost caps",
-        _ => "say what a start is called",
-    };
-    Err(RpcError::conflict(format!(
-        "This host's runner speaks protocol {protocol}, which cannot {cannot}: stop the host, and \
-         start the epic again."
-    )))
-}
 
 /// Checks an epic to start before its host is asked to, and what is to be remembered of it. One
 /// naming no flow is left to the host to refuse, and one of a flow fetched from another machine
@@ -96,19 +68,15 @@ pub async fn start(ask: Ask) -> RpcResult {
     } else {
         Some(ask.app.hosts.handing(&hosted.workspace, &attempt, &sub)?)
     };
-    if !hosted.older {
-        let budget = said.get("budget").and_then(Value::as_object);
-        let asked = budget.and_then(|said| budget::read(said).ok());
-        let strict = Settings::read(places).strict(&asked.unwrap_or_default());
-        // Where that cannot be known, a runner that could not hold one strictly takes no start.
-        let level = strict.map_or(Strictness::Exact, |one| one.level);
-        let protocol = hosted.said.get("protocol").and_then(Value::as_str);
-        speaks(protocol.unwrap_or(""), level)?;
-    }
+    let settings = Settings::read(places);
+    let asked = said.get("budget").and_then(Value::as_object);
+    let asked = asked.and_then(|said| budget::read(said).ok());
+    // Where it cannot be known, a runner that could hold no limit strictly takes no start.
+    let known = settings.strict(&asked.unwrap_or_default()).is_ok();
+    let strict = json!({"strict_cost_caps": true});
+    hosted.starts_epics(if known { &settings.held } else { &strict })?;
     let grounds = parts::checking(&ask.app, workspace);
     let setup = checks(&grounds, workspace, &said).await?;
-    // One of an earlier release is refused every start alike, once the start is checked.
-    hosted.starts()?;
     said.insert("do".into(), json!("start"));
     if !attempt.is_empty() {
         said.insert("attempt".into(), json!(attempt));
@@ -124,34 +92,4 @@ pub async fn start(ask: Ask) -> RpcResult {
     answer["slot"] = json!(hosted.slot);
     answer["workspace"] = json!(hosted.workspace);
     Ok(answer)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// REQ-DAEMON-005: a runner of an older protocol starts nothing it could not carry out.
-    #[test]
-    fn a_runner_that_cannot_carry_a_start_out_is_refused_it() {
-        let why = |protocol: &str, strict| speaks(protocol, strict).err().map(|one| one.message);
-        let (off, exact) = (Strictness::Off, Strictness::Exact);
-        for (protocol, strict) in [
-            ("", exact),
-            ("4.5.0", off),
-            ("4.13.0", exact),
-            ("5.0.0", exact),
-        ] {
-            assert_eq!(why(protocol, strict), None, "{protocol}");
-        }
-        for protocol in ["4.4.9", "3.99.0", "4", "x"] {
-            let said = format!(
-                "This host's runner speaks protocol {protocol}, which cannot say what a start is \
-                 called: stop the host, and start the epic again."
-            );
-            assert_eq!(why(protocol, exact), Some(said));
-        }
-        let said = "This host's runner speaks protocol 4.12.3, which cannot hold strict cost caps: \
-                    stop the host, and start the epic again.";
-        assert_eq!(why("4.12.3", exact).as_deref(), Some(said));
-    }
 }
