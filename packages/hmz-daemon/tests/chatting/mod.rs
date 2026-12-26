@@ -62,6 +62,13 @@ impl Home {
         lines(&self.env.data.join("hmz/harnessdrivers/talker/heard.jsonl"))
     }
 
+    /// What the last call of a method was given.
+    pub fn last(&self, method: &str) -> Value {
+        let mut heard = self.heard().into_iter();
+        let last = heard.rfind(|one| one["method"] == method);
+        last.expect(method)["params"].clone()
+    }
+
     /// The prompts of every turn taken, in order.
     pub fn prompts(&self) -> Vec<String> {
         let heard = self.heard().into_iter();

@@ -75,11 +75,7 @@ fn req_daemon_001_a_conversation_is_made_listed_renamed_and_forgotten() {
     assert_eq!(machine.parent().unwrap(), home.env.data.join("hmz/ai"));
 
     // What she is given, and what holds her to it.
-    let opened = home.heard().into_iter();
-    let opened = opened
-        .filter(|one| one["method"] == "session.open")
-        .next_back();
-    let opened = opened.unwrap()["params"].clone();
+    let opened = home.last("session.open");
     let scratch = machine.join("1");
     assert_eq!(opened["placement"]["workdir"], json!(scratch), "{opened}");
     let mode = std::fs::metadata(&scratch).unwrap().permissions().mode();
