@@ -849,6 +849,36 @@ def test_closing_a_session_answers_its_turn_first(owner: Owner, work: Path) -> N
     assert owner.refused("session.natives", session_id="s1").kind == "NotFound"
 
 
+def test_closing_a_session_says_that_its_turn_is_cut_off(work: Path) -> None:
+    """REQ-HRNDRV-013, REQ-HRNDRV-014: however late what cuts it off gets to it."""
+    slow = (
+        "import time; from hmz.drivers.harnessdriving.turn import Turn; cuts = Turn._cuts; "
+        "Turn._cuts = lambda self: (time.sleep(0.5), cuts(self))"
+    )
+    with Owner(SCRIPTED, before=slow) as owner:
+        going = Talk(owner, work).start(["say", "here"], ["wait"])
+        owner.waits(lambda: ("text", "here") in owner.events("s1-t1"))
+        assert owner.call("session.close", session_id="s1") == {}
+        assert going.refused().kind == "Cancelled"
+        assert owner.events("s1-t1")[-2:] == [
+            ("notice", "cutting the turn off: interrupted"),
+            ("notice", "turn cut off: interrupted"),
+        ]
+
+
+def test_a_session_is_closed_however_long_its_turn_takes_to_cut_off(work: Path) -> None:
+    """REQ-HRNDRV-014, INV-HRNDRV-004."""
+    stuck = (
+        "import time; from hmz.drivers.harnessdriving import turn; turn.CUT_SECONDS = 0.3; "
+        "turn.Turn._cuts = lambda self: time.sleep(60)"
+    )
+    with Owner(SCRIPTED, before=stuck) as owner:
+        going = Talk(owner, work).start(["say", "here"], ["wait"])
+        owner.waits(lambda: ("text", "here") in owner.events("s1-t1"))
+        assert owner.start("session.close", session_id="s1").result(10) == {}
+        assert going.refused().kind == "Cancelled"
+
+
 def test_the_end_of_its_input_ends_it(work: Path) -> None:
     """REQ-HRNDRV-022."""
     owner = Owner(SCRIPTED)
