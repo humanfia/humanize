@@ -523,10 +523,16 @@ proptest! {
     }
 
     /// REQ-DAEMON-036: a bundle brought in where its epic is not is that epic, but for what is
-    /// said of where it came from.
+    /// said of where it came from. A credential is struck, so none is drawn: of the shapes one has,
+    /// `//who@` alone is short enough to come up by chance.
     #[test]
     fn a_bundle_brings_the_epic_it_was_made_of(
-        tasks in prop::collection::vec("[ -~\u{e9}\u{4e2d}\n]{0,20}", 1..5),
+        tasks in prop::collection::vec(
+            "[ -~\u{e9}\u{4e2d}\n]{0,20}".prop_filter("who signs in to a URL is struck", |one| {
+                one.split_once("//").is_none_or(|(_, after)| !after.contains('@'))
+            }),
+            1..5,
+        ),
         logs in prop::collection::btree_map("[a-z]{1,8}\\.jsonl", "[a-z ]{0,40}\n", 0..4),
     ) {
         let (from, to) = (here(), here());
