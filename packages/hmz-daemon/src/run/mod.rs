@@ -46,3 +46,4 @@ pub(crate) mod stage;
 mod stopping;
 #[cfg(test)]
 pub(crate) mod unrecorded;
+pub mod waking;
