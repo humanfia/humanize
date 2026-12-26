@@ -130,7 +130,8 @@ fn an_epic_runs_on_a_cli_somebody_added() {
     assert_eq!(how, "crashed");
     let journal = kept_under(&first, "resume.jsonl");
     let session = journal.lines().map(json);
-    let session = session.filter(|one| one["t"] == "session").last().unwrap();
+    let mut session = session.filter(|one| one["t"] == "session");
+    let session = session.next_back().unwrap();
     assert_eq!(session["harness"], "acp", "{session}");
     let began = &record(&env, &first)[0];
     assert_eq!(began["agents"][0]["backend"], "mine", "{began}");
@@ -147,8 +148,8 @@ fn an_epic_runs_on_a_cli_somebody_added() {
     assert_eq!(how, "done", "{:?}", record(&env, &second));
     let heard = reads(drivers.join("acp/heard.jsonl"));
     let opened = heard.lines().map(json);
-    let opened = opened.filter(|one| one["method"] == "session.open");
-    let opened = opened.last().unwrap()["params"].clone();
+    let mut opened = opened.filter(|one| one["method"] == "session.open");
+    let opened = opened.next_back().unwrap()["params"].clone();
     assert_eq!(opened["agent"]["harness"], "mine");
     assert_eq!(
         (&opened["carry_on"]["harness"], &opened["carry_on"]["id"]),

@@ -111,6 +111,7 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     // What a call runs ends with it, and what it was making is taken away. The worker of a flow is
     // given longer, which nothing would end once this is gone.
     let (workers, going) = (app.part::<Workers>(), app.part::<Going>());
+    going.stops();
     let _ = tokio::join!(workers.end(), tokio::time::timeout(STOPPING, going.ended()));
     let _ = tokio::task::spawn_blocking(move || app.part::<Log>().closes()).await;
     Ok(status)

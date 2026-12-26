@@ -380,6 +380,11 @@ class Host:
         """Takes a sandbox `open` answered down, unless another `open` answered it too."""
         await self._on_loop(self._loop, self._kept.gives_back(handle))
 
+    @property
+    def is_keeping(self) -> bool:
+        """Whether a managed sandbox `open` answered, or left up, is up still."""
+        return len(self._kept) > 0
+
     async def closes_all(self) -> None:
         """Takes down every managed sandbox `open` answered that was not closed since."""
         await self._on_loop(self._loop, self._kept.closes_all())

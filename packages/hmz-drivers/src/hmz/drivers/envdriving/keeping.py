@@ -64,6 +64,10 @@ class Kept:
         else:
             held.answers += 1
 
+    def __len__(self) -> int:
+        """How many sandboxes are still up here."""
+        return len(self._held)
+
     async def closes(self, driver: EnvDriver[Any], box: Sandbox) -> None:
         """Has the driver take a sandbox down, which is kept still where that fails."""
         # Not its own while it goes down: an open of the same name answers a new one.

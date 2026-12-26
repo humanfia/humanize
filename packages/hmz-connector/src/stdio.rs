@@ -15,7 +15,7 @@ use crate::net::psk;
 use crate::net::secret::Secret;
 use crate::p2p::racing as p2p_racing;
 use crate::paths;
-use crate::route::Route;
+use crate::route::{self, Route};
 use crate::settings;
 
 const BANNER: &[u8] = b"{\"hmz\":\"stdio/1\"}\n";
@@ -216,7 +216,7 @@ async fn run_child_proxy(mut cmd: Command) -> anyhow::Result<i32> {
     Ok(status.code().unwrap_or(1))
 }
 
-async fn run_inner(route: Route) -> anyhow::Result<i32> {
+async fn run_inner(route: Route, raw: &str) -> anyhow::Result<i32> {
     match route {
         Route::Unix { path: Some(p) } => {
             let stream = connect_unix(Path::new(&p)).await?;
@@ -260,6 +260,8 @@ async fn run_inner(route: Route) -> anyhow::Result<i32> {
             port,
             options,
         } => {
+            let target = route::destination(user.as_deref(), &host)
+                .ok_or_else(|| anyhow!("{raw} cannot be reached from here."))?;
             let mut cmd = Command::new("ssh");
             cmd.args([
                 "-o",
@@ -276,10 +278,6 @@ async fn run_inner(route: Route) -> anyhow::Result<i32> {
             if let Some(p) = port {
                 cmd.args(["-p", &p.to_string()]);
             }
-            let target = match user {
-                Some(u) => format!("{u}@{host}"),
-                None => host,
-            };
             cmd.arg(target);
             cmd.arg("hmz connector stdio");
             run_child_proxy(cmd).await
@@ -355,7 +353,7 @@ pub async fn run(route_arg: Option<&str>) -> i32 {
         return 1;
     }
 
-    match run_inner(route).await {
+    match run_inner(route, route_arg.unwrap_or("unix:")).await {
         Ok(code) => code,
         Err(why) => {
             eprintln!("hmz: the daemon cannot be reached: {why:#}");
