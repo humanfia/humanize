@@ -18,7 +18,6 @@ driver asks only this of it.
 from __future__ import annotations
 
 import contextlib
-import ctypes
 import errno
 import hashlib
 import json
@@ -32,12 +31,13 @@ import time
 import uuid
 from typing import TYPE_CHECKING
 
+from hmz.coganchor.machines.asking import ends_with_us
 from hmz.drivers._internal.places import cache
 
 from .finding import DIRECTORIES, Driver
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
     from pathlib import Path
 
     from hmz.drivers._internal.peer import Cancelled
@@ -51,9 +51,6 @@ _PATIENCE = 900.0
 
 #: How often an install that can be given up looks whether it was.
 _LOOKS = 0.05
-
-#: What asks Linux for a signal as the parent dies, of `prctl(2)`.
-_SET_PDEATHSIG = 1
 
 #: How long what was killed is given to be gone.
 _GOING = 5.0
@@ -150,20 +147,6 @@ def prepared(
     return at
 
 
-def _ends_with(parent: int) -> Callable[[], None] | None:
-    """What has a process Linux starts next be killed as its parent dies, however it does."""
-    if sys.platform != "linux":
-        return None
-    prctl = ctypes.CDLL(None, use_errno=True).prctl
-
-    def before() -> None:
-        prctl(_SET_PDEATHSIG, int(signal.SIGKILL))
-        if os.getppid() != parent:  # It died before that was asked for.
-            os._exit(1)
-
-    return before
-
-
 def _run(
     argv: Sequence[str], cwd: Path, given_up: Cancelled | None
 ) -> subprocess.CompletedProcess[str]:
@@ -174,7 +157,6 @@ def _run(
       subprocess.TimeoutExpired: If it took too long.
     """
     gives_up_at = time.monotonic() + _PATIENCE
-    ends_with_us = _ends_with(os.getpid())
     looks = _PATIENCE if given_up is None else _LOOKS
     with subprocess.Popen(
         argv,
@@ -185,7 +167,7 @@ def _run(
         text=True,
         start_new_session=True,  # So that its group is it and what it starts, no more.
         # This thread waits for all of it, and is what Linux takes for its parent.
-        preexec_fn=ends_with_us,  # noqa: PLW1509 -- one system call, found before the fork
+        preexec_fn=ends_with_us(),  # noqa: PLW1509 -- one system call, found before the fork
     ) as process:
         try:
             while True:
