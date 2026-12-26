@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 from typing import Any
 from unittest import mock
 
@@ -307,3 +308,15 @@ def test_a_daemon_that_is_not_reached_or_not_kept_lets_go_of_what_reached_for_it
     with pytest.raises(LookupError):
         Client.named("far")
     assert remotes.close.call_count == 2
+
+
+def test_a_daemon_that_speaks_another_protocol_is_told_from_one_not_reached(
+    remotes: mock.Mock,
+) -> None:
+    unreached = _hmz_reach_daemons.Unreached
+    told = "The daemon speaks protocol 9."
+    for status, number in ((426, errno.EADDRINUSE), (503, None)):
+        remotes.client.side_effect = unreached(told, {"state": "failed"}, status)
+        with pytest.raises(OSError, match=told) as raised:
+            Client.named("gpu")
+        assert (str(raised.value), raised.value.errno) == (told, number)
