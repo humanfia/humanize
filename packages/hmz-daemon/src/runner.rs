@@ -333,7 +333,7 @@ fn touches(record: &Path) {
 /// the record of the run held here as it is read, and into the daemon's while there is none. What
 /// is written once this process is gone goes into the last of them.
 fn keeps(places: &Places, host: &Arc<Host>) -> anyhow::Result<()> {
-    let (mut reading, writing) = std::io::pipe()?;
+    let (reading, writing) = std::io::pipe()?;
     let heir = Heir::of(&reading);
     for fd in [1, 2] {
         // SAFETY: a plain system call on two descriptors this process has open.
@@ -348,17 +348,22 @@ fn keeps(places: &Places, host: &Arc<Host>) -> anyhow::Result<()> {
     let log = places.machine.join("daemon.log");
     let mut changes = host.changes();
     let host = Arc::downgrade(host);
-    let into = Arc::new(move || {
-        let now = || {
-            let run = host.upgrade().and_then(|host| host.record());
-            run.map_or_else(|| log.clone(), |run| run.join(HOST_LOG))
-        };
-        match &heir {
-            Some(heir) => heir.tells(now),
-            None => now(),
-        }
-    });
-    let tells = into.clone();
+    let record = {
+        let log = log.clone();
+        Arc::new(move || {
+            let mut run = None;
+            let now = || {
+                run = host.upgrade().and_then(|host| host.record());
+                beside(run.as_deref(), &log)
+            };
+            match &heir {
+                Some(heir) => heir.tells(now),
+                None => now(),
+            };
+            run
+        })
+    };
+    let tells = record.clone();
     tokio::spawn(async move {
         loop {
             tells();
@@ -370,12 +375,57 @@ fn keeps(places: &Places, host: &Arc<Host>) -> anyhow::Result<()> {
     std::thread::Builder::new()
         .name("kept".to_owned())
         .spawn(move || {
-            let mut some = [0; 1 << 16];
-            while let Ok(read @ 1..) = reading.read(&mut some) {
-                let mut open = OpenOptions::new();
-                let open = open.append(true).create(true).mode(0o600).open(into());
-                let _ = open.and_then(|mut into| into.write_all(&some[..read]));
-            }
+            kept(reading, &log, || record());
         })?;
     Ok(())
+}
+
+/// The log beside the record of a run, or `log` where there is none.
+fn beside(record: Option<&Path>, log: &Path) -> PathBuf {
+    record.map_or_else(|| log.to_owned(), |run| run.join(HOST_LOG))
+}
+
+/// Puts what is read into the log beside `record`, or into `log` while there is none, to the end
+/// of it. What cannot be written is lost, and the reading goes on: a pipe nobody reads would
+/// stop the run once it was full.
+fn kept(mut reading: impl Read, log: &Path, record: impl Fn() -> Option<PathBuf>) {
+    let mut some = [0; 1 << 16];
+    while let Ok(read @ 1..) = reading.read(&mut some) {
+        let into = beside(record().as_deref(), log);
+        let mut open = OpenOptions::new();
+        let open = open.append(true).create(true).mode(0o600).open(into);
+        let _ = open.and_then(|mut into| into.write_all(&some[..read]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    /// A read answers one piece, however much there is room for.
+    struct Pieces<'a>(std::vec::IntoIter<&'a [u8]>);
+
+    impl Read for Pieces<'_> {
+        fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+            self.0.next().map_or(Ok(0), |mut one| one.read(into))
+        }
+    }
+
+    #[test]
+    fn what_is_written_goes_beside_the_run_there_is() {
+        let at = tempfile::tempdir().unwrap();
+        let (log, run) = (at.path().join("daemon.log"), at.path().join("run"));
+        std::fs::create_dir(&run).unwrap();
+        let said: Vec<&[u8]> = vec![b"early\n", b"lost\n", b"in the run\n", b"late\n"];
+        let records = [None, Some(at.path().join("gone")), Some(run.clone()), None];
+        let asked = Cell::new(0);
+        kept(Pieces(said.into_iter()), &log, || {
+            records[asked.replace(asked.get() + 1)].clone()
+        });
+        assert_eq!(std::fs::read(&log).unwrap(), b"early\nlate\n");
+        assert_eq!(std::fs::read(run.join(HOST_LOG)).unwrap(), b"in the run\n");
+        assert!(!at.path().join("gone").exists());
+    }
 }
