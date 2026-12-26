@@ -1,6 +1,6 @@
 //! The effort of one turn: refused, where it cannot be, before anything of the turn is begun.
 
-use hmz_wire::flow::Fault;
+use hmz_wire::fault::Fault;
 use serde_json::{Value, json};
 
 use super::agents::{EVERYTHING, kind};
