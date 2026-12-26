@@ -180,6 +180,55 @@ async fn figures_are_as_they_were() {
     }
 }
 
+/// Prices input and output alone, and nothing of a model called `unlisted`.
+struct Listed;
+
+impl Pricing for Listed {
+    fn tiered(&self, _request: &Kinds, _model: &str, _hour: f64, _tier: &str) -> Kinds {
+        Kinds::new()
+    }
+    fn cost(&self, model: &str, tokens: &Usage) -> Option<f64> {
+        let of = |kind: &str| tokens.kinds.get(kind).copied().unwrap_or(0.0);
+        (model != "unlisted").then(|| of("input") * 1e-6 + of("output") * 5e-6)
+    }
+}
+
+/// Each run of `following_told.json` is records with the moment each came, and between them what
+/// the Python daemon worked out of those so far at the moment it was asked.
+#[tokio::test]
+async fn what_is_told_alone_is_worked_out_as_it_was() {
+    let runs: Value = serde_json::from_str(include_str!("following_told.json")).unwrap();
+    for (at, run) in runs.as_array().unwrap().iter().enumerate() {
+        let following = Following::new(Arc::new(Rows), Arc::new(Listed));
+        for step in run.as_array().unwrap() {
+            let now = step["now"].as_f64().unwrap();
+            if let Some(message) = step.get("told") {
+                following.told(message);
+                continue;
+            }
+            let mut said = following.figures(now).unwrap_or(Value::Null);
+            if let Value::Object(said) = &mut said {
+                said.shift_remove("type");
+            }
+            assert!(
+                alike(&said, &step["figures"]),
+                "run {at} at {now}:\n{said}\n{}",
+                step["figures"]
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn nothing_is_said_before_any_run() {
+    let following = Following::new(Arc::new(Rows), Arc::new(Unpriced));
+    following.told(&json!({"type": "run", "state": "idle", "run": 0}));
+    assert_eq!(following.figures(1.0), None);
+    following.told(&json!({"type": "run", "state": "running", "run": 2, "began": 1.0}));
+    let said = following.figures(3.0).unwrap();
+    assert_eq!((&said["run"], &said["elapsed"]), (&json!(2), &json!(2.0)));
+}
+
 fn row(request: &str, output: u64) -> Value {
     json!({
         "model": null, "tokens": output, "kinds": {"output": output}, "request": request,
@@ -195,7 +244,13 @@ async fn a_run_is_followed_until_its_last_turn_is_in() {
     assert_eq!(following.figures(mono()), None);
     let (sends, mut told) = tokio::sync::mpsc::unbounded_channel();
     let teller = following.clone();
-    let telling = tokio::spawn(async move { teller.tells(|one| sends.send(one).is_ok()).await });
+    let telling = tokio::spawn(async move {
+        let tells = |one: Option<Value>| match one {
+            Some(one) => sends.send(one).is_ok(),
+            None => !sends.is_closed(),
+        };
+        teller.tells(tells).await;
+    });
     let began = mono();
     following.told(&json!({"type": "run", "state": "running", "run": 1, "began": began}));
     following.told(&json!({
@@ -242,8 +297,8 @@ async fn a_run_is_followed_until_its_last_turn_is_in() {
     assert_eq!(late.figures(mono()).unwrap()["lasting"], "2m00s");
     // One that is over stands still.
     assert_eq!(following.figures(mono() + 60.0), Some(last));
+    // Let go of, though its figures change no more.
     drop(told);
-    following.told(&json!({"type": "started", "run": 2, "began": mono()}));
     tokio::time::timeout(Duration::from_secs(5), telling)
         .await
         .unwrap()

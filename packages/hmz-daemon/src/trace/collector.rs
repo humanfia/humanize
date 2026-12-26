@@ -18,7 +18,8 @@ pub const ALWAYS: Window = (f64::MIN, f64::MAX);
 /// The sessions gathered of an epic.
 pub struct Gathered {
     pub sessions: Vec<TraceSession>,
-    /// Whether every harness it opened a session of could be asked for them.
+    /// Whether every harness it opened a session of, and whose driver is here, could be asked for
+    /// them.
     pub whole: bool,
 }
 
@@ -35,7 +36,7 @@ pub async fn gather(
     window: Window,
 ) -> Result<Gathered, Failure> {
     let mut held: Vec<TraceSession> = Vec::new();
-    let mut asked: HashSet<String> = HashSet::new();
+    let mut whole = true;
     let mut known: HashMap<String, usize> = HashMap::new();
     for harness in logs.harnesses() {
         let own = ran.sessions.iter().filter(|one| one.backend == harness);
@@ -45,9 +46,9 @@ pub async fn gather(
             continue;
         }
         let Some(info) = logs.info(&harness).await else {
+            whole = false;
             continue;
         };
-        asked.insert(harness.clone());
         if !info.traces {
             continue;
         }
@@ -82,7 +83,6 @@ pub async fn gather(
     for (one, name) in held.iter_mut().zip(names) {
         one.agent = Some(name);
     }
-    let whole = ran.sessions.iter().all(|one| asked.contains(&one.backend));
     Ok(Gathered {
         sessions: held,
         whole,
@@ -267,8 +267,10 @@ mod tests {
         assert_eq!(homes, expected.each_ref().map(|one| one.to_str().unwrap()));
         assert_eq!(asked[0].1.sessions, Some(vec!["zed:a".to_owned()]));
         assert_eq!(asked[0].1.window, window);
-        // One that keeps no logs is asked for none, and is not left out.
+        // One that keeps no logs is asked for none, and one no driver reads has none to ask of:
+        // neither is left out.
         ran.sessions.pop();
+        ran.sessions.push(opened("x", "removed", "d"));
         assert!(gather(&logs, &ran, &places, window).await.unwrap().whole);
     }
 

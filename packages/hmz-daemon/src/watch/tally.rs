@@ -7,9 +7,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use hmz_wire::harness::{ErrorKind, TallyEntry};
+use hmz_wire::harness::{DriverInfo, ErrorKind, TallyEntry};
 use serde_json::{Map, Value};
+use tokio::time::Instant;
 
 use super::bill::{Bill, Kinds, Pricing, Source, Total};
 use super::logs::{self, Appended};
@@ -23,6 +25,8 @@ const HOUR: &str = "1h";
 const AT_ONCE: usize = 1 << 20;
 /// How often in a row a driver may fail to read some rows before each is asked of apart.
 const PATIENCE: u32 = 3;
+/// How long a driver that did not start is left alone.
+const AGAIN: Duration = Duration::from_secs(60);
 
 /// One session of a run, and what its logs are found by.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -78,6 +82,8 @@ pub struct Tally {
     requests: HashMap<(String, String), (Counts, String)>,
     /// Which agents a log was opened of.
     reading: BTreeSet<String>,
+    /// What each harness is, or when its driver last could not say.
+    known: HashMap<String, Result<DriverInfo, Instant>>,
 }
 
 impl Tally {
@@ -88,6 +94,7 @@ impl Tally {
             read: Vec::new(),
             requests: HashMap::new(),
             reading: BTreeSet::new(),
+            known: HashMap::new(),
         }
     }
 
@@ -96,7 +103,7 @@ impl Tally {
     pub async fn reads(&mut self, logs: &dyn Logs, bill: &Mutex<Bill>, now: impl Fn() -> f64) {
         let sessions = lock(&self.sessions).clone();
         for seen in sessions {
-            let Some(info) = logs.info(&seen.harness).await else {
+            let Some(info) = self.info(logs, &seen.harness).await else {
                 continue;
             };
             let Some(tallying) = info.tally else { continue };
@@ -124,6 +131,20 @@ impl Tally {
             }
         }
         self.says(bill, now());
+    }
+
+    /// What a harness is, asked of its driver once: one that does not start is started again only
+    /// after a while, and not at every look.
+    async fn info(&mut self, logs: &dyn Logs, harness: &str) -> Option<DriverInfo> {
+        match self.known.get(harness) {
+            Some(Ok(info)) => return Some(info.clone()),
+            Some(Err(asked)) if asked.elapsed() < AGAIN => return None,
+            _ => {}
+        }
+        let info = logs.info(harness).await;
+        let known = info.clone().ok_or_else(Instant::now);
+        self.known.insert(harness.to_owned(), known);
+        info
     }
 
     fn says(&self, bill: &Mutex<Bill>, now: f64) {

@@ -1,6 +1,6 @@
 //! A bill of runs of which not everything may be priced, as every frontend says it.
 
-use crate::hosts::figures::words;
+use crate::watch::said as words;
 
 /// A bill: `complete` where it is all of it, rather than what of it could be counted.
 pub(super) fn money(dollars: f64, complete: bool) -> String {

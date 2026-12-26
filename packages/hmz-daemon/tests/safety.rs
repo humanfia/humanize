@@ -1,5 +1,5 @@
-//! Black-box tests that no call destroys what the user keeps, and that no unfinished method
-//! claims to have worked. Derived from `protocol/daemon/{openrpc.json,asyncapi.yaml,schemas}`.
+//! Black-box tests that no call destroys what the user keeps, and that none claims to have read
+//! what is not there. Derived from `protocol/daemon/{openrpc.json,asyncapi.yaml,schemas}`.
 
 mod common;
 

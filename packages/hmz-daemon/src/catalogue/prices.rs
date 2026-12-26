@@ -19,6 +19,7 @@ use crate::seam::Failure;
 use crate::seam::money::Counting;
 use crate::seam::reach::{Clock, Prices, Quote};
 use crate::session::lock;
+use crate::watch::bill::{Kinds, Pricing};
 
 /// The one file OpenLLMPrices is over.
 const SOURCE: &str = "https://openllmprices.com/data/prices.json";
@@ -293,6 +294,26 @@ impl Prices for PriceList {
 
     fn sheet(&self) -> Value {
         self.read().unwrap_or_default().sheet()
+    }
+}
+
+/// The list as it stands whenever it is asked, for a figure that is only shown.
+impl Pricing for PriceList {
+    fn tiered(&self, request: &Kinds, model: &str, hour: f64, tier: &str) -> Kinds {
+        let request = request.iter().map(|(kind, one)| (kind.as_str(), *one));
+        let request: Vec<_> = request.collect();
+        // Of one that cannot be read, `cost` is who says so.
+        let listing = self.read().unwrap_or_default();
+        let marked = listing.tiered(&request, model, hour, tier, "");
+        marked.into_iter().collect()
+    }
+
+    fn cost(&self, model: &str, tokens: &Tokens) -> Option<f64> {
+        let Ok(listing) = self.read() else {
+            return Some(f64::INFINITY);
+        };
+        let came = listing.reckon(model, &tokens.into());
+        came.priced.then_some(came.dollars)
     }
 }
 
