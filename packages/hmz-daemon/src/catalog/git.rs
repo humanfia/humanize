@@ -41,6 +41,14 @@ const TOLD: [&str; 15] = [
     "SSL_CERT_DIR",
 ];
 
+/// The `git` that fetches, told no more of this process's environment than it may be.
+pub fn git_told() -> Command {
+    let mut command = Command::new("git");
+    // Never a prompt for a password nobody is there to type.
+    told(&mut command, &TOLD).env("GIT_TERMINAL_PROMPT", "0");
+    command
+}
+
 fn git(words: &[&OsStr]) -> Result<String, String> {
     within(PATIENCE, words)
 }
@@ -48,12 +56,7 @@ fn git(words: &[&OsStr]) -> Result<String, String> {
 fn within(patience: Duration, words: &[&OsStr]) -> Result<String, String> {
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
-    let mut command = Command::new("git");
-    told(&mut command, &TOLD)
-        .args(words)
-        // Never a prompt for a password nobody is there to type.
-        .env("GIT_TERMINAL_PROMPT", "0");
-    let ran = run(&mut command, patience).map_err(|why| match why.kind() {
+    let ran = run(git_told().args(words), patience).map_err(|why| match why.kind() {
         ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
         _ => format!("git could not be run: {}", reason(&why)),
     })?;
