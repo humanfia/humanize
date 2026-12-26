@@ -2,6 +2,7 @@
 //! `protocol/harnessdriver/openrpc.json` states it.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -218,11 +219,17 @@ pub struct Driving {
     blobs: Arc<Blobs>,
     routes: Arc<Routes>,
     info: tokio::sync::OnceCell<DriverInfo>,
+    /// Whether it said hello.
+    greeted: AtomicBool,
 }
 
 impl Drop for Driving {
-    /// Ends the process with the last who used it: nobody else closes its standard input.
+    /// Ends the process with the last who used it: nobody else closes its standard input. One that
+    /// said no hello has nothing to end, and nobody left to see that it goes.
     fn drop(&mut self) {
+        if !self.greeted.load(Ordering::SeqCst) {
+            self.process.kill();
+        }
         self.process.peer.close();
     }
 }
@@ -243,6 +250,7 @@ impl Driving {
             blobs,
             routes,
             info: tokio::sync::OnceCell::new(),
+            greeted: AtomicBool::new(false),
         };
         let plugin = serde_json::from_value(Process::plugin(plugin));
         let hello = DriverHelloParams {
@@ -252,9 +260,11 @@ impl Driving {
         };
         let hello = driving.call::<DriverHelloResult>(method::DRIVER_HELLO, &hello);
         match tokio::time::timeout(HELLO, hello).await {
-            Ok(said) => said.map(|_| driving),
+            Ok(said) => said.map(|_| {
+                driving.greeted.store(true, Ordering::SeqCst);
+                driving
+            }),
             Err(_) => {
-                driving.process.kill();
                 let why = format!("The driver {} did not say hello.", driving.process.id);
                 Err(Failure::new(ErrorKind::HarnessDropped.as_str(), why))
             }
