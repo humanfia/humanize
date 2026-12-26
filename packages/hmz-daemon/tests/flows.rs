@@ -459,6 +459,24 @@ fn manifests_are_held_to_their_schemas() {
                 .into(),
         ),
         (
+            "k",
+            format!("url = \"http://example.com\"\n{base}{python}"),
+            format!("url: 'http://example.com' {odd}"),
+        ),
+        (
+            "l",
+            format!("url = \"git+https://me:TOKEN@h\u{2100}.example/o/r\"\n{base}{python}"),
+            "url: netloc '***@h\u{2100}.example' contains invalid characters under NFKC normalization"
+                .into(),
+        ),
+        // Signed in by a key with a `?` that was not escaped, which ends a host.
+        (
+            "m",
+            format!("url = \"git+https://me\u{2100}:TO?KEN@h\u{2100}.example/o\"\n{base}{python}"),
+            "url: netloc '***@h\u{2100}.example' contains invalid characters under NFKC normalization"
+                .into(),
+        ),
+        (
             "team0",
             format!("format = \"0\"\n{pointed}url = \"../verse\"\n"),
             String::new(),
