@@ -231,12 +231,12 @@ impl Seat {
                 self.plan.id()
             )));
         }
+        let talk = self.talk()?;
         let state = lock(&self.state);
-        let kept = |of: &Seat, id: String| Ok(of.kept(&*self.talk()?, id));
         let none = GoesOn::default();
         if let Some(ident) = &state.ident {
             return Ok(GoesOn {
-                carry_on: Some(kept(self, ident.clone())?),
+                carry_on: Some(self.kept(&talk, ident.clone())),
                 regain: true,
                 ..none
             });
@@ -261,7 +261,7 @@ impl Seat {
                 }
                 let ident = of.ident().ok_or_else(|| session_error(UNNAMED))?;
                 Ok(GoesOn {
-                    carry_on: Some(kept(of, ident)?),
+                    carry_on: Some(of.kept(&talk, ident)),
                     ..none
                 })
             }
@@ -511,9 +511,10 @@ impl Seat {
         let moved = live.driving.call(method::SESSION_MOVE, &asked);
         let moved: SessionMoveResult = moved.await?;
         if moved.renamed {
+            let talk = self.talk()?;
             let mut state = lock(&self.state);
             if let Some(was) = state.ident.take() {
-                state.from = From::Kept(self.kept(&*self.talk()?, was.clone()));
+                state.from = From::Kept(self.kept(&talk, was.clone()));
                 state.parent = was;
             }
             state.holder = None;
