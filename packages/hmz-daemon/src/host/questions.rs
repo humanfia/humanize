@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use tokio::sync::{oneshot, watch};
 
-use super::lines::{OUTWORLDER, TO_CHAT};
+use super::lines::{Line, OUTWORLDER, TO_CHAT};
 use super::{By, Done, Host, No, State, members};
 use crate::seam::Failure;
 use crate::seam::run::{Ask, Checks, Face, Outworlder};
@@ -228,11 +228,13 @@ impl State {
         let listening = self.questions.iter().filter(|one| one.listens);
         let found = listening.into_iter().find_map(|asked| {
             let to = format!("{OUTWORLDER}{}", asked.role);
-            let at = self.queue.iter().position(|one| {
+            let answers = |one: &Line| {
                 (chat || one.to.is_empty() || one.to == to)
                     && self.is_mine(&one.client, &asked.role)
-            })?;
-            Some((asked.id.clone(), at))
+            };
+            let at = self.queue.iter().position(answers)?;
+            let held = self.is_held_back(Some(&self.queue[at]), answers);
+            (!held).then(|| (asked.id.clone(), at))
         });
         if let Some((id, at)) = found
             && let Some(line) = self.queue.remove(at)

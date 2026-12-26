@@ -110,7 +110,8 @@ async fn a_line_taken_back_goes_nowhere_and_one_taken_stays() {
 enum Moves {
     Says(usize),
     Unsays(usize),
-    /// A word still being put into the turn before comes to this meanwhile.
+    /// The words still being put into turns that have ended come to this for as long as it
+    /// waits for them.
     Begins(usize, u8),
     Ends(usize),
     /// A word being put into a seat's turn comes to this.
@@ -144,10 +145,42 @@ struct Played {
     /// Every word that reached an agent, by the seat it did.
     reached: Vec<(String, usize)>,
     said: Vec<(String, &'static str)>,
+    /// The words being put into a turn still going as a later one to the same went elsewhere,
+    /// which nothing holds back.
+    passed: Vec<String>,
 }
 
 impl Played {
+    /// Plays one, and keeps which words another passed meanwhile.
     async fn plays(&mut self, one: Moves) {
+        let going = (0..SEATS.len()).filter(|&at| self.working[at]);
+        let going = going.flat_map(|at| {
+            let landing = lock(&self.seats[at].landing);
+            landing.iter().map(|one| one.0.clone()).collect::<Vec<_>>()
+        });
+        let going: Vec<String> = going.collect();
+        let (queued, before) = (self.queued(), self.said.len());
+        self.moves(one).await;
+        let left = self.queued();
+        let went = |(at, one): &(usize, &(String, &str))| {
+            (*at >= before || queued.contains(&one.0)) && !left.contains(&one.0)
+        };
+        let went = self.said.iter().enumerate().filter(went);
+        let went: Vec<&str> = went.map(|(_, one)| one.1).collect();
+        let passed = |text: &String| {
+            let mut said = self.said.iter();
+            said.any(|one| one.0 == *text && went.contains(&one.1))
+        };
+        let passed: Vec<_> = going.into_iter().filter(passed).collect();
+        self.passed.extend(passed);
+    }
+
+    fn queued(&self) -> Vec<String> {
+        let waiting = self.alice.last("waiting");
+        waiting.get("queued").map_or(Vec::new(), texts)
+    }
+
+    async fn moves(&mut self, one: Moves) {
         match one {
             Moves::Says(to) => {
                 let text = format!("line {}", self.said.len() + 1);
@@ -160,12 +193,19 @@ impl Played {
             }
             Moves::Begins(at, how) if !self.working[at] => {
                 let (run, seat) = (self.run.clone(), self.seats[at].clone());
-                let waits = !lock(&seat.landing).is_empty();
                 let began = tokio::spawn(async move { run.begins(&seat).await });
                 settles().await;
-                if waits {
-                    self.lands(at, how);
+                let working = self.working;
+                for ended in (0..SEATS.len()).filter(|&at| !working[at]) {
+                    while !began.is_finished() && !lock(&self.seats[ended].landing).is_empty() {
+                        self.lands(ended, how);
+                        settles().await;
+                    }
                 }
+                assert!(
+                    began.is_finished(),
+                    "it waits for a word of no turn that ended"
+                );
                 let words = began.await.unwrap();
                 self.working[at] = true;
                 self.reached.extend(words.into_iter().map(|one| (one, at)));
@@ -205,6 +245,22 @@ impl Played {
         lands.send(went).unwrap();
     }
 
+    /// The lines said to one, by when each last left the queue for good, in the order they were
+    /// said: but for those taken back, and those passed.
+    fn left(&self, to: &str, came: &[(String, &'static str)]) -> Vec<(String, usize)> {
+        let waiting: Vec<_> = self.alice.of("waiting");
+        let waiting: Vec<_> = waiting.iter().map(|one| texts(&one["queued"])).collect();
+        let kept = |text: &String| {
+            !self.passed.contains(text) && !came.contains(&(text.clone(), "unsaid"))
+        };
+        let said = self.said.iter().filter(|one| one.1 == to && kept(&one.0));
+        let left = said.map(|(text, _)| {
+            let last = waiting.iter().rposition(|one| one.contains(text));
+            (text.clone(), last.expect("every line waits first"))
+        });
+        left.collect()
+    }
+
     /// What each line came to, as the records say it, in order.
     fn came_to(&self) -> Vec<(String, &'static str)> {
         let heard = lock(&self.alice.heard);
@@ -234,8 +290,9 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
     /// REQ-DAEMON-030: however lines, turns and the words put into them interleave, each line
-    /// comes to one thing, reaches an agent once at most, and those said to an agent of one
-    /// conversation reach it in the order they were said.
+    /// comes to one thing, reaches an agent once at most, those said to an agent of one
+    /// conversation reach it in the order they were said, and those said to any one leave the
+    /// queue in that order.
     #[test]
     fn every_line_comes_to_one_thing_in_order(all in prop::collection::vec(moves(), 1..60)) {
         paused(async {
@@ -252,6 +309,7 @@ proptest! {
                 written: Default::default(),
                 reached: Vec::new(),
                 said: Vec::new(),
+                passed: Vec::new(),
             };
             for one in all {
                 played.plays(one).await;
@@ -277,6 +335,10 @@ proptest! {
                 if of[0].1 == "unsaid" {
                     prop_assert_eq!(reached, 0, "{} was taken back and reached", text);
                 }
+            }
+            for to in SAID_TO {
+                let left = played.left(to, &came);
+                prop_assert!(left.is_sorted_by_key(|one| one.1), "to {:?}: {:?}", to, left);
             }
             let ours = |text: &String| {
                 played.said.iter().any(|one| one.0 == *text && one.1.starts_with('A'))

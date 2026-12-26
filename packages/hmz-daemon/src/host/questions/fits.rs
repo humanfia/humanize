@@ -413,9 +413,12 @@ impl<'a> Fits<'a> {
                 self.at(json!(name), |fits| fits.reads(one, schema));
             }
             if let Some(schema) = schema.get("propertyNames") {
-                // Of a value of its own, so that nothing kept of another is taken for it.
+                // Of a value of its own, so that nothing kept of another is taken for it, but
+                // for the patterns, which are the form's.
                 let mut names = Fits::new(self.root);
+                std::mem::swap(&mut names.patterns, &mut self.patterns);
                 names.reads(&json!(name), schema);
+                std::mem::swap(&mut names.patterns, &mut self.patterns);
                 self.lost |= names.lost;
                 for wrong in &names.wrong {
                     let message = format!("as a name, {}", wrong.1);

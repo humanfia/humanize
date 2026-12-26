@@ -1,8 +1,12 @@
+use std::time::Duration;
+
 use serde_json::{Value, json};
+use tokio::time::Instant;
 
 use super::{landing, said, texts, unsent};
 use crate::host::lines::doubles::{Flows, Held, settles};
 use crate::seam::Failure;
+use crate::session::lock;
 
 /// REQ-DAEMON-030: a line says something, to a run that is going, and one that never went is
 /// said to have been dropped as the run ends.
@@ -64,4 +68,78 @@ async fn a_word_put_as_its_turn_ends_is_settled_first() {
         let waits: &Value = &alice.last("waiting")["queued"];
         assert_eq!(waits, &json!([]));
     }
+}
+
+/// REQ-DAEMON-030, "The turn ends as a line is handed over": the next turn may be another
+/// conversation's, and a line said to any that is still being written as its turn ends is
+/// ahead of a later one there too.
+#[tokio::test(start_paused = true)]
+async fn a_word_put_as_its_turn_ends_is_ahead_in_whichever_turn_is_next() {
+    for (other, to) in [("A", ""), ("B", ""), ("A", "A")] {
+        let held = Held::new(Flows::default());
+        let alice = held.client("alice");
+        let run = held.started(&alice).await;
+        let seat = run.opens("A").await;
+        let next = run.opens(other).await;
+        run.begins(&seat).await;
+        said(&alice, "one", to).await;
+        said(&alice, "two", to).await;
+        run.says(&seat, "ends", "").await;
+        let lands = async {
+            settles().await;
+            landing(&seat).1.send(Err(unsent())).unwrap();
+        };
+        let (words, ()) = tokio::join!(run.begins(&next), lands);
+        assert_eq!(words, ["one"], "{other} {to:?}");
+        run.says(&next, "ends", "").await;
+        assert_eq!(run.begins(&seat).await, ["two"], "{other} {to:?}");
+    }
+}
+
+/// REQ-DAEMON-030: nor is a later line put into a turn that is going meanwhile, and whichever
+/// is first once the write has returned is put there then.
+#[tokio::test(start_paused = true)]
+async fn a_word_put_as_its_turn_ends_is_ahead_in_a_turn_going_meanwhile() {
+    for (went, first) in [(Err(unsent()), "one"), (Ok(()), "two")] {
+        let held = Held::new(Flows::default());
+        let alice = held.client("alice");
+        let run = held.started(&alice).await;
+        let (seat, other) = (run.opens("A").await, run.opens("B").await);
+        run.begins(&seat).await;
+        run.begins(&other).await;
+        said(&alice, "one", "").await;
+        run.says(&seat, "ends", "").await;
+        said(&alice, "two", "").await;
+        assert!(lock(&other.landing).is_empty());
+        said(&alice, "for B/1", "B/1").await;
+        assert!(lock(&other.landing).is_empty());
+        landing(&seat).1.send(went).unwrap();
+        settles().await;
+        assert_eq!(landing(&other).0, first);
+    }
+}
+
+/// REQ-DAEMON-030: a write that does not return holds nothing back for ever, and a line given
+/// back later still is ahead of what is left.
+#[tokio::test(start_paused = true)]
+async fn a_write_that_does_not_return_holds_later_lines_back_a_while() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let (seat, next) = (run.opens("A").await, run.opens("B").await);
+    run.begins(&seat).await;
+    for text in ["one", "two", "three", "four"] {
+        said(&alice, text, "").await;
+    }
+    run.says(&seat, "ends", "").await;
+    let ended = Instant::now();
+    assert_eq!(run.begins(&next).await, ["two"]);
+    assert_eq!(ended.elapsed().as_secs(), 5);
+    let again = Instant::now();
+    assert_eq!(run.begins(&seat).await, ["three"]);
+    assert!(again.elapsed() < Duration::from_secs(1));
+    assert_eq!(texts(&alice.last("waiting")["queued"]), ["four"]);
+    landing(&seat).1.send(Err(unsent())).unwrap();
+    settles().await;
+    assert_eq!(landing(&seat).0, "one");
 }

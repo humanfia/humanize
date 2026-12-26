@@ -16,8 +16,8 @@ use crate::seam::Failure;
 use crate::seam::agent::AgentSession;
 use crate::session::lock;
 
-/// How long the next turn of a conversation waits, at most, for a word still being put into the
-/// one before it.
+/// How long, at most, a word still being put into a turn that has ended holds back the lines it
+/// would be ahead of, were it given back.
 const LANDING: Duration = Duration::from_secs(5);
 
 /// What a line said to whoever is outside a flow is addressed to, ahead of the role.
@@ -41,6 +41,13 @@ pub(super) struct Line {
     pub to: String,
 }
 
+impl Line {
+    /// Whether it is ahead of a line that is given back, in the queue.
+    fn is_before(&self, given: &Self) -> bool {
+        self.back && self.number < given.number
+    }
+}
+
 /// One line put into an agent's turn, which the agent has not said it has yet.
 pub(super) struct Given {
     line: Line,
@@ -50,6 +57,9 @@ pub(super) struct Given {
     landing: bool,
     /// Whether the turn it was put into has ended.
     ended: bool,
+    /// Whether that was while it was being written, and lately: it may be given back yet, and
+    /// what it would be ahead of waits.
+    holds: bool,
 }
 
 /// How a word put into a turn went.
@@ -122,6 +132,13 @@ impl State {
         Some((&seat.about.agent, &seat.key, seat.session.clone()))
     }
 
+    /// Whether one of `could`, still being written into a turn that has ended, would be ahead of
+    /// the line that is next, or of there being none.
+    pub fn is_held_back(&self, next: Option<&Line>, could: impl Fn(&Line) -> bool) -> bool {
+        let mut held = self.given.iter().filter(|one| one.holds);
+        held.any(|one| could(&one.line) && next.is_none_or(|next| !next.is_before(&one.line)))
+    }
+
     /// The next line to put into a turn: the oldest for each target whose agent has none it has
     /// yet to say it has, nor has been handed one this time round.
     fn picks(&mut self, handed: &mut Vec<String>) -> Option<(String, Arc<dyn AgentSession>)> {
@@ -136,6 +153,7 @@ impl State {
             if let Some((agent, key, session)) = Self::target(run, &line.to)
                 && !handed.iter().any(|one| one == agent)
                 && !self.given.iter().any(|one| one.agent == agent)
+                && !self.is_held_back(Some(line), |one| is_for(&one.to, agent, key))
             {
                 picked = Some((at, agent.to_owned(), key.to_owned(), session));
                 break;
@@ -151,6 +169,7 @@ impl State {
             key,
             landing: true,
             ended: false,
+            holds: false,
         });
         self.snap_waiting();
         Some((id, session))
@@ -160,8 +179,8 @@ impl State {
     /// came back too.
     fn gives_back(&mut self, mut line: Line) {
         line.back = true;
-        let behind = |one: &&Line| one.back && one.number < line.number;
-        let at = self.queue.iter().take_while(behind).count();
+        let before = self.queue.iter().take_while(|one| one.is_before(&line));
+        let at = before.count();
         self.queue.insert(at, line);
     }
 
@@ -170,9 +189,12 @@ impl State {
     /// One written is the agent's to say it has. One of which nothing went is at the head of the
     /// queue again, and so is one refused, unless its turn had ended first: a backend may refuse
     /// a word that went all the same, so that is said to be held, and is not given again.
-    fn settles(&mut self, run: u64, id: &str, went: Went) {
+    ///
+    /// Answers whether its turn had ended, and so whether what it held back may go.
+    fn settles(&mut self, run: u64, id: &str, went: Went) -> bool {
         let Some(at) = self.given.iter().position(|one| one.line.id == id) else {
-            return self.wakes();
+            self.wakes();
+            return false;
         };
         self.given[at].landing = false;
         let ended = self.given[at].ended;
@@ -205,6 +227,7 @@ impl State {
         self.snap_waiting();
         self.listened();
         self.wakes();
+        ended
     }
 
     /// Takes a word off what is given, its agent having said it has it. Whether it was one.
@@ -229,14 +252,19 @@ impl State {
     }
 
     /// Says what a conversation was holding when its turn ended. A word still being written into
-    /// it is settled as its write returns.
-    pub fn unholds(&mut self, run: u64, agent: &str, key: &str) {
+    /// it is settled as its write returns, and these are answered: [`Host::lets_go`] of them.
+    pub fn unholds(&mut self, run: u64, agent: &str, key: &str) -> Vec<String> {
+        let mut holding = Vec::new();
         for one in &mut self.given {
-            if one.agent == agent && one.key == key {
-                one.ended = true;
+            if one.agent == agent && one.key == key && !one.ended {
+                (one.ended, one.holds) = (true, one.landing);
+                if one.holds {
+                    holding.push(one.line.id.clone());
+                }
             }
         }
         self.unheld(run, agent, |one| one.ended && !one.landing);
+        holding
     }
 
     fn unheld(&mut self, run: u64, agent: &str, held: impl Fn(&Given) -> bool) {
@@ -279,6 +307,34 @@ impl State {
         self.claimed_lines.clear();
         self.snap_waiting();
     }
+
+    /// What a turn starting folds in, or None where what is next is held back.
+    fn words_for(&mut self, number: u64, session: &Arc<dyn AgentSession>) -> Option<Vec<String>> {
+        let run = self.going().filter(|_| self.current == Some(number));
+        let mut seats = run.into_iter().flat_map(|run| &run.seats);
+        let Some(seat) = seats.find(|one| Arc::ptr_eq(&one.session, session)) else {
+            return Some(Vec::new());
+        };
+        let (agent, key) = (seat.about.agent.clone(), seat.key.clone());
+        let wanted =
+            |one: &Line| is_for(&one.to, &agent, &key) && !(self.handed && one.to.is_empty());
+        let at = self.queue.iter().position(wanted);
+        if self.is_held_back(at.map(|at| &self.queue[at]), wanted) {
+            return None;
+        }
+        self.handed = false;
+        let Some(line) = at.and_then(|at| self.queue.remove(at)) else {
+            return Some(Vec::new());
+        };
+        let text = line.text.clone();
+        self.taken(number, line, &key);
+        Some(vec![text])
+    }
+}
+
+/// Whether a line said to one of these may be put into a turn of this conversation.
+fn is_for(to: &str, agent: &str, key: &str) -> bool {
+    to.is_empty() || to == agent || to == key
 }
 
 impl Host {
@@ -352,9 +408,34 @@ impl Host {
             tokio::spawn(async move {
                 let went = session.steer(&text, false).await;
                 let went = went.map_or_else(Went::from, |()| Went::Written);
-                lock(&host.state).settles(run, &id, went);
+                let ended = lock(&host.state).settles(run, &id, went);
+                if ended {
+                    host.hands_over();
+                }
             });
         }
+    }
+
+    /// Has these, still being written as their turn ended, hold nothing back once it is too
+    /// long: a write may never return.
+    pub(super) fn lets_go(self: &Arc<Self>, holding: Vec<String>) {
+        if holding.is_empty() {
+            return;
+        }
+        let host = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(LANDING).await;
+            {
+                let mut state = lock(&host.state);
+                let given = state.given.iter_mut();
+                for one in given.filter(|one| holding.contains(&one.line.id)) {
+                    one.holds = false;
+                }
+                state.listened();
+                state.wakes();
+            }
+            host.hands_over();
+        });
     }
 
     /// What a turn starting folds into its prompt: the oldest line for it, or none. Where the
@@ -366,47 +447,14 @@ impl Host {
         session: &Arc<dyn AgentSession>,
     ) -> Vec<String> {
         let mut spoke = lock(&self.state).spoke.subscribe();
-        // A word still being put into its last turn may be given back, ahead of the others.
-        let landed = async {
-            loop {
-                {
-                    let state = lock(&self.state);
-                    let seats = state.held.get(&number).map(|run| &run.seats);
-                    let mut seats = seats.into_iter().flatten();
-                    let seat = seats.find(|one| Arc::ptr_eq(&one.session, session));
-                    let landing = |one: &Given| {
-                        one.landing && one.ended && seat.is_some_and(|seat| seat.key == one.key)
-                    };
-                    if !state.given.iter().any(landing) {
-                        return;
-                    }
-                }
-                if spoke.changed().await.is_err() {
-                    return;
-                }
+        loop {
+            let folded = lock(&self.state).words_for(number, session);
+            if let Some(words) = folded {
+                return words;
             }
-        };
-        let _ = tokio::time::timeout(LANDING, landed).await;
-        let mut state = lock(&self.state);
-        if state.current != Some(number) {
-            return Vec::new();
+            if spoke.changed().await.is_err() {
+                return Vec::new();
+            }
         }
-        let handed = std::mem::take(&mut state.handed);
-        let Some(run) = state.going() else {
-            return Vec::new();
-        };
-        let mut seats = run.seats.iter();
-        let Some(seat) = seats.find(|one| Arc::ptr_eq(&one.session, session)) else {
-            return Vec::new();
-        };
-        let (agent, key) = (seat.about.agent.clone(), seat.key.clone());
-        let wanted = |to: &str| to == agent || to == key || to.is_empty() && !handed;
-        let at = state.queue.iter().position(|one| wanted(&one.to));
-        let Some(line) = at.and_then(|at| state.queue.remove(at)) else {
-            return Vec::new();
-        };
-        let text = line.text.clone();
-        state.taken(number, line, &key);
-        vec![text]
     }
 }

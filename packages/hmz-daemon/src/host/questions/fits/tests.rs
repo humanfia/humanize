@@ -228,6 +228,19 @@ fn values() -> impl Strategy<Value = Value> {
     })
 }
 
+/// REQ-DAEMON-031: a pattern names are held to is made ready once, not for every name.
+#[test]
+fn a_pattern_of_names_is_read_once() {
+    let schema = json!({"propertyNames": {"pattern": "^[a-c]$"}, "patternProperties": {"^a": {}}});
+    let value = json!({"a": 1, "b": 2, "dd": 3, "ee": 4});
+    let mut fits = Fits::new(&schema);
+    fits.reads(&value, &schema);
+    assert_eq!(fits.wrong.len(), 2);
+    let mut patterns: Vec<_> = fits.patterns.keys().copied().collect();
+    patterns.sort_unstable();
+    assert_eq!(patterns, ["^[a-c]$", "^a"]);
+}
+
 const KINDS: [&str; 7] = [
     "null", "boolean", "integer", "number", "string", "array", "object",
 ];

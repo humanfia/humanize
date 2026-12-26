@@ -1,7 +1,10 @@
 use serde_json::{Value, json};
+use tokio::time::Instant;
 
 use super::{asked, asks, shaped, text};
 use crate::host::lines::doubles::{Flows, Held, settles};
+use crate::seam::Failure;
+use crate::session::lock;
 
 /// REQ-DAEMON-031: a question is put to everybody, waits until it is answered, and is answered
 /// once, by whoever is first.
@@ -81,6 +84,46 @@ async fn what_to_say_next_is_answered_by_the_oldest_line() {
         .await;
     let answer = asks(&run, text("what next?"), None).await;
     assert_eq!(answer.await.unwrap().unwrap(), json!("go on"));
+}
+
+/// REQ-DAEMON-030, "The turn ends as a line is handed over": a line still being written as its
+/// turn ends is ahead of a later one, so what to say next waits for it, and not for ever.
+#[tokio::test(start_paused = true)]
+async fn what_to_say_next_waits_for_a_line_that_may_come_back() {
+    let unsent = || Failure::new("SessionError", "no turn").with("refusal", json!("no-turn"));
+    for (slot, to, went, first) in [
+        ("", "", Some(Err(unsent())), "one"),
+        ("", "", Some(Ok(())), "two"),
+        ("", "", None, "two"),
+        ("", "A", Some(Err(unsent())), "two"),
+        ("ai:1", "A", Some(Err(unsent())), "one"),
+    ] {
+        let held = Held::on(slot, Flows::default());
+        let alice = held.client("alice");
+        let run = held.started(&alice).await;
+        let seat = run.opens("A").await;
+        run.begins(&seat).await;
+        for (said, to) in [("one", to), ("two", "")] {
+            alice.asks("say", json!({"text": said, "to": to})).await;
+        }
+        settles().await;
+        run.says(&seat, "ends", "").await;
+        let ended = Instant::now();
+        let answer = asks(&run, text("what next?"), None).await;
+        let apart = slot.is_empty() && to == "A";
+        assert_eq!(answer.is_finished(), apart, "{slot:?} {to:?} {went:?}");
+        let waits = if went.is_none() { 5 } else { 0 };
+        if let Some(went) = went {
+            let (_, lands) = lock(&seat.landing).pop_front().unwrap();
+            lands.send(went).unwrap();
+        }
+        assert_eq!(
+            answer.await.unwrap().unwrap(),
+            json!(first),
+            "{slot:?} {to:?}"
+        );
+        assert_eq!(ended.elapsed().as_secs(), waits);
+    }
 }
 
 /// REQ-DAEMON-030: a question asked while a turn is open is that conversation's: an answer
