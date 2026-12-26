@@ -43,6 +43,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -54,10 +55,14 @@ use crate::exit;
 /// that, and a driver may dial the port it was promised as soon as it has asked for it.
 const PATIENCE: Duration = Duration::from_secs(30);
 
-/// How long the last words of a program that has ended are carried: all of them were said by
-/// then, and only a caller slow to read them takes any time, or a process the program left
-/// behind that still holds its connection.
-const PARTING: Duration = Duration::from_secs(2);
+/// How long each side of the edge still carries the last words of a program that has ended, one
+/// side after the other: all of them were said by then, and only a caller slow to read them
+/// takes any time, or a process the program left behind that still holds its connection.
+const PARTING: Duration = Duration::from_secs(1);
+
+/// How often a wait for the last words looks whether it is to stop: a signal handler can wake
+/// no waiting thread.
+const LOOKED: Duration = Duration::from_millis(20);
 
 /// Either kind of stream a bridge carries.
 enum Stream {
@@ -168,7 +173,7 @@ impl Far {
 
 /// What a bridge has under way.
 #[derive(Default)]
-struct Carried {
+pub struct Carried {
     state: Mutex<Carrying>,
     changed: Condvar,
 }
@@ -198,14 +203,20 @@ impl Carried {
         self.changed.notify_all();
     }
 
-    /// Waits until every answer has been passed on, or `until`.
-    fn passed(&self, until: Instant) {
-        let left = until.saturating_duration_since(Instant::now());
-        let state = self.state.lock().unwrap();
-        let _ = self
-            .changed
-            .wait_timeout_while(state, left, |state| state.answering > 0)
-            .unwrap();
+    /// Waits until every answer has been passed on, `until`, or `stopped`.
+    fn passed(&self, until: Instant, stopped: impl Fn() -> bool) {
+        let mut state = self.state.lock().unwrap();
+        while state.answering > 0 && !stopped() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            state = self
+                .changed
+                .wait_timeout(state, left.min(LOOKED))
+                .unwrap()
+                .0;
+        }
     }
 }
 
@@ -295,14 +306,21 @@ impl Bridge {
     }
 }
 
-/// Ends the bridges of a program that has ended: no connection is taken any more, and what the
-/// program had answered on those it had is passed on first, for no longer than [`PARTING`].
+/// Ends the bridges of a program that has ended, in a process that ends with it: no connection
+/// is taken any more, and what the program had answered on those it had is passed on first, for
+/// no longer than [`PARTING`], nor once this process is told to stop
+/// ([`stopped`](crate::fence::wrap::stopped)).
 pub fn part(bridges: Vec<Bridge>) {
     let until = Instant::now() + PARTING;
-    let carried: Vec<_> = bridges.into_iter().map(Bridge::stop).collect();
-    for one in carried {
-        one.passed(until);
+    for one in stop(bridges) {
+        one.passed(until, crate::fence::wrap::stopped);
     }
+}
+
+/// Stops the bridges: no connection is taken any more, and those already passed go on for as
+/// long as this process does.
+pub fn stop(bridges: Vec<Bridge>) -> Vec<Arc<Carried>> {
+    bridges.into_iter().map(Bridge::stop).collect()
 }
 
 /// The relay's end of the [`channel`], shut once nothing takes from it any more, however that
@@ -430,25 +448,75 @@ fn taken(channel: &OwnedFd) -> Option<(UnixStream, u16)> {
 
 /// Carries bytes both ways between two streams until both sides have done sending: a side
 /// that stops sending has the other's writing half shut, so that the far end may still answer.
-/// `answer` is let go of once all that `other` said has been passed on.
+/// Where `other` takes nothing more, all that it said is still passed on before `one` is shut:
+/// it had said it, whatever `one` goes on sending. `answer` is let go of once it has been.
 fn splice(one: Stream, other: Stream, answer: Option<Answer>) {
-    let (Ok(one_back), Ok(other_back)) = (one.try_clone(), other.try_clone()) else {
+    let (Ok(one_back), Ok(other_back), Ok(shut)) =
+        (one.try_clone(), other.try_clone(), one.try_clone())
+    else {
         return;
     };
+    // Set by whichever comes first: `other` taking nothing more, or having said all. The second
+    // of them ends `one`.
+    let over = Arc::new(AtomicBool::new(false));
+    let said = Arc::clone(&over);
     let back = thread::spawn(move || {
-        pump(other_back, one_back);
+        let (mut source, mut sink) = (other_back, one_back);
+        match pump(&mut source, &mut sink) {
+            Pumped::All => {
+                sink.shutdown(Shutdown::Write);
+                if said.swap(true, Ordering::SeqCst) {
+                    sink.shutdown(Shutdown::Both);
+                }
+            }
+            Pumped::Unread | Pumped::Unwritten => {
+                source.shutdown(Shutdown::Both);
+                sink.shutdown(Shutdown::Both);
+            }
+        }
         drop(answer);
     });
-    pump(one, other);
+    let (mut source, mut sink) = (one, other);
+    match pump(&mut source, &mut sink) {
+        Pumped::All => sink.shutdown(Shutdown::Write),
+        Pumped::Unread => {
+            source.shutdown(Shutdown::Both);
+            sink.shutdown(Shutdown::Both);
+        }
+        Pumped::Unwritten => {
+            sink.shutdown(Shutdown::Write);
+            if over.swap(true, Ordering::SeqCst) {
+                shut.shutdown(Shutdown::Both);
+            }
+            // Read, for nobody: a socket closed with something unread drops what it has yet to
+            // send.
+            let _ = io::copy(&mut source, &mut io::sink());
+        }
+    }
     let _ = back.join();
 }
 
-fn pump(mut source: Stream, mut sink: Stream) {
-    match io::copy(&mut source, &mut sink) {
-        Ok(_) => sink.shutdown(Shutdown::Write),
-        Err(_) => {
-            source.shutdown(Shutdown::Both);
-            sink.shutdown(Shutdown::Both);
+/// How a direction of a connection came to its end.
+enum Pumped {
+    /// The source said all it had to.
+    All,
+    /// The source could not be read.
+    Unread,
+    /// The sink took no more.
+    Unwritten,
+}
+
+fn pump(source: &mut Stream, sink: &mut Stream) -> Pumped {
+    let mut held = vec![0u8; 8192];
+    loop {
+        let read = match source.read(&mut held) {
+            Ok(0) => return Pumped::All,
+            Ok(read) => read,
+            Err(why) if why.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return Pumped::Unread,
+        };
+        if sink.write_all(&held[..read]).is_err() {
+            return Pumped::Unwritten;
         }
     }
 }
@@ -766,10 +834,11 @@ pub fn main(
     if let Some(ready) = ready {
         let _ = std::fs::File::from(ready).write_all(b"!");
     }
-    let status = match program.spawn() {
+    match program.spawn() {
         Ok(child) => {
             let pid = child.id() as libc::pid_t;
-            crate::fence::wrap::waited_aimed(pid, pid, Some(SigSet::empty()), || {})
+            let parting = || part(bridges);
+            crate::fence::wrap::waited_aimed(pid, pid, Some(SigSet::empty()), || {}, parting)
         }
         Err(why) => {
             eprintln!(
@@ -778,9 +847,7 @@ pub fn main(
             );
             exit::NOT_INSTALLED
         }
-    };
-    part(bridges);
-    status
+    }
 }
 
 #[cfg(test)]
@@ -883,6 +950,7 @@ mod tests {
             let port = listener.local_addr().unwrap().port();
             let bridge =
                 Bridge::start(Listener::Tcp(listener), Far::Inside(Arc::new(inward), port));
+            let carried = Arc::clone(&bridge.carried);
             let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
             let (mut end, named) = taken(&relay).unwrap();
             assert_eq!(named, port);
@@ -891,11 +959,26 @@ mod tests {
 
             part(vec![bridge]);
 
-            client.set_nonblocking(true).unwrap();
-            let mut said = [0u8; 8];
-            assert_eq!(client.read(&mut said).unwrap(), 4);
-            assert_eq!(client.read(&mut said).unwrap(), 0);
+            assert_eq!(carried.state.lock().unwrap().answering, 0);
+            client
+                .set_read_timeout(Some(Duration::from_secs(30)))
+                .unwrap();
+            let mut said = Vec::new();
+            client.read_to_end(&mut said).unwrap();
+            assert_eq!(said, b"ping");
         }
+    }
+
+    /// A stop cuts the wait for the last words short, however much of it is left.
+    #[test]
+    fn a_stop_ends_the_wait_for_the_last_words() {
+        let carried = Arc::<Carried>::default();
+        let _answer = Answer::awaited(&carried);
+        let begun = Instant::now();
+        carried.passed(begun + Duration::from_secs(60), || {
+            begun.elapsed() > Duration::from_millis(100)
+        });
+        assert!(begun.elapsed() < Duration::from_secs(30));
     }
 
     #[test]
