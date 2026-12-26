@@ -20,13 +20,13 @@ const asking = new Map()
 const failed = new Map()
 
 /**
- * Reads the product names of a daemon's harnesses, which nothing waits for: one that cannot be
- * read leaves each harness called by its id. What was drawn before they were said is drawn again
- * by name: every picker, and whoever hears `hmz:harnesses`.
+ * Reads the product names of a daemon's harnesses: one that cannot be read leaves each harness
+ * called by its id, and is no failure of what this answers. What was drawn before they were said
+ * is drawn again by name: every picker, and whoever hears `hmz:harnesses`.
  */
 export function readHarnesses(from = '') {
   const of = daemon()
-  call('harnessdrivers.list', {}, { on: from || undefined }).then(
+  return call('harnessdrivers.list', {}, { on: from || undefined }).then(
     (answer) => {
       if (of !== daemon()) return
       learnHarnesses(answer.harness_drivers)
