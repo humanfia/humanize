@@ -37,13 +37,11 @@ async fn hello(ask: Ask) -> RpcResult {
         Some(reach) => session.named(&format!("Ai-chan#{}", reach.id), kind),
         None => session.named(name, kind),
     }
-    let machine = nix::unistd::gethostname().unwrap_or_default();
-    let machine = machine.to_string_lossy();
     let wsl = std::env::var("WSL_DISTRO_NAME").ok();
     Ok(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "protocol": PROTOCOL_VERSION,
-        "machine": machine.split('.').next(),
+        "machine": crate::places::machine_name(),
         "wsl": wsl.filter(|one| !one.is_empty()),
         "newer": ask.app.part::<Releases>().newer(ask.flag("newest")).await,
         "device": session.device,

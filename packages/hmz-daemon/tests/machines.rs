@@ -439,6 +439,7 @@ fn req_daemon_008_a_machine_is_checked() {
             ),
         ),
         (Some("h"), whole.clone()),
+        (Some("curious"), whole.clone()),
         (
             Some("short"),
             with(
