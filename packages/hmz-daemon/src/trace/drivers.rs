@@ -10,12 +10,14 @@ use hmz_wire::harness::{
     DriverInfo, Owner, Profile, TallyEntry, TallyParseParams, TallyParseResult, TraceSession,
     TracesCollectParams, TracesCollectResult, method,
 };
-use serde_json::{Map, Value, json};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
 
 use crate::api::{DaemonApp, Part};
 use crate::harness::{Harnesses, Means};
 use crate::places::Places;
-use crate::plugins::{Kind, discover_plugins};
+use crate::plugins::{Kind, discover_plugins, find_plugin};
 use crate::seam::Failure;
 use crate::session::lock;
 use crate::store::secrets::utc_stamp;
@@ -146,8 +148,18 @@ impl Drop for Reading {
     }
 }
 
-fn none(harness: &str) -> Failure {
-    Failure::new("HarnessMissing", format!("There is no harness {harness}."))
+impl Reading {
+    async fn asks<T: DeserializeOwned>(
+        &self,
+        harness: &str,
+        method: &'static str,
+        params: &impl Serialize,
+    ) -> Result<T, Failure> {
+        let found = find_plugin(&self.places, Kind::Harness, harness);
+        let none = || Failure::new("HarnessMissing", format!("There is no harness {harness}."));
+        let plugin = found.ok_or_else(none)?;
+        self.harnesses.ask(&plugin, method, params).await
+    }
 }
 
 #[async_trait]
@@ -164,15 +176,16 @@ impl Logs for Reading {
     }
 
     async fn info(&self, harness: &str) -> Result<Option<DriverInfo>, Failure> {
-        let nothing = json!({});
-        let asked = self.harnesses.asks(harness, method::DRIVER_INFO, &nothing);
-        match asked.await {
+        let Some(plugin) = find_plugin(&self.places, Kind::Harness, harness) else {
+            return Ok(None);
+        };
+        match self.harnesses.info(&plugin).await {
             // One package that does not load is no reason the others are not read.
             Err(why) if why.kind == "HarnessUnrecoverable" => {
                 eprintln!("hmz-daemon: {why}");
                 Ok(None)
             }
-            info => info,
+            info => Ok(Some(info?.as_ref().clone())),
         }
     }
 
@@ -181,9 +194,8 @@ impl Logs for Reading {
         harness: &str,
         asked: &TracesCollectParams,
     ) -> Result<Vec<TraceSession>, Failure> {
-        let said = self.harnesses.asks(harness, method::TRACES_COLLECT, asked);
-        let said: Option<TracesCollectResult> = said.await?;
-        said.map(|one| one.sessions).ok_or_else(|| none(harness))
+        let said: TracesCollectResult = self.asks(harness, method::TRACES_COLLECT, asked).await?;
+        Ok(said.sessions)
     }
 
     async fn tally(
@@ -192,9 +204,8 @@ impl Logs for Reading {
         rows: Vec<Map<String, Value>>,
     ) -> Result<Vec<TallyEntry>, Failure> {
         let asked = TallyParseParams { rows };
-        let said = self.harnesses.asks(harness, method::TALLY_PARSE, &asked);
-        let said: Option<TallyParseResult> = said.await?;
-        said.map(|one| one.entries).ok_or_else(|| none(harness))
+        let said: TallyParseResult = self.asks(harness, method::TALLY_PARSE, &asked).await?;
+        Ok(said.entries)
     }
 }
 

@@ -10,13 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant, SystemTime};
 
-use hmz_wire::flow::Sample;
 use hmz_wire::pyjson::{Style, dumps};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use super::processes::{Machine, Running, Table};
-use super::profile::{FLOW_PROFILE, PROFILE, Program, Thread};
+use super::profile::{PROFILE, Program, Thread};
 
 /// How often the programs are looked at: often enough to catch a `grep`.
 const EVERY: Duration = Duration::from_millis(50);
@@ -229,19 +228,12 @@ fn appended(at: &Path, lines: &[Value]) -> io::Result<()> {
     to.write_all(said.as_bytes())
 }
 
-/// Writes down where the flow of an epic was, as its worker says it: `profile.write`.
-pub fn wrote(epic: &Path, samples: &[Sample]) -> io::Result<()> {
-    let line = |one: &Sample| json!({"t": one.t, "dt": one.dt, "stack": one.stack});
-    let lines: Vec<Value> = samples.iter().map(line).collect();
-    appended(&epic.join(FLOW_PROFILE), &lines)
-}
-
 #[cfg(test)]
 mod tests {
     use std::process::Command;
 
     use super::super::processes::About;
-    use super::super::profile::{programs, samples};
+    use super::super::profile::programs;
     use super::*;
 
     /// A table a test writes: each process with its parent, when it started and its line.
@@ -395,21 +387,5 @@ mod tests {
         assert_eq!(one.name, "sleep");
         assert!(one.ended > one.began);
         assert!(!held.iter().any(|one| named(one, "20.5")));
-    }
-
-    #[test]
-    fn samples_of_a_flow_are_read_back() {
-        let epic = tempfile::tempdir().unwrap();
-        let sample = |t| Sample {
-            t,
-            dt: 0.5,
-            stack: vec!["main é.py:1".into()],
-        };
-        wrote(epic.path(), &[sample(1.0), sample(1.5)]).unwrap();
-        wrote(epic.path(), &[sample(3.0)]).unwrap();
-        assert_eq!(samples(epic.path()), [1.0, 1.5, 3.0].map(sample));
-        let said = std::fs::read_to_string(epic.path().join(FLOW_PROFILE)).unwrap();
-        let first = r#"{"t": 1.0, "dt": 0.5, "stack": ["main \u00e9.py:1"]}"#;
-        assert_eq!(said.lines().next(), Some(first));
     }
 }
