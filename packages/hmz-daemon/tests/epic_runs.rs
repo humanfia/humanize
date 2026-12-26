@@ -918,35 +918,40 @@ fn a_start_after_its_check_starts_the_worker_it_runs_in_alone() {
     client.does("epic.start", start);
 }
 
-/// A flow checked again, as each `hmz run` checks its own, is asked nothing where none of its files
-/// has changed. What was declared then refuses nothing by itself.
+/// A check says what a start would be told now: its flow is asked each time, as what it answers may
+/// have changed where none of its files has. So is a start, though the daemon goes by the check.
 #[test]
-fn a_flow_that_stands_as_it_was_is_checked_with_no_worker() {
+fn a_flow_that_stands_as_it_was_is_asked_again() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
-    let mut asked = checking(&env, &tasked(&env, &json!(""), "return"));
+    let at = json!({"workspace": env.workspace});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let start = tasked(&env, &sub, "return");
+    let asked = checking(&env, &start);
     let own = apart(&env, "");
-    let started = || lines(&own.join("workers")).len();
-    let first = client.does("flows.check", asked.clone());
-    for _ in 0..2 {
-        assert_eq!(
-            client.does("flows.check", asked.clone())["declared"],
-            first["declared"]
-        );
-    }
-    assert_eq!(started(), 1);
-    std::fs::write(env.workspace.join("tasked/new.py"), "").unwrap();
     client.does("flows.check", asked.clone());
-    assert_eq!(started(), 2);
 
-    let was = std::fs::read_to_string(own.join("spec.json")).unwrap();
-    let now = was.replace("\"name\":\"worker\"", "\"name\":\"other\"");
-    std::fs::write(own.join("spec.json"), now).unwrap();
-    asked["agents"] = json!({"other": asked["agents"]["worker"]});
-    client.does("flows.check", asked);
-    assert_eq!(started(), 3);
+    let kept = |name: &str| std::fs::read_to_string(own.join(name)).unwrap();
+    let (params, spec) = (kept("params.json"), kept("spec.json"));
+    let gone = json!({"refused": [{"path": ["plan"], "message": "is no file"}]});
+    let other = spec.replace("\"name\":\"worker\"", "\"name\":\"other\"");
+    for (name, was, now, why) in [
+        ("params.json", &params, &gone.to_string(), "refused"),
+        ("spec.json", &spec, &other, "worker"),
+    ] {
+        std::fs::write(own.join(name), now).unwrap();
+        for (method, given, code) in [("epic.start", &start, 409), ("flows.check", &asked, 400)] {
+            let said = client.call(method, given.clone());
+            assert_eq!(said["error"]["code"], code, "{method} {name}: {said}");
+            let told = said["error"]["message"].as_str().unwrap();
+            assert!(told.contains(why), "{method} {name}: {said}");
+        }
+        assert_eq!(recorded(&env), 0);
+        std::fs::write(own.join(name), was).unwrap();
+        client.does("flows.check", asked.clone());
+    }
 }
 
 /// What a process of a start writes down of itself as it starts: what it is, whose it is, and its

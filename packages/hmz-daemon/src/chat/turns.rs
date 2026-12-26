@@ -65,9 +65,9 @@ pub(super) fn ahead(unkept: &str, answered: &str) -> String {
     }
 }
 
-/// Whether a turn failed for a conversation that cannot be carried on.
+/// Whether a turn that no agent had failed for a conversation that cannot be carried on.
 fn is_uncarried(why: &Failure) -> bool {
-    why.kind == "SessionError"
+    why.kind == "SessionError" && !why.asked
 }
 
 /// The chat between the messages said to it, held from each to its answer.
@@ -487,7 +487,7 @@ impl Chat {
                 }
                 Err(why) if carrying && is_uncarried(&why) => {
                     // Only one that cannot be carried on is put down for a new one: a turn that
-                    // failed otherwise is said instead.
+                    // failed otherwise, or that an agent had, is said instead.
                     let (anew, stopped) = self.renews().await;
                     match anew {
                         Some(Ok(anew)) => {

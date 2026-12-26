@@ -2507,7 +2507,7 @@ class SessionBase(ABC):
         asked this account what it runs, and nothing asks again on its own: asking means
         starting a coding agent or reaching somebody's gateway, and neither is a thing to do
         while a sheet is being drawn or a turn is failing. So a catalogue a vendor has moved
-        under is wrong for as long as nobody chooses `check again`, and every id in it is
+        under is wrong for as long as nobody chooses `Refresh models`, and every id in it is
         refused the same way -- which is a wall of `403`s with no hint that Humanize's own
         list is the stale part. Found driving codex on a gateway whose catalogue had been
         taken from the CLI before the endpoint was ever asked: three ids it shipped with, none
@@ -2536,19 +2536,19 @@ class SessionBase(ABC):
         model = self._agent._config.model
         if not held:
             return (
-                'this account has not been checked for models; the "check again" '
+                'this account has not been checked for models; the "Refresh models" '
                 "button under its models checks it"
             )
         asked = f" (asked {when})" if when else ""
         if model in held:
             return (
                 f"the {len(held)} models this account was last offered{asked} still list "
-                'it, so that list is stale; the "check again" button under its models '
+                'it, so that list is stale; the "Refresh models" button under its models '
                 "checks again"
             )
         return (
             f"it is not among the {len(held)} models this account was last offered"
-            f'{asked}; the "check again" button under its models checks again, and '
+            f'{asked}; the "Refresh models" button under its models checks again, and '
             "lists what it can run"
         )
 

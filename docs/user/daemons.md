@@ -147,7 +147,7 @@ Run `/settings daemons`.
 
 | Action | What it does |
 | --- | --- |
-| `New daemon` | Opens a form with a `Name` and a `Mode`: `SSH config` (a host from your ssh config), `Custom` (host, user, port, identity file, proxy jump, options), or `Routes` (comma-separated routes in order, and a `Secret` for a `tcp` or `p2p` route, shown as bullets). |
+| `New daemon` | Opens a form with a `Name` and a `Mode`: `SSH Config` (a host from your ssh config), `Custom` (host, user, port, identity file, proxy jump, options), or `Routes` (comma-separated routes in order, and a `Secret` for a `tcp` or `p2p` route, shown as bullets). |
 | `Import…` | Adds hosts from your ssh config, with one toggle per host. |
 | `Batch apply…` | Copies this machine's `general`, `nous`, `runtimes`, and `backup` settings to the selected machines. |
 

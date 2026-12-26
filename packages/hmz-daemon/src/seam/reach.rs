@@ -21,6 +21,8 @@ use super::money::Counting;
 pub struct Driving {
     /// What the run calls it, or "" for a name of its own.
     pub name: String,
+    /// What whoever gave it knows it by, as `-a` spells that before it, or "" for its name.
+    pub role: String,
     /// Whether the harness's own memory across sessions is left on.
     pub memory: bool,
     /// What puts its fence up, or "" for what the settings choose.

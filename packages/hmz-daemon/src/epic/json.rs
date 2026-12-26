@@ -4,17 +4,20 @@
 //! read as those words, half a surrogate pair, which reads as U+FFFD, and a number too large for
 //! a float, which reads as an infinity. A decimal reads as the float nearest to it, always.
 
+mod reading;
+
 use hmz_wire::pyjson::{self, quoted};
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
+
+use reading::Reading;
+pub use reading::why_not;
 
 /// How deep a value may be nested: as deep as the stack of a thread of the daemon's holds.
 pub const DEEPEST: usize = 256;
 
 /// A value, or None for what is no JSON.
 pub fn loads(data: &[u8]) -> Option<Value> {
-    let mut reading = Reading::of(data)?;
-    let said = reading.value(0)?;
-    reading.ends().then_some(said)
+    Reading::of(data).ok()?.whole()
 }
 
 /// An object, or None for anything else.
@@ -27,7 +30,7 @@ pub fn object(data: &[u8]) -> Option<Map<String, Value>> {
 
 /// One member of an object, as the text it is written in: its last, where it is there twice.
 pub fn written<'a>(data: &'a [u8], name: &str) -> Option<&'a str> {
-    let mut reading = Reading::of(data)?;
+    let mut reading = Reading::of(data).ok()?;
     let mut found = None;
     reading.members(|reading, key| {
         let from = reading.at;
@@ -38,217 +41,6 @@ pub fn written<'a>(data: &'a [u8], name: &str) -> Option<&'a str> {
         Some(())
     })?;
     found
-}
-
-struct Reading<'a> {
-    text: &'a str,
-    at: usize,
-}
-
-impl<'a> Reading<'a> {
-    fn of(data: &'a [u8]) -> Option<Self> {
-        let text = std::str::from_utf8(data).ok()?;
-        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let mut reading = Self { text, at: 0 };
-        reading.spaces();
-        Some(reading)
-    }
-
-    fn next(&self) -> Option<u8> {
-        self.text.as_bytes().get(self.at).copied()
-    }
-
-    fn spaces(&mut self) {
-        while matches!(self.next(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-            self.at += 1;
-        }
-    }
-
-    fn ends(&mut self) -> bool {
-        self.spaces();
-        self.at == self.text.len()
-    }
-
-    fn takes(&mut self, word: &str) -> bool {
-        let there = self.text[self.at..].starts_with(word);
-        self.at += if there { word.len() } else { 0 };
-        there
-    }
-
-    fn value(&mut self, depth: usize) -> Option<Value> {
-        if depth > DEEPEST {
-            return None;
-        }
-        match self.next()? {
-            b'"' => self.string().map(Value::String),
-            b'{' => {
-                let mut said = Map::new();
-                self.members(|reading, key| {
-                    let value = reading.value(depth + 1)?;
-                    said.insert(key, value);
-                    Some(())
-                })?;
-                Some(Value::Object(said))
-            }
-            b'[' => self.items(depth).map(Value::Array),
-            _ => {
-                for (word, value) in [
-                    ("null", Value::Null),
-                    ("true", Value::Bool(true)),
-                    ("false", Value::Bool(false)),
-                    ("NaN", "NaN".into()),
-                    ("Infinity", "Infinity".into()),
-                    ("-Infinity", "-Infinity".into()),
-                ] {
-                    if self.takes(word) {
-                        return Some(value);
-                    }
-                }
-                self.number()
-            }
-        }
-    }
-
-    fn items(&mut self, depth: usize) -> Option<Vec<Value>> {
-        self.at += 1;
-        let mut said = Vec::new();
-        self.spaces();
-        if self.takes("]") {
-            return Some(said);
-        }
-        loop {
-            self.spaces();
-            said.push(self.value(depth + 1)?);
-            self.spaces();
-            if self.takes("]") {
-                return Some(said);
-            }
-            self.takes(",").then_some(())?;
-        }
-    }
-
-    /// Reads an object, `each` reading the value of every member as it is come to.
-    fn members(&mut self, mut each: impl FnMut(&mut Self, String) -> Option<()>) -> Option<()> {
-        self.takes("{").then_some(())?;
-        self.spaces();
-        if self.takes("}") {
-            return Some(());
-        }
-        loop {
-            self.spaces();
-            let key = self.string()?;
-            self.spaces();
-            self.takes(":").then_some(())?;
-            self.spaces();
-            each(self, key)?;
-            self.spaces();
-            if self.takes("}") {
-                return Some(());
-            }
-            self.takes(",").then_some(())?;
-        }
-    }
-
-    fn string(&mut self) -> Option<String> {
-        self.takes("\"").then_some(())?;
-        let mut said = String::new();
-        loop {
-            let rest = &self.text[self.at..];
-            let plain = rest.find(|one: char| one == '"' || one == '\\' || one < ' ')?;
-            said.push_str(&rest[..plain]);
-            self.at += plain + 1;
-            match rest.as_bytes()[plain] {
-                b'"' => return Some(said),
-                b'\\' => said.push(self.escaped()?),
-                _ => return None,
-            }
-        }
-    }
-
-    fn escaped(&mut self) -> Option<char> {
-        let one = self.next()?;
-        self.at += 1;
-        Some(match one {
-            b'"' | b'\\' | b'/' => one as char,
-            b'b' => '\u{8}',
-            b'f' => '\u{c}',
-            b'n' => '\n',
-            b'r' => '\r',
-            b't' => '\t',
-            b'u' => {
-                let unit = self.unit()?;
-                if (0xd800..0xdc00).contains(&unit) && self.text[self.at..].starts_with("\\u") {
-                    let back = self.at;
-                    self.at += 2;
-                    let low = self.unit()?;
-                    if (0xdc00..0xe000).contains(&low) {
-                        let whole = 0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00);
-                        return char::from_u32(whole);
-                    }
-                    self.at = back;
-                }
-                char::from_u32(unit).unwrap_or(char::REPLACEMENT_CHARACTER)
-            }
-            _ => return None,
-        })
-    }
-
-    fn unit(&mut self) -> Option<u32> {
-        let said = self.text.get(self.at..self.at + 4)?;
-        said.bytes()
-            .all(|one| one.is_ascii_hexdigit())
-            .then_some(())?;
-        self.at += 4;
-        u32::from_str_radix(said, 16).ok()
-    }
-
-    fn digits(&mut self) -> usize {
-        let from = self.at;
-        while self.next().is_some_and(|one| one.is_ascii_digit()) {
-            self.at += 1;
-        }
-        self.at - from
-    }
-
-    fn number(&mut self) -> Option<Value> {
-        let from = self.at;
-        self.takes("-");
-        if !self.takes("0") && self.digits() == 0 {
-            return None;
-        }
-        let mut whole = true;
-        let back = self.at;
-        if self.takes(".") {
-            if self.digits() == 0 {
-                self.at = back;
-            } else {
-                whole = false;
-            }
-        }
-        let back = self.at;
-        if self.takes("e") || self.takes("E") {
-            let _ = self.takes("+") || self.takes("-");
-            if self.digits() == 0 {
-                self.at = back;
-            } else {
-                whole = false;
-            }
-        }
-        let said = &self.text[from..self.at];
-        if whole {
-            if let Ok(one) = said.parse::<i64>() {
-                return Some(one.into());
-            }
-            if let Ok(one) = said.parse::<u64>() {
-                return Some(one.into());
-            }
-        }
-        let float: f64 = said.parse().ok()?;
-        Some(match Number::from_f64(float) {
-            Some(one) => Value::Number(one),
-            None => pyjson::repr(float).into(),
-        })
-    }
 }
 
 /// `bool(value)`.
@@ -425,6 +217,97 @@ mod tests {
         let nested = |deep: usize| format!("{}{}", "{\"a\":[".repeat(deep), "]}".repeat(deep));
         assert!(read(&nested(128)).is_some());
         assert_eq!(read(&nested(5000)), None);
+    }
+
+    /// In the words of Python 3.14.
+    #[test]
+    fn what_is_no_json_is_said_as_python_says_it() {
+        for (data, why) in [
+            (b"".as_slice(), "Expecting value: line 1 column 1 (char 0)"),
+            (b" \n ", "Expecting value: line 2 column 2 (char 3)"),
+            (
+                b"{",
+                "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
+            ),
+            (
+                b"[1,]",
+                "Illegal trailing comma before end of array: line 1 column 3 (char 2)",
+            ),
+            (
+                b"{\"a\":1 , }",
+                "Illegal trailing comma before end of object: line 1 column 8 (char 7)",
+            ),
+            (
+                b"[1 2]",
+                "Expecting ',' delimiter: line 1 column 4 (char 3)",
+            ),
+            (
+                b"{\"a\" 1}",
+                "Expecting ':' delimiter: line 1 column 6 (char 5)",
+            ),
+            (
+                b"{1: 2}",
+                "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
+            ),
+            (b"{\"a\":}", "Expecting value: line 1 column 6 (char 5)"),
+            (b"nul", "Expecting value: line 1 column 1 (char 0)"),
+            (b"01", "Extra data: line 1 column 2 (char 1)"),
+            (b"{}\n {}", "Extra data: line 2 column 2 (char 4)"),
+            (
+                b"\"\xc3\xa9\n\"",
+                "Invalid control character at: line 1 column 3 (char 2)",
+            ),
+            (
+                b"{\"a\": \"b",
+                "Unterminated string starting at: line 1 column 7 (char 6)",
+            ),
+            (
+                b"\"a\\",
+                "Unterminated string starting at: line 1 column 1 (char 0)",
+            ),
+            (b"\"a\\x\"", "Invalid \\escape: line 1 column 3 (char 2)"),
+            (
+                b"\"\\u12g4\"",
+                "Invalid \\uXXXX escape: line 1 column 3 (char 2)",
+            ),
+            (
+                b"\"\\u1234",
+                "Invalid \\uXXXX escape: line 1 column 3 (char 2)",
+            ),
+            (
+                b"\"\\ud83d\\ude0\"",
+                "Invalid \\uXXXX escape: line 1 column 9 (char 8)",
+            ),
+            (
+                b"{\n \"\xc3\xa9\": 1,\n \"b\": ?\n}",
+                "Expecting value: line 3 column 7 (char 17)",
+            ),
+            (
+                b"\xef\xbb\xbf\"\xff\"",
+                "'utf-8' codec can't decode byte 0xff in position 1: invalid start byte",
+            ),
+            (
+                b"\"\xe2\x82\"",
+                "'utf-8' codec can't decode bytes in position 1-2: invalid continuation byte",
+            ),
+            (
+                b"\"\xe2\x82",
+                "'utf-8' codec can't decode bytes in position 1-2: unexpected end of data",
+            ),
+            (
+                b"\"\xc3",
+                "'utf-8' codec can't decode byte 0xc3 in position 1: unexpected end of data",
+            ),
+            (
+                b"\"\xed \"",
+                "'utf-8' codec can't decode byte 0xed in position 1: invalid continuation byte",
+            ),
+        ] {
+            assert_eq!(loads(data), None, "{why}");
+            assert_eq!(why_not(data), why);
+        }
+        let nested = "[".repeat(5000);
+        assert_eq!(why_not(nested.as_bytes()), "it is nested too deep");
     }
 
     #[test]

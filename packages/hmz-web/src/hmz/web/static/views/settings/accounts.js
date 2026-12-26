@@ -6,7 +6,7 @@
 import { ago, empty, fill, h, iconButton, problem } from '../../dom.js'
 import { pieces, t } from '../../i18n.js'
 import { closed, opened, place } from '../../layers.js'
-import { harnessName } from '../../names.js'
+import { harnessName, naming } from '../../names.js'
 import { menuButton, menuOn, toast } from '../../ui.js'
 import { signSaid } from './signin.js'
 
@@ -44,7 +44,7 @@ export function draw(holder, query, parts, scope) {
    */
   const more = (one, button) => [
     { label: t('Refresh models'), glyph: 'resume', act: () => doing(t('Asking…'), 'accounts.models', { cli: one.cli, name: one.name }, t('Models refreshed')) },
-    ...one.serves.map((cli) => ({ label: t('Copy to {name}', { name: harnessName(cli) }), glyph: 'copy', act: () => doing(t('Copying…'), 'accounts.copy', { cli: one.cli, name: one.name, into: cli }, t('Copied to {name}', { name: harnessName(cli) })) })),
+    ...one.serves.map((cli) => ({ label: naming(h('span'), (el) => fill(el, t('Copy to {name}', { name: harnessName(cli) }))), glyph: 'copy', act: () => doing(t('Copying…'), 'accounts.copy', { cli: one.cli, name: one.name, into: cli }, t('Copied to {name}', { name: harnessName(cli) })) })),
     one.name ? '-' : null,
     one.name ? { label: t('Remove'), glyph: 'trash', danger: true, act: () => removing(one, button) } : null,
   ]
@@ -86,7 +86,7 @@ export function draw(holder, query, parts, scope) {
       const row = h(
         'tr',
         { 'data-hmz': 'account' },
-        h('td', { title: one.cli }, harnessName(one.cli)),
+        naming(h('td', { title: one.cli }), (el) => fill(el, harnessName(one.cli))),
         h('td', {}, h('b', {}, one.name || t('Local')), h('div', { class: 'dim' }, one.name ? t('made by {way}', { way: one.way }) : t('signed in outside Humanize'))),
         h('td', { 'data-label': t('Sets') }, one.sets.length ? h('div', { class: 'row' }, one.sets.map((name) => h('span', { class: 'chip mono' }, name))) : h('span', { class: 'dim' }, t('nothing'))),
         h('td', { 'data-label': t('Models') }, one.models.length ? h('span', { title: one.models.join('\n') }, t('{n} models', { n: one.models.length })) : h('span', { class: 'dim' }, t('None')), one.asked ? h('div', { class: 'dim' }, t('asked {when}', { when: ago(one.asked) })) : null),
@@ -169,7 +169,7 @@ export function draw(holder, query, parts, scope) {
   }
 
   function drawMaking() {
-    const cli = h('select', { 'aria-label': t('CLI'), id: 'account-cli' }, data.backends.map((one) => h('option', { value: one.cli }, harnessName(one.cli))))
+    const cli = h('select', { 'aria-label': t('CLI'), id: 'account-cli' }, data.backends.map((one) => naming(h('option', { value: one.cli }), (el) => fill(el, harnessName(one.cli)))))
     const way = h('select', { 'aria-label': t('Sign-in method'), id: 'account-way' })
     const name = h('input', { type: 'text', id: 'account-name', placeholder: 'work', required: true, autocomplete: 'off' })
     const about = h('p', { class: 'hint' })
