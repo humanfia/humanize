@@ -81,7 +81,9 @@ impl Reaches {
             let Ok(Some(line)) = line else { return };
             let cancelled = CancellationToken::new();
             let _gone = cancelled.clone().drop_guard();
-            let answers = lock(&self.answers).clone().unwrap();
+            let Some(answers) = lock(&self.answers).clone() else {
+                return;
+            };
             let asked = Asked {
                 of: "f1".into(),
                 kind: "flow".into(),

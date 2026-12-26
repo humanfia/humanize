@@ -81,10 +81,8 @@ async fn a_worker_that_does_not_answer_is_ended() {
         tokio::spawn(async move { declaring.describe(&flow).await })
     };
     let hangs = || {
-        let wire = Wire::default().answers("flow.describe", |_| {
-            std::thread::sleep(Duration::from_millis(500));
-            Ok(json!({}))
-        });
+        // It takes the question, and says nothing more.
+        let wire = Wire::default();
         let at = flow.at.clone();
         let served = wire.clone();
         tokio::spawn(async move { served.serves(&at).await });
@@ -103,6 +101,7 @@ async fn a_worker_that_does_not_answer_is_ended() {
     let asked = asking();
     hangs().takes("flow.describe").await;
     bench.passes(301).await;
+    bench.passes(21).await;
     let why = tokio::time::timeout(Duration::from_secs(20), asked).await;
     let why = why.unwrap().unwrap().unwrap_err();
     assert_eq!(

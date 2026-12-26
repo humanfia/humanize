@@ -20,14 +20,12 @@ use tokio::sync::{Notify, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::failing::fault;
-use super::rpc::{Request, read, refusal};
+use super::rpc::{AROUND, Request, answer, dumps, read, refusal};
 use crate::seam::Failure;
 use crate::session::lock;
 
 /// The most bytes of blobs kept for one worker at once.
 const KEPT: u64 = 1 << 30;
-/// What of a line is left to what goes around a call, a result or an error.
-const AROUND: usize = 1024;
 
 /// What carries out what a worker asks.
 #[async_trait]
@@ -84,10 +82,6 @@ pub struct Talk {
 pub struct Waiting {
     pub id: String,
     answer: oneshot::Receiver<Result<Value, Fault>>,
-}
-
-fn dumps(value: &Value) -> String {
-    value.to_string()
 }
 
 /// Lets a call the worker made be asked no more, however its carrying out ends.
@@ -300,12 +294,12 @@ impl Talk {
             let mut state = lock(&self.state);
             if state.given_up.remove(&id) || matches!(*self.fate.borrow(), Fate::Gone(_)) {
                 drop(state);
-                return Some(self.line(&id, &method, Err(Fault::cancelled())));
+                return Some(answer(&self.blobs, &id, &method, Err(Fault::cancelled())));
             }
             if state.working.contains_key(&id) {
                 drop(state);
                 let why = "A call with this id is under way.";
-                return Some(self.line(&id, &method, Err(bad(why))));
+                return Some(answer(&self.blobs, &id, &method, Err(bad(why))));
             }
             state.working.insert(id.clone(), given_up.clone());
         }
@@ -315,7 +309,7 @@ impl Talk {
             said = self.carries(&id, &method, params, (speaker, dispatch)) => said,
             () = given_up.cancelled() => Err(Fault::cancelled()),
         };
-        Some(self.line(&id, &method, answered))
+        Some(answer(&self.blobs, &id, &method, answered))
     }
 
     /// A connection closed: the worker is gone where it is the one it takes its calls over.
@@ -473,38 +467,6 @@ impl Talk {
         let said: WorkerDoneParams = read(params)?;
         self.answers(Some(&id), said.outcome.map_err(Fault::from));
         Ok(json!({}))
-    }
-
-    /// An answer as its line.
-    fn line(&self, id: &RequestId, method: &str, answered: Result<Value, Fault>) -> Vec<u8> {
-        let id = json!(id);
-        let room = (line::longest::FLOW - AROUND).saturating_sub(line::size(&id));
-        let answered = answered.and_then(|mut result| {
-            self.blobs
-                .fit(&mut result, Contract::flow().result(method), room, dumps);
-            if line::size(&result) > room {
-                let why = format!("What {method} answers is too long for a line.");
-                return Err(ErrorKind::TooLarge.fault(why));
-            }
-            Ok(result)
-        });
-        let mut why = match answered {
-            Ok(result) => {
-                let said = json!({"jsonrpc": "2.0", "id": id, "result": result});
-                return line::encode(&said, line::longest::FLOW).unwrap_or_default();
-            }
-            Err(why) => why,
-        };
-        if why.kind().is_empty() {
-            why = why.with("kind", "InternalError".into());
-        }
-        if let Some(data) = &mut why.data {
-            // A message is at most 8192 characters, which are four times the bytes and, each a
-            // control character, twelve times those.
-            let room = room.saturating_sub(line::size(&json!(why.message)));
-            self.blobs.fit(data, Contract::flow().error(), room, dumps);
-        }
-        refusal(&id, &why)
     }
 }
 

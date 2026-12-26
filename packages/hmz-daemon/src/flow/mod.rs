@@ -27,6 +27,7 @@ mod scan;
 mod sessions;
 mod skills;
 mod socket;
+mod spending;
 mod starting;
 mod talk;
 mod tools;

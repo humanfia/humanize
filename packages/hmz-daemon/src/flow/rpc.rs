@@ -1,11 +1,20 @@
 //! What one line of the callback socket holds: a call as it is read, and an error as it is written.
 
+use hmz_wire::blob::Blobs;
 use hmz_wire::fault::code;
 use hmz_wire::flow::{ErrorKind, RequestId};
+use hmz_wire::shape::Contract;
 use hmz_wire::{Fault, line};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+
+/// What of a line is left to what goes around a call, a result or an error.
+pub const AROUND: usize = 1024;
+
+pub fn dumps(value: &Value) -> String {
+    value.to_string()
+}
 
 /// Reads what a method takes.
 pub fn read<T: DeserializeOwned>(params: Value) -> Result<T, Fault> {
@@ -25,6 +34,42 @@ pub fn refusal(id: &Value, why: &Fault) -> Vec<u8> {
         let said = json!({"jsonrpc": "2.0", "id": null, "error": short.to_json()});
         line::encode(&said, line::longest::FLOW).unwrap_or_default()
     })
+}
+
+/// An answer as its line.
+pub fn answer(
+    blobs: &Blobs,
+    id: &RequestId,
+    method: &str,
+    answered: Result<Value, Fault>,
+) -> Vec<u8> {
+    let id = json!(id);
+    let room = (line::longest::FLOW - AROUND).saturating_sub(line::size(&id));
+    let answered = answered.and_then(|mut result| {
+        blobs.fit(&mut result, Contract::flow().result(method), room, dumps);
+        if line::size(&result) > room {
+            let why = format!("What {method} answers is too long for a line.");
+            return Err(ErrorKind::TooLarge.fault(why));
+        }
+        Ok(result)
+    });
+    let mut why = match answered {
+        Ok(result) => {
+            let said = json!({"jsonrpc": "2.0", "id": id, "result": result});
+            return line::encode(&said, line::longest::FLOW).unwrap_or_default();
+        }
+        Err(why) => why,
+    };
+    if why.kind().is_empty() {
+        why = why.with("kind", "InternalError".into());
+    }
+    if let Some(data) = &mut why.data {
+        // A message is at most 8192 characters, which are four times the bytes and, each a
+        // control character, twelve times those.
+        let room = room.saturating_sub(line::size(&json!(why.message)));
+        blobs.fit(data, Contract::flow().error(), room, dumps);
+    }
+    refusal(&id, &why)
 }
 
 /// What a line too long to be read is answered with, before its connection closes.
