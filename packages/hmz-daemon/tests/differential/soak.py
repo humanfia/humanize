@@ -288,7 +288,7 @@ def verses(on: Side, client: Session, n: int) -> None:
     client.call("flowverses.fetch", name="theirs")
     client.call("flowverses.install", flow="@theirs/inner")
     client.call("flows.list", workspace=str(on.project))
-    client.call("flows.get", workspace=str(on.project), flow="./works:works")
+    client.call("flows.get", workspace=str(on.project), name="./works:works")
     client.call("flowverses.uninstall", flow="@theirs/inner")
     client.call("flowverses.remove", name="theirs")
 
@@ -338,7 +338,9 @@ def clients(on: Side, client: Session, n: int) -> None:
     where = str(on.project)
     for _ in range(6):
         one = on.session("comes and goes")
-        epic.attached(one, where, slot=f"exec:{n:04x}d")
+        # Refused where its host went between two of them, as one with nobody and nothing to do does.
+        if "sub" in one.call("epic.attach", workspace=where, slot=f"exec:{n:04x}d"):
+            one.until(lambda told: told["type"] == "live")
         one.call("notices.subscribe")
         leaves(one)
     for _ in range(6):
@@ -562,9 +564,9 @@ class Page:
     """A page that is left open: it follows the workspace, and takes in all it is told."""
 
     def __init__(self, on: Side) -> None:
-        self._on = on.session("page", kind="web")
-        epic.attached(self._on, str(on.project))
-        self._on.call("notices.subscribe")
+        self.session = on.session("page", kind="web")
+        epic.attached(self.session, str(on.project))
+        self.session.call("notices.subscribe")
         self._over = False
         self._reads = threading.Thread(target=self._takes, daemon=True)
         self._reads.start()
@@ -572,15 +574,15 @@ class Page:
     def _takes(self) -> None:
         while not self._over:
             with contextlib.suppress(TimeoutError, OSError, ValueError):
-                if self._on._socket.recv(1 << 16) == b"":  # noqa: SLF001
+                if self.session._socket.recv(1 << 16) == b"":  # noqa: SLF001
                     return
 
     def close(self) -> None:
         self._over = True
         with contextlib.suppress(OSError):
-            self._on._socket.shutdown(socket.SHUT_RDWR)  # noqa: SLF001
+            self.session._socket.shutdown(socket.SHUT_RDWR)  # noqa: SLF001
         self._reads.join()
-        leaves(self._on)
+        leaves(self.session)
 
 
 def lays(on: Side) -> None:
@@ -680,7 +682,11 @@ def soak(on: Side, asked: argparse.Namespace) -> int:
         for _ in pool.map(goes, AT_ONCE):
             pass
         on.kept.clear()
-        # What a case keeps is let go of, so that this grows with nothing.
+        # What a case keeps is let go of, so that this grows with nothing, and what a step that
+        # failed left open is closed.
+        for one in on._sessions:  # noqa: SLF001
+            if one is not client and one is not page.session and not one.closed:
+                leaves(one)
         on._sessions[:] = [one for one in on._sessions if not one.closed]  # noqa: SLF001
         client.call("chat.say", workspace=str(on.project), slot=slot, text=f"round {n}")
         client.until(chat.listens)
