@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
+use hmz_wire::flow::Num;
 use hmz_wire::harness::Usage as Tokens;
 use serde_json::{Map, Value, json};
 
@@ -154,7 +155,7 @@ impl Bill {
                 "model": model,
                 "tokens": spent.tokens,
                 "rate": tenths(spent.rate),
-                "dollars": spent.dollars.map(finite),
+                "dollars": spent.dollars.map(Num),
                 "money": spent.dollars.map_or(String::new(), |one| spelled(one, true)),
                 "kinds": kinds,
             })
@@ -195,15 +196,6 @@ impl Bill {
         }
         let rate = spent().fold(0.0, |all, one| all + one.rate);
         vec![kinds, format!("{costing}{rate:.0} out/s")]
-    }
-}
-
-/// A sum of money as every message says one.
-fn finite(dollars: f64) -> Value {
-    if dollars.is_finite() {
-        json!(dollars)
-    } else {
-        json!("Infinity")
     }
 }
 
