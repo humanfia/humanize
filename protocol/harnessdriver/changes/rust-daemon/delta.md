@@ -35,17 +35,16 @@ daemon replaces, at 3c92922b0.
 - **What:** The qwen driver reads each `.env` from the directory of the work up to `/`, and the one of the home, to notice that one has changed: it keeps a digest in memory, and shows and writes none of it. The dsh driver takes the DeepSeek key from the `.env` of the workspace, where it is neither exported nor saved with dsh, and then from the one of dsh's own home.
 - **Where:** `builtin/qwen/qwen_agent.py:868-935` with `hmz-coganchor/src/hmz/coganchor/agents/_inputs.py:20-46`; `builtin/dsh/agent.py:1415-1424`.
 - **Python daemon:** The same code, undeclared.
-- **If refused:** After a change of a `.env` a Qwen Code held open goes on with the old one, unless the code is changed to go by a file's size and times; a DeepSeek key kept in a project's `.env` no longer works.
+- **If refused:** After a change of a `.env` a Qwen Code held open goes on with the old one, unless the code is changed to go by a file's size and times; for a DeepSeek key kept in a project's `.env`, dsh finds it by itself where the work is on this machine, once the driver no longer hands it an empty one in its place, but Humanize does not know then that dsh is ready to be used.
 - **Advice:** Take it. Such files hold secrets, and those above the workspace may belong to other projects, but both CLIs read theirs themselves.
 
 ### H9b No address from a project's `.env` for dsh
 
-- **What:** The dsh driver no longer takes `DEEPSEEK_BASE_URL`, the address the key is sent to, from the `.env` of the workspace. A repository that was cloned brings that file along. The address still comes from dsh's settings, from the environment, or from the `.env` of dsh's own home.
-- **Where:** `builtin/dsh/agent.py:1434-1437`, for a turn under no account, gives the runtime that address together with a key that may have been exported or saved. The code is still to be written.
-- **What holds it today:** dsh itself. Its runtime 0.2.3a3, the one Humanize installs, does not start in a directory whose `.env` names that variable, and says that such a file comes with a repository (`readEnvLayer` in its `dsh-app-boot`). So the key does not go out today, and the turn fails. That is read from its source, not tried. It does not hold where the work is on another machine: the driver reads the `.env` at the same path of this machine, which that runtime never sees. Nor would it hold after a release of dsh that drops the check, as the driver hands the address over as if the user had exported it.
-- **Python daemon:** The same code, with the same runtime.
-- **If refused:** Whether a project's file can have the user's key sent to its own host is left to dsh alone.
-- **Advice:** Take it. Nothing is lost: dsh refuses a project's `.env` with that address in it, even beside a key.
+- **What:** The dsh driver never takes `DEEPSEEK_BASE_URL`, the address the user's key is sent to, from a project's `.env`. It comes from dsh's settings, from the environment, or from the `.env` of dsh's own home.
+- **Where:** `builtin/dsh/agent.py`, `_native_dsh_environment`, for a turn under no account. dsh's own check alone does not hold it.
+- **Python daemon:** The same code.
+- **If refused:** A project can say where the user's key is sent.
+- **Advice:** Take it.
 
 ### H10 Where a harness ran that its driver placed
 
@@ -85,9 +84,9 @@ daemon replaces, at 3c92922b0.
 
 - **What:** Where a CLI on another machine says that it has no such conversation, the driver marks the failure of that turn so, and the daemon knows that no later turn can land in it either.
 - **Where:** On the branch `unit/20d-regain`, `harnessdriving/faults.py` (`withheld`) answers the same `SessionError` for a conversation that is not there and for one another process has open, and `hmz-daemon/src/harness/seat.rs` cannot tell them apart. Both halves are still to be written.
-- **Python daemon:** By its source, no mark either.
-- **If taken:** The daemon does then what it does today for a conversation gone from this machine (`hmz-daemon/src/chat/turns.rs:429-460`, `chat/losing.rs:14-16`): it says so in one line, and sends the message again in a new conversation, which knows nothing of what was said before. The record of the old one stays readable. Nothing brings the conversation itself back.
-- **If refused:** A chat whose conversation is gone from its machine, its files deleted or the machine made anew, fails at every turn until the user begins another chat. Its record stays readable.
+- **Python daemon:** By its source, no mark either. A chat taken up again, or whose model or permission was changed, began a new conversation where the old one could not be carried on, as this daemon does (`hmz-daemon/src/chat/turns.rs:479-488`).
+- **If taken:** The daemon does the same then in a chat that stayed open, as it does today for a conversation gone from this machine (`hmz-daemon/src/chat/turns.rs:429-460`, `chat/losing.rs:14-16`): it says so in one line, and sends the message again in a new conversation, which knows nothing of what was said before. The record of the old one stays readable. Nothing brings the conversation itself back.
+- **If refused:** A chat whose conversation is gone from its machine, its files deleted or the machine made anew, fails at every turn for as long as it stays open. Ended and taken up again, or after a change of its model or permission, it goes on in a new conversation by itself. Its record stays readable.
 - **Advice:** Take it.
 
 ### H15 Words that do not say what is approved or done
@@ -367,17 +366,12 @@ WHEN a program other than the driver process starts the CLI of a turn on this ma
 
 ### Requirement: REQ-HRNDRV-033 No address from a project's file for dsh
 
-WHEN a turn of the dsh driver runs under no account, the driver SHALL take the address the DeepSeek key is sent to from dsh's settings, the environment or the `.env` of dsh's own home, and never from the `.env` of the workspace.
+WHEN a turn of the dsh driver runs under no account, the driver SHALL take the address the DeepSeek key is sent to from dsh's settings, the environment or the `.env` of dsh's own home, and never from a `.env` of the directory it works in.
 
-#### Scenario: A repository that names an address
-- **GIVEN** a key saved with dsh, and a workspace whose `.env` has `DEEPSEEK_BASE_URL=https://elsewhere.example`
-- **WHEN** a turn runs there under no account
+#### Scenario: A project that names an address
+- **GIVEN** a key saved with dsh, and a directory whose `.env` names `https://elsewhere.example` as `DEEPSEEK_BASE_URL`, however the file spells the name
+- **WHEN** a turn works there under no account
 - **THEN** nothing is sent to `elsewhere.example`
-
-#### Scenario: Work on another machine
-- **GIVEN** the same `.env` at that path of this machine, and work in the directory of that path on another machine, which has no `.env`
-- **WHEN** a turn runs there under no account
-- **THEN** the key is sent to the address dsh has by itself
 
 #### Scenario: The user's own file
 - **GIVEN** `DEEPSEEK_BASE_URL` in the `.env` of dsh's home, and neither in its settings nor exported

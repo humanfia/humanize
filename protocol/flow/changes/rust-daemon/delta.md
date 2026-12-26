@@ -22,7 +22,7 @@ daemon replaces, at 3c92922b0.
 
 ### F6 A fenced session where the machine cannot fence
 
-- **What:** With `harness_env=None`, a session held to a permission is refused with `HarnessSandboxed` where the runtime of its env says that its machines cannot fence. REQ-FLOW-004 has its harness run on this machine instead.
+- **What:** With `harness_env=None`, a session held to a permission is refused with `HarnessSandboxed` where the runtime of its env says that its machines cannot fence. REQ-FLOW-004 and `Agent.run` in the stubs of `hmz.flows` have its harness run on this machine instead.
 - **Where:** `hmz-drivers/src/hmz/drivers/harnessdriving/landing.py:78-80`. Everything else REQ-FLOW-004 names still goes to this machine: a CLI that is not installed there, a hook that needs it here, and a fence that is found not to hold there though the runtime does not say so. `protocol/daemon/openrpc.json`, `epic.start`, already says that such a session is refused, so two documents contradict each other.
 - **Python daemon:** The same: it refused, with the same words.
 - **To choose:** With the harness on this machine, the commands of the agent still run on the other one, and nothing there holds them to the permission. So either such a session is refused, or it runs with less protection than the flow asked for.
@@ -44,6 +44,31 @@ daemon replaces, at 3c92922b0.
 ```diff
 -"description": "A command run once in the flow's directory when it is installed."
 +"description": "A command run once in the flow's directory when it is installed, in the copy to be installed, which is moved into place after it: nothing it leaves may name the directory it ran in."
+```
+
+F6, `sdk/hmz/flows/__init__.pyi`, `Agent.run`:
+
+```diff
+-        when the harness CLI is installed and fenceable and hook-compatible there, else
+-        falls back to the default local harness env); `harness_env=work_env` forces
++        when the harness CLI is installed and fenceable and hook-compatible there, else
++        falls back to the default local harness env; a session held to a permission is
++        refused with `HarnessSandboxed` where the runtime of `work_env` says that its
++        machines cannot fence); `harness_env=work_env` forces
+```
+
+D19 of the daemon's proposals, to be taken with it, the same file, `Agent`:
+
+```diff
+-    or a git URL (holding `#` or `://`): `<url>#<skill>` selects one skill of the
+-    repository's `skills/`, `<url>` all of them; the flow's own skill wins a name
+-    clash. Skills are resolved before the role's first turn, missing ones raising
++    or a git URL (holding `#` or `://`): `<url>#<skill>` selects one skill of the
++    repository's `skills/`, `<url>` all of them; the flow's own skill wins a name
++    clash. The repository is one reached over `https` or `ssh`, `<user>@<host>:<path>`
++    included, or a path or `file` URL on the daemon's machine; a flow that names one by
++    any other scheme is refused as it is installed or started. Skills are resolved
++    before the role's first turn, missing ones raising
 ```
 
 ## Outbound Effects Diff

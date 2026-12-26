@@ -52,7 +52,7 @@ daemon replaces, at 3c92922b0.
 - **Where:** `hmz-coganchor/src/net/psk.rs:152-164`. The connector does the same (`hmz-connector/src/net/psk.rs:152`) and its manifest says so; coganchor's names neither the variable nor the file.
 - **Python daemon:** The same.
 - **To choose:** Whoever has that file and can record the connection can read what went over it, sign-ins among it. Browsers and other programs go by the same variable, so it may be set for one of those and forgotten.
-- **If refused:** It is taken out of coganchor, and such a connection can no longer be looked into.
+- **If refused:** It is taken out of coganchor, and its connections between machines can no longer be looked into. The connector keeps it, for the connection of a device of the user's to the daemon: that is in what is approved.
 - **Advice:** Take it. Nothing is written unless the user sets the variable, and the connector does the same.
 
 ### C6 What a harness saved is put back into its real home
@@ -94,6 +94,70 @@ C7, `openrpc.json`, `info.description`:
 ```diff
 -`cache` and `mirrors` are absolute directories there holding coganchor and the mirrors, by default `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` and `.../hmz-mirrors` as the far side expands them; `owned=1` refuses directories that are not the far side's user's alone;
 +`cache` is an absolute directory there holding coganchor, by default `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` as the far side expands it; `mirrors`, an absolute directory, is taken and has no effect; `owned=1` refuses a `cache` that is not the far side's user's alone;
+```
+
+C3, `coganchor.1.scd`, *controller*:
+
+```diff
+-one control channel to each shared anchor and cog it reaches (one
+-*attach anchor* or *attach cog* process each), carrying every turn and
++one control channel to each shared anchor, each shared cog and, for
++flows, each shared node it reaches (one *attach anchor*, *attach cog* or
++*attach node* process each), carrying every turn and
+```
+
+C3, `coganchor.1.scd`, *attach node*:
+
+```diff
+-*harness*, and optionally *flow* capabilities concurrently over one
+-shared control channel per *(machine_id, uid)*. Under *--cap flow*, the
++*harness*, and optionally *flow* capabilities to any number of control
++channels at once. Under *--cap flow*, the
+```
+
+C3, `control.openrpc.json`, the description of `node.configure`:
+
+```diff
+-one control channel serves `work` (`scope.open`, `fs.*`, `exec.*`, `tunnel.*`), `harness` (`turn.*`, `state.*`), and `flow` (`flow.*`) concurrently.
++one control channel can serve `work` (`scope.open`, `fs.*`, `exec.*`, `tunnel.*`), `harness` (`turn.*`, `state.*`), and `flow` (`flow.*`) concurrently; the controller keeps one for each of the three.
+```
+
+C3, `openrpc.json`, the description of `flows.start`:
+
+```diff
+-Routes `flow.start` over the pooled unified `node` control channel for `(machine_id, uid)` of `target`
++Routes `flow.start` over the pooled `node` control channel for the flows of `(machine_id, uid)` of `target`
+```
+
+C4, `coganchor.1.scd`, *attach node*:
+
+```diff
+-where no node comes to listen within 30 seconds or one cannot be started.
++where no node comes to listen within 30 seconds, one cannot be started, or
++the one that listens lacks a capability *--cap* asks for, which it names.
+```
+
+C5, `coganchor.1.scd`, ENVIRONMENT:
+
+```diff
++*SSLKEYLOGFILE*
++	The file the TLS secrets of each connection between machines are
++	appended to, where it is set.
++
+```
+
+C8, `openrpc.json`, the summary of `flows.grant_scope`:
+
+```diff
+-Grant a running flow worker scoped data-plane access to an open Env (anchor handle) on NodeWork.
++Note an open Env (anchor handle) on NodeWork as granted to a running flow worker, and hold an edge to it.
+```
+
+C8, `control.openrpc.json`, the summary of `flow.grant_scope`:
+
+```diff
+-Bind a controller-brokered NodeFlow-to-NodeWork data edge and scope to a running flow worker.
++Note a controller-brokered NodeFlow-to-NodeWork data edge and scope as granted to a running flow worker.
 ```
 
 C8, `openrpc.json`, the description of `flows.grant_scope`:

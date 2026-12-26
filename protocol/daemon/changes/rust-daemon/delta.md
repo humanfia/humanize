@@ -8,7 +8,7 @@ daemon replaces, at 3c92922b0.
 ## Compatibility
 
 - **Level:** `additive`
-- **Migration:** None for a client but D19's: a skill a flow names by `http://` or `git://` is to be named by `https://` or `ssh://` before that flow is installed again. `info.version` stays 4.16.0: the last release has 4.14.0, so 4.16.0 is still to be released and takes these in.
+- **Migration:** None for a client but D19's: a skill a flow names by `http://` or `git://` is to be named by `https://` or `ssh://` before that flow is installed again or, where it is not installed but lies in a project's `.hmz/flows/` or among the user's own, before it is started. `info.version` stays 4.16.0: the last release has 4.14.0, so 4.16.0 is still to be released and takes these in.
 
 ## Proposals
 
@@ -31,10 +31,10 @@ daemon replaces, at 3c92922b0.
 ### D19 Skills of a repository a flow names
 
 - **What:** A role may name a skill, or all skills, of a repository. The daemon fetches it from any host, as the flow is installed, or, for a flow that is not installed, as an epic of it starts. It is held to what REQ-DAEMON-047 has for flows and drivers: `https`, `ssh` or `file`. `git@host:path` is `ssh`, and a path is `file`, a repository on this machine. Any other scheme is refused, `http` and `git` among them. A flow installed already keeps its skills and starts as before: they were put into it when it was installed, and nothing is fetched.
-- **Where:** `hmz-daemon/src/catalog/skills/mod.rs:138-148` (installing) and `hmz-daemon/src/flow/skills.rs:174-206` (starting) hand what is written to `git clone`, whatever its scheme; `flow/skills.rs:110-117` takes the skills of an installed flow from the flow. `effects.yaml` lists `https://github.com:443/{owner}/{repo}` for skills and nothing else; `docs/builder/skills.md` promises any git URL. The refusal is still to be written.
+- **Where:** `hmz-daemon/src/catalog/skills/mod.rs:138-148` (installing) and `hmz-daemon/src/flow/skills.rs:174-206` (starting) hand what is written to `git clone`, whatever its scheme; `flow/skills.rs:110-117` takes the skills of an installed flow from the flow. `effects.yaml` lists `https://github.com:443/{owner}/{repo}` for skills and nothing else; `docs/builder/skills.md` promises any git URL, as the stubs of `hmz.flows` do, whose change is in `protocol/flow`'s delta. The refusal is still to be written.
 - **Python daemon:** It took every scheme `git` takes, and put them into an installed flow as well.
 - **If refused:** The code is to be held to what the contract allows today, skills of github.com over `https`: those on a company's own server, in a private repository reached over `ssh`, or in a repository on this machine cannot be used any more.
-- **Advice:** Take it. A skill tells an agent what to do and may hold programs the agent runs, so it is to come as protected as a flow. A flow that names a skill by `http://` or `git://` can then not be installed, or brought to a new version, until its author changes the URL.
+- **Advice:** Take it. A skill tells an agent what to do and may hold programs the agent runs, so it is to come as protected as a flow. A flow that names a skill by `http://` or `git://` can then not be installed, or brought to a new version, until its author changes the URL; and one that is not installed, but lies in a project's `.hmz/flows/` or among the user's own flows, no longer starts until then.
 
 ### D20 Proxy variables in small letters
 
@@ -75,7 +75,7 @@ daemon replaces, at 3c92922b0.
 ### D24 The sign-in `git` already has
 
 - **What:** `git` is handed the variables by which it, and the helpers its user set up for it, find a sign-in that was saved: where the desktop's keyring answers, where `gh`, `gpg` and `pass` keep theirs, a program to ask, a token of GitHub's, and settings of git's own given by variables. That holds for every repository the user named: backups, flows, drivers and flowverses. A backup's commits also bear the name the user gave by `GIT_AUTHOR_*` and `GIT_COMMITTER_*`.
-- **For a skill a flow names:** Less, as the flow's author chose that repository and not the user. It gets what leads a helper to a sign-in kept for that host, and GitHub's tokens only where the repository is GitHub's. It does not get what answers whatever host asks: a program to ask (`GIT_ASKPASS`, `SSH_ASKPASS`), a token for any server other than github.com (`GH_ENTERPRISE_TOKEN`), settings given by `GIT_CONFIG_COUNT`, which may hold a header with a password.
+- **For a skill a flow names:** Less, as the flow's author chose that repository and not the user. It gets what leads a helper to a sign-in kept for that host, and GitHub's tokens only where the repository is GitHub's. It does not get what answers whatever host asks: a program to ask (`GIT_ASKPASS`, `SSH_ASKPASS`), a token for any server other than github.com (`GH_ENTERPRISE_TOKEN`), settings given by `GIT_CONFIG_COUNT`, which may hold a header with a password. A program to ask that git's configuration names (`core.askPass`) is put out of use for it as well, by `-c core.askPass=`. What else that configuration says still counts: a credential helper, and one set up for every host answers for every host; and a header set for every host (`http.extraHeader`).
 - **Where:** `hmz-daemon/src/catalog/git.rs:25-35`, the closed list, has none of them. Flows, drivers and flowverses are fetched by it already. `hmz-daemon/src/store/running.rs` still hands a backup's `git` everything, against what is approved; the branch `unit/16e-git` mends that, and waits for this proposal. The code of the proposal is still to be written.
 - **Python daemon:** It handed `git` its whole environment, for skills too.
 - **What is not in it:** `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` are as many as `GIT_CONFIG_COUNT` says, which `effects.yaml` can only have as a pattern. `GH_HOST` does nothing here: `gh` goes by the host git asks about. Left out, though the old daemon handed them over, are `GCM_*` (Git Credential Manager), `GIT_LFS_*` and `AWS_*` (CodeCommit's helper): nothing in it named them; the first two are settings that git's configuration takes as well, and the last are keys to more than a repository, for which that helper takes a profile instead.
@@ -231,10 +231,10 @@ WHEN the daemon starts `git` for a repository the user named, be it a backup tar
 
 ### Requirement: REQ-DAEMON-053 No sign-in for a host only a flow names
 
-IF a role of a flow names a skill of a repository, THEN the daemon SHALL start `git` for it without `GIT_ASKPASS`, `SSH_ASKPASS`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GIT_CONFIG_COUNT`, and with `GH_TOKEN` and `GITHUB_TOKEN` only where the host is `github.com` or below `ghe.com`.
+IF a role of a flow names a skill of a repository, THEN the daemon SHALL start `git` for it without `GIT_ASKPASS`, `SSH_ASKPASS`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GIT_CONFIG_COUNT`, with `core.askPass` empty, and with `GH_TOKEN` and `GITHUB_TOKEN` only where the host is `github.com` or below `ghe.com`.
 
 #### Scenario: A server that asks for a password
-- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, and a flow that names a skill at `https://elsewhere.example/skills`, whose server asks for a password
+- **GIVEN** `GIT_ASKPASS`, or `core.askPass` in the user's git configuration, naming a program that answers any question with a token, no credential helper, and a flow that names a skill at `https://elsewhere.example/skills`, whose server asks for a password
 - **WHEN** a client installs that flow
 - **THEN** it is refused, and that server got no token
 

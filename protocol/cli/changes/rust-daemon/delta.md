@@ -39,8 +39,7 @@ Header comments:
 +# (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp). A p2p route is dialled by
 +# hmz-connector, whose effects are in protocol/connector/effects.yaml. {proxy:url} is the proxy a
 +# proxy variable or, on macOS, the system's settings name; {tls:ca} certifi's certificates, or
-+# those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names; {sentry:spotlight} the address
-+# SENTRY_SPOTLIGHT names, localhost:8969/stream where it only says yes.
++# those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names.
 ```
 
 `filesystem.read`:
@@ -97,8 +96,6 @@ Header comments:
 -    - "https://{media:redirect}"
 -    - "https://{proxy:url}"
 +    - "https://{proxy:url}"  # by sentry-sdk, for a report
-+    - "http://{sentry:spotlight}"  # by sentry-sdk, where SENTRY_SPOTLIGHT is set: each report, sent there as well
-+    - "https://{sentry:spotlight}"
 ```
 
 `network.listen`:
@@ -120,13 +117,13 @@ Header comments:
 +    - CLIENT_CERT_FILE  # by sentry-sdk: a certificate of its own to show, and the key of it
 +    - CLIENT_KEY_FILE
 +    - SENTRY_ENVIRONMENT  # by sentry-sdk: what a report says it comes from
-+    - SENTRY_DEBUG  # by sentry-sdk, as the next six
++    - SENTRY_DEBUG  # by sentry-sdk, as the next six; this one and SENTRY_PRINT_ENVELOPES have it write to standard error
 +    - SENTRY_KEEP_ALIVE
 +    - SENTRY_PRINT_ENVELOPES
 +    - SENTRY_USE_ENVIRONMENT
 +    - SENTRY_TRACE
 +    - SENTRY_BAGGAGE
-+    - SENTRY_SPOTLIGHT  # an address each report is sent to as well
++    - SENTRY_SPOTLIGHT  # looked at and not gone by: a report goes to one address alone
 -    - SSL_CERT_DIR
 -    - SSLKEYLOGFILE
 +    - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
