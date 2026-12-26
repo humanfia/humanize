@@ -18,6 +18,7 @@ use super::titling::{self, Untitled};
 use super::{ASSISTANT, Kind, canonical, preferred, remember, resolve, runs, shell};
 use crate::epic::{Had, SESSIONS, read_chat, where_kept};
 use crate::harness::known;
+use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Hook, HookTable, Opening, TurnRequest};
 use crate::seam::record::Record;
@@ -261,7 +262,14 @@ impl Chat {
             self.sets(state, said);
             now
         };
-        let _ = remember(&self.places, &self.spec.workspace, &now.spec()).await;
+        let kept = remember(&self.places, &self.spec.workspace, &now.spec()).await;
+        // The turn it was changed in has ended: no call is left to refuse.
+        if let Err(why) = kept {
+            let at = self.spec.workspace.display();
+            logs(format_args!(
+                "the agent of {at} cannot be remembered: {why}"
+            ));
+        }
     }
 
     /// Has a new chat's title asked for beside it, which no turn of it waits on.
