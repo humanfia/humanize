@@ -12,13 +12,14 @@ use hmz_wire::harness::{
 };
 use serde_json::{Map, Value, json};
 
+use super::driver::Driver;
 use super::meter::{Meter, afford};
 use super::plan::Who;
 use super::seat::{CLOSING, From, Seat, session_error};
 use super::turn::Flight;
 use super::{answers, hooks};
 use crate::seam::Failure;
-use crate::seam::agent::{AgentSession, Answer, Opening, Said, TurnRequest};
+use crate::seam::agent::{AgentDriver, AgentSession, Answer, Opening, Said, TurnRequest};
 use crate::seam::env::Placement;
 use crate::seam::money::{Usage, UsageSink};
 use crate::seam::reach::Picked;
@@ -516,6 +517,16 @@ impl AgentSession for Talk {
 
     fn runs_at(&self) -> (String, String) {
         self.current().runs_at()
+    }
+
+    fn forks(&self) -> bool {
+        self.current().plan.forks()
+    }
+
+    fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
+        // Its agent's own, wherever it answers now.
+        let own = lock(&self.state).seats[0].runs_at();
+        Arc::new(Driver::of(self.who.copied(name, own)))
     }
 
     async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {

@@ -53,6 +53,13 @@ fn beside(one: &Placement, other: &Placement) -> bool {
 }
 
 impl Driver {
+    pub fn of(who: Who) -> Self {
+        Self {
+            who: Arc::new(who),
+            open: Mutex::new(Some(Vec::new())),
+        }
+    }
+
     /// The sessions it may fork: its own, and for a copy those of whichever it is a copy of.
     fn sessions(&self) -> Vec<Arc<Talk>> {
         let all = |open: &Vec<Weak<Talk>>| open.iter().filter_map(Weak::upgrade).collect();
@@ -83,13 +90,16 @@ impl Driver {
             let why = "a session is forked only by the agent it is a session of";
             return Err(session_error(why));
         };
-        if of.is_closed() {
+        let copies = self.who.how.copies;
+        if of.is_closed() && !copies {
             return Err(session_error("the session to fork is closed"));
         }
-        // It is a copy its own harness makes, which may be another than the agent's by now.
+        // It is a copy its own harness makes, which may be another than the agent's by now: a
+        // copy of the agent asks no more of its own.
         let seat = of.current();
         let harness = seat.plan.id();
-        for one in [&self.who.own, &seat.plan] {
+        let own = (!copies).then_some(&self.who.own);
+        for one in own.into_iter().chain([&seat.plan]) {
             if !one.forks() {
                 let why = format!("{} cannot fork a session", one.id());
                 return Err(unserved(why));

@@ -229,6 +229,7 @@ impl AgentDriver for FakeAgent {
             me: me.clone(),
             ident,
             script: self.script.clone(),
+            capabilities: self.capabilities.clone(),
             opening,
             turning: tokio::sync::Mutex::new(()),
             working: AtomicBool::new(false),
@@ -261,6 +262,7 @@ pub struct FakeSession {
     me: std::sync::Weak<Self>,
     ident: String,
     script: Arc<Script>,
+    capabilities: BTreeSet<String>,
     opening: Opening,
     turning: tokio::sync::Mutex<()>,
     working: AtomicBool,
@@ -400,6 +402,15 @@ impl AgentSession for FakeSession {
 
     fn runs_at(&self) -> (String, String) {
         ("model".to_owned(), String::new())
+    }
+
+    fn forks(&self) -> bool {
+        self.capabilities.contains("fork")
+    }
+
+    fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
+        let able: Vec<&str> = self.capabilities.iter().map(String::as_str).collect();
+        FakeAgent::serving(name, &able, Vec::new())
     }
 
     fn interrupt(&self) {

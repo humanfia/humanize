@@ -21,14 +21,56 @@ if TYPE_CHECKING:
 AGENT = "claude/claude-haiku-4-5"
 
 
-def standin() -> str:
-    """The stand-in's source, out of the integration tests' own: its constants, and no more."""
-    said = ast.parse((REPO / "tests/support/doubles_core.py").read_text())
+def _constants(name: str) -> dict[str, Any]:
+    """The constants of a module of the integration tests' own, and no more of it."""
+    said = ast.parse((REPO / f"tests/support/{name}.py").read_text())
     said.body = [one for one in said.body if isinstance(one, ast.Assign)]
     held: dict[str, Any] = {"sys": sys}
     # The repo's own test source.
-    exec(compile(said, "doubles_core", "exec"), held)  # noqa: S102
-    return held["CLAUDE"]
+    exec(compile(said, name, "exec"), held)  # noqa: S102
+    return held
+
+
+def standin() -> str:
+    """The source of a stand-in `claude`."""
+    return _constants("doubles_core")["CLAUDE"]
+
+
+#: What a stand-in `codex` answers with beside what it was told: which conversation it opened or
+#: went on with, and as which model. It may write nowhere that is left once it has gone.
+ASKED = """
+ASKED = []
+
+
+def note(said=""):
+    name, _, more = said.partition(" ")
+    if name.startswith("thread/"):
+        more = json.loads(more)
+        ASKED.append([name, more.get("threadId"), more.get("model")])
+    if name == "thread/fork":
+        # No server numbers a copy as what it was cut from, though that one was another's.
+        globals()["threads"] = itertools.count(next(threads) + 10 * int(more["threadId"][2:]))
+"""
+
+
+def codex() -> str:
+    """The source of a stand-in `codex`, which says how it was asked."""
+    held = _constants("doubles_agents")
+    began = held["_PRELUDE"].format(log="", watched=(), name="codex")
+    says = 'if asked.get("outputSchema") else said'
+    if says not in held["CODEX"]:
+        raise AssertionError("the stand-in answers in other words")
+    tells = (
+        "else json.dumps([ASKED, asked.get('model'), asked.get('effort'), said[-60:]])"
+    )
+    logs, name = '    if said == "log":\n', '"rollout-" + thread + ".jsonl"'
+    kept = held["CODEX"].replace(says, says.replace("else said", tells))
+    if logs not in kept or name not in kept:
+        raise AssertionError("the stand-in keeps its conversations elsewhere")
+    # It keeps every one, under the name the real one gives it: none is forked without.
+    kept = kept.replace(logs, "    if True:\n")
+    dated = '"rollout-2026-01-01T00-00-00-" + thread + ".jsonl"'
+    return began + ASKED + kept.replace(name, dated)
 
 
 #: What the stand-in does besides: a prompt `wait` is answered with the next one it is told, one of

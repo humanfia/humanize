@@ -167,6 +167,8 @@ class Side:
         self.config, self.data = self.root / "config", self.root / "data"
         self.runtime, self.bin = self.root / "run", self.root / "bin"
         self.kept: list[Any] = []
+        #: The names of agents a case found that nothing told says, which are made up too.
+        self.named: list[str] = []
         for one in (
             "home",
             "project",
