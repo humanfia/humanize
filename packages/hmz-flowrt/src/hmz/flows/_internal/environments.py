@@ -12,10 +12,12 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from hmz.flows.envs import (
     BashEnvMixin,
+    CPUEnvMixin,
     ExecResult,
     FilesEnvMixin,
     GitEnvMixin,
     GitWorktreeEnvMixin,
+    MemoryEnvMixin,
     RewindableEnvMixin,
     ScratchDirEnvMixin,
     ShellEnvMixin,
@@ -57,6 +59,8 @@ _AMOUNTS = {
 }
 #: Those of which a machine may well have none.
 _GPUS = ("gpu_count", "gpu_memory")
+#: What a role has through a mixin, though it asks for none of it.
+_DECLARED = {"cpu_count": CPUEnvMixin, "memory": MemoryEnvMixin}
 
 
 class Pending(collections.abc.Coroutine[Any, Any, "EnvView"]):
@@ -198,6 +202,8 @@ class EnvView:
         if self._type is not None:
             if name in self._type.amounts:
                 return self._type.amounts[name]
+            if _DECLARED.get(name) in self._type.declared.__mro__:
+                return 0
             if name in ("driver", "image"):
                 return getattr(self._type, name)
         if name in _GPUS:

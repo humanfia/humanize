@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
@@ -258,7 +259,9 @@ class OutworlderView:
         node = self._asking()
         limits = {} if budget is None else {"budget": budget_said(budget)}
         if self.made is not None:
-            await link.calls("call.check", {"call": node.id, **limits})
+            id_ = link.daemon().fresh()
+            async with node.run.asked(node, id_):
+                await link.calls("call.check", {"call": node.id, **limits}, id=id_)
             return await self._hooked(self.made, prompt, taken, output_schema, blocks)
         asked: dict[str, Any] = {
             "outworlder": self.id,
@@ -272,7 +275,7 @@ class OutworlderView:
             asked["output_schema"] = schema_of(output_schema)
             node.run.asks[id_] = output_schema
         try:
-            with node.run.asked(node, id_):
+            async with node.run.asked(node, id_):
                 answer = await link.calls("outworlder.run", asked, id=id_)
         finally:
             node.run.asks.pop(id_, None)
@@ -302,20 +305,22 @@ class OutworlderView:
         node = self._asking()
         owner = made.node or node
         assert session.conversation is not None  # noqa: S101 -- so by construction
+        params = OutworlderRunHookParams(
+            ctx=cast("Any", owner),
+            session=cast("Any", session),
+            prompt=prompt,
+            output_schema=model,
+            context=blocks,
+            face=session.conversation.face,
+        )
         token = CALLING.set(owner)
         try:
-            result = await hook(
-                OutworlderRunHookParams(
-                    ctx=cast("Any", owner),
-                    session=cast("Any", session),
-                    prompt=prompt,
-                    output_schema=model,
-                    context=blocks,
-                    face=session.conversation.face,
-                )
-            )
+            # In a task of its own, which the end of the run cancels though the one that asks
+            # was cancelled before.
+            answering = asyncio.ensure_future(hook(params))
         finally:
             CALLING.reset(token)
+        result = await answering
         node.check()
         return answered(result.output, model, self._role or "outworlder")
 
