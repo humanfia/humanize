@@ -17,6 +17,7 @@ use super::{ASSISTANT, assistant};
 use crate::api::{DaemonApp, Part};
 use crate::epic::adopted;
 use crate::harness::{Harnesses, Means, known};
+use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins};
 use crate::seam::Failure;
@@ -147,7 +148,9 @@ impl Asked {
             match said {
                 Ok(Ok(found)) => found,
                 Ok(Err(why)) => {
-                    eprintln!("hmz-daemon: the sessions of {harness} cannot be listed: {why}");
+                    logs(format_args!(
+                        "the sessions of {harness} cannot be listed: {why}"
+                    ));
                     Vec::new()
                 }
                 Err(_) => Vec::new(),

@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Ask, DaemonApp};
 use crate::catalog::offloaded;
+use crate::lifecycle::logs;
 use crate::plugins::drivers::Drivers;
 use crate::plugins::finding::{Driver, drivers};
 use crate::plugins::{Kind, python};
@@ -97,7 +98,7 @@ pub fn added(settled: &Value) -> Vec<String> {
     let good = all.filter(|(name, entry)| match fault(entry) {
         None => true,
         Some(why) => {
-            eprintln!("hmz-daemon: clis.{name} in settings.toml: {why}; ignored");
+            logs(format_args!("clis.{name} in settings.toml: {why}; ignored"));
             false
         }
     });

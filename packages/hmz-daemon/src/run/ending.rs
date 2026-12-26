@@ -30,6 +30,9 @@ impl End {
     }
 }
 
+/// What a flow raises to refuse its run, by the name its class has.
+const REFUSES: &str = "hmz.sdk._internal.model.Refused";
+
 /// What no flow raised as one of the flow API's own: an exception of another kind, and a
 /// conversation with a process that went wrong.
 fn crashes(kind: &str) -> bool {
@@ -76,17 +79,20 @@ pub fn ending(said: Result<Outcome, Failure>) -> End {
         }
         Err(why) => why,
     };
-    if why.is_cancelled() {
+    let kind = why.kind.as_str();
+    let text = |name: &str| why.fields.get(name).and_then(Value::as_str);
+    let raised = text("type").filter(|_| kind == "Raised");
+    if why.is_cancelled() || raised == Some("KeyboardInterrupt") {
         return End {
             how: "stopped",
             ..End::default()
         };
     }
-    let kind = why.kind.as_str();
     // What went wrong here is answered with a code of its own, and turned nothing down.
     let internal = why.code.is_some_and(|code| code < 0);
     // A limit that cannot count what is spent against it ends its run as one refused.
-    let refused = why.code.is_some() || matches!(kind, "Refused" | "CostUnknown");
+    let refused =
+        why.code.is_some() || matches!(kind, "Refused" | "CostUnknown") || raised == Some(REFUSES);
     let how = match kind {
         _ if internal => "crashed",
         _ if refused => "refused",
@@ -106,7 +112,6 @@ pub fn ending(said: Result<Outcome, Failure>) -> End {
         _ => None,
     };
     let fields = own.map(|(name, value)| (name.clone(), value.clone()));
-    let text = |name: &str| why.fields.get(name).and_then(Value::as_str);
     End {
         how,
         fields: fields.into_iter().collect(),
@@ -220,6 +225,37 @@ mod tests {
         }
         let turned: Failure = RpcError::conflict("it is held").into();
         assert_eq!(end(turned).0, "refused");
+    }
+
+    /// REQ-DAEMON-044: what a flow raises to stop or to refuse its run is no crash, however it is
+    /// told from the class.
+    #[test]
+    fn a_run_is_stopped_or_refused_by_what_its_flow_raises() {
+        let raised = |class: &str| {
+            let raised = Failure::new("Raised", "declined").with("type", json!(class));
+            ending(Err(raised.with("traceback", json!("Traceback ..."))))
+        };
+        let of = |said: &End| (said.how, said.recorded(), said.why.clone());
+        let stopped = raised("KeyboardInterrupt");
+        assert_eq!(of(&stopped), ("stopped", "stopped", String::new()));
+        let refused = raised(REFUSES);
+        assert_eq!(of(&refused), ("refused", "failed", "declined".to_owned()));
+        assert_eq!((&*stopped.error, &*refused.error), ("", ""));
+        assert_eq!(raised("theirs.Refused").how, "crashed");
+        // Of another kind, it is what its kind is.
+        let other = Failure::new("ValueError", "x").with("type", json!("KeyboardInterrupt"));
+        assert_eq!(ending(Err(other)).how, "crashed");
+    }
+
+    /// The class a flow refuses its run with has the name it is told by here.
+    #[test]
+    fn a_refusal_is_known_by_the_name_of_its_class() {
+        let python = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
+        let says = "from hmz.sdk import Refused; print(Refused.__module__, Refused.__qualname__)";
+        let mut asked = std::process::Command::new(python);
+        let said = asked.args(["-c", says]).output().unwrap();
+        let named = String::from_utf8(said.stdout).unwrap();
+        assert_eq!(named.trim().replace(' ', "."), REFUSES);
     }
 
     #[test]

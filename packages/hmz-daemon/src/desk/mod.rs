@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::seam::Failure;
 use crate::seam::env::{Command, EnvDriver, Ran};
-use crate::seam::run::{Derived, HeldEnv};
+use crate::seam::run::HeldEnv;
 use crate::session::lock;
 use said::{data, decoded, encoded, flag, int, is_under, joined, members, named, normal, path};
 
@@ -230,12 +230,7 @@ impl Desk {
     /// Lists what a run holds now, and closes what it no longer does. `held` is None for a run
     /// going that cannot say, whose environments are as they were; and one that is over is listed
     /// as it last stood, closed.
-    pub fn refresh(
-        &self,
-        run: u64,
-        held: Option<Vec<(HeldEnv, Derived)>>,
-        going: bool,
-    ) -> Vec<Value> {
+    pub fn refresh(&self, run: u64, held: Option<Vec<HeldEnv>>, going: bool) -> Vec<Value> {
         let going = going && !self.closed.load(Ordering::Relaxed);
         let before = lock(&self.envs).clone();
         let of_run = |one: &&Arc<Env>| one.run == run;
@@ -351,16 +346,16 @@ fn plainly(why: Failure) -> Failure {
 
 /// The environments held now: those listed before kept as they are, and the rest made. One is one
 /// driver: two may share a chain, as two worktrees of one ref do, and two roles may share one.
-fn looked_over(run: u64, held: &[(HeldEnv, Derived)], before: &[Arc<Env>]) -> Vec<Arc<Env>> {
+fn looked_over(run: u64, held: &[HeldEnv], before: &[Arc<Env>]) -> Vec<Arc<Env>> {
     let at = |driver: &Arc<dyn EnvDriver>| Arc::as_ptr(driver).cast::<()>();
     let known: HashMap<_, _> = before
         .iter()
         .filter(|one| one.run == run && !one.closed.is_cancelled())
         .map(|one| (at(&one.driver), one))
         .collect();
-    let chain = |(held, derived): &(HeldEnv, Derived)| {
+    let chain = |held: &HeldEnv| {
         let driver = &held.driver;
-        match derived.chain.as_str() {
+        match held.derived.chain.as_str() {
             "" => format!(
                 "{}@{}{}",
                 driver.driver(),
@@ -372,16 +367,16 @@ fn looked_over(run: u64, held: &[(HeldEnv, Derived)], before: &[Arc<Env>]) -> Ve
     };
     let above: HashMap<String, Option<&str>> = held
         .iter()
-        .map(|one| (chain(one), one.1.parent.as_deref()))
+        .map(|one| (chain(one), one.derived.parent.as_deref()))
         .collect();
     let mut fresh: Vec<Arc<Env>> = Vec::new();
     let mut ids: HashMap<String, String> = HashMap::new();
     let mut taken: BTreeSet<String> = held
         .iter()
-        .filter_map(|one| Some(known.get(&at(&one.0.driver))?.id.clone()))
+        .filter_map(|one| Some(known.get(&at(&one.driver))?.id.clone()))
         .collect();
     for one in held {
-        if fresh.iter().any(|had| at(&had.driver) == at(&one.0.driver)) {
+        if fresh.iter().any(|had| at(&had.driver) == at(&one.driver)) {
             continue;
         }
         let chain = chain(one);
@@ -393,11 +388,11 @@ fn looked_over(run: u64, held: &[(HeldEnv, Derived)], before: &[Arc<Env>]) -> Ve
             }
         }
         let label = Label {
-            role: one.0.role.clone(),
-            chain: format!("{}{}", one.0.role, chain.get(root.len()..).unwrap_or("")),
-            declared: caps_of(&one.1.declared),
+            role: one.role.clone(),
+            chain: format!("{}{}", one.role, chain.get(root.len()..).unwrap_or("")),
+            declared: caps_of(&one.derived.declared),
         };
-        let env = if let Some(was) = known.get(&at(&one.0.driver)) {
+        let env = if let Some(was) = known.get(&at(&one.driver)) {
             *lock(&was.label) = label;
             (*was).clone()
         } else {
@@ -409,9 +404,9 @@ fn looked_over(run: u64, held: &[(HeldEnv, Derived)], before: &[Arc<Env>]) -> Ve
                 .find(|id| !taken.contains(id))
                 .expect("one is free");
             taken.insert(id.clone());
-            let parent = one.1.parent.as_ref();
+            let parent = one.derived.parent.as_ref();
             let parent = parent.and_then(|parent| ids.get(parent).cloned());
-            Arc::new(Env::new(id, run, parent, &one.0, label))
+            Arc::new(Env::new(id, run, parent, one, label))
         };
         ids.entry(chain).or_insert_with(|| env.id.clone());
         fresh.push(env);

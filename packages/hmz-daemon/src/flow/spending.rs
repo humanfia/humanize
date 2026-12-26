@@ -7,6 +7,7 @@ use serde_json::{Map, json};
 
 use super::epic::Epic;
 use super::failing::failure;
+use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::money::Counting;
 use crate::session::lock;
@@ -50,7 +51,9 @@ impl Epic {
         match record.keep(event, said) {
             Ok(()) => true,
             Err(why) => {
-                eprintln!("hmz-daemon: what the run has spent could not be written down: {why}");
+                logs(format_args!(
+                    "what the run has spent could not be written down: {why}"
+                ));
                 false
             }
         }
