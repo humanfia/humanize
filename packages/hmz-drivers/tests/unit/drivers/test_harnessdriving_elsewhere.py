@@ -47,7 +47,7 @@ HERE = {
     "on": {"driver": "local", "provider": "", "workdir": "/", "anchor": None},
 }
 #: On the machine another environment of the run is open on.
-GPU = {
+GPU: dict[str, Any] = {
     "kind": "env",
     "on": {
         "driver": "ssh",
