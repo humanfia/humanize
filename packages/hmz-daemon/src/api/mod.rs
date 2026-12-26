@@ -69,6 +69,8 @@ pub struct Ask {
     pub session: Arc<Session>,
     pub method: String,
     pub params: Value,
+    /// Whether every whole number sent is in `params` as itself, not as the float nearest to it.
+    pub exact: bool,
     /// Set once the caller gives it up, or its session closes. It is carried out all the same,
     /// but for what only waits.
     pub cancelled: CancellationToken,
@@ -85,6 +87,24 @@ impl Ask {
     /// A parameter that is text, or None.
     pub fn said(&self, name: &str) -> Option<&str> {
         self.params.get(name).and_then(Value::as_str)
+    }
+
+    /// Refuses a whole number past the 64 bits a TOML file has room for, wherever it is said.
+    pub fn fits(&self) -> Result<(), RpcError> {
+        fn is_one(said: &Value) -> bool {
+            match said {
+                Value::Number(one) => one.as_i64().is_some() || !one.is_u64(),
+                Value::Array(all) => all.iter().all(is_one),
+                Value::Object(all) => all.values().all(is_one),
+                _ => true,
+            }
+        }
+        if self.exact && is_one(&self.params) {
+            return Ok(());
+        }
+        let (least, most) = (i64::MIN, i64::MAX);
+        let why = format!("A whole number is from {least} to {most}.");
+        Err(RpcError::bad_request(why))
     }
 
     pub fn flag(&self, name: &str) -> bool {
@@ -160,7 +180,8 @@ pub trait Part: Send + Sync + 'static {
 }
 
 /// What is begun as the daemon starts, beside what it is asked.
-pub const BEGUN: &[fn(&Arc<DaemonApp>)] = &[crate::catalogue::begins];
+pub const BEGUN: &[fn(&Arc<DaemonApp>)] =
+    &[crate::store::migration::begins, crate::catalogue::begins];
 
 impl DaemonApp {
     pub fn new(places: Places) -> Arc<Self> {

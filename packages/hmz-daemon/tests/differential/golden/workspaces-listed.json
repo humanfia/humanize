@@ -1,0 +1,530 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "workspaces.list",
+   "params": {},
+   "result": {
+    "here": "",
+    "workspaces": [
+     {
+      "chats": 1,
+      "epics": 0,
+      "here": false,
+      "last": "<time>",
+      "name": "b",
+      "path": "<root>/project/b",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 2,
+      "here": false,
+      "last": "<time>",
+      "name": "a",
+      "path": "<root>/project/a",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 1,
+      "here": false,
+      "last": "<time>",
+      "name": "gone",
+      "path": "<root>/project/gone",
+      "running": false,
+      "there": false
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "gone",
+      "path": "/gone",
+      "running": false,
+      "there": false
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "c",
+      "path": "<root>/project/c",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "workspaces.list",
+   "params": {
+    "here": "<root>/project/c"
+   },
+   "result": {
+    "here": "<root>/project/c",
+    "workspaces": [
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": true,
+      "last": "",
+      "name": "c",
+      "path": "<root>/project/c",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 1,
+      "epics": 0,
+      "here": false,
+      "last": "<time>",
+      "name": "b",
+      "path": "<root>/project/b",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 2,
+      "here": false,
+      "last": "<time>",
+      "name": "a",
+      "path": "<root>/project/a",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 1,
+      "here": false,
+      "last": "<time>",
+      "name": "gone",
+      "path": "<root>/project/gone",
+      "running": false,
+      "there": false
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "gone",
+      "path": "/gone",
+      "running": false,
+      "there": false
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "workspaces.list",
+   "params": {
+    "here": "<root>/project/link"
+   },
+   "result": {
+    "here": "<root>/project/b",
+    "workspaces": [
+     {
+      "chats": 1,
+      "epics": 0,
+      "here": true,
+      "last": "<time>",
+      "name": "b",
+      "path": "<root>/project/b",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 2,
+      "here": false,
+      "last": "<time>",
+      "name": "a",
+      "path": "<root>/project/a",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 1,
+      "here": false,
+      "last": "<time>",
+      "name": "gone",
+      "path": "<root>/project/gone",
+      "running": false,
+      "there": false
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "gone",
+      "path": "/gone",
+      "running": false,
+      "there": false
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "c",
+      "path": "<root>/project/c",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "workspaces.add",
+   "params": {
+    "workspace": "<root>/project/link"
+   },
+   "result": {
+    "here": "",
+    "kept": "<root>/project/b",
+    "workspaces": [
+     {
+      "chats": 1,
+      "epics": 0,
+      "here": false,
+      "last": "<time>",
+      "name": "b",
+      "path": "<root>/project/b",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 2,
+      "here": false,
+      "last": "<time>",
+      "name": "a",
+      "path": "<root>/project/a",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 1,
+      "here": false,
+      "last": "<time>",
+      "name": "gone",
+      "path": "<root>/project/gone",
+      "running": false,
+      "there": false
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "gone",
+      "path": "/gone",
+      "running": false,
+      "there": false
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "c",
+      "path": "<root>/project/c",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no directory <root>/project/none."
+   },
+   "method": "workspaces.add",
+   "params": {
+    "workspace": "<root>/project/none"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not a."
+   },
+   "method": "workspaces.add",
+   "params": {
+    "workspace": "a"
+   },
+   "session": "test"
+  },
+  {
+   "method": "workspaces.add",
+   "params": {
+    "here": "<root>/project/a",
+    "workspace": "~"
+   },
+   "result": {
+    "here": "<root>/project/a",
+    "kept": "<root>/home",
+    "workspaces": [
+     {
+      "chats": 0,
+      "epics": 2,
+      "here": true,
+      "last": "<time>",
+      "name": "a",
+      "path": "<root>/project/a",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 1,
+      "epics": 0,
+      "here": false,
+      "last": "<time>",
+      "name": "b",
+      "path": "<root>/project/b",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 1,
+      "here": false,
+      "last": "<time>",
+      "name": "gone",
+      "path": "<root>/project/gone",
+      "running": false,
+      "there": false
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "gone",
+      "path": "/gone",
+      "running": false,
+      "there": false
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "c",
+      "path": "<root>/project/c",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "home",
+      "path": "<root>/home",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "workspaces.forget",
+   "params": {
+    "workspace": "/gone"
+   },
+   "result": {
+    "here": "",
+    "workspaces": [
+     {
+      "chats": 1,
+      "epics": 0,
+      "here": false,
+      "last": "<time>",
+      "name": "b",
+      "path": "<root>/project/b",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 2,
+      "here": false,
+      "last": "<time>",
+      "name": "a",
+      "path": "<root>/project/a",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 1,
+      "here": false,
+      "last": "<time>",
+      "name": "gone",
+      "path": "<root>/project/gone",
+      "running": false,
+      "there": false
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "c",
+      "path": "<root>/project/c",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "home",
+      "path": "<root>/home",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "workspaces.forget",
+   "params": {
+    "workspace": "/gone"
+   },
+   "result": {
+    "here": "",
+    "workspaces": [
+     {
+      "chats": 1,
+      "epics": 0,
+      "here": false,
+      "last": "<time>",
+      "name": "b",
+      "path": "<root>/project/b",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 2,
+      "here": false,
+      "last": "<time>",
+      "name": "a",
+      "path": "<root>/project/a",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 1,
+      "here": false,
+      "last": "<time>",
+      "name": "gone",
+      "path": "<root>/project/gone",
+      "running": false,
+      "there": false
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "c",
+      "path": "<root>/project/c",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "home",
+      "path": "<root>/home",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/.settings.toml.lock": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project/c\"]\nflow = \"x\"\n\n[workspaces.\"<root>/project/b\"]\n\n[workspaces.\"<root>/home\"]\n"
+  },
+  "data/hmz/chats/-w/b1/chat.jsonl": {
+   "mode": "0o664",
+   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/link\", \"task\": \"hi\"}\n"
+  },
+  "data/hmz/chats/-w/h1/chat.jsonl": {
+   "mode": "0o664",
+   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/c\", \"task\": \"hi\", \"ai\": true}\n"
+  },
+  "data/hmz/chats/-w/none/chat.jsonl": {
+   "mode": "0o664",
+   "text": ""
+  },
+  "data/hmz/epics/-w/a1/epic.jsonl": {
+   "mode": "0o664",
+   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/a\", \"task\": \"hi\", \"flow\": \"x\"}\n"
+  },
+  "data/hmz/epics/-w/a2/epic.jsonl": {
+   "mode": "0o664",
+   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/a\", \"task\": \"hi\", \"flow\": \"chat\"}\n"
+  },
+  "data/hmz/epics/-w/f1/epic.jsonl": {
+   "mode": "0o664",
+   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/state/hmz/nofolder/tmp1\", \"task\": \"hi\", \"flow\": \"x\"}\n"
+  },
+  "data/hmz/epics/-w/n1/epic.jsonl": {
+   "mode": "0o664",
+   "text": "not a line\n{\"event\": \"began\", \"at\": \"<time>\", \"workspace\": \"<root>/project/gone/../gone\", \"task\": \"hi\", \"flow\": \"x\"}\n"
+  }
+ },
+ "told": []
+}

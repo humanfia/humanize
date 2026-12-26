@@ -20,7 +20,7 @@ use crate::catalogue::PriceList;
 use crate::chat::Chat;
 use crate::envs::LocalEnvs;
 use crate::epic::Making;
-use crate::harness::Harnesses;
+use crate::harness::{Harnesses, Means};
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
 use crate::lifecycle::telemetry;
@@ -159,7 +159,11 @@ async fn carries(
     };
     telemetry::start(places);
     let prices = PriceList::new(places.clone(), Arc::new(SystemClock));
-    let harnesses = Harnesses::new(places.clone(), owner, Some(prices.clone()));
+    let means = Means {
+        prices: Some(prices.reads()),
+        ..Means::default()
+    };
+    let harnesses = Harnesses::new(places.clone(), owner, means);
     let runs = Runner {
         places: places.clone(),
         parts: Parts {

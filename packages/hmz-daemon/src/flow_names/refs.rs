@@ -3,11 +3,10 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
-use hmz_wire::pyjson::quoted;
 use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 
-use super::naming::{is_key, is_path, plain, split, stripped};
+use super::naming::{is_key, is_path, plain, shown, split, stripped};
 use super::shelves::{ARCHIVES, is_archive};
 
 /// A ref, read.
@@ -27,20 +26,16 @@ pub struct Ref {
 impl Ref {
     /// Reads one, or says why it is none, without what is signed into a URL of it.
     pub fn read(written: &str) -> Result<Self, String> {
-        Self::parsed(written).map_err(|why| plain(&why))
-    }
-
-    fn parsed(written: &str) -> Result<Self, String> {
         let said = stripped(written);
         if said.is_empty() {
-            return Err(format!("{} is not a flow ref", quoted(written)));
+            return Err(format!("{} is not a flow ref", shown(written)));
         }
         if said.contains('#') || said.starts_with("git+") {
             return repository(said);
         }
         if let Some(key) = said.strip_prefix(':') {
             if !is_key(key) {
-                let (written, key) = (quoted(written), quoted(key));
+                let (written, key) = (shown(written), shown(key));
                 return Err(format!("{written}: {key} is not an entry point's key"));
             }
             return Ok(Self {
@@ -52,7 +47,7 @@ impl Ref {
             Some((_, key)) if key.contains('/') => (said, ""),
             None => (said, ""),
             Some((place, key)) if !place.is_empty() && is_key(key) => (place, key),
-            Some(_) => return Err(format!("{} is not <flow>:<key>", quoted(written))),
+            Some(_) => return Err(format!("{} is not <flow>:<key>", shown(written))),
         };
         if !is_path(place) {
             split(place).map_err(|why| format!("{why}; a path starts with ./, / or ~"))?;
@@ -67,7 +62,7 @@ impl Ref {
 
 /// Reads `git+<url>[@<rev>][#<dir>][:<key>]`.
 fn repository(said: &str) -> Result<Ref, String> {
-    let whole = quoted(said);
+    let whole = shown(said);
     let (url, fragment) = match said.split_once('#') {
         Some((url, fragment)) => (url, Some(fragment)),
         None => (said, None),
@@ -97,17 +92,17 @@ fn repository(said: &str) -> Result<Ref, String> {
     };
     let read = Url::read(url)?;
     if !read.is_fetched() {
-        let url = quoted(url);
+        let url = shown(url);
         return Err(format!("{whole}: {url} is not a URL git can fetch"));
     }
     let (path, rev) = parted(&read.path);
     if path.trim_matches('/').is_empty() {
-        return Err(format!("{whole}: {} names no repository", quoted(url)));
+        return Err(format!("{whole}: {} names no repository", shown(url)));
     }
     let place = place.trim_matches('/');
     let named = |one: &str| is_key(one) && !one.starts_with('.');
     if !place.is_empty() && !place.split('/').all(named) || key.is_some_and(|one| !is_key(one)) {
-        let fragment = fragment.unwrap_or("");
+        let fragment = plain(fragment.unwrap_or(""));
         return Err(format!("{whole}: #{fragment} is not <subdir>[:<key>]"));
     }
     Ok(Ref {
@@ -121,20 +116,16 @@ fn repository(said: &str) -> Result<Ref, String> {
 /// Refuses what no `url` of an `hmz.toml` may be: anything but a repository, an archive on the web
 /// and, for a ref, a path on this machine.
 pub fn sourced(written: &str, is_ref: bool) -> Result<(), String> {
-    source(written, is_ref).map_err(|why| plain(&why))
-}
-
-fn source(written: &str, is_ref: bool) -> Result<(), String> {
     let said = stripped(written);
     if said.is_empty() {
         return Err("a url is empty".to_owned());
     }
-    let whole = quoted(said);
+    let whole = shown(said);
     if let Some(rest) = said.strip_prefix("git+") {
         let (url, directory) = rest.split_once('#').unwrap_or((rest, ""));
         let read = Url::read(url)?;
         if !read.is_fetched() {
-            let url = quoted(url);
+            let url = shown(url);
             return Err(format!("{whole}: {url} is not a URL git can fetch"));
         }
         let (path, rev) = parted(&read.path);
@@ -146,11 +137,11 @@ fn source(written: &str, is_ref: bool) -> Result<(), String> {
         }
         let directory = directory.trim_matches('/');
         if directory.contains('\\') {
-            let directory = quoted(directory);
+            let directory = shown(directory);
             return Err(format!("{whole}: {directory} is written with /, not \\"));
         }
         if directory.split('/').any(|one| one == "..") {
-            let directory = quoted(directory);
+            let directory = shown(directory);
             return Err(format!(
                 "{whole}: {directory} is not a directory inside the root"
             ));
@@ -174,7 +165,7 @@ fn source(written: &str, is_ref: bool) -> Result<(), String> {
     if is_ref && !said.contains("://") {
         return Ok(());
     }
-    let whole = quoted(written);
+    let whole = shown(written);
     let or_path = if is_ref { ", or a path" } else { "" };
     Err(format!(
         "{whole} is not git+<url>[@<ref>][#<dir>], an https:// archive{or_path}"
@@ -236,7 +227,13 @@ impl Url {
             None => ("", rest),
         };
         bracketed(host)?;
-        folded(host)?;
+        folded(host).map_err(|()| {
+            // Up to its path, as a key that was not escaped may hold what ends a host.
+            let signed = said.split_once("//").map_or("", |(_, rest)| rest);
+            let signed = plain(&format!("//{}", signed.split('/').next().unwrap_or("")));
+            let host = signed[2..].split(['?', '#']).next().unwrap_or("");
+            format!("netloc '{host}' contains invalid characters under NFKC normalization")
+        })?;
         let path = rest.split(['?', '#']).next().unwrap_or("");
         let fragment = said.split_once('#').map_or("", |(_, fragment)| fragment);
         Ok(Self {
@@ -308,12 +305,12 @@ fn bracketed(host: &str) -> Result<(), String> {
     }
     Err(format!(
         "{} does not appear to be an IPv4 or IPv6 address",
-        quoted(inside)
+        shown(inside)
     ))
 }
 
 /// Refuses a host that comes to hold a delimiter once its look-alikes are folded.
-fn folded(host: &str) -> Result<(), String> {
+fn folded(host: &str) -> Result<(), ()> {
     if host.is_ascii() {
         return Ok(());
     }
@@ -323,9 +320,7 @@ fn folded(host: &str) -> Result<(), String> {
         .collect();
     let folded: String = bare.nfkc().collect();
     if folded != bare && folded.contains(['/', '?', '#', '@', ':']) {
-        return Err(format!(
-            "netloc '{host}' contains invalid characters under NFKC normalization"
-        ));
+        return Err(());
     }
     Ok(())
 }

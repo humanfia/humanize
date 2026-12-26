@@ -135,5 +135,6 @@ fn a_name_that_is_no_file_s_reaches_none() {
         assert_eq!(kept.unwrap_err().kind(), io::ErrorKind::InvalidInput);
         assert!(forget(&places, harness, provider).is_err());
     }
-    assert!(!places.machine.exists());
+    let left = std::fs::read_dir(&places.machine).unwrap();
+    assert_eq!(left.count(), 0);
 }
