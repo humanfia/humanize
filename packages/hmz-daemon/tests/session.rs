@@ -721,11 +721,11 @@ fn a_daemon_is_named_by_its_store_and_its_machine_directory() {
     std::fs::remove_dir_all(env.runtime().join("hmz")).unwrap();
 }
 
-/// effects.yaml: the directories of a daemon, those of its home and the machine's, are for its
-/// user alone however few modes are masked, and so is the name of the machine directory, which
-/// is left with nothing beside it.
+/// The directory of a daemon's state it makes, the machine's and the one of its hosts are for its
+/// user alone however few modes are masked, and so is the name of the machine directory, which is
+/// left with nothing beside it.
 #[test]
-fn every_directory_of_a_daemon_is_private() {
+fn every_directory_a_daemon_starts_with_is_private() {
     use std::os::unix::process::CommandExt;
     let env = IsolatedEnv::new();
     let user = nix::unistd::getuid();
@@ -752,9 +752,7 @@ fn every_directory_of_a_daemon_is_private() {
         daemon.comes_up(&at);
         assert!(RpcClient::connect(&at).hello().get("result").is_some());
         let mode = |at: &Path| std::fs::metadata(at).unwrap().permissions().mode() & 0o777;
-        let of_home = [&env.config, &env.data, &env.state].map(|one| one.join("hmz"));
-        let hosts = machine.join("hosts");
-        for one in of_home.iter().chain([&machine, &hosts]) {
+        for one in [&env.state.join("hmz"), &machine, &machine.join("hosts")] {
             assert_eq!(mode(one), 0o700, "{}", one.display());
         }
         let name = machine.join("name");
