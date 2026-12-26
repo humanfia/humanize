@@ -35,22 +35,27 @@ pub struct Releases {
     places: Places,
     clock: Arc<dyn Clock>,
     reading: Reading,
+    /// The release this daemon is of.
+    running: &'static str,
     /// Set by the one asking a hello waited for, and true once that is over.
     learning: Arc<OnceLock<watch::Receiver<bool>>>,
 }
 
 impl Part for Releases {
     fn new(app: &DaemonApp) -> Self {
-        Self::of(app.places.clone(), Arc::new(SystemClock), READING)
+        let clock = Arc::new(SystemClock);
+        let running = env!("CARGO_PKG_VERSION");
+        Self::of(app.places.clone(), clock, READING, running)
     }
 }
 
 impl Releases {
-    fn of(places: Places, clock: Arc<dyn Clock>, reading: Reading) -> Self {
+    fn of(places: Places, clock: Arc<dyn Clock>, reading: Reading, running: &'static str) -> Self {
         Self {
             places,
             clock,
             reading,
+            running,
             learning: Arc::default(),
         }
     }
@@ -69,7 +74,7 @@ impl Releases {
             self.learns().await;
         }
         let latest = self.latest().unwrap_or_default();
-        if is_newer(&latest, env!("CARGO_PKG_VERSION")) {
+        if is_newer(&latest, self.running) {
             latest
         } else {
             String::new()

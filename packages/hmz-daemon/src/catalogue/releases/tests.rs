@@ -1,9 +1,12 @@
 use std::path::PathBuf;
 
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
+
 use super::*;
 use crate::catalogue::STALE;
 use crate::catalogue::testing::{READING, Server, clock};
 use crate::seam::fake::FakeClock;
+use crate::session::{Carried, Sessions};
 
 struct Kept {
     root: tempfile::TempDir,
@@ -16,7 +19,7 @@ fn kept() -> Kept {
     let places = Places::under(root.path());
     std::fs::create_dir_all(&places.config).unwrap();
     std::fs::create_dir_all(&places.machine).unwrap();
-    let releases = Releases::of(places, clock.clone(), READING);
+    let releases = Releases::of(places, clock.clone(), READING, "0.2.0");
     Kept {
         root,
         clock,
@@ -115,4 +118,45 @@ async fn it_is_learned_once_for_the_life_of_the_daemon() {
     assert!(!hello.is_finished());
     kept.clock.passes(LEARNING);
     assert_eq!(hello.await.unwrap(), "");
+}
+
+/// What `session.hello` answers for `newer` of a daemon of 0.2.0.
+async fn hello(releases: &Releases, more: serde_json::Value) -> serde_json::Value {
+    let app = DaemonApp::new(releases.places.clone());
+    app.keeps(releases.clone());
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    Sessions::admit(&app, tokio::io::split(theirs), Carried::local(), || true);
+    let (reads, mut writes) = tokio::io::split(ours);
+    let mut params = json!({
+        "protocol": crate::rpc::PROTOCOL_VERSION, "client": {"name": "t", "kind": "cli"},
+    });
+    params["newest"] = more;
+    let said = json!({"jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": params});
+    let said = format!("{said}\n");
+    writes.write_all(said.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    let mut reads = tokio::io::BufReader::new(reads);
+    reads.read_line(&mut answer).await.unwrap();
+    let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    answer["result"]["newer"].clone()
+}
+
+/// `session.hello`, `newer`: a newer release is said, and asked for first where the hello wants
+/// it learned.
+#[tokio::test]
+async fn a_hello_says_a_newer_release() {
+    let kept = kept();
+    let body = r#"{"info": {"version": "99.1.0"}}"#;
+    let server = Server::new("200 OK", "", body).await;
+    kept.sets(&server.url);
+    assert_eq!(hello(&kept.releases, json!(false)).await, "");
+    assert!(server.heard().is_empty(), "nobody wanted it learned");
+    assert_eq!(hello(&kept.releases, json!(true)).await, "99.1.0");
+    assert_eq!(hello(&kept.releases, json!(false)).await, "99.1.0");
+    assert_eq!(server.heard().len(), 1);
+
+    kept.publishes("0.2.0");
+    kept.clock.passes(2 * STALE);
+    kept.releases.refresh().await;
+    assert_eq!(hello(&kept.releases, json!(true)).await, "");
 }

@@ -183,6 +183,13 @@ impl DaemonApp {
         let kept = held.get_or_init(|| Arc::new(T::new(self))).clone();
         kept.downcast().expect("kept under its own type")
     }
+
+    /// Keeps this one of its kind, which a test made.
+    #[cfg(test)]
+    pub(crate) fn keeps<T: Part>(&self, part: T) {
+        let kept: Kept = Arc::new(part);
+        lock(&self.parts).insert(TypeId::of::<T>(), Arc::new(OnceLock::from(kept)));
+    }
 }
 
 #[cfg(test)]
