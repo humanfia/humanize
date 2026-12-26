@@ -155,6 +155,7 @@ impl AgentDriver for FakeAgent {
             model: self.model().to_owned(),
             forks: self.capabilities.contains("fork"),
             placement: Some(opening.placement.clone()),
+            permission: Some(opening.permission.clone()),
             ..Opened::default()
         };
         let session = Arc::new_cyclic(|me| FakeSession {

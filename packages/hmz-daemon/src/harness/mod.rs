@@ -39,6 +39,8 @@ pub struct Harnesses {
     owner: Owner,
     prices: Option<Arc<dyn Prices>>,
     held: Mutex<HashMap<String, Slot>>,
+    /// Every session open, which one of any agent may be a fork of.
+    open: Mutex<Vec<Weak<Talk>>>,
 }
 
 /// Where the process of one package is held, which whoever needs it started waits at.
@@ -52,6 +54,7 @@ impl Harnesses {
             owner,
             prices,
             held: Mutex::default(),
+            open: Mutex::default(),
         })
     }
 
@@ -211,7 +214,7 @@ impl AgentDriver for Driver {
         let fork_of = match &opening.fork_of {
             None => None,
             Some(of) => {
-                let open = lock(&self.open)
+                let open = lock(&self.harnesses.open)
                     .iter()
                     .filter_map(Weak::upgrade)
                     .collect::<Vec<_>>();
@@ -283,8 +286,8 @@ impl AgentDriver for Driver {
             .call::<Nothing>(method::SESSION_OPEN, &asked)
             .await?;
         opens.1 = None;
-        {
-            let mut open = lock(&self.open);
+        for open in [&self.open, &self.harnesses.open] {
+            let mut open = lock(open);
             open.retain(|one| one.strong_count() > 0);
             open.push(Arc::downgrade(&talk));
         }
@@ -303,6 +306,7 @@ impl AgentDriver for Driver {
                 kept: said(&opening.sessions.join(harness)),
                 placement: Some(opening.placement.clone()),
                 harness: String::new(),
+                permission: Some(opening.permission.clone()),
             },
         );
         Ok(session)

@@ -1,5 +1,10 @@
 //! What is said to a run's agents: waiting, put into a turn, taken, or given back.
 
+#[cfg(test)]
+pub(super) mod doubles;
+#[cfg(test)]
+mod tests;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,6 +31,10 @@ pub(super) const TO_CHAT: &str = "say it to the chat with chat.say";
 #[derive(Clone)]
 pub(super) struct Line {
     pub id: String,
+    /// How many were said before it, and it: what its `id` is made of.
+    number: u64,
+    /// Whether it was given to an agent and came back, ahead of all that never were.
+    back: bool,
     pub text: String,
     pub by: String,
     pub client: String,
@@ -88,6 +97,8 @@ impl State {
         self.saying += 1;
         self.queue.push_back(Line {
             id: format!("l{}", self.saying),
+            number: self.saying,
+            back: false,
             text: text.to_owned(),
             by: by.to_owned(),
             client: client.to_owned(),
@@ -145,6 +156,15 @@ impl State {
         Some((id, session))
     }
 
+    /// Puts a line given to an agent first in the queue again, behind any said before it that
+    /// came back too.
+    fn gives_back(&mut self, mut line: Line) {
+        line.back = true;
+        let behind = |one: &&Line| one.back && one.number < line.number;
+        let at = self.queue.iter().take_while(behind).count();
+        self.queue.insert(at, line);
+    }
+
     /// Settles a word whose write has returned.
     ///
     /// One written is the agent's to say it has. One of which nothing went is at the head of the
@@ -164,13 +184,13 @@ impl State {
             Went::Written => None,
             Went::Unsent(because) => {
                 let given = self.given.remove(at);
-                self.queue.push_front(given.line);
+                self.gives_back(given.line);
                 because
             }
             Went::Refused(because) => {
                 if !ended {
                     let given = self.given.remove(at);
-                    self.queue.push_front(given.line);
+                    self.gives_back(given.line);
                 }
                 Some(because)
             }
