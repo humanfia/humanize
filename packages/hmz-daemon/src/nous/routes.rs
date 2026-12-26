@@ -22,11 +22,15 @@ const UNTHINKING: [&str; 2] = ["off", "none"];
 
 /// What the drivers of some harnesses say of them, by the harness's own name.
 #[derive(Debug, Clone, Default)]
-pub struct Profiles(pub HashMap<String, Arc<DriverInfo>>);
+pub struct Profiles {
+    pub known: HashMap<String, Arc<DriverInfo>>,
+    /// Those whose driver is still getting ready to say.
+    pub pending: HashSet<String>,
+}
 
 impl Profiles {
     pub fn get(&self, harness: &str) -> Option<&Profile> {
-        self.0.get(harness).map(|one| &one.profile)
+        self.known.get(harness).map(|one| &one.profile)
     }
 }
 
@@ -100,7 +104,8 @@ fn rung(was: Option<&Profile>, now: &Profile, effort: &str) -> String {
 }
 
 /// Every concrete nous a turn at `root` may be taken at, in the order a walk comes to them, each
-/// at the effort it is taken at. One of a harness there is none of is none.
+/// at the effort it is taken at. One of a harness there is none of is none, and one of a harness
+/// whose driver has yet to say what it is may be taken at the effort named.
 pub fn reachable(
     book: &Book,
     known: &Known,
@@ -224,17 +229,25 @@ impl Reaching<'_> {
     fn stands(&self, name: &str) -> Option<String> {
         let name = reads(self.known, name)?;
         let one = parts(&name);
-        let now = self.profiles.get(one.harness)?;
         let own = parts(&self.own);
+        if self.profiles.pending.contains(one.harness) {
+            let level = if matches!(one.effort, "" | AUTO) {
+                own.effort
+            } else {
+                one.effort
+            };
+            return Some(spec(one.harness, one.model, one.account, level));
+        }
+        let now = self.profiles.get(one.harness)?;
         let was = self.profiles.get(own.harness);
         let level = level(was, now, one.effort, own.effort);
         takes(now, &level).then(|| spec(one.harness, one.model, one.account, &level))
     }
 }
 
-/// Every harness a turn at any of `roots` may come to.
-pub fn harnesses(book: &Book, known: &Known, roots: &[&str]) -> BTreeSet<String> {
-    let mut left: Vec<String> = roots.iter().filter_map(|root| reads(known, root)).collect();
+/// Every harness a turn at `root` may come to.
+pub fn harnesses(book: &Book, known: &Known, root: &str) -> BTreeSet<String> {
+    let mut left = Vec::from_iter(reads(known, root));
     let (mut been, mut found) = (HashSet::new(), BTreeSet::new());
     while let Some(name) = left.pop() {
         if !been.insert(name.clone()) {

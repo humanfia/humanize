@@ -218,7 +218,7 @@ impl Agents for Arc<Harnesses> {
         let prices = self.means.prices.as_ref().map(|one| one()).transpose()?;
         let nous = match (&how.nous, &self.means.nous) {
             (Some(nous), _) => Some(nous.clone()),
-            (None, Some(books)) => Some(books.read(&[spec.to_owned()]).await?),
+            (None, Some(books)) => Some(books.read()?),
             (None, None) => None,
         };
         let (route, named) = self.entry(spec, nous.as_deref())?;

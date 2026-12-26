@@ -198,6 +198,7 @@ mod tests {
         let told = |info| Told {
             harness: harness.clone(),
             info,
+            pending: false,
         };
         let info = json!({
             "profile": {

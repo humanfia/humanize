@@ -17,6 +17,7 @@ use super::names::{parts, reads};
 use super::reading::Reading;
 use super::routes::{Profiles, entry, level};
 use super::walk::Means;
+use crate::accounts::Accounts;
 use crate::accounts::known::Known;
 use crate::accounts::profile::takes;
 use crate::places::Places;
@@ -42,7 +43,7 @@ fn draws(seed: u64) -> impl Fn() -> f64 + Send + Sync {
 /// The harnesses of the table, as drivers that were installed in a home since gone.
 struct Harnesses {
     known: Arc<Known>,
-    profiles: Arc<Profiles>,
+    profiles: Profiles,
 }
 
 static HARNESSES: LazyLock<Harnesses> = LazyLock::new(|| {
@@ -71,11 +72,11 @@ static HARNESSES: LazyLock<Harnesses> = LazyLock::new(|| {
             "install": null, "traces": false, "skills": false,
         }))
         .unwrap();
-        profiles.0.insert(name.clone(), Arc::new(info));
+        profiles.known.insert(name.clone(), Arc::new(info));
     }
     Harnesses {
         known: Arc::new(Known::read(&places)),
-        profiles: Arc::new(profiles),
+        profiles,
     }
 });
 
@@ -234,10 +235,12 @@ fn what_was_written_may_name_one_that_is_away() {
 
 fn reading(row: &Value, clock: &Arc<FakeClock>) -> Reading {
     let harnesses = &*HARNESSES;
+    // No driver is there to be asked: what each says is given with every question.
+    let nowhere = Places::under(std::path::Path::new("/nonexistent"));
     Reading {
         book: Arc::new(Book::read(&json!({"nous": row["rows"]}), &harnesses.known)),
         known: harnesses.known.clone(),
-        profiles: harnesses.profiles.clone(),
+        accounts: Arc::new(Accounts::over(nowhere)),
         means: Means {
             seen: Arc::default(),
             clock: clock.clone(),
@@ -265,8 +268,9 @@ fn a_turn_is_walked_as_the_table_says() {
         };
         let own = entry(&reading.book, &reading.known, root);
         assert_eq!(said(own.map(|own| json!(own))), row["entry"], "{row}");
-        let routes = reading.routes(root).map_err(|why| why.message);
-        let named = |one: crate::seam::reach::Route| one.nous;
+        let routes = reading.among(&HARNESSES.profiles, root);
+        let routes = routes.map_err(|why| why.message);
+        let named = |one: crate::seam::reach::Reached| one.route.nous;
         let routes = routes.map(|all| json!(all.into_iter().map(named).collect::<Vec<_>>()));
         assert_eq!(said(routes), row["reachable"], "{row}");
         let conversations = [Picked::default(), Picked::default()];
@@ -488,7 +492,8 @@ proptest! {
         let clock = FakeClock::new(true);
         let row = json!({"rows": rows, "seed": seed});
         let reading = reading(&row, &clock);
-        let routes = reading.routes("v2").unwrap();
+        let routes = reading.among(&HARNESSES.profiles, "v2").unwrap();
+        let routes: Vec<_> = routes.into_iter().map(|one| one.route).collect();
         let mut walk = reading.walk("v2").unwrap();
         let mut gone = gone.iter().cycle();
         let mut fault = None;
@@ -501,7 +506,7 @@ proptest! {
                 }
                 Step::Take(route) => {
                     // Where the harness takes no such effort, whoever takes the turn skips it.
-                    let profile = reading.profiles.get(&route.harness).unwrap();
+                    let profile = HARNESSES.profiles.get(&route.harness).unwrap();
                     prop_assert_eq!(routes.contains(&route), takes(profile, &route.effort));
                     let (kind, lasted) = gone.next().unwrap();
                     fault = Some(super::answers::FAULTS.get(*kind).copied().unwrap_or(""));

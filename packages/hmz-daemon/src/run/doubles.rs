@@ -2,12 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use async_trait::async_trait;
 use regex::Regex;
 
 use super::drivers::{AMOUNTS, Drivers, EnvKind, Harness};
 use crate::harness::spec::Spec;
 use crate::seam::Failure;
-use crate::seam::reach::{Nous, Route, Walk};
+use crate::seam::reach::{Nous, Reached, Route, Walk};
 
 /// Humanize's own drivers, as their manifests say them.
 pub struct Own;
@@ -85,9 +86,12 @@ impl Drivers for Own {
 }
 
 /// A nous book: each virtual nous by the concrete ones it comes to, in order, and what each
-/// concrete one hands on to.
+/// concrete one hands on to. Then the harnesses whose driver is still getting ready.
 #[derive(Default, Clone)]
-pub struct Book(pub Vec<(&'static str, Vec<&'static str>)>);
+pub struct Book(
+    pub Vec<(&'static str, Vec<&'static str>)>,
+    pub Vec<&'static str>,
+);
 
 fn route(nous: &str) -> Route {
     let read = Spec::read(nous, &|_| Ok(true)).unwrap();
@@ -100,12 +104,29 @@ fn route(nous: &str) -> Route {
     }
 }
 
+#[async_trait]
 impl Nous for Book {
     fn walk(&self, _: &str) -> Result<Box<dyn Walk>, Failure> {
         unreachable!("nothing here takes a turn")
     }
 
-    fn routes(&self, root: &str) -> Result<Vec<Route>, Failure> {
+    async fn routes(&self, root: &str) -> Result<Vec<Reached>, Failure> {
+        let pending = |route: &Route| self.1.contains(&route.harness.as_str());
+        let reached = self.all(root)?.into_iter().map(|route| Reached {
+            pending: pending(&route),
+            route,
+        });
+        Ok(reached.collect())
+    }
+
+    fn entry(&self, root: &str) -> Result<Route, Failure> {
+        let first = self.all(root)?.into_iter().next();
+        Ok(first.expect("a nous comes to one at the least"))
+    }
+}
+
+impl Book {
+    fn all(&self, root: &str) -> Result<Vec<Route>, Failure> {
         let held = self.0.iter().find(|one| one.0 == root);
         match held {
             Some((_, all)) if root.contains('/') => {

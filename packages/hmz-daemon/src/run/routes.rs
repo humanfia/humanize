@@ -9,7 +9,7 @@ use super::admission::{Check, Checks};
 use super::figures::general;
 use super::specs::{AgentSpec, nous};
 use crate::seam::Failure;
-use crate::seam::reach::{Nous, Prices};
+use crate::seam::reach::{Nous, Prices, Reached};
 
 /// One of them, as an agent of the role would take a turn there.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,7 +87,8 @@ impl Routes {
 
     /// Adds every route the walk of an agent can come to, each asked of its own driver but the
     /// first, which has been. One where no agent of the role takes a turn, which a walk passes
-    /// by, is none; one whose driver cannot be asked is not known to say what it spends.
+    /// by, is none; one whose driver cannot be asked, or is still getting ready and is not waited
+    /// for, is not known to say what it spends.
     pub async fn add(
         &mut self,
         label: &str,
@@ -105,9 +106,11 @@ impl Routes {
             &agent.effort,
         );
         let mut all = Vec::new();
-        for at in book.routes(&given)? {
+        for Reached { route: at, pending } in book.routes(&given).await? {
             let told = if at.nous == first {
                 Some(own.clone())
+            } else if pending {
+                None
             } else {
                 let asked = Check {
                     at: at.clone(),
@@ -128,10 +131,11 @@ impl Routes {
                 said: format!("{} (via {via})", at.nous),
                 model: at.model,
                 counting: told.as_ref().map_or(Counting::Unknown, |one| one.counting),
-                uncounted: told
-                    .as_ref()
-                    .map(|one| one.uncounted.clone())
-                    .unwrap_or_default(),
+                uncounted: match &told {
+                    Some(told) => told.uncounted.clone(),
+                    None if pending => "has a driver that is still getting ready".to_owned(),
+                    None => String::new(),
+                },
                 told,
                 first: at.nous == first,
             });
@@ -211,5 +215,58 @@ impl Routes {
             ),
             refuses: true,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use hmz_wire::harness::{Permission, Preset};
+
+    use super::super::bench::{Bench, Listed};
+    use super::super::doubles::{Book, Own};
+    use super::super::holding::Reach;
+    use super::super::specs::parse_agents;
+    use super::*;
+    use crate::session::lock;
+
+    /// One whose driver is still getting ready is a route all the same, is not asked, and says why
+    /// no cost can be held there.
+    #[tokio::test]
+    async fn a_route_that_is_not_ready_is_not_waited_for() {
+        let (first, behind) = ("claude/opus:high", "codex/n:low");
+        let book = Book(vec![("fast", vec![first, behind])], vec!["codex"]);
+        let agents = parse_agents(&["a=fast".to_owned()], &Own, &book).unwrap();
+        let bench = Arc::new(Bench::default());
+        let check = Check {
+            at: book.entry("fast").unwrap(),
+            strictness: Strictness::Exact,
+            permission: Permission {
+                preset: Preset::WorkspaceWrite,
+                network: true,
+                granular: None,
+            },
+            reach: Reach::default(),
+            probe: false,
+        };
+        let own = bench.agent(check.clone()).await.unwrap();
+        let mut routes = Routes::default();
+        let added = routes.add("a", &agents[0], &own, check, &book, &*bench);
+        added.await.unwrap();
+        assert_eq!(lock(&bench.asked).len(), 1);
+        let found = &routes.0[0].1;
+        let said: Vec<_> = found.iter().map(|one| &*one.said).collect();
+        assert_eq!(
+            said,
+            [
+                format!("{first} (via a=fast)"),
+                format!("{behind} (via a=fast)")
+            ]
+        );
+        let uncapped = routes.uncapped(&Listed, 5.0, Strictness::Exact, false);
+        let why = "codex/n:low (via a=fast) has a driver that is still getting ready, so cost=5 \
+                   cannot stop what it spends";
+        assert_eq!(uncapped.unwrap().why, why);
     }
 }

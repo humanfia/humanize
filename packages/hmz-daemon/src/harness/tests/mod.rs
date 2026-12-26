@@ -26,7 +26,7 @@ use crate::seam::agent::{
 };
 use crate::seam::fake::{FakeClock, FakeRecord, Heard, Spent, placed};
 use crate::seam::money::{Counting, Usage};
-use crate::seam::reach::{Again, Offered, Quote, Step, Walk};
+use crate::seam::reach::{Again, Offered, Quote, Reached, Step, Walk};
 
 /// A nous written ahead: where each root is walked, and what is done of each fault.
 #[derive(Default)]
@@ -63,13 +63,13 @@ impl Walk for Walks {
 /// What reads one book, whatever is asked of it.
 struct Held(Arc<Book>);
 
-#[async_trait]
 impl Books for Held {
-    async fn read(&self, _: &[String]) -> Result<Arc<dyn Nous>, Failure> {
+    fn read(&self) -> Result<Arc<dyn Nous>, Failure> {
         Ok(self.0.clone())
     }
 }
 
+#[async_trait]
 impl Nous for Book {
     fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure> {
         let steps = self.roots.get(root).cloned();
@@ -81,10 +81,13 @@ impl Nous for Book {
             again: self.again.clone(),
         }))
     }
-    fn routes(&self, root: &str) -> Result<Vec<Route>, Failure> {
+    async fn routes(&self, root: &str) -> Result<Vec<Reached>, Failure> {
         let steps = self.roots.get(root).cloned().unwrap_or_default();
         let routes = steps.into_iter().filter_map(|one| match one {
-            Step::Take(route) => Some(route),
+            Step::Take(route) => Some(Reached {
+                route,
+                pending: false,
+            }),
             _ => None,
         });
         let routes: Vec<_> = routes.collect();
@@ -92,6 +95,15 @@ impl Nous for Book {
             return Err(bad(format!("there is no nous {root}")));
         }
         Ok(routes)
+    }
+    fn entry(&self, root: &str) -> Result<Route, Failure> {
+        let taken = self.roots.get(root).into_iter().flatten();
+        let mut taken = taken.filter_map(|one| match one {
+            Step::Take(route) => Some(route.clone()),
+            _ => None,
+        });
+        let first = taken.next();
+        first.ok_or_else(|| bad(format!("there is no nous {root}")))
     }
 }
 

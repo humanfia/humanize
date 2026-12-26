@@ -257,8 +257,8 @@ impl Chat {
         if let Some(at) = at.filter(|_| !made) {
             asked.dirs.push(absolute(&at));
         }
-        let own = match driver.check(&asked).await {
-            Ok(routes) => routes.into_iter().next(),
+        let own = match driver.starts(&asked).await {
+            Ok(own) => Some(own),
             // Only opening a session of it says.
             Err(why) if why.kind == "UnsupportedOperation" => None,
             Err(why) => return Err(why),

@@ -35,19 +35,22 @@ defaults = ["b2", "ghost", "b1", "b2"]
 
 /// The book of the table, each nous by where the walks of it go.
 fn book() -> Book {
-    Book(vec![
-        ("fast", vec!["claude/opus:high", "codex/m"]),
-        (
-            "slow",
-            vec![
-                "codex/n:low",
-                "claude/gone",
-                "claude/opus:high",
-                "codex/refuses",
-            ],
-        ),
-        ("claude/n", vec!["codex/m", "claude/opus"]),
-    ])
+    Book(
+        vec![
+            ("fast", vec!["claude/opus:high", "codex/m"]),
+            (
+                "slow",
+                vec![
+                    "codex/n:low",
+                    "claude/gone",
+                    "claude/opus:high",
+                    "codex/refuses",
+                ],
+            ),
+            ("claude/n", vec!["codex/m", "claude/opus"]),
+        ],
+        Vec::new(),
+    )
 }
 
 fn refusal(why: &Failure) -> Value {

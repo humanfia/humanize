@@ -1,11 +1,11 @@
 //! A turn in flight: what puts words into it, and what stops it.
 
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tokio_util::sync::CancellationToken;
 
-use super::seat::Live;
+use super::seat::{Live, Seat};
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -54,7 +54,7 @@ pub(super) struct Flight {
     /// Whoever asked for it no longer waits for it.
     gone: CancellationToken,
     /// The conversations it was tried in.
-    tried: Mutex<HashSet<String>>,
+    tried: Mutex<Vec<Arc<Seat>>>,
     /// The ids of its attempts.
     attempts: Mutex<HashSet<String>>,
 }
@@ -106,8 +106,13 @@ impl Flight {
     }
 
     /// Whether a conversation was tried in this turn before; it has been from now on.
-    pub fn tries(&self, conversation: &str) -> bool {
-        !lock(&self.tried).insert(conversation.to_owned())
+    pub fn tries(&self, conversation: &Arc<Seat>) -> bool {
+        let mut tried = lock(&self.tried);
+        let before = tried.iter().any(|one| Arc::ptr_eq(one, conversation));
+        if !before {
+            tried.push(conversation.clone());
+        }
+        before
     }
 
     /// Notes an attempt of it, before it is asked for.

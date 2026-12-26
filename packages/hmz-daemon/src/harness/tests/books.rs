@@ -130,7 +130,7 @@ async fn req_daemon_043_each_turn_is_walked_by_the_book_as_it_stands() {
     let bench = written(&to("double"));
     let reader = self::reader(Places::under(bench.home.path()));
     let run = How {
-        nous: Some(Books::read(&reader, &["v".to_owned()]).await.unwrap()),
+        nous: Some(Books::read(&reader).unwrap()),
         ..How::default()
     };
     let run = bench.harnesses().open("v", run).await.unwrap();
@@ -204,4 +204,33 @@ async fn req_daemon_043_the_cheapest_is_by_the_list_there_is() {
         assert_eq!(bench.turn(&session, "echo b").await, text("b"));
     }
     assert_eq!(at(), [1, 3]);
+}
+
+/// REQ-DAEMON-043: a conversation goes on where its nous begins, at whatever rung that now is: as
+/// hard as it was opened to think, and a turn that asks for a rung of its own at the nous's.
+#[tokio::test]
+async fn req_daemon_043_another_rung_of_the_entry_is_the_same_conversation() {
+    let at = |rung: &str| format!("[nous.v]\ngraph = \"double/m{rung}\"\n");
+    let bench = written(&at(":high"));
+    let chat = bench.agent("v").await;
+    let chat = chat.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&chat, "echo a").await, text("a"));
+    for rung in [":low", ""] {
+        rewrites(&bench, &at(rung));
+        assert_eq!(bench.turn(&chat, "echo b").await, text("b"));
+        let asked = TurnRequest {
+            effort: Some("high".into()),
+            ..asks("echo c")
+        };
+        assert_eq!(chat.turn(asked, bench.spent.clone()).await, text("c"));
+    }
+    assert_eq!(bench.asked("double", "session.open").len(), 1);
+    let turns = bench.asked("double", "turn.start");
+    assert!(
+        turns
+            .iter()
+            .all(|one| one["session_id"] == turns[0]["session_id"])
+    );
+    let efforts: Vec<_> = turns.iter().map(|one| one["effort"].as_str()).collect();
+    assert_eq!(efforts, [None, None, Some("low"), None, Some("high")]);
 }

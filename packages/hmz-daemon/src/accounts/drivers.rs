@@ -25,6 +25,7 @@ use crate::harness::{Harnesses, Means};
 use crate::places::Places;
 use crate::plugins::DiscoveredPlugin;
 use crate::seam::Failure;
+use crate::seam::reach::Clock;
 use crate::session::lock;
 use crate::store::secrets::utc_stamp;
 
@@ -50,6 +51,8 @@ const ANSWERING: Duration = Duration::from_secs(60);
 pub struct Told {
     pub harness: Harness,
     pub info: Option<Arc<DriverInfo>>,
+    /// Whether there is none only because the driver is still getting ready.
+    pub pending: bool,
 }
 
 impl Told {
@@ -66,7 +69,7 @@ impl Told {
 type Stamp = (std::path::PathBuf, Option<u64>, Option<SystemTime>);
 
 /// What a driver said it is, and when: None while it has not.
-type Said = Option<(Instant, Result<Arc<DriverInfo>, Failure>)>;
+type Said = Option<(std::time::Instant, Result<Arc<DriverInfo>, Failure>)>;
 
 #[derive(Default)]
 struct Held {
@@ -109,11 +112,13 @@ pub struct Drivers {
     /// Whether something waits to let the processes go.
     reaping: Mutex<bool>,
     logged: Mutex<HashSet<String>>,
+    /// What a driver is given to say what it is, and to be asked again, is told by.
+    clock: Arc<dyn Clock>,
     own: Weak<Self>,
 }
 
 impl Drivers {
-    pub fn new(places: Places) -> Arc<Self> {
+    pub fn over(places: Places, clock: Arc<dyn Clock>) -> Arc<Self> {
         let owner = Owner {
             pid: std::process::id().into(),
             started: utc_stamp(),
@@ -128,6 +133,7 @@ impl Drivers {
             asked: Mutex::new(Instant::now()),
             reaping: Mutex::default(),
             logged: Mutex::default(),
+            clock,
             own: own.clone(),
         })
     }
@@ -147,7 +153,7 @@ impl Drivers {
     ) -> Result<T, Failure> {
         let asked = async |of: &Harnesses| {
             let asking = of.ask(plugin, method, params);
-            tokio::time::timeout(patience, asking).await
+            within(&*self.clock, patience, asking).await
         };
         let answer = if let Some(lent) = self.lent.get().and_then(Weak::upgrade) {
             asked(&lent).await
@@ -159,7 +165,7 @@ impl Drivers {
             drop(used);
             answer
         };
-        answer.unwrap_or_else(|_| {
+        answer.unwrap_or_else(|| {
             let why = format!("it did not answer in {}s", patience.as_secs());
             Err(Failure::new("HarnessDropped", why))
         })
@@ -202,17 +208,17 @@ impl Drivers {
     /// What the driver of a harness says it is. Kept for as long as its package is as it was. One
     /// that is not ready to say is let get ready, and whoever asks next waits for the same answer.
     pub async fn info(&self, harness: &Harness) -> Result<Arc<DriverInfo>, Failure> {
-        self.info_within(harness, ANSWERING).await
+        self.said(harness).await?.ok_or_else(|| {
+            let why = format!("The driver {} is still getting ready.", harness.id);
+            Failure::new("HarnessDropped", why)
+        })
     }
 
-    async fn info_within(
-        &self,
-        harness: &Harness,
-        patience: Duration,
-    ) -> Result<Arc<DriverInfo>, Failure> {
+    /// The same, or None for one that is still getting ready.
+    async fn said(&self, harness: &Harness) -> Result<Option<Arc<DriverInfo>>, Failure> {
         let plugin = match &harness.source {
             Source::Driver(plugin) => plugin,
-            Source::Added(_) => return Ok(Arc::new(added(&harness.id))),
+            Source::Added(_) => return Ok(Some(Arc::new(added(&harness.id)))),
         };
         // Not when its directory changed: a driver that keeps a file there changes it itself.
         let which = plugin.root.metadata().map(|one| one.ino()).ok();
@@ -223,7 +229,7 @@ impl Drivers {
         let mut said = {
             let mut held = slot.lock().await;
             let kept = held.said.as_ref().filter(|(was, _)| *was == stamp);
-            match kept.filter(|(_, said)| !failed(said)) {
+            match kept.filter(|(_, said)| !self.failed(said)) {
                 Some((_, said)) => said.clone(),
                 None => {
                     // The process that runs is of the package as it was.
@@ -237,14 +243,18 @@ impl Drivers {
                 }
             }
         };
-        let waited = tokio::time::timeout(patience, said.wait_for(Option::is_some)).await;
-        let not_yet = || {
-            let why = format!("The driver {} is still getting ready.", harness.id);
-            Failure::new("HarnessDropped", why)
-        };
-        match waited {
-            Ok(Ok(said)) => said.as_ref().expect("waited for").1.clone(),
-            Ok(Err(_)) | Err(_) => Err(not_yet()),
+        let saying = said.wait_for(Option::is_some);
+        match within(&*self.clock, ANSWERING, saying).await {
+            Some(Ok(said)) => said.as_ref().expect("waited for").1.clone().map(Some),
+            Some(Err(_)) | None => Ok(None),
+        }
+    }
+
+    /// Whether a driver is to be asked again what it is, as it could not say a while ago.
+    fn failed(&self, said: &watch::Receiver<Said>) -> bool {
+        match &*said.borrow() {
+            Some((at, said)) => said.is_err() && self.clock.now() >= *at + FAILED,
+            None => said.has_changed().is_err(),
         }
     }
 
@@ -270,7 +280,7 @@ impl Drivers {
                     eprintln!("hmz-daemon: {line}");
                 }
             }
-            tells.send_replace(Some((Instant::now(), said)));
+            tells.send_replace(Some((own.clock.now(), said)));
         });
         said
     }
@@ -369,17 +379,26 @@ impl Drivers {
     }
 }
 
-/// Whether a driver is to be asked again what it is, as it could not say a while ago.
-fn failed(said: &watch::Receiver<Said>) -> bool {
-    match &*said.borrow() {
-        Some((at, said)) => said.is_err() && at.elapsed() >= FAILED,
-        None => said.has_changed().is_err(),
+async fn told(drivers: Arc<Drivers>, harness: Harness) -> Told {
+    let said = drivers.said(&harness).await;
+    Told {
+        harness,
+        pending: matches!(said, Ok(None)),
+        info: said.ok().flatten(),
     }
 }
 
-async fn told(drivers: Arc<Drivers>, harness: Harness) -> Told {
-    let info = drivers.info(&harness).await.ok();
-    Told { harness, info }
+/// What comes of something in the time it is given, or None where that is over first.
+async fn within<T>(
+    clock: &dyn Clock,
+    patience: Duration,
+    waited: impl Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        came = waited => Some(came),
+        () = clock.sleep(patience) => None,
+    }
 }
 
 fn here(command: &str) -> bool {
@@ -410,43 +429,4 @@ fn added(name: &str) -> DriverInfo {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const WITHIN: Duration = Duration::from_secs(30);
-
-    /// One that installs what it needs first is not ready meanwhile, and is not asked twice.
-    #[tokio::test]
-    async fn a_driver_that_takes_its_time_is_waited_for() {
-        let home = tempfile::tempdir().unwrap();
-        let places = Places::under(home.path());
-        let at = places.data.join("harnessdrivers/slow");
-        std::fs::create_dir_all(&at).unwrap();
-        let double = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/told");
-        std::fs::copy(
-            double.join("harness_driver.py"),
-            at.join("harness_driver.py"),
-        )
-        .unwrap();
-        let manifest = "format = \"1\"\ntype = \"harness-driver\"\nid = \"slow\"\nname = \"slow\"\n\n\
-                        [exec]\ncommand = [\"python3\", \"harness_driver.py\"]\n";
-        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
-        let info = serde_json::to_string(&added("slow")).unwrap();
-        std::fs::write(at.join("info.json"), info).unwrap();
-        std::fs::write(at.join("info.wait"), "").unwrap();
-
-        let drivers = Drivers::new(places.clone());
-        let known = Known::read(&places);
-        let slow = known.iter().next().unwrap();
-        let soon = Duration::from_millis(300);
-        for _ in 0..2 {
-            let why = drivers.info_within(slow, soon).await.unwrap_err();
-            assert_eq!(why.message, "The driver slow is still getting ready.");
-        }
-        std::fs::remove_file(at.join("info.wait")).unwrap();
-        let said = drivers.info_within(slow, WITHIN).await.unwrap();
-        assert_eq!(said.profile.name, "slow");
-        let heard = std::fs::read_to_string(at.join("heard.jsonl")).unwrap();
-        assert_eq!(heard.matches("driver.info").count(), 1);
-    }
-}
+mod tests;

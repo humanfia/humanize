@@ -6,7 +6,6 @@ use std::path::Path;
 use hmz_wire::harness::{Model, Usage};
 
 use super::*;
-use crate::accounts::Accounts;
 use crate::accounts::store::{Saved, Variables};
 use crate::catalogue::models::keep;
 use crate::nous::reading::Reader;
@@ -23,6 +22,11 @@ struct Home {
 
 impl Home {
     fn new(settings: &str) -> Self {
+        Self::told_by(settings, Arc::new(reach::SystemClock))
+    }
+
+    /// One whose drivers are waited for by `clock`.
+    fn told_by(settings: &str, clock: Arc<dyn reach::Clock>) -> Self {
         let root = TempDir::new().unwrap();
         let places = Places::under(root.path());
         std::fs::create_dir_all(&places.config).unwrap();
@@ -48,13 +52,12 @@ impl Home {
             });
             std::fs::write(at.join("info.json"), info.to_string()).unwrap();
         }
-        let accounts = Arc::new(Accounts::over(places));
+        let accounts = Arc::new(Accounts::told_by(places, clock));
         Self { accounts, root }
     }
 
-    async fn reads(&self, roots: &[&str]) -> Reading {
-        let reader = Reader::over(self.accounts.clone(), FakeClock::new(true));
-        reader.read(roots).await
+    fn reads(&self) -> Reading {
+        Reader::over(self.accounts.clone(), FakeClock::new(true)).read()
     }
 
     fn was_asked(&self, harness: &str) -> bool {
@@ -129,7 +132,7 @@ async fn a_reading_prices_what_it_balances_by_cost() {
     let home = Home::new(CHEAPEST);
     let by_cost = ["two/n:high", "one/m", "two/half"];
     let lists: [Arc<dyn Prices>; 2] = [Arc::new(List), Arc::new(Live)];
-    let reading = home.reads(&["v"]).await;
+    let reading = home.reads();
     for prices in lists {
         assert_eq!(taken(&reading, "v", Some(prices)), by_cost);
     }
@@ -140,28 +143,67 @@ async fn a_reading_prices_what_it_balances_by_cost() {
     );
 }
 
-/// Only the drivers a turn may need are asked, those of the roots among them, whatever name a
-/// root calls one by.
+/// Only the drivers of what a root comes to are asked, whatever name it calls one by, and none for
+/// a walk or for where it starts.
 #[tokio::test]
 async fn a_reading_asks_only_the_drivers_it_needs() {
     let home = Home::new("[nous.v]\ngraph = \"two/n\"\n");
-    home.reads(&["uno@work/m:high"]).await;
-    assert!(home.was_asked("one") && !home.was_asked("two"));
-    let reading = home.reads(&["v", "uno@work/m:high"]).await;
-    assert!(home.was_asked("two") && !home.was_asked("three"));
-    let routes = reach::Nous::routes(&reading, "uno@work/m:high").unwrap();
-    let shown = |one: &reach::Route| {
-        let one = [&one.harness, &one.provider, &one.model, &one.effort];
-        one.map(String::clone).join(" ")
-    };
-    let shown: Vec<_> = routes.iter().map(shown).collect();
-    assert_eq!(shown, ["one work m high"]);
+    let reading = home.reads();
+    let entry = |root: &str| reach::Nous::entry(&reading, root);
+    assert_eq!(entry("v").unwrap().nous, "two/n");
     assert_eq!(taken(&reading, "v", None), ["two/n"]);
-    let refused = reach::Nous::entry(&reading, "nobody").err().unwrap();
+    let refused = entry("nobody").err().unwrap();
     assert_eq!(refused.message, "'nobody' is no nous written down");
     // A turn of a conversation whose nous was taken away meanwhile comes to nowhere, as it does
     // for one that names no agent.
     assert!(taken(&reading, "nobody", None).is_empty());
+    assert!(
+        !["one", "two", "three"]
+            .iter()
+            .any(|one| home.was_asked(one))
+    );
+
+    let routes = reach::Nous::routes(&reading, "uno@work/m:high").await;
+    let shown = |one: &reach::Reached| {
+        assert!(!one.pending);
+        let one = &one.route;
+        let one = [&one.harness, &one.provider, &one.model, &one.effort];
+        one.map(String::clone).join(" ")
+    };
+    let shown: Vec<_> = routes.unwrap().iter().map(shown).collect();
+    assert_eq!(shown, ["one work m high"]);
+    assert!(home.was_asked("one") && !home.was_asked("two"));
+    let routes = reach::Nous::routes(&reading, "v").await.unwrap();
+    assert_eq!(routes.len(), 1);
+    assert!(home.was_asked("two") && !home.was_asked("three"));
+}
+
+/// REQ-DAEMON-041: one whose driver is still getting ready is where a nous starts all the same,
+/// and may be come to; one whose driver cannot be used is nowhere to go.
+#[tokio::test]
+async fn req_daemon_041_a_driver_that_is_getting_ready_is_not_one_that_is_not_there() {
+    let settings = "[nous.v]\ngraph = [\"one/m\", \"three/k\", \"two/n:high\"]\n";
+    let clock = FakeClock::new(false);
+    let home = Home::told_by(settings, clock.clone());
+    let at = |of: &str| home.root.path().join("data/hmz/harnessdrivers").join(of);
+    std::fs::write(at("one").join("info.wait"), "").unwrap();
+    std::fs::write(at("three").join("info.json"), "{}").unwrap();
+    let reading = home.reads();
+    assert_eq!(reach::Nous::entry(&reading, "v").unwrap().nous, "one/m");
+    let moves = async {
+        while !home.was_asked("one") {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        clock.passes(Duration::from_mins(1));
+    };
+    let (routes, ()) = tokio::join!(reach::Nous::routes(&reading, "v"), moves);
+    let routes = routes.unwrap().into_iter();
+    let routes: Vec<_> = routes.map(|one| (one.route.nous, one.pending)).collect();
+    let found = [("one/m", true), ("two/n:high", false)];
+    assert_eq!(
+        routes,
+        found.map(|(name, pending)| (name.to_owned(), pending))
+    );
 }
 
 /// What a turn is run as, by any name of its harness.

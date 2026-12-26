@@ -48,7 +48,10 @@ fn saved() -> Machines {
 
 #[test]
 fn agents_are_read_as_they_were() {
-    let book = Book(vec![("fast", vec!["claude/haiku:low", "codex/m"])]);
+    let book = Book(
+        vec![("fast", vec!["claude/haiku:low", "codex/m"])],
+        Vec::new(),
+    );
     met("agents", |values: Vec<String>| {
         let read = parse_agents(&values, &Own, &book)?;
         let said = read.iter().map(|one| {

@@ -57,8 +57,13 @@ impl reach::Models for Accounts {
 
 impl Accounts {
     pub fn over(places: Places) -> Self {
+        Self::told_by(places, Arc::new(reach::SystemClock))
+    }
+
+    /// Those whose drivers are waited for by `clock`.
+    pub fn told_by(places: Places, clock: Arc<dyn reach::Clock>) -> Self {
         Self {
-            drivers: Drivers::new(places.clone()),
+            drivers: Drivers::over(places.clone(), clock),
             store: Store::new(places.clone()),
             writing: tokio::sync::Mutex::default(),
             places,
@@ -84,6 +89,7 @@ impl Accounts {
         Ok(Some(Told {
             harness: harness.clone(),
             info: Some(info),
+            pending: false,
         }))
     }
 

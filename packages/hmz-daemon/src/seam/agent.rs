@@ -349,6 +349,12 @@ pub trait AgentDriver: Send + Sync {
         Err(Failure::new("UnsupportedOperation", why))
     }
 
+    /// The same of where its first turn is taken alone, which waits for no other harness.
+    async fn starts(&self, asked: &Admission) -> Result<Admitted, Failure> {
+        let first = self.check(asked).await?.into_iter().next();
+        first.ok_or_else(|| Failure::new("InternalError", "An agent has a route of its own."))
+    }
+
     /// Opens a conversation. The leaf of `HarnessError` says why one cannot be.
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure>;
 
