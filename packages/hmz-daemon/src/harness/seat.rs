@@ -554,7 +554,10 @@ impl Seat {
             }
         };
         flight.runs(None);
-        let answered = answered.map_err(|why| if live.carries { lost(why) } else { why });
+        let answered = answered.map_err(|why| {
+            let why = by_role(&talk, why);
+            if live.carries { lost(why) } else { why }
+        });
         match &answered {
             Ok(landed) => {
                 let mut state = lock(&self.state);
@@ -572,12 +575,13 @@ impl Seat {
             }
             Err(_) => {}
         }
-        answered.map_err(|why| by_role(&talk, why))
+        answered
     }
 
     /// Has it work somewhere else from its next turn on, and says whether it was renamed for it.
     pub async fn moves(&self, placement: &Placement) -> Result<bool, Failure> {
-        self.held(&*self.talk()?, &placement.wire)?;
+        let talk = self.talk()?;
+        self.held(&talk, &placement.wire)?;
         // Refused, it stays where it is, lost there or not.
         let live = self.opens().await;
         let live = live.map_err(|why| Failure { lost: None, ..why })?;
@@ -586,9 +590,8 @@ impl Seat {
             placement: self.placed(placement.wire.clone()),
         };
         let moved = live.driving.call(method::SESSION_MOVE, &asked);
-        let moved: SessionMoveResult = moved.await?;
+        let moved: SessionMoveResult = moved.await.map_err(|why| by_role(&talk, why))?;
         if moved.renamed {
-            let talk = self.talk()?;
             let mut state = lock(&self.state);
             if let Some(was) = state.ident.take() {
                 state.from = From::Kept(self.kept(talk.sessions(), was.clone()));
