@@ -65,6 +65,11 @@ pub(super) fn ahead(unkept: &str, answered: &str) -> String {
     }
 }
 
+/// Whether a turn that no agent had failed for a conversation that cannot be carried on.
+fn is_uncarried(why: &Failure) -> bool {
+    why.kind == "SessionError" && !why.asked
+}
+
 /// The chat between the messages said to it, held from each to its answer.
 struct Holding<'a> {
     chat: &'a Chat,
@@ -74,7 +79,10 @@ struct Holding<'a> {
 impl Holding<'_> {
     /// Shows an answer and waits for the next message: meanwhile the chat may be moved.
     async fn next(&mut self, answered: &str) -> String {
-        lock(&self.chat.state).between = true;
+        {
+            let mut state = lock(&self.chat.state);
+            (state.between, state.turning) = (true, None);
+        }
         self.busy = None;
         let said = self.chat.person.next(answered).await;
         self.busy = Some(self.chat.busy.lock().await);
@@ -202,12 +210,12 @@ impl Chat {
     }
 
     /// Takes one turn, with no limit on what it spends. One that finds its conversation lost is
-    /// left open, for [`Chat::renews`] to end.
+    /// left open, for [`Chat::renews`] to end, and so is one that finds that it `carries` on none.
     pub(super) async fn turn(
         &self,
         session: &Arc<dyn AgentSession>,
         prompt: &str,
-        native: bool,
+        (native, carries): (bool, bool),
     ) -> Result<String, Failure> {
         let stops = CancellationToken::new();
         {
@@ -232,7 +240,8 @@ impl Chat {
                 taken.await
             }
         };
-        if answered.as_ref().is_err_and(|why| why.lost.is_some()) {
+        let renews = |why: &Failure| why.lost.is_some() || carries && is_uncarried(why);
+        if answered.as_ref().is_err_and(renews) {
             // It is still open while another conversation is had, for the person to stop.
             return answered.map(|one| one.text());
         }
@@ -425,7 +434,7 @@ impl Chat {
                 prompt = format!("{}\n\n{prompt}", role.briefing);
             }
             let sets = native && sets;
-            let taken = self.turn(&session, &prompt, native).await;
+            let taken = self.turn(&session, &prompt, (native, carrying)).await;
             if let Some(lost) = taken.as_ref().err().and_then(|why| why.lost.as_ref())
                 && !opening
             {
@@ -476,14 +485,24 @@ impl Chat {
                         .and_then(|lost| lost.went.as_deref().cloned());
                     return Err(went.unwrap_or(why));
                 }
-                Err(why) if carrying && why.kind == "SessionError" => {
+                Err(why) if carrying && is_uncarried(&why) => {
                     // Only one that cannot be carried on is put down for a new one: a turn that
-                    // failed otherwise is said instead.
-                    unkept = restarted(&why.message);
-                    self.closes(&session).await;
-                    session = self.goes_anew().await?;
-                    briefed = role.is_none();
-                    carrying = false;
+                    // failed otherwise, or that an agent had, is said instead.
+                    let (anew, stopped) = self.renews().await;
+                    match anew {
+                        Some(Ok(anew)) => {
+                            unkept = restarted(&why.message);
+                            self.closes(&std::mem::replace(&mut session, anew)).await;
+                            (briefed, carrying) = (role.is_none(), false);
+                        }
+                        Some(Err(none)) if !stopped => return Err(none),
+                        // The next that is said finds it so again.
+                        _ => {}
+                    }
+                    if stopped {
+                        let stopped = ahead(&std::mem::take(&mut unkept), STOPPED);
+                        message = holding.next(&stopped).await;
+                    }
                     continue;
                 }
                 Err(why) => self.untaken(&session, &why.message),

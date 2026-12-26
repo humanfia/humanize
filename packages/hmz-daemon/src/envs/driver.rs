@@ -18,6 +18,8 @@ use crate::seam::Failure;
 use crate::seam::env::{Command, Entry, EntryKind, EnvDriver, Hardware, Placement, Pty, Ran};
 use crate::session::lock;
 
+/// How long a machine is given to take away what a script that was given up left.
+const CLEARED_WITHIN: Duration = Duration::from_secs(5);
 /// The mixins of `hmz.flows` served, each with the program of the machine's it is served by.
 const SERVED: [(&str, Option<&str>); 8] = [
     ("ShellEnvMixin", None),
@@ -183,14 +185,27 @@ impl Env {
         Ok((landing, Some(workspace)))
     }
 
-    /// Runs one of the scripts over the worktree the workdir is in, for what it printed.
-    async fn git(&self, git: &str, given: &[&str], doing: &str) -> Result<String, Failure> {
+    /// Runs one of the scripts over the worktree the workdir is in, for what it printed; and one
+    /// that takes away what it left, where it is given up.
+    async fn git(
+        &self,
+        (git, clears): (&str, Option<&str>),
+        given: &[&str],
+        doing: &str,
+    ) -> Result<String, Failure> {
         let machine = self.ready().await?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
         let argv = script(git, given);
-        let begun = self.begins(false);
-        let ran =
-            begun.does(|work| async move { machine::runs(&*machine, &work, &argv, &cwd).await });
+        let clears = clears.map(|one| script(one, &[]));
+        let ran = self.begins(false).does(|work| async move {
+            let ran = machine::runs_git(&*machine, &work, &argv, &cwd).await;
+            if let (true, Some(clears)) = (work.is_called_off(), clears) {
+                let work = Arc::default();
+                let clearing = machine::runs(&*machine, &work, &clears, &cwd);
+                let _ = tokio::time::timeout(CLEARED_WITHIN, clearing).await;
+            }
+            ran
+        });
         let (status, out, err) = ran.await?;
         if status != 0 {
             let said = words::said(status, &out, &err);
@@ -601,7 +616,9 @@ impl EnvDriver for Env {
     async fn snapshot(&self, name: Option<&str>) -> Result<String, Failure> {
         let name = name.map_or_else(taken_now, str::to_owned);
         whole(&name)?;
-        let said = self.git(scripts::SNAPSHOT, &[&name], "snapshot").await?;
+        let said = self
+            .git((scripts::SNAPSHOT, None), &[&name], "snapshot")
+            .await?;
         Ok(said.trim().to_owned())
     }
 
@@ -612,13 +629,14 @@ impl EnvDriver for Env {
             return Err(Failure::new(kind::REWIND, why));
         }
         let given = [git_ref, if fetches { "fetches" } else { "" }];
-        self.git(scripts::REWIND, &given, "rewind").await?;
+        self.git((scripts::REWIND, Some(scripts::FREES)), &given, "rewind")
+            .await?;
         Ok(())
     }
 
     async fn snapshots(&self) -> Result<Vec<String>, Failure> {
         let doing = "list the snapshots of";
-        let said = self.git(scripts::SNAPSHOTS, &[], doing).await?;
+        let said = self.git((scripts::SNAPSHOTS, None), &[], doing).await?;
         let kept = said.lines().filter(|one| !one.is_empty());
         Ok(kept.map(str::to_owned).collect())
     }

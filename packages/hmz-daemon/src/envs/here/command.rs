@@ -47,6 +47,7 @@ fn leads() -> io::Result<()> {
 /// One command running here.
 pub struct LocalRun {
     pid: Pid,
+    asked: CancellationToken,
     killed: CancellationToken,
     /// None once it was killed and not seen to end.
     ended: watch::Receiver<Option<Option<Arc<Ended>>>>,
@@ -65,10 +66,16 @@ impl LocalRun {
         let child = command.spawn().map_err(refused)?;
         let pid = child.id().and_then(|one| i32::try_from(one).ok());
         let pid = Pid::from_raw(pid.ok_or_else(|| error("a command had no process"))?);
-        let killed = CancellationToken::new();
+        let (asked, killed) = (CancellationToken::new(), CancellationToken::new());
         let (tells, ended) = watch::channel(None);
-        tokio::spawn(attended(child, pid, killed.clone(), tells));
-        Ok(Self { pid, killed, ended })
+        let told = (asked.clone(), killed.clone());
+        tokio::spawn(attended(child, pid, told, tells));
+        Ok(Self {
+            pid,
+            asked,
+            killed,
+            ended,
+        })
     }
 }
 
@@ -84,6 +91,10 @@ impl Running for LocalRun {
                 "process {pid} was killed, and was not seen to end within {within}s"
             ))
         })
+    }
+
+    fn asks(&self) {
+        self.asked.cancel();
     }
 
     fn kills(&self) {
@@ -102,7 +113,7 @@ impl Running for LocalRun {
 async fn attended(
     mut child: Child,
     pid: Pid,
-    killed: CancellationToken,
+    (asked, killed): (CancellationToken, CancellationToken),
     tells: watch::Sender<Option<Option<Arc<Ended>>>>,
 ) {
     let (out, err) = (child.stdout.take(), child.stderr.take());
@@ -112,7 +123,7 @@ async fn attended(
         let reading =
             async { tokio::join!(drains(out, &mut wrote.out), drains(err, &mut wrote.err)) };
         let mut reading = pin!(reading);
-        let (mut read, mut deadline) = (false, None);
+        let (mut read, mut deadline, mut is_asked) = (false, None, false);
         while how.is_none() || !read {
             tokio::select! {
                 // Before the wait, whose end frees the number the group is known by.
@@ -123,6 +134,12 @@ async fn attended(
                         let _ = killpg(pid, Signal::SIGKILL);
                     }
                     deadline = Some(Instant::now() + KILLED_WITHIN);
+                }
+                () = asked.cancelled(), if !is_asked => {
+                    if how.is_none() {
+                        let _ = killpg(pid, Signal::SIGTERM);
+                    }
+                    is_asked = true;
                 }
                 ended = child.wait(), if how.is_none() => how = Some(status(ended)),
                 _ = &mut reading, if !read => read = true,

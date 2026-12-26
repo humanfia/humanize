@@ -607,6 +607,83 @@
   {
    "error": {
     "code": 400,
+    "message": "the manifest cannot be read (Expecting value: line 1 column 1 (char 0))."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the manifest cannot be read (Expecting value: line 2 column 15 (char 26))."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the manifest cannot be read (Illegal trailing comma before end of object: line 1 column 11 (char 10))."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the manifest cannot be read (Expecting ',' delimiter: line 1 column 13 (char 12))."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the manifest cannot be read ('utf-8' codec can't decode bytes in position 9-10: invalid continuation byte)."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the manifest cannot be read (Expecting value: line 1 column 1 (char 0))."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the manifest is no manifest."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/tmp/x.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
     "message": "Say path as a whole path on this machine."
    },
    "method": "runs.import",
@@ -913,6 +990,41 @@
     ],
     [
      "not {'records': [{'name': 1}]}",
+     400,
+     true
+    ],
+    [
+     "a manifest that is none",
+     400,
+     true
+    ],
+    [
+     "a manifest that is none",
+     400,
+     true
+    ],
+    [
+     "a manifest that is none",
+     400,
+     true
+    ],
+    [
+     "a manifest that is none",
+     400,
+     true
+    ],
+    [
+     "a manifest that is none",
+     400,
+     true
+    ],
+    [
+     "a manifest that is none",
+     400,
+     true
+    ],
+    [
+     "a manifest that is none",
      400,
      true
     ]

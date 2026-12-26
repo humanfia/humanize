@@ -75,6 +75,10 @@ impl Seen {
             if tokens > 0 {
                 let spent = stats.tokens.entry(name.clone()).or_default();
                 spent.push_back((now, tokens));
+                // As it goes: nobody may ever ask of one that no balance node names.
+                while spent.front().is_some_and(|one| one.0 + LATELY < now) {
+                    spent.pop_front();
+                }
             }
         }
         // Only the concrete one failed so: a pick above it may yet answer elsewhere.
@@ -159,5 +163,22 @@ impl Seen {
             }
         };
         &picked.name
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One no balance node ever picks is remembered for no longer than the others.
+    #[test]
+    fn a_day_of_turns_is_not_remembered() {
+        let (seen, began, name) = (Seen::default(), Instant::now(), ["claude/m".to_owned()]);
+        for minute in 0..24 * 60 {
+            let now = began + Duration::from_secs(minute * 60);
+            seen.started(&name);
+            seen.finished(&name, Duration::from_secs(1), 10, None, now);
+        }
+        assert!(lock(&seen.0).tokens["claude/m"].len() <= 2);
     }
 }

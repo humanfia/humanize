@@ -4,7 +4,7 @@ use serde_json::json;
 
 use crate::running::going;
 use crate::searching::{found, stands_in};
-use crate::{TOOLS, bare, put};
+use crate::{TOOLS, UNCLOSED, bare, put};
 
 /// A grep that knows no long option, as BusyBox's, finds the same lines in the same files.
 #[tokio::test]
@@ -14,6 +14,8 @@ async fn a_grep_of_short_options_finds_the_same() {
     for (name, text) in [
         ("notes.txt", "one\nthe Needle: 1:2\n"),
         ("sub/b:c.txt", "a needle\n"),
+        ("a:12:b.txt", "two\nneedles\n"),
+        ("x\n./y", "of lines: needle\n"),
         ("lib.rs", "// needle\n"),
         ("picture", "\0needle\n"),
         ("braces.js", "return {:}{}\n"),
@@ -27,28 +29,32 @@ async fn a_grep_of_short_options_finds_the_same() {
     stands_in(
         &tools,
         "grep",
-        "for one do case $one in --) break ;; --*) exit 2 ;; esac; done\n\
+        // It reads no query before it has a line to look for it in.
+        "for one do case $one in --) break ;; --*) exit 2 ;; /dev/null) exit 1 ;; esac; done\n\
          PATH=/usr/bin:/bin exec grep \"$@\"",
     );
     let (_doing, client) = going(machine).await;
     let every = [
+        ("a:12:b.txt", 2, 1, "needles"),
         ("lib.rs", 1, 4, "// needle"),
         ("notes.txt", 2, 5, "the Needle: 1:2"),
         ("sub/b:c.txt", 1, 3, "a needle"),
+        // A name of more lines than one is told by its last, by any grep.
+        ("y", 1, 11, "of lines: needle"),
     ];
     for (said, wanted) in [
         (json!({"query": "needle"}), every.to_vec()),
         (
             json!({"query": "needle", "glob": "*.txt"}),
-            every[1..].to_vec(),
+            vec![every[0], every[2], every[3]],
         ),
         (
             json!({"query": "needle", "case": true}),
-            vec![every[0], every[2]],
+            vec![every[0], every[1], every[3], every[4]],
         ),
         (
             json!({"query": "n.+dle: [0-9]", "regex": true}),
-            vec![every[1]],
+            vec![every[2]],
         ),
         (json!({"query": "n.+dle: [0-9]"}), vec![]),
         // What find itself reads in the words of a command it runs is a query as any other.
@@ -69,6 +75,9 @@ async fn a_grep_of_short_options_finds_the_same() {
         assert_eq!(found(&answer), wanted, "{said}");
         assert_eq!(answer["truncated"], false);
     }
+    let said = json!({"query": "wor(", "regex": true});
+    let no = client.refused("env.search", said).await;
+    assert!(no.to_lowercase().contains(UNCLOSED), "{no}");
     for (path, wanted) in [
         (
             "sub",

@@ -100,7 +100,7 @@ hmz run -f @local/aim -a worker=claude/claude-haiku-4-5 \
 | `codex` | yes | no |
 | `kimi` | yes | no |
 | `dsh` | yes | no |
-| `acp`, `agy`, `cursor-agent`, `grok`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | no | no |
+| `acp`, `agy`, `cursor-agent`, `devin`, `grok`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | no | no |
 
 A harness without the command cannot fill a role that declares the mixin. `hmz run` refuses before the epic starts:
 

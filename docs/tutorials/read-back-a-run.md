@@ -11,7 +11,7 @@ An epic records one full run of a flow. In this tutorial you open a finished epi
 
 ## What you need
 
-- Humanize Desktop, or the browser page from `hmz web`.
+- Humanize Desktop, or the browser page from `hmz web` (installed by `'hmz[web]'`).
 - One finished epic. If you have none, complete [Finish your first task in Humanize Desktop](first-task-desktop.md) first.
 - An empty private git repository that your local `git` can push to, for the last two steps.
 

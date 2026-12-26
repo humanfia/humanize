@@ -78,6 +78,10 @@ pub trait Drivers: Send + Sync {
     async fn driven(&self, harness: Harness) -> Harness {
         harness
     }
+    /// Whether what the driver of a harness depends on is still to be installed.
+    fn is_unprepared(&self, _harness: &str) -> bool {
+        false
+    }
     /// Ends the processes of harness drivers nobody uses, and the others once nobody does.
     fn rests(&self) {}
     fn envs(&self) -> BTreeMap<String, EnvKind>;
@@ -173,6 +177,10 @@ impl Drivers for Installed {
             cli: harness.cli,
             ..Harness::of(&one.manifest)
         }
+    }
+
+    fn is_unprepared(&self, harness: &str) -> bool {
+        self.harnesses.is_unprepared(harness)
     }
 
     fn rests(&self) {

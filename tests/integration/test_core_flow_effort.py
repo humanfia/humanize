@@ -269,7 +269,7 @@ def test_no_eligible_model_does_not_open_fire_hooks_or_advance(
     for said in (placed, first, forked, again):
         assert said.startswith("HarnessMissing: ")
         assert "effort" in said
-    assert "check again" in forked
+    assert "Refresh models" in forked
     assert before == []
     assert fired == ["start", "seed", "start", "branch"]
     assert [one["said"] for one in heard(tmp_path)] == ["seed", "branch"]

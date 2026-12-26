@@ -139,6 +139,8 @@ struct Shared {
     holds: Mutex<Option<CancellationToken>>,
     /// What making one waits for before it is made, where it does.
     makes: Mutex<Option<CancellationToken>>,
+    /// Whether the other machine starts nothing any more, and does not say so.
+    stalls: AtomicBool,
     /// Which directory made under which id there is.
     made: Mutex<HashMap<String, Arc<dyn EnvDriver>>>,
 }
@@ -251,6 +253,9 @@ impl EnvDriver for Dir {
         _limit: Option<Duration>,
         env: &[(String, Option<String>)],
     ) -> Result<Ran, Failure> {
+        if self.target.is_some() && self.shared.stalls.load(Ordering::Relaxed) {
+            std::future::pending::<()>().await;
+        }
         let mut argv = match command {
             Command::Argv(argv) => argv,
             Command::Script(script) => vec!["/bin/sh".to_owned(), "-c".to_owned(), script],
@@ -395,6 +400,11 @@ impl Envs {
 
     pub fn log(&self) -> Vec<String> {
         lock(&self.shared.log).clone()
+    }
+
+    /// Has the other machine start nothing any more, with its connection still there.
+    pub fn stalls(&self) {
+        self.shared.stalls.store(true, Ordering::Relaxed);
     }
 
     /// Has every destroy, and the closing of what lingers, wait until this is let go on.

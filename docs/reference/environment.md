@@ -60,10 +60,12 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 
 | Variable | Values | Effect |
 | --- | --- | --- |
-| `NO_COLOR` | any non-empty value | Disables colour in command-line output. Checked first. |
+| `NO_COLOR` | any non-empty value | Disables colour in command-line output, whatever the other variables say, and has the terminal interface use your terminal's own colours. |
 | `TERM` | `dumb` | Disables colour, as with `NO_COLOR`. |
 | `FORCE_COLOR` | non-empty and not `0` | Enables colour even when output is not a terminal. |
-| `TEXTUAL_THEME` | a Textual theme name | The theme of the terminal interface. Default `terminal`, which uses your terminal's own colours. Ignores unknown names. |
+| `TEXTUAL_THEME` | a Textual theme name | The theme of the terminal interface, over `NO_COLOR` and the [theme you picked](../user/themes.md). `terminal` is your terminal's own colours. Ignores unknown names. |
+| `COLORFGBG` | set by some terminals | Where the appearance is `auto`, the terminal interface shows the light side of its theme when this says the background is white, and else the dark side. |
+| `LC_ALL`, `LC_MESSAGES`, `LANG` | a locale | The language of the terminal interface where [its settings](settings.md) name none: the first of the three that is set. |
 | `TMUX`, `TERM_PROGRAM`, `LC_TERMINAL` | | In iTerm2 outside tmux (`TERM_PROGRAM` is `iTerm.app` or `LC_TERMINAL` is `iTerm2`, and `TMUX` is empty), `hmz` sets `TEXTUAL_DISABLE_KITTY_KEY=1` unless you set it, so input method text reaches the prompt. |
 | `VISUAL`, `EDITOR` | a command | The editor the terminal interface uses to edit a file of an environment. `VISUAL` takes precedence. Default `vi`. |
 | `DISPLAY`, `WAYLAND_DISPLAY` | | On Linux, `hmz web` opens a browser only when one of these is set. Otherwise it prints the address. |
@@ -134,7 +136,7 @@ When set by an account (or by your shell when running without an account), Human
 | `qwen` | `OPENAI_BASE_URL` |
 | `opencode` | `OPENCODE_GATEWAY_URL` |
 | `mimo` | `MIMO_GATEWAY_URL` |
-| `omp`, `cursor-agent`, `mcode` | none |
+| `omp`, `cursor-agent`, `mcode`, `devin` | none |
 | `litellm` | `LITELLM_GATEWAY_URL` |
 
 ### Hosts a sandboxed turn may reach
@@ -284,12 +286,21 @@ mimo
 
 cursor-agent
   CURSOR_API_BASE_URL CURSOR_API_ENDPOINT CURSOR_API_KEY CURSOR_API_URL CURSOR_AUTH_TOKEN
-  CURSOR_LOCAL_AGENT_API_KEY
+  CURSOR_LOCAL_AGENT_API_KEY GROK_AUTH GROK_AUTH_PATH GROK_AUTH_PROVIDER_COMMAND
+  GROK_AUTH_PROVIDER_LABEL GROK_AUTH_TOKEN_TTL GROK_CLI_CHAT_PROXY_BASE_URL
+  GROK_CODE_XAI_API_KEY GROK_CONFIG GROK_CONFIG_PATH GROK_DEFAULT_MODEL
+  GROK_GATEWAY_API_BACKEND GROK_MODELS_BASE_URL GROK_MODELS_LIST_URL GROK_OAUTH2_CLIENT_ID
+  GROK_OAUTH2_ISSUER GROK_OIDC_AUDIENCE GROK_OIDC_CLIENT_ID GROK_OIDC_ISSUER
+  GROK_OIDC_SCOPES GROK_XAI_API_BASE_URL XAI_API_KEY
 
 mcode
   MAVIS_REGION MCODE_API_BASE_URL MCODE_AUTH_BASE_URL MCODE_AUTH_PROVIDER MCODE_CLIENT_ID
   MCODE_GATEWAY_FORMAT MCODE_GATEWAY_MODEL MCODE_GATEWAY_URL MCODE_PROVIDER_API_KEY
   MCODE_REGION MINIMAX_API_KEY MINIMAX_CN_API_KEY MINIMAX_PROFILE
+
+devin
+  DEVIN_API_URL DEVIN_MODEL DEVIN_PERMISSION_MODE DEVIN_WEBAPP_URL WINDSURF_API_KEY
+  WINDSURF_API_SERVER_URL
 
 litellm
   ANTHROPIC_API_KEY AWS_PROFILE AWS_REGION_NAME AZURE_API_BASE AZURE_API_KEY
@@ -317,7 +328,7 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL` | every `claude` turn sent to an `ANTHROPIC_BASE_URL` (not a cloud) on a model that is not Anthropic's (`opusplan` is left alone), when `claude` starts on this machine (not under a native placement or a harness on another machine, which start in an environment of that machine's own); given in the turn's `--settings`, which outranks the user's own settings | what the turn's environment sets for each, and otherwise the agent's model (`ANTHROPIC_SMALL_FAST_MODEL`: the Haiku family's), so subagents and Claude Code's own small requests run on it; a family whose alias the environment names as `CLAUDE_CODE_SUBAGENT_MODEL`, such as `sonnet`, is left as Claude Code makes it |
 | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` | the same turns, unless the turn's environment sets `CLAUDE_CODE_SUBAGENT_MODEL` itself | `1`, so a subagent definition or an `Agent` call that names another model runs on the agent's |
 | `GROK_FOLDER_TRUST` | every `grok` turn | `0` |
-| `GROK_MEMORY` | `grok` turns of a flow | `0`, which turns off Grok Build's memory |
+| `GROK_MEMORY` | `grok` turns of a flow | `0`, which turns off Grok Build's memory, or `1` for an agent whose memory the flow keeps |
 | `DSH_PERMISSION_MODE`, `DSH_HOME` | every `dsh` turn | `danger-full-access`; the home Humanize keeps for the agent |
 | `PKG_NATIVE_CACHE_PATH` | `dsh` turns inside the sandbox | the sandbox's scratch directory |
 | `OPENCODE_PERMISSION`, `MIMOCODE_PERMISSION` | `opencode` and `mimo` turns with a sandbox or a web search setting | the tool permissions that follow from them, as JSON |
@@ -336,7 +347,7 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `HOME` | containers of Docker and Apple container environments | `/tmp`, unless the environment's own variables set it |
 | `TERM` | a terminal opened in an environment | `xterm-256color` |
 | `LITELLM_LOCAL_MODEL_COST_MAP`, `LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS` | the process a `litellm` turn is called from, unless already set | `True` |
-| `GIT_TERMINAL_PROMPT` | the `git` that backs up epics | `0` |
+| `GIT_TERMINAL_PROMPT` | the `git` that fetches flowverses, flows, drivers and skills, that backs up epics, and that works in an environment for its panels | `0` |
 | `SSH_ASKPASS_REQUIRE` | the `ssh` that checks a runtime | `never`: fails rather than prompts |
 
 ## What crosses to another machine

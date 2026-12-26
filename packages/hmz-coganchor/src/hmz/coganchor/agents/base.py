@@ -2083,7 +2083,7 @@ class AgentBase(ABC):
             if selected and allow(selected[0]):
                 return
         raise Unserved(
-            f'{start} has no model for effort {effort!r}. Use "check again" under '
+            f'{start} has no model for effort {effort!r}. Use "Refresh models" under '
             "the account's models to refresh its catalogue."
         )
 

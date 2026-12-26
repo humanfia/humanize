@@ -32,6 +32,7 @@ from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.types import Graph, Node, Nous
 from hmz.drivers._internal.model.accounts import Model
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
+from hmz.drivers._internal.steering import NotOpenError
 from hmz.harnessdrivers.builtin.codex.agent import (
     CodexAgent,
     CodexSession,
@@ -1672,6 +1673,30 @@ def test_interjecting_with_no_turn_running_is_refused(tmp_path: Path) -> None:
         _agent().new(tmp_path).interject("hello")
 
 
+@pytest.mark.parametrize("asked", ["initialize", "thread/start", "turn/start"])
+def test_a_word_put_in_before_the_turn_is_open_is_the_next_one_s(
+    spawner: Spawner, server: _Server, tmp_path: Path, asked: str
+) -> None:
+    """REQ-HRNDRV-015: nothing of it is sent, and it can be put in once the turn is open."""
+    session = _agent().new(tmp_path)
+    early: list[str] = []
+    heard = spawner.heard
+    assert heard is not None
+
+    def hears(proc: Process, line: str) -> None:
+        if json.loads(line).get("method") == asked:
+            try:
+                session.interject("too early")
+            except RuntimeError as why:
+                early.append(type(why).__name__)
+        heard(proc, line)
+
+    spawner.heard = hears
+    assert session("hi") == "done"
+    assert early == [NotOpenError.__name__]
+    assert not server.called("turn/steer")
+
+
 def test_a_reconfigured_agent_picks_its_thread_up_on_a_new_server(
     spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
@@ -1746,31 +1771,52 @@ def test_a_goal_is_set_on_the_thread_and_pursued_until_met(
     override: bool,
     configured: str | None,
 ) -> None:
-    def pursued(proc: Process, thread: str, turn: str) -> None:
-        proc.say(
-            _item("completed", thread, turn, **_message("met it")),
-            {
-                "method": "thread/goal/updated",
-                "params": {"threadId": thread, "goal": {"status": "complete"}},
-            },
-            {
-                "method": "thread/status/changed",
-                "params": {"threadId": thread, "status": {"type": "idle"}},
-            },
-        )
-
     server.configured_effort = configured
     session = _agent().new(tmp_path)
     if override:
         session.effort = "high"
         session("start")
         session.effort = "auto"
-    server.turns = [pursued]
+    server.turns = [_met]
     assert session.pursue("ship it") == "met it"
     assert server.ran[-1] == ("gpt-x", configured)
     (goal,) = server.called("thread/goal/set")
     assert goal == {"threadId": "th-1", "objective": "ship it"}
     assert session.id == "th-1"
+
+
+@pytest.mark.parametrize("asked", ["turn/start", "thread/compact/start"])
+def test_a_word_put_in_where_codex_takes_none_is_refused(
+    spawner: Spawner, server: _Server, tmp_path: Path, asked: str
+) -> None:
+    """REQ-HRNDRV-015: not as one that comes too early, which would be put in again."""
+    session = _agent().new(tmp_path)
+    late, refused = False, list[RuntimeError]()
+    heard = spawner.heard
+    assert heard is not None
+
+    def hears(proc: Process, line: str) -> None:
+        if late and json.loads(line).get("method") == asked:
+            with pytest.raises(RuntimeError) as why:
+                session.interject("a word")
+            refused.append(why.value)
+        heard(proc, line)
+
+    spawner.heard = hears
+    session("start")
+    late = True
+    if asked == "turn/start":
+        server.turns = [_met]
+        assert session.pursue("ship it") == "met it"
+    else:
+        list(session.stream("/compact", native=True))
+    (why,) = refused
+    assert not isinstance(why, NotOpenError)
+    assert str(why).startswith("codex takes no word ")
+    assert not server.called("turn/steer")
+    # One of its own is open to them again.
+    with pytest.raises(NotOpenError):
+        session.interject("a word")
 
 
 def _total(thread: str, turn: str, total: int, last: int) -> dict[str, Any]:
@@ -2442,7 +2488,7 @@ def test_live_model_checks_prompts_and_goals_but_not_settings(
     session = _agent(effort="high").new(tmp_path)
     assert "gpt-y" in _native(session, "/model gpt-y")
     session("inherited")
-    with pytest.raises(Failed, match="check again"):
+    with pytest.raises(Failed, match="Refresh models"):
         list(session.stream("too-high", effort="high"))
     with pytest.raises(Failed) as raised:
         session.pursue("goal-too-high", effort="high")

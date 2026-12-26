@@ -238,7 +238,7 @@ The last turn inherits the conversation's setting. Passing `None` or `""` does t
 
 A fixed-rung model ID takes precedence, followed by a [nous](../user/nous.md) node pin and then an explicit role setting. A virtual role's entry pin applies only to that node. Unpinned fallbacks translate the effort to their harness's ladder.
 
-For a named request, Humanize checks the ladder and looks for an eligible model before placement, session opening or hooks. It skips candidates whose cached model list rules out the effective rung. If none can serve it, `HarnessMissing` leaves the session and pending forks unchanged. Use **check again** under the account's models to refresh a stale list. Later turns, forks and saved flow state keep their own settings.
+For a named request, Humanize checks the ladder and looks for an eligible model before placement, session opening or hooks. It skips candidates whose cached model list rules out the effective rung. If none can serve it, `HarnessMissing` leaves the session and pending forks unchanged. Use **Refresh models** under the account's models to refresh a stale list. Later turns, forks and saved flow state keep their own settings.
 
 ## Steer a running turn
 

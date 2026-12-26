@@ -54,7 +54,7 @@ The driver is any there is: the six above, and any other one installed as a pack
 
 Invalid specs stop `hmz run` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
 
-A `LocalEnv` role uses the directory where the run started and takes no `-e`. A role declared `X | None = None` (or `NotRequired`) may be left without one.
+A `LocalEnv` role uses the directory where the run started, or where `--flow-env` puts the flow, and takes no `-e`. A role declared `X | None = None` (or `NotRequired`) may be left without one.
 
 ### Driver-typed roles
 
@@ -62,7 +62,7 @@ A role typed as one driver's own environment type -- a `DriverEnv` subclass whos
 
 | Type | Driver | Pool type |
 | --- | --- | --- |
-| `LocalEnv` | `local` | — |
+| `LocalEnv` | any: where the flow runs | — |
 | `SshEnv` | `ssh` | `SshEnvPool[E]` |
 | `DockerEnv` | `docker` | `DockerEnvPool[E]` |
 | `SwarmEnv` | `swarm` | `SwarmEnvPool[E]` |
@@ -129,6 +129,7 @@ max_wait = 600
 | --- | --- | --- | --- |
 | `workdir` | string | `""` | Default working directory when the spec omits one. Absolute, or under `~/`. |
 | `fallback` | list | `[]` | Runtimes to try in order when this one cannot hold a role, each `<driver>:<name>`, `<driver>` any env driver's id. Cannot contain itself or duplicates. An entry of a driver that is not installed is skipped. A fallback runtime does not follow its own fallback list. `docker:local`, `swarm:local`, `apple-container:local` and `slurm:local` name the default on this machine, unless a runtime is saved as `local`. |
+| `auto` | boolean | `false` | Whether the machine may be picked where a flow's role or `--flow-env` names none. |
 | `made` | string | `typed` | Origin: `typed`, or `imported` for an ssh host read from an ssh config. |
 
 ### `ssh`
@@ -169,7 +170,7 @@ Set `host` or `alias`. Configured fields override your ssh config.
 
 If you set `container`, do not set `image`, `runtime`, `run_args`, `name_prefix`, `cpus`, `memory`, `gpus`, `gpu_memory`, or `max_containers`.
 
-These fields are the `Config` of the `docker` env driver package Humanize ships, which `hmz driver env list` shows as `builtin`. Its runtimes are read from `runtimes.docker.<name>` as before.
+These fields are the `Config` of the `docker` env driver package Humanize ships, which `hmz driver env list` shows as `builtin`.
 
 Run `docker inspect` to view the resource labels on a container Humanize starts. Each is set only when the environment was given that resource. Humanize reads these labels to total the resources a runtime has allocated:
 
@@ -222,9 +223,9 @@ Read by hmz's own `apple-container` env driver package, as its `ContainerConfig`
 | `memory` | integer | `0` | Total bytes of memory across jobs. `0` means cluster capacity. |
 | `max_jobs` | integer | `0` | Maximum queued and running jobs. `0` means no limit. |
 | `max_wait` | integer | `0` | Seconds a job waits for a node before failing. `0` waits indefinitely. |
-
-The `slurm` driver is the package shipped with hmz in `envdrivers/builtin/slurm/`. While a job waits in the queue, its state and Slurm's reason are logged as the environment's progress. A run given up on while its job waits cancels the job. `hmz runtime check` asks `sinfo` which nodes of the partition may take a job.
 | `python` | string | `""` | Accepted and ignored. Nodes do not require Python. If set, must be absolute or under `~/`. |
+
+The `slurm` driver is the package shipped with hmz in `envdrivers/builtin/slurm/`. While a job waits in the queue, its state and Slurm's reason are logged as the environment's progress. A run given up on while its job waits cancels the job. `hmz machine check` asks `sinfo` which nodes of the partition may take a job.
 
 ### Docker endpoints
 
