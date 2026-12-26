@@ -6,6 +6,8 @@ mod log;
 mod release;
 pub mod signals;
 pub mod telemetry;
+#[cfg(target_vendor = "apple")]
+mod unreaped;
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -20,6 +22,8 @@ use nix::sys::time::TimeSpec;
 pub use idle::Idle;
 pub use log::{Log, logs};
 pub use release::{later, later_installed, of_an_index};
+#[cfg(target_vendor = "apple")]
+pub use unreaped::unreaped;
 
 use crate::places::Places;
 

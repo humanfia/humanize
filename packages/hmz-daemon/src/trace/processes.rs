@@ -183,6 +183,23 @@ mod portable {
     #[derive(Default)]
     pub struct System(sysinfo::System);
 
+    /// What one is that is there no more but to who waits for it, which macOS tells apart.
+    #[cfg(target_vendor = "apple")]
+    fn ended(one: &Running) -> Option<About> {
+        let (name, started) = crate::lifecycle::unreaped(one.pid)?;
+        (started == one.started).then(|| About {
+            name,
+            began: started as f64,
+            ended: true,
+            ..About::default()
+        })
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    fn ended(_: &Running) -> Option<About> {
+        None
+    }
+
     impl Table for System {
         fn running(&mut self) -> Vec<Running> {
             let how = ProcessRefreshKind::nothing().without_tasks();
@@ -207,7 +224,9 @@ mod portable {
             // has become another program since.
             let mut now = sysinfo::System::new();
             now.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, how);
-            let held = now.process(pid)?;
+            let Some(held) = now.process(pid) else {
+                return ended(one);
+            };
             if held.start_time() != one.started {
                 return None;
             }
