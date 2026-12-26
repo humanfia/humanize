@@ -408,6 +408,19 @@ async fn one_that_cannot_start_says_why() {
     assert_eq!(why.message, said);
 }
 
+// Settings that cannot be read are none, and never what keeps a controller from starting. The
+// log here cannot be opened, which comes after they are read and before any program is run.
+#[tokio::test]
+async fn settings_that_cannot_be_read_keep_none_from_starting() {
+    let home = Home::new();
+    home.sets("coganchor = \"half a line\n");
+    std::fs::create_dir(home.places.machine.join("daemon.log")).unwrap();
+    let why = home.client().open().await.err().unwrap();
+    assert!(is_gone(&why), "{why:?}");
+    let settings = home.places.settings_toml();
+    assert!(!why.message.contains(settings.to_str().unwrap()), "{why}");
+}
+
 // REQ-COGANCHOR-001: what is told on standard input, and which options go before the mode.
 #[tokio::test]
 async fn one_is_started_as_the_settings_say() {

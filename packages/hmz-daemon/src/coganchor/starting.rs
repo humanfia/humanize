@@ -69,7 +69,10 @@ async fn ensured(places: &Places) -> Result<(), Failure> {
 /// Starts one, and answers once it listens, or another holds the record already.
 async fn starts(places: &Places) -> Result<(), Failure> {
     let failed = |why: String| failure::unreachable(why);
-    let settings = read_settings_json(&places.settings_toml())?;
+    let settings = read_settings_json(&places.settings_toml()).unwrap_or_else(|why| {
+        eprintln!("hmz-daemon: the coganchor controller is started with no settings: {why}");
+        json!({})
+    });
     let asked = settings.clone();
     let found = tokio::task::spawn_blocking(move || program::find(&asked)).await;
     let program = found.map_err(|why| failed(why.to_string()))?;
