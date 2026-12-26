@@ -136,9 +136,15 @@ async def fired(run: Run, session: str, moment: Mapping[str, Any]) -> dict[str, 
             log.warning("a %s hook raised %s: %s", kind, type(error).__name__, error)
         raise
     if not isinstance(result, answers):
-        raise TypeError(
-            f"a {kind} hook answered {result!r}, which is not a {answers.__name__}"
-        )
+        # No opinion, and so what the moment comes to with no hook hung.
+        if result is not None:
+            log.warning(
+                "a %s hook answered with a %s, which is not a %s: it changes nothing",
+                kind,
+                type(result).__name__,
+                answers.__name__,
+            )
+        result = answers()
     return _verdict(kind, result)
 
 

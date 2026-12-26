@@ -151,6 +151,26 @@ def test_the_manifest_says_what_a_flow_is_shown_as(tmp_path: Path) -> None:
             "FlowDefinitionError",
             "Missing",
         ),
+        (
+            "main",
+            (
+                "class W(Env, ShellEnvMixin): ...\n"
+                "@flow(env=W)\nasync def main(task: str): ..."
+            ),
+            "FlowDefinitionError",
+            "LocalEnv",
+        ),
+        (
+            "main",
+            (
+                "class W(LocalEnv, GPUEnvMixin): ...\n"
+                "class O(LocalEnv, BashEnvMixin): ...\n"
+                "class E(EnvCollection):\n    here: O\n"
+                "@flow(env=W)\nasync def main(task: str, envs: E): ..."
+            ),
+            "FlowDefinitionError",
+            "conflicts",
+        ),
     ],
 )
 def test_a_flow_that_is_none_is_refused(
@@ -160,7 +180,8 @@ def test_a_flow_that_is_none_is_refused(
     at = package(tmp_path / "demo", source)
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         asked: list[tuple[str, dict[str, Any]]] = [("flow.describe", {})]
-        if says != "Missing":  # Which is no part of what its params are.
+        # What a role declares is no part of what its params are.
+        if says not in ("Missing", "conflicts"):
             asked.append(("flow.params", {"params": {}}))
         for method, more in asked:
             with pytest.raises(Failed, match=says) as failed:

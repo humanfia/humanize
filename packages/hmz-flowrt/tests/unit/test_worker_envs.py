@@ -238,6 +238,29 @@ return [inside, kept.role, repr(kept), await refused(again()),
         ]
 
 
+def test_a_machine_is_known_by_what_its_role_declares(tmp_path: Path) -> None:
+    """REQ-FLOW-013: no GPU is told of where none is, and what is not known is not made up."""
+    at = flow(
+        tmp_path,
+        """
+unknown = []
+for one in ("cpu_count", "memory", "gpu_count", "gpu_memory", "provider"):
+    try:
+        unknown.append(getattr(plain, one))
+    except AttributeError as error:
+        unknown.append(str(error))
+return [box.cpu_count, plain.gpu_count, unknown]
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        cpus, gpus, unknown = started(daemon, at, **GIVEN).result()["value"]
+        assert (cpus, gpus) == (2, 0)
+        assert "cpu_count" in unknown[0]
+        assert "memory" in unknown[1]
+        assert unknown[2:4] == [0, 0]
+        assert "provider" in unknown[4]
+
+
 def test_a_block_is_the_default_in_the_task_it_is_entered_in(tmp_path: Path) -> None:
     """REQ-FLOW-009."""
     at = flow(

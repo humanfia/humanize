@@ -9,5 +9,6 @@ url = "git+https://github.com/humanfia/flows#flame_chase"
 command = ["hmz-flowrt-worker", "--package", "."]
 
 [entries.flame_chase]
+function = "__init__:flame_chase"
 name = "Flame chase"
 description = "Two agents take turns on the same task until the budget is spent."

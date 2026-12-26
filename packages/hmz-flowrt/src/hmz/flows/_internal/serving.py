@@ -36,9 +36,6 @@ log = logging.getLogger(__name__)
 _WAIT = 25
 #: How long the tasks a flow leaves behind are waited for once they are cancelled, in seconds.
 _LEFT = 30.0
-#: How long one that was being cancelled already is let unwind before it is cancelled again, since
-#: one that caught that cancel and went on looks the same, in seconds.
-_UNWINDS = 10.0
 #: How long what was given up is given back before a run is answered, in seconds.
 _SETTLED = 5.0
 #: How long what is under way is waited for once the daemon is gone, in seconds.
@@ -129,6 +126,7 @@ class Worker:
         if self._run is None:
             self._expired.append((said["call"], said["message"]))
         else:
+            await self._run.lands(said["call"])
             self._run.expires(said["call"], said["message"])
 
     async def _answers(self, id_: str | int, method: str, call: dict[str, Any]) -> None:
@@ -212,11 +210,36 @@ class Worker:
             try:
                 return await top_called(flow, run, said)
             finally:
-                await _swept(run)
-                await self._daemon.settled(_SETTLED)
+                await self._ended(run)
         finally:
             if sampler is not None:
                 await self._profiled(sampler)
+
+    async def _ended(self, run: Run) -> None:
+        """Ends what a flow leaves behind, whatever cancels the waiting for it.
+
+        A stop that arrives meanwhile would otherwise cut it short, and lose what the flow's
+        tasks still write on their way out.
+
+        Raises:
+          asyncio.CancelledError: Once it is over, where the waiting was cancelled.
+        """
+
+        async def ends() -> None:
+            await _swept(run)
+            await self._daemon.settled(_SETTLED)
+
+        # In a context of its own, by which it is told from the tasks the flow started.
+        ending = run.loop.create_task(ends(), context=contextvars.Context())
+        stopped = False
+        while not ending.done():
+            try:
+                await asyncio.shield(ending)
+            except asyncio.CancelledError:
+                stopped = True
+        ending.result()
+        if stopped:
+            raise asyncio.CancelledError
 
     async def _profiled(self, sampler: Sampler) -> None:
         """Hands over what was sampled; one that cannot be kept is nothing to fail a run for."""
@@ -244,20 +267,21 @@ def _json(value: object) -> Any:
 
 
 async def _swept(run: Run) -> None:
-    """Cancels every task the flow started that is still running, and waits for them a while."""
-    begun = run.loop.time()
-    until = begun + _LEFT
-    cancelled: set[asyncio.Task[Any]] = set()
+    """Cancels every task the flow started that is still running, and waits for them a while.
+
+    One being cancelled already is on its way out, which a second cancel would cut short; and a
+    turn it asks for on that way is given up.
+    """
+    until = run.loop.time() + _LEFT
+    met: set[asyncio.Task[Any]] = set()
     while left := _left(run):
-        now = run.loop.time()
-        unwound = now >= begun + _UNWINDS
-        for task in left - cancelled:
-            # A second cancel at once would cut short the end of one being cancelled already.
-            if unwound or not task.cancelling():
+        run.gives_up()
+        for task in left - met:
+            if not task.cancelling():
                 task.cancel()
-                cancelled.add(task)
-        within = (until if left <= cancelled else begun + _UNWINDS) - now
-        if now >= until:
+        met |= left
+        within = until - run.loop.time()
+        if within <= 0:
             log.warning("%d tasks of the flow did not end when cancelled", len(left))
             return
         await asyncio.wait(left, timeout=within, return_when=asyncio.FIRST_COMPLETED)

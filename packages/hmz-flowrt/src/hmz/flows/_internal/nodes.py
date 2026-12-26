@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import contextvars
 import logging
 import threading
@@ -11,11 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 from hmz.flows.errors import DurationExceeded, FlowCancelled, FlowRuntimeError
 
-from .link import asks
+from .link import asks, tells
 from .saying import budget_of, number_said, usage_of
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
 
     import pydantic
 
@@ -29,6 +30,12 @@ if TYPE_CHECKING:
 __all__ = ["CALLING", "ENTERED", "Call", "Run", "asking", "current", "default_env"]
 
 log = logging.getLogger(__name__)
+
+#: How long a call whose time is up is let have the answers on their way to it, in seconds.
+_LANDS = 0.5
+#: How many passes of the loop an answer is let have to reach the function through the tasks it
+#: waits for it in.
+_PASSES = 5
 
 #: The call the code running is of, which a task started by a flow goes on with.
 CALLING: contextvars.ContextVar[Call | None] = contextvars.ContextVar(
@@ -51,6 +58,27 @@ def default_env(node: Call) -> EnvView:
         if view.node is node:
             return view
     return node.default
+
+
+class _Asked:
+    """Something a call waits for, whose answer its function goes on with.
+
+    Attributes:
+      node: The call.
+      id: What a turn is asked as, or None for the end of a call.
+      task: The task that waits.
+      landed: Done once it has been answered.
+      given_up: Whether the daemon has been told that it is.
+    """
+
+    __slots__ = ("given_up", "id", "landed", "node", "task")
+
+    def __init__(self, node: Call, id_: int | None) -> None:
+        self.node = node
+        self.id = id_
+        self.task = asyncio.current_task()
+        self.landed: asyncio.Future[None] = node.run.loop.create_future()
+        self.given_up = False
 
 
 class Run:
@@ -81,6 +109,56 @@ class Run:
         self._open: set[Call] = set()
         self._over: set[str] = set()
         self._early: dict[str, str] = {}
+        self._asked: set[_Asked] = set()
+
+    @contextlib.contextmanager
+    def asked(self, node: Call, id_: int | None = None) -> Iterator[None]:
+        """Holds that a call waits for a turn, by the id it is asked as, or for its own end."""
+        one = _Asked(node, id_)
+        self._asked.add(one)
+        try:
+            yield
+        finally:
+            self._asked.discard(one)
+            one.landed.set_result(None)
+
+    def gives_up(self) -> None:
+        """Gives up each turn whose task was cancelled before, and so is not cancelled again."""
+        for one in self._asked:
+            if (
+                one.id is not None
+                and not one.given_up
+                and one.task is not None
+                and one.task.cancelling()
+            ):
+                one.given_up = True
+                tells("rpc.cancel", {"id": one.id})
+
+    async def lands(self, id_: str) -> None:
+        """Waits for the answers on their way to a call whose time is up.
+
+        A turn that ended in time is answered on one connection and the deadline is said on
+        another, so either may be read first. One still under way is not told from it, and is
+        waited for no longer than an answer takes.
+        """
+        call = self._calls.get(id_)
+        if call is None:
+            return
+        until = self.loop.time() + _LANDS
+        first = set(self._asked)
+        while not call.ended and (left := until - self.loop.time()) > 0:
+            # The turns under way already, and the end of each call that came to an end with one.
+            on_its_way = [
+                one.landed
+                for one in self._asked
+                if (one.id is None or one in first)
+                and (one.node is call or one.node.under(call))
+            ]
+            if not on_its_way:
+                return
+            await asyncio.wait(on_its_way, timeout=left)
+            for _ in range(_PASSES):
+                await asyncio.sleep(0)
 
     def begins(self, call: Call) -> None:
         """Takes in a call the daemon has begun.

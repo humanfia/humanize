@@ -305,7 +305,10 @@ return await refused(coder.run("four", session=second))
         assert [one["fork_of"] for one in forks] == [first, first]
 
 
-def test_a_turn_refused_before_it_begins_moves_no_session(tmp_path: Path) -> None:
+@pytest.mark.parametrize("kind", ["ValueError", "HarnessMissing"])
+def test_a_turn_refused_before_it_begins_moves_no_session(
+    tmp_path: Path, kind: str
+) -> None:
     """REQ-FLOW-001."""
     at = flow(
         tmp_path,
@@ -322,13 +325,13 @@ return [*said, await refused(coder.run("four", session=second))]
 
     def turns(ask: Ask) -> Any:
         if ask.params["prompt"] == "bad":
-            raise Refused("ValueError", "no such effort")
+            raise Refused(kind, "not this one")
         return daemon.model.answers(ask)
 
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         daemon.on["agent.run"] = turns
         said = started(daemon, at, agents=GIVEN).result()["value"]
-        assert said == ["ValueError", "ValueError", "said two", "SessionError"]
+        assert said == [kind, kind, "said two", "SessionError"]
 
 
 def test_a_session_nothing_holds_is_closed_while_the_flow_goes_on(
@@ -509,7 +512,7 @@ def test_each_hook_is_told_its_moment_and_answers_it(tmp_path: Path) -> None:
     lines += [
         "MARK.set('at spawn')",
         "session = await coder.spawn()",
-        "MARK.set('later')",
+        "MARK.set('at the turn')",
         "await coder.run('x', session=session)",
         "coder.on_stop(None)",
         "coder.on_stop(None)",
@@ -535,7 +538,7 @@ def test_each_hook_is_told_its_moment_and_answers_it(tmp_path: Path) -> None:
         assert hung == [*((name, True) for name in names), ("stop", False)]
     for (name, fields, _, verdict), told in zip(MOMENTS, heard, strict=True):
         assert said[name] == {"hook": name, **verdict}
-        assert told[:4] == ["at spawn", True, True, "work"]
+        assert told[:4] == ["at the turn", True, True, "work"]
         assert told[4] == fields
 
 
@@ -586,9 +589,7 @@ async def hook(params):
         await asyncio.sleep(3600)
     finally:
         heard.append("cancelled")
-async def answers_none(params): ...
 coder.on_pre_tool_use(hook)
-coder.on_stop(answers_none)
 said = await coder.run("x", session=await coder.spawn())
 return [said, heard]
 """,
@@ -603,10 +604,6 @@ return [said, heard]
         with pytest.raises(Failed) as failed:
             fired.result()
         assert failed.value.kind == "Cancelled"
-        stop = {"hook": "stop", "said": "", "again": 0}
-        with pytest.raises(Failed, match="StopHookResult") as failed:
-            daemon.call("hook.fire", session=session, moment=stop).result()
-        assert failed.value.data["type"] == "TypeError"
         nothing = {"hook": "notification", "message": "m"}
         assert daemon.call("hook.fire", session=session, moment=nothing).result() == {
             "hook": "notification"
@@ -620,6 +617,94 @@ return [said, heard]
         daemon.on["agent.run"] = turns
         run = started(daemon, at, agents=GIVEN)
         assert run.result() == {"value": ["said x", ["cancelled"]]}
+
+
+def test_a_hook_that_answers_with_no_result_has_no_opinion(tmp_path: Path) -> None:
+    """REQ-FLOW-025: every moment goes on as if none were hung, and a wrong answer is logged."""
+    names = [one for one, *_ in MOMENTS]
+    lines = [
+        "def other(moment):",
+        "    return NotificationHookResult() if moment != 'notification' else 3",
+        *(
+            f"coder.on_{one}(lambda params: asyncio.sleep(0, "
+            f"other('{one}') if params.session is wrong else None))"
+            for one in names
+        ),
+        "wrong = None",
+        "said = await coder.run('x', session=await coder.spawn())",
+        "print('from here')",
+        "wrong = await coder.spawn()",
+        "return [said, await coder.run('y', session=wrong)]",
+    ]
+    at = flow(tmp_path, "\n".join(lines))
+    said: list[dict[str, Any]] = []
+
+    def turns(ask: Ask) -> Any:
+        session = ask.params["session"]
+        for name, fields, *_ in MOMENTS:
+            moment = {"hook": name, **fields}
+            fired = daemon.call("hook.fire", session=session, moment=moment)
+            said.append(fired.result())
+        return daemon.model.answers(ask)
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        daemon.on["agent.run"] = turns
+        run = started(daemon, at, agents=GIVEN)
+        assert run.result() == {"value": ["said x", "said y"]}
+        before, after = worker.log.split("from here")
+    blank: dict[str, dict[str, Any]] = {
+        "session_start": {"context": ""},
+        "user_prompt_submit": {"block": False, "reason": "", "context": ""},
+        "pre_tool_use": {"block": False, "reason": ""},
+        "permission_request": {"allow": True, "reason": ""},
+        "stop": {"block": False, "reason": ""},
+        "subagent_start": {"context": ""},
+        "subagent_stop": {"block": False, "reason": ""},
+        "ask_user": {"answer": None},
+    }
+    assert said == [{"hook": one, **blank.get(one, {})} for one in names] * 2
+    assert before == ""
+    assert all(f"a {one} hook answered" in after for one in names)
+
+
+def test_what_a_turn_calls_runs_where_the_turn_does(tmp_path: Path) -> None:
+    """REQ-FLOW-025, REQ-FLOW-026: not where its session was opened, which holds before it."""
+    at = flow(
+        tmp_path,
+        """
+where = []
+async def stop(params):
+    where.append(current_env().workdir.name)
+coder.on_stop(stop)
+with await work.derive_subdir(subdir="spawned"):
+    session = await coder.spawn()
+with await work.derive_subdir(subdir="turn"):
+    await coder.run("one", session=session)
+await coder.run("two", session=session)
+return [where, FILED]
+""",
+    )
+
+    def turns(ask: Ask) -> Any:
+        session = ask.params["session"]
+        ticket = {"title": ask.params["prompt"]}
+        said = daemon.call("tool.call", session=session, tool="file", arguments=ticket)
+        assert said.result()["failed"] is False
+        stop = {"hook": "stop", "said": "", "again": 0}
+        daemon.call("hook.fire", session=session, moment=stop).result()
+        return daemon.model.answers(ask)
+
+    def derives(ask: Ask) -> Any:
+        at = f"/work/{ask.params['how']['subdir']}"
+        return {**daemon.model.answers(ask), "workdir": at}
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["agent.run"], daemon.on["env.derive"] = turns, derives
+        run = started(daemon, at, agents=GIVEN)
+        assert run.result()["value"] == [
+            ["turn", "work"],
+            [["one", "turn"], ["two", "work"]],
+        ]
 
 
 def test_a_session_ending_is_heard_though_nothing_holds_it(tmp_path: Path) -> None:

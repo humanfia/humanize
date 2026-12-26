@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from .client import Daemon
 
-__all__ = ["HELD", "asks", "calls", "daemon", "found", "joined", "linked"]
+__all__ = ["HELD", "asks", "calls", "daemon", "found", "joined", "linked", "tells"]
 
 #: The exceptions this process raised that the daemon may name again.
 HELD = Held()
@@ -74,6 +74,11 @@ def asks(method: str, params: Mapping[str, Any]) -> dict[str, Any]:
         # Held here, it would be in a cycle with its own traceback, and keep whatever the frames
         # it passes through hold -- a session, say -- until a collection.
         del refused
+
+
+def tells(method: str, params: Mapping[str, Any]) -> None:
+    """Sends the daemon a notification, which nobody hears where it is gone."""
+    daemon().tells(method, params)
 
 
 async def calls(

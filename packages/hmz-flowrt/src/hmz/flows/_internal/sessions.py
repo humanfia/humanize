@@ -37,6 +37,7 @@ SESSION = "\x00session"
 _UNBEGUN = frozenset(
     {
         "CapabilityNotGranted",
+        "HarnessMissing",
         "HarnessNotInstalled",
         "TypeError",
         "UnsupportedOperation",
@@ -144,7 +145,8 @@ class Opened(weakref.ref[SessionView]):
     Attributes:
       agent: The agent that opened it.
       id: What the daemon calls it.
-      context: What its hooks and tools run in: the flow's own as it was opened.
+      context: What its hooks and tools run in: the flow's own as the turn under way was asked
+        for, or between turns, as it was opened.
       ended: Whether its end has been told to the hook hung on that, if one is.
     """
 

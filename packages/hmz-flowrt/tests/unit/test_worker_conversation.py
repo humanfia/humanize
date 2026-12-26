@@ -208,21 +208,21 @@ return "done"
         assert ("cancelled" in worker.log) == ("stubborn" in leaves)
 
 
-def test_a_task_that_caught_a_cancel_and_went_on_is_cancelled_at_the_end(
+def test_a_task_that_caught_a_cancel_and_went_on_is_waited_for_and_left(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-032: with what one unwinding is let have cut to a fifth of a second."""
+    """REQ-FLOW-032: with the 30 s it is waited for cut to one."""
     at = flow(
         tmp_path,
         """
 from hmz.flows._internal import serving
-serving._UNWINDS = 0.2
+serving._LEFT = 1.0
 async def polls():
     for _ in range(2):
         try:
             await asyncio.sleep(3600)
         except asyncio.CancelledError:
-            print("caught")
+            print("caught", flush=True)
 global KEPT
 KEPT = asyncio.create_task(polls())
 await asyncio.sleep(0)
@@ -233,8 +233,9 @@ await asyncio.sleep(0)
     with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
         before = time.monotonic()
         started(daemon, at, agents={"coder": "a0"}).result()
-        assert time.monotonic() - before < 20
-        assert worker.log == "caught\n" * 2
+        assert 1 <= time.monotonic() - before < 20
+        assert worker.log.count("caught") == 1
+        assert "1 tasks of the flow did not end" in worker.log
 
 
 # --------------------------------------------------------------------------- giving calls up

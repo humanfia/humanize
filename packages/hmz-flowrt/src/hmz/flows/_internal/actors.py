@@ -295,15 +295,30 @@ class AgentView:
                 )
             taken.fresh()
             taken.turns += 1
-            answer = await link.calls(
-                "agent.run", {**said, "session": taken.id}, refused=taken.refused
-            )
+            answer = await self._turned(taken, {**said, "session": taken.id})
         finally:
             taken.busy = False
         taken.parent = None
         self.node.check()
         text: str = answer["text"]
         return text if output_schema is None else read_answer(text, output_schema)
+
+    async def _turned(self, taken: SessionView, said: dict[str, Any]) -> dict[str, Any]:
+        """Asks for a turn, whose hooks and tools run where it was asked for."""
+        run, id_ = self.node.run, link.daemon().fresh()
+        opened = run.sessions.get(said["session"])
+        before = None if opened is None else opened.context
+        if opened is not None:
+            opened.context = contextvars.copy_context()
+        try:
+            with run.asked(self.node, id_):
+                return await link.calls(
+                    "agent.run", said, id=id_, refused=taken.refused
+                )
+        finally:
+            if opened is not None and before is not None:
+                # Not held for longer: the flow may hold the session itself in it.
+                opened.context = before
 
     async def steer(
         self, prompt: str, *, session: SessionView, queued: bool = True

@@ -55,6 +55,8 @@ _AMOUNTS = {
     "gpu_count": "GPUs",
     "gpu_memory": "bytes of memory per GPU",
 }
+#: Those of which a machine may well have none.
+_GPUS = ("gpu_count", "gpu_memory")
 
 
 class Pending(collections.abc.Coroutine[Any, Any, "EnvView"]):
@@ -194,10 +196,13 @@ class EnvView:
     def __getattr__(self, name: str) -> Any:
         # Only what is not found otherwise: what its type says of the machine it is on.
         if self._type is not None:
-            if name in _AMOUNTS:
-                return self._type.amounts.get(name, 0)
+            if name in self._type.amounts:
+                return self._type.amounts[name]
             if name in ("driver", "image"):
                 return getattr(self._type, name)
+        if name in _GPUS:
+            # None that it was promised, as on a machine without one.
+            return 0
         raise AttributeError(
             f"{type(self).__name__!r} object has no attribute {name!r}"
         )

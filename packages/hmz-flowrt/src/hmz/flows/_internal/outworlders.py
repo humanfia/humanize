@@ -194,7 +194,7 @@ class OutworlderView:
         node.check()
         return node
 
-    async def spawn(self, *, face: Any = None) -> SessionView:
+    async def spawn(self, face: Any = None) -> SessionView:
         """Opens a new session with whoever is outside."""
         if face is not None and not all(
             hasattr(face, one) for one in ("html", "title", "hash")
@@ -272,7 +272,8 @@ class OutworlderView:
             asked["output_schema"] = schema_of(output_schema)
             node.run.asks[id_] = output_schema
         try:
-            answer = await link.calls("outworlder.run", asked, id=id_)
+            with node.run.asked(node, id_):
+                answer = await link.calls("outworlder.run", asked, id=id_)
         finally:
             node.run.asks.pop(id_, None)
         node.check()

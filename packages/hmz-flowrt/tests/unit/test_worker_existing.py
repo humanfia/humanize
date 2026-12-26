@@ -9,7 +9,6 @@ import ast
 import base64
 import json
 import re
-import shutil
 import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -521,14 +520,7 @@ def test_a_flow_the_docs_show_runs_as_it_is(tmp_path: Path, key: str) -> None:
     with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
         script.serves(daemon)
         if key == "builder/calling-flows:shipped":
-            # A flow another loads names its function, which the one the daemon starts need not.
-            goal = shutil.copytree(LOOPS / "goal", tmp_path / "goal")
-            said = (goal / "hmz.toml").read_text("utf-8")
-            named = said.replace(
-                "[entries.goal]", '[entries.goal]\nfunction = "__init__:goal"'
-            )
-            (goal / "hmz.toml").write_text(named, "utf-8")
-            daemon.found["goal"] = str(goal), "goal"
+            daemon.found["goal"] = str(LOOPS / "goal"), "goal"
         if key == "builder/outworlder:judged":
             approve = laid(tmp_path, "builder/outworlder:approve")
             daemon.found["approve"] = str(approve), "approve"
