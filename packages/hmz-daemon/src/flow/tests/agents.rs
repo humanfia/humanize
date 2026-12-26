@@ -259,6 +259,8 @@ async fn a_turn_works_where_and_how_it_is_asked_to() {
         let session = wire.opens(worker).await?;
         let set = json!({"env": at("two"), "name": "A", "value": "b"});
         wire.call("env.setenv", set).await?;
+        let drop = json!({"env": at("two"), "name": "DROPPED", "value": null});
+        wire.call("env.setenv", drop).await?;
         let how = json!({
             "env": at("one"), "harness_env": at("two"), "effort": "high",
             "output_schema": {"type": "object"},
@@ -270,7 +272,7 @@ async fn a_turn_works_where_and_how_it_is_asked_to() {
         let harness = placed.harness.unwrap();
         assert!(harness.on.unwrap().workdir.contains("/there/two-"));
         let variables = serde_json::to_value(harness.env_vars).unwrap();
-        assert_eq!(variables, json!({"A": "b"}));
+        assert_eq!(variables, json!({"A": "b", "DROPPED": null}));
         // Carried into another workdir of the same machine, it needs the grant.
         let moved = wire.turns(&call, (worker, &session), json!({"env": at("two")}));
         let why = moved.await.unwrap_err();

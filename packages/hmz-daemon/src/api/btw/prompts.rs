@@ -309,6 +309,15 @@ mod tests {
 
     use super::*;
 
+    /// What is just as long as it may be is whole, and one longer ends with a mark in its place.
+    #[test]
+    fn a_text_is_cut_only_past_its_limit() {
+        let whole = "\u{e9}".repeat(LONG);
+        assert_eq!(observed(&whole), whole);
+        let cut = format!("{}…", "\u{e9}".repeat(LONG - 1));
+        assert_eq!(observed(&format!("{whole}x")), cut);
+    }
+
     /// `btw.ask`: what an agent is asked with, byte for byte, over runs of every shape.
     #[test]
     fn a_question_is_worded_as_it_always_was() {

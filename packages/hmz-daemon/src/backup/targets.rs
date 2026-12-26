@@ -69,6 +69,9 @@ mod tests {
             ]
         );
         assert_eq!(defaults, ["b", "a"]);
+        let said = "[backup]\ntargets = [\"nonsense\", 3, {name = \"a\", url = \"u\"}]\n";
+        std::fs::write(places.settings_toml(), said).unwrap();
+        assert_eq!(configured(&places).0, [of("a", "u", "main", &[], 30)]);
         std::fs::write(places.settings_toml(), "backup = [").unwrap();
         assert_eq!(configured(&places), (Vec::new(), Vec::new()));
     }

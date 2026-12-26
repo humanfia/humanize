@@ -134,6 +134,12 @@ mod tests {
         assert_eq!(read("@file", "native", true), Kind::Prose);
         let said = resolve("!ls -l", &catalog, &[], "native", true);
         assert_eq!((said.name.as_str(), said.rest.as_str()), ("", "ls -l"));
+        let said = resolve("$mine the diff ", &catalog, &["mine"], "native", true);
+        assert_eq!(
+            (said.name.as_str(), said.rest.as_str()),
+            ("mine", "the diff")
+        );
+        assert_eq!(read("", "native", true), Kind::Prose);
         assert_eq!(resolve("/nope", &[], &[], "native", true).kind, Kind::Prose);
         // In the harness's words, of what it serves itself alone.
         let shell = [entry(Sigil::Bang, "", How::Refuse)];
