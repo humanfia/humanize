@@ -1,0 +1,41 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "case": "members",
+   "found": {
+    "components": true,
+    "info": true,
+    "methods": true,
+    "openrpc": true,
+    "x-notifications": true
+   }
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

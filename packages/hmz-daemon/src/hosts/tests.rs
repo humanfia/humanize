@@ -7,6 +7,7 @@ use std::path::Path;
 use async_trait::async_trait;
 use hmz_wire::{Call, Peer, PeerConfig, Serve};
 use serde_json::json;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
 use super::*;
@@ -1132,6 +1133,49 @@ async fn req_daemon_026_nobody_attaches_to_a_host_told_to_stop() {
     while let Ok((method, _)) = asked.try_recv() {
         assert_ne!(method, "attach");
     }
+}
+
+/// REQ-DAEMON-026: a host whose stop was answered closes though the daemon goes before it has told
+/// it so, and only that one. Its link stays until it has heard: it takes in nothing more once it
+/// cannot write.
+#[tokio::test]
+async fn req_daemon_026_a_daemon_that_goes_leaves_no_host_it_was_to_stop() {
+    let daemon = Daemon::new();
+    let (kept, mut others) = daemon.dials("", "9999.0");
+    let (near, far) = tokio::io::duplex(1 << 20);
+    let near = tokio::io::split(near);
+    let session = Sessions::admit(&daemon.app, near, Carried::local(), || true).unwrap();
+    let said = json!({
+        "workspace": "/work", "slot": "exec:01", "pid": 1, "started": "", "protocol": "4.16.0",
+        "version": "9999.0",
+    });
+    daemon.hosts().hello(&session, &said).unwrap();
+    daemon.hosts().get("/work", "exec:01").unwrap().closes();
+
+    let closing = daemon.hosts().release_all();
+    kept.closed().await;
+    assert!(others.try_recv().is_err());
+    assert_eq!(closing.len(), 1);
+    let told = tokio::spawn(async move { closing[0].hears_to_close().await });
+    let (from, mut to) = tokio::io::split(far);
+    let mut lines = BufReader::new(from).lines();
+    let mut said = Vec::new();
+    for _ in 0..2 {
+        let line = lines.next_line().await.unwrap().unwrap();
+        said.push(serde_json::from_str::<Value>(&line).unwrap());
+    }
+    assert_eq!(
+        (&said[0]["method"], &said[1]["method"]),
+        (&json!("close"), &json!("status"))
+    );
+    let more = tokio::time::timeout(Duration::from_millis(50), lines.next_line()).await;
+    assert!(more.is_err() && !told.is_finished(), "{more:?}");
+    let answer = json!({"jsonrpc": "2.0", "id": said[1]["id"], "result": {}});
+    to.write_all(format!("{answer}\n").as_bytes())
+        .await
+        .unwrap();
+    assert_eq!(lines.next_line().await.unwrap(), None);
+    told.await.unwrap();
 }
 
 /// Whether a child has ended, having had the time to.

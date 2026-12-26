@@ -12,7 +12,10 @@ from .output import colours
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-__all__ = ["Parser", "leading", "targets"]
+__all__ = ["HELP", "Parser", "asks_help", "leading", "parted", "targets"]
+
+#: What asks a command for its help.
+HELP: Final = ("-h", "--help")
 
 #: The options hmz(1) lists that take a value, and those that take none.
 _VALUED: Final = ("-t", "--target", "-w", "--workspace")
@@ -49,7 +52,7 @@ def leading(words: Sequence[str]) -> tuple[list[str], list[str]]:
 
     Returns:
       The two parts. The second begins with the first word that is no such option, but for
-      letters written as one word: each letter is a word of its own.
+      letters written as one word: each letter is a word of its own, up to a `-h`.
 
     Raises:
       ValueError: If one that takes a value has none.
@@ -74,8 +77,29 @@ def leading(words: Sequence[str]) -> tuple[list[str], list[str]]:
             given.append(name)
             left[0] = f"-{word[_SHORT:]}"
         else:
+            if name == "-h" and word != name:
+                # Help is asked for, whatever the letters after it are.
+                left[:1] = [name, f"-{word[_SHORT:]}"]
             break
     return given, left
+
+
+def parted(words: Sequence[str]) -> list[str]:
+    """The words after a command, where they ask for its help first, each option by itself.
+
+    Returns:
+      `-qh` as `-q -h`, so that who knows no `-q` finds the `-h`. Any other line is as it was.
+    """
+    try:
+        given, left = leading(words)
+    except ValueError:
+        return list(words)
+    return [*given, *left] if left and left[0] in HELP else list(words)
+
+
+def asks_help(word: str) -> bool:
+    """Whether a word asks for help, alone or among letters written as one word."""
+    return any(one in HELP for one in parted([word]))
 
 
 def targets(given: Sequence[str]) -> int:

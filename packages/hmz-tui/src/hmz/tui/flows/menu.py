@@ -396,8 +396,14 @@ class Flows(Drafts[Chosen]):
         return self._declared.roles if self._declared is not None else ()
 
     def _places(self) -> tuple[str, ...]:
-        """The environment roles somebody names a place for, in the flow's own order."""
-        return self._declared.places if self._declared is not None else ()
+        """The environment roles somebody names a place for, in the flow's own order.
+
+        Then the flow's own that were given one, until it is taken away.
+        """
+        if self._declared is None:
+            return ()
+        own = (one for one in self._declared.own if self._envs.get(one))
+        return (*self._declared.places, *own)
 
     # -- What is read off the disk -----------------------------------------------------------
 

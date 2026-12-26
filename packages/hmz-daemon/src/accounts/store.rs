@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 use super::known::Known;
 use super::profile::{ENV, credentials, normal};
 use crate::api::workspace::resolved;
+use crate::epic::whole;
 use crate::places::{Places, atomic_write};
 use crate::store::secrets::utc_stamp;
 
@@ -150,7 +151,7 @@ impl Store {
     pub fn write(&self, mut one: Saved, profile: &Profile) -> Result<Saved, String> {
         let at = self.at(&one.cli, &one.name)?;
         one.made = utc_stamp();
-        private(&at).map_err(|why| said(&at, &why))?;
+        private(&at).map_err(|why| whole(&why, &at))?;
         let whole = json!({
             "cli": one.cli, "name": one.name, "way": one.way, "env": one.env.to_json(),
             "args": one.args, "made": one.made,
@@ -166,7 +167,7 @@ impl Store {
     pub fn ready(&self, one: &Saved, profile: &Profile) -> Result<(), String> {
         for (_, instead) in self.swaps(one, profile)? {
             if let Some(above) = instead.parent() {
-                private(above).map_err(|why| said(above, &why))?;
+                private(above).map_err(|why| whole(&why, above))?;
             }
         }
         Ok(())
@@ -178,7 +179,7 @@ impl Store {
         if !at.is_dir() {
             return Ok(false);
         }
-        fs::remove_dir_all(&at).map_err(|why| said(&at, &why))?;
+        fs::remove_dir_all(&at).map_err(|why| whole(&why, &at))?;
         Ok(true)
     }
 
@@ -232,10 +233,6 @@ impl crate::seam::reach::Accounts for Store {
         let one = one.and_then(|one| Self::find(self, &one.id, name));
         Ok(one.and_then(|one| self.handed(&one)))
     }
-}
-
-fn said(at: &Path, why: &io::Error) -> String {
-    format!("{}: {why}", at.display())
 }
 
 /// `json.dumps(value, indent=2)`, and the end of the line.

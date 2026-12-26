@@ -135,6 +135,19 @@ impl Session {
         }
     }
 
+    /// How often it fell behind, for [`Self::tell_since`].
+    pub fn falls(&self) -> u64 {
+        self.peer.get().map_or(0, Peer::falls)
+    }
+
+    /// Sends a notification of a subscription, or drops it where it fell behind since there were
+    /// so many [`Self::falls`]: the end of the subscription is all that is still to be told of it.
+    pub fn tell_since(&self, falls: u64, method: &str, params: Value) {
+        if let Some(peer) = self.peer.get() {
+            let _ = peer.notify_since(falls, method, params);
+        }
+    }
+
     /// Closes it, from when on it is served no call: one still being admitted too.
     pub fn close(&self) {
         *lock(&self.closed) = true;

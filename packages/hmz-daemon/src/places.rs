@@ -3,6 +3,7 @@
 mod reaching;
 
 use std::env;
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -11,7 +12,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use hmz_wire::pyjson::quoted;
 use sha2::{Digest, Sha256};
+
+use crate::epic;
 
 pub use reaching::{Reached, reached};
 
@@ -43,32 +47,26 @@ impl Places {
         places
     }
 
-    pub fn resolve() -> Self {
-        let home = env::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
+    /// Those of this process. One that has no home, and whose variables do not name every
+    /// base, has none: a directory anyone may write in is no place for them.
+    pub fn resolve() -> Result<Self> {
+        Self::found(env::home_dir(), |name| env::var_os(name))
+    }
 
-        let xdg = |var: &str, default_sub: &str| -> PathBuf {
-            if let Some(val) = env::var_os(var) {
-                let p = PathBuf::from(val);
-                if p.is_absolute() {
-                    return p.join("hmz");
-                }
-            }
-            home.join(default_sub).join("hmz")
+    fn found(home: Option<PathBuf>, var: impl Fn(&str) -> Option<OsString>) -> Result<Self> {
+        let xdg = |name: &str, otherwise: &str| {
+            let said = var(name).map(PathBuf::from).filter(|at| at.is_absolute());
+            let base = said.or_else(|| Some(home.as_ref()?.join(otherwise)));
+            let base = base.context("Could not determine home directory.")?;
+            anyhow::Ok(base.join("hmz"))
         };
-
-        let config = xdg("XDG_CONFIG_HOME", ".config");
-        let data = xdg("XDG_DATA_HOME", ".local/share");
-        let state = xdg("XDG_STATE_HOME", ".local/state");
-        let cache = xdg("XDG_CACHE_HOME", ".cache");
-        let machine = resolve_machine_dir();
-
-        Self {
-            config,
-            data,
-            state,
-            cache,
-            machine,
-        }
+        Ok(Self {
+            config: xdg("XDG_CONFIG_HOME", ".config")?,
+            data: xdg("XDG_DATA_HOME", ".local/share")?,
+            state: xdg("XDG_STATE_HOME", ".local/state")?,
+            cache: xdg("XDG_CACHE_HOME", ".cache")?,
+            machine: resolve_machine_dir(),
+        })
     }
 
     /// Makes the directories of this machine, and that of the data, which only this user may look
@@ -199,19 +197,27 @@ impl Places {
             .ok()
             .and_then(|one| one["name"].as_str().map(ToOwned::to_owned));
         set.filter(|name| !name.is_empty())
-            .or_else(|| env::var("USER").ok())
-            .or_else(|| {
-                let user = nix::unistd::User::from_uid(nix::unistd::getuid());
-                user.ok().flatten().map(|one| one.name)
-            })
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| "somebody".to_owned())
+            .unwrap_or_else(|| signed_in(|name| env::var(name).ok()))
     }
 
     pub fn host_record(&self, workspace: &str, slot: &str) -> PathBuf {
         self.hosts_dir()
             .join(format!("{}.json", Self::host_key(workspace, slot)))
     }
+}
+
+/// Who is signed in, as whatever started this says, and else as the user's number is known here:
+/// cron says *LOGNAME* alone, and a user that a directory service knows is in no file here.
+fn signed_in(var: impl Fn(&str) -> Option<String>) -> String {
+    let filled = |name: String| Some(name).filter(|name| !name.is_empty());
+    let said = ["LOGNAME", "USER"]
+        .into_iter()
+        .find_map(|name| filled(var(name)?));
+    said.or_else(|| {
+        let user = nix::unistd::User::from_uid(nix::unistd::getuid());
+        filled(user.ok().flatten()?.name)
+    })
+    .unwrap_or_else(|| "somebody".to_owned())
 }
 
 /// What a machine directory is called, named at random by whoever asks first. Linked into place,
@@ -311,7 +317,7 @@ pub fn make_private_dir(at: &Path) -> Result<()> {
         .and_then(|()| fs::DirBuilder::new().mode(0o700).create(at));
     match made {
         Err(why) if why.kind() == ErrorKind::AlreadyExists && at.is_dir() => Ok(()),
-        made => made.with_context(|| format!("create dir {}", at.display())),
+        made => made.map_err(|why| failed(&why, epic::whole(&why, at))),
     }
 }
 
@@ -321,12 +327,13 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("path has no parent: {}", path.display()))?;
-    fs::create_dir_all(parent)?;
+    fs::create_dir_all(parent).map_err(|why| failed(&why, epic::whole(&why, parent)))?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let beside = parent.join(format!(".{name}.{}.hmz-tmp", uuid::Uuid::new_v4().simple()));
     let written = write_beside(&beside, bytes, mode).and_then(|()| {
+        let to = quoted(&path.to_string_lossy());
         fs::rename(&beside, path)
-            .with_context(|| format!("rename {} -> {}", beside.display(), path.display()))
+            .map_err(|why| failed(&why, format!("{} -> {to}", epic::whole(&why, &beside))))
     });
     if written.is_err() {
         let _ = fs::remove_file(&beside);
@@ -339,10 +346,17 @@ fn write_beside(at: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     let opens = opens.write(true).create_new(true).mode(0o600);
     let mut file = opens
         .open(at)
-        .with_context(|| format!("create temp {}", at.display()))?;
-    file.set_permissions(fs::Permissions::from_mode(mode))?;
-    file.write_all(bytes)?;
-    Ok(file.sync_all()?)
+        .map_err(|why| failed(&why, epic::whole(&why, at)))?;
+    let written = file
+        .set_permissions(fs::Permissions::from_mode(mode))
+        .and_then(|()| file.write_all(bytes))
+        .and_then(|()| file.sync_all());
+    written.map_err(|why| failed(&why, epic::numbered(&why)))
+}
+
+/// An error that says what is said of it, and is of the same kind.
+fn failed(why: &std::io::Error, said: String) -> anyhow::Error {
+    std::io::Error::new(why.kind(), said).into()
 }
 
 /// Exclusive advisory `flock(2)` guard.
@@ -449,10 +463,41 @@ mod tests {
     #[test]
     #[ignore = "run by the test below"]
     fn says_where_the_places_are() {
-        let at = Places::resolve();
+        let at = Places::resolve().unwrap();
         let all = [at.config, at.data, at.state, at.cache, at.machine];
         let all = all.map(|one| one.to_string_lossy().into_owned());
         fs::write("found", all.join("\n")).unwrap();
+    }
+
+    /// A user no home is known of has places where the variables name every base, and else none:
+    /// they are not looked for in a directory that is everybody's.
+    #[test]
+    fn there_are_no_places_without_a_home() {
+        let all = |name: &str| Some(format!("/base/{name}").into());
+        let found = Places::found(None, all).unwrap();
+        assert_eq!(found.state, Path::new("/base/XDG_STATE_HOME/hmz"));
+        for base in ["CONFIG", "DATA", "STATE", "CACHE"] {
+            let missing = format!("XDG_{base}_HOME");
+            let why = Places::found(None, |name| all(name).filter(|_| name != missing));
+            let why = why.unwrap_err().to_string();
+            assert_eq!(why, "Could not determine home directory.");
+        }
+    }
+
+    #[test]
+    fn who_is_signed_in_is_who_the_variables_say_and_else_the_user_of_this_process() {
+        let named = |logname: Option<&str>, user: Option<&str>| {
+            super::signed_in(|name| {
+                let said = if name == "LOGNAME" { logname } else { user };
+                said.map(ToOwned::to_owned)
+            })
+        };
+        assert_eq!(named(Some("cron's"), None), "cron's");
+        assert_eq!(named(Some("signed in"), Some("other")), "signed in");
+        assert_eq!(named(Some(""), Some("other")), "other");
+        let own = nix::unistd::User::from_uid(nix::unistd::getuid());
+        let own = own.unwrap().map_or("somebody".to_owned(), |one| one.name);
+        assert_eq!(named(None, None), own);
     }
 
     /// The directories of a process are in the bases the variables name, where those are whole
@@ -605,6 +650,27 @@ mod tests {
             assert!(names.iter().all(|one| one == kept.trim()), "{names:?}");
             assert_eq!(fs::read_dir(&at).unwrap().count(), 1);
         }
+    }
+
+    /// What is refused names what was being written, or moved into place, and leaves nothing.
+    #[test]
+    fn what_cannot_be_written_whole_says_why_and_leaves_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let (shut, taken) = (root.path().join("shut"), root.path().join("taken"));
+        fs::create_dir(&shut).unwrap();
+        fs::create_dir_all(taken.join("within")).unwrap();
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o500)).unwrap();
+        let begins = |at: &Path| format!("'{}/.", at.display());
+        let denied = atomic_write(&shut.join("one"), b"one", 0o600).unwrap_err();
+        let denied = denied.to_string();
+        let said = format!("[Errno 13] Permission denied: {}one.", begins(&shut));
+        assert!(denied.starts_with(&said), "{denied}");
+        let taken = atomic_write(&taken, b"one", 0o600).unwrap_err().to_string();
+        let said = format!("[Errno 21] Is a directory: {}taken.", begins(root.path()));
+        assert!(taken.starts_with(&said), "{taken}");
+        assert!(taken.ends_with("/taken'"), "{taken}");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&shut).unwrap().count(), 0);
     }
 
     #[test]

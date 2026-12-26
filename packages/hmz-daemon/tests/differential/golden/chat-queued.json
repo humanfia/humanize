@@ -106,6 +106,55 @@
    "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 2>\", \"message\": {\"role\": \"user\", \"content\": \"one\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 3>\", \"message\": {\"id\": \"<uuid 4>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: one\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 5>\", \"message\": {\"role\": \"user\", \"content\": \"hold\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 6>\", \"message\": {\"id\": \"<uuid 7>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"held\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 8>\", \"message\": {\"role\": \"user\", \"content\": \"first\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 9>\", \"message\": {\"id\": \"<uuid 10>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: first\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 11>\", \"message\": {\"role\": \"user\", \"content\": \"second\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 12>\", \"message\": {\"id\": \"<uuid 13>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: second\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
   }
  },
+ "heard": {
+  "heard.log": [
+   {
+    "model": "claude-haiku-4-5",
+    "said": "one",
+    "session": "<uuid 1>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "hold",
+    "session": "<uuid 1>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "first",
+    "session": "<uuid 1>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "second",
+    "session": "<uuid 1>"
+   }
+  ],
+  "standin.log": [
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--session-id",
+     "<uuid 1>",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 1>"
+   }
+  ]
+ },
  "told": [
   {
    "records": [
@@ -619,7 +668,7 @@
     "envs": {
      "envs": [
       {
-       "available": true,
+       "available": false,
        "caps": [
         "files",
         "shell",
@@ -640,7 +689,7 @@
         "memory": "<int>"
        },
        "id": "1:local@<root>/project",
-       "open": true,
+       "open": false,
        "parent": null,
        "provider": "",
        "role": "workspace",

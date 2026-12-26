@@ -139,7 +139,7 @@ Pass the chat ID and the new environment to move a chat:
 hmz chat move 20261117T100000.000Z-ab12cd ssh@gpu-box/srv/repo
 ```
 
-For flows, pass `-e ROLE=SPEC` to `hmz run` for each environment role, either as separate flags or comma-separated, using the unified `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR` grammar. Pass `--flow-env SPEC` with the same grammar to run the flow process itself somewhere else. A `LocalEnv` role of a flow is the folder the flow runs in: your current folder, or where `--flow-env` puts it.
+For flows, pass `-e ROLE=SPEC` to `hmz run` for each environment role, either as separate flags or comma-separated, using the unified `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR` grammar. Pass `--flow-env SPEC` with the same grammar to run the flow process itself somewhere else. A `LocalEnv` role of a flow is the folder the flow runs in: your current folder, or where `--flow-env` puts it. Name it with `-e` to put it somewhere else.
 
 ```sh
 hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/~/shop --flow-env ssh@gpu-box/~/shop -p budget.duration=30m "Add a discount code to checkout"
@@ -187,4 +187,4 @@ trust. To write one, see [Env drivers](../builder/env-drivers.md).
 - Most agent CLIs cannot transfer conversation state across machines. With those, moving a chat to another machine starts a new conversation and says why.
 - Ai-chan conversations are fixed to their starting environment and cannot move.
 - The `local` driver takes no machine name. The `ssh` driver always requires one (or a bracketed `[ADDRESS]`).
-- `-e` cannot name a flow's `LocalEnv` role: `hmz run` refuses it with exit status 2. Use `--flow-env SPEC` (for example `--flow-env ssh@gpu-box/srv/work`), which moves the flow and every `LocalEnv` role with it.
+- `-e` moves the one `LocalEnv` role it names. `--flow-env SPEC` (for example `--flow-env ssh@gpu-box/srv/work`) moves the flow and every `LocalEnv` role `-e` does not name with it.

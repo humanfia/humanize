@@ -32,9 +32,8 @@ fn stamp(at: &Path) -> Option<FileStamp> {
     })
 }
 
-/// The files of a package that were written, made or taken away since they were as `was`.
-pub(super) fn written(root: &Path, was: &Files) -> HashSet<PathBuf> {
-    let now = files(root);
+/// The files of a package that were written, made or taken away as it went from `was` to `now`.
+pub(super) fn written(was: &Files, now: &Files) -> HashSet<PathBuf> {
     let differs = |at: &&PathBuf| was.get(*at) != now.get(*at);
     was.keys()
         .chain(now.keys())

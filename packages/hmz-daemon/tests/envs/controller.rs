@@ -376,10 +376,13 @@ impl Session {
             }
             let at = || Stdio::from(pty.slave.try_clone().unwrap());
             command.stdin(at()).stdout(at()).stderr(at());
-            // SAFETY: both are system calls alone.
+            // SAFETY: all are system calls alone.
             unsafe {
                 command.pre_exec(|| {
                     nix::unistd::setsid()?;
+                    // An ignored signal stays ignored through exec, and tests run under `nohup`
+                    // have this one ignored: the hangup of the terminal would end nothing.
+                    libc::signal(libc::SIGHUP, libc::SIG_DFL);
                     match libc::ioctl(0, libc::TIOCSCTTY as _, 0) {
                         0 => Ok(()),
                         _ => Err(io::Error::last_os_error()),

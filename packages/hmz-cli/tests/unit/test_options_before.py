@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -280,17 +281,80 @@ def test_an_unknown_command_is_a_line_that_cannot_be_read(
         assert "nosuch" in said.err
 
 
+@pytest.mark.parametrize("group", ["ctl", "connector", "service"])
+def test_a_group_asked_for_its_help_writes_it_with_them_on_either_side(
+    group: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _ends([group, "--help"]) == 0
+    page = capsys.readouterr()
+    assert page.out.startswith(f"usage: hmz {group} ")
+    for line in (
+        ["-q", group, "-h"],
+        ["--no-color", group, "--help"],
+        [group, "-q", "--help"],
+        ["-v", group, "--json", "-q", "-h"],
+        [group, "-qh"],
+        [group, "-hq"],
+        ["-v", group, "-qhv"],
+    ):
+        assert _ends(line) == 0, line
+        assert capsys.readouterr() == page, line
+
+
+@pytest.mark.parametrize("letters", ["-qh", "-hq", "-hv", "-yh", "-qvh", "-hx"])
+@pytest.mark.parametrize(
+    "path",
+    [(), *((one,) for one in ("remote", "env", "run", "doctor", "version", "tui"))],
+    ids=" ".join,
+)
+def test_help_among_letters_written_as_one_word_is_help(
+    path: tuple[str, ...], letters: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _ends([*path, "-h"]) == 0
+    page = capsys.readouterr()
+    assert page.out.lower().startswith("usage: hmz")
+    for line in ([*path, letters], ["-q", *path, letters]):
+        assert _ends(line) == 0, line
+        assert capsys.readouterr() == page, line
+
+
+def test_help_among_letters_is_help_of_a_group_within_a_group(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inner = Command("inner", "Open", commands=(Command("say", "Back", run=_asked),))
+    outer = Command("outer", "Open", commands=(inner,))
+    monkeypatch.setattr(tree, "commands", lambda: {"outer": outer})
+    assert _ends(["outer", "inner", "-h"]) == 0
+    page = capsys.readouterr()
+    assert _ends(["outer", "inner", "-qh"]) == 0
+    assert capsys.readouterr() == page
+
+
 @pytest.mark.parametrize("package", ["hmz-tui", "hmz-web"])
 def test_a_command_not_installed_is_said_in_a_document_under_json(
     package: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     name = package.removeprefix("hmz-")
     monkeypatch.setattr(hmz.cli, "discovered_commands", dict)
-    held = {one: how for one, how in hmz.cli.COMMANDS.items() if one != name}
-    monkeypatch.setattr(hmz.cli, "COMMANDS", held)
-    assert main(["--json", name]) == 4
+    monkeypatch.setitem(sys.modules, f"hmz.{name}", None)
+    for line in (["--json", name], [name, "--json"], ["-q", name, "--json", "-v"]):
+        assert _ends(line) == 4, line
+        said = capsys.readouterr()
+        assert (json.loads(said.out)["error"]["code"], said.err) == (501, "")
+    assert _ends([name]) == 4
     said = capsys.readouterr()
-    assert (json.loads(said.out)["error"]["code"], said.err) == (501, "")
+    assert said.out == ""
+    assert f"{package} is not installed" in said.err
+    # Its help needs none of it.
+    for line in (
+        ["--json", name, "--help"],
+        ["--json", name, "-qh"],
+        [name, "--json", "-vh"],
+        ["--json", name, "-hq"],
+        ["--json", name, "-w", "/somewhere", "-qh"],
+    ):
+        assert _ends(line) == 0, line
+        assert capsys.readouterr().out.startswith(f"usage: hmz {name} "), line
 
 
 def test_the_version_is_written_as_they_say(capsys: pytest.CaptureFixture[str]) -> None:

@@ -274,7 +274,7 @@ def test_a_connection_from_another_user_is_closed_unanswered(workspace: Path) ->
             text=True,
             check=True,
         ).stdout
-        for by, patience in (([], "1"), (["sudo", "-n"], "20"))
+        for by, patience in (([], "1"), (["sudo", "-n"], "10"))
     ]
     assert said == ["waited on\n", "b''\n"]
 

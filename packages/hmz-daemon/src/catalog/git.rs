@@ -446,6 +446,8 @@ pub fn refresh_unasked(clone: &Path, url: &str, to: Option<&str>) -> Result<(), 
     unlocks(clone, OVER);
     finishes(clone)?;
     let stands = standing(clone);
+    // Where it stands may be what somebody committed since that was asked.
+    stays(is_untouched(clone))?;
     fetches(By::User, clone, url, to)?;
     let in_the_way = in_the_way(clone);
     stays(is_clean(clone) && !stands.is_empty() && standing(clone) == stands)?;

@@ -25,6 +25,7 @@ import pytest
 
 import hmz.cli._internal.where as _hmz_where
 from hmz.cli import main, tree
+from hmz.cli._internal.rpc.pipe import SocketPipe
 from hmz.sdk import Refused
 
 if TYPE_CHECKING:
@@ -610,12 +611,14 @@ def test_connector_list_and_dispatch(
     assert main(["connector", "tcp", "-q", "127.0.0.1:1", "--no-color"]) == 0
     assert main(["connector", "tcp", "--", "-q"]) == 0
     assert main(["connector", "p2p", "-v"]) == 0
+    assert main(["connector", "p2p", "-qh"]) == 0
     assert [one[1:] for one in called] == [
         ["stdio"],
         ["stdio", "--route", "-v"],
         ["tcp", "127.0.0.1:1"],
         ["tcp", "--", "-q"],
         ["p2p"],
+        ["p2p", "-h"],
     ]
     monkeypatch.setattr(connector_bin, "found", lambda: None)
 
@@ -756,6 +759,49 @@ def test_ctl_runners_says_why_the_controller_did_not_list_them(
     assert said.out == ""
     assert said.err.startswith("hmz ctl runners: ")
     assert str(fault) in said.err
+
+
+def _leaves_at(method: str, far: socket.socket) -> None:
+    """Answers hello and each call as a controller does, and ends the session at `method`."""
+    with far, far.makefile("rw", encoding="utf-8") as lines:
+        for line in lines:
+            asked = json.loads(line)
+            if asked["method"] == method:
+                return
+            result: dict[str, Any] = (
+                {"version": "9.9", "protocol": asked["params"]["protocol"]}
+                if asked["method"] == "session.hello"
+                else {"held": [], "running": []}
+            )
+            answer: dict[str, Any] = {
+                "jsonrpc": "2.0",
+                "id": asked["id"],
+                "result": result,
+            }
+            lines.write(json.dumps(answer) + "\n")
+            lines.flush()
+
+
+@pytest.mark.parametrize("method", ["hosts.list", "hosts.running"])
+def test_ctl_status_of_a_controller_that_ends_the_session_is_one_not_reached(
+    method: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """hmz(1), EXIT STATUS: 3 is a target disconnected during a call."""
+    state = {"running": True, "pid": 7, "socket": "/s", "ingress": "/i"}
+    monkeypatch.setattr("hmz.cli.ctl._probed", lambda: state)
+
+    def dials(_route: str) -> SocketPipe:
+        near, far = socket.socketpair()
+        threading.Thread(target=_leaves_at, args=(method, far), daemon=True).start()
+        return SocketPipe(near, trusted=True)
+
+    monkeypatch.setattr("hmz.cli._internal.reach.dial", dials)
+    assert main(["ctl", "status", "--json"]) == 3
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == 503
+    assert main(["ctl", "status"]) == 3
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert said.err.startswith("hmz ctl status: ")
 
 
 def test_what_the_system_refuses_ctl_stop_has_the_code_0(
@@ -1169,6 +1215,56 @@ def test_the_login_service_leaves_the_runners_where_the_daemon_ends(unit: Any) -
     unit, runners too, unless the unit says to end that one process alone.
     """
     assert dict(unit())["KillMode"] == "process"
+
+
+def test_the_login_service_goes_on_where_memory_ran_out_for_one_of_its_agents(
+    unit: Any,
+) -> None:
+    """hmz-service(1): it runs `hmz serve`, whatever becomes of a program under a runner.
+
+    The kernel ends that program alone; systemd then ends the unit it was in, unless told not to.
+    """
+    assert dict(unit())["OOMPolicy"] == "continue"
+
+
+@pytest.mark.parametrize("before", [None, "older", "same"])
+def test_the_login_service_runs_as_it_is_written_last(
+    unit: Any,
+    before: str | None,
+    tmp_path: Path,
+) -> None:
+    """hmz-service(1): `install` starts it with the locations of who installs it.
+
+    systemd leaves one that runs as it was started; and one that runs as is written is let be.
+    """
+    from hmz.cli import service
+
+    at = tmp_path / "hmz-daemon.service"
+    if before is not None:
+        unit()
+    if before == "older":
+        at.write_text(at.read_text().replace("KillMode=process\n", ""))
+    asked: Any = service.subprocess.run
+    asked.reset_mock()
+    unit()
+    doing = [one.args[0][2] for one in asked.call_args_list]
+    assert doing[0] == "daemon-reload"
+    assert ("restart" in doing) == (before == "older")
+
+
+@pytest.mark.usefixtures("unit", "controller")
+def test_a_masked_login_service_is_not_installed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """hmz-service(1): the mask a user put in its place stays, and is no service."""
+    at = tmp_path / "hmz-daemon.service"
+    at.symlink_to("/dev/null")
+    assert main(["service", "status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["installed"] is False
+    assert main(["service", "uninstall"]) == 1
+    assert at.is_symlink()
+    capsys.readouterr()
+    assert _checks(capsys)["service"]["summary"] == "not installed"
 
 
 def _beside_on_path(path: Any, monkeypatch: pytest.MonkeyPatch) -> str:

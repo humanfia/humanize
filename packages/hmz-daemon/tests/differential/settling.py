@@ -6,6 +6,7 @@ to be. Nothing is dropped: a number that is a time stays a number of its type.
 
 from __future__ import annotations
 
+import datetime
 import functools
 import itertools
 import os
@@ -24,8 +25,13 @@ if TYPE_CHECKING:
 #: Members whose number is a time, a size of this machine, or the number of a process.
 NUMBERS = {
     "at", "mono", "wall", "began", "updated", "started", "ended", "mtime", "seconds", "pid",
-    "cpus", "memory", "fetched", "duration", "loads", "ino", "since",
+    "cpus", "memory", "fetched", "duration", "loads", "ino", "since", "rate",
+    "elapsed",
 }  # fmt: skip
+
+#: Members that name a notice, by the millisecond it was made in: one is past what `SINCE` is.
+NOTICES = {"id", "last", "after"}
+SINCE = 10**12
 
 _KINDS = (
     ("stamp", r"\d{8}T\d{6}(?:\.\d+)?Z(?:-[0-9a-f]{6,})?"),
@@ -33,9 +39,15 @@ _KINDS = (
     ("uuid", r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
     ("secret", r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}"),
     ("hex", r"(?<![0-9A-Za-z])(?=[a-f]*[0-9])[0-9a-f]{8,64}(?![0-9A-Za-z])"),
+    ("folder", r"(?<=nofolder/)tmp\w{8}|(?<=nofolder-)tmp\w{8}"),
+    ("home", r"(?<=homes/)hmz\.\w{8}|(?<=/)hmz\.\w{8}(?= away)|(?<=')hmz\.\w{8}(?=')"),
     # A budget of whole minutes, which somebody set, says no seconds and stays as it is.
+    # How long a run had gone on, and at what rate, as a side question is told of it.
+    ("pace", r"(?<=elapsed_seconds: )[\d.]+|[\d.]+(?= out(?:put token\(s\))?/s)"),
     ("lasting", r"PT(?:\d+H)?(?:\d+M)?\d+(?:\.\d+)?S"),
 )
+#: The days that `runs.usage` counts back from the one it is asked on, at the most.
+_DAYS = 365
 #: How long something worked, as a list of chats or runs says it.
 _WORKED = re.compile(r"\d+[dhms](?: ?\d+[dhms])*")
 _WORDS = re.compile("|".join(f"(?P<{name}>{pattern})" for name, pattern in _KINDS))
@@ -105,6 +117,8 @@ class _Settles:
         here = os.uname()
         machine = f"{here.sysname}-{here.release}-{here.machine}"
         self._own.append((machine, "<machine>"))
+        # Where ssh keeps its connections, by whose they are.
+        self._own.append((f"hmz-ssh-{os.getuid()}", "hmz-ssh-<uid>"))
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
             *(("agent", one) for one in names),
@@ -136,7 +150,7 @@ class _Settles:
         said = _WORDS.sub(
             lambda one: (
                 f"<{one.lastgroup}>"
-                if one.lastgroup in ("lasting", "time")
+                if one.lastgroup in ("lasting", "pace", "time")
                 else self._label(str(one.lastgroup), one[0])
             ),
             said,
@@ -178,18 +192,36 @@ class _Settles:
                     for one in sorted(said, key=self._stands)
                 }
             case list():
-                if key == "epics":
+                if key == "epics" and all(isinstance(one, dict) for one in said):
                     said = self._as_one_machine(said)
                 return [self.value(one, key) for one in said]
-            case str() if key == "worked" and _WORKED.fullmatch(said):
+            case str() if key in {"worked", "lasting"} and _WORKED.fullmatch(said):
                 return "<lasting>"
+            case str() if key == "day" and (ago := _ago(said)):
+                return ago
             case str():
                 return self.text(said)
             case bool() | None:
                 return said
+            case int() if key in NOTICES and said > SINCE:
+                return self._label("notice", str(said))
             case int() | float() if key in NUMBERS:
                 return f"<{type(said).__name__}>"
         return said
+
+
+def today() -> datetime.date:
+    """The day it is, as both daemons count them."""
+    return datetime.datetime.now(datetime.UTC).date()
+
+
+def _ago(said: str) -> str:
+    """How many days ago a day was, or nothing for what is none that is counted back from today."""
+    try:
+        ago = (today() - datetime.date.fromisoformat(said)).days
+    except ValueError:
+        return ""
+    return f"<{ago} days ago>" if 0 <= ago < _DAYS else ""
 
 
 def _framed(said: re.Match[str]) -> str:
@@ -206,12 +238,20 @@ def are_shared(said: dict[str, Any]) -> bool:
     A name is given once by a process, and each half of the time is one of a few: two processes
     that run one after the other give the same now and then.
     """
-    drawn: dict[str, str] = {}
-    for one in itertools.chain.from_iterable(sub["records"] for sub in said["told"]):
-        if one.get("type") != "started":
-            continue
-        for name in one["names"].values():
-            if drawn.setdefault(str(name), one["attempt"]) != one["attempt"]:
+    drawn: dict[str, object] = {}
+    for sub in said["told"]:
+        run: object = None
+        for one in sub["records"]:
+            names: list[str] = []
+            if one.get("type") == "started":
+                run = one.get("attempt") or one.get("began")
+                names = [str(name) for name in one["names"].values()]
+                if one.get("kind") == "chat" and one.get("resume"):
+                    # It goes on by the name it has.
+                    run = None
+            elif one.get("type") == "opened":
+                names = [one["agent"]]
+            if run and any(drawn.setdefault(name, run) != run for name in names):
                 return True
     return False
 
@@ -244,4 +284,4 @@ def settled(said: dict[str, Any], on: Side) -> Any:
     names += [name for name in on.named if name not in names]
     settles = _Settles(on, names, attempts, handles)
     # The calls first: what is first named by an answer is numbered there.
-    return {key: settles.value(said[key]) for key in ("calls", "told", "files")}
+    return {key: settles.value(one) for key, one in said.items()}

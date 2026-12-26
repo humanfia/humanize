@@ -298,12 +298,13 @@ task_daemon_golden() {
 }
 
 # Runs a command whose every home, and nobody else's, is in one directory, of a path short enough for
-# the sockets in it, and fails where a process of it is left.
+# the sockets in it, and fails where a process of it is left. On a runner the homes of the golden
+# records are nobody else's either.
 leaving_nothing() {
   local status=0 homes left
   homes="$(mktemp -d /tmp/hmz.XXXXXX)"
   TMPDIR="$homes" "$@" || status=$?
-  left="$(strays "$homes")"
+  left="$(strays "$homes" ${GITHUB_ACTIONS:+"$HOME/.cache/hd"})"
   rm -rf "$homes" || true
   if [[ -n "$left" ]]; then
     printf '%s\n' "$left" >&2
@@ -313,19 +314,20 @@ leaving_nothing() {
   return "$status"
 }
 
-# Every process started with a directory in its arguments or its environment that still runs once
-# those that end by themselves have had ten seconds to.
+# Every process started with one of these directories in its arguments or its environment that still
+# runs once those that end by themselves have had ten seconds to.
 strays() {
-  local all left turn
+  local all left turn homes
+  homes="$(printf '%s\n' "$@")"
   for turn in {1..10}; do
     left=
     if [[ -d /proc/self ]]; then
-      for all in $(grep -lsF -- "$1" /proc/[0-9]*/{cmdline,environ} | cut -d/ -f3 | sort -un); do
+      for all in $(grep -lsF -- "$homes" /proc/[0-9]*/{cmdline,environ} | cut -d/ -f3 | sort -un); do
         left+="$(ps -ww -o pid=,ppid=,args= -p "$all" || true)"$'\n'
       done
     else
       all="$(ps -AEww -o pid=,ppid=,command=)"
-      left="$(grep -F -- "$1" <<<"$all" || true)"
+      left="$(grep -F -- "$homes" <<<"$all" || true)"
     fi
     left="$(sed '/^$/d' <<<"$left")"
     [[ -n "$left" ]] || return 0

@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from pydantic import BaseModel
 from textual.app import App
 from textual.binding import Binding
 
-from hmz.tui._internal.model.flows import Declaration
+from hmz.tui._internal.model.flows import Declaration, EnvRole
 from hmz.tui.app import Humanize
 from hmz.tui.history import History
 from hmz.tui.interface import state
 from hmz.tui.interface.prompt import Editor
+from hmz.tui.pick.flowsetup import Declared
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -204,6 +207,30 @@ def test_with_nothing_running_the_command_table_reads_as_much(
     humanize: Humanize, ask: Callable[[Humanize], object], answer: object
 ) -> None:
     assert ask(humanize) == answer
+
+
+def test_a_run_picked_up_works_where_its_own_environment_was_put(
+    humanize: Humanize, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `LocalEnv` role given a place is given it again; a role no longer there is not."""
+    said: dict[str, Any] = {}
+
+    def asks(_what: str, **given: Any) -> None:
+        said.update(given)
+
+    stood: dict[str, Any] = {
+        "_asks": asks,
+        "_draw": lambda: None,
+        "_flow_named": "loop",
+        "_declared": Declared((), (EnvRole("box"),), BaseModel, own=("here", "docs")),
+        "_envs": {"box": "local/a", "here": "ssh@lab/b", "gone": "local/c"},
+    }
+    for name, stands in stood.items():
+        monkeypatch.setattr(humanize, name, stands)
+
+    humanize._flow("go on", resume=Path("20260101T000000.000Z-ab"))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    assert said["envs"] == {"box": "local/a", "here": "ssh@lab/b"}
 
 
 @pytest.mark.parametrize("action", ["flow", "settings", "stop", "interrupt"])

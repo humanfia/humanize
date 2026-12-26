@@ -67,7 +67,7 @@ class EnvType(NamedTuple):
 
     Attributes:
       declared: The type.
-      local: Whether it is a `LocalEnv`, which `-e` may not name.
+      local: Whether it is a `LocalEnv`, which is where the flow runs unless it is given.
       capabilities: The environment mixins it asks for.
       amounts: The least its machine has of each amount it declares.
       image: What a container for it is started from; "" for the provider's.

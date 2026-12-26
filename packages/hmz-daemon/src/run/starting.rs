@@ -2,7 +2,6 @@
 //! once, and then started by its host.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Map, Value, json};
 
@@ -89,15 +88,16 @@ pub async fn start(ask: Ask) -> RpcResult {
     let meant = said.clone();
     let flow = checked.get("flow").and_then(Value::as_str).unwrap_or("");
     // A flow of another machine is not checked here, nor one that is not named.
-    let is_checked = AtomicBool::new(flow.is_empty() || flow.starts_with("git+"));
+    let is_unchecked = flow.is_empty() || flow.starts_with("git+");
     let starts = async {
+        // The host is told of it first, which is beside this: a check may be over at once.
+        tokio::task::yield_now().await;
         let setup = checks(&grounds, workspace, &checked).await?;
-        is_checked.store(true, Ordering::Relaxed);
         Ok::<_, RpcError>((setup, hosted.ask(client, said).await?))
     };
     // Kept until the start is answered, or refused here.
     let readies = async {
-        if !is_checked.load(Ordering::Relaxed) {
+        if !is_unchecked {
             hosted.readies(client, &meant).await;
         }
     };
