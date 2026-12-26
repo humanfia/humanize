@@ -636,7 +636,7 @@ fn req_coganchor_011_013_a_flow_keeps_its_socket_however_long_it_runs() {
     // A turn with callbacks looks for what was left behind.
     let turn = client.ok(
         "turns.start",
-        json!({"argv": ["/bin/true"], "callbacks": callbacks}),
+        json!({"argv": ["/usr/bin/true"], "callbacks": callbacks}),
     );
     client.told_until(turn["sub"].as_str().unwrap(), "turns.exited");
 
