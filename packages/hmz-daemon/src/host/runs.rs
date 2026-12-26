@@ -421,15 +421,18 @@ impl Host {
             return self.chat_stop();
         }
         let (number, running) = (run.number, run.driven.running());
-        state.stops(number, by);
-        drop(state);
+        // Told before what it asks is let go of, which it would else take for nobody being there.
         running.stop();
+        state.stops(number, by);
         Ok(Map::new())
     }
 
     pub(super) fn force(&self, by: &By) -> Done {
         let mut state = lock(&self.state);
         let going = state.current;
+        if let Some(run) = state.going() {
+            run.driven.running().stop();
+        }
         if let Some(number) = going {
             state.stops(number, by);
         }
@@ -450,9 +453,6 @@ impl Host {
         state.snap_sessions(Some(shown));
         drop(state);
         if let Some(running) = running {
-            if going.is_some() {
-                running.stop();
-            }
             running.force();
         }
         self.lists_envs();
