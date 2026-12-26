@@ -438,7 +438,7 @@ async fn a_directory_discarded_is_put_back_and_cleared_of_what_is_new() {
     assert!(!work.join("dir/fresh").exists() && !work.join("dir/new").exists());
 }
 
-/// A file in place of a directory is unstaged with what was in that, though git, told both, says
+/// What is in a directory in place of a file is unstaged with that file, though git, told both, says
 /// that it knows one of them alone.
 #[tokio::test]
 async fn a_directory_where_a_file_was_is_unstaged_with_that_file() {
@@ -503,20 +503,27 @@ async fn a_discard_removes_nothing_it_does_not_name_and_says_what_it_leaves() {
     let work = root.path().join("work");
     std::fs::create_dir(&work).unwrap();
     repository(&work);
-    for name in ["dir/one", "dir/two", "linked/one", "other"] {
+    for name in ["dir/one", "dir/two", "linked/one", "gone/one", "other"] {
         put(&work, name, "kept\n");
     }
     git(&work, &["add", "-A"]);
     git(&work, &["commit", "-qm", "first"]);
-    for name in ["dir", "linked"] {
+    for name in ["dir", "linked", "gone"] {
         std::fs::remove_dir_all(work.join(name)).unwrap();
     }
     put(&work, "dir", "mine\n");
+    // Staged as gone, which somebody may take back as this is discarded.
+    put(&work, "gone", "mine\n");
+    git(&work, &["rm", "-q", "--cached", "gone/one"]);
     put(&work, "other", "lost\n");
     std::os::unix::fs::symlink("/", work.join("linked")).unwrap();
     let (_doing, client) = going(Machine::at(&work)).await;
     let holds = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
-    for (path, way) in [("dir/one", "dir"), ("linked/one", "linked")] {
+    for (path, way) in [
+        ("dir/one", "dir"),
+        ("linked/one", "linked"),
+        ("gone/one", "gone"),
+    ] {
         let paths = json!({"paths": ["other", path]});
         let no = client.refused("env.git.discard", paths).await;
         assert!(
