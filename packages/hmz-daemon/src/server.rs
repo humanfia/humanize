@@ -230,4 +230,26 @@ mod tests {
         assert!(waiting(&listener).is_none());
         drop(client);
     }
+
+    /// REQ-DAEMON-004: a connection is this user's only where the system says so: one it names
+    /// nobody for is refused as another user's is.
+    #[tokio::test]
+    async fn req_daemon_004_a_connection_nobody_is_named_for_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let app = DaemonApp::new(Places::under(root.path()));
+        let log = app.part::<Log>();
+        let (one, _other) = UnixStream::pair().unwrap();
+        assert!(is_ours(&one, &log));
+        // A socket nobody ever connected to has no user at its far end.
+        let alone = nix::sys::socket::socket(
+            nix::sys::socket::AddressFamily::Unix,
+            nix::sys::socket::SockType::Stream,
+            nix::sys::socket::SockFlag::empty(),
+            None,
+        );
+        let alone = std::os::unix::net::UnixStream::from(alone.unwrap());
+        alone.set_nonblocking(true).unwrap();
+        let alone = UnixStream::from_std(alone).unwrap();
+        assert!(!is_ours(&alone, &log));
+    }
 }

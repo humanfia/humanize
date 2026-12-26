@@ -340,6 +340,32 @@ fn req_daemon_025_one_runner_is_started_however_many_ask() {
     assert_eq!(home.records().len(), 1);
 }
 
+/// REQ-DAEMON-025: a host opened while the last runner there still holds its record, on its way
+/// out, is answered with a runner started once that let go.
+#[test]
+fn req_daemon_025_a_runner_on_its_way_out_is_waited_out() {
+    let home = Home::new();
+    let workspace = home.workspace();
+    let key = sha2::Sha256::digest(format!("{workspace}\0"));
+    let hosts = home.env.runtime().join("hmz/hosts");
+    let private = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+    std::fs::create_dir_all(&hosts).unwrap();
+    std::fs::set_permissions(&hosts, private).unwrap();
+    let lock = hosts.join(format!("{}.json.lock", hex::encode(&key[..8])));
+    let going = std::fs::File::create(lock).unwrap();
+    going.lock().unwrap();
+    let mut client = home.client();
+    let opens = std::thread::spawn(move || {
+        client.does("hosts.open", json!({ "workspace": workspace }))["pid"].clone()
+    });
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(!opens.is_finished(), "it is held still");
+    assert!(home.records().is_empty());
+    drop(going);
+    assert!(opens.join().unwrap().is_u64());
+    assert_eq!(home.records().len(), 1);
+}
+
 /// REQ-DAEMON-025: every answer about a host with nothing going, and of one no longer there.
 #[test]
 fn req_daemon_025_what_is_said_of_a_host() {

@@ -607,6 +607,25 @@ fn settings_are_set_over_what_is_no_table() {
     }
 }
 
+/// settings.schema.json: what is of another type than it is to be says nothing, and what is set
+/// takes its place.
+#[test]
+fn settings_of_the_wrong_shape_say_nothing() {
+    let mut home = home("harness_sessions = \"yes\"\nworkspaces = 3\n");
+    let here = home.here.clone();
+    let said = home.does("settings.get", json!({ "workspace": here }));
+    assert_eq!(said["harness_sessions"], json!(false));
+    assert_eq!(said["flows"], json!([]));
+    let sent = json!({
+        "workspace": here, "flow": "./f",
+        "remembered": { "agents": {}, "envs": { "e": "docker/x" } },
+    });
+    home.does("settings.set", sent);
+    let said = home.does("settings.get", json!({ "workspace": here, "flow": "./f" }));
+    assert_eq!(said["flows"], json!(["./f"]));
+    assert_eq!(said["remembered"]["envs"], json!({ "e": "docker/x" }));
+}
+
 /// settings.schema.json `notifications`, `backup` and a target of it: "unknown keys are kept".
 #[test]
 fn settings_keep_the_keys_nobody_knows_beside_what_is_set() {

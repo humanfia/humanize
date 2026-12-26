@@ -146,6 +146,11 @@ fn req_daemon_015_daemon_detaches_and_says_it_listens() {
     let schema = jsonschema::validator_for(&schema).unwrap();
     assert!(schema.is_valid(&record), "{text}");
     let started = &record["started"];
+    // UTC, to the second.
+    let format = time::format_description::well_known::Rfc3339;
+    let at = time::OffsetDateTime::parse(started.as_str().unwrap(), &format).unwrap();
+    assert!(at.offset().is_utc() && at.nanosecond() == 0, "{started}");
+    assert!(started.as_str().unwrap().ends_with('Z') && started.as_str().unwrap().len() == 20);
     let whole =
         json!({"pid": daemon.pid, "started": started, "kind": "daemon", "protocol": "4.16.0"});
     assert_eq!(text, serde_json::to_string_pretty(&whole).unwrap() + "\n");

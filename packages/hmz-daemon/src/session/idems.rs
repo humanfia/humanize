@@ -113,6 +113,8 @@ mod tests {
 
     use super::*;
 
+    type Doing = std::pin::Pin<Box<dyn Future<Output = RpcResult>>>;
+
     async fn after(seconds: u64) {
         tokio::time::advance(Duration::from_secs(seconds)).await;
     }
@@ -169,6 +171,23 @@ mod tests {
         assert_eq!(first, Err(RpcError::cancelled()));
         assert_eq!(waited, (Ok(json!(1)), Ok(json!(1))));
         assert_eq!(writes(0, Ok(json!(2))).await, Ok(json!(1)));
+    }
+
+    /// REQ-DAEMON-003: whoever repeats a write that is cut short waits for it no longer.
+    #[tokio::test(start_paused = true)]
+    async fn req_daemon_003_a_repeat_of_a_write_cut_short_is_answered() {
+        let (idems, never) = (Idems::default(), CancellationToken::new());
+        let writes = |doing: Doing| idems.once("phone", "k", "m", &never, doing);
+        let cut = async {
+            let lasts = writes(Box::pin(std::future::pending()));
+            let _ = tokio::time::timeout(Duration::from_secs(1), lasts).await;
+        };
+        let again = async {
+            tokio::task::yield_now().await;
+            writes(Box::pin(async { Ok(json!(1)) })).await
+        };
+        let ((), said) = tokio::join!(cut, again);
+        assert_eq!(said.unwrap_err().code, -32603);
     }
 
     #[tokio::test(start_paused = true)]

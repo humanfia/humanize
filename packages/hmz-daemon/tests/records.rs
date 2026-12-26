@@ -538,6 +538,22 @@ fn does_as_told() {
                 epic::note(of, "backed", said).unwrap();
             }
         }
+        "fill" => {
+            // As a disk with no more room: no file of this process grows past so much.
+            let room = libc::rlimit {
+                rlim_cur: 4096,
+                rlim_max: 4096,
+            };
+            // SAFETY: plain system calls; the limit is read before the call returns.
+            unsafe {
+                assert_ne!(libc::signal(libc::SIGXFSZ, libc::SIG_IGN), libc::SIG_ERR);
+                assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &raw const room), 0);
+            }
+            let long = vec![b'x'; 1 << 16];
+            let kept = hmz_daemon::places::atomic_write(&machine.root.join("kept"), &long, 0o600);
+            let made = epic::creates(&machine.root.join("made"), &long, 0o600);
+            says(&format!("{} {}", kept.is_err(), made.is_err()));
+        }
         what => panic!("nothing is {what}"),
     }
 }
@@ -958,6 +974,54 @@ fn a_file_is_made_whole_or_not_at_all() {
     epic::creates(&root.path().join("gone/claim"), b"", 0o600).unwrap_err();
     assert_eq!(fs::read(&at).unwrap(), b"one\n");
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+}
+
+/// INV-DAEMON-001: a write that finds no room partway leaves the file there was, and nothing
+/// beside it; one that makes a file makes none.
+#[test]
+fn a_write_that_runs_out_of_room_leaves_the_old_file_alone() {
+    let machine = Machine::new();
+    let kept = machine.root.join("kept");
+    fs::write(&kept, "old").unwrap();
+    let mut fills = told(&machine, "fill");
+    assert_eq!(said_by(&mut fills), "true true");
+    assert!(fills.wait().unwrap().success());
+    assert_eq!(machine.files(), [(kept, b"old".to_vec())]);
+}
+
+/// A link put in the place of what is being written is linked as itself and never followed: what
+/// is made is no second name of a file its writer was not given.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_link_put_in_the_way_of_a_file_being_made_is_not_followed() {
+    let said = vec![b'x'; 8 << 20];
+    // The link has to be there before the file is: tried until it once is.
+    let swapped = (0..50).any(|_| {
+        let root = tempfile::tempdir().unwrap();
+        let into = root.path().join("into");
+        fs::create_dir(&into).unwrap();
+        let secret = root.path().join("secret");
+        fs::write(&secret, "not the writer's").unwrap();
+        let planted = root.path().join("planted");
+        symlink(&secret, &planted).unwrap();
+        let (made, at) = (into.join("copy"), &into);
+        std::thread::scope(|scope| {
+            let making = scope.spawn(|| epic::creates(&made, &said, 0o600));
+            while !making.is_finished() {
+                let beside = fs::read_dir(at).unwrap().flatten().map(|one| one.path());
+                let beside = beside.filter(|one| one.extension().is_some_and(|two| two == "new"));
+                if let Some(beside) = beside.into_iter().next() {
+                    fs::rename(&planted, beside).unwrap();
+                    break;
+                }
+            }
+            making.join().unwrap().unwrap();
+        });
+        assert_eq!(fs::metadata(&secret).unwrap().nlink(), 1);
+        assert_eq!(fs::read(&secret).unwrap(), b"not the writer's");
+        fs::symlink_metadata(&made).unwrap().is_symlink()
+    });
+    assert!(swapped, "no link was ever put in the way in time");
 }
 
 /// The logs of a session are those of its own, as its CLI lays them out, through no link.

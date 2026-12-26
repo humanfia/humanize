@@ -642,3 +642,35 @@ async fn a_runner_a_panic_ends_is_held_and_unreachable_until_it_is_gone() {
     unwound(runner).await;
     assert!(crate::hosts::holding(&record).unwrap().is_some());
 }
+
+/// Every shape of a credential is struck out standing alone in a text.
+#[test]
+fn every_credential_is_struck_out_of_a_text() {
+    for key in [
+        "ghs_abcdefghijklmnop",
+        "glpat-abcdefghijklmnop",
+        "hf_abcdefghijklmnopqr",
+        "AIzaabcdefghijklmnopqrst",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N",
+    ] {
+        let said = plainer(&format!("failed with {key} here"));
+        assert_eq!(said, "failed with … here", "{key}");
+    }
+}
+
+/// Only a crash is held back for being one already reported.
+#[tokio::test]
+async fn a_second_run_that_stands_still_is_reported_too() {
+    let on = On::new().await;
+    for _ in 0..2 {
+        let _still = on.reports.still("a flow");
+        settles().await;
+        on.clock.passes(HALT);
+        settles().await;
+    }
+    let sent = on.sent().await;
+    assert_eq!(sent.len(), 2);
+    for one in sent {
+        assert_eq!(one[2]["message"], "halt: no progress");
+    }
+}

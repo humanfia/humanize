@@ -205,6 +205,12 @@ mod tests {
         assert!(folderless(&places, Path::new(&made)));
         let temporary = PathBuf::from(resolved(&std::env::temp_dir()));
         assert!(folderless(&places, &temporary.join("hmz-abc_1234")));
+        // As 0.3 made one, in its machine directory.
+        let of = nix::unistd::getuid();
+        let earlier = temporary.join(format!("humanize-{of}/nofolder"));
+        assert!(folderless(&places, &earlier.join("tmpab12cd34")));
+        assert!(!folderless(&places, &earlier));
+        assert!(!folderless(&places, &earlier.join("one/inside")));
         for one in ["hmz-20260101", "hmz-abc", "other"] {
             assert!(!folderless(&places, &temporary.join(one)), "{one}");
         }

@@ -443,4 +443,49 @@ mod tests {
         let why = ensure_private_dir(shared).unwrap_err().to_string();
         assert_eq!(why, "/tmp is not private");
     }
+
+    /// REQ-DAEMON-015, REQ-DAEMON-026: the machine directory, its name and each folderless
+    /// workspace are this user's alone, and two workspaces made are two.
+    #[test]
+    fn what_is_made_for_the_daemon_itself_is_private() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let mode = |at: &Path| fs::symlink_metadata(at).unwrap().mode() & 0o7777;
+        places.daemon_id().unwrap();
+        assert_eq!(mode(&places.machine), 0o700);
+        assert_eq!(mode(&places.machine.join("name")), 0o600);
+        // Nothing is left beside it.
+        assert_eq!(fs::read_dir(&places.machine).unwrap().count(), 1);
+
+        let made = [places.nofolder().unwrap(), places.nofolder().unwrap()];
+        assert_ne!(made[0], made[1]);
+        for one in made.iter().map(Path::new) {
+            assert_eq!(mode(one), 0o700);
+            assert_eq!(mode(one.parent().unwrap()), 0o700);
+            assert_eq!(fs::read_dir(one).unwrap().count(), 0);
+        }
+    }
+
+    /// openrpc.json, `session.hello`, `daemon`: one id for one store and one machine directory,
+    /// whoever asks first, and another for any other.
+    #[test]
+    fn a_daemon_is_one_id_for_one_store_and_one_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let ids: Vec<String> = std::thread::scope(|scope| {
+            let asks = || scope.spawn(|| places.daemon_id().unwrap());
+            let asking: Vec<_> = (0..16).map(|_| asks()).collect();
+            asking.into_iter().map(|one| one.join().unwrap()).collect()
+        });
+        assert!(ids.iter().all(|one| *one == ids[0]), "{ids:?}");
+        assert_eq!(fs::read_dir(&places.machine).unwrap().count(), 1);
+
+        let mut store = places.clone();
+        store.data = root.path().join("another");
+        assert_ne!(store.daemon_id().unwrap(), ids[0]);
+        let mut machine = places.clone();
+        machine.machine = root.path().join("elsewhere");
+        assert_ne!(machine.daemon_id().unwrap(), ids[0]);
+        assert_eq!(places.daemon_id().unwrap(), ids[0]);
+    }
 }

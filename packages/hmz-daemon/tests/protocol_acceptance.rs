@@ -45,6 +45,10 @@ fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
         Some(165)
     );
 
+    let published = include_str!("../../../protocol/daemon/openrpc.json");
+    let published: Value = serde_json::from_str(published).unwrap();
+    assert!(disc["result"] == published, "it is another document");
+
     // REQ-DAEMON-001: undeclared method -> -32601
     let unk = client.call("no.such.method", json!({}));
     assert_eq!(unk["error"]["code"].as_i64(), Some(-32601));
