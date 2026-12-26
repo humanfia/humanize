@@ -267,9 +267,14 @@ async fn a_turn_cut_off_here_is_told_of_with_what_it_was_for() {
     let spent = session.turn(within(limits, &does(holds.clone())), bench.spent.clone());
     spent.await.unwrap_err();
     assert_eq!(bench.said("notice")[2..], told("its budget is spent"));
+    // What took it there was told already, and is told of it.
+    let last = lock(&bench.heard.spent).last().cloned();
+    assert_eq!(last, Some(json!({"output": 3.0})));
 
     let taken = bench.takes(&session, asks(&does(holds)), "text").await;
     session.interrupt();
     taken.await.unwrap().unwrap_err();
     assert_eq!(bench.said("notice")[4..], told("interrupted"));
+    let last = lock(&bench.heard.spent).last().cloned();
+    assert_eq!(last, Some(json!({})));
 }
