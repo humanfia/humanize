@@ -942,7 +942,7 @@
       "asking": [],
       "backed": {},
       "backup": [],
-      "began": "<time 1>",
+      "began": "<time>",
       "ended": "",
       "error": "",
       "flow": "ralph",
@@ -986,7 +986,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"opened\", \"agent\": \"a\", \"backend\": \"claude\", \"session\": \"s\", \"name\": \".x\"}\n{\"event\": \"imported\", \"at\": \"<time 2>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"opened\", \"agent\": \"a\", \"backend\": \"claude\", \"session\": \"s\", \"name\": \".x\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/manifest.json": {
    "mode": "0o644",

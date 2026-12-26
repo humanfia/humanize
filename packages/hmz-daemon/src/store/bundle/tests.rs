@@ -256,7 +256,8 @@ fn a_member_with_holes_refuses_a_bundle() {
             tar.append(&header, &[1; 512][..]).unwrap();
         });
         let why = refused(&here, &archive);
-        assert!(why.contains(&name), "{why}");
+        let says = format!("{name} has holes in it");
+        assert!(why.ends_with(&says), "{why}");
     }
     // The same as pax says it, which would be put in place as its map and not as itself.
     let here = here();
@@ -305,27 +306,92 @@ fn an_artifact_is_what_the_manifest_says() {
     );
 }
 
+/// REQ-DAEMON-036: every artifact is of the size the manifest says before the bytes of any are
+/// read.
+#[test]
+fn no_artifact_is_read_of_a_bundle_with_one_of_another_size() {
+    let [one, other] = ["a", "b"].map(|one| one.repeat(64));
+    let told = |digest: &str| json!({"name": "a", "digest": digest, "size": 4, "names": ["a"]});
+    let all = json!([told(&one), told(&other)]);
+    let manifest = json!({"artifacts": {"records": all, "carried": all}});
+    let here = here();
+    let archive = odd(&here, &manifest, |tar| {
+        // The first is of other bytes, which is not found out; the second of another size.
+        for (digest, bytes) in [(&one, &b"mad!"[..]), (&other, b"longer")] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(bytes.len() as u64);
+            let name = format!("1/artifacts/{digest}");
+            tar.append_data(&mut header, name, bytes).unwrap();
+        }
+    });
+    let why = refused(&here, &archive);
+    let says = format!("{other} is not the size it recorded");
+    assert!(why.ends_with(&says), "{why}");
+}
+
 /// REQ-DAEMON-036: what comes before a member, its name and what is said of it, is held in
 /// memory, and so is not as long as whoever sent it likes.
 #[test]
 fn what_is_said_of_a_member_is_no_longer_than_a_name() {
-    for kind in [EntryType::GNULongName, EntryType::XHeader] {
+    const LONG: u64 = 64 << 20;
+    let much = "more is said of a member than of any file";
+    let others = "x is no member, but says something of others";
+    let old = tar::Header::new_old;
+    for (kind, mut header, says) in [
+        (EntryType::GNULongName, tar::Header::new_gnu(), much),
+        (EntryType::GNULongLink, tar::Header::new_gnu(), much),
+        (EntryType::XHeader, tar::Header::new_ustar(), much),
+        // Those that are handed over as members of their own.
+        (EntryType::XGlobalHeader, tar::Header::new_ustar(), others),
+        (EntryType::XGlobalHeader, old(), others),
+        (EntryType::XHeader, old(), others),
+        (EntryType::GNULongName, old(), others),
+        (EntryType::GNULongLink, old(), others),
+    ] {
         let here = here();
         let archive = odd(&here, &json!({}), |tar| {
-            let mut header = tar::Header::new_gnu();
-            header.set_entry_type(kind);
             header.set_path("x").unwrap();
-            header.set_size(64 << 20);
+            header.set_entry_type(kind);
+            header.set_mode(0o644);
+            header.set_size(LONG);
             header.set_cksum();
-            let long = std::io::Read::take(std::io::repeat(b'a'), 64 << 20);
+            let long = std::io::Read::take(std::io::repeat(b'a'), LONG);
             tar.append(&header, long).unwrap();
             let mut header = tar::Header::new_gnu();
             header.set_size(0);
             tar.append_data(&mut header, "1/a", &b""[..]).unwrap();
         });
         let why = refused(&here, &archive);
-        assert!(why.contains("more is said of a member"), "{why}");
+        assert!(why.ends_with(says), "{kind:?}: {why}");
     }
+}
+
+/// REQ-DAEMON-036: the names of what a bundle holds are held in memory all at once, and so are
+/// none longer than a path, nor more in all than an epic has.
+#[test]
+fn the_names_in_a_bundle_are_no_more_than_an_epic_has() {
+    let brings = |many: usize, long: usize| {
+        let here = here();
+        let archive = odd(&here, &json!({}), |tar| {
+            for at in 0..many {
+                let name = format!("1/{at}{}", "/a".repeat(long / 2));
+                let mut header = tar::Header::new_gnu();
+                header.set_size(0);
+                tar.append_data(&mut header, name, &b""[..]).unwrap();
+            }
+        });
+        refused(&here, &archive)
+    };
+    let why = brings(1, 5000);
+    assert!(
+        why.ends_with("a name in it is longer than any path"),
+        "{why}"
+    );
+    let why = brings(4500, 4000);
+    assert!(
+        why.ends_with("it holds more files than an epic has"),
+        "{why}"
+    );
 }
 
 /// REQ-DAEMON-037: a repository whose epic holds a link, or artifacts, is read no further.
@@ -451,7 +517,7 @@ proptest! {
             let one = one.unwrap();
             let name = one.file_name().to_string_lossy().into_owned();
             let own = one.depth() == 0
-                || ["x.hmzepic", "data", "hmz", "epics", "chats"].contains(&&*name);
+                || ["x.hmzepic", "data", "hmz", "epics", "chats", "run"].contains(&&*name);
             prop_assert!(own, "{name}");
         }
     }

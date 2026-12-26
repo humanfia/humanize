@@ -24,7 +24,7 @@ use crate::store::epics::{Harnesses, name_of};
 
 pub use keeping::Keeping;
 pub use stored::{Failed, Stored};
-pub use targets::{POLICIES, Target, configured};
+pub use targets::configured;
 
 use git::Clone;
 
