@@ -388,14 +388,19 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
     // The host takes another start, which ends as one never cut short does.
     drop(client);
     let mut left = home.goes_on(&mut other);
-    // Why it failed.
+    // Why it failed. What its env driver says as it opens gets there only where the record is made
+    // before that is read.
+    let has_log = left.remove("data/hmz/epics/<workspace>/<epic>/host.log");
+    let logged = home.logged();
     if came_to == "failed" {
-        let log = "data/hmz/epics/<workspace>/<epic>/host.log";
-        assert!(left.remove(log), "{left:?}");
+        assert!(has_log, "{left:?}");
+    } else {
+        let is_told = |line: &str| line.ends_with(": bringing up one");
+        assert!(logged.lines().all(is_told), "{logged}");
     }
     left.remove(NOTICED);
     let more: Vec<_> = left.symmetric_difference(usual).collect();
-    assert!(more.is_empty(), "{more:?}\n{}", home.logged());
+    assert!(more.is_empty(), "{more:?}");
 }
 
 fn cuts(ends: Ends, steps: &[Step]) {
