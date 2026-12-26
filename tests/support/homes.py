@@ -37,9 +37,9 @@ import pytest
 
 import hmz.coganchor.backends
 import hmz.coganchor.models
+from tests.support import daemons
 
 if TYPE_CHECKING:
-    import subprocess
     from collections.abc import Generator, Iterable, Iterator
 
     from hmz.coganchor._internal.model.accounts import Model
@@ -450,9 +450,7 @@ def _no_real_agents(_temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 #: The system's own directories and this Python's: a `PATH` no coding agent is found on.
-_SEARCHED = os.pathsep.join(
-    (str(Path(sys.executable).parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin")
-)
+_SEARCHED = (str(Path(sys.executable).parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin")
 
 
 #: What every test's settings file starts with: no crash reports, and no price, release or
@@ -557,7 +555,7 @@ def hide_agents(temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     those under the home, which is the test's own.
     """
     monkeypatch.setenv("HOME", tempfile.mkdtemp(prefix="home-", dir=temporary))
-    monkeypatch.setenv("PATH", _SEARCHED)
+    monkeypatch.setenv("PATH", daemons.path(*_SEARCHED))
     installed = hmz.coganchor.backends._INSTALLED_AT  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     monkeypatch.setattr(
         hmz.coganchor.backends,
@@ -654,7 +652,7 @@ def _suite_places(_temporary: Path, tmp_path_factory: pytest.TempPathFactory) ->
     os.environ["XDG_RUNTIME_DIR"] = str(_temporary / "run")
     os.environ |= places(_temporary / "home") | {
         "HOME": str(nobody),
-        "PATH": _SEARCHED,
+        "PATH": daemons.path(*_SEARCHED),
         "TMPDIR": str(between),
     }
     quieted(_temporary / "home")
@@ -926,44 +924,3 @@ def _asks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
 def asking(_asks_nothing: None, monkeypatch: pytest.MonkeyPatch) -> None:
     """Gives a test about the asking the real `hmz.coganchor.models.ask` back."""
     monkeypatch.setattr(hmz.coganchor.models, "ask", _ASKS)
-
-
-@pytest.fixture
-def daemon(
-    _machine_temp: None, _humanize_home: None
-) -> Iterator[subprocess.Popen[bytes]]:
-    """Spawns the standalone Rust `hmz-daemon` binary on the test's isolated socket."""
-    import socket
-    import subprocess
-    import time
-
-    from hmz.cli._internal import where
-    from hmz.cli._internal.reach import daemon as daemon_bin
-
-    binary = daemon_bin.here()
-    proc = subprocess.Popen(
-        [str(binary), "run"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    sock_path = where.at() / where.SOCKET
-    deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline:
-        if sock_path.exists():
-            try:
-                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
-                    probe.connect(str(sock_path))
-                break
-            except OSError:
-                pass
-        time.sleep(0.025)
-    try:
-        yield proc
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
