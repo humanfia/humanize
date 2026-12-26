@@ -40,6 +40,8 @@ struct State {
     turns: u64,
     started: bool,
     closed: bool,
+    /// Whether it is past its last hook, the one of its end.
+    ended: bool,
 }
 
 pub(super) struct Talk {
@@ -124,6 +126,7 @@ impl Talk {
                     turns: 0,
                     started: false,
                     closed: false,
+                    ended: false,
                 }),
                 who,
                 opening,
@@ -158,6 +161,10 @@ impl Talk {
 
     pub fn is_closed(&self) -> bool {
         lock(&self.state).closed
+    }
+
+    pub fn has_ended(&self) -> bool {
+        lock(&self.state).ended
     }
 
     fn open(&self) -> Result<(), Failure> {
@@ -261,12 +268,21 @@ impl Talk {
         }
     }
 
-    /// Fires a moment that brackets a turn, unless nobody waits for the turn any more.
+    /// Fires a moment that brackets a turn, unless the session is past its last hook or nobody
+    /// waits for the turn any more. What its hook fails with, the turn does, and the moment goes
+    /// on as if none were hung there.
     pub async fn fires(&self, flight: &Flight, moment: Moment) -> Result<Option<Verdict>, Failure> {
-        tokio::select! {
-            verdict = hooks::fires(&self.opening.hooks, self.me(), moment) => verdict,
-            () = flight.abandoned() => Err(interrupted()),
+        if self.has_ended() {
+            return Err(interrupted());
         }
+        let verdict = tokio::select! {
+            verdict = hooks::fires(&self.opening.hooks, self.me(), moment) => verdict,
+            () = flight.abandoned() => return Err(interrupted()),
+        };
+        Ok(verdict.unwrap_or_else(|why| {
+            flight.fails(why);
+            None
+        }))
     }
 
     /// Takes one turn to its end, on a task of its own.
@@ -309,7 +325,7 @@ impl Talk {
         let said = self.rounds(&flight, &request).await;
         self.lands(&flight);
         let over = self.meter.ends();
-        if let Some(why) = flight.raised() {
+        if let Some(why) = flight.answers() {
             return Err(why);
         }
         over?;
@@ -407,6 +423,8 @@ impl AgentSession for Talk {
     }
 
     async fn keep(&self, sessions: &Path) -> Result<Kept, Failure> {
+        // Also of a turn nobody waits for any more, until its driver has answered it.
+        let _turning = self.turning.lock().await;
         self.open()?;
         let seat = self.current();
         if seat.ident().is_none() {
@@ -486,8 +504,12 @@ impl AgentSession for Talk {
             state.started
         };
         if started {
-            let _ = hooks::fires(&self.opening.hooks, self.me(), Moment::SessionEnd {}).await;
+            let end = hooks::fires(&self.opening.hooks, self.me(), Moment::SessionEnd {});
+            if let Err(why) = end.await {
+                hooks::astray(&why);
+            }
         }
+        lock(&self.state).ended = true;
         for one in self.seats() {
             one.close().await;
         }

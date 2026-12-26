@@ -128,6 +128,13 @@ impl IsolatedEnv {
         at
     }
 
+    /// Whether the daemon that `daemon.json` names, and no other, listens.
+    pub fn is_up(&self) -> bool {
+        let record = std::fs::read(self.daemon_json()).unwrap_or_default();
+        let record: Value = serde_json::from_slice(&record).unwrap_or_default();
+        record["pid"].is_u64() && record["pid"] == json!(listener(&self.sock()))
+    }
+
     pub fn spawn_foreground(&self) -> DaemonGuard {
         self.spawns(self.cmd())
     }
@@ -145,7 +152,7 @@ impl IsolatedEnv {
         // However long the machine takes, where the daemon has not ended: only one that hangs is
         // given up.
         let deadline = Instant::now() + Duration::from_secs(60);
-        while UnixStream::connect(self.sock()).is_err() {
+        while !daemon.listens(&self.sock()) {
             let ended = daemon.0.try_wait().unwrap();
             if ended.is_some() || Instant::now() > deadline {
                 daemon.kill();
@@ -163,6 +170,25 @@ impl IsolatedEnv {
 pub struct DaemonGuard(pub Child);
 
 impl DaemonGuard {
+    /// Whether this daemon, and no other, listens at a socket. One killed may leave a listener
+    /// behind for a moment, where a connection is taken and answered by nobody.
+    pub fn listens(&self, at: &Path) -> bool {
+        listener(at) == Some(self.0.id())
+    }
+
+    /// Waits until it listens at a socket, however long the machine takes: only one that ended,
+    /// or that hangs, is given up.
+    pub fn comes_up(&mut self, at: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !self.listens(at) {
+            let ended = self.0.try_wait().unwrap();
+            let at = at.display();
+            assert!(ended.is_none(), "hmz-daemon did not bind {at}: {ended:?}");
+            assert!(Instant::now() < deadline, "hmz-daemon did not bind {at}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     pub fn kill(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
@@ -175,12 +201,28 @@ impl Drop for DaemonGuard {
     }
 }
 
+/// Which process listens at a socket, if any does.
+fn listener(at: &Path) -> Option<u32> {
+    use nix::sys::socket::{getsockopt, sockopt};
+    let reached = UnixStream::connect(at).ok()?;
+    #[cfg(target_os = "linux")]
+    let pid = getsockopt(&reached, sockopt::PeerCredentials).ok()?.pid();
+    #[cfg(target_os = "macos")]
+    let pid = getsockopt(&reached, sockopt::LocalPeerPid).ok()?;
+    pid.try_into().ok()
+}
+
 /// Where the doubles of this directory's neighbour `doubles` are.
 pub fn double(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/doubles")
         .join(name)
 }
+
+/// How long nothing is told before nothing is taken to come.
+const QUIET: Duration = Duration::from_secs(5);
+/// How long a call may take to be answered on a machine with much else to do.
+const ANSWERED: Duration = Duration::from_secs(60);
 
 pub struct RpcClient {
     pub reader: BufReader<UnixStream>,
@@ -193,9 +235,7 @@ pub struct RpcClient {
 impl RpcClient {
     pub fn connect(path: &Path) -> Self {
         let stream = UnixStream::connect(path).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
+        stream.set_read_timeout(Some(QUIET)).unwrap();
         let writer = stream.try_clone().unwrap();
         Self {
             reader: BufReader::new(stream),
@@ -253,9 +293,11 @@ impl RpcClient {
             "params": params,
         });
         self.send_raw(&req.to_string());
+        self.writer.set_read_timeout(Some(ANSWERED)).unwrap();
         loop {
             let msg = self.read_json();
             if msg.get("id").and_then(Value::as_u64) == Some(id) {
+                self.writer.set_read_timeout(Some(QUIET)).unwrap();
                 contract::answered(method, &msg);
                 return msg;
             }
