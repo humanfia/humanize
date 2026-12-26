@@ -268,6 +268,10 @@ impl Client {
         self.host.detach(&self.client);
     }
 
+    pub fn falls_behind(&self) {
+        self.host.falls_behind(&self.client);
+    }
+
     /// The id of the first environment listed.
     pub fn env(&self) -> String {
         let heard = self.heard();

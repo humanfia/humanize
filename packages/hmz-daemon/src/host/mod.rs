@@ -18,13 +18,16 @@ mod lines;
 mod questions;
 mod runs;
 mod status;
+#[cfg(test)]
+pub(crate) mod tests;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use crate::desk::Desk;
 use crate::places::Places;
@@ -45,6 +48,12 @@ const TICK: Duration = Duration::from_millis(500);
 const FOLD: Duration = Duration::from_secs(60);
 /// How long closing waits for the runs it stopped to let go of what they made.
 const LETTING_GO: Duration = Duration::from_secs(15);
+
+/// What a frontend may ask, beside what `env.` and `chat.` begin.
+const ASKED: [&str; 16] = [
+    "start", "say", "unsay", "answer", "face", "stop", "force", "afk", "claim", "release", "board",
+    "aside", "unaside", "status", "detach", "quit",
+];
 
 /// Why a request is refused, with the code and data it is refused with where it says any: the
 /// daemon refuses one that says none with 409.
@@ -158,7 +167,7 @@ struct State {
     starting: bool,
     /// Every start whose run has neither put its epic in place nor ended, by what it is called:
     /// its run, or None while its flow loads.
-    unsettled: BTreeMap<String, Option<u64>>,
+    unsettled: Vec<(String, Option<u64>)>,
     /// How the last run to end here ended.
     ended: Option<Value>,
     /// Whether a run that ended with nobody there waits for somebody to come and read it.
@@ -186,6 +195,8 @@ struct State {
     alone: Option<Instant>,
     folded: bool,
     closed: bool,
+    /// Until when closing waits for the runs, however often this is closed.
+    letting_go: Option<Instant>,
     /// Moved on whenever something a wait of this host is on may have changed.
     spoke: watch::Sender<u64>,
 }
@@ -216,7 +227,7 @@ impl Host {
             last: None,
             numbered: 0,
             starting: false,
-            unsettled: BTreeMap::new(),
+            unsettled: Vec::new(),
             ended: None,
             keeps: false,
             spent_at: None,
@@ -236,6 +247,7 @@ impl Host {
             alone: None,
             folded: false,
             closed: false,
+            letting_go: None,
             spoke: watch::Sender::new(0),
         };
         state.snap_clients(None);
@@ -292,6 +304,11 @@ impl Host {
 
     /// Does what one frontend asked, and answers it.
     pub async fn asked(self: &Arc<Self>, client: &str, said: Map<String, Value>) -> Done {
+        let does = said.get("do").and_then(Value::as_str).unwrap_or("");
+        let known = |one: &&str| one.starts_with("env.") || one.starts_with("chat.");
+        if !ASKED.contains(&does) && !known(&does) {
+            return Err(No::new(format!("no such request: '{does}'")));
+        }
         let (id, name) = {
             let state = lock(&self.state);
             let found = state.frontends.iter().find(|one| one.1.client == client);
@@ -305,7 +322,6 @@ impl Host {
             client: client.to_owned(),
             name,
         };
-        let does = said.get("do").and_then(Value::as_str).unwrap_or("");
         match does {
             "start" => self.start(&by, said).await,
             "say" => self.say(&by, &said),
@@ -350,7 +366,7 @@ impl Host {
     /// Closes every run here and lets every frontend go, telling each why, and waits a while
     /// for the runs to let go of what they made.
     pub async fn close(self: &Arc<Self>) {
-        let (runs, mut spoke) = {
+        let (runs, until, mut spoke) = {
             let mut state = lock(&self.state);
             let going: Vec<u64> = state.current.into_iter().chain(state.stopping).collect();
             let runs: Vec<_> = going
@@ -373,7 +389,10 @@ impl Host {
                 state.closed = true;
                 state.wakes();
             }
-            (runs, state.spoke.subscribe())
+            let until = *state
+                .letting_go
+                .get_or_insert_with(|| Instant::now() + LETTING_GO);
+            (runs, until, state.spoke.subscribe())
         };
         for one in runs {
             one.force();
@@ -385,7 +404,7 @@ impl Host {
                 }
             }
         };
-        let ends = tokio::time::timeout(LETTING_GO, ends);
+        let ends = tokio::time::timeout_at(until, ends);
         let _ = tokio::join!(self.desk.closes(), ends);
     }
 

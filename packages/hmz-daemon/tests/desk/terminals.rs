@@ -373,6 +373,31 @@ async fn a_real_shell_is_typed_into() {
     );
 }
 
+/// REQ-DAEMON-033: a client let go of for falling behind looks at a terminal no more, and holds
+/// it up no longer.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_033_a_client_that_falls_behind_holds_up_no_terminal() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, alice) = going(Machine::typed(root.path())).await;
+    let term = alice
+        .asks("env.term.open", json!({"cols": 80, "rows": 24}))
+        .await["term"]
+        .clone();
+    let pty = doing.machine(0).pty_at(0);
+    for n in 0..32u8 {
+        pty.prints(&vec![n; 64 << 10]);
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(pty.unread() > 0, "held up by alice");
+    alice.falls_behind();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(pty.unread(), 0);
+    let bob = alice.beside("bob");
+    let back = json!({"cols": 80, "rows": 24, "term": term});
+    let back = bob.asks("env.term.open", back).await;
+    assert_eq!(bytes(&back["replay"]).len(), 256 << 10);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(100))]
 

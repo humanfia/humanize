@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::{Ask, workspace};
-use crate::hosts::Hosted;
+use crate::hosts::{CLOSED, Hosted, stand};
 use crate::rpc::{RpcError, RpcResult};
 
 methods! {
@@ -42,8 +42,8 @@ async fn list(ask: Ask) -> RpcResult {
 
 async fn running(ask: Ask) -> RpcResult {
     let mut running = Vec::new();
-    for hosted in ask.app.hosts.listed() {
-        let status = hosted.status().await;
+    let held = ask.app.hosts.listed();
+    for (hosted, status) in held.iter().zip(stand(&held).await) {
         if !matches!(status["state"].as_str(), Some("running" | "stopping")) {
             continue;
         }
@@ -84,10 +84,20 @@ async fn status(ask: Ask) -> RpcResult {
 }
 
 async fn detach(ask: Ask) -> RpcResult {
-    Ok(json!({"let_go": held(&ask)?.detach_all().await}))
+    let held = held(&ask)?;
+    match held.detach_all().await {
+        Ok(gone) => Ok(json!({ "let_go": gone })),
+        // Gone between being found and being asked, as one never held.
+        Err(why) if why.message == CLOSED => Err(none_held(&held.workspace, &held.slot)),
+        Err(why) => Err(RpcError::internal(why.message)),
+    }
 }
 
 async fn stop(ask: Ask) -> RpcResult {
-    held(&ask)?.stop();
+    let held = held(&ask)?;
+    tokio::spawn(async move {
+        ask.answered.cancelled().await;
+        held.stop();
+    });
     Ok(json!({}))
 }
