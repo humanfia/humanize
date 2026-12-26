@@ -44,7 +44,8 @@ def hint() -> str:
         if importlib.util.find_spec("pip") is not None
         else f"uv pip install --python {python} --reinstall"
     )
-    return f"install it with: {installs} {BINARY}=={version}"
+    # The drivers too: they need the daemon, not it them, and it runs no flow without.
+    return f"install it with: {installs} {BINARY}=={version} hmz-drivers=={version}"
 
 
 def installed() -> Path | None:
