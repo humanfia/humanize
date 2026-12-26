@@ -49,18 +49,18 @@ impl Accounts {
         }
     }
 
-    pub fn known(&self) -> Result<Known, RpcError> {
+    pub fn known(&self) -> Known {
         Known::read(&self.places)
     }
 
     /// Every harness and what its driver says of it, in order.
-    pub async fn told(&self) -> Result<Vec<Told>, RpcError> {
-        Ok(self.drivers.told(&self.known()?).await)
+    pub async fn told(&self) -> Vec<Told> {
+        self.drivers.told(&self.known()).await
     }
 
     /// The harness of a name, and what its driver says of it, or None where there is none.
     pub async fn harness(&self, name: &str) -> Result<Option<Told>, RpcError> {
-        let known = self.known()?;
+        let known = self.known();
         let Some(harness) = known.named(name) else {
             return Ok(None);
         };

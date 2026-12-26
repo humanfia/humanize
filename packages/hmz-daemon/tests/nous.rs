@@ -355,6 +355,80 @@ fn what_names_a_harness_that_is_away_is_not_lost() {
     assert_eq!(nodes[0]["use"], "away@work/m:high");
 }
 
+/// REQ-DAEMON-041: an entry whose driver is away is one written down as any other: what it names
+/// is not cleared under it, a rename follows into it, and its own name is taken.
+#[test]
+fn an_entry_that_is_away_still_names_and_is_named() {
+    let home = Home::new(
+        "[nous.cheap]\ngraph = \"one/m\"\n[nous.\"away/m\"]\ntries = 1\nthen = \"cheap\"\n\
+         [nous.both]\ngraph = { start = \"a\", nodes = { a = { balance = \"cost\", among = { \
+         \"away/m\" = 2, cheap = 3 } } } }\n[nous.over]\ngraph = \"both\"\n",
+    );
+    let mut client = home.client();
+    let was = home.settings();
+    for (method, asked, code, why) in [
+        (
+            "nous.clear",
+            json!({"name": "cheap"}),
+            400,
+            "away/m still names cheap",
+        ),
+        (
+            "nous.clear",
+            json!({"name": "both"}),
+            400,
+            "over still names both",
+        ),
+        (
+            "nous.rename",
+            json!({"name": "cheap", "to": "both"}),
+            400,
+            "both is already a nous",
+        ),
+        (
+            "nous.clear",
+            json!({"name": "away/n"}),
+            404,
+            "Nothing is written down against away/n.",
+        ),
+    ] {
+        refused(&mut client, method, asked, code, why);
+    }
+    assert_eq!(home.settings(), was);
+
+    client.does("nous.rename", json!({"name": "cheap", "to": "frugal"}));
+    // `over` names one that is away, and is no reason to refuse any other.
+    client.does("nous.set", json!({"name": "a", "graph": "frugal"}));
+    let round = json!({"name": "frugal", "graph": ["one/m", "both"]});
+    let why = "frugal -> both -> away/m -> frugal comes round";
+    refused(&mut client, "nous.set", round, 400, why);
+
+    let away = Driver::install(&home.env, "away", 30, &[], json!({}));
+    let listed = client.does("nous.set", json!({"name": "b", "graph": "one/m"}));
+    let mut all = names(&listed);
+    all.sort_unstable();
+    assert_eq!(all, ["a", "away/m", "b", "both", "frugal", "over"]);
+    assert_eq!(
+        named(&listed, "away/m")["then"]["nodes"][0]["use"],
+        "frugal"
+    );
+    let among = json!([{"nous": "away/m", "weight": 2}, {"nous": "frugal", "weight": 3}]);
+    assert_eq!(named(&listed, "both")["graph"]["nodes"][0]["among"], among);
+
+    // Away again, it is cleared by its name as any other, and nothing is left of it.
+    std::fs::remove_dir_all(&away.0).unwrap();
+    client.does("nous.clear", json!({"name": "over"}));
+    client.does("nous.clear", json!({"name": "both"}));
+    client.does("nous.clear", json!({"name": "away/m:auto"}));
+    let settings = home.settings();
+    assert!(
+        !settings.contains("away") && !settings.contains("both"),
+        "{settings}"
+    );
+    client.does("nous.clear", json!({"name": "a"}));
+    client.does("nous.clear", json!({"name": "frugal"}));
+}
+
 /// REQ-DAEMON-024: settings that cannot be read are never written over.
 #[test]
 fn settings_that_cannot_be_read_are_left_alone() {
@@ -364,6 +438,23 @@ fn settings_that_cannot_be_read_are_left_alone() {
     let said = client.call("nous.set", json!({"name": "a", "graph": "one/m"}));
     let why = said["error"]["message"].as_str().unwrap();
     assert!(why.contains("settings.toml"), "{why}");
+    for (method, asked) in [
+        ("nous.rename", json!({"name": "a", "to": "b"})),
+        ("nous.clear", json!({"name": "a"})),
+    ] {
+        let said = client.call(method, asked);
+        let why = said["error"]["message"].as_str().unwrap();
+        assert!(why.contains("settings.toml"), "{why}");
+    }
+    // What does not write them answers as though nothing were set.
+    let listed = client.does("nous.list", json!({}));
+    assert_eq!(
+        (&listed["nous"], &listed["concrete"]),
+        (&json!([]), &json!(["one/said"]))
+    );
+    let listed = client.does("nous.check", json!({"name": "a", "graph": "one/m"}));
+    assert_eq!(names(&listed), ["a"]);
+    client.does("nous.scan", json!({}));
     assert_eq!(home.settings(), "nous = [");
 }
 

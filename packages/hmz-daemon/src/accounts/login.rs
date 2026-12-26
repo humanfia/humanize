@@ -70,7 +70,8 @@ pub fn made(cli: &str, name: &str, way: &Way, answers: &Variables) -> Saved {
 ///
 /// Every path the CLI would keep its credentials at is answered by one in the account's own
 /// directory. A key the command reads from its standard input is fed to it by a shell, out of a
-/// variable: a command line is in every user's `ps`.
+/// variable: a command line is in every user's `ps`. Nothing is written: the directories are made
+/// by [`Store::ready`].
 pub fn signing(
     store: &Store,
     one: &Saved,
@@ -81,7 +82,6 @@ pub fn signing(
     static VARIABLE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\A[A-Za-z_][A-Za-z0-9_]*\z").expect("a pattern"));
     let said = answered(way, answers);
-    store.ready(one, profile)?;
     let argv = way.argv.iter().flatten();
     let argv: Vec<String> = argv.map(|one| filled(one, &said)).collect();
     let swaps = store.swaps(one, profile)?;

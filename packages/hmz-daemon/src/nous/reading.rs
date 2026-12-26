@@ -15,7 +15,6 @@ use crate::accounts::Accounts;
 use crate::accounts::known::Known;
 use crate::api::{DaemonApp, Part};
 use crate::harness::spec::{AUTO, parted};
-use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::reach::{self, Clock, Picked, Prices, Route, SystemClock};
 use crate::session::lock;
@@ -43,20 +42,19 @@ impl Reader {
         }
     }
 
-    pub fn book(&self, known: &Known) -> Result<Book, RpcError> {
-        let settings = read_settings_json(&self.accounts.store.places().settings_toml())?;
-        Ok(Book::read(&settings, known))
+    /// The book as it is written now: nothing for settings that cannot be read.
+    pub fn book(&self, known: &Known) -> Book {
+        let settings = read_settings_json(&self.accounts.store.places().settings_toml());
+        Book::read(&settings.unwrap_or_default(), known)
     }
 
     /// Reads the book for turns at `roots`, asking the driver of every harness they may come to
-    /// what it is. `prices` is what the `cost` strategy goes by.
-    pub async fn read(
-        &self,
-        roots: &[&str],
-        prices: Option<Arc<dyn Prices>>,
-    ) -> Result<Reading, RpcError> {
-        let known = self.accounts.known()?;
-        let book = self.book(&known)?;
+    /// what it is. `prices` is what the `cost` strategy goes by, as they stand now: a list that
+    /// may change says of no quote that it is all of it.
+    pub async fn read(&self, roots: &[&str], prices: Option<Arc<dyn Prices>>) -> Reading {
+        let prices = prices.map(|one| one.pinned().unwrap_or(one));
+        let known = self.accounts.known();
+        let book = self.book(&known);
         let named = harnesses(&book, &known, roots);
         let named = known.iter().filter(|one| named.contains(&one.id)).cloned();
         let told = self
@@ -68,7 +66,7 @@ impl Reader {
             let info = one.info?;
             Some((one.harness.id, info))
         });
-        Ok(Reading {
+        Reading {
             book: Arc::new(book),
             known: Arc::new(known),
             profiles: Arc::new(Profiles(told.collect())),
@@ -78,7 +76,7 @@ impl Reader {
                 draws: Arc::new(rand::random),
                 price: Arc::new(move |name| price(prices.as_deref()?, name)),
             },
-        })
+        }
     }
 }
 

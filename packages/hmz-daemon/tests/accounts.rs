@@ -247,6 +247,79 @@ fn what_makes_no_account_is_refused() {
     assert!(!home.env.data.join("hmz/providers").exists());
 }
 
+/// REQ-DAEMON-024: accounts are not kept in the settings, and need none that can be read.
+#[test]
+fn accounts_are_there_whatever_the_settings_are() {
+    let home = Home::new();
+    let mut client = home.client();
+    std::fs::write(home.env.settings_toml(), "nous = [").unwrap();
+    let listed = makes(&mut client, "work");
+    account(&listed, "one", "work");
+    let models = json!([{"name": "m", "efforts": ["high"]}]);
+    home.one.says("models.json", &json!({"work": models}));
+    client.does("accounts.models", json!({"cli": "one", "name": "work"}));
+    let asked = json!({"cli": "one", "way": "key"});
+    assert_eq!(
+        client.does("accounts.preview", asked)["serves"],
+        json!(["two"])
+    );
+    client.does(
+        "accounts.login",
+        json!({"cli": "one", "name": "me", "way": "sign-in"}),
+    );
+    let answers = json!({"OPENAI_API_KEY": "sk-new"});
+    client.does(
+        "accounts.correct",
+        json!({"cli": "one", "name": "work", "answers": answers}),
+    );
+    client.does(
+        "accounts.copy",
+        json!({"cli": "one", "name": "work", "into": "two"}),
+    );
+    client.does("accounts.remove", json!({"cli": "one", "name": "work"}));
+    let listed = client.does("accounts.list", json!({}));
+    account(&listed, "two", "work");
+    let settings = std::fs::read_to_string(home.env.settings_toml()).unwrap();
+    assert_eq!(settings, "nous = [");
+}
+
+/// A sign-in that cannot be begun makes no account, and changes none.
+#[test]
+fn a_sign_in_that_cannot_begin_leaves_no_account() {
+    let env = IsolatedEnv::new();
+    settings(&env, "");
+    let ways = json!([
+        {"name": "sign-in", "about": "", "argv": ["one", "login"],
+         "asks": [{"env": "ONE_REGION", "about": "where", "fixed": "here"}]},
+        {"name": "key", "about": "", "asks": [{"env": "KEY", "about": ""}]},
+    ]);
+    let also = json!({"profile": {"ways": ways, "creds": ["auth.json"]}});
+    Driver::install(&env, "one", 1, &[], also);
+    let _daemon = daemon(&env);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let mut fails = |region: &str| {
+        let answers = json!({"ONE_REGION": region});
+        let asked = json!({"cli": "one", "name": "me", "way": "sign-in", "answers": answers});
+        let said = client.call("accounts.login", asked);
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        client.does("accounts.list", json!({}))["accounts"].clone()
+    };
+    assert_eq!(fails(""), json!([]));
+    let at = env.data.join("hmz/providers/one/me");
+    assert!(!at.exists());
+
+    // One that was there, made while it could begin, is as it was.
+    std::fs::create_dir_all(&at).unwrap();
+    let was = json!({"way": "sign-in", "env": {"ONE_REGION": "here"}}).to_string();
+    std::fs::write(at.join("provider.json"), &was).unwrap();
+    assert_eq!(fails("there").as_array().unwrap().len(), 2);
+    assert_eq!(
+        std::fs::read_to_string(at.join("provider.json")).unwrap(),
+        was
+    );
+}
+
 /// A way's fixed answers, what it always sets and what it adds to the command line are written.
 #[test]
 fn an_account_holds_what_its_way_says() {

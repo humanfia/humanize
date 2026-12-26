@@ -344,6 +344,55 @@ def walks(made: Made, seed: int) -> dict[str, Any]:
     return found
 
 
+def busy(made: Made, seed: int) -> dict[str, Any]:
+    """Turns under way at once, one of which begins or ends at a time."""
+    rows = made.book()
+    among = {
+        name: made.any.randint(1, 2) for name in ("claude/m", "codex/m", "pi/n", "v0")
+    }
+    rows["busy"] = {
+        "graph": {"nodes": {"a": {"balance": "least-busy", "among": among}}}
+    }
+    nous.settings = Settings({"nous": rows})
+    ruled = nous.book()
+    nous._SEEN = type(nous._SEEN)()  # noqa: SLF001
+    clock, nous.random = Clock(), Draws(seed)
+    nous.time = clock
+    begun: list[Any] = []
+    events: list[list[Any]] = []
+
+    def goes(at: int, step: Any) -> str:
+        if step is None:
+            begun[at] = None
+            return ""
+        names = (*begun[at][0].picks(), step.nous)
+        nous.started(names)
+        begun[at] = (begun[at][0], names)
+        return step.nous
+
+    for _ in range(12):
+        going = [at for at, one in enumerate(begun) if one]
+        if not going or made.any.random() < 0.6:
+            walk = nous.Walk(
+                "busy", rules=ruled, prices=Prices(), clock=clock.monotonic
+            )
+            begun.append((walk, ()))
+            events.append(["begins", goes(len(begun) - 1, walk.next())])
+            continue
+        at, how = made.any.choice(going), made.any.choice(["landed", "cut", "refused"])
+        walk, names = begun[at]
+        nous.finished(names, 0.0, 0, "refused" if how == "refused" else None)
+        if how != "refused":
+            begun[at] = None
+            events.append([how, at])
+            continue
+        step = walk.next("refused")
+        while isinstance(step, nous.Wait):
+            step = walk.next("refused")
+        events.append([how, at, goes(at, step)])
+    return {"rows": rows, "seed": seed, "events": events}
+
+
 def efforts(made: Made) -> dict[str, Any]:
     """What the effort of an agent on one harness is on another."""
     was, now = made.any.choice([*HARNESSES, None]), made.any.choice(HARNESSES)
@@ -427,6 +476,7 @@ def main() -> None:
         "books": [one for _ in range(cases) for one in books(made)],
         "walks": [walks(made, seed) for seed in range(cases)],
         "efforts": [efforts(made) for _ in range(cases)],
+        "busy": [busy(made, seed) for seed in range(cases // 2)],
     }
     json.dump(table, sys.stdout, separators=(",", ":"), ensure_ascii=False)
     sys.stdout.write("\n")

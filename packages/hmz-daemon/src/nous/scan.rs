@@ -95,7 +95,7 @@ impl Scans {
 }
 
 async fn scans(accounts: Arc<Accounts>, stale: bool) -> Found {
-    let known = accounts.known()?;
+    let known = accounts.known();
     let saved = accounts.store.all(&known);
     let mut asked = Vec::new();
     for one in accounts.drivers.told(&known).await {

@@ -54,6 +54,18 @@ impl Graph {
         self.nodes.iter().find(|one| one.id == id)
     }
 
+    /// Has it name a nous by another name.
+    pub fn follows(&mut self, was: &str, to: &str) {
+        for node in &mut self.nodes {
+            let among = node.among.iter_mut().map(|one| &mut one.0);
+            for name in among.chain([&mut node.uses]) {
+                if name.trim() == was {
+                    to.clone_into(name);
+                }
+            }
+        }
+    }
+
     /// The nous tried one after another, or None for none.
     pub fn chain(names: Vec<String>) -> Option<Self> {
         let whole = names.len();

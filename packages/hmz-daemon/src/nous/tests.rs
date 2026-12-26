@@ -1,5 +1,7 @@
 //! Holds nous to what the Python daemon's come to, which `tests/tables/nous.py` writes down.
 
+mod readings;
+
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -19,7 +21,7 @@ use crate::accounts::known::Known;
 use crate::accounts::profile::takes;
 use crate::places::Places;
 use crate::seam::fake::FakeClock;
-use crate::seam::reach::{Again, Nous as _, Picked, Step};
+use crate::seam::reach::{Again, Nous as _, Picked, Step, Walk};
 use crate::session::lock;
 
 static TABLE: LazyLock<Value> =
@@ -69,7 +71,7 @@ static HARNESSES: LazyLock<Harnesses> = LazyLock::new(|| {
         profiles.0.insert(name.clone(), Arc::new(info));
     }
     Harnesses {
-        known: Arc::new(Known::read(&places).unwrap()),
+        known: Arc::new(Known::read(&places)),
         profiles: Arc::new(profiles),
     }
 });
@@ -143,6 +145,10 @@ fn a_book_changes_as_the_table_says() {
         let read: Vec<Value> = book.iter().map(Nous::shown).collect();
         // As text, which holds the order too.
         assert_eq!(json!(read).to_string(), row["read"].to_string());
+        // The Python daemon forgets what names a harness there is none of, which is kept here.
+        if row["rows"].to_string().contains("nobody/m") {
+            continue;
+        }
         let (name, said) = (text(&row["name"]), &row["said"]);
         let made = match text(&row["what"]) {
             "set" => {
@@ -166,9 +172,6 @@ fn a_book_changes_as_the_table_says() {
             Ok(Some(book)) => {
                 let mut settings = json!({});
                 book.write(&mut settings);
-                // The Python daemon forgets what names a harness there is none of.
-                let rows = settings["nous"].as_object_mut().unwrap();
-                rows.retain(|_, row| !row.to_string().contains("nobody/m"));
                 settings["nous"].take()
             }
             Ok(None) => Value::Null,
@@ -285,6 +288,38 @@ fn walked(
                     Some("skipped") => skipped = true,
                     said => fault = said,
                 }
+            }
+        }
+    }
+}
+
+/// A balance by who is least busy counts the turns under way, whichever way each ends.
+#[test]
+fn turns_under_way_at_once_are_counted() {
+    for row in rows("busy") {
+        let clock = FakeClock::new(true);
+        let reading = reading(row, &clock);
+        let mut walks = Vec::new();
+        for event in row["events"].as_array().unwrap() {
+            let at = event[1].as_u64().map(|at| usize::try_from(at).unwrap());
+            let goes = |walk: &mut Box<dyn Walk>, fault| match walk.next(fault, false) {
+                Step::Take(route) => route.nous,
+                Step::Spent => String::new(),
+                Step::Wait(lasting) => panic!("{event} waits {lasting:?}"),
+            };
+            match (text(&event[0]), at) {
+                ("begins", _) => {
+                    let mut walk = reading.walk("busy").unwrap();
+                    assert_eq!(goes(&mut walk, None), event[1], "{row}");
+                    walks.push(Some(walk));
+                }
+                ("landed", Some(at)) => walks[at].take().unwrap().landed(),
+                ("cut", Some(at)) => drop(walks[at].take()),
+                (_, Some(at)) => {
+                    let walk = walks[at].as_mut().unwrap();
+                    assert_eq!(goes(walk, Some("refused")), event[2], "{row}");
+                }
+                _ => panic!("{event}"),
             }
         }
     }

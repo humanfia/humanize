@@ -4,7 +4,6 @@ use serde_json::Value;
 
 use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins};
-use crate::rpc::RpcError;
 use crate::store::settings::read_settings_json;
 
 /// How a harness is reached.
@@ -40,8 +39,9 @@ impl Known {
     }
 
     /// Reads them, starting nothing. An added CLI a driver answers to the name of is the driver's.
-    pub fn read(places: &Places) -> Result<Self, RpcError> {
-        let settings = read_settings_json(&places.settings_toml())?;
+    /// Settings that cannot be read add none.
+    pub fn read(places: &Places) -> Self {
+        let settings = read_settings_json(&places.settings_toml()).unwrap_or_default();
         let drivers = discover_plugins(places, Kind::Harness).into_values();
         let mut drivers: Vec<_> = drivers
             .map(|plugin| Harness {
@@ -62,7 +62,7 @@ impl Known {
                 });
             }
         }
-        Ok(known)
+        known
     }
 
     /// The harness of a name, or of an alias.

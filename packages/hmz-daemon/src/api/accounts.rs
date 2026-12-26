@@ -8,7 +8,6 @@ use serde_json::{Map, Value, json};
 
 use super::Ask;
 use crate::accounts::drivers::Told;
-use crate::accounts::known::Known;
 use crate::accounts::login::{adds, answer, as_made, keeps, kept, made, missing, signing};
 use crate::accounts::profile::{ENV, asks, signs_in, ways};
 use crate::accounts::store::{Saved, Variables};
@@ -31,7 +30,7 @@ async fn list(ask: Ask) -> RpcResult {
 }
 
 async fn listed(accounts: &Accounts) -> RpcResult {
-    let known = accounts.known()?;
+    let known = accounts.known();
     let told = accounts.drivers.told(&known).await;
     let mut held = accounts.store.all(&known);
     let own = known
@@ -208,13 +207,19 @@ async fn login(ask: Ask) -> RpcResult {
         said.iter()
             .all(|(name, value)| !keeps(&way, name) || held.env.get(name) == Some(value))
     };
-    let one = match held {
-        Some(held) if same(&held) => held,
-        _ => writes(&accounts, &harness, made(harness.id(), name, &way, &given))?,
-    };
-    let profile = harness.profile().expect("written with it");
+    let as_it_was = held.filter(same);
+    let written = as_it_was.is_some();
+    let one = as_it_was.unwrap_or_else(|| made(harness.id(), name, &way, &given));
+    let profile = harness.profile().expect("it offers a way in");
+    // First, so that one that cannot be begun makes no account.
     let signs = signing(&accounts.store, &one, profile, &way, &given);
     let (argv, env) = signs.map_err(RpcError::bad_request)?;
+    if written {
+        let ready = accounts.store.ready(&one, profile);
+        ready.map_err(RpcError::bad_request)?;
+    } else {
+        writes(&accounts, &harness, one)?;
+    }
     let cwd = accounts.store.at(harness.id(), name);
     Ok(answer(&argv, &env, &cwd.map_err(RpcError::bad_request)?))
 }
@@ -222,7 +227,7 @@ async fn login(ask: Ask) -> RpcResult {
 async fn correct(ask: Ask) -> RpcResult {
     let (cli, name) = (ask.text("cli"), ask.text("name"));
     let accounts = ask.app.part::<Accounts>();
-    let found = found(&accounts, cli, name)?.filter(|_| !name.is_empty());
+    let found = found(&accounts, cli, name).filter(|_| !name.is_empty());
     let gone = || {
         let called = called(name);
         RpcError::not_found(format!("{cli} has no account called {called} to correct."))
@@ -274,16 +279,15 @@ fn called(name: &str) -> &str {
 }
 
 /// The account a call names, by any name of its harness.
-fn found(accounts: &Accounts, cli: &str, name: &str) -> Result<Option<Saved>, RpcError> {
-    let known: Known = accounts.known()?;
-    let harness = known.named(cli);
-    Ok(harness.and_then(|one| accounts.store.find(&one.id, name)))
+fn found(accounts: &Accounts, cli: &str, name: &str) -> Option<Saved> {
+    let known = accounts.known();
+    accounts.store.find(&known.named(cli)?.id, name)
 }
 
 async fn remove(ask: Ask) -> RpcResult {
     let (cli, name) = (ask.text("cli"), ask.text("name"));
     let accounts = ask.app.part::<Accounts>();
-    let known = accounts.known()?;
+    let known = accounts.known();
     let harness = known.named(cli);
     let harness = harness.ok_or_else(|| RpcError::bad_request(format!("{cli}: unknown agent")))?;
     {
@@ -304,7 +308,7 @@ fn nobody(cli: &str, name: &str) -> RpcError {
 async fn models(ask: Ask) -> RpcResult {
     let (cli, name) = (ask.text("cli"), ask.text("name"));
     let accounts = ask.app.part::<Accounts>();
-    let one = found(&accounts, cli, name)?.ok_or_else(|| nobody(cli, called(name)))?;
+    let one = found(&accounts, cli, name).ok_or_else(|| nobody(cli, called(name)))?;
     let silent =
         |why: String| RpcError::new(502, format!("{cli} would not say what it runs: {why}"));
     let harness = accounts.harness(cli).await;
@@ -317,7 +321,7 @@ async fn models(ask: Ask) -> RpcResult {
 async fn copy(ask: Ask) -> RpcResult {
     let (cli, name, into) = (ask.text("cli"), ask.text("name"), ask.text("into"));
     let accounts = ask.app.part::<Accounts>();
-    let one = found(&accounts, cli, name)?.ok_or_else(|| nobody(cli, name))?;
+    let one = found(&accounts, cli, name).ok_or_else(|| nobody(cli, name))?;
     let harness = accounts.harness(into).await?;
     let profile = harness.as_ref().and_then(Told::profile);
     let env = profile.and_then(|profile| crate::accounts::profile::serves(&one.env, profile));
@@ -354,7 +358,7 @@ async fn preview(ask: Ask) -> RpcResult {
     let way = way_of(&harness, named).ok_or_else(|| no_way(cli, named))?;
     let asked = asks(&way).iter().map(|one| one.env.as_str());
     let answered: Variables = asked.chain(names).map(|name| (name, "_")).collect();
-    let told = accounts.told().await?;
+    let told = accounts.told().await;
     let serves = serves(&kept(&way, &answered), harness.id(), &told);
     Ok(json!({"serves": serves}))
 }

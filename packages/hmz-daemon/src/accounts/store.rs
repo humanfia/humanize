@@ -227,7 +227,7 @@ impl Store {
 
 impl crate::seam::reach::Accounts for Store {
     fn find(&self, harness: &str, name: &str) -> Result<Option<Account>, crate::seam::Failure> {
-        let known = Known::read(&self.places)?;
+        let known = Known::read(&self.places);
         let one = known.named(harness);
         let one = one.and_then(|one| Self::find(self, &one.id, name));
         Ok(one.and_then(|one| self.handed(&one)))

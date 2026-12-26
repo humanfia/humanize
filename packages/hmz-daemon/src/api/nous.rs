@@ -26,8 +26,8 @@ methods! {
 }
 
 async fn list(ask: Ask) -> RpcResult {
-    let known = ask.app.part::<Accounts>().known()?;
-    let book = ask.app.part::<Reader>().book(&known)?;
+    let known = ask.app.part::<Accounts>().known();
+    let book = ask.app.part::<Reader>().book(&known);
     listed(&ask, &known, &book).await
 }
 
@@ -121,7 +121,7 @@ async fn changes(
     ask: &Ask,
     change: impl FnOnce(&Book, &Known) -> Result<Book, RpcError>,
 ) -> RpcResult {
-    let known = ask.app.part::<Accounts>().known()?;
+    let known = ask.app.part::<Accounts>().known();
     let book = update_settings(&ask.app.places.settings_toml(), |settings| {
         let book = change(&Book::read(settings, &known), &known)?;
         book.write(settings);
@@ -139,9 +139,9 @@ async fn set(ask: Ask) -> RpcResult {
 }
 
 async fn check(ask: Ask) -> RpcResult {
-    let known = ask.app.part::<Accounts>().known()?;
+    let known = ask.app.part::<Accounts>().known();
     let one = said(&ask, &known)?;
-    let book = ask.app.part::<Reader>().book(&known)?;
+    let book = ask.app.part::<Reader>().book(&known);
     let book = book.with(one, &known).map_err(RpcError::bad_request)?;
     listed(&ask, &known, &book).await
 }
