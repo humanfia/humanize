@@ -364,7 +364,7 @@ impl State {
         let mut known = self.asides.known.iter();
         let Known { session, about, .. } = known.find(|one| one.key == key)?;
         let run = self.held.get(&self.last?)?;
-        // A chat moves between its turns, and its sessions with it.
+        // A chat moves between its turns, and a flow a session: it is asked where it works now.
         let moved = run.driven.chat().and_then(|chat| {
             let envs = chat.envs();
             Some(envs.first()?.driver.placement())
@@ -383,7 +383,9 @@ impl State {
         Some(Asked {
             who: Asks::Like(session.clone()),
             name: format!("btw-{key}"),
-            placement: moved.or_else(|| about.placement.clone()),
+            placement: moved
+                .or_else(|| session.placement())
+                .or_else(|| about.placement.clone()),
             cwd: PathBuf::from(&self.workspace),
             permission: reading(about.permission.as_ref()),
             from,

@@ -11,8 +11,7 @@ git='git -c core.hooksPath=/dev/null -c core.fsmonitor=false'
     };
 }
 
-/// To the top of the git worktree the script is run in, refusing where it is run in none. From
-/// there on nothing is fetched that a partial clone left out.
+/// To the top of the git worktree the script is run in, refusing where it is run in none.
 macro_rules! to_top {
     () => {
         concat!(
@@ -25,7 +24,6 @@ cd -- "$top"
 "#,
             include_str!("partial.sh"),
             r#"
-export $shut
 g() { $git "$@"; }
 "#
         )
@@ -199,11 +197,15 @@ printf '%s\n' "$ref"
 /// where it was. Only then is the branch, or a detached `HEAD`, moved as `git reset` moves it, or
 /// made unborn again for a snapshot taken before the first commit, which a detached `HEAD` cannot
 /// be and is refused before anything is done. A merge, cherry-pick or revert under way is
-/// forgotten. Nothing at all is done where a partial clone left out what would be written.
+/// forgotten.
+///
+/// Where `$2` is empty nothing is fetched, and nothing at all done where a partial clone left out
+/// what would be written.
 pub const REWIND: &str = concat!(
     to_top!(),
     r#"
-ref=$1
+ref=$1 fetches=$2
+[ -n "$fetches" ] || export $shut
 sha=$($git rev-parse -q --verify "$ref^{commit}") || {
   echo "git knows no commit $ref" >&2; exit 4; }
 head=$sha index=$sha
@@ -217,7 +219,7 @@ if [ -z "$head" ] && [ -z "$branch" ]; then
   echo "$ref was taken before the first commit, and a detached HEAD cannot be unborn" >&2
   exit 5
 fi
-if is_partial; then
+if [ -z "$fetches" ] && is_partial; then
   lacks=
   $git ls-tree -r "$index" >/dev/null 2>&1 &&
     changed=$($git diff-index --no-abbrev --ignore-submodules=all "$sha" 2>/dev/null) &&

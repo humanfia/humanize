@@ -71,7 +71,10 @@ async fn a_refusal_names_an_agent_by_its_role() {
         .turn(&session, "fail HarnessError Ada=double/m:high: no")
         .await;
     assert_eq!(why(failed).1, "worker=double/m:high: no");
-    let refused = session.relocate(placed("/unfenced")).await.unwrap_err();
+    let refused = session
+        .relocate(placed(&bench.at("unfenced")))
+        .await
+        .unwrap_err();
     assert_eq!(refused.message, format!("worker=double/m:high: {no}"));
 }
 

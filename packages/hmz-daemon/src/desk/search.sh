@@ -115,14 +115,14 @@ else
     some grep "$@" -e "$q" -- .
   else
     [ "$case_" = i ] && how=${how}i
-    export how q
     # What find runs looks whether find still is there, and ends with it.
     some find . \( -name .git -o -name node_modules \) -prune -o \
       -type f -name "${glob:-*}" -exec sh -c '
+        how=$1; q=$2; shift 2
         for f do
           kill -0 "$PPID" 2>/dev/null || exit
           tr -d "\000" <"$f" | cmp -s - "$f" && set -- "$@" "$f"; shift
         done
-        [ "$#" -eq 0 ] || grep "-Hn$how" -e "$q" -- "$@"' sh {} +
+        [ "$#" -eq 0 ] || grep "-Hn$how" -e "$q" -- "$@"' sh "$how" "$q" {} +
   fi
 fi

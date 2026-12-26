@@ -104,21 +104,21 @@ Machines reached over `ssh` require Linux or macOS on x86-64 or aarch64, `/bin/s
 
 ## Saved runtimes
 
-Save machines under `runtimes.<driver>.<name>` in `~/.config/hmz/settings.toml`. Start each name with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. Omitted fields take their defaults.
+Save machines under `machines.<driver>.<name>` in `~/.config/hmz/settings.toml`. Start each name with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. Omitted fields take their defaults.
 
 ```toml
-[runtimes.ssh.build-box]
+[machines.ssh.build-box]
 host = "10.0.0.2"
 user = "alex"
 workdir = "~/shop"
 fallback = ["docker:box"]
 
-[runtimes.docker.box]
+[machines.docker.box]
 image = "python:3.12"
 cpus = 8
 memory = 17179869184
 
-[runtimes.slurm.hpc]
+[machines.slurm.hpc]
 partition = "gpu"
 max_wait = 600
 ```

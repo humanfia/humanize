@@ -156,8 +156,10 @@ class Client(Session):
 
         Raises:
           LookupError: If no daemon is written down by that name.
-          OSError: If it cannot be reached, saying how it stands.
+          OSError: If it cannot be reached, saying how it stands -- `EADDRINUSE` where it
+            speaks another protocol.
         """
+        import errno
         import time
 
         from hmz.sdk._internal.reach.daemons import (
@@ -166,6 +168,7 @@ class Client(Session):
             Daemons,
             Unreached,
         )
+        from hmz.sdk._internal.rpc import Code
 
         remotes = Daemons().remotes(kind=kind)
         try:
@@ -176,7 +179,10 @@ class Client(Session):
                 except Unreached as why:
                     # Still on its way: closing now would stop what is bringing it up.
                     if why.seen.get("state") not in (CONNECTING, INSTALLING):
-                        raise ConnectionError(str(why)) from why
+                        failed = ConnectionError(str(why))
+                        if why.status == Code.PROTOCOL_MISMATCH:
+                            failed.errno = errno.EADDRINUSE
+                        raise failed from why
                     time.sleep(_AGAIN)
         except BaseException:
             remotes.close()

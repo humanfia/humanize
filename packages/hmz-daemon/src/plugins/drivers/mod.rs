@@ -421,6 +421,11 @@ impl Drivers {
         }
     }
 
+    /// Whether every process that was started has ended.
+    pub fn have_ended(&self) -> bool {
+        lock(&self.0.started).iter().all(|one| one.has_ended())
+    }
+
     /// Ends every process, whoever uses it, and starts none after. It waits as well for those that
     /// were ending already, which nobody would kill once this process is gone.
     pub async fn close(&self) {
