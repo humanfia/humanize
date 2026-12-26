@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from . import case, puts
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from sides import Side
+
+#: What stands where a side says nothing.
+ABSENT = "<absent>"
 
 #: What is said of params refused, without what pydantic adds to it.
 NO_VALUES = puts(
@@ -357,13 +361,72 @@ def set_up(on: Side) -> None:
     client.call("workspaces.list")
 
 
+def checked_out(worker: str) -> Callable[[Any], object]:
+    """What a check of `one` with nothing but an agent, a limit and where it works answers."""
+    declared = {
+        "agents": [
+            {
+                "auto": False, "clis": ["dsh", "litellm"], "harness": "", "multiple": False,
+                "name": "worker", "required": True, "skills": [],
+                "permission": {"granular": [], "network": True, "preset": "workspace-write"},
+            }
+        ],
+        "description": "all of one",
+        "envs": [
+            {
+                "auto": True, "cpu": 0, "driver": "", "gpu": 0, "gpu_memory": 0, "image": "",
+                "memory": "<int>", "name": "repo", "pool": False, "required": True,
+                "capabilities": [
+                    "FilesEnvMixin", "ScratchDirEnvMixin", "ShellEnvMixin", "SubdirEnvMixin",
+                    "TemporaryClonedDirEnvMixin",
+                ],
+            }
+        ],
+        "name": "@local/one",
+        "params": {
+            "additionalProperties": False,
+            "description": "What it takes.",
+            "properties": {
+                "rounds": {
+                    "default": 3, "description": "how many rounds", "minimum": 1,
+                    "type": "integer",
+                },
+                "title": {"default": "none", "type": "string"},
+            },
+            "title": "Params",
+            "type": "object",
+        },
+        "ref": "one:main",
+        "remembered": {
+            "agents": {}, "backup": None, "budget": {}, "envs": {}, "params": {},
+            "profile_environment": False, "profile_flow": False,
+        },
+        "resumable": False,
+        "resumed": "",
+        "resumes": False,
+    }  # fmt: skip
+    route = "dsh/deepseek-v4-pro:max (via worker)"
+    answer = {
+        "backup": [],
+        "budget": {"cost": None, "duration": "PT1M", "graceful": True, "output_tokens": None},
+        "declared": declared,
+        "flow": "@local/one",
+        "holders": {"worker": [{"holder": "start", "route": route}]},
+        "names": {"worker": worker},
+        "ref": "one:main",
+        "strict_cost_caps": {"accounted": False, "by": "default", "on": False},
+        "unreadable": "",
+    }  # fmt: skip
+    return lambda said: answer if said == ABSENT else None
+
+
 @case(
     drives=True,
     differs={
         r"/calls/\d+/error/message": (
             "REQ-FLOW-027: params refused are told by path and message, without the values",
             NO_VALUES,
-        )
+        ),
     },
 )
 def checked_whole(on: Side) -> None:
@@ -376,11 +439,6 @@ def checked_whole(on: Side) -> None:
         "agents": {"worker": "dsh/deepseek-v4-pro:max"}, "budget": {"duration": 60},
     }  # fmt: skip
     for more in (
-        {"envs": {"repo": "local/srv"}, "flow_env": "local/srv"},
-        {"envs": {"repo": "local"}, "flow_env": None},
-        {"envs": {"repo": f"local{on.root}/gone"}},
-        {"envs": {"repo": "ssh@lab/srv"}},
-        {"envs": {"repo": "ssh@nowhere/srv"}},
         {"flow_env": "ssh@lab"},
         {"flow_env": "nope"},
         {"params": {"title": "x"}, "profile_flow": True, "profile_environment": True},
@@ -393,5 +451,11 @@ def checked_whole(on: Side) -> None:
         {"budget": {"output_tokens": 0}},
         {"flow": "@local/one:none"},
         {"flow": str(on.project / ".hmz/flows/one")},
+        # Last, as Rust checks two of these to the end, and each such names an agent.
+        {"envs": {"repo": "local/srv"}, "flow_env": "local/srv"},
+        {"envs": {"repo": "local"}, "flow_env": None},
+        {"envs": {"repo": f"local{on.root}/gone"}},
+        {"envs": {"repo": "ssh@lab/srv"}},
+        {"envs": {"repo": "ssh@nowhere/srv"}},
     ):
         client.call("flows.check", **{**good, **more})

@@ -146,10 +146,12 @@ def given(on: Side, prompts: int) -> None:
 @case(drives=True)
 def asked_and_answered(on: Side) -> None:
     client, sub = began(on, "asks")
-    other = on.session("other")
-    theirs = attached(other, str(on.project))
     (first,) = holds(client, asked)
     question = first["question"]
+    # Attached once it is asked, so that what was told before is all told over to it.
+    other = on.session("other")
+    theirs = attached(other, str(on.project))
+    holds(other, asked)
     client.call("epic.face", sub=sub, hash=first["face"]["hash"])
     client.call("epic.face", sub=sub, hash="0" * 64)
     client.call("epic.claim", sub=sub, role="human")
