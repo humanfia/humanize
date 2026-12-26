@@ -1,0 +1,2884 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "backups.epics",
+   "params": {
+    "target": "0-4-5"
+   },
+   "result": {
+    "epics": [
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 1>",
+      "flow": "ralph",
+      "head": "<hex 2>",
+      "here": false,
+      "how": "done",
+      "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>",
+      "machine": "elsewhere",
+      "task": "again",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": true,
+      "ended": "<time>",
+      "epic": "<stamp 2>",
+      "flow": "",
+      "head": "<hex 2>",
+      "here": false,
+      "how": "done",
+      "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>",
+      "machine": "elsewhere",
+      "task": "say it",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 3>",
+      "flow": "ralph",
+      "head": "<hex 2>",
+      "here": false,
+      "how": "stopped",
+      "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>",
+      "machine": "elsewhere",
+      "task": "use 中 at https://[redacted]@host/x\nand well",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "backups.pull",
+   "params": {
+    "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>",
+    "target": "0-4-5"
+   },
+   "result": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     },
+     {
+      "backend": "codex",
+      "effort": "",
+      "model": "g",
+      "name": "Phainon",
+      "provider": "",
+      "role": "judge",
+      "runs": "codex/g:auto"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "barred": "<stamp 1> cannot be resumed here: the workspace it ran in, /srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while, is not on this machine",
+    "began": "<time>",
+    "budget": {
+     "cost": 5.0
+    },
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local//srv/somebody/project"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "the workspace it ran in, /srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while, is not on this machine",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 1>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 1>",
+    "params": {
+     "n": 3
+    },
+    "picked_up": "<stamp 3>",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "ralph",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": null,
+    "state": {
+     "k": "中"
+    },
+    "task": "again",
+    "unread": "",
+    "used": [
+     "box=local//srv/somebody/project"
+    ],
+    "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+   },
+   "session": "test"
+  },
+  {
+   "case": "modes",
+   "found": {
+    ".": "0o755",
+    "epic.jsonl": "0o644",
+    "manifest.json": "0o644",
+    "resume.jsonl": "0o644"
+   }
+  },
+  {
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 1>",
+    "to": [
+     "0-4-5"
+    ]
+   },
+   "result": {
+    "queued": [
+     "0-4-5"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "backups.pull",
+   "params": {
+    "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>",
+    "target": "0-4-5"
+   },
+   "result": {
+    "name": "<stamp 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "result": {
+    "adopted": "",
+    "agent": "claude@work/m:high",
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "archived": false,
+    "asking": [],
+    "at": "<root>/data/hmz/chats/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>",
+    "backed": {},
+    "backup": [],
+    "began": "<time>",
+    "earlier": 0,
+    "env": "local/srv/somebody/project",
+    "folderless": false,
+    "forked": "",
+    "id": "<stamp 2>",
+    "model": "m",
+    "permission": "read-only",
+    "prefer": "",
+    "sessions": [
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "",
+      "harness": "",
+      "ident": "<uuid 1>",
+      "name": "NeiKos496-claude@local-<uuid 1>",
+      "parent": "",
+      "provider": "local",
+      "record": "chat.jsonl",
+      "where": "sessions/claude"
+     }
+    ],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "task": "say it",
+    "title": "say it",
+    "updated": "<time>",
+    "workdir": "/srv/somebody/project",
+    "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+   },
+   "session": "test"
+  },
+  {
+   "case": "modes",
+   "found": {
+    ".": "0o755",
+    "chat.jsonl": "0o644",
+    "manifest.json": "0o644",
+    "sessions": "0o755",
+    "sessions/claude": "0o755",
+    "sessions/claude/projects": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl": "0o644",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl": "0o644"
+   }
+  },
+  {
+   "method": "chat.backup",
+   "params": {
+    "chat": "<stamp 2>",
+    "to": [
+     "0-4-5"
+    ]
+   },
+   "result": {
+    "queued": [
+     "0-4-5"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "backups.pull",
+   "params": {
+    "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>",
+    "target": "0-4-5"
+   },
+   "result": {
+    "name": "<stamp 3>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 3>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     },
+     {
+      "backend": "codex",
+      "effort": "",
+      "model": "g",
+      "name": "Phainon",
+      "provider": "",
+      "role": "judge",
+      "runs": "codex/g:auto"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>",
+    "backed": {},
+    "backup": [],
+    "barred": "<stamp 3> cannot be resumed here: the workspace it ran in, /srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while, is not on this machine",
+    "began": "<time>",
+    "budget": {
+     "cost": 5.0
+    },
+    "calls": [
+     {
+      "began": "<time>",
+      "calls": [],
+      "ended": "<time>",
+      "flow": "inner",
+      "how": "done",
+      "record": "epic.inner_fb0064.jsonl",
+      "task": "t"
+     }
+    ],
+    "ended": "<time>",
+    "envs": [
+     "box=local//srv/somebody/project"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "the workspace it ran in, /srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while, is not on this machine",
+    "held": false,
+    "how": "stopped",
+    "kind": "flow",
+    "line": [
+     "<stamp 3>",
+     "<stamp 1>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 3>",
+    "params": {
+     "n": 3
+    },
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "ralph",
+    "resumable": true,
+    "sessions": [
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "ralph",
+      "harness": "",
+      "ident": "<uuid 2>",
+      "name": "NeiKos496-claude@work-<uuid 2>",
+      "parent": "",
+      "provider": "work",
+      "record": "epic.jsonl",
+      "where": "sessions/claude@work"
+     },
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "ralph",
+      "harness": "",
+      "ident": "<uuid 3>",
+      "name": "NeiKos496-claude@local-<uuid 3>",
+      "parent": "<uuid 2>",
+      "provider": "local",
+      "record": "epic.jsonl",
+      "where": "sessions/claude"
+     },
+     {
+      "agent": "Phainon",
+      "at": "<time>",
+      "backend": "codex",
+      "flow": "ralph",
+      "harness": "",
+      "ident": "<uuid 4>",
+      "name": "Phainon-codex@local-<uuid 4>",
+      "parent": "",
+      "provider": "local",
+      "record": "epic.jsonl",
+      "where": "sessions/codex"
+     },
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "inner",
+      "harness": "ssh@lab",
+      "ident": "<uuid 5>",
+      "name": "NeiKos496-claude@work-<uuid 5>",
+      "parent": "",
+      "provider": "work",
+      "record": "epic.inner_fb0064.jsonl",
+      "where": "sessions/claude@work"
+     }
+    ],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {
+     "k": "中"
+    },
+    "task": "use 中 at https://[redacted]@host/x\nand well",
+    "unread": "",
+    "used": [
+     "box=local//srv/somebody/project"
+    ],
+    "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+   },
+   "session": "test"
+  },
+  {
+   "case": "modes",
+   "found": {
+    ".": "0o755",
+    "epic.inner_fb0064.jsonl": "0o644",
+    "epic.jsonl": "0o644",
+    "manifest.json": "0o644",
+    "profile.jsonl": "0o644",
+    "resume.jsonl": "0o644",
+    "sessions": "0o755",
+    "sessions/claude": "0o755",
+    "sessions/claude/projects": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl": "0o644",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl": "0o644",
+    "sessions/claude@work": "0o755",
+    "sessions/claude@work/projects": "0o755",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while": "0o755",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>": "0o755",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl": "0o644",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents": "0o755",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl": "0o644",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>": "0o755",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl": "0o644",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents": "0o755",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl": "0o644",
+    "traces": "0o755",
+    "traces/t.trace.json": "0o644"
+   }
+  },
+  {
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 3>",
+    "to": [
+     "0-4-5"
+    ]
+   },
+   "result": {
+    "queued": [
+     "0-4-5"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "backups.epics",
+   "params": {
+    "target": "0-4-5"
+   },
+   "result": {
+    "epics": [
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 1>",
+      "flow": "ralph",
+      "head": "<hex 2>",
+      "here": true,
+      "how": "done",
+      "key": "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>",
+      "machine": "<host>",
+      "task": "again",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 1>",
+      "flow": "ralph",
+      "head": "<hex 2>",
+      "here": true,
+      "how": "done",
+      "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>",
+      "machine": "elsewhere",
+      "task": "again",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": true,
+      "ended": "<time>",
+      "epic": "<stamp 2>",
+      "flow": "",
+      "head": "<hex 2>",
+      "here": true,
+      "how": "done",
+      "key": "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>",
+      "machine": "<host>",
+      "task": "say it",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": true,
+      "ended": "<time>",
+      "epic": "<stamp 2>",
+      "flow": "",
+      "head": "<hex 2>",
+      "here": true,
+      "how": "done",
+      "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>",
+      "machine": "elsewhere",
+      "task": "say it",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 3>",
+      "flow": "ralph",
+      "head": "<hex 2>",
+      "here": true,
+      "how": "stopped",
+      "key": "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>",
+      "machine": "<host>",
+      "task": "use 中 at https://[redacted]@host/x\nand well",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 3>",
+      "flow": "ralph",
+      "head": "<hex 2>",
+      "here": true,
+      "how": "stopped",
+      "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>",
+      "machine": "elsewhere",
+      "task": "use 中 at https://[redacted]@host/x\nand well",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "held",
+   "found": {
+    "commits": [
+     "Back up epic <stamp 3> (manual)|hmz|hmz@localhost|hmz",
+     "Back up epic <stamp 2> (manual)|hmz|hmz@localhost|hmz",
+     "Back up epic <stamp 1> (manual)|hmz|hmz@localhost|hmz",
+     "Back up epic <stamp 1> (end)|t|t@t|t",
+     "Back up epic <stamp 2> (end)|t|t@t|t",
+     "Back up epic <stamp 3> (end)|t|t@t|t"
+    ],
+    "files": {
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>/epic.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"again\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"resumable\": true, \"ref\": \"ralph\", \"picked_up\": \"<stamp 3>\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1> on 0-4-5 (<root>/0.4.5.git)\", \"head\": \"<hex 2>\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>/manifest.json": {
+      "mode": "100644",
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        },
+        {
+         "agent": "judge",
+         "backend": "codex",
+         "effort": "",
+         "model": "g",
+         "name": "Phainon",
+         "provider": "",
+         "runs": "codex/g:auto"
+        }
+       ],
+       "artifacts": {
+        "carried": [],
+        "omitted": [],
+        "records": []
+       },
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "",
+         "logs": true,
+         "sha256": "",
+         "version": ""
+        },
+        "codex": {
+         "command": "codex",
+         "executable": "",
+         "logs": true,
+         "sha256": "",
+         "version": ""
+        }
+       },
+       "called": [],
+       "envs": [
+        "box=local//srv/somebody/project"
+       ],
+       "epic": "<stamp 1>",
+       "held": [
+        "resume.jsonl",
+        "epic.jsonl",
+        "manifest.json"
+       ],
+       "humanize": "0.0.0",
+       "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+       "made": "<time>",
+       "python": "<version>",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "ralph",
+        "how": "done",
+        "resumable": true,
+        "task": "again"
+       },
+       "sessions": [],
+       "used": [
+        "box=local//srv/somebody/project"
+       ],
+       "workspace": {
+        "at": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while",
+        "head": "<hex 2>"
+       }
+      }
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>/resume.jsonl": {
+      "mode": "100644",
+      "said": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>/chat.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"say it\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}], \"backup\": [\"own\"], \"permission\": \"read-only\", \"workdir\": \"/srv/somebody/project\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"NeiKos496-claude@local-<uuid 1>\", \"where\": \"sessions/claude\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2> on 0-4-5 (<root>/0.4.5.git)\", \"head\": \"<hex 2>\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>/manifest.json": {
+      "mode": "100644",
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        }
+       ],
+       "artifacts": {
+        "carried": [],
+        "omitted": [],
+        "records": []
+       },
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "",
+         "logs": true,
+         "sha256": "",
+         "version": ""
+        }
+       },
+       "called": [],
+       "envs": [],
+       "epic": "<stamp 2>",
+       "held": [
+        "chat.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl",
+        "manifest.json"
+       ],
+       "humanize": "0.0.0",
+       "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+       "made": "<time>",
+       "python": "<version>",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "",
+        "how": "done",
+        "resumable": false,
+        "task": "say it"
+       },
+       "sessions": [
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@local-<uuid 1>",
+         "provider": "local",
+         "record": "chat.jsonl",
+         "session": "<uuid 1>"
+        }
+       ],
+       "used": [],
+       "workspace": {
+        "at": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while",
+        "head": "<hex 2>"
+       }
+      }
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>/sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"n\": 5}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>/sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/epic.inner_fb0064.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"resumable\": true, \"under\": \"epic.jsonl\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 5>\", \"name\": \"NeiKos496-claude@work-<uuid 5>\", \"where\": \"sessions/claude@work\", \"harness\": \"ssh@lab\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/epic.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"use \\u4e2d at https://[redacted]@host/x\\nand well\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"resumable\": true, \"ref\": \"ralph\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 2>\", \"name\": \"NeiKos496-claude@work-<uuid 2>\", \"where\": \"sessions/claude@work\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 3>\", \"name\": \"NeiKos496-claude@local-<uuid 3>\", \"where\": \"sessions/claude\", \"parent\": \"<uuid 2>\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Phainon\", \"backend\": \"codex\", \"provider\": \"local\", \"session\": \"<uuid 4>\", \"name\": \"Phainon-codex@local-<uuid 4>\", \"where\": \"sessions/codex\"}\n{\"event\": \"called\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"epic\": \"epic.inner_fb0064.jsonl\"}\n{\"event\": \"returned\", \"at\": \"<time>\", \"flow\": \"inner\", \"epic\": \"epic.inner_fb0064.jsonl\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3> on 0-4-5 (<root>/0.4.5.git)\", \"head\": \"<hex 2>\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/manifest.json": {
+      "mode": "100644",
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        },
+        {
+         "agent": "judge",
+         "backend": "codex",
+         "effort": "",
+         "model": "g",
+         "name": "Phainon",
+         "provider": "",
+         "runs": "codex/g:auto"
+        }
+       ],
+       "artifacts": {
+        "carried": [],
+        "omitted": [],
+        "records": []
+       },
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "",
+         "logs": true,
+         "sha256": "",
+         "version": ""
+        },
+        "codex": {
+         "command": "codex",
+         "executable": "",
+         "logs": true,
+         "sha256": "",
+         "version": ""
+        }
+       },
+       "called": [
+        {
+         "began": "<time>",
+         "ended": "<time>",
+         "flow": "inner",
+         "how": "done",
+         "record": "epic.inner_fb0064.jsonl",
+         "task": "t",
+         "under": "epic.jsonl"
+        }
+       ],
+       "envs": [
+        "box=local//srv/somebody/project"
+       ],
+       "epic": "<stamp 3>",
+       "held": [
+        "resume.jsonl",
+        "epic.jsonl",
+        "epic.inner_fb0064.jsonl",
+        "profile.jsonl",
+        "traces/t.trace.json",
+        "sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl",
+        "sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl",
+        "sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl",
+        "sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl",
+        "manifest.json"
+       ],
+       "humanize": "0.0.0",
+       "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+       "made": "<time>",
+       "python": "<version>",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "ralph",
+        "how": "stopped",
+        "resumable": true,
+        "task": "use 中 at https://[redacted]@host/x\nand well"
+       },
+       "sessions": [
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "ralph",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@work-<uuid 2>",
+         "provider": "work",
+         "record": "epic.jsonl",
+         "session": "<uuid 2>"
+        },
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "ralph",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@local-<uuid 3>",
+         "provider": "local",
+         "record": "epic.jsonl",
+         "session": "<uuid 3>"
+        },
+        {
+         "agent": "Phainon",
+         "at": "<time>",
+         "backend": "codex",
+         "because": "nothing was logged here, or what was has since gone",
+         "flow": "ralph",
+         "logs": [],
+         "name": "Phainon-codex@local-<uuid 4>",
+         "provider": "local",
+         "record": "epic.jsonl",
+         "session": "<uuid 4>"
+        },
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "inner",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@work-<uuid 5>",
+         "provider": "work",
+         "record": "epic.inner_fb0064.jsonl",
+         "session": "<uuid 5>"
+        }
+       ],
+       "used": [
+        "box=local//srv/somebody/project"
+       ],
+       "workspace": {
+        "at": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while",
+        "head": "<hex 2>"
+       }
+      }
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/profile.jsonl": {
+      "mode": "100644",
+      "said": "{\"argv\": [\"x\"]}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/resume.jsonl": {
+      "mode": "100644",
+      "said": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"n\": 2}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"cwd\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\"}\n�\n{\"b\""
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"n\": 4}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/traces/t.trace.json": {
+      "mode": "100644",
+      "said": "{\"traceEvents\": []}"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>/epic.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"again\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"resumable\": true, \"ref\": \"ralph\", \"picked_up\": \"<stamp 3>\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>/manifest.json": {
+      "mode": "100644",
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        },
+        {
+         "agent": "judge",
+         "backend": "codex",
+         "effort": "",
+         "model": "g",
+         "name": "Phainon",
+         "provider": "",
+         "runs": "codex/g:auto"
+        }
+       ],
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "/srv/somebody/bin/claude",
+         "logs": true,
+         "sha256": "<hex 3>",
+         "version": "2.0.0 (Claude Code)"
+        },
+        "codex": {
+         "command": "codex",
+         "executable": "/srv/somebody/bin/codex",
+         "logs": true,
+         "sha256": "<hex 4>",
+         "version": "codex-cli 0.1"
+        }
+       },
+       "called": [],
+       "envs": [
+        "box=local//srv/somebody/project"
+       ],
+       "epic": "<stamp 1>",
+       "held": [
+        "epic.jsonl",
+        "resume.jsonl",
+        "manifest.json"
+       ],
+       "humanize": "0.4.5",
+       "machine": "Linux-6.8.0-x86_64-with-glibc2.39",
+       "made": "<time>",
+       "python": "3.11.0",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "ralph",
+        "how": "done",
+        "resumable": true,
+        "task": "again"
+       },
+       "sessions": [],
+       "used": [
+        "box=local//srv/somebody/project"
+       ],
+       "workspace": {
+        "at": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while",
+        "head": "<hex 2>"
+       }
+      }
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>/resume.jsonl": {
+      "mode": "100644",
+      "said": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>/chat.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"say it\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}], \"backup\": [\"own\"], \"permission\": \"read-only\", \"workdir\": \"/srv/somebody/project\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"NeiKos496-claude@local-<uuid 1>\", \"where\": \"sessions/claude\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>/manifest.json": {
+      "mode": "100644",
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        }
+       ],
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "/srv/somebody/bin/claude",
+         "logs": true,
+         "sha256": "<hex 3>",
+         "version": "2.0.0 (Claude Code)"
+        }
+       },
+       "called": [],
+       "envs": [],
+       "epic": "<stamp 2>",
+       "held": [
+        "chat.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl",
+        "manifest.json"
+       ],
+       "humanize": "0.4.5",
+       "machine": "Linux-6.8.0-x86_64-with-glibc2.39",
+       "made": "<time>",
+       "python": "3.11.0",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "",
+        "how": "done",
+        "resumable": false,
+        "task": "say it"
+       },
+       "sessions": [
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@local-<uuid 1>",
+         "provider": "local",
+         "record": "chat.jsonl",
+         "session": "<uuid 1>"
+        }
+       ],
+       "used": [],
+       "workspace": {
+        "at": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while",
+        "head": "<hex 2>"
+       }
+      }
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>/sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"n\": 5}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>/sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/epic.inner_fb0064.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"resumable\": true, \"under\": \"epic.jsonl\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 5>\", \"name\": \"NeiKos496-claude@work-<uuid 5>\", \"where\": \"sessions/claude@work\", \"harness\": \"ssh@lab\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/epic.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"use \\u4e2d at https://[redacted]@host/x\\nand well\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"resumable\": true, \"ref\": \"ralph\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 2>\", \"name\": \"NeiKos496-claude@work-<uuid 2>\", \"where\": \"sessions/claude@work\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 3>\", \"name\": \"NeiKos496-claude@local-<uuid 3>\", \"where\": \"/srv/somebody/home/.claude\", \"parent\": \"<uuid 2>\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Phainon\", \"backend\": \"codex\", \"provider\": \"local\", \"session\": \"<uuid 4>\", \"name\": \"Phainon-codex@local-<uuid 4>\", \"where\": \"sessions/codex\"}\n{\"event\": \"called\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"epic\": \"epic.inner_fb0064.jsonl\"}\n{\"event\": \"returned\", \"at\": \"<time>\", \"flow\": \"inner\", \"epic\": \"epic.inner_fb0064.jsonl\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/manifest.json": {
+      "mode": "100644",
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        },
+        {
+         "agent": "judge",
+         "backend": "codex",
+         "effort": "",
+         "model": "g",
+         "name": "Phainon",
+         "provider": "",
+         "runs": "codex/g:auto"
+        }
+       ],
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "/srv/somebody/bin/claude",
+         "logs": true,
+         "sha256": "<hex 3>",
+         "version": "2.0.0 (Claude Code)"
+        },
+        "codex": {
+         "command": "codex",
+         "executable": "/srv/somebody/bin/codex",
+         "logs": true,
+         "sha256": "<hex 4>",
+         "version": "codex-cli 0.1"
+        }
+       },
+       "called": [
+        {
+         "began": "<time>",
+         "ended": "<time>",
+         "flow": "inner",
+         "how": "done",
+         "record": "epic.inner_fb0064.jsonl",
+         "task": "t",
+         "under": "epic.jsonl"
+        }
+       ],
+       "envs": [
+        "box=local//srv/somebody/project"
+       ],
+       "epic": "<stamp 3>",
+       "held": [
+        "epic.jsonl",
+        "epic.inner_fb0064.jsonl",
+        "resume.jsonl",
+        "profile.jsonl",
+        "traces/t.trace.json",
+        "sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl",
+        "sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl",
+        "sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl",
+        "sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl",
+        "manifest.json"
+       ],
+       "humanize": "0.4.5",
+       "machine": "Linux-6.8.0-x86_64-with-glibc2.39",
+       "made": "<time>",
+       "python": "3.11.0",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "ralph",
+        "how": "stopped",
+        "resumable": true,
+        "task": "use 中 at https://[redacted]@host/x\nand well"
+       },
+       "sessions": [
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "ralph",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@work-<uuid 2>",
+         "provider": "work",
+         "record": "epic.jsonl",
+         "session": "<uuid 2>"
+        },
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "ralph",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@local-<uuid 3>",
+         "provider": "local",
+         "record": "epic.jsonl",
+         "session": "<uuid 3>"
+        },
+        {
+         "agent": "Phainon",
+         "at": "<time>",
+         "backend": "codex",
+         "because": "nothing was logged here, or what was has since gone",
+         "flow": "ralph",
+         "logs": [],
+         "name": "Phainon-codex@local-<uuid 4>",
+         "provider": "local",
+         "record": "epic.jsonl",
+         "session": "<uuid 4>"
+        },
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "inner",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@work-<uuid 5>",
+         "provider": "work",
+         "record": "epic.inner_fb0064.jsonl",
+         "session": "<uuid 5>"
+        }
+       ],
+       "used": [
+        "box=local//srv/somebody/project"
+       ],
+       "workspace": {
+        "at": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while",
+        "head": "<hex 2>"
+       }
+      }
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/profile.jsonl": {
+      "mode": "100644",
+      "said": "{\"argv\": [\"x\"]}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/resume.jsonl": {
+      "mode": "100644",
+      "said": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"n\": 2}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"cwd\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\"}\n�\n{\"b\""
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"n\": 4}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/traces/t.trace.json": {
+      "mode": "100644",
+      "said": "{\"traceEvents\": []}"
+     }
+    }
+   }
+  },
+  {
+   "method": "backups.epics",
+   "params": {
+    "target": "0-5-0-beta-1"
+   },
+   "result": {
+    "epics": [
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 4>",
+      "flow": "ralph",
+      "head": "<hex 5>",
+      "here": false,
+      "how": "done",
+      "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>",
+      "machine": "elsewhere",
+      "task": "again",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": true,
+      "ended": "<time>",
+      "epic": "<stamp 5>",
+      "flow": "",
+      "head": "<hex 5>",
+      "here": false,
+      "how": "done",
+      "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>",
+      "machine": "elsewhere",
+      "task": "say it",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 6>",
+      "flow": "ralph",
+      "head": "<hex 5>",
+      "here": false,
+      "how": "stopped",
+      "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>",
+      "machine": "elsewhere",
+      "task": "use 中 at https://[redacted]@host/x\nand well",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "backups.pull",
+   "params": {
+    "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>",
+    "target": "0-5-0-beta-1"
+   },
+   "result": {
+    "name": "<stamp 4>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 4>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     },
+     {
+      "backend": "codex",
+      "effort": "",
+      "model": "g",
+      "name": "Phainon",
+      "provider": "",
+      "role": "judge",
+      "runs": "codex/g:auto"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>",
+    "backed": {},
+    "backup": [],
+    "barred": "<stamp 4> cannot be resumed here: the workspace it ran in, /srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while, is not on this machine",
+    "began": "<time>",
+    "budget": {
+     "cost": 5.0
+    },
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local//srv/somebody/project"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "the workspace it ran in, /srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while, is not on this machine",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 4>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 4>",
+    "params": {
+     "n": 3
+    },
+    "picked_up": "<stamp 6>",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "ralph",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.25,
+    "state": {
+     "k": "中"
+    },
+    "task": "again",
+    "unread": "",
+    "used": [
+     "box=local//srv/somebody/project"
+    ],
+    "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+   },
+   "session": "test"
+  },
+  {
+   "case": "modes",
+   "found": {
+    ".": "0o755",
+    "epic.jsonl": "0o644",
+    "manifest.json": "0o644",
+    "resume.jsonl": "0o644"
+   }
+  },
+  {
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 4>",
+    "to": [
+     "0-5-0-beta-1"
+    ]
+   },
+   "result": {
+    "queued": [
+     "0-5-0-beta-1"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "backups.pull",
+   "params": {
+    "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>",
+    "target": "0-5-0-beta-1"
+   },
+   "result": {
+    "name": "<stamp 5>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 5>"
+   },
+   "result": {
+    "adopted": "",
+    "agent": "claude@work/m:high",
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "archived": false,
+    "asking": [],
+    "at": "<root>/data/hmz/chats/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>",
+    "backed": {},
+    "backup": [],
+    "began": "<time>",
+    "earlier": 0,
+    "env": "local/srv/somebody/project",
+    "folderless": false,
+    "forked": "",
+    "id": "<stamp 5>",
+    "model": "m",
+    "permission": "read-only",
+    "prefer": "",
+    "sessions": [
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "",
+      "harness": "",
+      "ident": "<uuid 1>",
+      "name": "NeiKos496-claude@local-<uuid 1>",
+      "parent": "",
+      "provider": "local",
+      "record": "chat.jsonl",
+      "where": "sessions/claude"
+     }
+    ],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "task": "say it",
+    "title": "say it",
+    "updated": "<time>",
+    "workdir": "/srv/somebody/project",
+    "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+   },
+   "session": "test"
+  },
+  {
+   "case": "modes",
+   "found": {
+    ".": "0o755",
+    "chat.jsonl": "0o644",
+    "manifest.json": "0o644",
+    "sessions": "0o755",
+    "sessions/claude": "0o755",
+    "sessions/claude/projects": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl": "0o644",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl": "0o644"
+   }
+  },
+  {
+   "method": "chat.backup",
+   "params": {
+    "chat": "<stamp 5>",
+    "to": [
+     "0-5-0-beta-1"
+    ]
+   },
+   "result": {
+    "queued": [
+     "0-5-0-beta-1"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "backups.pull",
+   "params": {
+    "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>",
+    "target": "0-5-0-beta-1"
+   },
+   "result": {
+    "name": "<stamp 6>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 6>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     },
+     {
+      "backend": "codex",
+      "effort": "",
+      "model": "g",
+      "name": "Phainon",
+      "provider": "",
+      "role": "judge",
+      "runs": "codex/g:auto"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>",
+    "backed": {},
+    "backup": [],
+    "barred": "<stamp 6> cannot be resumed here: the workspace it ran in, /srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while, is not on this machine",
+    "began": "<time>",
+    "budget": {
+     "cost": 5.0
+    },
+    "calls": [
+     {
+      "began": "<time>",
+      "calls": [],
+      "ended": "<time>",
+      "flow": "inner",
+      "how": "done",
+      "record": "epic.inner_a0e853.jsonl",
+      "task": "t"
+     }
+    ],
+    "ended": "<time>",
+    "envs": [
+     "box=local//srv/somebody/project"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "the workspace it ran in, /srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while, is not on this machine",
+    "held": false,
+    "how": "stopped",
+    "kind": "flow",
+    "line": [
+     "<stamp 6>",
+     "<stamp 4>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 6>",
+    "params": {
+     "n": 3
+    },
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "ralph",
+    "resumable": true,
+    "sessions": [
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "ralph",
+      "harness": "",
+      "ident": "<uuid 2>",
+      "name": "NeiKos496-claude@work-<uuid 2>",
+      "parent": "",
+      "provider": "work",
+      "record": "epic.jsonl",
+      "where": "sessions/claude@work"
+     },
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "ralph",
+      "harness": "",
+      "ident": "<uuid 3>",
+      "name": "NeiKos496-claude@local-<uuid 3>",
+      "parent": "<uuid 2>",
+      "provider": "local",
+      "record": "epic.jsonl",
+      "where": "sessions/claude"
+     },
+     {
+      "agent": "Phainon",
+      "at": "<time>",
+      "backend": "codex",
+      "flow": "ralph",
+      "harness": "",
+      "ident": "<uuid 4>",
+      "name": "Phainon-codex@local-<uuid 4>",
+      "parent": "",
+      "provider": "local",
+      "record": "epic.jsonl",
+      "where": "sessions/codex"
+     },
+     {
+      "agent": "NeiKos496",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "inner",
+      "harness": "ssh@lab",
+      "ident": "<uuid 5>",
+      "name": "NeiKos496-claude@work-<uuid 5>",
+      "parent": "",
+      "provider": "work",
+      "record": "epic.inner_a0e853.jsonl",
+      "where": "sessions/claude@work"
+     }
+    ],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {
+     "k": "中"
+    },
+    "task": "use 中 at https://[redacted]@host/x\nand well",
+    "unread": "",
+    "used": [
+     "box=local//srv/somebody/project"
+    ],
+    "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+   },
+   "session": "test"
+  },
+  {
+   "case": "modes",
+   "found": {
+    ".": "0o755",
+    "epic.inner_a0e853.jsonl": "0o644",
+    "epic.jsonl": "0o644",
+    "manifest.json": "0o644",
+    "profile.jsonl": "0o644",
+    "resume.jsonl": "0o644",
+    "sessions": "0o755",
+    "sessions/claude": "0o755",
+    "sessions/claude/projects": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl": "0o644",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents": "0o755",
+    "sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl": "0o644",
+    "sessions/claude@work": "0o755",
+    "sessions/claude@work/projects": "0o755",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while": "0o755",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>": "0o755",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl": "0o644",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents": "0o755",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl": "0o644",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>": "0o755",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl": "0o644",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents": "0o755",
+    "sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl": "0o644",
+    "traces": "0o755",
+    "traces/t.trace.json": "0o644"
+   }
+  },
+  {
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 6>",
+    "to": [
+     "0-5-0-beta-1"
+    ]
+   },
+   "result": {
+    "queued": [
+     "0-5-0-beta-1"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "backups.epics",
+   "params": {
+    "target": "0-5-0-beta-1"
+   },
+   "result": {
+    "epics": [
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 4>",
+      "flow": "ralph",
+      "head": "<hex 5>",
+      "here": true,
+      "how": "done",
+      "key": "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>",
+      "machine": "<host>",
+      "task": "again",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 4>",
+      "flow": "ralph",
+      "head": "<hex 5>",
+      "here": true,
+      "how": "done",
+      "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>",
+      "machine": "elsewhere",
+      "task": "again",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": true,
+      "ended": "<time>",
+      "epic": "<stamp 5>",
+      "flow": "",
+      "head": "<hex 5>",
+      "here": true,
+      "how": "done",
+      "key": "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>",
+      "machine": "<host>",
+      "task": "say it",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": true,
+      "ended": "<time>",
+      "epic": "<stamp 5>",
+      "flow": "",
+      "head": "<hex 5>",
+      "here": true,
+      "how": "done",
+      "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>",
+      "machine": "elsewhere",
+      "task": "say it",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 6>",
+      "flow": "ralph",
+      "head": "<hex 5>",
+      "here": true,
+      "how": "stopped",
+      "key": "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>",
+      "machine": "<host>",
+      "task": "use 中 at https://[redacted]@host/x\nand well",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     },
+     {
+      "began": "<time>",
+      "chat": false,
+      "ended": "<time>",
+      "epic": "<stamp 6>",
+      "flow": "ralph",
+      "head": "<hex 5>",
+      "here": true,
+      "how": "stopped",
+      "key": "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>",
+      "machine": "elsewhere",
+      "task": "use 中 at https://[redacted]@host/x\nand well",
+      "workspace": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "held",
+   "found": {
+    "commits": [
+     "Back up epic <stamp 6> (manual)|hmz|hmz@localhost|hmz",
+     "Back up epic <stamp 5> (manual)|hmz|hmz@localhost|hmz",
+     "Back up epic <stamp 4> (manual)|hmz|hmz@localhost|hmz",
+     "Back up epic <stamp 4> (end)|t|t@t|t",
+     "Back up epic <stamp 5> (end)|t|t@t|t",
+     "Back up epic <stamp 6> (end)|t|t@t|t"
+    ],
+    "files": {
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>/epic.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"again\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"pid\": <int>, \"resumable\": true, \"ref\": \"ralph\", \"picked_up\": \"<stamp 6>\", \"spent_before\": 0.25, \"cost_accounting\": 4, \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 7>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4> on 0-5-0-beta-1 (<root>/0.5.0-beta.1.git)\", \"head\": \"<hex 5>\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>/manifest.json": {
+      "mode": "100644",
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        },
+        {
+         "agent": "judge",
+         "backend": "codex",
+         "effort": "",
+         "model": "g",
+         "name": "Phainon",
+         "provider": "",
+         "runs": "codex/g:auto"
+        }
+       ],
+       "artifacts": {
+        "carried": [],
+        "omitted": [],
+        "records": []
+       },
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "",
+         "logs": true,
+         "sha256": "",
+         "version": ""
+        },
+        "codex": {
+         "command": "codex",
+         "executable": "",
+         "logs": true,
+         "sha256": "",
+         "version": ""
+        }
+       },
+       "called": [],
+       "envs": [
+        "box=local//srv/somebody/project"
+       ],
+       "epic": "<stamp 4>",
+       "held": [
+        "resume.jsonl",
+        "epic.jsonl",
+        "manifest.json"
+       ],
+       "humanize": "0.0.0",
+       "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+       "made": "<time>",
+       "python": "<version>",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "ralph",
+        "how": "done",
+        "resumable": true,
+        "task": "again"
+       },
+       "sessions": [],
+       "used": [
+        "box=local//srv/somebody/project"
+       ],
+       "workspace": {
+        "at": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while",
+        "head": "<hex 5>"
+       }
+      }
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>/resume.jsonl": {
+      "mode": "100644",
+      "said": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>/chat.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"say it\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"pid\": <int>, \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}], \"backup\": [\"own\"], \"permission\": \"read-only\", \"workdir\": \"/srv/somebody/project\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"NeiKos496-claude@local-<uuid 1>\", \"where\": \"sessions/claude\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5> on 0-5-0-beta-1 (<root>/0.5.0-beta.1.git)\", \"head\": \"<hex 5>\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>/manifest.json": {
+      "mode": "100644",
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        }
+       ],
+       "artifacts": {
+        "carried": [],
+        "omitted": [],
+        "records": []
+       },
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "",
+         "logs": true,
+         "sha256": "",
+         "version": ""
+        }
+       },
+       "called": [],
+       "envs": [],
+       "epic": "<stamp 5>",
+       "held": [
+        "chat.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl",
+        "manifest.json"
+       ],
+       "humanize": "0.0.0",
+       "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+       "made": "<time>",
+       "python": "<version>",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "",
+        "how": "done",
+        "resumable": false,
+        "task": "say it"
+       },
+       "sessions": [
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@local-<uuid 1>",
+         "provider": "local",
+         "record": "chat.jsonl",
+         "session": "<uuid 1>"
+        }
+       ],
+       "used": [],
+       "workspace": {
+        "at": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while",
+        "head": "<hex 5>"
+       }
+      }
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>/sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"n\": 5}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>/sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/epic.inner_a0e853.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"resumable\": true, \"under\": \"epic.jsonl\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 5>\", \"name\": \"NeiKos496-claude@work-<uuid 5>\", \"where\": \"sessions/claude@work\", \"harness\": \"ssh@lab\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/epic.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"use \\u4e2d at https://[redacted]@host/x\\nand well\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"pid\": <int>, \"resumable\": true, \"ref\": \"ralph\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 6>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 2>\", \"name\": \"NeiKos496-claude@work-<uuid 2>\", \"where\": \"sessions/claude@work\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 3>\", \"name\": \"NeiKos496-claude@local-<uuid 3>\", \"where\": \"sessions/claude\", \"parent\": \"<uuid 2>\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Phainon\", \"backend\": \"codex\", \"provider\": \"local\", \"session\": \"<uuid 4>\", \"name\": \"Phainon-codex@local-<uuid 4>\", \"where\": \"sessions/codex\"}\n{\"event\": \"called\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"epic\": \"epic.inner_a0e853.jsonl\"}\n{\"event\": \"returned\", \"at\": \"<time>\", \"flow\": \"inner\", \"epic\": \"epic.inner_a0e853.jsonl\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6> on 0-5-0-beta-1 (<root>/0.5.0-beta.1.git)\", \"head\": \"<hex 5>\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/manifest.json": {
+      "mode": "100644",
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        },
+        {
+         "agent": "judge",
+         "backend": "codex",
+         "effort": "",
+         "model": "g",
+         "name": "Phainon",
+         "provider": "",
+         "runs": "codex/g:auto"
+        }
+       ],
+       "artifacts": {
+        "carried": [],
+        "omitted": [],
+        "records": []
+       },
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "",
+         "logs": true,
+         "sha256": "",
+         "version": ""
+        },
+        "codex": {
+         "command": "codex",
+         "executable": "",
+         "logs": true,
+         "sha256": "",
+         "version": ""
+        }
+       },
+       "called": [
+        {
+         "began": "<time>",
+         "ended": "<time>",
+         "flow": "inner",
+         "how": "done",
+         "record": "epic.inner_a0e853.jsonl",
+         "task": "t",
+         "under": "epic.jsonl"
+        }
+       ],
+       "envs": [
+        "box=local//srv/somebody/project"
+       ],
+       "epic": "<stamp 6>",
+       "held": [
+        "resume.jsonl",
+        "epic.jsonl",
+        "epic.inner_a0e853.jsonl",
+        "profile.jsonl",
+        "traces/t.trace.json",
+        "sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl",
+        "sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl",
+        "sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl",
+        "sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl",
+        "manifest.json"
+       ],
+       "humanize": "0.0.0",
+       "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+       "made": "<time>",
+       "python": "<version>",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "ralph",
+        "how": "stopped",
+        "resumable": true,
+        "task": "use 中 at https://[redacted]@host/x\nand well"
+       },
+       "sessions": [
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "ralph",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@work-<uuid 2>",
+         "provider": "work",
+         "record": "epic.jsonl",
+         "session": "<uuid 2>"
+        },
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "ralph",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@local-<uuid 3>",
+         "provider": "local",
+         "record": "epic.jsonl",
+         "session": "<uuid 3>"
+        },
+        {
+         "agent": "Phainon",
+         "at": "<time>",
+         "backend": "codex",
+         "because": "nothing was logged here, or what was has since gone",
+         "flow": "ralph",
+         "logs": [],
+         "name": "Phainon-codex@local-<uuid 4>",
+         "provider": "local",
+         "record": "epic.jsonl",
+         "session": "<uuid 4>"
+        },
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "inner",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@work-<uuid 5>",
+         "provider": "work",
+         "record": "epic.inner_a0e853.jsonl",
+         "session": "<uuid 5>"
+        }
+       ],
+       "used": [
+        "box=local//srv/somebody/project"
+       ],
+       "workspace": {
+        "at": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while",
+        "head": "<hex 5>"
+       }
+      }
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/profile.jsonl": {
+      "mode": "100644",
+      "said": "{\"argv\": [\"x\"]}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/resume.jsonl": {
+      "mode": "100644",
+      "said": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"n\": 2}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"cwd\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\"}\n�\n{\"b\""
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"n\": 4}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "<host>/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/traces/t.trace.json": {
+      "mode": "100644",
+      "said": "{\"traceEvents\": []}"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>/epic.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"again\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"pid\": <int>, \"resumable\": true, \"ref\": \"ralph\", \"picked_up\": \"<stamp 6>\", \"spent_before\": 0.25, \"cost_accounting\": 4, \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 7>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>/manifest.json": {
+      "mode": "100644",
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        },
+        {
+         "agent": "judge",
+         "backend": "codex",
+         "effort": "",
+         "model": "g",
+         "name": "Phainon",
+         "provider": "",
+         "runs": "codex/g:auto"
+        }
+       ],
+       "artifacts": {
+        "carried": [],
+        "omitted": [],
+        "records": []
+       },
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "/srv/somebody/bin/claude",
+         "logs": true,
+         "sha256": "<hex 3>",
+         "version": "2.0.0 (Claude Code)"
+        },
+        "codex": {
+         "command": "codex",
+         "executable": "/srv/somebody/bin/codex",
+         "logs": true,
+         "sha256": "<hex 4>",
+         "version": "codex-cli 0.1"
+        }
+       },
+       "called": [],
+       "envs": [
+        "box=local//srv/somebody/project"
+       ],
+       "epic": "<stamp 4>",
+       "held": [
+        "resume.jsonl",
+        "epic.jsonl",
+        "manifest.json"
+       ],
+       "humanize": "0.5.0-beta.1",
+       "machine": "Linux-6.8.0-x86_64-with-glibc2.39",
+       "made": "<time>",
+       "python": "3.11.0",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "ralph",
+        "how": "done",
+        "resumable": true,
+        "task": "again"
+       },
+       "sessions": [],
+       "used": [
+        "box=local//srv/somebody/project"
+       ],
+       "workspace": {
+        "at": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while",
+        "head": "<hex 5>"
+       }
+      }
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>/resume.jsonl": {
+      "mode": "100644",
+      "said": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>/chat.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"say it\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"pid\": <int>, \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}], \"backup\": [\"own\"], \"permission\": \"read-only\", \"workdir\": \"/srv/somebody/project\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"NeiKos496-claude@local-<uuid 1>\", \"where\": \"sessions/claude\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>/manifest.json": {
+      "mode": "100644",
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        }
+       ],
+       "artifacts": {
+        "carried": [],
+        "omitted": [],
+        "records": []
+       },
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "/srv/somebody/bin/claude",
+         "logs": true,
+         "sha256": "<hex 3>",
+         "version": "2.0.0 (Claude Code)"
+        }
+       },
+       "called": [],
+       "envs": [],
+       "epic": "<stamp 5>",
+       "held": [
+        "chat.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl",
+        "manifest.json"
+       ],
+       "humanize": "0.5.0-beta.1",
+       "machine": "Linux-6.8.0-x86_64-with-glibc2.39",
+       "made": "<time>",
+       "python": "3.11.0",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "",
+        "how": "done",
+        "resumable": false,
+        "task": "say it"
+       },
+       "sessions": [
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@local-<uuid 1>",
+         "provider": "local",
+         "record": "chat.jsonl",
+         "session": "<uuid 1>"
+        }
+       ],
+       "used": [],
+       "workspace": {
+        "at": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while",
+        "head": "<hex 5>"
+       }
+      }
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>/sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"n\": 5}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>/sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/epic.inner_a0e853.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"resumable\": true, \"under\": \"epic.jsonl\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 5>\", \"name\": \"NeiKos496-claude@work-<uuid 5>\", \"where\": \"sessions/claude@work\", \"harness\": \"ssh@lab\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/epic.jsonl": {
+      "mode": "100644",
+      "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"use \\u4e2d at https://[redacted]@host/x\\nand well\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"pid\": <int>, \"resumable\": true, \"ref\": \"ralph\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 6>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 2>\", \"name\": \"NeiKos496-claude@work-<uuid 2>\", \"where\": \"sessions/claude@work\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 3>\", \"name\": \"NeiKos496-claude@local-<uuid 3>\", \"where\": \"/srv/somebody/home/.claude\", \"parent\": \"<uuid 2>\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Phainon\", \"backend\": \"codex\", \"provider\": \"local\", \"session\": \"<uuid 4>\", \"name\": \"Phainon-codex@local-<uuid 4>\", \"where\": \"sessions/codex\"}\n{\"event\": \"called\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"epic\": \"epic.inner_a0e853.jsonl\"}\n{\"event\": \"returned\", \"at\": \"<time>\", \"flow\": \"inner\", \"epic\": \"epic.inner_a0e853.jsonl\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/manifest.json": {
+      "mode": "100644",
+      "said": {
+       "agents": [
+        {
+         "agent": "builder",
+         "backend": "claude",
+         "effort": "high",
+         "model": "m",
+         "name": "NeiKos496",
+         "provider": "work",
+         "runs": "claude@work/m:high"
+        },
+        {
+         "agent": "judge",
+         "backend": "codex",
+         "effort": "",
+         "model": "g",
+         "name": "Phainon",
+         "provider": "",
+         "runs": "codex/g:auto"
+        }
+       ],
+       "artifacts": {
+        "carried": [],
+        "omitted": [],
+        "records": []
+       },
+       "backends": {
+        "claude": {
+         "command": "claude",
+         "executable": "/srv/somebody/bin/claude",
+         "logs": true,
+         "sha256": "<hex 3>",
+         "version": "2.0.0 (Claude Code)"
+        },
+        "codex": {
+         "command": "codex",
+         "executable": "/srv/somebody/bin/codex",
+         "logs": true,
+         "sha256": "<hex 4>",
+         "version": "codex-cli 0.1"
+        }
+       },
+       "called": [
+        {
+         "began": "<time>",
+         "ended": "<time>",
+         "flow": "inner",
+         "how": "done",
+         "record": "epic.inner_a0e853.jsonl",
+         "task": "t",
+         "under": "epic.jsonl"
+        }
+       ],
+       "envs": [
+        "box=local//srv/somebody/project"
+       ],
+       "epic": "<stamp 6>",
+       "held": [
+        "resume.jsonl",
+        "epic.jsonl",
+        "epic.inner_a0e853.jsonl",
+        "profile.jsonl",
+        "traces/t.trace.json",
+        "sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl",
+        "sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl",
+        "sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl",
+        "sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl",
+        "sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl",
+        "manifest.json"
+       ],
+       "humanize": "0.5.0-beta.1",
+       "machine": "Linux-6.8.0-x86_64-with-glibc2.39",
+       "made": "<time>",
+       "python": "3.11.0",
+       "redacted": [
+        "every account's own variables, by value, less what the run says it ran",
+        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+        "whatever is signed into a URL, as a user, a password or a query",
+        "anything a log named as a token, a secret, a key or a password"
+       ],
+       "run": {
+        "began": "<time>",
+        "ended": "<time>",
+        "flow": "ralph",
+        "how": "stopped",
+        "resumable": true,
+        "task": "use 中 at https://[redacted]@host/x\nand well"
+       },
+       "sessions": [
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "ralph",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@work-<uuid 2>",
+         "provider": "work",
+         "record": "epic.jsonl",
+         "session": "<uuid 2>"
+        },
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "ralph",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@local-<uuid 3>",
+         "provider": "local",
+         "record": "epic.jsonl",
+         "session": "<uuid 3>"
+        },
+        {
+         "agent": "Phainon",
+         "at": "<time>",
+         "backend": "codex",
+         "because": "nothing was logged here, or what was has since gone",
+         "flow": "ralph",
+         "logs": [],
+         "name": "Phainon-codex@local-<uuid 4>",
+         "provider": "local",
+         "record": "epic.jsonl",
+         "session": "<uuid 4>"
+        },
+        {
+         "agent": "NeiKos496",
+         "at": "<time>",
+         "backend": "claude",
+         "flow": "inner",
+         "logs": [
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl",
+          "projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl"
+         ],
+         "name": "NeiKos496-claude@work-<uuid 5>",
+         "provider": "work",
+         "record": "epic.inner_a0e853.jsonl",
+         "session": "<uuid 5>"
+        }
+       ],
+       "used": [
+        "box=local//srv/somebody/project"
+       ],
+       "workspace": {
+        "at": "/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while",
+        "head": "<hex 5>"
+       }
+      }
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/profile.jsonl": {
+      "mode": "100644",
+      "said": "{\"argv\": [\"x\"]}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/resume.jsonl": {
+      "mode": "100644",
+      "said": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"n\": 2}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"cwd\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\"}\n�\n{\"b\""
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\", \"n\": 4}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl": {
+      "mode": "100644",
+      "said": "{\"type\": \"user\"}\n"
+     },
+     "elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/traces/t.trace.json": {
+      "mode": "100644",
+      "said": "{\"traceEvents\": []}"
+     }
+    }
+   }
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[[backup.targets]]\nname = \"0-4-5\"\nurl = \"<root>/0.4.5.git\"\n[[backup.targets]]\nname = \"0-5-0-beta-1\"\nurl = \"<root>/0.5.0-beta.1.git\"\n"
+  },
+  "data/hmz/chats/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>/chat.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"say it\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}], \"backup\": [\"own\"], \"permission\": \"read-only\", \"workdir\": \"/srv/somebody/project\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"NeiKos496-claude@local-<uuid 1>\", \"where\": \"sessions/claude\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2> on 0-4-5 (<root>/0.4.5.git)\", \"head\": \"<hex 2>\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"0-4-5\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
+  },
+  "data/hmz/chats/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.4.5\",\n  \"made\": \"<time>\",\n  \"python\": \"3.11.0\",\n  \"machine\": \"Linux-6.8.0-x86_64-with-glibc2.39\",\n  \"epic\": \"<stamp 2>\",\n  \"run\": {\n    \"flow\": \"\",\n    \"task\": \"say it\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\",\n    \"head\": \"<hex 2>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [\n    {\n      \"name\": \"NeiKos496-claude@local-<uuid 1>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 1>\",\n      \"flow\": \"\",\n      \"record\": \"chat.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl\"\n      ]\n    }\n  ],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"/srv/somebody/bin/claude\",\n      \"version\": \"2.0.0 (Claude Code)\",\n      \"sha256\": \"<hex 3>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"chat.jsonl\",\n    \"sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl\",\n    \"sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ]\n}"
+  },
+  "data/hmz/chats/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>/sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"n\": 5}\n"
+  },
+  "data/hmz/chats/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 2>/sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/chats/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>/chat.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"say it\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"pid\": <int>, \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}], \"backup\": [\"own\"], \"permission\": \"read-only\", \"workdir\": \"/srv/somebody/project\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"NeiKos496-claude@local-<uuid 1>\", \"where\": \"sessions/claude\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5> on 0-5-0-beta-1 (<root>/0.5.0-beta.1.git)\", \"head\": \"<hex 5>\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"0-5-0-beta-1\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
+  },
+  "data/hmz/chats/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.5.0-beta.1\",\n  \"made\": \"<time>\",\n  \"python\": \"3.11.0\",\n  \"machine\": \"Linux-6.8.0-x86_64-with-glibc2.39\",\n  \"epic\": \"<stamp 5>\",\n  \"run\": {\n    \"flow\": \"\",\n    \"task\": \"say it\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\",\n    \"head\": \"<hex 5>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [\n    {\n      \"name\": \"NeiKos496-claude@local-<uuid 1>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 1>\",\n      \"flow\": \"\",\n      \"record\": \"chat.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl\"\n      ]\n    }\n  ],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"/srv/somebody/bin/claude\",\n      \"version\": \"2.0.0 (Claude Code)\",\n      \"sha256\": \"<hex 3>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"chat.jsonl\",\n    \"sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl\",\n    \"sessions/NeiKos496-claude@local-<uuid 1>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  },
+  "data/hmz/chats/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>/sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"n\": 5}\n"
+  },
+  "data/hmz/chats/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 5>/sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 1>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/.picking": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"again\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"resumable\": true, \"ref\": \"ralph\", \"picked_up\": \"<stamp 3>\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1> on 0-4-5 (<root>/0.4.5.git)\", \"head\": \"<hex 2>\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"0-4-5\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.4.5\",\n  \"made\": \"<time>\",\n  \"python\": \"3.11.0\",\n  \"machine\": \"Linux-6.8.0-x86_64-with-glibc2.39\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"again\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\",\n    \"head\": \"<hex 2>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    },\n    {\n      \"agent\": \"judge\",\n      \"name\": \"Phainon\",\n      \"backend\": \"codex\",\n      \"model\": \"g\",\n      \"effort\": \"\",\n      \"provider\": \"\",\n      \"runs\": \"codex/g:auto\"\n    }\n  ],\n  \"envs\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"used\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"/srv/somebody/bin/claude\",\n      \"version\": \"2.0.0 (Claude Code)\",\n      \"sha256\": \"<hex 3>\",\n      \"logs\": true\n    },\n    \"codex\": {\n      \"command\": \"codex\",\n      \"executable\": \"/srv/somebody/bin/codex\",\n      \"version\": \"codex-cli 0.1\",\n      \"sha256\": \"<hex 4>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"resume.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ]\n}"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 1>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/epic.inner_fb0064.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"resumable\": true, \"under\": \"epic.jsonl\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 5>\", \"name\": \"NeiKos496-claude@work-<uuid 5>\", \"where\": \"sessions/claude@work\", \"harness\": \"ssh@lab\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"use \\u4e2d at https://[redacted]@host/x\\nand well\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"resumable\": true, \"ref\": \"ralph\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 2>\", \"name\": \"NeiKos496-claude@work-<uuid 2>\", \"where\": \"sessions/claude@work\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 3>\", \"name\": \"NeiKos496-claude@local-<uuid 3>\", \"where\": \"sessions/claude\", \"parent\": \"<uuid 2>\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Phainon\", \"backend\": \"codex\", \"provider\": \"local\", \"session\": \"<uuid 4>\", \"name\": \"Phainon-codex@local-<uuid 4>\", \"where\": \"sessions/codex\"}\n{\"event\": \"called\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"epic\": \"epic.inner_fb0064.jsonl\"}\n{\"event\": \"returned\", \"at\": \"<time>\", \"flow\": \"inner\", \"epic\": \"epic.inner_fb0064.jsonl\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3> on 0-4-5 (<root>/0.4.5.git)\", \"head\": \"<hex 2>\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"0-4-5\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.4.5\",\n  \"made\": \"<time>\",\n  \"python\": \"3.11.0\",\n  \"machine\": \"Linux-6.8.0-x86_64-with-glibc2.39\",\n  \"epic\": \"<stamp 3>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"use 中 at https://[redacted]@host/x\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"stopped\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\",\n    \"head\": \"<hex 2>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    },\n    {\n      \"agent\": \"judge\",\n      \"name\": \"Phainon\",\n      \"backend\": \"codex\",\n      \"model\": \"g\",\n      \"effort\": \"\",\n      \"provider\": \"\",\n      \"runs\": \"codex/g:auto\"\n    }\n  ],\n  \"envs\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"used\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"called\": [\n    {\n      \"flow\": \"inner\",\n      \"task\": \"t\",\n      \"record\": \"epic.inner_fb0064.jsonl\",\n      \"under\": \"epic.jsonl\",\n      \"began\": \"<time>\",\n      \"ended\": \"<time>\",\n      \"how\": \"done\"\n    }\n  ],\n  \"sessions\": [\n    {\n      \"name\": \"NeiKos496-claude@work-<uuid 2>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"work\",\n      \"session\": \"<uuid 2>\",\n      \"flow\": \"ralph\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl\"\n      ]\n    },\n    {\n      \"name\": \"NeiKos496-claude@local-<uuid 3>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 3>\",\n      \"flow\": \"ralph\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl\"\n      ]\n    },\n    {\n      \"name\": \"Phainon-codex@local-<uuid 4>\",\n      \"agent\": \"Phainon\",\n      \"backend\": \"codex\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 4>\",\n      \"flow\": \"ralph\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [],\n      \"because\": \"nothing was logged here, or what was has since gone\"\n    },\n    {\n      \"name\": \"NeiKos496-claude@work-<uuid 5>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"work\",\n      \"session\": \"<uuid 5>\",\n      \"flow\": \"inner\",\n      \"record\": \"epic.inner_fb0064.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl\"\n      ]\n    }\n  ],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"/srv/somebody/bin/claude\",\n      \"version\": \"2.0.0 (Claude Code)\",\n      \"sha256\": \"<hex 3>\",\n      \"logs\": true\n    },\n    \"codex\": {\n      \"command\": \"codex\",\n      \"executable\": \"/srv/somebody/bin/codex\",\n      \"version\": \"codex-cli 0.1\",\n      \"sha256\": \"<hex 4>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"epic.inner_fb0064.jsonl\",\n    \"resume.jsonl\",\n    \"profile.jsonl\",\n    \"traces/t.trace.json\",\n    \"sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl\",\n    \"sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl\",\n    \"sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl\",\n    \"sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl\",\n    \"sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl\",\n    \"sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ]\n}"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/profile.jsonl": {
+   "mode": "0o644",
+   "text": "{\"argv\": [\"x\"]}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"n\": 2}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"cwd\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\"}\n�\n{\"b\""
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"n\": 4}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 3>/traces/t.trace.json": {
+   "mode": "0o644",
+   "text": "{\"traceEvents\": []}"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"again\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"pid\": <int>, \"resumable\": true, \"ref\": \"ralph\", \"picked_up\": \"<stamp 6>\", \"spent_before\": 0.25, \"cost_accounting\": 4, \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 7>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4> on 0-5-0-beta-1 (<root>/0.5.0-beta.1.git)\", \"head\": \"<hex 5>\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"0-5-0-beta-1\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.5.0-beta.1\",\n  \"made\": \"<time>\",\n  \"python\": \"3.11.0\",\n  \"machine\": \"Linux-6.8.0-x86_64-with-glibc2.39\",\n  \"epic\": \"<stamp 4>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"again\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\",\n    \"head\": \"<hex 5>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    },\n    {\n      \"agent\": \"judge\",\n      \"name\": \"Phainon\",\n      \"backend\": \"codex\",\n      \"model\": \"g\",\n      \"effort\": \"\",\n      \"provider\": \"\",\n      \"runs\": \"codex/g:auto\"\n    }\n  ],\n  \"envs\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"used\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"/srv/somebody/bin/claude\",\n      \"version\": \"2.0.0 (Claude Code)\",\n      \"sha256\": \"<hex 3>\",\n      \"logs\": true\n    },\n    \"codex\": {\n      \"command\": \"codex\",\n      \"executable\": \"/srv/somebody/bin/codex\",\n      \"version\": \"codex-cli 0.1\",\n      \"sha256\": \"<hex 4>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 4>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/epic.inner_a0e853.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"resumable\": true, \"under\": \"epic.jsonl\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 5>\", \"name\": \"NeiKos496-claude@work-<uuid 5>\", \"where\": \"sessions/claude@work\", \"harness\": \"ssh@lab\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"use \\u4e2d at https://[redacted]@host/x\\nand well\", \"workspace\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\", \"pid\": <int>, \"resumable\": true, \"ref\": \"ralph\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\", \"name\": \"NeiKos496\"}, {\"agent\": \"judge\", \"backend\": \"codex\", \"model\": \"g\", \"effort\": \"\", \"provider\": \"\", \"name\": \"Phainon\"}], \"envs\": [\"box=local//srv/somebody/project\"], \"params\": {\"n\": 3}, \"budget\": {\"cost\": 5.0}, \"backup\": [\"own\"], \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 6>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"<uuid 2>\", \"name\": \"NeiKos496-claude@work-<uuid 2>\", \"where\": \"sessions/claude@work\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"NeiKos496\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 3>\", \"name\": \"NeiKos496-claude@local-<uuid 3>\", \"where\": \"sessions/claude\", \"parent\": \"<uuid 2>\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Phainon\", \"backend\": \"codex\", \"provider\": \"local\", \"session\": \"<uuid 4>\", \"name\": \"Phainon-codex@local-<uuid 4>\", \"where\": \"sessions/codex\"}\n{\"event\": \"called\", \"at\": \"<time>\", \"flow\": \"inner\", \"task\": \"t\", \"epic\": \"epic.inner_a0e853.jsonl\"}\n{\"event\": \"returned\", \"at\": \"<time>\", \"flow\": \"inner\", \"epic\": \"epic.inner_a0e853.jsonl\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"elsewhere/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6> on 0-5-0-beta-1 (<root>/0.5.0-beta.1.git)\", \"head\": \"<hex 5>\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"0-5-0-beta-1\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.5.0-beta.1\",\n  \"made\": \"<time>\",\n  \"python\": \"3.11.0\",\n  \"machine\": \"Linux-6.8.0-x86_64-with-glibc2.39\",\n  \"epic\": \"<stamp 6>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"use 中 at https://[redacted]@host/x\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"stopped\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\",\n    \"head\": \"<hex 5>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    },\n    {\n      \"agent\": \"judge\",\n      \"name\": \"Phainon\",\n      \"backend\": \"codex\",\n      \"model\": \"g\",\n      \"effort\": \"\",\n      \"provider\": \"\",\n      \"runs\": \"codex/g:auto\"\n    }\n  ],\n  \"envs\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"used\": [\n    \"box=local//srv/somebody/project\"\n  ],\n  \"called\": [\n    {\n      \"flow\": \"inner\",\n      \"task\": \"t\",\n      \"record\": \"epic.inner_a0e853.jsonl\",\n      \"under\": \"epic.jsonl\",\n      \"began\": \"<time>\",\n      \"ended\": \"<time>\",\n      \"how\": \"done\"\n    }\n  ],\n  \"sessions\": [\n    {\n      \"name\": \"NeiKos496-claude@work-<uuid 2>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"work\",\n      \"session\": \"<uuid 2>\",\n      \"flow\": \"ralph\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl\"\n      ]\n    },\n    {\n      \"name\": \"NeiKos496-claude@local-<uuid 3>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 3>\",\n      \"flow\": \"ralph\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl\"\n      ]\n    },\n    {\n      \"name\": \"Phainon-codex@local-<uuid 4>\",\n      \"agent\": \"Phainon\",\n      \"backend\": \"codex\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 4>\",\n      \"flow\": \"ralph\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [],\n      \"because\": \"nothing was logged here, or what was has since gone\"\n    },\n    {\n      \"name\": \"NeiKos496-claude@work-<uuid 5>\",\n      \"agent\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"provider\": \"work\",\n      \"session\": \"<uuid 5>\",\n      \"flow\": \"inner\",\n      \"record\": \"epic.inner_a0e853.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl\",\n        \"projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl\"\n      ]\n    }\n  ],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"/srv/somebody/bin/claude\",\n      \"version\": \"2.0.0 (Claude Code)\",\n      \"sha256\": \"<hex 3>\",\n      \"logs\": true\n    },\n    \"codex\": {\n      \"command\": \"codex\",\n      \"executable\": \"/srv/somebody/bin/codex\",\n      \"version\": \"codex-cli 0.1\",\n      \"sha256\": \"<hex 4>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"epic.inner_a0e853.jsonl\",\n    \"profile.jsonl\",\n    \"traces/t.trace.json\",\n    \"sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl\",\n    \"sessions/NeiKos496-claude@work-<uuid 2>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl\",\n    \"sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl\",\n    \"sessions/NeiKos496-claude@local-<uuid 3>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl\",\n    \"sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl\",\n    \"sessions/NeiKos496-claude@work-<uuid 5>/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/profile.jsonl": {
+   "mode": "0o644",
+   "text": "{\"argv\": [\"x\"]}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"ralph\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"k\",\"value\":\"\\u4e2d\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"n\": 2}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/claude/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 3>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"cwd\": \"/srv/somebody/project/a deeper/directory-than-most-with-a-name-that-goes-on-for-a-while\"}\n�\n{\"b\""
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 2>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"n\": 4}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/sessions/claude@work/projects/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<uuid 5>/subagents/agent-a1.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\"}\n"
+  },
+  "data/hmz/epics/-srv-somebody-project-a-deeper-directory-than-most-with-a-name-that-goes-on-for-a-while/<stamp 6>/traces/t.trace.json": {
+   "mode": "0o644",
+   "text": "{\"traceEvents\": []}"
+  }
+ },
+ "told": []
+}

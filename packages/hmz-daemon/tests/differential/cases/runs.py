@@ -287,6 +287,9 @@ def bundled(on: Side) -> None:
         on.says(
             "bundle", {"files": found, "named": said["filename"], "type": said["type"]}
         )
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            members = [[one.name, one.type.decode()] for one in tar]
+        on.says("in order", members)
         on.says(
             "told as written", said["manifest"] == found[f"{ONE}/manifest.json"]["said"]
         )
@@ -305,19 +308,21 @@ def crossed(on: Side) -> None:
         archive = fetched(client, said["handle"])
         workspace = str(other.project)
     # Where it ran is a directory of the other's home, put as this one's.
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        members = {one.name: tar.extractfile(one).read() for one in tar.getmembers()}  # type: ignore[union-attr]
-    members = {
-        name: said.replace(workspace.encode(), str(on.project).encode())
-        for name, said in members.items()
-    }
     at = on.root / f"{ONE}.hmzepic"
-    at.write_bytes(packed(members))
+    at.write_bytes(moved(archive, workspace, on))
     client = on.start()
     client.call("runs.import", path=str(at))
     client.call("runs.get", name=ONE)
     client.call("runs.artifacts", name=ONE)
     client.call("runs.import", path=str(at))
+
+
+def moved(archive: bytes, workspace: str, on: Side) -> bytes:
+    """A bundle of an epic of another workspace, as if that had been the case's project."""
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        members = {one.name: tar.extractfile(one).read() for one in tar.getmembers()}  # type: ignore[union-attr]
+    here = str(on.project).encode()
+    return packed({k: v.replace(workspace.encode(), here) for k, v in members.items()})
 
 
 def packed(members: dict[str, bytes], *also: tuple[tarfile.TarInfo, bytes]) -> bytes:
