@@ -577,6 +577,11 @@ async fn a_discard_removes_nothing_it_does_not_name_and_says_what_it_leaves() {
     let no = client.refused("env.git.discard", paths).await;
     assert!(no.contains("new/theirs/"), "{no}");
     assert_eq!(holds("new/theirs/file"), "theirs\n");
+    // Named beside a file in it, git would say nothing of it.
+    let paths = json!({"paths": ["new/theirs", "new/theirs/file"]});
+    let no = client.refused("env.git.discard", paths).await;
+    assert!(no.contains("new/theirs/"), "{no}");
+    assert_eq!(holds("new/theirs/file"), "theirs\n");
     assert!(!work.join("new/file").exists());
     // What it did is told all the same.
     client

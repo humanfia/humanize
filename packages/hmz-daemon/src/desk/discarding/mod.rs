@@ -35,9 +35,12 @@ impl Named {
             .map(Self)
     }
 
-    /// As git takes them.
+    /// As git takes them, but for those in a directory that is named: told of a repository and of a
+    /// file in it, git says nothing of the repository.
     fn args(&self) -> Vec<&str> {
-        self.0.iter().map(|one| as_said(one)).collect()
+        let is_whole = |one: &&String| !ways(one).skip(1).any(|above| self.0.contains(above));
+        let whole = self.0.iter().filter(is_whole);
+        whole.map(|one| as_said(one)).collect()
     }
 
     /// The names a path has that are among these: its own, and those of the directories it is in.
