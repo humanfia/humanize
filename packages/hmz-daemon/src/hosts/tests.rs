@@ -580,3 +580,57 @@ print('killed', flush=True)
     unsafe { libc::killpg(pid, libc::SIGKILL) };
     assert_eq!(killed.unwrap().unwrap().unwrap(), "killed");
 }
+
+/// A runner that keeps how much its client had been sent as it was told to close.
+struct Closing {
+    client: OnceLock<Arc<Session>>,
+    sent: mpsc::UnboundedSender<u64>,
+}
+
+impl Serve for Closing {
+    fn serve(&self, call: Call) {
+        if call.method == "close" {
+            let client = self.client.get().unwrap().peer().unwrap();
+            let _ = self.sent.send(client.traffic().0);
+        } else {
+            call.answer(json!({}));
+        }
+    }
+}
+
+/// REQ-DAEMON-026: `hosts.stop` answers first, and then the host closes: once for one `idem`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn req_daemon_026_a_stop_is_answered_before_the_host_closes() {
+    let daemon = Daemon::new();
+    let (session, client, _told) = daemon.session(None);
+    let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+    client.call("session.hello", hello).await.unwrap();
+    for round in 0..100 {
+        let slot = format!("exec:{round:02x}");
+        let (near, far) = tokio::io::duplex(1 << 20);
+        let near = tokio::io::split(near);
+        let admitted = Sessions::admit(&daemon.app, near, Carried::local(), || true).unwrap();
+        let (sent, mut closing) = mpsc::unbounded_channel();
+        let runner = Closing {
+            client: OnceLock::from(session.clone()),
+            sent,
+        };
+        let (from, to) = tokio::io::split(far);
+        let link = Peer::new(from, to, PeerConfig::SESSION, Arc::new(runner));
+        let said = json!({
+            "workspace": "/work", "slot": slot, "pid": 1, "started": "", "protocol": "4.16.0",
+            "version": "9999.0",
+        });
+        daemon.hosts().hello(&admitted, &said).unwrap();
+        let before = session.peer().unwrap().traffic().0;
+        let at = json!({"workspace": "/work", "slot": slot, "idem": format!("stop-{round}")});
+        let first = client.call("hosts.stop", at.clone()).await;
+        assert_eq!(first.unwrap(), json!({}));
+        let as_it_closed = closing.recv().await.unwrap();
+        assert!(as_it_closed > before, "round {round}");
+        assert_eq!(client.call("hosts.stop", at).await.unwrap(), json!({}));
+        tokio::task::yield_now().await;
+        assert!(closing.try_recv().is_err(), "it is closed once");
+        link.close();
+    }
+}

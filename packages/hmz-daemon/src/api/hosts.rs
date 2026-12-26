@@ -94,6 +94,10 @@ async fn detach(ask: Ask) -> RpcResult {
 }
 
 async fn stop(ask: Ask) -> RpcResult {
-    held(&ask)?.stop();
+    let held = held(&ask)?;
+    tokio::spawn(async move {
+        ask.answered.cancelled().await;
+        held.stop();
+    });
     Ok(json!({}))
 }
