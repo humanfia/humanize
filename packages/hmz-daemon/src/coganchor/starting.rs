@@ -16,7 +16,7 @@ use tokio::time::Instant;
 use super::{failure, program};
 use crate::hosts::running;
 use crate::lifecycle::logs;
-use crate::places::{Places, ensure_private_dir};
+use crate::places::{Places, ensure_own_dir};
 use crate::seam::Failure;
 use crate::store::settings::read_settings_json;
 
@@ -85,7 +85,7 @@ async fn starts(places: &Places) -> Result<(), Failure> {
     let program = found.map_err(|why| failed(why.to_string()))?;
     let program = program.map_err(failed)?;
 
-    ensure_private_dir(&places.machine).map_err(|why| failed(why.to_string()))?;
+    ensure_own_dir(&places.machine).map_err(|why| failed(why.to_string()))?;
     let log = places.machine.join("daemon.log");
     let mut opening = fs::OpenOptions::new();
     let opened = opening.create(true).append(true).mode(0o600).open(&log);

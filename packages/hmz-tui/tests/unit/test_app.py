@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -162,6 +163,27 @@ def test_it_is_drawn_in_humanfias_colours_unless_asked_otherwise(
         monkeypatch.setenv(name, value)
 
     assert Humanize().theme == theme
+
+
+@pytest.mark.parametrize(
+    ("chosen", "theme"), [("", "terminal"), ("nord", "nord"), ("gone", "terminal")]
+)
+def test_no_color_asked_for_draws_as_the_variable_does_and_does_not_set_it(
+    opened: _Opened, monkeypatch: pytest.MonkeyPatch, chosen: str, theme: str
+) -> None:
+    def drawn(app: Humanize) -> tuple[object, ...]:
+        filters = [type(one) for one in app.get_line_filters()]
+        return app.theme, app.no_color, filters, app.error_console.no_color
+
+    monkeypatch.setenv("TEXTUAL_THEME", chosen)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    coloured = drawn(Humanize())
+    asked = drawn(Humanize(no_color=True))
+    assert "NO_COLOR" not in os.environ
+    monkeypatch.setenv("NO_COLOR", "1")
+
+    assert asked == drawn(Humanize()) == drawn(Humanize(no_color=True)) != coloured
+    assert asked[0] == theme
 
 
 @pytest.mark.parametrize(

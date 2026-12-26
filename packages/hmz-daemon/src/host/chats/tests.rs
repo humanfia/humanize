@@ -82,7 +82,7 @@ impl Had {
     ) -> Self {
         let root = tempfile::tempdir().unwrap();
         let places = Places::under(root.path());
-        places.ensure_dirs().unwrap();
+        std::fs::create_dir_all(&places.config).unwrap();
         std::fs::write(places.settings_toml(), "chat.titles = false\n").unwrap();
         installs(&places, "talker");
         let owner = Owner {
