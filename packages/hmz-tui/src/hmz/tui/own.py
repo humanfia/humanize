@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from textual.app import App
 
 __all__ = [
+    "OPTION",
     "OVERRIDES",
     "Kept",
     "hears_focus",
@@ -45,6 +46,9 @@ __all__ = [
 
 #: The variables that say how the interface looks before anything kept does, first first.
 OVERRIDES: Final = ("TEXTUAL_THEME", "NO_COLOR")
+
+#: The option of `hmz tui` that decides as the second of them does.
+OPTION: Final = "--no-color"
 
 #: The variables a system's language is read from, the one that overrides the rest first.
 _LOCALE: Final = ("LC_ALL", "LC_MESSAGES", "LANG")
@@ -166,19 +170,28 @@ def keep(
     return _known
 
 
-def overridden(environ: Mapping[str, str], available: Mapping[str, object]) -> str:
-    """Which variable says how the interface looks, whatever is kept.
+def overridden(
+    environ: Mapping[str, str],
+    available: Mapping[str, object],
+    *,
+    no_color: bool = False,
+) -> str:
+    """Which variable or option says how the interface looks, whatever is kept.
 
     Args:
       environ: The process environment.
       available: Every theme there is, by name.
+      no_color: Whether `--no-color` was on the command line.
 
     Returns:
-      `TEXTUAL_THEME` where it names a theme there is, `NO_COLOR` where that is set, the
-      first of the two that holds, or "" where what is kept decides.
+      `TEXTUAL_THEME` where it names a theme there is, `--no-color` where it was given,
+      `NO_COLOR` where that is set, the first of them that holds, or "" where what is kept
+      decides.
     """
     if environ.get("TEXTUAL_THEME", "") in available:
         return "TEXTUAL_THEME"
+    if no_color:
+        return OPTION
     return "NO_COLOR" if environ.get("NO_COLOR") else ""
 
 

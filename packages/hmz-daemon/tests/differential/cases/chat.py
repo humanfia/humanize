@@ -219,10 +219,20 @@ def kept(on: Side) -> None:
     client.call("chat.list", workspace=where)
 
 
+#: What a backup nowhere is refused with.
+UNTARGETED = (
+    "REQ-DAEMON-037: 409 where no target is set, whichever is named, where Python has 400 for "
+    "the name"
+)
+
+
 @case(
     differs={
-        r"/calls/34/error/(code|message)": "409 where no target is set, whichever is named "
-        "(REQ-DAEMON-037), where Python has 400 for the name"
+        "/calls/34/error/code": (UNTARGETED, "409"),
+        "/calls/34/error/message": (
+            UNTARGETED,
+            r"There is no backup target: add one in Settings\.",
+        ),
     }
 )
 def refused(on: Side) -> None:
@@ -487,11 +497,19 @@ def titled(on: Side) -> None:
     settings = on.config / "hmz/settings.toml"
     settings.write_text(settings.read_text().replace("titles = false", "titles = true"))
     said = "def answer(said):\n"
-    title = '    if said.startswith("Title this conversation"):\n        return "A title."\n'
+    # Asked beside the chat's own conversation, in no order between them: given once that is open.
+    title = """    if said.startswith("Title this conversation"):
+        import time
+
+        while not pathlib.Path(__file__).with_name("opened").exists():
+            time.sleep(0.02)
+        return "A title."
+"""
     on.program("claude", talker().replace(said, said + title, 1))
     client = on.start()
     where = str(on.project)
     at = had(on, client)
+    (on.bin / "opened").touch()
     listed = {"workspace": where}
 
     def named() -> bool:

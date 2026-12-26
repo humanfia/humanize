@@ -103,6 +103,24 @@ fn a_flow_held_has_one_version_and_a_ref_its_tags() {
     assert_eq!(keys, ["one", "two"]);
 }
 
+/// The tags of one of several are told by the name of its own directory, however deep that is.
+#[test]
+fn a_flow_deep_in_a_repository_of_several_has_its_own_tags() {
+    let held = Fixture::new();
+    let theirs = held.theirs();
+    let (flows, _) = tagged(&held, "srv/flows", &["x-v1.0.0", "y-v2.0.0"]);
+    for (within, id) in [("flows/x", "x"), ("", "whole")] {
+        flow(&flows.0.join(within), id);
+        let url = format!("git+{}#{within}", flows.url());
+        let url = url.trim_end_matches('#');
+        refers(&theirs.join(id), url, "flow");
+    }
+    flows.commit();
+    assert_eq!(versions(&listed(&held, "x")), ["x-v1.0.0"]);
+    let whole = index(&held).flows.into_iter().find(|one| one.id != "x");
+    assert_eq!(versions(&whole.unwrap()), ["x-v1.0.0", "y-v2.0.0"]);
+}
+
 #[test]
 fn a_repository_is_asked_for_its_tags_once_a_fetch() {
     let held = Fixture::new();
@@ -230,6 +248,7 @@ fn a_flow_held_is_installed_with_its_record() {
             url,
             path: "flows/deep/inner".into(),
             skills: Default::default(),
+            stale: Vec::new(),
         }
     );
     assert_eq!(done.called(), "@theirs/inner");
@@ -366,6 +385,7 @@ fn installs(held: &Fixture, id: &str, url: &str, commit: &str) -> (PathBuf, Inst
         url: url.into(),
         path: String::new(),
         skills: Default::default(),
+        stale: Vec::new(),
     };
     fs::write(at.join(RECORD), serde_json::to_vec(&record).unwrap()).unwrap();
     (at, record)

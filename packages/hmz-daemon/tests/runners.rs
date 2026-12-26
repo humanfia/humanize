@@ -889,9 +889,30 @@ fn req_daemon_025_a_host_that_does_not_answer() {
     assert_eq!(status["pid"], json!(std::process::id()));
     assert_eq!(status["attached"], json!(0));
     assert_eq!(status["state"], Value::Null);
+    // What the daemon knows of it is said all the same.
+    let known = json!({
+        "workspace": home.workspace(), "started": "2026-01-02T03:04:05Z", "kind": "host",
+        "protocol": PROTOCOL, "slot": "", "flows": [], "calls": [], "pending": [], "clients": [],
+    });
+    for (key, one) in known.as_object().unwrap() {
+        assert_eq!(status[key], *one, "{key}: {status}");
+    }
     assert_eq!(detached["error"]["code"], json!(-32603), "{detached}");
     assert_eq!(running["result"], json!({"running": []}));
     runner.hangs_up();
+}
+
+/// openrpc.json `Slot`: a bare `chat:` is a new conversation's, where one may be made, and no host
+/// there is.
+#[test]
+fn a_new_conversation_is_no_host_there_is() {
+    let home = Home::new();
+    for method in ["hosts.status", "hosts.detach", "hosts.stop"] {
+        let at = json!({"workspace": home.workspace(), "slot": "chat:"});
+        let no = home.client().call(method, at);
+        let why = json!({"code": 400, "message": "chat: is not a slot."});
+        assert_eq!(no["error"], why, "{method}");
+    }
 }
 
 /// REQ-DAEMON-026: the clients of a killed runner are told, and its host is no longer held.
@@ -1081,15 +1102,28 @@ fn req_daemon_019_a_start_taken_is_not_reserved() {
     let at = home.records().pop().unwrap();
     let mut record: Map<String, Value> =
         serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
-    for data in [json!("/another/store"), json!("relative"), Value::Null] {
+    let mut says = |data: Value| {
         record.insert("data".into(), data);
-        std::fs::write(&at, Value::Object(record.clone()).to_string()).unwrap();
+        Value::Object(record.clone()).to_string()
+    };
+    for written in [
+        says(json!("/another/store")),
+        says(json!("relative")),
+        says(Value::Null),
+        "not a record".to_owned(),
+    ] {
+        std::fs::write(&at, written).unwrap();
         refused(
             &client.call("epic.attach", said("", "attempt-last")),
             409,
             another,
         );
     }
+    // This store is this store, whichever way there it is said by.
+    let spelt = home.env.tmp.path().join("spelt");
+    std::os::unix::fs::symlink(home.env.data.join("hmz"), &spelt).unwrap();
+    std::fs::write(&at, says(json!(spelt))).unwrap();
+    client.does("epic.attach", said("", "attempt-last"));
 }
 
 /// REQ-DAEMON-019: a start is handed to its host under the name its frontend reserved, by its
@@ -1303,7 +1337,9 @@ fn req_daemon_019_figures_are_told_who_asked() {
 }
 
 /// REQ-DAEMON-025: a daemon whose program was replaced, as an upgrade does, goes on starting
-/// runners, which are of its own release.
+/// runners, which are of its own release. On Linux alone what runs can be started again once no
+/// path leads to it: a Mac starts what stands in its place.
+#[cfg(target_os = "linux")]
 #[test]
 fn req_daemon_025_a_replaced_program_starts_runners() {
     let env = IsolatedEnv::new();
@@ -1328,7 +1364,6 @@ fn req_daemon_025_a_replaced_program_starts_runners() {
 
 /// REQ-DAEMON-025: a runner is told the temporary directory its daemon found, where others look
 /// for this machine's files.
-#[cfg(target_os = "linux")]
 #[test]
 fn req_daemon_025_a_runner_has_the_temporary_directory_of_its_daemon() {
     let env = IsolatedEnv::new();
@@ -1340,9 +1375,9 @@ fn req_daemon_025_a_runner_has_the_temporary_directory_of_its_daemon() {
     let home = Home { daemon, env };
     let given = json!({"workspace": home.workspace(), "slot": ""});
     let pid = home.client().does("hosts.open", given)["pid"].clone();
-    let environ = std::fs::read_to_string(format!("/proc/{pid}/environ")).unwrap();
-    let said = environ.split('\0').find(|one| one.starts_with("TMPDIR="));
-    assert_eq!(said, Some(&*format!("TMPDIR={}", temporary.display())));
+    let environ = common::processes::environ(pid.as_i64().unwrap() as i32);
+    let said = environ.iter().find(|one| one.starts_with("TMPDIR="));
+    assert_eq!(said, Some(&format!("TMPDIR={}", temporary.display())));
 }
 
 /// What figures say was spent on each of `models` models, once they say so: of a run whose one

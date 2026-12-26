@@ -81,6 +81,8 @@ To run the daemon without listeners, use `hmz ctl run`. If a daemon is already r
 hmz-daemon: a daemon is already running (pid 48213)
 ```
 
+A daemon that is stopping takes no more connections and does not count as running. The new one waits for it to go, up to 30 seconds (8 on macOS), and then takes its place. If the old one is still there after that, the new one refuses as above.
+
 ### Run it at login
 
 ```sh
@@ -185,4 +187,4 @@ The `coganchor controller`, through which Humanize runs every agent and reaches 
 - The service records the absolute path of the `hmz` binary that ran `hmz service install`. If you move `hmz`, uninstall and reinstall the service. Run as `python -m hmz`, it records the `hmz` on `PATH`, and with none there `hmz service install` refuses and writes nothing.
 - Running `hmz service uninstall` when no service is installed prints `hmz service: no service is installed at <path>` and exits with status 1.
 - `daemon.log` is never rotated or truncated.
-- If a command cannot reach the daemon, it prints `hmz: the daemon cannot be reached: <reason>` and exits with status 1. See [Troubleshooting](troubleshooting.md).
+- If a command cannot reach the daemon, it prints `hmz: the daemon cannot be reached: <reason>` and exits with status 3. See [Troubleshooting](troubleshooting.md).

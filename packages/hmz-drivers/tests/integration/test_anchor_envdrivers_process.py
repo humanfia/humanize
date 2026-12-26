@@ -20,7 +20,14 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor.transport import Road, Target
-from tests.support.envdriver_process import Asked, Owner, package, request, until
+from tests.support.envdriver_process import (
+    Asked,
+    Owner,
+    lives,
+    package,
+    request,
+    until,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -1278,13 +1285,13 @@ def test_an_install_given_up_leaves_nothing(toy: Toy, uv: Uv, ends: str) -> None
             first.cancel()
             assert first.refusal().kind == "Cancelled"
             # The other still waits for it.
-            assert all(_lives(one[0]) for one in uv.runs())
+            assert all(lives(one[0]) for one in uv.runs())
             second.cancel()
             assert second.refusal().kind == "Cancelled"
         else:
             owner.ends_input()
             assert owner.process.wait(20) == 0
-        until(lambda: not any(_lives(one[0]) for one in uv.runs()), 5)
+        until(lambda: not any(lives(one[0]) for one in uv.runs()), 5)
         assert uv.left() == []
 
 
@@ -1301,9 +1308,9 @@ def test_an_install_ends_with_a_process_that_is_killed(toy: Toy, uv: Uv) -> None
     owner.kill()
 
     try:
-        until(lambda: not _lives(leader), 5)
+        until(lambda: not lives(leader), 5)
     finally:
-        if _lives(leader):
+        if lives(leader):
             os.kill(leader, signal.SIGKILL)
     # What it leaves is nothing the next one takes for whole.
     (half,) = uv.left()
@@ -1312,14 +1319,6 @@ def test_an_install_ends_with_a_process_that_is_killed(toy: Toy, uv: Uv) -> None
         assert len(uv.runs()) == 2
         (whole,) = set(uv.left()) - {half}
         assert whole in half
-
-
-def _lives(pid: int) -> bool:
-    try:
-        with open(f"/proc/{pid}/stat", encoding="utf-8") as said:  # noqa: PTH123
-            return said.read().rpartition(")")[2].split()[0] != "Z"
-    except OSError:
-        return False
 
 
 # ------------------------------------------------------------------ owners, and the bridge

@@ -494,7 +494,7 @@ fn req_coganchor_010_and_inv_coganchor_004_shared_channel_routing_pbt() {
             }
             2 | 3 => {
                 let flow = json!({
-                    "target": "local", "argv": ["/bin/true"], "fence": {}, "callbacks": callbacks,
+                    "target": "local", "argv": ["/usr/bin/true"], "fence": {}, "callbacks": callbacks,
                 });
                 let flow = client.ok("flows.start", flow);
                 client.told_until(flow["sub"].as_str().unwrap(), "flows.exited");
@@ -743,7 +743,7 @@ fn req_coganchor_011_013_a_flow_keeps_its_socket_however_long_it_runs() {
     // A turn with callbacks looks for what was left behind.
     let turn = client.ok(
         "turns.start",
-        json!({"argv": ["/bin/true"], "callbacks": callbacks}),
+        json!({"argv": ["/usr/bin/true"], "callbacks": callbacks}),
     );
     client.told_until(turn["sub"].as_str().unwrap(), "turns.exited");
 
@@ -853,7 +853,8 @@ fn req_coganchor_011_what_fenced_a_flow_is_what_did() {
     let env = json!({"PATH": "/usr/bin:/bin", "HOME": home, "TMPDIR": home});
     // As the machine puts it up: 126 is a fence that could not be, whose program did not run.
     let puts_up = |fence: &Value| {
-        let does = "exec \"$0\" internal fence --policy \"$1\" --fenced-fd=7 -- /bin/true 7>\"$2\"";
+        let does =
+            "exec \"$0\" internal fence --policy \"$1\" --fenced-fd=7 -- /usr/bin/true 7>\"$2\"";
         let said = home.join("said");
         let up = Command::new("/bin/sh")
             .args(["-c", does, BIN, &fence.to_string()])
@@ -886,7 +887,7 @@ fn req_coganchor_011_what_fenced_a_flow_is_what_did() {
         let flow = client.ok(
             "flows.start",
             json!({
-                "target": "local", "argv": ["/bin/true"], "fence": fence, "env": env,
+                "target": "local", "argv": ["/usr/bin/true"], "fence": fence, "env": env,
                 "callbacks": callbacks,
             }),
         );
@@ -1060,6 +1061,92 @@ fn req_coganchor_011_a_fence_keeps_the_stores_of_a_relative_home() {
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 
+/// A proxy that opens every tunnel, by where it is, and what was asked of it.
+#[cfg(target_os = "linux")]
+fn upstream() -> (String, std::sync::mpsc::Receiver<String>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    let (tells, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for one in listener.incoming() {
+            let mut one = one.unwrap();
+            let mut line = String::new();
+            let mut reader = BufReader::new(one.try_clone().unwrap());
+            reader.read_line(&mut line).unwrap();
+            if tells.send(line.trim_end().to_owned()).is_err() {
+                return;
+            }
+            while reader.read_line(&mut line).unwrap() > 2 {}
+            one.write_all(b"HTTP/1.1 200 Opened\r\n\r\n").unwrap();
+        }
+    });
+    (at, told)
+}
+
+// REQ-COGANCHOR-011: what a worker's fence lets out of a cut network goes on through the proxy the
+// worker's environment names, as it would go without a fence: through none where it names none,
+// whatever its node's does. A worker given no environment has its node's.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_fence_goes_on_through_the_proxy_of_its_worker() {
+    let does = "import os, socket, urllib.parse\n\
+                at = urllib.parse.urlsplit(os.environ['https_proxy'])\n\
+                one = socket.create_connection((at.hostname, at.port))\n\
+                one.sendall(b'CONNECT api.example.invalid:443 HTTP/1.1\\r\\n\\r\\n')\n\
+                print(one.makefile('rb').readline().decode().split()[1])\n";
+    let (nodes, of_node) = upstream();
+    let (workers, of_worker) = upstream();
+    for node in ["", &nodes] {
+        let machine = Machine::new();
+        let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+        // The lower case is what counts where both are there.
+        let env = [("https_proxy", node), ("all_proxy", ""), ("no_proxy", "")];
+        let env = env.map(|(name, value)| (name, Path::new(value)));
+        let started =
+            StartedController::start_with(ctrl_dir.path(), &machine.runtime, &machine.state, &env);
+        let mut client = RpcClient::connect(&started.socket);
+        client.hello();
+        let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+        let given = |more: Value| {
+            let mut env = json!({"PATH": "/usr/bin:/bin"});
+            let more = more.as_object().unwrap().clone();
+            env.as_object_mut().unwrap().extend(more);
+            env
+        };
+        for (env, node_asked, worker_asked) in [
+            (given(json!({"HTTPS_PROXY": workers})), false, true),
+            (given(json!({})), false, false),
+            (Value::Null, !node.is_empty(), false),
+        ] {
+            let flow = client.ok(
+                "flows.start",
+                json!({
+                    "target": "local", "argv": ["/usr/bin/python3", "-c", does], "env": env,
+                    "fence": {"read": ["/"], "online": false, "hosts": ["api.example.invalid"]},
+                    "callbacks": callbacks,
+                }),
+            );
+            let sub = flow["sub"].as_str().unwrap();
+            client.told_until(sub, "flows.exited");
+            // No such host is there to be reached otherwise.
+            let opened = node_asked || worker_asked;
+            let said = written(&mut client, sub, usize::MAX);
+            assert_eq!(
+                said,
+                if opened { "200\n" } else { "502\n" },
+                "{node:?} {env}"
+            );
+            let asked = [&of_node, &of_worker].map(|one| one.try_iter().collect::<Vec<_>>());
+            let expected = [node_asked, worker_asked].map(|asked| {
+                let line = "CONNECT api.example.invalid:443 HTTP/1.1".to_owned();
+                Vec::from_iter(asked.then_some(line))
+            });
+            assert_eq!(asked, expected, "{node:?} {env}");
+        }
+        client.ok("callbacks.close", json!({"callbacks": callbacks}));
+    }
+}
+
 // REQ-COGANCHOR-011, REQ-COGANCHOR-012: the socket of a fenced worker is named to its fence,
 // which excepts it alone from the machine directory it keeps the worker out of, and nothing
 // the fence was given to write in outlives a flow that is stopped.
@@ -1201,6 +1288,49 @@ fn req_coganchor_012_a_flow_ends_with_a_channel_that_closed_as_it_started() {
     kept.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
 }
 
+// `exec.output`: a client that is slow to read is not one that does not: what a command writes
+// meanwhile waits in the command, and none of it is lost, nor the session closed over it.
+#[test]
+fn a_command_that_writes_faster_than_its_client_reads_waits() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let work = ctrl_dir.path().join("ws");
+    std::fs::create_dir(&work).unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let exports = json!([{"virtual": "/w", "real": work}]);
+    let opened = client.ok(
+        "anchors.open",
+        json!({"target": "local", "exports": exports}),
+    );
+    // More than may wait for a client, once it is written as the lines of a session.
+    let pieces = 96;
+    let writes = format!(
+        "i=0; while [ $i -lt {pieces} ]; do head -c 1048576 /dev/zero; i=$((i + 1)); \
+         echo $i > at; sleep 0.02; done"
+    );
+    let ran = client.ok(
+        "exec.start",
+        json!({
+            "anchor": opened["anchor"], "argv": ["/bin/sh", "-c", writes], "cwd": "/w",
+            "env": {"PATH": "/usr/bin:/bin"}, "tty": false,
+        }),
+    );
+    std::thread::sleep(Duration::from_secs(5));
+    let at = std::fs::read_to_string(work.join("at")).unwrap();
+    let at: usize = at.trim().parse().unwrap();
+    assert!(at < pieces / 2, "it wrote {at} MiB that nobody read");
+    let told = client.told_until(ran["sub"].as_str().unwrap(), "exec.exited");
+    assert_eq!(told.last().unwrap()["params"]["exit_code"], 0);
+    let said = told.iter().filter(|one| one["method"] == "exec.output");
+    let wrote = said.map(|one| {
+        let data = one["params"]["data"].as_str().unwrap();
+        data.len() / 4 * 3 - data.bytes().rev().take_while(|one| *one == b'=').count()
+    });
+    assert_eq!(wrote.sum::<usize>(), pieces << 20);
+}
+
 /// A callback connection of a worker, greeted: `said` is what the worker wrote of
 /// `HMZ_FLOW_CALLBACK`.
 fn called_back(said: &str) -> UnixStream {
@@ -1295,6 +1425,8 @@ fn req_coganchor_015_a_callback_is_given_up_with_its_connection() {
 
     // However much was sent ahead of its closing.
     let mut five = called_back(&said);
+    // Room for all of it to be sent before any is answered: a Mac's sockets hold 8 KiB unasked.
+    nix::sys::socket::setsockopt(&five, nix::sys::socket::sockopt::SndBuf, &(1 << 20)).unwrap();
     let long = |of: &str| of.repeat(FLOW_CALLBACK_MAX_BYTES);
     let sent = ["a", "b", "c"].map(long);
     five.write_all(format!("{}\n", sent.join("\n")).as_bytes())

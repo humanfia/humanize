@@ -84,7 +84,8 @@ class FlowStateImpl:
         return self[key] if key in self._held else default
 
     def __repr__(self) -> str:
-        return f"FlowState({self._held!r})"
+        held = {key: json.loads(said) for key, said in self._held.items()}
+        return f"FlowState({held!r})"
 
     def _carried(self, value: Any) -> Any:
         """A value read back, every session written down in it a new one."""

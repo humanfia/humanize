@@ -201,6 +201,8 @@ async fn what_is_derived_is_let_go_of_once() {
         .await?;
         let sub = derive(json!({"kind": "subdir", "subdir": "in/side"})).await?;
         assert_eq!(sub["machine"], one["machine"]);
+        let workdir = sub["workdir"].as_str().unwrap();
+        assert!(workdir.ends_with("/in/side"), "{workdir}");
         assert_eq!(
             sub["chain"],
             json!(format!(
@@ -256,7 +258,9 @@ async fn what_is_derived_is_let_go_of_once() {
         let gone = copy["chain"].as_str().unwrap();
         assert_eq!(left.len(), before - 1);
         assert!(left.iter().all(|one| !one.derived.chain.starts_with(gone)));
-        derive(json!({"kind": "scratch", "id": "t"})).await?;
+        let made = derive(json!({"kind": "scratch", "id": "t"})).await?;
+        let of = one["chain"].as_str().unwrap();
+        assert_eq!(made["chain"], json!(format!("{of}#scratch(t)")));
         assert_eq!(live.envs().len(), held + 1);
         let destroy = json!({"env": one["env"], "kind": "scratch", "id": "t"});
         wire.call("env.destroy", destroy).await?;
@@ -699,7 +703,8 @@ async fn a_pool_goes_nowhere_else_for_what_no_other_machine_mends() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_environment_of_a_flow_is_what_its_turns_work_in() {
     let needs = env("", &["ShellEnvMixin"], json!({}));
-    let mut bench = Bench::new(json!({"flow_env": needs}));
+    let one = env("one", &["ShellEnvMixin"], json!({}));
+    let mut bench = Bench::new(json!({"flow_env": needs, "envs": [one]}));
     bench.launch.flow_env = Some("base".into());
     let spec = bench.launch.spec.clone();
     let ran = bench.runs(|wire: Wire| async move {
@@ -719,6 +724,23 @@ async fn the_environment_of_a_flow_is_what_its_turns_work_in() {
             sub["default_env"]["workdir"],
             call["default_env"]["workdir"]
         );
+        wire.ends(&sub, true).await?;
+        // Or where its caller works just then, granted nothing of what that was.
+        let one = &call["envs"]["one"];
+        assert_eq!(one["capabilities"], json!(["ShellEnvMixin"]));
+        let mut within = super::calls::begins(&call, json!({}), json!({}));
+        within["default_env"] = one["env"].clone();
+        let sub = wire.call("call.begin", within).await?;
+        let works = &sub["default_env"];
+        assert_eq!(works["workdir"], one["workdir"]);
+        assert_ne!(works["workdir"], call["default_env"]["workdir"]);
+        assert_eq!(
+            (&works["role"], &works["capabilities"]),
+            (&json!(""), &json!([]))
+        );
+        let runs = |env: &Value| wire.call("env.exec", json!({"env": env, "argv": ["true"]}));
+        assert_eq!(kind(runs(&works["env"])).await, "CapabilityNotGranted");
+        runs(&one["env"]).await?;
         wire.ends(&sub, true).await?;
         Ok(json!({"value": null}))
     });

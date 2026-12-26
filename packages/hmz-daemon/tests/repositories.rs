@@ -9,10 +9,11 @@ use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use common::flows::{hears, leaves, tasked};
+use common::flows::{leaves, tasked};
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
 /// What every git is told that reaches a repository, whoever named it.
@@ -86,8 +87,10 @@ const NEVER: [&str; 12] = [
 
 const VERSE: &str = "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \".\"\n";
 
-/// Humanize's own flowverse, which a daemon fetches as it starts, is nowhere.
-const NOWHERE: &str = "[url \"file:///nowhere/\"]\n\tinsteadOf = https://github.com/humanfia/\n";
+/// Humanize's own flowverse, which a daemon fetches as it starts, is nowhere. And no helper of the
+/// machine's own is asked: that of a Mac is the keychain, which may wait for somebody to unlock it.
+const NOWHERE: &str = "[credential]\n\thelper =\n\
+                       [url \"file:///nowhere/\"]\n\tinsteadOf = https://github.com/humanfia/\n";
 
 fn put(at: &Path, text: &str) {
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
@@ -233,6 +236,11 @@ impl Home {
 
     /// Runs an epic of a flow that is not installed, whose one role names skills, to its end.
     fn runs(&self, client: &mut RpcClient, skills: &[String]) -> Value {
+        self.hears(client, skills).pop().unwrap()
+    }
+
+    /// The same, and answers all that is told of it.
+    fn hears(&self, client: &mut RpcClient, skills: &[String]) -> Vec<Value> {
         let workspace = self.env.workspace.to_string_lossy().into_owned();
         let sub = client.does("epic.attach", json!({ "workspace": workspace }))["sub"].clone();
         let start = tasked(&self.env, &sub, "return");
@@ -241,9 +249,15 @@ impl Home {
         spec["agents"][0]["skills"] = json!(skills);
         std::fs::write(at, spec.to_string()).unwrap();
         client.does("epic.start", start);
-        let ended = hears(client, "ended");
+        let until = Instant::now() + Duration::from_secs(30);
+        let mut told = Vec::<Value>::new();
+        while told.last().is_none_or(|one| one["type"] != "ended") {
+            assert!(Instant::now() < until, "it does not end: {told:?}");
+            let message = client.next().map(|said| said["params"]["message"].clone());
+            told.extend(message);
+        }
         leaves(&self.env, client);
-        ended
+        told
     }
 }
 
@@ -614,6 +628,8 @@ fn req_daemon_047_a_repository_sent_on_to_plain_http_is_not_fetched() {
     put(&verse.join("hmz.toml"), VERSE);
     commits(&verse);
     let host = Host::of(&home);
+    // A Mac's own settings have it ask the keychain, which waits for somebody to open it.
+    put(&home.env.config.join("git/config"), NOWHERE);
     let ask = home.at("ask");
     runnable(&ask, "#!/bin/sh\necho token\n");
     home.given = BTreeMap::from([
@@ -633,4 +649,245 @@ fn req_daemon_047_a_repository_sent_on_to_plain_http_is_not_fetched() {
     let said = home.installs(&mut client, "x", &skills);
     assert_eq!(said["error"]["code"], 400, "{said}");
     assert!(!host.heard().contains(&"http".to_owned()));
+}
+
+/// `effects.yaml`, `subprocess`, and INV-DAEMON-001: git runs no hook for what is fetched, though
+/// the user's git looks for hooks among the files of the repository it is in.
+#[test]
+fn inv_daemon_001_no_hook_a_fetched_repository_holds_is_run() {
+    let home = Home::new();
+    let ran = home.at("ran");
+    let hooks = [
+        "post-checkout",
+        "post-index-change",
+        "reference-transaction",
+        "post-merge",
+        "fsmonitor",
+    ];
+    let holds = |at: &Path| {
+        for name in hooks {
+            let says = format!("#!/bin/sh\necho {name} >> '{}'\n", ran.display());
+            runnable(&at.join(".hooks").join(name), &says);
+        }
+        commits(at);
+    };
+    let (verse, pinned) = (home.at("verse"), home.at("y"));
+    put(&verse.join("hmz.toml"), VERSE);
+    flow(&verse.join("x"), "x", &[]);
+    flow(&pinned, "y", &[]);
+    let url = format!("git+file://{}@main", pinned.display());
+    let points = format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flow\"\nurl = \"{url}\"\n");
+    put(&verse.join("y/hmz.toml"), &points);
+    let skills = home.at("skills");
+    put(&skills.join("skills/one/SKILL.md"), "one");
+    for at in [&verse, &pinned, &skills] {
+        holds(at);
+    }
+    let settings = home.env.config.join("git/config");
+    let looks = "[core]\n\thooksPath = .hooks\n\tfsmonitor = .hooks/fsmonitor\n";
+    put(&settings, &format!("{NOWHERE}{looks}"));
+
+    // The user's own git runs them.
+    let done = Command::new("git")
+        .args(["clone", "--quiet"])
+        .args([&skills, &home.at("mine")])
+        .env("GIT_CONFIG_GLOBAL", &settings)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+    let theirs = std::fs::read_to_string(&ran).unwrap();
+    assert!(theirs.contains("post-checkout"), "{theirs}");
+    std::fs::remove_file(&ran).unwrap();
+
+    let (_daemon, mut client) = home.starts();
+    let is_run = |after: &str| {
+        let ran = std::fs::read_to_string(&ran).unwrap_or_default();
+        assert_eq!(ran, "", "after {after}");
+    };
+    let named = json!({ "name": "named" });
+    let url = format!("git+file://{}", verse.display());
+    client.does("flowverses.add", json!({ "url": url, "name": "named" }));
+    is_run("a flowverse was added");
+    let skill = [format!("file://{}#one", skills.display())];
+    // Not here yet, and then with something new.
+    for round in ["one", "two"] {
+        client.does("flowverses.fetch", named.clone());
+        is_run("a flowverse was fetched");
+        for id in ["x", "y"] {
+            let flow = format!("@named/{id}");
+            client.does("flowverses.install", json!({ "flow": flow }));
+            is_run("a flow was installed");
+        }
+        let said = home.installs(&mut client, round, &skill);
+        assert!(said.get("result").is_some(), "{said}");
+        is_run("a skill was installed");
+        assert_eq!(home.runs(&mut client, &skill)["how"], "done");
+        is_run("a skill was brought");
+        for at in [&verse, &pinned, &skills] {
+            put(&at.join("new"), round);
+            commits(at);
+        }
+    }
+}
+
+/// REQ-DAEMON-047: where the user's own git configuration sends a repository on to a connection
+/// nothing protects, whoever meets that is told of its `insteadOf`: also of what is fetched as the
+/// daemon starts, and of a skill that stays as it was.
+#[test]
+fn req_daemon_047_a_repository_the_users_git_sends_on_is_told_of() {
+    let home = Home::new();
+    let settings = home.env.config.join("git/config");
+    let sends = |official: &str, mirror: &str| {
+        let one = |to: &str, of: &str| format!("[url \"{to}\"]\n\tinsteadOf = https://{of}/\n");
+        let both = [
+            one(official, "github.com/humanfia"),
+            one(mirror, "mirrored.example"),
+        ];
+        put(&settings, &both.concat());
+    };
+    let is_told = |said: &str, scheme: &str| {
+        let told = format!("{scheme} is refused, as nothing protects it on the way");
+        said.contains("insteadOf") && said.contains(&told)
+    };
+    let here = format!("file://{}/", home.at("srv").display());
+    home.skills("srv/skills");
+    let verse = home.at("srv/verse");
+    put(&verse.join("hmz.toml"), VERSE);
+    commits(&verse);
+
+    // As the daemon starts, nobody asks for what it fetches.
+    sends("http://127.0.0.1:1/", &here);
+    let log = home.at("log");
+    let to = std::fs::File::create(&log).unwrap();
+    let _daemon = home.env.spawn_logging(home.env.cmd(), to.into());
+    let mut client = RpcClient::connect(&home.env.sock());
+    assert!(client.hello().get("result").is_some());
+    let until = Instant::now() + Duration::from_secs(30);
+    let logged = || std::fs::read_to_string(&log).unwrap();
+    while !is_told(&logged(), "http") {
+        assert!(Instant::now() < until, "{}", logged());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let listed = client.does("flowverses.list", json!({}));
+    let error = listed["verses"][0]["error"].as_str().unwrap();
+    assert!(is_told(error, "http"), "{listed}");
+
+    let skills = ["https://mirrored.example/skills#skills".to_owned()];
+    let said = home.installs(&mut client, "one", &skills);
+    assert!(!said["result"]["said"].to_string().contains("insteadOf"));
+    // What is told of an epic that ends well, but for what else there may be to note.
+    let runs = |client: &mut RpcClient| {
+        let told = home.hears(client, &skills);
+        assert_eq!(told.last().unwrap()["how"], "done");
+        let noted = told.iter().filter(|one| one["type"] == "notice");
+        let noted = noted.map(|one| one["text"].as_str().unwrap().to_owned());
+        let noted = noted.filter(|text| text.contains("insteadOf"));
+        noted.collect::<Vec<_>>()
+    };
+    assert_eq!(runs(&mut client), [""; 0]);
+
+    for (mirror, scheme) in [
+        ("http://127.0.0.1:1/", "http"),
+        ("git://127.0.0.1:1/", "git"),
+    ] {
+        sends(&here, mirror);
+        let url = "git+https://mirrored.example/verse";
+        let said = client.call("flowverses.add", json!({ "url": url }));
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        assert!(is_told(&said.to_string(), scheme), "{said}");
+        // One that was never here, and one that stays as it was.
+        let others = ["https://mirrored.example/others#others".to_owned()];
+        let said = home.installs(&mut client, "none", &others);
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        assert!(is_told(&said.to_string(), scheme), "{said}");
+        let said = home.installs(&mut client, scheme, &skills);
+        let told = said["result"]["said"].to_string();
+        assert!(is_told(&told, scheme), "{said}");
+        let noted = runs(&mut client);
+        assert!(noted.len() == 1 && is_told(&noted[0], scheme), "{noted:?}");
+    }
+}
+
+/// REQ-DAEMON-045 (A flow has a newer version): a flowverse nobody edited is fetched as the daemon
+/// starts, also after a start that could not reach it, for a user whose git keeps no log. One that
+/// somebody committed to is left to them, and that is logged.
+#[test]
+fn req_daemon_045_a_flowverse_is_fetched_again_after_a_start_that_did_not_reach_it() {
+    let home = Home::new();
+    let settings = home.env.config.join("git/config");
+    let keeps_none = "[core]\n\tlogAllRefUpdates = false\n";
+    put(&settings, &format!("{NOWHERE}{keeps_none}"));
+    let (verse, away) = (home.at("srv/verse"), home.at("away"));
+    let offers = |text: &str| {
+        put(&verse.join("hmz.toml"), &format!("{VERSE}# {text}\n"));
+        commits(&verse);
+    };
+    offers("one");
+    let log = home.at("log");
+    let starts = || {
+        let to = std::fs::File::create(&log).unwrap();
+        let daemon = home.env.spawn_logging(home.env.cmd(), to.into());
+        let mut client = RpcClient::connect(&home.env.sock());
+        assert!(client.hello().get("result").is_some());
+        (daemon, client)
+    };
+    let waits = |what: &str, is_so: &dyn Fn() -> bool| {
+        let until = Instant::now() + Duration::from_secs(20);
+        while !is_so() {
+            assert!(Instant::now() < until, "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let (daemon, mut client) = starts();
+    let url = format!("git+file://{}", verse.display());
+    let added = client.does("flowverses.add", json!({ "url": url, "name": "named" }));
+    let is_edited = |said: &Value| {
+        let mut all = said["verses"].as_array().unwrap().iter();
+        all.find(|one| one["name"] == "named").unwrap()["edited"] == true
+    };
+    assert!(!is_edited(&added));
+    drop(daemon);
+    let kept = home.env.data.join("hmz/flowverses");
+    let all = walkdir::WalkDir::new(kept).into_iter().flatten();
+    let clone = all
+        .map(walkdir::DirEntry::into_path)
+        .find(|at| at.ends_with(".git"))
+        .unwrap();
+    let clone = clone.parent().unwrap();
+    let head = |at: &Path| {
+        let mut asks = Command::new("git");
+        let done = asks.arg("-C").arg(at).args(["rev-parse", "HEAD"]).output();
+        String::from_utf8(done.unwrap().stdout).unwrap()
+    };
+    let is_there = || head(clone) == head(&verse);
+
+    offers("two");
+    let (daemon, _) = starts();
+    waits("it is not fetched as the daemon starts", &is_there);
+    drop(daemon);
+
+    std::fs::rename(&verse, &away).unwrap();
+    let (daemon, _) = starts();
+    let fetched = clone.join(".git/FETCH_HEAD");
+    waits("it is not looked for", &|| {
+        std::fs::read(&fetched).unwrap().is_empty()
+    });
+    drop(daemon);
+    std::fs::rename(&away, &verse).unwrap();
+
+    offers("three");
+    let (daemon, _) = starts();
+    waits("it is never fetched again", &is_there);
+    drop(daemon);
+
+    put(&clone.join("mine"), "mine");
+    commits(clone);
+    let own = head(clone);
+    offers("four");
+    let (_daemon, _) = starts();
+    let told = || std::fs::read_to_string(&log).unwrap();
+    waits("nothing is said of it", &|| {
+        told().contains("named is not fetched")
+    });
+    assert_eq!(head(clone), own);
 }

@@ -11,8 +11,9 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use tokio::time::Instant;
 
-use super::runs::Run;
+use super::runs::{Run, Seat};
 use super::{By, Done, Host, No, State, members};
+use crate::desk::Machine;
 use crate::seam::Failure;
 use crate::seam::agent::AgentSession;
 use crate::session::lock;
@@ -61,6 +62,8 @@ pub(super) struct Given {
     line: Line,
     agent: String,
     key: String,
+    /// Whether it is in the prompt of the turn, which no agent has been given yet.
+    folded: bool,
     /// Whether it is still being written.
     landing: bool,
     /// Whether the turn it was put into has ended.
@@ -94,6 +97,16 @@ impl From<Failure> for Went {
 }
 
 impl State {
+    fn seat(&mut self, number: u64, session: &Arc<dyn AgentSession>) -> Option<&mut Seat> {
+        let run = self.held.get_mut(&number);
+        run.and_then(|run| run.seat(session))
+    }
+
+    pub fn whose(&mut self, number: u64, session: &Arc<dyn AgentSession>) -> Option<Whose> {
+        let seat = self.seat(number, session)?;
+        Some((seat.about.agent.clone(), seat.key.clone()))
+    }
+
     pub fn snap_waiting(&mut self) {
         let queued = self.queue.iter().map(|one| {
             json!({
@@ -217,6 +230,7 @@ impl State {
             line,
             agent,
             key,
+            folded: false,
             landing: true,
             ended: false,
             holds: None,
@@ -292,7 +306,7 @@ impl State {
 
     /// Takes a word off what is given, its agent having said it has it. Whether it was one.
     pub fn took(&mut self, run: u64, agent: &str, key: &str, text: &str) -> bool {
-        let found = |one: &Given| one.agent == agent && one.line.text == text;
+        let found = |one: &Given| !one.folded && one.agent == agent && one.line.text == text;
         let Some(at) = self.given.iter().position(found) else {
             return false;
         };
@@ -319,7 +333,7 @@ impl State {
         let mut holding = None;
         let mut words = Vec::new();
         for one in &mut self.given {
-            if one.agent == agent && one.key == key && !one.ended {
+            if one.agent == agent && one.key == key && !one.folded && !one.ended {
                 one.ended = true;
                 one.holds = one.landing.then_some(until);
                 holding = holding.or(one.holds);
@@ -378,11 +392,41 @@ impl State {
         self.snap_waiting();
     }
 
+    /// Takes the lines in the prompt of a turn off what is given, where its run is the one going:
+    /// what waits is of no other.
+    fn takes_folded(&mut self, run: u64, key: &str) -> Vec<Line> {
+        if self.current != Some(run) {
+            return Vec::new();
+        }
+        let (folded, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.given)
+            .into_iter()
+            .partition(|one| one.folded && one.key == key);
+        self.given = kept;
+        folded.into_iter().map(|one| one.line).collect()
+    }
+
+    /// Has the lines in a turn's prompt first in the queue again, as it ends with that given to
+    /// no agent. Whether there were any.
+    pub fn unfolds(&mut self, run: u64, key: &str) -> bool {
+        let folded = self.takes_folded(run, key);
+        if folded.is_empty() {
+            return false;
+        }
+        for line in folded {
+            self.gives_back(line);
+        }
+        self.snap_waiting();
+        self.listened();
+        self.wakes();
+        true
+    }
+
     /// What a turn starting folds in, or None where what is next is held back.
-    fn words_for(&mut self, number: u64, (agent, key): &Whose) -> Option<Vec<String>> {
+    fn words_for(&mut self, number: u64, whose: &Whose) -> Option<Vec<String>> {
         if self.going().is_none() || self.current != Some(number) {
             return Some(Vec::new());
         }
+        let (agent, key) = whose;
         let wanted = |one: &Line| self.is_wanted(one, agent, key);
         let at = self.queue.iter().position(wanted);
         if self.is_held_back(at.map(|at| &self.queue[at]), wanted) {
@@ -393,7 +437,16 @@ impl State {
             return Some(Vec::new());
         };
         let text = line.text.clone();
-        self.taken(number, line, key);
+        self.given.push(Given {
+            line,
+            agent: agent.clone(),
+            key: key.clone(),
+            folded: true,
+            landing: false,
+            ended: false,
+            holds: None,
+        });
+        self.snap_waiting();
         Some(vec![text])
     }
 }
@@ -524,39 +577,69 @@ impl Host {
         });
     }
 
-    /// What a turn starting folds into its prompt: the oldest line for it, or none. Where the
+    /// Waits until a session's turn may begin, and has it begin before a rewind can. Answers what
+    /// it folds into its prompt, where it `takes` any: the oldest line for it, or none. Where the
     /// person has just answered what to say next, which this turn is already about, none said to
     /// the run at large: each of those waits to be a turn of its own.
-    pub(super) async fn folds_in(
+    pub(super) async fn may_begin(
         self: &Arc<Self>,
         number: u64,
         session: &Arc<dyn AgentSession>,
+        takes: bool,
     ) -> Vec<String> {
+        let at = session.placement().map(|at| Machine::of(&at));
         let (mut spoke, whose) = {
-            let state = lock(&self.state);
-            let mut seats = state.going().into_iter().flat_map(|run| &run.seats);
-            let seat = seats.find(|one| Arc::ptr_eq(&one.session, session));
-            let Some(seat) = seat else { return Vec::new() };
-            let whose = (seat.about.agent.clone(), seat.key.clone());
+            let mut state = lock(&self.state);
+            let whose = state.whose(number, session).filter(|_| takes);
             (state.spoke.subscribe(), whose)
         };
         let mut waits = None;
         loop {
-            let fewer = {
+            let (until, fewer) = {
                 let mut state = lock(&self.state);
-                if let Some(words) = state.words_for(number, &whose) {
+                let held = at.as_ref().and_then(|at| state.holds.until(at));
+                // Taken as it begins alone: a line taken by one that still waits would be nobody's.
+                let words = match &whose {
+                    _ if held.is_some() => None,
+                    Some(whose) => state.words_for(number, whose),
+                    None => Some(Vec::new()),
+                };
+                if let Some(words) = words {
+                    if let Some(seat) = state.seat(number, session) {
+                        seat.working = true;
+                    }
                     return words;
                 }
-                let fewer = state.waits(&whose);
-                waits.get_or_insert_with(|| Folding(self, &whose));
-                fewer
+                let fewer = whose.as_ref().is_some_and(|whose| {
+                    let fewer = state.waits(whose);
+                    waits.get_or_insert_with(|| Folding(self, whose));
+                    fewer
+                });
+                (held, fewer)
             };
             if fewer {
                 self.hands_over();
             }
-            if spoke.changed().await.is_err() {
-                return Vec::new();
+            let spoken = spoke.changed();
+            match until {
+                Some(until) => drop(tokio::time::timeout_at(until, spoken).await),
+                None => drop(spoken.await),
             }
         }
+    }
+
+    /// Says the lines in the prompt of a session's turn are in front of its agent now.
+    pub(super) fn folded(self: &Arc<Self>, number: u64, session: &Arc<dyn AgentSession>) {
+        {
+            let mut state = lock(&self.state);
+            let Some((_, key)) = state.whose(number, session) else {
+                return;
+            };
+            for line in state.takes_folded(number, &key) {
+                state.taken(number, line, &key);
+            }
+        }
+        // The next said to it may be put into the turn now.
+        self.hands_over();
     }
 }

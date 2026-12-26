@@ -163,7 +163,7 @@ The rewind removes both the edit and the new file:
 
 ![git status after the run: on branch main, nothing to commit, working tree clean](/shots/builder-worktrees-clean.svg)
 
-Rewinding restores the checked-out commit, the index, and every file, returning untracked files as untracked. It moves the checked-out branch to that commit, losing any commits made after the snapshot. It also removes files not in the snapshot (including nested repositories) and abandons any in-progress merge, cherry-pick, or revert. It never records or removes git-ignored files or a top-level `.hmz/` directory.
+Rewinding restores the checked-out commit, the index, and every file, returning untracked files as untracked. It moves the checked-out branch to that commit, losing any commits made after the snapshot. It also removes files not in the snapshot (including nested repositories) and abandons any in-progress merge, cherry-pick, or revert. It never records, writes or removes files that git ignores at that moment, nor the `.hmz/` directory of the workdir or the one at the top of the working tree.
 
 `snapshot`, `rewind`, and `snapshots` raise `RewindError` when the workdir is not in a git worktree, the snapshot name is not a valid git ref name, or git does not recognize the ref. `rewind` also refuses a ref that is empty or starts with `-`.
 
