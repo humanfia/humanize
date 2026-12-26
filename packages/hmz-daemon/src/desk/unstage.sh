@@ -8,7 +8,8 @@ why=$(g restore --staged -- "$@" 2>&1) && exit
 # Told of a file that was and of what is in a directory where it stood, it knows one of them alone,
 # and changes nothing. `git reset` takes both, but is silent of a path nobody knows.
 for p in "$@"; do
-  [ -n "$(g ls-files -- "$p" | head -n 1)$(g ls-tree -r HEAD -- "$p" | head -n 1)" ] || {
+  known=$( (g ls-files -- "$p" && g ls-tree -r HEAD -- "$p") 2>/dev/null | head -n 1)
+  [ -n "$known" ] || {
     printf '%s\n' "$why" >&2
     exit 1
   }
