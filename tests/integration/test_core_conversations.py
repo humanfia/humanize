@@ -430,10 +430,10 @@ def test_a_worktree_asked_for_where_there_is_no_repository_refuses_the_chat(
 
 
 def test_a_chat_nothing_here_can_hold_is_refused_before_anything_is_made(
-    tmp_path: Path, project: Path
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A machine that cannot fence: no Landlock, no bubblewrap.
-    cannot_fence(tmp_path)
+    cannot_fence(tmp_path, monkeypatch)
 
     # Before the worktree it asks for, which this project, being no repository, would refuse.
     with pytest.raises(
@@ -446,11 +446,11 @@ def test_a_chat_nothing_here_can_hold_is_refused_before_anything_is_made(
 
 
 def test_a_chat_carried_on_with_nothing_said_stands_by_until_something_carries_it_on(
-    tmp_path: Path, project: Path
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = had(project, "hello there", permission="read-only")
     # A machine that cannot fence: no Landlock, no bubblewrap.
-    cannot_fence(tmp_path)
+    cannot_fence(tmp_path, monkeypatch)
 
     # Standing by runs nothing and writes nothing, and what it may touch can be set yet.
     before = (first.at / CHATTED).read_bytes()

@@ -150,10 +150,10 @@ def test_a_chat_on_a_runtime_that_cannot_fence_is_refused_before_it_is_brought_u
 
 
 def test_a_run_nothing_here_holds_nor_any_place_elsewhere_is_refused_by_the_start(
-    tmp_path: Path, opened: Path
+    tmp_path: Path, opened: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A machine that cannot fence: no Landlock, no bubblewrap.
-    cannot_fence(tmp_path)
+    cannot_fence(tmp_path, monkeypatch)
     project = tmp_path / "project"
     flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
     run = Hmz(project).run(
@@ -179,10 +179,10 @@ def test_a_run_nothing_here_holds_nor_any_place_elsewhere_is_refused_by_the_star
 
 
 def test_a_run_whose_place_elsewhere_falls_back_to_one_that_says_nothing_starts(
-    tmp_path: Path, opened: Path
+    tmp_path: Path, opened: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A machine that cannot fence: no Landlock, no bubblewrap.
-    cannot_fence(tmp_path)
+    cannot_fence(tmp_path, monkeypatch)
     project = tmp_path / "project"
     flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
     # Its runtime cannot fence, but the one it falls back to says nothing: a place elsewhere

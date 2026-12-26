@@ -1150,7 +1150,7 @@ def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
     tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A machine that cannot fence: no Landlock, no bubblewrap.
-    cannot_fence(tmp_path)
+    cannot_fence(tmp_path, monkeypatch)
     hmz = Hmz(project)
 
     # A check starts nothing, and so does not ask what this machine can fence: the start does.
@@ -1207,7 +1207,7 @@ def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
     refused: bool,
 ) -> None:
     # A machine that can neither fence nor supervise: no Landlock, no bubblewrap.
-    cannot_fence(tmp_path)
+    cannot_fence(tmp_path, monkeypatch)
     flow = write_flow(tmp_path / "flows", "mixed", MIXED)
     # A harness that keeps its own memory out of a flow's turn only where this machine starts
     # it, so that a session of it elsewhere is supervised from here.

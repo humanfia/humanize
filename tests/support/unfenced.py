@@ -18,7 +18,6 @@ import pytest
 from hmz.sdk._internal.reach import daemon
 from tests.support.daemons import of_this_test
 from tests.support.doubles_daemon import hosting
-from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -59,7 +58,7 @@ os.execv({daemon!r}, [{daemon!r}, *sys.argv[1:]])
 """
 
 
-def cannot_fence(at: Path) -> None:
+def cannot_fence(at: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Has this machine unable to fence from here on.
 
     Its daemon is ended, and the controllers it left; any started after finds neither Landlock
@@ -67,17 +66,21 @@ def cannot_fence(at: Path) -> None:
 
     Args:
       at: Where the program that starts it so is written.
+      monkeypatch: What sets `PATH`, on which that program is the first `hmz-daemon`.
     """
     if sys.platform != "linux":
         pytest.skip("only Linux can be told to refuse a process its fences")
-    program = at / "unfenced-daemon"
+    program = at / "unfenced" / daemon.BINARY
+    program.parent.mkdir()
     program.write_text(
         _FILTERED.replace("{python}", sys.executable).replace(
             "{daemon!r}", repr(str(daemon.here()))
         )
     )
     program.chmod(0o755)
-    setting("daemon", value=str(program))
+    monkeypatch.setenv("PATH", f"{program.parent}{os.pathsep}{os.environ['PATH']}")
+    # Else the test goes on over a machine that can fence.
+    assert daemon.here() == program
     with hosting():
         pass
     for pid, name in of_this_test(os.environ["XDG_RUNTIME_DIR"]):

@@ -319,7 +319,7 @@ def test_a_folder_with_no_harness_session_lists_none_and_adopts_none(
 
 
 def test_a_chat_standing_by_is_decided_as_its_first_line_is_said(
-    tmp_path: Path, project: Path
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     at = str(project.resolve())
     with Client.local() as client:
@@ -329,7 +329,7 @@ def test_a_chat_standing_by_is_decided_as_its_first_line_is_said(
             assert turn.wait() == "did: hello"
         assert chats.rest(begun.chat)
     # This machine cannot fence now.
-    cannot_fence(tmp_path)
+    cannot_fence(tmp_path, monkeypatch)
 
     with Client.local() as client:
         chats = client.chats
