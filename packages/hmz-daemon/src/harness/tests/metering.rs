@@ -240,3 +240,48 @@ fn a_result_says_what_was_paid_as_a_person_reads_it() {
     meter.charged(charge(&(0, 3, 0, 1, 0, false)));
     assert_eq!(meter.result("done".into(), Some("t0")).money, "");
 }
+
+/// A sink slow to take what costs anything.
+struct Slow {
+    entered: std::sync::mpsc::SyncSender<()>,
+    leaves: Mutex<std::sync::mpsc::Receiver<()>>,
+    took: Mutex<Vec<f64>>,
+}
+
+impl crate::seam::money::UsageSink for Slow {
+    fn add(&self, more: Usage) {
+        if more.cost > 0.0 {
+            self.entered.send(()).unwrap();
+            lock(&self.leaves).recv().unwrap();
+        }
+        lock(&self.took).push(more.cost);
+    }
+}
+
+/// REQ-DAEMON-044: a turn is over only once what was charged to it has reached its books, so that
+/// a run closes them with all it spent.
+#[test]
+fn a_turn_ends_after_the_charges_on_their_way_to_its_sink() {
+    let (entered, enters) = std::sync::mpsc::sync_channel(1);
+    let (leave, leaves) = std::sync::mpsc::sync_channel(1);
+    let sink = Arc::new(Slow {
+        entered,
+        leaves: Mutex::new(leaves),
+        took: Mutex::default(),
+    });
+    let meter = Meter::new(FakeClock::new(false), Some(Arc::new(List)));
+    meter.begin(sink.clone(), Limits::default());
+    meter.opens("t0");
+    std::thread::scope(|all| {
+        all.spawn(|| meter.charged(charge(&(0, 3, 0, 0, 0, false))));
+        enters.recv().unwrap();
+        let ends = all.spawn(|| meter.ends());
+        // One that does not wait for the charge has long ended by then.
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!ends.is_finished());
+        leave.send(()).unwrap();
+        ends.join().unwrap().unwrap();
+        // Its time, last of all.
+        assert_eq!(*lock(&sink.took), [3.0, 0.0]);
+    });
+}

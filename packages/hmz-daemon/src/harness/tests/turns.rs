@@ -94,6 +94,33 @@ async fn a_turn_is_bracketed_by_its_hooks() {
     assert_eq!(bench.heard.all().last().unwrap().0, "closed");
 }
 
+/// A round its Stop hook adds is thought about as hard as the turn was asked to be, and the turn
+/// after it as hard as the agent is.
+#[tokio::test]
+async fn a_round_a_hook_adds_is_at_the_effort_of_its_turn() {
+    let bench = Bench::new();
+    bench.hangs(HookKind::Stop, |moment| {
+        let Moment::Stop { again, .. } = moment else {
+            panic!("{moment:?}")
+        };
+        Ok(stop(if again == 0 { "now the tests" } else { "" }))
+    });
+    // One given an effort of its own is held to that instead.
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let hard = TurnRequest {
+        effort: Some("max".into()),
+        ..asks("fix it")
+    };
+    let answered = session.turn(hard, bench.spent.clone()).await;
+    assert_eq!(answered, text("now the tests"));
+    assert_eq!(bench.turn(&session, "on").await, text("now the tests"));
+    let asked = bench.asked("double", "turn.start").into_iter();
+    let efforts: Vec<_> = asked.map(|one| one.get("effort").cloned()).collect();
+    let max = Some(json!("max"));
+    assert_eq!(efforts, [max.clone(), max, None, None]);
+}
+
 /// A session that took no turn has none to bracket.
 #[tokio::test]
 async fn a_session_never_begun_ends_without_a_word() {
