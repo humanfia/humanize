@@ -239,12 +239,12 @@ fn req_daemon_032_a_command_is_run_though_the_conversation_is_lost() {
 fn req_daemon_032_a_message_said_again_takes_no_other_with_it() {
     let home = Home::new();
     home.told("sole");
+    // What is said while the first is answered would be a word of that turn otherwise.
+    home.told("deaf");
     let busy = home.told("busy");
     let mut chat = Chat::start(&home, "leave");
-    let deaf = busy.with_file_name("pid");
-    eventually("the turn that takes no word", || {
-        deaf.exists().then_some(())
-    });
+    let pid = busy.with_file_name("pid");
+    eventually("the turn that takes no word", || pid.exists().then_some(()));
     chat.say("echo first");
     chat.say("echo second");
     // Nothing is taken from the lines until its commands are asked after, which is not before the
