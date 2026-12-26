@@ -39,20 +39,25 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 import cases
-from settling import settled
+from settling import are_shared, settled
 from sides import HAS_PYTHON, SIDES, UMASK, Elsewhere, Side
 
 GOLDEN = Path(__file__).with_name("golden")
+#: How often a case is run at most, for its runs to draw names of their own.
+TRIES = 5
 
 
 def told(case: cases.Case, side: str) -> object:
     """What one side did, settled."""
     if side == "golden":
         return json.loads((GOLDEN / f"{case.name}.json").read_text())
-    with Side(side) as on:
-        case.does(on)
-        said = on.told()
-        return settled(said, on)
+    for _ in range(TRIES):
+        with Side(side) as on:
+            case.does(on)
+            said = on.told()
+            if not are_shared(said):
+                return settled(said, on)
+    raise AssertionError(f"{TRIES} times two runs drew one name")
 
 
 def differences(
