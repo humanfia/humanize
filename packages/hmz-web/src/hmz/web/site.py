@@ -26,6 +26,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import errno
+import functools
 import hashlib
 import ipaddress
 import json
@@ -544,26 +545,11 @@ class _Handler(BaseHTTPRequestHandler):
         """The site this connection came to, on either loopback."""
         return cast("Site | _Beside", self.server).site
 
-    def do_GET(self) -> None:
-        self._answers("GET")
-
-    def do_HEAD(self) -> None:
-        self._answers("HEAD")
-
-    def do_POST(self) -> None:
-        self._answers("POST")
-
-    def do_PUT(self) -> None:
-        self._answers("PUT")
-
-    def do_PATCH(self) -> None:
-        self._answers("PATCH")
-
-    def do_DELETE(self) -> None:
-        self._answers("DELETE")
-
-    def do_OPTIONS(self) -> None:
-        self._answers("OPTIONS")
+    def __getattr__(self, name: str) -> Any:
+        """What answers a method, whichever a request names: all are checked alike."""
+        if name.startswith("do_"):
+            return functools.partial(self._answers, name.removeprefix("do_"))
+        raise AttributeError(name)
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         """Says nothing of a request that went as it should: failures say themselves."""
@@ -571,7 +557,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _answers(self, method: str) -> None:
         url = urllib.parse.urlsplit(self.path)
         try:
-            self._routes(method, url.path, dict(urllib.parse.parse_qsl(url.query)))
+            query = urllib.parse.parse_qsl(url.query, keep_blank_values=True)
+            self._routes(method, url.path, dict(query))
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
         except _Refusal as why:
@@ -839,8 +826,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self.send_response(status)
         self.send_header("Content-Type", kind)
-        self.send_header("Cache-Control", cache)
-        self.send_header("ETag", tag)
+        if status == HTTPStatus.OK:
+            self.send_header("Cache-Control", cache)
+            self.send_header("ETag", tag)
         if policy is not None:
             self.send_header("Content-Security-Policy", policy)
         if null:
