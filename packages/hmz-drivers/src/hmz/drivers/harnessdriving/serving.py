@@ -387,7 +387,7 @@ class Harness:
         """Ends a session and all it runs, its turn in flight answered first."""
         held.gone.set()
         if (turn := held.turn) is not None:
-            turn.interrupts()
+            turn.halts()
         else:
             held.idle.wait()
         if held.session is not None:
