@@ -3,9 +3,10 @@
 top=$(g rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] ||
   top=$(cd -- "$root" && pwd -P) || exit
 # It takes no literal pathspec, and reads what it is given as no pattern.
-ignores() {
+ignores() (
+  export $shut
   git --no-optional-locks -c core.fsmonitor=false -C "$top" check-ignore -q -- "$1" 2>/dev/null
-}
+)
 for at in "$@"; do
   case $at in "~") at=$HOME ;; "~/"*) at=$HOME/${at#"~/"} ;; esac
   at=$(cd -- "$at" 2>/dev/null && pwd -P || printf '%s\n' "$at")

@@ -9,7 +9,11 @@ use super::{Desk, Env, Tells, no};
 use crate::seam::Failure;
 use crate::seam::env::Placement;
 
-const WITHIN: &str = concat!(include_str!("git.sh"), include_str!("within.sh"));
+const WITHIN: &str = concat!(
+    include_str!("../envs/partial.sh"),
+    include_str!("git.sh"),
+    include_str!("within.sh")
+);
 
 /// The machine a session or an environment works on, as hosts tell each other of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

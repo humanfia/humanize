@@ -17,20 +17,29 @@ const DIFFED: usize = 8 << 20;
 /// How much of what git said when it refused is said on, in characters.
 const SAID: usize = 2000;
 
-const GIT: &str = include_str!("git.sh");
+const GIT: &str = concat!(include_str!("../envs/partial.sh"), include_str!("git.sh"));
 const SIDES: &str = include_str!("sides.sh");
 
 const ROOT: &str = "g rev-parse --show-toplevel";
-const STATUS: &str = "g status --porcelain=v2 -z --branch --untracked-files=all";
+/// Where a partial clone is without what is compared to tell what was renamed and changed at once,
+/// only what was renamed as it is is told, here and in a diff.
+const STATUS: &str = "s() { g status --porcelain=v2 -z --branch --untracked-files=all \"$@\"; }
+s 2>/dev/null || s --find-renames=100%";
 /// A signature is looked at by a program the repository may name, so none is.
 const LOG: &str = "if g rev-parse -q --verify HEAD >/dev/null; then
   g log --no-show-signature -z -n \"$1\" --format=%H%x1f%P%x1f%an%x1f%aI%x1f%s
 fi";
 /// Before the first commit nothing is renamed.
 const RENAMES: &str = "if g rev-parse -q --verify HEAD >/dev/null; then
-  g diff --no-ext-diff --no-textconv --cached -M -z --name-status
+  d() { g diff --no-ext-diff --no-textconv --cached -z --name-status \"$@\"; }
+  d -M 2>/dev/null || d -M100%
 fi";
-const COMMIT: &str = "g commit -q \"$@\" && g rev-parse HEAD";
+/// Its hooks may fetch what they like, but in a partial clone whose git cannot be told otherwise
+/// than for them too that it may not.
+const COMMIT: &str = "if ! is_partial; then shut=
+elif git --no-lazy-fetch version >/dev/null 2>&1; then shut=GIT_NO_LAZY_FETCH=1
+fi
+g commit -q \"$@\" && g rev-parse HEAD";
 
 /// Changed, new and deleted alike.
 pub(super) const STAGE: &str = "g add -A -- \"$@\"";
@@ -40,14 +49,7 @@ pub(super) const UNSTAGE: &str = "if g rev-parse -q --verify HEAD >/dev/null; th
 else
   g rm --cached -r -q --ignore-unmatch -- \"$@\"
 fi";
-/// What is tracked put back as the index has it, and what is not removed: both, of a directory
-/// that holds both.
-pub(super) const DISCARD: &str = "for p in \"$@\"; do
-  if [ -n \"$(g ls-files -- \"$p\" | head -n 1)\" ]; then
-    g restore --worktree -- \"$p\" || exit
-  fi
-  g clean -f -d -q -- \"$p\" || exit
-done";
+pub(super) const DISCARD: &str = include_str!("discard.sh");
 
 impl Env {
     /// Runs one script in the repository at `top`, and answers what it printed; or what git said
