@@ -22,7 +22,9 @@ use std::sync::{Arc, Mutex};
 
 use rand::RngExt;
 use serde_json::{Map, Value, json};
+use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
 use tokio::net::UnixListener;
+use tokio::net::unix::pipe::Receiver;
 use tokio::process::Command;
 
 use crate::anchor::{ExportTable, server as anchor_server};
@@ -64,6 +66,15 @@ struct RunningFlow {
     scratch: Option<Scratch>,
     grants: HashMap<String, ScopeGrant>,
     stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+/// What `internal fence` says on its report that it put the worker's fence up with; None where it
+/// ended with none up.
+async fn fenced_by(report: Receiver) -> Option<String> {
+    let mut said = String::new();
+    let mut report = BufReader::new(report.take(64));
+    report.read_line(&mut said).await.ok()?;
+    said.strip_suffix('\n').map(str::to_owned)
 }
 
 /// Operations for `--cap flow`: `flow.start`, `flow.stop`, and `flow.grant_scope`.
@@ -205,6 +216,7 @@ impl FlowOps {
         };
         env.insert("HMZ_FLOW_CALLBACK".into(), callback_env.into());
         let started = |e: std::io::Error| refuse(409, format!("cannot start flow worker: {e}"));
+        let mut report = None;
         let (mut cmd, scratch, handing) = match flow_fence::held(&fence, &own, cwd.as_deref())? {
             Some(mut fence) => {
                 let scratch = Scratch::of(&fence)
@@ -218,12 +230,18 @@ impl FlowOps {
                 let at = std::path::absolute(cwd.as_deref().unwrap_or(".")).map_err(started)?;
                 let env: Vec<_> = env.into_iter().collect();
                 let handing = seat::handing(&mut c, &env, &at).map_err(started)?;
+                // What puts the fence up says so on a pipe of its own.
+                let (says, said) = crate::detach::pipe(false)
+                    .and_then(|(read, write)| Ok((write, Receiver::from_owned_fd(read)?)))
+                    .map_err(|e| refuse(-32603, format!("cannot create fence report: {e}")))?;
                 c.args(["internal", "fence", "--policy", &fence.dumps()])
                     .arg(format!("--seat={}", handing.as_raw_fd()))
+                    .arg(format!("--fenced-fd={}", says.as_raw_fd()))
                     .arg("--callback")
                     .arg(&sock_path)
                     .arg("--")
                     .args(&argv);
+                report = Some((says, said));
                 (c, Some(scratch), Some(handing))
             }
             None => {
@@ -240,11 +258,16 @@ impl FlowOps {
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
 
-        // Put the worker in its own process group so `flow.stop` terminates the entire group.
-        // SAFETY: `setpgid(0, 0)` is async-signal-safe.
+        // Put the worker in its own process group so `flow.stop` terminates the entire group, and
+        // leave it the end of the report it writes.
+        let says = report.as_ref().map(|(says, _)| says.as_raw_fd());
+        // SAFETY: `setpgid` and `fcntl` are async-signal-safe, and the end is open until the
+        // worker is started.
         unsafe {
-            cmd.pre_exec(|| {
-                if libc::setpgid(0, 0) != 0 {
+            cmd.pre_exec(move || {
+                if libc::setpgid(0, 0) != 0
+                    || says.is_some_and(|says| libc::fcntl(says, libc::F_SETFD, 0) != 0)
+                {
                     return Err(std::io::Error::last_os_error());
                 }
                 Ok(())
@@ -254,17 +277,8 @@ impl FlowOps {
         let mut child = cmd.spawn().map_err(started)?;
         drop(handing);
         let pid = child.id().unwrap_or(0) as i32;
-        let backend = if scratch.is_some() {
-            if cfg!(target_os = "macos") {
-                "seatbelt"
-            } else {
-                "landlock"
-            }
-        } else {
-            "open"
-        };
-
-        notify("flow.fenced", json!({"flow": flow, "backend": backend}));
+        // Closed here, the report ends with whatever is to write it.
+        let report = report.map(|(_, said)| said);
 
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
@@ -287,9 +301,20 @@ impl FlowOps {
         let flows_ref = Arc::clone(&self.flows);
         let flow_id = flow.clone();
         let notify_out = Arc::clone(&notify);
+        let (tells, told) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             use base64::Engine as _;
-            use tokio::io::AsyncReadExt;
+
+            // Before anything of its output. A fence that did not go up is told of by nothing,
+            // and by how what was to put it up ends.
+            let backend = match report {
+                Some(report) => fenced_by(report).await,
+                None => Some("open".to_owned()),
+            };
+            if let Some(backend) = &backend {
+                notify_out("flow.fenced", json!({"flow": flow_id, "backend": backend}));
+            }
+            let _ = tells.send(backend);
 
             let pump = |stream_no: u8,
                         reader: Option<tokio::process::ChildStdout>,
@@ -359,10 +384,11 @@ impl FlowOps {
             notify_out("flow.exited", exited);
         });
 
-        Ok(json!({
-            "pid": pid,
-            "backend": backend,
-        }))
+        let mut started = json!({"pid": pid});
+        if let Ok(Some(backend)) = told.await {
+            started["backend"] = Value::from(backend);
+        }
+        Ok(started)
     }
 
     async fn stop_flow(&self, params: Map<String, Value>) -> Result<Value, Refusal> {

@@ -727,6 +727,66 @@ fn req_coganchor_011_a_flow_is_held_to_its_whole_fence() {
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 
+// REQ-COGANCHOR-011: what fenced a worker is told as this machine puts that fence up, and nothing
+// is told to have fenced one whose fence could not be put up, which does not run.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_what_fenced_a_flow_is_what_did() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let home = home(&machine.runtime);
+    // The machine directory of this user's processes that have this node's temporary directory
+    // and no runtime one: within what the fence writes, which Landlock does not hold.
+    let within = temporary(&machine.runtime);
+    std::fs::create_dir_all(within.join(format!("hmz-{}", nix::unistd::getuid()))).unwrap();
+    let env = json!({"PATH": "/usr/bin:/bin", "HOME": home, "TMPDIR": home});
+    let cases = [
+        json!({}),
+        json!({"read": ["/"], "online": true}),
+        json!({"read": ["/"], "deny": [within]}),
+        json!({"read": ["/"], "online": false}),
+        json!({"read": ["/"], "write": [within]}),
+    ];
+    for fence in cases {
+        let does = "exec \"$0\" internal fence --policy \"$1\" --fenced-fd=7 -- /bin/true 7>\"$2\"";
+        let said = home.join("said");
+        let up = Command::new("/bin/sh")
+            .args(["-c", does, BIN, &fence.to_string()])
+            .arg(&said)
+            .env("XDG_RUNTIME_DIR", &machine.runtime)
+            .env("HOME", &home)
+            .env("TMPDIR", &within)
+            .status()
+            .unwrap();
+        let said = std::fs::read_to_string(&said).unwrap();
+        let expected = said.strip_suffix('\n');
+        assert_eq!(expected.is_some(), up.success(), "{fence}: {up} {said:?}");
+
+        let flow = client.ok(
+            "flows.start",
+            json!({
+                "target": "local", "argv": ["/bin/true"], "fence": fence, "env": env,
+                "callbacks": callbacks,
+            }),
+        );
+        let told = client.told_until(flow["sub"].as_str().unwrap(), "flows.exited");
+        let fenced: Vec<_> = told
+            .iter()
+            .filter(|one| one["method"] == "flows.fenced")
+            .map(|one| one["params"]["backend"].as_str().unwrap())
+            .collect();
+        assert_eq!(fenced, Vec::from_iter(expected), "{fence}: {told:?}");
+        assert_eq!(flow["backend"].as_str(), expected, "{fence}: {flow}");
+        let exited = &told.last().unwrap()["params"]["exit_code"];
+        assert_eq!(*exited, up.code().unwrap(), "{fence}: {told:?}");
+    }
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
 // REQ-COGANCHOR-011, REQ-COGANCHOR-012: the socket of a fenced worker is named to its fence,
 // which excepts it alone from the machine directory it keeps the worker out of, and nothing
 // the fence was given to write in outlives a flow that is stopped.
