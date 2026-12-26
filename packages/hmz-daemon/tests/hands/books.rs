@@ -175,7 +175,15 @@ impl Books {
                 .story
                 .iter()
                 .filter(|one| one.to_string().contains(ident));
-            let story: Vec<String> = story.map(Value::to_string).collect();
+            let mut story: Vec<String> = story.map(Value::to_string).collect();
+            // What came of it all, right after the last of it.
+            let last = self
+                .story
+                .iter()
+                .rposition(|one| one.to_string().contains(ident));
+            let after = &self.story[last.map_or(0, |at| at + 1)..];
+            story.push("and then".to_owned());
+            story.extend(after.iter().take(12).map(Value::to_string));
             format!("{line}: {fates:?}, told {told:?}\n{}", story.join("\n"))
         };
         if !taken {

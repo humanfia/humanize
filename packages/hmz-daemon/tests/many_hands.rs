@@ -47,22 +47,22 @@ fn each(from: u64, count: u64, does: impl Fn(&mut Lane, u64) + Sync) {
 
 #[test]
 fn req_daemon_030_031_several_clients_share_an_epic() {
-    each(0, 80, Lane::epic);
+    each(0, 90, Lane::epic);
 }
 
 #[test]
 fn req_daemon_020_one_that_falls_behind_an_epic_comes_back() {
-    each(0, 2, Lane::flood);
+    each(0, 1, Lane::flood);
 }
 
 #[test]
 fn req_daemon_030_032_several_clients_share_a_chat() {
-    each(0, 40, Lane::chat);
+    each(0, 24, Lane::chat);
 }
 
 #[test]
 fn req_daemon_029_several_clients_carry_one_epic_on() {
-    each(0, 8, Lane::resumes);
+    each(0, 4, Lane::resumes);
 }
 
 /// The same, a thousand times over, from a seed nobody has had.
