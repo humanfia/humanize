@@ -663,6 +663,38 @@ impl Daemon {
     }
 }
 
+/// REQ-DAEMON-025: a runner left by the daemon before dials whenever it does, and dials once: one
+/// taken on just as its host is asked for is that host, and not waited for again.
+#[tokio::test]
+async fn req_daemon_025_a_runner_that_dials_as_its_host_is_asked_for_is_that_host() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let talks = Talks::new(false);
+    hosts.converses(talks.clone());
+    for slot in ["chat:0a", "ai:0a"] {
+        let (_, lock_of) = daemon.record(slot, &left("running", Value::Null));
+        runs(&lock_of);
+        let mut opening = std::pin::pin!(hosts.opened("/work", slot));
+        // Asked for, with nothing done about it yet.
+        assert!(futures_util::FutureExt::now_or_never(&mut opening).is_none());
+        let (_far, _asked) = daemon.dials(slot, "9999.0");
+        let opened = tokio::time::timeout(Duration::from_secs(5), opening).await;
+        let hosted = opened.expect("it waits for what came already").unwrap();
+        assert!(Arc::ptr_eq(&hosted, &hosts.get("/work", slot).unwrap()));
+        let held = hosts.listed().into_iter();
+        assert_eq!(held.filter(|one| one.slot == slot).count(), 1);
+        assert!(hosts.alone().0.is_none());
+    }
+    // Followed as one that dialled by itself, and not begun again.
+    let mut said = talks.said();
+    while !said.contains(&"again ai:0a".to_owned()) {
+        tokio::task::yield_now().await;
+        said.extend(talks.said());
+    }
+    said.sort();
+    assert_eq!(said, ["again ai:0a", "before ai:0a"]);
+}
+
 /// REQ-DAEMON-025: Ai-chan's hosts are started with what keeps her conversations, which follows
 /// each while it is up.
 #[tokio::test]
