@@ -316,18 +316,7 @@ def cli_killed(on: Side) -> None:
     lost(on, AGENT, "waits", cli)
 
 
-# What the flow is answered is the same. Python has no process of its driver's own to lose.
-COPIED = "REQ-HRNDRV-017: another process goes on in a copy of the conversation"
-
-
-@case(
-    drives=True,
-    differs={
-        r"/files/data/hmz/epics/.*/epic\.jsonl/text": COPIED,
-        r"/files/data/hmz/epics/.*/sessions/claude/.*": COPIED,
-        r"/told/0/records": COPIED,
-    },
-)
+@case(drives=True)
 def driver_killed(on: Side) -> None:
     lost(on, AGENT, "waits", driver)
 
@@ -342,9 +331,6 @@ def unforked_cli_killed(on: Side) -> None:
     lost(on, MCODE_AGENT, "waits", cli)
 
 
-@case(
-    drives=True,
-    due="a conversation its harness makes no copy of, gone on with in another process",
-)
+@case(drives=True)
 def unforked_driver_killed(on: Side) -> None:
     lost(on, MCODE_AGENT, "waits", driver)
