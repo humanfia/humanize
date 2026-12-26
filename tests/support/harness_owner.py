@@ -329,7 +329,9 @@ class Owner:
             self.sends({"id": message["id"], **result})
             return
         self._checks(RESULTS[method], result, f"this owner's {method}")
-        self.sends({"id": message["id"], "result": result})
+        # Given up on, a question may be answered once the conversation is over.
+        with contextlib.suppress(OSError, ValueError):
+            self.sends({"id": message["id"], "result": result})
 
     def _blobbed(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "blob.create":
