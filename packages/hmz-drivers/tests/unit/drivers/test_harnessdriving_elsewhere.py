@@ -912,6 +912,52 @@ def test_a_lost_conversation_its_cli_withholds_is_a_session_error(
     refusal(lambda: host.turn(session, withheld), "HarnessUnrecoverable")
 
 
+@pytest.mark.parametrize(
+    "did",
+    [
+        ["say", "It is done."],
+        ["think", "It is to be done."],
+        ["tool", "rm -r build"],
+        ["child", "It looks."],
+        ["spend", "small", {"output": 3}],
+    ],
+)
+def test_a_turn_that_did_anything_lost_no_conversation(
+    host: Host, asking: Asking, lost_there: dict[str, Any], did: list[Any]
+) -> None:
+    """REQ-HRNDRV-028: its prompt was sent, whatever its CLI says as it goes."""
+    del asking
+    session = host.opens(SHADOW, ENV, **lost_there)
+    steps = [did, ["fail", 1, "failed to record: thread told not found"]]
+
+    with pytest.raises(Fault) as why:
+        host.turn(session, json.dumps(steps))
+
+    assert why.value.kind == "HarnessUnrecoverable"
+    assert "lost" not in why.value.data
+
+
+@pytest.mark.parametrize("said", [*GONE, *HAD])
+def test_a_fork_of_a_conversation_its_cli_withholds_is_a_session_error(
+    host: Host, asking: Asking, lost_there: dict[str, Any], said: str
+) -> None:
+    """REQ-HRNDRV-017, REQ-HRNDRV-028: until it has one of its own."""
+    del asking
+    withheld = json.dumps([["fail", 1, said]])
+    session = host.opens(SHADOW, ENV, **lost_there)
+    kept = {"sessions": lost_there["sessions"], "forked": session.origin()}
+    fork = host.opens(SHADOW, ENV, **kept)
+
+    with pytest.raises(Fault) as why:
+        host.turn(fork, withheld)
+
+    assert (why.value.kind, said in str(why.value)) == ("SessionError", True)
+    # Which is said only of a session opened with the conversation itself.
+    assert "lost" not in why.value.data
+    host.turn(fork)
+    refusal(lambda: host.turn(fork, withheld), "HarnessUnrecoverable")
+
+
 @pytest.mark.parametrize("asked", [ENV, GPU])
 def test_a_lost_conversation_is_forked_before_its_next_turn(
     host: Host, asking: Asking, lost_there: dict[str, Any], asked: dict[str, Any]

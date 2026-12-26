@@ -107,7 +107,7 @@ async fn what_a_fence_takes_away_is_said_once() {
     };
     assert_eq!(bench.turn(&session, &prompt).await, text("there"));
     assert_eq!(said(), ["Landlock", "Another", "Another"]);
-    session.relocate(placed("/elsewhere")).await.unwrap();
+    session.relocate(placed(&bench.at("beside"))).await.unwrap();
     bench.turn(&session, &prompt).await.unwrap();
     assert_eq!(said()[3..], ["Landlock", "Another", "Another"]);
 }
