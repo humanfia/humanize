@@ -388,14 +388,16 @@ fn req_daemon_016_failures_and_long_answers() {
     assert!(said.starts_with("xxx") && said.ends_with(" more characters)"));
 }
 
-/// Has the installed double do this as its standard input ends, before it goes.
+/// Has the installed double do this as its standard input ends, before it goes, and gives the file
+/// that is there once it has: one the double itself never writes.
 fn ends_by(home: &Home, does: &str) -> PathBuf {
     let at = home.env.data.join("hmz/harnessdrivers/double");
     let program = at.join("harness_driver.py");
     let mut said = std::fs::read_to_string(&program).unwrap();
     said.push_str(does);
+    said.push_str("    Path(__file__).with_name('took_down').touch()\n");
     std::fs::write(program, said).unwrap();
-    at.join("ended")
+    at.join("took_down")
 }
 
 /// A chat whose driver runs, and the pid of its runner.
@@ -420,9 +422,7 @@ fn talking(home: &Home, client: &mut RpcClient) -> (Value, i32) {
 #[test]
 fn req_daemon_026_a_closed_host_is_let_go_of_before_its_drivers_end() {
     let home = Home::new();
-    let slow =
-        "    import time\n    time.sleep(4)\n    Path(__file__).with_name('ended').touch()\n";
-    let ended = ends_by(&home, slow);
+    let took_down = ends_by(&home, "    time.sleep(4)\n");
     let mut client = home.client();
     let (at, pid) = talking(&home, &mut client);
     client.does("hosts.stop", at);
@@ -434,7 +434,7 @@ fn req_daemon_026_a_closed_host_is_let_go_of_before_its_drivers_end() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(!ended.exists());
+    assert!(!took_down.exists());
     let pid = nix::unistd::Pid::from_raw(pid);
     assert!(nix::sys::signal::kill(pid, None).is_ok());
     let until = Instant::now() + Duration::from_secs(15);
@@ -442,36 +442,40 @@ fn req_daemon_026_a_closed_host_is_let_go_of_before_its_drivers_end() {
         assert!(Instant::now() < until, "the runner stays");
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(ended.exists(), "it did not wait for its driver");
+    assert!(took_down.exists(), "it did not wait for its driver");
 }
 
 /// REQ-DAEMON-026: a driver whose runner was killed takes down what it opened, whatever it prints
-/// as it does: where it prints outlives the runner.
+/// as it does, which is in the log of the chat it was of, and in no other.
 #[test]
 fn req_daemon_026_a_driver_prints_though_its_runner_was_killed() {
     let home = Home::new();
-    let prints = "    import time\n    time.sleep(0.5)\n    print('taking it down', file=sys.stderr, \
-                  flush=True)\n    Path(__file__).with_name('ended').touch()\n";
-    let ended = ends_by(&home, prints);
+    let prints = "    time.sleep(0.5)\n    print('taking it down', file=sys.stderr, flush=True)\n";
+    let took_down = ends_by(&home, prints);
     let mut client = home.client();
-    let (at, pid) = talking(&home, &mut client);
+    let (_, pid) = talking(&home, &mut client);
     let pid = nix::unistd::Pid::from_raw(pid);
     nix::sys::signal::killpg(pid, nix::sys::signal::Signal::SIGKILL).unwrap();
     let until = Instant::now() + Duration::from_secs(10);
-    while !ended.exists() {
-        assert!(Instant::now() < until, "it went as it printed");
+    let waits = |what: &str| {
+        assert!(Instant::now() < until, "{what}");
         std::thread::sleep(Duration::from_millis(20));
+    };
+    while !took_down.exists() {
+        waits("it went as it printed");
     }
-    let slot = at["slot"].as_str().unwrap();
-    let chats = home.env.data.join("hmz/chats");
-    let all = walk(&chats);
-    let logs = all.iter().filter(|one| one.ends_with("host.log"));
-    let said: String = logs
-        .map(|one| std::fs::read_to_string(one).unwrap())
-        .collect();
-    let log = home.env.runtime().join("hmz/daemon.log");
-    let said = said + &std::fs::read_to_string(log).unwrap_or_default();
-    assert!(said.contains("taking it down"), "{slot}: {said}");
+    let said = |at: &PathBuf| {
+        let said = std::fs::read_to_string(at).unwrap_or_default();
+        said.contains("taking it down")
+    };
+    let logs = || {
+        let all = walk(&home.env.data.join("hmz/chats"));
+        all.into_iter().filter(|one| one.ends_with("host.log"))
+    };
+    while !logs().any(|one| said(&one)) {
+        waits("no chat's log has it");
+    }
+    assert!(!said(&home.env.runtime().join("hmz/daemon.log")));
 }
 
 /// Every file under a directory.
