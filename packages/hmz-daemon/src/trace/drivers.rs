@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 
 use crate::api::{DaemonApp, Part};
 use crate::harness::{Harnesses, Means};
+use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins, find_plugin};
 use crate::seam::Failure;
@@ -200,7 +201,7 @@ impl Logs for Reading {
             .broken
             .insert(harness.to_owned(), why.clone());
         if told.as_ref() != Some(&why) {
-            eprintln!("hmz-daemon: harness {harness} is left out: {why}");
+            logs(format_args!("harness {harness} is left out: {why}"));
         }
         None
     }

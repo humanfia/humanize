@@ -61,12 +61,8 @@ fn lets_go(pipe: &mut File) {
 }
 
 fn started(env: &IsolatedEnv, mut command: Command) -> DaemonGuard {
-    let daemon = DaemonGuard(command.spawn().unwrap());
-    let until = Instant::now() + Duration::from_secs(10);
-    while UnixStream::connect(env.sock()).is_err() {
-        assert!(Instant::now() < until, "the daemon did not come up");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    daemon.comes_up(&env.sock());
     daemon
 }
 
@@ -399,7 +395,7 @@ fn a_daemon_that_cannot_be_named_says_the_whole_of_why() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut greeted = local(&env);
-    let mut others = [(); 2].map(|()| RpcClient::connect(&env.sock()));
+    let mut others = [(); 3].map(|()| RpcClient::connect(&env.sock()));
     let machine = env.runtime().join("hmz");
     let mut refused = |other: &mut RpcClient, why: &str| {
         let why = format!("Something went wrong here: {}{why}", machine.display());
@@ -412,9 +408,55 @@ fn a_daemon_that_cannot_be_named_says_the_whole_of_why() {
     std::fs::rename(env.runtime(), &away).unwrap();
     refused(&mut others[0], ": No such file or directory (os error 2)");
     std::fs::rename(&away, env.runtime()).unwrap();
+    let name = machine.join("name");
+    std::fs::remove_file(&name).unwrap();
+    std::fs::create_dir(&name).unwrap();
+    refused(&mut others[1], "/name: Is a directory (os error 21)");
     std::fs::set_permissions(&machine, std::fs::Permissions::from_mode(0o777)).unwrap();
     let why = " is not a directory only this user can write; remove it";
-    refused(&mut others[1], why);
+    refused(&mut others[2], why);
+}
+
+/// The same where its name cannot be written down: it says what was being written.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_daemon_whose_name_cannot_be_written_says_to_what() {
+    use std::os::unix::process::CommandExt;
+    let env = IsolatedEnv::new();
+    let mut command = env.cmd();
+    command
+        .arg("run")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: one async-signal-safe call between the fork and the exec.
+    unsafe {
+        command.pre_exec(|| {
+            libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+            Ok(())
+        });
+    }
+    let daemon = started(&env, command);
+    let mut client = RpcClient::connect(&env.sock());
+    // It answers, so what it writes as it starts is written.
+    assert_eq!(
+        client.call("hosts.list", json!({}))["error"]["code"],
+        -32600
+    );
+    // As a disk that is full: no file grows past a few bytes from now on.
+    let few = libc::rlimit {
+        rlim_cur: 8,
+        rlim_max: 8,
+    };
+    let pid = i32::try_from(daemon.0.id()).unwrap();
+    // SAFETY: a plain system call on a process of this test's.
+    let set = unsafe { libc::prlimit(pid, libc::RLIMIT_FSIZE, &few, std::ptr::null_mut()) };
+    assert_eq!(set, 0);
+    let refused = client.hello();
+    let why = refused["error"]["message"].as_str().unwrap();
+    let machine = env.runtime().join("hmz");
+    let begins = format!("Something went wrong here: {}/.name.", machine.display());
+    assert!(why.starts_with(&begins), "{why}");
+    assert!(why.ends_with(".new: File too large (os error 27)"), "{why}");
 }
 
 /// REQ-DAEMON-003: a refusal is replayed as an answer is, another device's key is its own, and a

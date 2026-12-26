@@ -15,6 +15,8 @@ use super::placing::{Links, copied};
 use super::source::{is_within, name_of};
 use super::verses::directories;
 
+use crate::lifecycle::logs;
+
 /// The directory of a flow, or of a repository, that holds its skills.
 const SKILLS: &str = "skills";
 /// The file that makes a directory a skill.
@@ -179,7 +181,7 @@ fn inside(whole: &Path) -> Vec<PathBuf> {
         let inside = is_within(one, whole);
         if !inside {
             let (one, whole) = (one.display(), whole.display());
-            eprintln!("hmz-daemon: skipped skill {one}: it links out of {whole}");
+            logs(format_args!("skipped skill {one}: it links out of {whole}"));
         }
         inside
     });

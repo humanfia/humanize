@@ -13,7 +13,7 @@ use super::admission::{Admission, Grounds, conflict};
 use crate::seam::Failure;
 use crate::seam::flow::Engine;
 use crate::seam::money::Usage;
-use crate::seam::run::{Derived, EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Running, Told};
+use crate::seam::run::{EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Running, Told};
 
 /// Makes the epics of one process.
 pub struct Epics {
@@ -46,7 +46,8 @@ impl Epics {
         if attempt.is_empty() {
             attempt = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
         }
-        let admission = Admission::new(self.grounds.clone(), &spec.workspace, spec.said).await?;
+        let admission =
+            Admission::starting(self.grounds.clone(), &spec.workspace, spec.said).await?;
         admission.admit().await?;
         let launch = admission.launch(&task, &attempt, spec.ai);
         let about = launch.admitted.about.clone();
@@ -92,9 +93,6 @@ impl Running for Admitted {
     }
     fn envs(&self) -> Vec<HeldEnv> {
         self.running.envs()
-    }
-    fn derived(&self, held: &HeldEnv) -> Derived {
-        self.running.derived(held)
     }
     fn calls(&self) -> Vec<LiveCall> {
         self.running.calls()

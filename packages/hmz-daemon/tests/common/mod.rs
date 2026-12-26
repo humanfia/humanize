@@ -128,24 +128,36 @@ impl IsolatedEnv {
         at
     }
 
+    /// Whether the daemon that `daemon.json` names, and no other, listens.
+    pub fn is_up(&self) -> bool {
+        let record = std::fs::read(self.daemon_json()).unwrap_or_default();
+        let record: Value = serde_json::from_slice(&record).unwrap_or_default();
+        record["pid"].is_u64() && record["pid"] == json!(listener(&self.sock()))
+    }
+
     pub fn spawn_foreground(&self) -> DaemonGuard {
         self.spawns(self.cmd())
     }
 
     /// Starts the daemon as [`IsolatedEnv::cmd`] would, but for what a test sets on it.
-    pub fn spawns(&self, mut command: Command) -> DaemonGuard {
+    pub fn spawns(&self, command: Command) -> DaemonGuard {
+        self.spawn_logging(command, Stdio::piped())
+    }
+
+    /// As [`Self::spawns`], with its log going where it is said.
+    pub fn spawn_logging(&self, mut command: Command, log: Stdio) -> DaemonGuard {
         self.learned();
         let child = command
             .arg("run")
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(log)
             .spawn()
             .unwrap();
         let mut daemon = DaemonGuard(child);
         // However long the machine takes, where the daemon has not ended: only one that hangs is
         // given up.
         let deadline = Instant::now() + Duration::from_secs(60);
-        while UnixStream::connect(self.sock()).is_err() {
+        while !daemon.listens(&self.sock()) {
             let ended = daemon.0.try_wait().unwrap();
             if ended.is_some() || Instant::now() > deadline {
                 daemon.kill();
@@ -163,6 +175,25 @@ impl IsolatedEnv {
 pub struct DaemonGuard(pub Child);
 
 impl DaemonGuard {
+    /// Whether this daemon, and no other, listens at a socket. One killed may leave a listener
+    /// behind for a moment, where a connection is taken and answered by nobody.
+    pub fn listens(&self, at: &Path) -> bool {
+        listener(at) == Some(self.0.id())
+    }
+
+    /// Waits until it listens at a socket, however long the machine takes: only one that ended,
+    /// or that hangs, is given up.
+    pub fn comes_up(&mut self, at: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !self.listens(at) {
+            let ended = self.0.try_wait().unwrap();
+            let at = at.display();
+            assert!(ended.is_none(), "hmz-daemon did not bind {at}: {ended:?}");
+            assert!(Instant::now() < deadline, "hmz-daemon did not bind {at}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     pub fn kill(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
@@ -173,6 +204,17 @@ impl Drop for DaemonGuard {
     fn drop(&mut self) {
         self.kill();
     }
+}
+
+/// Which process listens at a socket, if any does.
+fn listener(at: &Path) -> Option<u32> {
+    use nix::sys::socket::{getsockopt, sockopt};
+    let reached = UnixStream::connect(at).ok()?;
+    #[cfg(target_os = "linux")]
+    let pid = getsockopt(&reached, sockopt::PeerCredentials).ok()?.pid();
+    #[cfg(target_os = "macos")]
+    let pid = getsockopt(&reached, sockopt::LocalPeerPid).ok()?;
+    pid.try_into().ok()
 }
 
 /// Where the doubles of this directory's neighbour `doubles` are.

@@ -10,5 +10,6 @@ mod controller;
 mod far;
 mod given_up;
 mod home;
+mod hostile;
 mod local;
 mod spelled;

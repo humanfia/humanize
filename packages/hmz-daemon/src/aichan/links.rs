@@ -19,7 +19,7 @@ use super::{heard, kept};
 use crate::api::{DaemonApp, Part};
 use crate::chat::shelf::{Shelf, left};
 use crate::hosts::{Conversations as Keeps, Hosted};
-use crate::lifecycle::Log;
+use crate::lifecycle::{Log, logs};
 use crate::places::{Places, reached};
 use crate::rpc::RpcError;
 use crate::server::{TICK, is_ours};
@@ -172,7 +172,9 @@ impl Links {
                 if !said.is_empty()
                     && let Err(why) = kept.changed(&hosted.slot, said)
                 {
-                    eprintln!("hmz-daemon: Ai-chan #{of} cannot be written down: {why:#}");
+                    logs(format_args!(
+                        "Ai-chan #{of} cannot be written down: {why:#}"
+                    ));
                 }
                 let again = if named { FOLLOWING } else { NAMING };
                 let _ = tokio::time::timeout(again, hosted.peer.closed()).await;

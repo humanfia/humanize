@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail, ensure};
 
-use crate::lifecycle::signals;
+use crate::lifecycle::{logs, signals};
 use crate::places;
 
 /// How long the shell is given: a profile that hangs, or asks something, holds up no daemon.
@@ -82,10 +82,10 @@ pub unsafe fn takes_login() {
     }
     let own: Environment = env::vars_os().collect();
     let taken = asked().unwrap_or_else(|why| {
-        eprintln!(
-            "hmz-daemon: Could not read the login environment ({why:#}). Using the inherited \
+        logs(format_args!(
+            "Could not read the login environment ({why:#}). Using the inherited \
              environment."
-        );
+        ));
         own.clone()
     });
     let taken = settled(taken, &own);

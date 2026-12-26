@@ -6,10 +6,9 @@ import base64
 import shutil
 import subprocess
 import time
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sides import Session, protocol
+from sides import Elsewhere, Session, protocol
 
 from . import case
 from .chat import AGENT, listens, standin
@@ -78,6 +77,12 @@ def ends(client: Session, on: Side, slot: str) -> None:
     """
     client.call("chat.say", workspace=str(on.project), slot=slot, text="")
     client.until(lambda one: one["type"] == "ended")
+    # The end is told before the environments of the run are closed.
+    client.until(
+        lambda one: (
+            one["type"] == "envs" and not any(env["open"] for env in one["envs"])
+        )
+    )
     shutil.rmtree(on.data / "hmz/chats")
 
 
@@ -219,18 +224,19 @@ def tree(on: Side) -> None:
     put(on, "many", "a line\n" * 50)
 
 
-def without_rg(on: Side) -> None:
-    """Gives a side every program there is but `rg`, which it would search with."""
-    tools = on.root / "tools"
-    tools.mkdir()
-    for at in (*Path("/usr/bin").iterdir(), *Path("/bin").iterdir()):
-        if at.name != "rg" and not (tools / at.name).is_symlink():
-            (tools / at.name).symlink_to(at)
-    on.env["PATH"] = f"{on.bin}:{tools}"
+def searched(on: Side, *, by_rg: bool) -> None:
+    """Searches with `rg`, or without it.
 
-
-def searched(on: Side) -> None:
+    The environment is asked whether it has one: a daemon adds the directories of the system, and
+    of whoever is signed in, to the `PATH` it is started with, so none can be kept from it.
+    """
     client, named, slot = held(on)
+    where = {"workspace": str(on.project), "slot": slot, "env": "workspace"}
+    looks = apart(on, "looks").call(
+        "hosts.env.exec", **where, argv=["sh", "-c", "command -v rg || :"]
+    )
+    if bool(looks["stdout"]) is not by_rg:
+        raise Elsewhere("no rg on this machine" if by_rg else "rg is on this machine")
     answer = client.call("env.find", **named)
     on.says("find", {**answer, "paths": sorted(answer["paths"])})
     for said in SEARCHES:
@@ -249,26 +255,23 @@ def searched(on: Side) -> None:
 
 @case(drives=True)
 def searched_in_a_repository(on: Side) -> None:
-    without_rg(on)
     repository(on)
     tree(on)
     put(on, ".gitignore", "node_modules/\n*.log\n")
     put(on, "x.log", "needle\n")
     git(on, "add", "src", "many")
     git(on, "commit", "-qm", "one")
-    searched(on)
+    searched(on, by_rg=False)
 
 
 @case(drives=True)
 def searched_in_no_repository(on: Side) -> None:
-    without_rg(on)
     tree(on)
-    searched(on)
+    searched(on, by_rg=False)
 
 
-@case(drives=True)
+@case(drives=True, unrecorded="what rg says is its version's")
 def searched_with_rg(on: Side) -> None:
-    """Never recorded: what `rg` says is its version's, and a machine may have none."""
     if (rg := shutil.which("rg")) is not None:
         (on.bin / "rg").symlink_to(rg)
     repository(on)
@@ -276,7 +279,7 @@ def searched_with_rg(on: Side) -> None:
     put(on, ".gitignore", "node_modules/\n")
     git(on, "add", "src", "many")
     git(on, "commit", "-qm", "one")
-    searched(on)
+    searched(on, by_rg=True)
 
 
 @case(drives=True)
