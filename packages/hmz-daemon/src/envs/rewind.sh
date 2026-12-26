@@ -247,6 +247,24 @@ enters() {
   ' "$part.lost" "$part.inside"
   cat "$part.still" >>"$part.others"
 }
+# The submodules that were never made and whose directories have something in them all the same.
+# Git says nothing of that, whether it is ignored or not, so no snapshot has it, and all is spared.
+unmade() {
+  GIT_INDEX_FILE=$held $git ls-files -s >"$part.raw"
+  grep -q '^160000 ' "$part.raw" || return 0
+  GIT_INDEX_FILE=$held $git ls-files -s -z >"$part.raw"
+  keeps "$part.links" each_of '
+    tab=$(printf "\t")
+    for one do
+      case $one in "160000 "*) ;; *) continue ;; esac
+      at=./${one#*"$tab"}
+      [ -d "$at" ] && [ ! -L "$at" ] && [ ! -e "$at/.git" ] && [ -n "$(ls -A "$at")" ] || continue
+      printf "%s\0" "$one"
+    done' "$part.raw"
+  GIT_INDEX_FILE=$part.linked $git read-tree --empty
+  GIT_INDEX_FILE=$part.linked $git $any update-index -z --index-info <"$part.links"
+  lists "$part.linked" ls-files
+}
 # What there is by the index $1, but for what it tells nothing of.
 tells() {
   GIT_INDEX_FILE=$1 $git -c core.quotePath=true -c status.renames=false -c diff.renames=false \
@@ -314,6 +332,8 @@ if [ -z "$lacks" ]; then
     >"$part.changed"
   keeps "$part.gone" awk '$1 != ":160000" && ($5 == "D" || $2 == "160000") {
     sub(/^[^\t]*\t/, ""); sub(/^"/, ""); sub(/"$/, ""); print }' "$part.changed"
+  keeps "$part.unmade" unmade
+  cat "$part.unmade" >>"$part.gone"
   if [ -s "$part.gone" ]; then
     seen=$part.seen; cp -p -- "$held" "$seen"; drops "$seen" "$part.gone"
   fi
@@ -331,6 +351,19 @@ if [ -z "$lacks" ]; then
     FILENAME == ARGV[1] { print $0 "/"; next }
     /^!! / { $0 = substr($0, 4); sub(/^"/, ""); sub(/"$/, ""); if (!is_own($0)) print }
   ' "$part.there" "$part.status"
+  : >"$part.apart"
+  if [ -s "$part.unmade" ]; then
+    lists "$seen" ls-files -o >"$part.loose"
+    keeps "$part.apart" sorts '
+      FILENAME == ARGV[1] { unmade[$0]; next }
+      {
+        name = $0
+        sub(/\/$/, "", name)
+        while (sub("/[^/]*$", "", name)) if (name in unmade) { if (!is_own($0)) print; next }
+      }
+    ' "$part.unmade" "$part.loose"
+    cat "$part.apart" >>"$part.found"
+  fi
   # An edit to a file git was told not to look at is in no commit but a snapshot.
   : >"$part.mine"
   if [ -z "$is_snapshot" ] && [ -s "$part.assumed" -o -s "$part.skipped" ]; then
@@ -410,7 +443,7 @@ if [ -z "$lacks" ]; then
     keeps "$part.within" lists "$held" ls-files -o -i --exclude-standard
     cat "$part.within" >>"$part.each"
   fi
-  cat "$part.there" "$part.again" >>"$part.each"
+  cat "$part.there" "$part.again" "$part.apart" >>"$part.each"
   keeps "$part.crossed" crosses "$part.each"
   keeps "$part.ignored" sorts '!is_own($0)' "$part.each"
   keeps "$part.own" sorts 'is_own($0)' "$part.then"
