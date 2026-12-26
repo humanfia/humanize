@@ -4,8 +4,7 @@ use hmz_wire::harness::{
     Account, Agent, AgentCheckParams, AgentCheckResult, Permission, Strictness, method,
 };
 
-use super::Harnesses;
-use crate::plugins::{Kind, find_plugin};
+use super::{Harnesses, bad};
 use crate::seam::Failure;
 
 /// What is asked of it.
@@ -29,15 +28,15 @@ impl Harnesses {
     /// How well what its turns spend is known, and what would hold it: nothing is started for it
     /// but its driver.
     pub async fn check(&self, asked: Asking) -> Result<AgentCheckResult, Failure> {
-        let plugin = find_plugin(&self.places, Kind::Harness, &asked.harness);
-        let plugin = plugin.ok_or_else(|| {
+        let found = self.finds(&asked.harness).map_err(bad)?;
+        let (plugin, command, harness) = found.ok_or_else(|| {
             let why = format!("There is no harness driver {}.", asked.harness);
             Failure::new("HarnessNotInstalled", why)
         })?;
         let agent = Agent {
-            name: plugin.manifest.id.clone(),
-            harness: plugin.manifest.id.clone(),
-            command: None,
+            name: harness.clone(),
+            harness,
+            command,
             model: asked.model,
             effort: asked.effort,
             service_tier: None,
