@@ -79,8 +79,9 @@ impl Asking {
 impl Drop for Asking {
     fn drop(&mut self) {
         if let Some(process) = self.0.take() {
-            // It is given a while to end what it started, which nobody waits for.
-            tokio::spawn(async move { process.close().await });
+            // It is given a while to end what it started, which nobody waits for. It was asked to
+            // open nothing.
+            tokio::spawn(async move { process.close_within(Process::ENDING).await });
         }
     }
 }

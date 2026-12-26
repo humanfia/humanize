@@ -20,7 +20,7 @@ use crate::trace::drivers::{Logs, home};
 /// The kind that stands for one-hour cache writes, which are part of the cache writes and differ
 /// from the rest only in their price.
 const HOUR: &str = "1h";
-/// About how much of a log is read and handed to its driver at once.
+/// How much of a log that is unless told otherwise, in bytes.
 const AT_ONCE: usize = 1 << 20;
 /// How often in a row a driver may fail to read some rows before each is asked of apart.
 const PATIENCE: u32 = 3;
@@ -75,6 +75,8 @@ struct Reading {
 pub struct Tally {
     pub sessions: Arc<Mutex<Vec<Seen>>>,
     prices: Arc<dyn Pricing>,
+    /// About how much of a log is read and handed to its driver at once.
+    pub at_once: usize,
     read: Vec<Reading>,
     /// Of each request whose name holds across every log, by harness: the most any row said of
     /// it, and the service tier the first row to name one gave.
@@ -90,6 +92,7 @@ impl Tally {
         Self {
             sessions: Arc::default(),
             prices,
+            at_once: AT_ONCE,
             read: Vec::new(),
             requests: HashMap::new(),
             reading: BTreeSet::new(),
@@ -132,10 +135,18 @@ impl Tally {
         self.says(bill, now());
     }
 
-    /// Has the next look ask every driver that did not start again: a run that ends is looked at
-    /// no more after it.
-    pub fn asks_again(&mut self) {
+    /// Reads as `reads` does, of a run that is over: there is no later look to leave anything to.
+    ///
+    /// A driver that did not start is asked again, and a log whose driver fails on it is read
+    /// again at once, until each of its rows was asked of apart.
+    pub async fn ends(&mut self, logs: &dyn Logs, bill: &Mutex<Bill>, now: impl Fn() -> f64) {
         self.known.retain(|_, one| one.is_ok());
+        for _ in 0..=PATIENCE {
+            self.reads(logs, bill, &now).await;
+            if self.read.iter().all(|one| one.failed == 0) {
+                return;
+            }
+        }
     }
 
     /// What a harness is, asked of its driver once: one that does not start is started again only
@@ -192,9 +203,10 @@ impl Tally {
         let mut opened = false;
         while more {
             let (path, prices) = (path.to_owned(), self.prices.clone());
+            let at_once = self.at_once;
             // Apart from what serves: the prices are read of files too, once for many rows.
             let read = tokio::task::spawn_blocking(move || {
-                let read = logs::since(&path, from, AT_ONCE).ok()?;
+                let read = logs::since(&path, from, at_once).ok()?;
                 let prices: Arc<dyn Priced> = match read.rows.as_slice() {
                     [] => Arc::new(Unpriced),
                     _ => prices.now(),
