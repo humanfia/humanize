@@ -549,7 +549,7 @@ struct Waiting {
     url: String,
 }
 
-fn until(what: &str, holds: impl Fn() -> bool) {
+fn until(what: &str, mut holds: impl FnMut() -> bool) {
     let last = Instant::now() + Duration::from_secs(10);
     while !holds() {
         assert!(Instant::now() < last, "{what}");
@@ -901,9 +901,13 @@ fn req_daemon_045_a_fetch_ends_with_the_daemon_that_is_killed() {
         json!({ "url": home.url, "name": "theirs" }),
     );
     home.asks(&mut client, "flowverses.fetch", json!({ "name": "theirs" }));
-    let git = || std::fs::read_to_string(&home.asked).unwrap_or_default();
-    until("git was not named", || git().ends_with('\n'));
-    let at = PathBuf::from("/proc").join(git().trim()).join("cmdline");
+    // It is written again and again, so what was read whole is what is gone by.
+    let mut git = String::new();
+    until("git was not named", || {
+        git = std::fs::read_to_string(&home.asked).unwrap_or_default();
+        git.ends_with('\n')
+    });
+    let at = PathBuf::from("/proc").join(git.trim()).join("cmdline");
     daemon.kill();
     // One that has ended says nothing of itself, whoever has yet to wait for it.
     until("git goes on", || {
