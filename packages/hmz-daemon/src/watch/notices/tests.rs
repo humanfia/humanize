@@ -347,6 +347,31 @@ fn what_a_host_left_running_came_to_meanwhile_is_told() {
     assert_eq!(Watched::new().kinds(&old(asks(BEGAN + 0.5))), ["asked"]);
 }
 
+/// REQ-DAEMON-039, "Starting a daemon": a host may have started in the second the daemon did, which
+/// is all that is said of when, and what it says it asked before the daemon is no news still.
+#[test]
+fn a_question_open_before_a_daemon_of_the_same_second_is_no_news() {
+    let asks = |mode: &str, when: f64| {
+        let watched = Watched::over(tempfile::tempdir().unwrap(), 1_000_500);
+        assert!(watched.looks(&json!({"attached": 0})).is_empty());
+        let one = with(asked("q1", mode), json!({"at": when}));
+        let of = json!({"pid": 1, "started": "1970-01-01T00:16:40Z", "pending": [one]});
+        let host = if mode == "ask" {
+            stands(Value::Null, Value::Null)
+        } else {
+            with(chat("done", None), spent(3, "PT1S"))
+        };
+        let status = with(host, of);
+        let kinds = watched.kinds(&status);
+        assert!(watched.looks(&status).is_empty(), "it is told once at most");
+        kinds
+    };
+    assert!(asks("ask", 1_000.2).is_empty());
+    assert_eq!(asks("ask", 1_000.7), ["asked"]);
+    assert!(asks("listen", 1_000.2).is_empty());
+    assert_eq!(asks("listen", 1_000.7), ["done"]);
+}
+
 /// REQ-DAEMON-039: how a host stood is held for as long as it runs, its link down or not, and no
 /// longer: a daemon that runs for months sees a host for every chat.
 #[test]
