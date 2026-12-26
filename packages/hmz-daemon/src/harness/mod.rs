@@ -4,6 +4,7 @@ mod added;
 mod answers;
 mod check;
 mod driver;
+mod efforts;
 mod hooks;
 mod meter;
 mod names;

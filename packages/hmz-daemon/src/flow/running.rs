@@ -22,6 +22,7 @@ use super::workers::Workers;
 use crate::lifecycle::logs;
 use crate::run::ending::ending;
 use crate::seam::Failure;
+use crate::seam::env::EnvDriver;
 use crate::seam::money::{Counting, Usage};
 use crate::seam::reach::Controller;
 use crate::seam::record::Ending;
@@ -397,6 +398,10 @@ impl Running for Flowing {
             }
         });
         all.collect()
+    }
+
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        lock(&self.epic.held).roots()
     }
 
     fn calls(&self) -> Vec<LiveCall> {

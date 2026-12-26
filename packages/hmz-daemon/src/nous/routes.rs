@@ -232,6 +232,58 @@ impl Reaching<'_> {
     }
 }
 
+/// Every concrete nous a turn at `root` comes to where none of them can take it, once each, in
+/// that order: no try is made again, no member of a balance node is passed over, and what each
+/// node goes on to is what it does of a harness that is missing.
+pub fn passed(book: &Book, known: &Known, root: &str) -> Vec<String> {
+    let mut passing = Passing {
+        book,
+        been: HashMap::new(),
+        routes: Vec::new(),
+    };
+    let root = reads(known, root).unwrap_or_else(|| root.to_owned());
+    passing.nous(&root, 0);
+    passing.routes
+}
+
+struct Passing<'a> {
+    book: &'a Book,
+    /// How deep each nous was come to: one come to again finds nothing new unless less deep.
+    been: HashMap<String, usize>,
+    routes: Vec<String>,
+}
+
+impl Passing<'_> {
+    fn nous(&mut self, name: &str, depth: usize) {
+        if depth >= DEEPEST || self.been.get(name).is_some_and(|had| *had <= depth) {
+            return;
+        }
+        self.been.insert(name.to_owned(), depth);
+        let held = self.book.ruled(name);
+        match &held.graph {
+            Some(graph) => self.graph(graph, depth + 1),
+            None if !name.contains('/') => return,
+            None if self.routes.iter().any(|one| one == name) => {}
+            None => self.routes.push(name.to_owned()),
+        }
+        if let Some(then) = &held.then {
+            self.graph(then, depth + 1);
+        }
+    }
+
+    fn graph(&mut self, graph: &Graph, depth: usize) {
+        let mut at = graph.node(&graph.start);
+        // One longer than the graph comes round.
+        for _ in 0..graph.nodes.len() {
+            let Some(node) = at else { return };
+            for one in node.names() {
+                self.nous(one, depth);
+            }
+            at = node.after("missing").and_then(|to| graph.node(to));
+        }
+    }
+}
+
 /// Every harness a turn at any of `roots` may come to.
 pub fn harnesses(book: &Book, known: &Known, roots: &[&str]) -> BTreeSet<String> {
     let mut left: Vec<String> = roots.iter().filter_map(|root| reads(known, root)).collect();

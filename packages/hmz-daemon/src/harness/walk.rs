@@ -11,7 +11,7 @@ use super::plan::{Plan, Who, named};
 use super::seat::{From, Seat};
 use super::session::Talk;
 use super::turn::Flight;
-use super::{answers, hooks, tools};
+use super::{answers, efforts, hooks, tools};
 use crate::seam::Failure;
 use crate::seam::agent::Admission;
 use crate::seam::reach::{Route, Step, Walk};
@@ -64,7 +64,7 @@ pub(super) async fn admits(
 }
 
 /// Whether a route takes no turn for what it was refused with: one whose driver fails at it does.
-fn bars(why: &Failure) -> bool {
+pub(super) fn bars(why: &Failure) -> bool {
     why.fields.get("fault").is_none() && why.kind != ErrorKind::HarnessDropped.as_str()
 }
 
@@ -226,12 +226,7 @@ impl Talk {
             Some(asked) => Some(who.rung(&plan, Some(asked)).await),
             None => None,
         };
-        let mut seats = self.seats().into_iter();
-        let same = |one: &Arc<Seat>| {
-            Arc::ptr_eq(&one.plan, &plan)
-                || answers::spelled(&one.plan.route()) == answers::spelled(&plan.route())
-        };
-        let held = seats.find(same);
+        let held = efforts::held(&self.seats(), &plan);
         let own = Arc::ptr_eq(&plan, &who.own);
         if !own && ask.goal && !plan.capabilities().contains("goal-command") {
             return None;
@@ -240,12 +235,8 @@ impl Talk {
             return None;
         }
         if asked.and_then(named).is_some() {
-            let plain = plainly(self.opening.permission.clone());
-            let model = held.as_ref().map(|seat| seat.runs_at().0);
-            let model = model.as_ref().unwrap_or(&plan.model);
-            let rung = effort.as_deref().unwrap_or_default();
-            let told = admits(who, &plan, (model, rung), &plain).await;
-            if told.is_err_and(|why| bars(&why)) {
+            let at = (held.as_ref(), effort.as_deref().unwrap_or_default());
+            if !efforts::is_taken(who, &plan, at, &self.opening.permission).await {
                 return None;
             }
         }

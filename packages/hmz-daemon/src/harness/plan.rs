@@ -187,7 +187,7 @@ impl Who {
         rung(self.profile(&self.own).await.as_ref(), &now, level)
     }
 
-    async fn profile(&self, of: &Plan) -> Option<Profile> {
+    pub async fn profile(&self, of: &Plan) -> Option<Profile> {
         let driving = self.harnesses.driving(&of.plugin).await.ok()?;
         Some(driving.info().await.ok()?.profile.clone())
     }
@@ -236,7 +236,7 @@ impl Who {
 }
 
 /// Whether a harness has a word for a rung.
-fn takes(at: &Profile, effort: &str) -> bool {
+pub(super) fn takes(at: &Profile, effort: &str) -> bool {
     let swarms = at.swarms == Some(true);
     let bare = effort.strip_prefix(SWARM).filter(|_| swarms);
     let bare = bare.unwrap_or(effort);
