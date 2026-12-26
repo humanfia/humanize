@@ -32,6 +32,35 @@ fn eventually(what: &str, seconds: u64, mut holds: impl FnMut() -> bool) {
     }
 }
 
+/// A home of these tests goes once nothing of it runs, not even what was only starting: that would
+/// have no runtime directory left, and make the one that every Humanize without one shares.
+#[test]
+fn nothing_outlives_a_home_of_these_tests() {
+    let env = IsolatedEnv::new();
+    let home = env.tmp.path().to_string_lossy().into_owned();
+    // Each starts the next in a session of its own, and ends; the tenth starts none.
+    let again = "import subprocess, sys, time\n\
+                 time.sleep(0.4)\n\
+                 left = int(sys.argv[1])\n\
+                 again = [*sys.orig_argv[:-1], str(left - 1)]\n\
+                 left and subprocess.Popen(again, start_new_session=True)\n\
+                 time.sleep(0.4)";
+    let mut first = Command::new("python3");
+    first
+        .args(["-c", again, "9"])
+        .env("XDG_RUNTIME_DIR", env.runtime());
+    let mut first = first.spawn().unwrap();
+    assert!(first.wait().unwrap().success());
+    eventually("the next one runs", 10, || {
+        !processes::those_of(&home).is_empty()
+    });
+    drop(env);
+    let left = processes::those_of(&home);
+    processes::ends_those_of(&home);
+    assert_eq!(left, []);
+    assert!(!Path::new(&home).exists());
+}
+
 fn program(at: &Path, text: &str) {
     std::fs::write(at, text).unwrap();
     std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
