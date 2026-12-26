@@ -454,3 +454,37 @@ async fn the_longest_line_is_read_and_no_longer_one() {
         assert_eq!(next(&mut from, 8, true).await.unwrap(), Read::End);
     }
 }
+
+/// What serves an end may hold that end itself, as a session of the daemon does: once the session
+/// has closed neither keeps the other, whichever end closed it.
+#[tokio::test]
+async fn an_end_that_closed_lets_go_of_what_served_it() {
+    #[derive(Default)]
+    struct Holds(std::sync::OnceLock<Peer>);
+    impl Serve for Holds {
+        fn serve(&self, _: Call) {}
+    }
+    for theirs in [true, false] {
+        let (one, other) = tokio::io::duplex(1 << 16);
+        let holds = Arc::new(Holds::default());
+        let held = Arc::downgrade(&holds);
+        let (from, to) = tokio::io::split(one);
+        let peer = Peer::new(from, to, PeerConfig::SESSION, holds.clone());
+        assert!(holds.0.set(peer.clone()).is_ok());
+        drop(holds);
+        if theirs {
+            drop(other);
+        } else {
+            peer.close();
+        }
+        timeout(SOON, peer.closed()).await.unwrap();
+        drop(peer);
+        let goes = async {
+            while held.strong_count() > 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let gone = timeout(SOON, goes).await;
+        assert!(gone.is_ok(), "it is held for good, theirs: {theirs}");
+    }
+}

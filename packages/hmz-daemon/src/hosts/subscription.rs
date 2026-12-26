@@ -1,5 +1,6 @@
 //! One epic subscription: a frontend this daemon attached to a host for one session.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use serde_json::{Value, json};
@@ -11,6 +12,10 @@ use crate::watch::following::Following;
 
 /// Why an epic-scoped Ai-chan's subscription ends once another epic starts on its host.
 const OUT_OF_SCOPE: &str = "out of Ai-chan's scope";
+
+/// How many subscriptions there were: one that ended may still be told of by its host while another
+/// is made, so no two are ever tagged the same.
+static TAGS: AtomicU64 = AtomicU64::new(1);
 
 type Ending = Box<dyn FnOnce() + Send>;
 
@@ -48,7 +53,7 @@ impl Subscription {
     ) -> Arc<Self> {
         let sub = session.numbered();
         let made = Arc::new(Self {
-            tag: format!("{:x}/{sub}", Arc::as_ptr(&session) as usize),
+            tag: TAGS.fetch_add(1, Ordering::Relaxed).to_string(),
             hosted,
             sub: sub.clone(),
             client: OnceLock::new(),
