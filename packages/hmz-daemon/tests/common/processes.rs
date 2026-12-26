@@ -62,6 +62,25 @@ pub fn is_of(pid: i32, text: &str) -> bool {
     asks(pid, what, has).unwrap_or_default()
 }
 
+/// The numbers of the processes started with a text among their arguments or in their environment,
+/// each with its command line.
+pub fn those_of(text: &str) -> Vec<(i32, String)> {
+    let what = ProcessRefreshKind::nothing()
+        .with_cmd(UpdateKind::Always)
+        .with_environ(UpdateKind::Always);
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, what);
+    let all = system.processes().iter().filter(|(_, one)| {
+        let mut all = one.cmd().iter().chain(one.environ());
+        one.thread_kind().is_none() && all.any(|one| one.to_string_lossy().contains(text))
+    });
+    all.map(|(pid, one)| {
+        let line: Vec<_> = one.cmd().iter().map(|one| one.to_string_lossy()).collect();
+        (pid.as_u32().try_into().unwrap(), line.join(" "))
+    })
+    .collect()
+}
+
 /// The numbers of the processes a process has, each with its command line.
 pub fn children(parent: i32) -> Vec<(i32, String)> {
     let all = std::process::Command::new("ps")
