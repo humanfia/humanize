@@ -11,7 +11,8 @@ git='git -c core.hooksPath=/dev/null -c core.fsmonitor=false'
     };
 }
 
-/// To the top of the git worktree the script is run in, refusing where it is run in none.
+/// To the top of the git worktree the script is run in, refusing where it is run in none. Where it
+/// was run is `$under` that, empty or with a slash after it.
 macro_rules! to_top {
     () => {
         concat!(
@@ -20,6 +21,7 @@ macro_rules! to_top {
 set -eu
 top=$($git rev-parse --show-toplevel) || exit 3
 [ -n "$top" ] || { echo "$PWD is not in a git worktree" >&2; exit 3; }
+under=$($git rev-parse --show-prefix)
 cd -- "$top"
 "#,
             include_str!("partial.sh"),
@@ -171,8 +173,9 @@ rm -rf -- "$gone"
 /// copy of the index, whose stat cache saves reading what did not change, kept beside the real one
 /// so that a split index finds what it shares, and with its time, by which git knows a file that
 /// changed as the index was written. The commits are Humanize's, whoever the repository
-/// says commits, and never signed. Every `.hmz/` is left out, a workspace being any directory. What
-/// the index names and a partial clone left out is named all the same, as the clone itself names it.
+/// says commits, and never signed. The `.hmz/` at the top and that of the workspace are left
+/// out: any other is files as others are. What the index names and a partial clone left out is named
+/// all the same, as the clone itself names it.
 pub const SNAPSHOT: &str = concat!(
     to_top!(),
     r#"
@@ -191,8 +194,11 @@ on=${head:+-p $head}
 if is_partial; then unheld=--missing-ok; else unheld=; fi
 staged=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 kept=$($git commit-tree --no-gpg-sign $on -m "hmz: the index at snapshot $1" "$staged")
+# As patterns from their first byte on: git refuses to leave out by its name what it ignores.
+own=$(printf '%s' "$under" | LC_ALL=C sed 's/[][*?\\]/\\&/g; 1s/^[^\\]/\\&/')[.]hmz
 GIT_INDEX_FILE=$held $git -c advice.addEmbeddedRepo=false add -A -- . \
-  ':(exclude,glob)**/.hmz' ':(exclude,glob)**/.hmz/**'
+  ':(exclude,glob)[.]hmz' ':(exclude,glob)[.]hmz/**' \
+  ":(exclude,glob)$own" ":(exclude,glob)$own/**"
 tree=$(GIT_INDEX_FILE=$held $git write-tree $unheld)
 snap=$($git commit-tree --no-gpg-sign $on -p "$kept" -m "hmz: snapshot $1" "$tree")
 $git update-ref -m "hmz: snapshot $1" "$ref" "$snap"
@@ -210,8 +216,8 @@ printf '%s\n' "$ref"
 /// before the first commit, which a detached `HEAD` cannot be and is refused before anything is
 /// done. A merge, cherry-pick or revert under way is forgotten.
 ///
-/// Neither what git ignores as this is called nor any `.hmz/`, a workspace being any directory, is
-/// written or removed, be it that the commit has a file there: the index then says that it differs.
+/// What git ignores as this is called, the `.hmz/` at the top and that of the workspace are neither
+/// written nor removed, be it that the commit has a file there: the index then says that it differs.
 ///
 /// Where `$2` is empty nothing is fetched, and nothing at all done where a partial clone left out
 /// what would be written.

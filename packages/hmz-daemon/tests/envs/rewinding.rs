@@ -1,5 +1,6 @@
-//! REQ-DAEMON-034: what git ignores as a rewind is asked for, and every `.hmz/`, is there after it as
-//! it was, whatever the rules, the files and the names of the commit rewound to.
+//! REQ-DAEMON-034: what git ignores as a rewind is asked for, the `.hmz/` at the top and that of the
+//! workspace are there after it as they were, whatever the rules, the files and the names of the
+//! commit rewound to.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -224,24 +225,29 @@ async fn req_daemon_034_what_is_ignored_where_a_file_was_is_left() {
         for name in mine {
             tree.puts(name, "mine\n");
         }
-        tree.puts("b/y", "mine\n");
+        for name in ["b/y", "c/y", "b/.hmz/x"] {
+            tree.puts(name, "mine\n");
+        }
         if is_repository {
             asks(&tree.at.join("a"), &["init", "-q"]);
             asks(&tree.at.join("a"), &["add", "x"]);
             asks(&tree.at.join("a"), &["commit", "-qm", "one"]);
         }
-        tree.rewinds("", "HEAD", false).await.unwrap();
+        tree.rewinds("c", "HEAD", false).await.unwrap();
         for name in mine {
             assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name}");
         }
-        assert_eq!(tree.reads("b/y"), None);
+        for name in ["b/y", "c/y", "b/.hmz"] {
+            assert!(!tree.at.join(name).exists(), "{name} is there");
+        }
         assert_eq!(tree.at.join("a/.git").exists(), is_repository);
     }
 }
 
-/// A workspace may be any directory of its repository, and has its `.hmz/` in it.
+/// A workspace may be any directory of its repository, and has its `.hmz/` in it. That one and the
+/// one at the top are left alone, and any other is files as others are.
 #[tokio::test]
-async fn req_daemon_034_the_hmz_of_every_workspace_is_left() {
+async fn req_daemon_034_the_hmz_of_a_workspace_is_left() {
     for sub in ["sub", "a [1]*?", "-dash", "a\nb", "\u{e9} \"q\"\\", " "] {
         for fetches in [false, true] {
             let tree = Tree::new();
@@ -249,40 +255,78 @@ async fn req_daemon_034_the_hmz_of_every_workspace_is_left() {
             tree.puts(&within("a"), "a\n");
             tree.puts(&within(".hmz/flows/told/f"), "one\n");
             tree.puts(".hmz/told", "one\n");
-            tree.puts("other/x", "x\n");
+            tree.puts("other/.hmz/told", "one\n");
             tree.commits();
-            tree.puts(&within(".hmz/flows/told/f"), "two\n");
-            tree.puts(&within(".hmz/flows/new/f"), "two\n");
+            for name in [&within(".hmz/flows/told/f"), &within(".hmz/flows/new/f")] {
+                tree.puts(name, "two\n");
+            }
+            for name in [".hmz/new", "other/.hmz/told", "other/.hmz/new"] {
+                tree.puts(name, "two\n");
+            }
             let env = tree.home.envs.local(&tree.at.join(sub)).await.unwrap();
             let kept = env.snapshot(Some("kept")).await.unwrap();
-            let named = tree.git(&["ls-tree", "-rz", "--name-only", &kept]);
-            assert!(!named.contains("new/f"), "{named:?}");
+            let named = tree.names(&["ls-tree", "-rz", "--name-only", &kept]);
+            let is_named = |name: &str| named.contains(&PathBuf::from(name));
+            assert!(is_named("other/.hmz/new"), "{named:?}");
+            assert!(!is_named(".hmz/new"), "{named:?}");
+            assert!(!is_named(&within(".hmz/flows/new/f")), "{named:?}");
 
-            let hmz = [
+            let left = [
                 ".hmz/told",
                 ".hmz/new",
-                "other/.hmz/flows/f",
                 &within(".hmz/flows/told/f"),
                 &within(".hmz/flows/new/f"),
-                &within("deeper/.hmz/f"),
             ];
-            for name in hmz {
-                tree.puts(name, "mine\n");
-            }
-            tree.puts(&within("deeper/x"), "mine\n");
-            tree.puts(&within("hmz"), "mine\n");
+            let others = ["other/.hmz/later", &within("deeper/.hmz/f"), &within("hmz")];
             tree.git(&["add", &format!("./{}", within(".hmz"))]);
-            for to in [&kept, "HEAD"] {
+            for (to, told, new) in [(&*kept, "two\n", Some("two\n")), ("HEAD", "one\n", None)] {
+                for name in left.iter().chain(&others) {
+                    tree.puts(name, "mine\n");
+                }
+                tree.puts("other/.hmz/told", "mine\n");
                 env.rewind(to, fetches).await.unwrap();
-                for name in hmz {
+                for name in left {
                     assert_eq!(tree.reads(name).as_deref(), Some("mine\n"), "{name:?}");
                 }
+                for name in others {
+                    assert!(!tree.at.join(name).exists(), "{name:?} is there");
+                }
+                assert_eq!(tree.reads("other/.hmz/told").as_deref(), Some(told));
+                assert_eq!(tree.reads("other/.hmz/new").as_deref(), new);
                 assert_eq!(tree.reads(&within("a")).as_deref(), Some("a\n"));
-                assert!(!tree.at.join(within("hmz")).exists());
-                assert!(!tree.at.join(within("deeper/x")).exists());
                 assert_eq!(tree.git(&["diff", "--cached", "--name-only"]), "");
             }
             env.close().await;
+        }
+    }
+}
+
+/// A workspace that is ignored, or whose `.hmz/` is, is snapshotted and rewound as any is.
+#[tokio::test]
+async fn an_ignored_hmz_is_no_hindrance() {
+    for rules in [".hmz/\n", "sub/\n", ".hmz\nsub\n"] {
+        for from in ["", "sub"] {
+            let tree = Tree::new();
+            tree.puts("a", "one\n");
+            tree.puts(".gitignore", rules);
+            tree.commits();
+            for name in ["a", ".hmz/f", "sub/.hmz/f", "sub/x"] {
+                tree.puts(name, "two\n");
+            }
+            let env = tree.home.envs.local(&tree.at.join(from)).await.unwrap();
+            let kept = env.snapshot(Some("kept")).await.unwrap();
+            tree.puts("a", "three\n");
+            tree.puts("new", "three\n");
+            env.rewind(&kept, false).await.unwrap();
+            env.close().await;
+            for name in ["a", ".hmz/f", "sub/.hmz/f", "sub/x"] {
+                assert_eq!(
+                    tree.reads(name).as_deref(),
+                    Some("two\n"),
+                    "{name}, {rules:?}"
+                );
+            }
+            assert_eq!(tree.reads("new"), None);
         }
     }
 }
@@ -407,31 +451,26 @@ async fn a_copy_of_a_worktree_of_a_partial_clone_is_one_too() {
 async fn a_file_changed_as_the_index_was_written_is_kept_and_put_back() {
     let tree = Tree::new();
     tree.git(&["config", "core.trustctime", "false"]);
-    tree.puts("a", "one\n");
-    tree.commits();
-    let then = fs::metadata(tree.at.join(".git/index")).unwrap();
-    let changes = |said: &str| {
-        fs::write(tree.at.join("a"), said).unwrap();
-        for name in ["a", ".git/index"] {
-            let file = fs::File::options().write(true).open(tree.at.join(name));
-            file.unwrap()
-                .set_modified(then.modified().unwrap())
-                .unwrap();
+    let then = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let writes = |said: Option<&str>, name: &str| {
+        if let Some(said) = said {
+            fs::write(tree.at.join(name), said).unwrap();
         }
+        let file = fs::File::options().write(true).open(tree.at.join(name));
+        file.unwrap().set_modified(then).unwrap();
     };
-    changes("two\n");
-    std::thread::sleep(std::time::Duration::from_millis(1100));
+    writes(Some("one\n"), "a");
+    tree.commits();
+    writes(None, ".git/index");
+    writes(Some("two\n"), "a");
     let env = tree.home.envs.local(&tree.at).await.unwrap();
     let kept = env.snapshot(Some("kept")).await.unwrap();
     assert_eq!(tree.git(&["show", &format!("{kept}:a")]), "two\n");
-    tree.git(&["reset", "-q", "--hard"]);
-    let then = fs::metadata(tree.at.join(".git/index")).unwrap();
-    fs::write(tree.at.join("a"), "two\n").unwrap();
-    let file = fs::File::options().write(true).open(tree.at.join("a"));
-    file.unwrap()
-        .set_modified(then.modified().unwrap())
-        .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(1100));
+
+    writes(Some("one\n"), "a");
+    tree.git(&["add", "a"]);
+    writes(None, ".git/index");
+    writes(Some("two\n"), "a");
     env.rewind("HEAD", false).await.unwrap();
     assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
     env.close().await;
@@ -450,6 +489,9 @@ enum Does {
 const NAMES: &[&str] = &[
     "a", "b", "A", "x.log", "[b]", "-d e", "n\nl", "\u{e9}", "q\"\\t", ".hmz", ".env",
 ];
+
+/// Where the workspace may be.
+const FROM: &[&str] = &["", "a", "b/[b]", "\u{e9}/n\nl", "-d e", ".hmz/a", "q\"\\t"];
 
 fn path() -> impl Strategy<Value = String> {
     let one = prop::sample::select(NAMES);
@@ -509,6 +551,15 @@ impl Tree {
             .collect()
     }
 
+    /// What a commit has in a file.
+    fn has(&self, commit: &str, name: &Path) -> Option<Vec<u8>> {
+        let blob = format!("{commit}:./{}", name.to_str().unwrap());
+        let mut git = Command::new("git");
+        let said = git.args(["cat-file", "blob", &blob]).current_dir(&self.at);
+        let said = said.output().unwrap();
+        said.status.success().then_some(said.stdout)
+    }
+
     /// Every file there is, by its name, with what it holds and who may do what with it.
     fn holds(&self) -> BTreeMap<PathBuf, (Vec<u8>, u32)> {
         let all = walkdir::WalkDir::new(&self.at).into_iter();
@@ -526,8 +577,9 @@ impl Tree {
     }
 }
 
-fn is_hmz(name: &Path) -> bool {
-    name.iter().any(|one| one == ".hmz")
+/// Whether a file is in the `.hmz/` at the top, or in that of the workspace.
+fn is_hmz(from: &str, name: &Path) -> bool {
+    name.starts_with(".hmz") || name.starts_with(Path::new(from).join(".hmz"))
 }
 
 /// Whether one of the two is the other, or is in it.
@@ -535,39 +587,55 @@ fn cross(one: &Path, other: &Path) -> bool {
     one.starts_with(other) || other.starts_with(one)
 }
 
-/// Over trees of any names, rules and files: what was ignored or in a `.hmz/` is there byte for
-/// byte, every file of the commit that is in the way of none of it is as the commit has it, and what
+/// Over trees of any names, rules and files, worked in from any directory: a snapshot records every
+/// file that is not ignored nor in such a `.hmz/`; and after a rewind what was either is there byte
+/// for byte, every file of the commit that is in the way of none of it is as the commit has it, and what
 /// neither has is gone, unless the commit's own rules ignore it.
 #[test]
 fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let many = || prop::collection::vec(does(), 0..12);
-    let trees = (many(), many(), any::<[bool; 3]>());
-    proptest!(ProptestConfig::with_cases(80), |((then, now, [snaps, fetches, below]) in trees)| {
+    let trees = (
+        many(),
+        many(),
+        prop::sample::select(FROM),
+        any::<[bool; 2]>(),
+    );
+    proptest!(ProptestConfig::with_cases(80), |((then, now, from, [snaps, fetches]) in trees)| {
         let tree = Tree::new();
         tree.puts("a file", "one\n");
         tree.commits();
         tree.does(&then, "then");
+        // As far as nothing is in its way, it is there.
+        let stands = || {
+            let _ = fs::create_dir_all(tree.at.join(from));
+            if tree.at.join(from).is_dir() { from } else { "" }
+        };
         let to = if snaps {
-            runtime.block_on(async {
-                let env = tree.home.envs.local(&tree.at).await.unwrap();
+            let from = stands();
+            let to = runtime.block_on(async {
+                let env = tree.home.envs.local(&tree.at.join(from)).await.unwrap();
                 env.snapshot(Some("kept")).await.unwrap()
-            })
+            });
+            let ignored = tree.names(&["ls-files", "-zio", "--exclude-standard"]);
+            for (name, held) in tree.holds() {
+                if !ignored.contains(&name) && !is_hmz(from, &name) {
+                    prop_assert_eq!(tree.has(&to, &name), Some(held.0), "{:?}", name);
+                }
+            }
+            to
         } else {
             tree.commits();
             tree.git(&["rev-parse", "HEAD"]).trim().to_owned()
         };
         tree.does(&now, "now");
-        if below {
-            fs::create_dir_all(tree.at.join("b/[b]")).unwrap_or_default();
-        }
+        let from = stands();
         let ignored = tree.names(&["ls-files", "-zio", "--exclude-standard"]);
         let before = tree.holds();
         let spared: Vec<&PathBuf> = before
             .keys()
-            .filter(|one| is_hmz(one) || ignored.contains(one))
+            .filter(|one| is_hmz(from, one) || ignored.contains(one))
             .collect();
-        let from = if tree.at.join("b/[b]").is_dir() { "b/[b]" } else { "" };
 
         runtime.block_on(tree.rewinds(from, &to, fetches)).unwrap();
 
@@ -577,12 +645,11 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
         }
         let named = tree.names(&["ls-tree", "-rz", "--name-only", &to]);
         for name in &named {
-            if is_hmz(name) || spared.iter().any(|one| cross(one, name)) {
+            if is_hmz(from, name) || spared.iter().any(|one| cross(one, name)) {
                 continue;
             }
-            let blob = format!("{to}:./{}", name.to_str().unwrap());
             let held = after.get(name).map(|one| one.0.clone());
-            prop_assert_eq!(held, Some(asks(&tree.at, &["cat-file", "blob", &blob])), "{:?}", name);
+            prop_assert_eq!(held, tree.has(&to, name), "{:?}", name);
         }
         let ignored = tree.names(&["ls-files", "-zio", "--exclude-standard"]);
         for name in after.keys() {

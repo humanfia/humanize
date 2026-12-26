@@ -15,7 +15,7 @@ Snapshots require git on the environment's machine, and the environment must be 
 
 A flow takes a snapshot only where its code says so. A chat never takes one, and nothing takes them on a timer.
 
-Each snapshot is a git commit stored under `refs/hmz/snapshots/<name>`. Taking one moves no branch and changes no file. It captures the whole worktree: tracked files, untracked files, staged changes, and the checked-out commit. It excludes git-ignored files and every `.hmz/` folder, and a rewind leaves both untouched. Ignored means ignored when you rewind: a file that a newer `.gitignore` covers stays even when the snapshot has an older one, or has its own version of that file.
+Each snapshot is a git commit stored under `refs/hmz/snapshots/<name>`. Taking one moves no branch and changes no file. It captures the whole worktree: tracked files, untracked files, staged changes, and the checked-out commit. It excludes git-ignored files, the workspace's `.hmz/` folder and the one at the root of the repository, and a rewind leaves them untouched. Any other `.hmz/` folder, such as that of another workspace in the same repository, is recorded and rewound like other files. Ignored means ignored when you rewind: a file that a newer `.gitignore` covers stays even when the snapshot has an older one, or has its own version of that file.
 
 The flow names the snapshot, or defaults to a timestamp such as `20260314T091500.120000Z-a1f3`. Reusing a name replaces the earlier snapshot.
 
