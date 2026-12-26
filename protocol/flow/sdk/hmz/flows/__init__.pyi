@@ -22,10 +22,10 @@ A flow engine does what this module cannot: defining or loading a flow, `current
 `Outworlder.new`, and looking a harness up in `REFLECTIVE_MODES`, or in `HARNESS_AGENTS` where
 it is not one of hmz's own (iterating either, and looking up hmz's own in `HARNESS_AGENTS`,
 need none). Where none is registered, the first of them registers hmz's own, which this package
-ships. What that engine must ask hmz's daemon -- a harness that is not one of hmz's own, an env
-driver, and every ref of `load` but `:KEY` -- it can ask only in a flow worker, a process hmz
-started to run a flow; elsewhere they raise `RuntimeError` saying so. A harness the daemon knows
-no driver of is still a `KeyError`.
+ships. What that engine must ask hmz's daemon -- a harness that is not one of hmz's own, and an
+env driver -- it can ask only in a flow worker, a process hmz started to run a flow; elsewhere
+they raise `RuntimeError` saying so. `load` answers elsewhere too, as it says. A harness the
+daemon knows no driver of is still a `KeyError`.
 """
 
 import dataclasses
@@ -564,7 +564,10 @@ class Agent(Protocol):
     Each `skills` entry is a directory under the flow's `skills/` holding `SKILL.md`,
     or a git URL (holding `#` or `://`): `<url>#<skill>` selects one skill of the
     repository's `skills/`, `<url>` all of them; the flow's own skill wins a name
-    clash. Skills are resolved before the role's first turn, missing ones raising
+    clash. The repository is one reached over `https` or `ssh`, `<user>@<host>:<path>`
+    included, or a path or `file` URL on the daemon's machine; a flow that names one by
+    any other scheme is refused as it is installed or started. Skills are resolved
+    before the role's first turn, missing ones raising
     `FlowDefinitionError`, and are given only to the session, never installed into a
     harness's user configuration.
 
@@ -651,7 +654,9 @@ class Agent(Protocol):
 
         `harness_env` places the harness: `None` is Auto (runs in target `work_env`
         when the harness CLI is installed and fenceable and hook-compatible there, else
-        falls back to the default local harness env); `harness_env=work_env` forces
+        falls back to the default local harness env; a session held to a permission is
+        refused with `HarnessSandboxed` where the runtime of `work_env` says that its
+        machines cannot fence); `harness_env=work_env` forces
         execution in `work_env` without falling back; `harness_env=other_env` forces
         execution in `other_env`, propagating `other_env`'s `env_vars` without writing
         mirror files into `other_env.workdir`. Same-machine execution
@@ -2305,6 +2310,14 @@ def load(ref: str) -> Flow:
     for sibling `.py` files and packages with `__init__.py` present at load time whose
     names are Python identifiers. Both forms import the same module. `ATTR` must be a
     function decorated with `flow`; the `ref` of a flow so loaded is `id:KEY`.
+
+    Outside a flow worker, a ref other than `:KEY` is answered with a `Flow` that holds it,
+    a path made absolute, and nothing is looked for: `hmz.sdk.Hmz.run` takes it, and has
+    the daemon find the flow. Reading what it declares finds it on this machine, with the
+    working directory as the project, and imports it here, once. That raises what is
+    listed below but for `FlowRefError`, and `RuntimeError` for a `git+` ref and an
+    archive, which only the daemon fetches and unpacks. Awaiting it raises as any flow
+    does outside every epic.
 
     Raises:
         FlowRefError: `ref` is malformed, or `:KEY` with no calling flow.

@@ -47,7 +47,7 @@
     {
       "name": "node.configure",
       "summary": "Set the node's capabilities or role, edge secrets and ICE servers.",
-      "description": "The second call; any other call before `node.hello` and `node.configure` is -32600 `The controller says node.hello and node.configure first.` Accepts `capabilities` (non-empty array of unique strings from `[\"work\", \"harness\", \"flow\"]`) and/or legacy `role` (`\"cog\"` maps to `[\"harness\"]`, `\"anchor\"` maps to `[\"work\"]`). MAY be called again at any time: `capabilities` and `role` MUST remain compatible with the initial configuration, else 409 `A node keeps its role.`; `edge_secrets` is merged, a null value forgetting that edge's secret. On a unified node (`<machine>/node.sock`), one control channel serves `work` (`scope.open`, `fs.*`, `exec.*`, `tunnel.*`), `harness` (`turn.*`, `state.*`), and `flow` (`flow.*`) concurrently.",
+      "description": "The second call; any other call before `node.hello` and `node.configure` is -32600 `The controller says node.hello and node.configure first.` Accepts `capabilities` (non-empty array of unique strings from `[\"work\", \"harness\", \"flow\"]`) and/or legacy `role` (`\"cog\"` maps to `[\"harness\"]`, `\"anchor\"` maps to `[\"work\"]`). MAY be called again at any time: `capabilities` and `role` MUST remain compatible with the initial configuration, else 409 `A node keeps its role.`; `edge_secrets` is merged, a null value forgetting that edge's secret. On a unified node (`<machine>/node.sock`), one control channel can serve `work` (`scope.open`, `fs.*`, `exec.*`, `tunnel.*`), `harness` (`turn.*`, `state.*`), and `flow` (`flow.*`) concurrently; the controller keeps one for each of the three.",
       "params": [
         {
           "name": "role",
@@ -2397,8 +2397,8 @@
     },
     {
       "name": "flow.grant_scope",
-      "summary": "Bind a controller-brokered NodeFlow-to-NodeWork data edge and scope to a running flow worker.",
-      "description": "Binds `edge`, `scope`, and `exports` to `flow` so subsequent `env.exec`, `env.read`, `env.write`, and bulk file/stream transfers route directly over the `coganchor.v1` gRPC + S3 TLS 1.3 PSK data edge to `NodeWork`.",
+      "summary": "Note a controller-brokered NodeFlow-to-NodeWork data edge and scope as granted to a running flow worker.",
+      "description": "Notes `edge`, `scope`, and `exports` as granted to `flow`, until the flow is stopped. What the flow does in an env goes over `flow.callback` with a grant as without one.",
       "paramStructure": "by-name",
       "params": [
         {
