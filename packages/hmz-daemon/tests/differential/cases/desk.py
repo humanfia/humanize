@@ -268,6 +268,7 @@ def searched_in_no_repository(on: Side) -> None:
 
 @case(drives=True)
 def searched_with_rg(on: Side) -> None:
+    """Never recorded: what `rg` says is its version's, and a machine may have none."""
     if (rg := shutil.which("rg")) is not None:
         (on.bin / "rg").symlink_to(rg)
     repository(on)
@@ -422,7 +423,16 @@ def terminals(on: Side) -> None:
         "env.term.open", **{**named, **others}, cols=90, rows=30, term=term
     )
     replayed = base64.b64decode(joined.pop("replay"))
-    on.says("joined", {**joined, "replayed": [len(replayed), replayed[-40:].decode()]})
+    on.says(
+        "joined",
+        {
+            **joined,
+            "replayed": [
+                len(replayed),
+                replayed[-40:].decode(errors="backslashreplace"),
+            ],
+        },
+    )
     types("echo from-other\n", other, others)
     on.says(
         "both",
