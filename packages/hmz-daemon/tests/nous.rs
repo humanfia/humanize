@@ -225,36 +225,6 @@ fn an_invalid_nous_is_refused_and_changes_nothing() {
     assert_eq!(home.settings(), was);
 }
 
-/// settings.schema.json: a writer waits for whoever holds the file's lock, which one that has
-/// stopped does for long, and keeps nobody else from being answered.
-#[test]
-fn a_change_waiting_for_the_settings_keeps_nobody_waiting() {
-    let env = IsolatedEnv::new();
-    settings(&env, "");
-    let _one = Driver::install(&env, "one", 1, &[], json!({}));
-    let mut command = env.cmd();
-    // As on a machine with one processor.
-    command.env("TOKIO_WORKER_THREADS", "1");
-    command.env("HMZ_PYTHON", "/nonexistent/python3");
-    let _daemon = env.spawns(command);
-    let mut client = RpcClient::connect(&env.sock());
-    client.hello();
-    let lock = env.settings_toml().with_file_name(".settings.toml.lock");
-    let lock = std::fs::File::create(lock).unwrap();
-    lock.lock().unwrap();
-    let sent =
-        r#"{"jsonrpc":"2.0","id":77,"method":"nous.set","params":{"name":"a","graph":"one/m"}}"#;
-    client.send_raw(sent);
-    std::thread::sleep(Duration::from_millis(300));
-    let mut other = RpcClient::connect(&env.sock());
-    assert!(other.hello().get("result").is_some());
-    let written = std::fs::read_to_string(env.settings_toml()).unwrap();
-    assert!(!written.contains("one/m"), "it did not wait: {written}");
-    lock.unlock().unwrap();
-    let said = client.read_json();
-    assert_eq!(named(&said["result"], "a")["name"], "a", "{said}");
-}
-
 /// REQ-DAEMON-041: one in use is not cleared.
 #[test]
 fn a_nous_in_use_is_not_cleared() {

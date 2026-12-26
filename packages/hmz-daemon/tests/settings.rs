@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::{DaemonGuard, IsolatedEnv, RpcClient, contract, double};
 use hmz_daemon::store::settings::read_settings_json;
 use serde_json::{Value, json};
@@ -829,6 +831,42 @@ fn settings_are_kept_as_written_when_a_table_empties() {
     let forgot = home.does("settings.forget", here);
     assert_eq!(forgot["forgot"], true);
     assert_eq!(home.kept().trim_end(), left.trim_end());
+}
+
+/// settings.schema.json: a writer waits for whoever holds the file's lock, which one that has
+/// stopped does for long, and keeps nobody else from being answered.
+#[test]
+fn a_change_waiting_for_the_settings_keeps_nobody_waiting() {
+    let env = IsolatedEnv::new();
+    let hand = "[workspaces.\"/gone\"]\nflow = \"x\"\n";
+    std::fs::write(env.settings_toml(), hand).unwrap();
+    let mut command = env.cmd();
+    // As on a machine with one processor.
+    command.env("TOKIO_WORKER_THREADS", "1");
+    let _daemon = env.spawns(command);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let lock = env.settings_toml().with_file_name(".settings.toml.lock");
+    let lock = std::fs::File::create(lock).unwrap();
+    lock.lock().unwrap();
+    // One that reads no driver's package before it writes: that would have another thread serve.
+    let sent =
+        r#"{"jsonrpc":"2.0","id":77,"method":"settings.forget","params":{"workspace":"/gone"}}"#;
+    client.send_raw(sent);
+    std::thread::sleep(Duration::from_millis(300));
+    let (served, serves) = std::sync::mpsc::channel();
+    let sock = env.sock();
+    let other = std::thread::spawn(move || {
+        let said = RpcClient::connect(&sock).hello();
+        served.send(said.get("result").is_some()).unwrap();
+    });
+    let served = serves.recv_timeout(Duration::from_secs(10));
+    let kept = std::fs::read_to_string(env.settings_toml()).unwrap();
+    lock.unlock().unwrap();
+    other.join().unwrap();
+    assert_eq!(served, Ok(true), "nobody else is served");
+    assert_eq!(kept, hand, "it did not wait");
+    assert_eq!(client.read_json()["result"]["forgot"], true);
 }
 
 /// openrpc.json `Remembered`: a flow's setup is kept by its key, what is left out as it was.
