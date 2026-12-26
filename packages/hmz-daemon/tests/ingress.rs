@@ -92,7 +92,10 @@ fn inv_daemon_002_secrets_are_made_replaced_and_removed() {
     let mut client = local(&env);
     let refused = |code: i64, message: &str| json!({"code": code, "message": message});
     assert_eq!(client.does("secrets.list", json!({})), json!([]));
-    for bad in ["", "local", "Bad Name", "-x", "é", &"x".repeat(33)] {
+    let long = "x".repeat(33);
+    for bad in [
+        "", "local", "Bad Name", "-x", "é", "a_b", "a.b", "a\n", &long,
+    ] {
         for method in ["secrets.generate", "secrets.rotate", "secrets.revoke"] {
             let said = client.call(method, json!({"name": bad}));
             let why = format!("{bad} is not a secret name.");
@@ -104,6 +107,11 @@ fn inv_daemon_002_secrets_are_made_replaced_and_removed() {
     assert_eq!(first, json!({"name": "phone", "secret": value}));
     let shape = regex::Regex::new("^[a-z2-7]{4}(-[a-z2-7]{4}){7}$").unwrap();
     assert!(shape.is_match(&value), "{value}");
+
+    for edge in ["2nd", &long[1..]] {
+        client.does("secrets.generate", json!({"name": edge}));
+        client.does("secrets.revoke", json!({"name": edge}));
+    }
 
     let taken = client.call("secrets.generate", json!({"name": "phone"}));
     let why = "There is already a secret phone; rotate it instead.";
@@ -118,8 +126,15 @@ fn inv_daemon_002_secrets_are_made_replaced_and_removed() {
     }
 
     client.does("secrets.generate", json!({"name": "a-tablet"}));
+    // As though it were made long ago: a rotated one is as old as its rotation.
+    let text = std::fs::read_to_string(file(&env)).unwrap();
+    let mut held: Value = serde_json::from_str(&text).unwrap();
+    let made = std::mem::replace(&mut held["phone"]["created"], json!("2020-01-02T03:04:05Z"));
+    put(&env, &held.to_string());
     let second = client.does("secrets.rotate", json!({"name": "phone"}));
     assert_ne!(second["secret"], first["secret"]);
+    let now = client.does("secrets.list", json!({}))[1]["created"].clone();
+    assert!(now.as_str() >= made.as_str(), "{now} is before {made}");
     let listed = client.does("secrets.list", json!({}));
     let names: Vec<_> = listed
         .as_array()
@@ -214,15 +229,33 @@ fn req_daemon_023_an_odd_entry_is_kept_and_admits_nobody() {
         "two": said(|one| one["secret"] = json!("BBBB efgh ijkl mnop qrst uvwx yz23 4567")),
         "text": twice,
         "null": null,
+        "local": said(|one| one["secret"] = json!("cccc-efgh-ijkl-mnop-qrst-uvwx-yz23-4567")),
+        "two-lines\n": said(|one| one["secret"] = json!("dddd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567")),
+        "undashed": said(|one| one["secret"] = json!("eeeeefghijklmnopqrstuvwxyz234567")),
+        "capitals": said(|one| one["secret"] = json!("FFFF-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567")),
+        "two-moments": said(|one| {
+            one["secret"] = json!("gggg-efgh-ijkl-mnop-qrst-uvwx-yz23-4567");
+            one["created"] = json!("2026-01-02T03:04:05Z\n");
+        }),
+        "never-said": said(|one| {
+            one["secret"] = json!("hhhh-efgh-ijkl-mnop-qrst-uvwx-yz23-4567");
+            one.as_object_mut().unwrap().remove("used");
+        }),
+        "soon": said(|one| {
+            one["secret"] = json!("iiii-efgh-ijkl-mnop-qrst-uvwx-yz23-4567");
+            one["used"] = json!("soon");
+        }),
+        "before-years": said(|one| {
+            one["secret"] = json!("jjjj-efgh-ijkl-mnop-qrst-uvwx-yz23-4567");
+            one["created"] = json!("-2026-01-02T03:04:05Z");
+        }),
     });
     put(&env, &held.to_string());
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
     assert_eq!(client.does("secrets.list", json!({})), json!([]));
-    for name in [
-        "zebra", "extra", "Upper", "one", "two", "text", "null", "local",
-    ] {
-        assert!(closed(&mut device(&env, name)), "{name} was admitted");
+    for name in held.as_object().unwrap().keys() {
+        assert!(closed(&mut device(&env, name)), "{name:?} was admitted");
     }
     let made = client.does("secrets.generate", json!({"name": "fresh"}));
     let mut then: Value =
@@ -237,6 +270,19 @@ fn req_daemon_023_an_odd_entry_is_kept_and_admits_nobody() {
     assert_eq!(taken["error"]["code"], 409, "{taken}");
     client.does("secrets.rotate", json!({"name": "zebra"}));
     assert!(device(&env, "zebra").hello().get("result").is_some());
+}
+
+/// REQ-DAEMON-023: a file deleted under the daemon admits nobody, and lists none.
+#[test]
+fn req_daemon_023_a_secrets_file_deleted_admits_nobody() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    client.does("secrets.generate", json!({"name": "phone"}));
+    assert!(device_says_hello(&env, "phone"));
+    std::fs::remove_file(file(&env)).unwrap();
+    assert!(closed(&mut device(&env, "phone")));
+    assert_eq!(client.does("secrets.list", json!({})), json!([]));
 }
 
 /// REQ-DAEMON-023, REQ-DAEMON-004: a held secret's device is served as that device and as no

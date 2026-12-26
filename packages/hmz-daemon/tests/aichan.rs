@@ -358,9 +358,11 @@ fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
     refuses("settings.set", json!({"details": true}), out);
     let out = "Ai-chan is read-only, and hosts.stop changes things.";
     refuses("hosts.stop", json!({"workspace": mine}), out);
-    let new = json!({"workspace": mine, "slot": "exec:"});
-    let out = "Ai-chan is read-only, and epic.attach changes things.";
-    refuses("epic.attach", new, out);
+    for new in ["exec:", "chat:"] {
+        let new = json!({"workspace": mine, "slot": new});
+        let out = "Ai-chan is read-only, and epic.attach changes things.";
+        refuses("epic.attach", new, out);
+    }
     let scratch = json!({"slot": "chat:", "scratch": true});
     let out = "epic.attach is out of Ai-chan's scope: the daemon.";
     refuses("epic.attach", scratch, out);
@@ -459,9 +461,110 @@ fn req_daemon_001_a_conversation_of_an_epic_reaches_it_alone() {
     let said = json!({"workspace": mine, "slot": ours.slot, "text": "echo by her"});
     ai.does("chat.say", said);
     assert_eq!(ours.between(), "by her");
+    // A host of another is not hers to see, to join or to stop; and none, its own among them, is
+    // hers to start an epic on, which would be another.
+    let theirs = Chat::start(&home, "echo two");
+    for method in ["hosts.status", "epic.attach", "chat.stop"] {
+        let out = format!(
+            "{method} is out of Ai-chan's scope: the host {} of {mine}.",
+            theirs.slot
+        );
+        assert_eq!(no(&mut ai, method, theirs.slot()), out);
+    }
+    let own = ai.does("hosts.status", ours.slot());
+    assert_eq!(own["chat"], json!(ours.chat));
+    let joined = ai.does("epic.attach", ours.slot());
+    let new = json!({"sub": joined["sub"], "flow": "goal", "task": "x"});
+    let out = format!("epic.start is out of Ai-chan's scope: the workspace {mine}.");
+    assert_eq!(no(&mut ai, "epic.start", new), out);
     // Of the user's session, a subscription is none of hers.
     let sub = json!({"sub": ours.sub, "text": "echo"});
     assert_eq!(refused(&ai.call("epic.say", sub)).0, 410);
+}
+
+/// REQ-DAEMON-001: whatever her scope, no conversation of hers is reached, nor is an aside whose
+/// agent or directory the call chooses, which its host would confine by no reach.
+#[test]
+fn req_daemon_001_the_widest_reach_has_its_ends() {
+    let home = Home::new();
+    let mut ours = Chat::start(&home, "echo one");
+    ours.between();
+    let held = made(&home, json!({"preset": "danger-full-access"}));
+    let hers_too = home.client().does("hosts.status", held.chat.slot())["chat"].clone();
+    let mut ai = hers(&home, &held.chat.slot);
+    let out = format!(
+        "runs.get is out of Ai-chan's scope: the epic {}.",
+        hers_too.as_str().unwrap()
+    );
+    assert_eq!(no(&mut ai, "runs.get", json!({"name": hers_too})), out);
+    let said = ai.call("runs.get", json!({"name": ours.chat}));
+    assert_ne!(said["error"]["code"], json!(403), "{said}");
+
+    let joined = ai.does("epic.attach", ours.slot());
+    let sub = joined["sub"].as_str().unwrap().to_owned();
+    for chosen in ["runs", "recall", "kept", "cwd"] {
+        let mut asked = json!({"sub": sub, "prompt": "?"});
+        asked[chosen] = json!("/x");
+        let out = "Ai-chan cannot call epic.aside.";
+        assert_eq!(no(&mut ai, "epic.aside", asked), out, "{chosen}");
+    }
+    // A session of its last epic, and a side conversation that is open, stay hers to ask.
+    for asked in [
+        json!({"sub": sub, "key": "a/1", "fork": true, "prompt": "?"}),
+        json!({"sub": sub, "side": "s1", "prompt": "?", "cwd": ""}),
+    ] {
+        let said = ai.call("epic.aside", asked);
+        assert_ne!(said["error"]["code"], json!(403), "{said}");
+    }
+
+    // A machine described in the call is reached as it says, which is no reading.
+    let held = made(&home, json!({}));
+    let mut ai = hers(&home, &held.chat.slot);
+    let mut named = json!({"driver": "ssh", "name": "box"});
+    let said = ai.call("runtimes.check", named.clone());
+    assert_ne!(said["error"]["code"], json!(403), "{said}");
+    named["config"] = json!({});
+    let out = "Ai-chan is read-only, and runtimes.check changes things.";
+    assert_eq!(no(&mut ai, "runtimes.check", named), out);
+}
+
+/// REQ-DAEMON-032: a conversation whose chat an earlier release kept as an epic is refused until
+/// that is moved: begun anew, it would lose the record it has. Nor is that record hers to read.
+#[test]
+fn req_daemon_032_a_conversation_kept_as_an_epic_is_not_begun_anew() {
+    let home = Home::new();
+    let mine = home.workspace();
+    let held = made(&home, json!({"scope": "workspace", "workspace": mine}));
+    let mut ai = hers(&home, &held.chat.slot);
+    let old = home.env.data.join("hmz/epics/before/old");
+    std::fs::create_dir_all(&old).unwrap();
+    let began = json!({
+        "event": "began", "at": "2026-01-02T03:04:05Z", "flow": "chat", "task": "hello",
+        "workspace": mine, "agents": [],
+    });
+    std::fs::write(old.join("epic.jsonl"), format!("{began}\n")).unwrap();
+    let out = "runs.get is out of Ai-chan's scope: the epic old.";
+    assert_eq!(no(&mut ai, "runs.get", json!({"name": "old"})), out);
+
+    let slot = held.chat.slot();
+    let hers = home.client().does("hosts.status", slot.clone())["chat"].clone();
+    home.client().does("hosts.stop", slot.clone());
+    eventually("folded", || {
+        (listed(&home)[0]["state"] == "folded").then_some(())
+    });
+    let mut found = walkdir::WalkDir::new(home.env.data.join("hmz/ai")).into_iter();
+    let kept =
+        found.find_map(|one| Some(one.ok()?).filter(|one| one.file_name() == "conversations.yaml"));
+    let kept = kept.unwrap().into_path();
+    let said = std::fs::read_to_string(&kept).unwrap();
+    let said = said.replace(hers.as_str().unwrap(), "old");
+    std::fs::write(&kept, &said).unwrap();
+    let prompts = home.prompts().len();
+    let (code, why) = refused(&home.client().call("epic.attach", slot));
+    assert_eq!(code, 404, "{why}");
+    assert!(why.starts_with("There is no chat old: "), "{why}");
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), said);
+    assert_eq!(home.prompts().len(), prompts);
 }
 
 /// REQ-DAEMON-001: her tools are the daemon's methods, over her link, and a call she is refused
