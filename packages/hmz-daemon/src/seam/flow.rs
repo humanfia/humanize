@@ -58,6 +58,11 @@ pub trait Declares: Send + Sync {
         let spec = self.describe(flow).await?;
         Ok((spec, self.params(flow, given).await))
     }
+    /// What it said of both when it was last asked, if that was just before and the flow's files
+    /// are as they were: told once.
+    async fn told(&self, _flow: &Found, _given: &Map<String, Value>) -> Option<Both> {
+        None
+    }
     /// The same, for an epic that starts: the worker that answered may be kept to run it.
     async fn stays(
         &self,
@@ -89,7 +94,8 @@ pub struct Admitted {
     pub concrete: Vec<(String, Vec<String>)>,
     /// Where else a role nobody gave an environment may go, in order, as `-e` spells it: tried
     /// where the one of [`Launch::envs`], or [`Launch::flow_env`] by that name, cannot be reached
-    /// or falls short of what the role asks for.
+    /// or falls short of what the role asks for. A pool is on the first that holds what is acquired
+    /// of it.
     pub others: Vec<(String, Vec<String>)>,
     /// What [`Running::about`] says of it, but for `names`, which are the engine's to give.
     pub about: Map<String, Value>,
@@ -145,6 +151,13 @@ impl Launch {
     pub fn may_spend(&self) -> Budget {
         let left = self.admitted.cap.left.get();
         left.copied().unwrap_or(self.budget)
+    }
+
+    /// Where else a role may go, in order, as [`Admitted::others`] has it.
+    pub fn others(&self, role: &str) -> impl Iterator<Item = &str> {
+        let others = self.admitted.others.iter();
+        let others = others.filter(move |one| one.0 == role);
+        others.flat_map(|one| &one.1).map(String::as_str)
     }
 
     /// The same, as clients are told of it: only the cost may be another than as it was admitted.

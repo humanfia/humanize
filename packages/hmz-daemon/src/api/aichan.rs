@@ -10,8 +10,7 @@ use crate::aichan::{self, Entry, Links, PRESETS, ROLE, SCOPES, preview, store, t
 use crate::chat::assistant;
 use crate::chat::rows::cut;
 use crate::chat::shelf::{Shelf, ran_in};
-use crate::epic::{Kept, first_line};
-use crate::harness::known;
+use crate::epic::first_line;
 use crate::hosts::Hosted;
 use crate::lifecycle::logs;
 use crate::places::ensure_private_dir;
@@ -38,7 +37,8 @@ fn bad(why: impl Into<String>) -> RpcError {
 /// The nous a conversation is made with: the one given, or the one last used.
 fn nous(ask: &Ask) -> Result<String, RpcError> {
     let places = &ask.app.places;
-    let held = read_settings_json(&places.settings_toml()).unwrap_or(Value::Null);
+    // It is written there for the next one, so a file that cannot be read makes none.
+    let held = read_settings_json(&places.settings_toml())?;
     let nous = match ask.text("nous") {
         "" => held[ROLE].as_str().unwrap_or(""),
         nous => nous,
@@ -113,11 +113,12 @@ async fn create(ask: Ask) -> RpcResult {
         return Err(why);
     }
     // Her host took the start: its nous is the one the next conversation is offered.
-    let noted = update_settings(&ask.app.places.settings_toml(), |held| {
-        held[ROLE] = json!(nous);
+    let (at, nous) = (ask.app.places.settings_toml(), json!(nous));
+    let noted = update_settings(&at, move |held| {
+        held[ROLE] = nous;
         Ok(())
     });
-    if let Err(why) = noted {
+    if let Err(why) = noted.await {
         logs(format_args!(
             "Ai-chan's nous cannot be kept for the next conversation: {why}"
         ));
@@ -161,8 +162,7 @@ async fn recorded(app: &Arc<DaemonApp>, record: &str) -> Option<String> {
     }
     let story = app.part::<Shelf>().named(record).ok()?;
     let (sessions, whole) = app.part::<Runs>().transcribed(&story).await.ok()?;
-    let here = |one: &Kept| known(&app.places, &one.backend).unwrap_or(false);
-    if !whole && story.sessions.iter().all(here) {
+    if !whole {
         return None;
     }
     let actions = |one: &Value| one["actions"].as_array().cloned().unwrap_or_default();

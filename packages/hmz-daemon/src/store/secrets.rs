@@ -44,6 +44,10 @@ pub fn utc_stamp() -> String {
 }
 
 fn moment(said: &str) -> Option<OffsetDateTime> {
+    // The format takes a sign before the year, which a moment written has none of.
+    let said = said
+        .starts_with(|one: char| one.is_ascii_digit())
+        .then_some(said)?;
     let said = PrimitiveDateTime::parse(said, STAMP).ok()?;
     Some(said.assume_utc())
 }

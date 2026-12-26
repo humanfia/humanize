@@ -117,6 +117,7 @@ PROFILE = Profile(
     # a minute spent finding out, with grok's own sentence still saying what
     # it said.
     signs=(Sign("throttled", r"couldn't set model.*unknown model id"),),
+    counts=("cache_read", "cache_write", "input", "output"),
     efforts=_GROK,
     # Eight places, which is what `grok inspect` answers with: its own home and the
     # shared one under yours, both of the directories a project may keep them in, and

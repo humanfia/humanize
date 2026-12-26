@@ -229,7 +229,9 @@ impl Flowing {
         epic.lists(&here, false);
         let pools = launch.spec.pools.iter().filter_map(|declared| {
             let given = launch.envs.iter().find(|one| one.0 == declared.name)?;
-            let pool = Pool::new(declared.clone(), given.1.clone());
+            let mut on = vec![given.1.clone()];
+            on.extend(launch.others(&declared.name).map(str::to_owned));
+            let pool = Pool::new(declared.clone(), on);
             let view = PoolView::new(pool, declared.clone(), &root);
             Some((declared.name.clone(), epic.hands_pool(view).pool))
         });

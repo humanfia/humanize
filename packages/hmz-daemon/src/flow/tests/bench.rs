@@ -8,7 +8,7 @@ use hmz_wire::flow::FlowSpec;
 use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 
-use super::doubles::{Envs, Installed, Kept, Opens};
+use super::doubles::{Envs, Installed, Kept, Opened, Opens};
 pub use super::wire::{Said, Wire};
 use crate::flow::{Epics, Workers};
 use crate::places::Places;
@@ -24,7 +24,7 @@ use crate::session::lock;
 
 /// Hands over how it calls back, and goes with the status it is told to: or once its directory
 /// is gone, where its test ended without a word.
-const STANDS: &str = r#"
+pub const STANDS: &str = r#"
 rm -f gone; echo $$ > pid
 printf %s "$HMZ_FLOW_CALLBACK" > said; mv said cb
 echo "worker up"
@@ -40,6 +40,7 @@ pub struct Bench {
     pub openings: Arc<Mutex<Vec<Opening>>>,
     /// How each agent was to be driven.
     pub driven: Arc<Mutex<Vec<Driving>>>,
+    pub opened: Arc<Opened>,
     pub envs: Arc<Envs>,
     pub kept: Arc<Kept>,
     pub installed: Arc<Installed>,
@@ -150,6 +151,7 @@ impl Bench {
             agent,
             openings: Arc::default(),
             driven: Arc::default(),
+            opened: Arc::default(),
             envs: Envs::under(home.path()),
             kept: Kept::under(home.path().join("epics")),
             installed: Arc::default(),
@@ -196,6 +198,7 @@ impl Bench {
                         self.agent.clone(),
                         self.openings.clone(),
                         self.driven.clone(),
+                        self.opened.clone(),
                     )),
                 },
                 envs: self.envs.clone(),

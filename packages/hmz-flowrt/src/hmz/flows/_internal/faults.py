@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import sys
 import threading
 import traceback
 from typing import TYPE_CHECKING, Any
@@ -106,7 +107,7 @@ def _named(error: BaseException) -> str:
 
 
 def fault_of(
-    error: BaseException, held: Held | None = None, *, traced: bool = False
+    error: BaseException, held: Held | None = None, *, ends: bool = False
 ) -> Fault:
     """What a call is refused with for having raised this.
 
@@ -114,7 +115,8 @@ def fault_of(
       error: The exception.
       held: Where to hold it, so that the daemon can name the very object; None for one nobody will
         ask for again.
-      traced: Whether to say where one that is none of `hmz.flows` was raised.
+      ends: Whether it ended the flow of an epic, which is said of with where one that is none
+        of `hmz.flows` was raised, and with what a refusal was raised from.
     """
     if isinstance(error, Fault):
         return error
@@ -130,7 +132,7 @@ def fault_of(
             if made.__module__ == "builtins"
             else f"{made.__module__}.{made.__qualname__}"
         )
-        if traced:
+        if ends:
             fields["traceback"] = _traceback(error)
     for of, names in _FIELDS.items():
         if isinstance(error, of):
@@ -142,6 +144,8 @@ def fault_of(
         error.__cause__, pydantic.ValidationError
     ):
         fields["errors"] = errors_of(error.__cause__)
+    if ends and _refuses(error):
+        fields |= _refused(error.__cause__)
     if held is not None:
         fields["raised"] = held.keeps(error)
     code = _CODE.get(kind, 409) if kind else _RAISED
@@ -149,6 +153,25 @@ def fault_of(
     if len(said) > _LONGEST:
         fault.data["message"] = said
     return fault
+
+
+def _refuses(error: BaseException) -> bool:
+    """Whether a flow refused its run by this: it is an `hmz.sdk.Refused`."""
+    # A flow that raised one has imported it, and the worker needs no SDK for one that has not.
+    sdk = sys.modules.get("hmz.sdk")
+    return sdk is not None and isinstance(error, sdk.Refused)
+
+
+def _refused(cause: BaseException | None) -> dict[str, Any]:
+    """What an epic that was refused says of the exception the refusal was raised from."""
+    if not isinstance(cause, FlowException) or isinstance(cause, BudgetExceeded):
+        return {"refused": ""}
+    said: dict[str, Any] = {"refused": errors.named(cause)}
+    if isinstance(cause, EnvCommandFailed):
+        code = _field(cause, "returncode")
+        if type(code) is int:
+            said["returncode"] = code
+    return said
 
 
 def _field(error: BaseException, name: str) -> object:

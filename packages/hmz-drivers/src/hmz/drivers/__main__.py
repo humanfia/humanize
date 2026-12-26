@@ -10,11 +10,13 @@ conversation holds the descriptors of its own.
 from __future__ import annotations
 
 import contextlib
+import io
 import logging
 import os
+import select
 import sys
 import tomllib
-from typing import IO, TYPE_CHECKING, Any, Protocol, cast
+from typing import IO, TYPE_CHECKING, Any, Protocol, override
 
 from hmz.flows.wire import (
     INTERNAL,
@@ -24,11 +26,12 @@ from hmz.flows.wire import (
     Fault,
 )
 
+from ._internal.compiled import keeps_own
 from ._internal.hello import Hello
 from ._internal.peer import Peer
 
 if TYPE_CHECKING:
-    import io
+    from collections.abc import Buffer
 
     from ._internal.peer import Call
 
@@ -104,6 +107,36 @@ def _hello(params: dict[str, Any]) -> Hello:
         raise Fault(INVALID_PARAMS, "InvalidParams", str(why)) from None
 
 
+class _Printed(io.FileIO):
+    """Where what is printed goes, which fails nobody who prints where nobody reads it."""
+
+    @override
+    def write(self, b: Buffer, /) -> int:
+        try:
+            return super().write(b)
+        except BrokenPipeError:
+            _prints_nowhere()
+        except OSError:
+            pass  # A disk that is full, or a terminal that is gone: this piece is lost.
+        return memoryview(b).nbytes
+
+
+def _prints_nowhere() -> None:
+    """Has nothing printed go anywhere, by what a driver starts from now on either."""
+    nowhere = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(nowhere, 1)
+    os.dup2(nowhere, 2)
+    os.close(nowhere)
+
+
+def _is_unread() -> bool:
+    """Whether whoever read what is printed is gone."""
+    asked = select.poll()
+    asked.register(2, 0)
+    gone = select.POLLERR | select.POLLHUP
+    return any(said & gone for _, said in asked.poll(0))
+
+
 def _pipes() -> tuple[IO[bytes], IO[bytes]]:
     """This process's own input and output, kept from everything else that runs in it."""
     reads, writes = os.dup(0), os.dup(1)
@@ -113,7 +146,15 @@ def _pipes() -> tuple[IO[bytes], IO[bytes]]:
     sys.stdout.flush()
     os.dup2(2, 1)
     # Into a log somebody may read while this runs, and nothing flushes it at the end.
-    cast("io.TextIOWrapper", sys.stdout).reconfigure(line_buffering=True)
+    sys.stdout, sys.stderr = (
+        io.TextIOWrapper(
+            io.BufferedWriter(_Printed(fd, "wb", closefd=False)),
+            encoding=was.encoding,
+            errors=was.errors,
+            line_buffering=True,
+        )
+        for fd, was in ((1, sys.stdout), (2, sys.stderr))
+    )
     return os.fdopen(reads, "rb", buffering=1 << 16), os.fdopen(writes, "wb")
 
 
@@ -122,11 +163,14 @@ def main() -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"
     )
-    # Beside a package's modules, a cache of them would be written into what was installed.
-    sys.dont_write_bytecode = True
+    # Before any driver is imported: nothing is written into what was installed.
+    keeps_own()
     host = _Host()
     host.peer.reading()
     if host.served is not None:
+        # Whoever ends without ending this may have read what it prints, too.
+        if _is_unread():
+            _prints_nowhere()
         host.served.ends()
     return 0
 

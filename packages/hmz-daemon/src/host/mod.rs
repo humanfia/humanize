@@ -200,8 +200,8 @@ struct State {
     claimed_lines: HashSet<String>,
     /// Whether the turn about to start is a line's own, and takes none said to the run at large.
     handed: bool,
-    /// How many turns wait to begin for a line that may be given back yet.
-    folding: usize,
+    /// The turns that wait to begin for a line that may be given back yet.
+    folding: Vec<lines::Waiting>,
 
     asides: Asides,
 
@@ -258,7 +258,7 @@ impl Host {
             saying: 0,
             claimed_lines: HashSet::new(),
             handed: false,
-            folding: 0,
+            folding: Vec::new(),
             asides: Asides::default(),
             alone: None,
             folded: false,

@@ -159,7 +159,7 @@ class Served:
           Fault: That it cannot be loaded, and why; Cancelled, where the call was given up.
         """
         if self._made is not None:
-            # It holds what it needs already, whether or not that is still on disk.
+            # What it says of itself it holds already, whether or not that is still on disk.
             return self._made
         self.prepares(cancelled)
         return waited(self.driver, cancelled)

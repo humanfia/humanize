@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -76,6 +76,8 @@ struct Pool {
     loading: Semaphore,
     /// How long a process nobody uses is kept, or None for as long as this one runs.
     idle: Option<Duration>,
+    /// Whether they were closed: none is started any more, and one that starts is given up.
+    over: CancellationToken,
 }
 
 /// What tells a package from itself as it was: which directory is there, and when its manifest was
@@ -100,6 +102,8 @@ struct Slot {
     /// How many use it, and how many did before.
     using: AtomicUsize,
     used: AtomicU64,
+    /// Whether it is ended as soon as nobody uses it. Whoever does anew has it kept.
+    rests: AtomicBool,
 }
 
 impl Part for Drivers {
@@ -122,11 +126,20 @@ fn owner(places: &Places) -> Owner {
 }
 
 /// A process of one caller's own, ended with all it started where that does not wait for its end.
-struct Own<'a>(&'a Process);
+struct Own<'a> {
+    process: &'a Process,
+    /// Whether it said hello.
+    greeted: bool,
+}
 
 impl Drop for Own<'_> {
     fn drop(&mut self) {
-        self.0.kill();
+        if self.greeted {
+            // One of a harness is ended where it is long in going; one of an env never is.
+            self.process.peer.flush_then_close();
+        } else {
+            self.process.kill();
+        }
     }
 }
 
@@ -185,6 +198,7 @@ struct Used(Arc<Slot>, Option<Duration>);
 impl Used {
     fn new(slot: Arc<Slot>, idle: Option<Duration>) -> Self {
         slot.using.fetch_add(1, Ordering::SeqCst);
+        slot.rests.store(false, Ordering::SeqCst);
         Self(slot, idle)
     }
 }
@@ -193,8 +207,13 @@ impl Drop for Used {
     fn drop(&mut self) {
         let used = self.0.used.fetch_add(1, Ordering::SeqCst) + 1;
         self.0.using.fetch_sub(1, Ordering::SeqCst);
+        let rests = self
+            .0
+            .rests
+            .load(Ordering::SeqCst)
+            .then_some(Duration::ZERO);
         // Without a runtime this process is ending, and its drivers with it.
-        let (Some(idle), Ok(runtime)) = (self.1, Handle::try_current()) else {
+        let (Some(idle), Ok(runtime)) = (rests.or(self.1), Handle::try_current()) else {
             return;
         };
         let slot = self.0.clone();
@@ -235,6 +254,7 @@ impl Drivers {
                     .map_or(LOADING.0, |cores| cores.get().clamp(LOADING.0, LOADING.1)),
             ),
             idle,
+            over: CancellationToken::new(),
         }))
     }
 
@@ -271,7 +291,14 @@ impl Drivers {
                 }
                 // Whoever is in the middle of something there goes on with it.
                 drop(held.take());
-                let process = Arc::new(Driving::start(plugin, &self.0.owner).await?);
+                let process = tokio::select! {
+                    biased;
+                    () = self.0.over.cancelled() => {
+                        let why = "The process that asks the drivers is ending.";
+                        return Err(Failure::new(ErrorKind::Cancelled.as_str(), why));
+                    }
+                    process = Driving::start(plugin, &self.0.owner) => Arc::new(process?),
+                };
                 *held = Some((now, process.clone()));
                 process
             }
@@ -311,22 +338,25 @@ impl Drivers {
         cancelled: &CancellationToken,
     ) -> Result<(), String> {
         let process = Process::start(plugin, Arc::new(Nothing))?;
-        let _own = Own(&process);
+        let mut own = Own {
+            process: &process,
+            greeted: false,
+        };
         let owner = &self.0.owner;
         let hello = json!({ "protocol": "1", "owner": owner, "plugin": Process::plugin(plugin) });
         tokio::select! {
             said = asks(&process, method::DRIVER_HELLO, hello, HELLO) => said?,
             () = cancelled.cancelled() => return Err(GIVEN_UP.to_owned()),
         }
+        own.greeted = true;
         let said = tokio::select! {
             said = asks(&process, method::DRIVER_PREPARE, json!({}), PREPARING) => said,
             () = cancelled.cancelled() => {
-                process.close_within(ENDING).await;
+                let _ = tokio::time::timeout(ENDING, process.close()).await;
                 return Err(GIVEN_UP.to_owned());
             }
         };
-        // An env driver's too: it was asked to open nothing.
-        process.close_within(Process::ENDING).await;
+        let _ = tokio::time::timeout(Process::ENDING, process.close()).await;
         said
     }
 
@@ -354,8 +384,19 @@ impl Drivers {
         }
     }
 
-    /// Ends every process, whoever uses it.
+    /// Ends the processes nobody uses, and the others as soon as nobody does.
+    pub fn rests(&self) {
+        let held: Vec<_> = lock(&self.0.held).values().cloned().collect();
+        for slot in held {
+            let used = Used::new(slot.clone(), None);
+            slot.rests.store(true, Ordering::SeqCst);
+            drop(used);
+        }
+    }
+
+    /// Ends every process, whoever uses it, and starts none after.
     pub async fn close(&self) {
+        self.0.over.cancel();
         let held: Vec<_> = lock(&self.0.held).drain().map(|one| one.1).collect();
         let ending = held.into_iter().map(|slot| async move {
             let process = slot.process.lock().await.take();
