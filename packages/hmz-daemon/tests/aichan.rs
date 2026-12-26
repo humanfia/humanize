@@ -622,6 +622,14 @@ fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
                 one["where"] = json!("sessions/logged");
             }
             lines += &format!("{one}\n");
+            // Its other conversations are of one that is here no more, and of one that does not load.
+            for other in ["gone", "dumb"] {
+                if one["event"] == "opened" {
+                    (one["backend"], one["session"]) = (json!(other), json!("elsewhere"));
+                    one["where"] = json!(format!("sessions/{other}"));
+                    lines += &format!("{one}\n");
+                }
+            }
         }
         std::fs::write(record, lines).unwrap();
         let logs = at.join("sessions/logged/logs");
@@ -650,7 +658,19 @@ fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
     older.push(lost);
     std::fs::write(&kept, json!(older).to_string()).unwrap();
 
-    // Nor is anything written down of one whose harness cannot say just then.
+    // Nor is anything written down of one whose harness cannot say just then, whether or not
+    // another of its harnesses is here.
+    let unsaid = || {
+        assert!(listed(&home).iter().all(|one| one["latest"] == ""));
+        assert!(read().iter().all(|one| one.get("latest").is_none()));
+    };
+    let dumb = home.env.data.join("hmz/harnessdrivers/dumb");
+    std::fs::create_dir_all(&dumb).unwrap();
+    let manifest = std::fs::read_to_string(common::double("traces").join("hmz.toml")).unwrap();
+    let manifest = manifest.replace("\"logged\"", "\"dumb\"");
+    std::fs::write(dumb.join("hmz.toml"), manifest).unwrap();
+    unsaid();
+    std::fs::remove_dir_all(&dumb).unwrap();
     let logs = records.iter().map(|(id, at)| {
         let log = at.join(format!("sessions/logged/logs/one-{id}.json"));
         let said = std::fs::read(&log).unwrap();
@@ -658,8 +678,7 @@ fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
         (log, said)
     });
     let logs: Vec<_> = logs.collect();
-    assert!(listed(&home).iter().all(|one| one["latest"] == ""));
-    assert!(read().iter().all(|one| one.get("latest").is_none()));
+    unsaid();
     for (log, said) in logs {
         std::fs::write(log, said).unwrap();
     }
