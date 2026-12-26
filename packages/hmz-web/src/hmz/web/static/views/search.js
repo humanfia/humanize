@@ -18,6 +18,7 @@ import { epicHow, epicSaid, rowSaid } from '../sidebar-rows.js'
 import { pick } from '../importing.js'
 import { menuOf, menuOn } from '../ui.js'
 import { dragged } from '../shell.js'
+import { naming } from '../names.js'
 import { ago, flowName, empty, fill, h, headline, icon, iconButton, lasting, tone, when } from '../dom.js'
 import { t } from '../i18n.js'
 import { PAGE, TABS, asked, chosenOf, cleared, filtered, found as gathered, heading, hints, keyed, moved, nothing, onFlow, onTab, paged, turned } from '../search-model.js'
@@ -277,7 +278,7 @@ export function mount(root, { query }) {
       h('span', { class: 'mono', title: run.workspace }, folderOf(run)),
       run.flow ? h('span', { class: 'mono', title: run.flow }, flowName(run.flow)) : null,
       // A chat's agent has no name or role to say: what it runs says which it is.
-      run.agents.map((one) => h('span', { class: 'chip', title: chatting(run) ? one.runs : `${one.role} · ${one.runs}` }, chatting(run) ? null : one.name, h('span', { class: chatting(run) ? '' : 'dim' }, nousSaid(one.runs).model ? `${nousSaid(one.runs).harness} ${nousSaid(one.runs).model}` : one.runs))),
+      run.agents.map((one) => h('span', { class: 'chip', title: chatting(run) ? one.runs : `${one.role} · ${one.runs}` }, chatting(run) ? null : one.name, naming(h('span', { class: chatting(run) ? '' : 'dim' }), (el) => fill(el, nousSaid(one.runs).model ? `${nousSaid(one.runs).harness} ${nousSaid(one.runs).model}` : one.runs)))),
       h('span', { class: 'mono' }, run.spent ? t('{money} · {tokens} out', { money: run.spent.money || '—', tokens: run.spent.tokens }) : '—'),
       // A chat is never over: when it was last heard of is no end to have taken until.
       run.ended && !chatting(run) ? h('span', { class: 'mono' }, t('took {time}', { time: lasting((Date.parse(run.ended) - Date.parse(run.began)) / 1000) })) : null,
