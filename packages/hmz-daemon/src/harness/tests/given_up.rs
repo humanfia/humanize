@@ -418,3 +418,42 @@ async fn a_driver_being_ended_is_waited_for() {
     assert_eq!(bench.asked("double", "driver.hello").len(), 2);
     assert_eq!(why(taken.await.unwrap()).1, "the turn was interrupted");
 }
+
+/// Nor is a conversation gone on with beside the process it was had in, where that is being ended
+/// after another was started of its package, which was changed.
+#[tokio::test]
+async fn a_conversation_waits_for_the_end_of_the_process_it_was_had_in() {
+    let bench = Bench::new();
+    let package = bench.package("double");
+    let lingers = package.join("lingers");
+    std::fs::write(&lingers, "").unwrap();
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let other = agent.open(bench.opening()).await.unwrap();
+    let forked = agent.open(bench.opening()).await.unwrap();
+    for one in [&other, &forked] {
+        assert_eq!(bench.turn(one, "echo a").await, text("a"));
+    }
+    let fork = Opening {
+        fork_of: Some(forked),
+        ..bench.opening()
+    };
+    let manifest = std::fs::read(package.join("hmz.toml")).unwrap();
+    std::fs::write(package.join("hmz.toml"), manifest).unwrap();
+    let beside = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.asked("double", "driver.hello").len(), 2);
+
+    let taken = stuck(&bench, &session).await;
+    let mut goes_on = Box::pin(other.turn(asks("echo b"), bench.spent.clone()));
+    let mut forks = Box::pin(agent.open(fork));
+    let half = Duration::from_millis(500);
+    let early = tokio::time::timeout(half, &mut goes_on).await;
+    assert!(early.is_err(), "{early:?}");
+    assert!(tokio::time::timeout(half, &mut forks).await.is_err());
+    assert_eq!(bench.turn(&beside, "echo c").await, text("c"));
+    assert_eq!(bench.asked("double", "session.open").len(), 4);
+    std::fs::remove_file(&lingers).unwrap();
+    assert!(forks.await.is_ok());
+    assert_eq!(goes_on.await, text("b"));
+    assert_eq!(why(taken.await.unwrap()).1, "the turn was interrupted");
+}
