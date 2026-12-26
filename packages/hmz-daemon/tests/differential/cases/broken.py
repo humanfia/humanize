@@ -198,10 +198,12 @@ def drives(on: Side, client: Session, method: str, **params: Any) -> None:
 def said_of(on: Side, client: Session, method: str, **params: Any) -> None:
     """Asks for what is refused, and keeps why, with no name drawn by chance in it.
 
-    A clone is made in a directory of such a name in Python, and beneath one here.
+    A clone is made in a directory of such a name in Python, and beneath one here; one for a
+    pinned commit is called by the name alone there.
     """
     said = quietly(on, client, method, **params)
     why = said.get("error", {}).get("message", "done")
+    why = re.sub(r"(/pinned/\w+/\.)(?:clone\.\w+|[0-9a-f]{8})(?=/)", r"\1<other>", why)
     on.says(method, re.sub(r"(/\.[\w-]+)\.\w+(?:/clone)?(?=['/])", r"\1.<other>", why))
 
 
