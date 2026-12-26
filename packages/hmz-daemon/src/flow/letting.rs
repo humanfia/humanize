@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::epic::Epic;
 use super::tree::{Call, Releasable};
+use crate::lifecycle::logs;
 use crate::session::lock;
 
 impl Epic {
@@ -133,6 +134,6 @@ pub async fn releases(all: Vec<Arc<dyn Releasable>>) {
 /// Lets go of something nobody waits for: what goes wrong is only logged.
 pub async fn lets_go(one: &dyn Releasable) {
     if let Err(why) = one.release().await {
-        eprintln!("hmz-daemon: cleaning up after a flow failed: {why}");
+        logs(format_args!("cleaning up after a flow failed: {why}"));
     }
 }

@@ -8,6 +8,7 @@ use super::Python;
 use super::drivers::Drivers;
 use super::finding::{Driver, Found};
 use super::site::site;
+use crate::lifecycle::logs;
 use crate::places::Places;
 
 /// Why a harness driver cannot be used.
@@ -52,10 +53,10 @@ impl Drivers {
             if self.fell_back(&nearest.plugin.root, &why) {
                 let (at, behind) = (nearest.at.display(), one.at.display());
                 let whose = &one.plugin.origin;
-                eprintln!(
-                    "hmz-daemon: the harness driver {id} ({at}) will not load, and {whose}'s of \
+                logs(format_args!(
+                    "the harness driver {id} ({at}) will not load, and {whose}'s of \
                      it ({behind}) is driven instead: {why}"
-                );
+                ));
             }
             return Some((one, Ok(info)));
         }

@@ -20,6 +20,7 @@ use super::resolving::Installed;
 use super::rpc::{read, written};
 use super::talk::{Dispatch, Speaker, Talk};
 use super::worker::{Worker, unstarted};
+use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::flow::{Declares, Flows, Found};
@@ -87,7 +88,7 @@ impl Declaring {
         let (mut tells, told) = oneshot::channel();
         let asking = async move {
             let talk = Talk::new();
-            let prints = Arc::new(|line: &str| eprintln!("{line}"));
+            let prints = Arc::new(|line: &str| logs(format_args!("{line}")));
             let places = installed.places.clone();
             let worker = Worker::here(
                 &flow,

@@ -18,6 +18,7 @@ use tokio::sync::watch;
 
 use super::{By, Done, Host, No, State, members};
 use crate::epic::Agent;
+use crate::lifecycle::logs;
 use crate::places::ensure_private_dir;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
@@ -281,7 +282,7 @@ async fn opens(parts: &Parts, state: &Path, asked: Asked) -> Result<(Beside, boo
     let forked = forked.and_then(|forked| {
         let why = forked.as_ref().err().map(|why| &why.message);
         if let Some(why) = why {
-            eprintln!("hmz-daemon: {name} is no fork of what it is about: {why}");
+            logs(format_args!("{name} is no fork of what it is about: {why}"));
         }
         forked.ok()
     });

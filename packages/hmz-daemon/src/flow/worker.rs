@@ -16,6 +16,7 @@ use super::descent;
 use super::socket::Socket;
 use super::talk::{Dispatch, Fate, Talk};
 use super::there::There;
+use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::python as interpreter;
 use crate::seam::Failure;
@@ -237,7 +238,7 @@ impl Worker {
                 tokio::select! {
                     _ = ended.wait_for(|one| *one) => {}
                     () = self.clock.sleep(LOSING) => {
-                        eprintln!("hmz-daemon: the worker of a flow could not be killed");
+                        logs("the worker of a flow could not be killed");
                     }
                 }
             }

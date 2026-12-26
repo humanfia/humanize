@@ -15,6 +15,7 @@ use tokio::time::Instant;
 
 use super::{failure, program};
 use crate::hosts::running;
+use crate::lifecycle::logs;
 use crate::places::{Places, ensure_private_dir};
 use crate::seam::Failure;
 use crate::store::settings::read_settings_json;
@@ -74,7 +75,9 @@ async fn ensured(places: &Places) -> Result<(), Failure> {
 async fn starts(places: &Places) -> Result<(), Failure> {
     let failed = |why: String| failure::unreachable(why);
     let settings = read_settings_json(&places.settings_toml()).unwrap_or_else(|why| {
-        eprintln!("hmz-daemon: the coganchor controller is started with no settings: {why}");
+        logs(format_args!(
+            "the coganchor controller is started with no settings: {why}"
+        ));
         json!({})
     });
     let asked = settings.clone();

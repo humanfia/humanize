@@ -15,6 +15,7 @@ use super::epic::Epic;
 use super::failing::failure;
 use super::scan;
 use super::tree::{Call, Writes};
+use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::record::Ending;
 use crate::session::lock;
@@ -62,7 +63,7 @@ impl Epic {
             _ = releasing => {}
             () = self.parts.clock.sleep(REAP) => {
                 let canonical = &flow.canonical;
-                eprintln!("hmz-daemon: {canonical}: cleaning up took longer than 30 s; it goes on");
+                logs(format_args!("{canonical}: cleaning up took longer than 30 s; it goes on"));
             }
         }
         Ok(())
@@ -85,7 +86,9 @@ impl Epic {
             Ending::Failed(String::new())
         };
         if let Err(why) = record.end(how) {
-            eprintln!("hmz-daemon: the end of a flow could not be written down: {why}");
+            logs(format_args!(
+                "the end of a flow could not be written down: {why}"
+            ));
         }
     }
 

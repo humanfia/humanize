@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::names;
 use super::trouble::{error, kind, unavailable};
+use crate::lifecycle::logs;
 use crate::plugins::{DiscoveredPlugin, Process};
 use crate::seam::Failure;
 use crate::session::lock;
@@ -58,7 +59,7 @@ impl Serve for Owning {
                     told(&said.line);
                 }
             }
-            _ => eprintln!("hmz-daemon: an env driver's {} was dropped", call.method),
+            _ => logs(format_args!("an env driver's {} was dropped", call.method)),
         }
     }
 }
@@ -413,7 +414,9 @@ impl Host {
         };
         if let Err(why) = closed.map(|Nothing {}| ()) {
             let id = &self.plugin.manifest.id;
-            eprintln!("hmz-daemon: a sandbox of the {id} driver was not closed: {why}");
+            logs(format_args!(
+                "a sandbox of the {id} driver was not closed: {why}"
+            ));
         }
     }
 }

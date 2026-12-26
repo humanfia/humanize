@@ -18,6 +18,7 @@ use super::failing::{answered, failure};
 use super::loading::refused;
 use super::starting::labeled;
 use super::tree::Call;
+use crate::lifecycle::logs;
 use crate::run::ending::ending;
 use crate::seam::Failure;
 use crate::seam::money::{Counting, Usage};
@@ -112,7 +113,7 @@ impl Flowing {
         tokio::select! {
             () = reaped => {}
             () = epic.parts.clock.sleep(REAP) => {
-                eprintln!("hmz-daemon: cleaning up after a run took longer than 30 s");
+                logs("cleaning up after a run took longer than 30 s");
             }
         }
     }
@@ -202,7 +203,7 @@ impl Flowing {
         tokio::select! {
             _ = tokio::spawn(work) => {}
             () = self.epic.parts.clock.sleep(REAP) => {
-                eprintln!("hmz-daemon: {what} took longer than 30 s; it goes on");
+                logs(format_args!("{what} took longer than 30 s; it goes on"));
             }
         }
     }
@@ -286,7 +287,9 @@ impl Flowing {
         epic.says_spent("usage", settled);
         epic.accounted_for.store(true, Ordering::Relaxed);
         if let Err(why) = record.end(recorded(&ran)) {
-            eprintln!("hmz-daemon: how the run ended could not be written down: {why}");
+            logs(format_args!(
+                "how the run ended could not be written down: {why}"
+            ));
         }
         ran.map_err(|why| self.judged(why))
     }
