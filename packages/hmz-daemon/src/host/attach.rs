@@ -86,12 +86,15 @@ impl Host {
 
     /// Lets one frontend go, which gives up the start it asked for where that is not admitted yet.
     pub fn detach(&self, client: &str) {
-        lock(&self.state).gives_up(Some(client));
-        self.lets_go(client, "let go");
+        self.lets_go(client, "let go", true);
     }
 
-    fn lets_go(&self, client: &str, why: &str) {
+    fn lets_go(&self, client: &str, why: &str, is_asked: bool) {
+        // Held until it is gone: a start it asks for in between would have nobody to give it up.
         let mut state = lock(&self.state);
+        if is_asked {
+            state.gives_up(Some(client));
+        }
         if let Some(id) = state.id_of(client) {
             state.lets_go(id, why);
         }
@@ -128,6 +131,9 @@ impl Host {
 
     /// Lets go of one frontend that takes what it is told slower than it is told it.
     pub fn falls_behind(&self, client: &str) {
-        self.lets_go(client, "too far behind; attach again");
+        self.lets_go(client, "too far behind; attach again", false);
     }
 }
+
+#[cfg(test)]
+mod tests;
