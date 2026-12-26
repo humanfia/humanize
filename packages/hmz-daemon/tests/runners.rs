@@ -92,6 +92,10 @@ fn waits(what: &str, mut until: impl FnMut() -> bool) {
     }
 }
 
+/// A flow of another machine, which its host alone looks for: a start of any other is refused by
+/// the daemon, before its host is asked, where there is no such flow.
+const FETCHED: &str = "git+https://example.com/flows#a-flow";
+
 /// The next message of one subscription.
 fn message(client: &mut RpcClient, sub: &Value) -> Value {
     loop {
@@ -657,7 +661,7 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
         let at = json!({"workspace": workspace, "slot": slot});
         let sub = client.does("epic.attach", at)["sub"].clone();
         refused(
-            &client.call("epic.start", json!({"sub": sub, "flow": "x"})),
+            &client.call("epic.start", json!({"sub": sub, "flow": FETCHED})),
             409,
             &why,
         );
@@ -911,12 +915,12 @@ fn req_daemon_019_a_start_is_handed_to_its_host() {
     let mut client = home.client();
     let at = json!({"workspace": workspace, "slot": slot, "attempt": "attempt-mine"});
     let sub = client.does("epic.attach", at)["sub"].clone();
-    let start = json!({"sub": sub, "flow": "a-flow", "task": "do it"});
+    let start = json!({"sub": sub, "flow": FETCHED, "task": "do it"});
     let answer = client.does("epic.start", start.clone());
     let asked = runner.was_asked("ask").unwrap();
     assert_eq!(asked["said"]["do"], json!("start"));
     assert_eq!(asked["said"]["attempt"], json!("attempt-mine"));
-    assert_eq!(asked["said"]["flow"], json!("a-flow"));
+    assert_eq!(asked["said"]["flow"], json!(FETCHED));
     assert_eq!(asked["said"]["task"], json!("do it"));
     assert_eq!(answer["run"], json!(1));
     assert_eq!(answer["attempt"], json!("played-start"), "as its host says");

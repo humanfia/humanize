@@ -1,0 +1,231 @@
+"""`epic.*`: epics started, refused, stopped and picked up, of flows of the user's own."""
+
+from __future__ import annotations
+
+import time
+from typing import TYPE_CHECKING, Any
+
+from . import case
+from .chat import AGENT, standin
+
+if TYPE_CHECKING:
+    from sides import Session, Side
+
+UNWRITTEN = "flows found, described and run"
+
+#: A flow of each way an epic ends, and one that is picked up.
+WORKS = '''
+import asyncio
+from pathlib import Path
+
+from hmz.flows import (
+    Agent,
+    AgentCollection,
+    EnvCollection,
+    FlowNotFound,
+    FlowParams,
+    LocalEnv,
+    flow,
+)
+
+
+class Agents(AgentCollection):
+    worker: Agent
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+
+
+class Params(FlowParams):
+    how: str = "returns"
+
+
+@flow(agents=Agents, envs=Envs, params=Params)
+async def works(task, *, agents, envs, params, ctx):
+    """Ends as it is told to."""
+    while params.how == "waits":
+        await asyncio.sleep(0.05)
+    if params.how == "catches":
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            return {"caught": task}
+    if params.how == "raises":
+        raise ValueError("no such thing")
+    if params.how == "fails":
+        raise FlowNotFound("it could not")
+    return {"task": task}
+
+
+@flow(agents=Agents, envs=Envs, params=Params, resumable=True)
+async def carries(task, *, agents, envs, params, ctx):
+    """Keeps what it did, and goes on from it."""
+    ctx.state["done"] = [*ctx.state.get("done", []), task]
+    while not Path("go").exists():
+        await asyncio.sleep(0.05)
+    return list(ctx.state["done"])
+'''
+
+MANIFEST = """\
+format = "0"
+type = "flow"
+id = "works"
+name = "works"
+
+[entries.works]
+function = "__init__:works"
+description = "Ends as it is told to."
+
+[entries.carries]
+function = "__init__:carries"
+description = "Keeps what it did, and goes on from it."
+"""
+
+
+def flows(on: Side) -> str:
+    """Puts the flows in the project, and answers with what names the first."""
+    at = on.project / "works"
+    at.mkdir()
+    (at / "__init__.py").write_text(WORKS)
+    (at / "hmz.toml").write_text(MANIFEST)
+    return "./works:works"
+
+
+def attached(client: Session, where: str, slot: str = "", **more: Any) -> str:
+    said = client.call("epic.attach", workspace=where, slot=slot, **more)
+    client.until(lambda one: one["type"] == "live")
+    return said["sub"]
+
+
+def rests(client: Session, sub: str) -> None:
+    """Waits until what a host looks at twice a second has been looked at."""
+    time.sleep(1.2)
+    client.call("epic.status", sub=sub)
+
+
+@case()
+def nothing_to_start(on: Side) -> None:
+    client = on.start()
+    where = str(on.project)
+    client.call("epic.start", sub="x", flow="one")
+    sub = attached(client, where)
+    client.call("epic.start", sub=sub)
+    client.call("epic.start", sub=sub, flow="", task="it")
+    client.call("epic.start", sub=sub, agents={"a": 3})
+    client.call("epic.start", sub=sub, flow_env=3)
+    client.call("epic.start", sub=sub, flow_env="://invalid")
+    client.call("epic.start", sub=sub, flow_env="nope/x")
+    client.call("epic.start", sub=sub, flow_env="ssh@ghost/x")
+    client.call("epic.start", sub=sub, flow_env="local/tmp")
+    client.call("epic.stop", sub=sub)
+    client.call("epic.force", sub=sub)
+    client.call("epic.status", sub=sub)
+
+
+@case()
+def of_a_chat(on: Side) -> None:
+    client = on.start()
+    sub = attached(client, str(on.project), slot="chat:abc")
+    client.call("epic.start", sub=sub, flow="one", task="it")
+    client.call("epic.start", sub=sub, flow_env="://invalid")
+
+
+@case(due=UNWRITTEN)
+def refused(on: Side) -> None:
+    client = on.start()
+    where, one = str(on.project), flows(on)
+    sub = attached(client, where)
+    good: dict[str, Any] = {"agents": {"worker": AGENT}, "budget": {"cost": 1}}
+    for more in (
+        {"flow": "ghost"},
+        {"agents": {}},
+        {"agents": {"worker": "nope/x"}},
+        {"agents": {"worker": f"claude@ghost/{AGENT}"}},
+        {"agents": {"zed": AGENT}},
+        {"envs": {"zed": "local/x"}},
+        {"params": {"how": 3}},
+        {"budget": None},
+        {"budget": {"cost": -1}},
+        {"budget": {"zed": 1}},
+        {"resume": True},
+        {"flow": "./works:carries", "resume": True},
+        {"flow": "./works:carries", "resume": "ghost"},
+        {"backup": ["ghost"]},
+        {"remember": True, "flow": "./works:ghost"},
+    ):
+        client.call(
+            "epic.start", sub=sub, **{"flow": one, "task": "it", **good, **more}
+        )
+
+
+@case(due=UNWRITTEN)
+def ends(on: Side) -> None:
+    on.program("claude", standin())
+    client = on.start()
+    where, one = str(on.project), flows(on)
+    sub = attached(client, where)
+    good = {"flow": one, "agents": {"worker": AGENT}, "budget": {"duration": 60}}
+
+    def ended(told: dict[str, Any]) -> bool:
+        return told["type"] == "ended"
+
+    for how in ("returns", "raises", "fails"):
+        client.call("epic.start", sub=sub, task="hi", params={"how": how}, **good)
+        client.until(ended)
+    for how, does in (("waits", "stop"), ("catches", "stop"), ("waits", "force")):
+        client.call("epic.start", sub=sub, task="hi", params={"how": how}, **good)
+        client.until(lambda told: told["type"] == "run" and told["epic"])
+        client.call("epic.start", sub=sub, task="another", **good)
+        client.call(f"epic.{does}", sub=sub)
+        client.until(ended)
+        client.call("epic.stop", sub=sub)
+    waits = {**good, "budget": {"duration": 0.5}}
+    client.call("epic.start", sub=sub, task="hi", params={"how": "waits"}, **waits)
+    client.until(ended)
+    rests(client, sub)
+
+
+@case(due=UNWRITTEN)
+def remembered(on: Side) -> None:
+    on.program("claude", standin())
+    client = on.start()
+    where = str(on.project)
+    own = on.project / ".hmz/flows/works"
+    flows(on)
+    own.parent.mkdir(parents=True, exist_ok=True)
+    (on.project / "works").rename(own)
+    client.call("flows.list", workspace=where)
+    sub = attached(client, where)
+    good: dict[str, Any] = {
+        "flow": "@local/works:works", "agents": {"worker": AGENT}, "budget": {"duration": 60},
+        "params": {"how": "returns"}, "remember": True,
+    }  # fmt: skip
+    client.call("epic.start", sub=sub, task="hi", **{**good, "budget": {}})
+    client.call("epic.start", sub=sub, task="hi", **good)
+    client.until(lambda one: one["type"] == "ended")
+    rests(client, sub)
+
+
+@case(due=UNWRITTEN)
+def picked_up(on: Side) -> None:
+    on.program("claude", standin())
+    client = on.start()
+    where = str(on.project)
+    flows(on)
+    sub = attached(client, where)
+    good: dict[str, Any] = {
+        "flow": "./works:carries", "agents": {"worker": AGENT}, "budget": {"cost": 5},
+    }  # fmt: skip
+    client.call("epic.start", sub=sub, task="one", **good)
+    client.until(lambda one: one["type"] == "run" and one["epic"])
+    client.call("epic.start", sub=sub, task="two", resume=True, **good)
+    client.call("epic.stop", sub=sub)
+    client.until(lambda one: one["type"] == "ended")
+    (on.project / "go").touch()
+    client.call("epic.start", sub=sub, task="two", resume=True, **good)
+    first = client.until(lambda one: one["type"] == "ended")
+    rests(client, sub)
+    client.call("runs.list", workspace=where)
+    client.call("epic.start", sub=sub, task="three", resume="ghost", **good)
+    on.says("how it ended", first["how"])

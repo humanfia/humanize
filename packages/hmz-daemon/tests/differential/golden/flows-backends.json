@@ -1,0 +1,185 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.backends",
+   "params": {},
+   "result": {
+    "adding": {
+     "acp": "install acp, then reopen Humanize",
+     "agy": "install agy, then reopen Humanize",
+     "claude": "install claude, then reopen Humanize",
+     "codex": "install codex, then reopen Humanize",
+     "cursor-agent": "install cursor-agent, then reopen Humanize",
+     "devin": "install devin, then reopen Humanize",
+     "dsh": "DeepSeek Harness is not installed; run: uv pip install --python /home/zijian/humanize/target/oracle/.venv/bin/python 'deepseek-harness-sdk>=0.2.3a3,<0.2.4' 'python-dotenv>=1.2.3'; then reopen hmz",
+     "grok": "install grok, then reopen Humanize",
+     "kimi": "Kimi Code is installed, but the websockets package is not; run: uv pip install --python /home/zijian/humanize/target/oracle/.venv/bin/python 'websockets>=17.4,<18'; then reopen hmz",
+     "litellm": "litellm is not installed; run: uv pip install --python /home/zijian/humanize/target/oracle/.venv/bin/python 'litellm>=1.105'; then reopen hmz",
+     "mcode": "install mcode, then reopen Humanize",
+     "mimo": "install mimo, then reopen Humanize",
+     "omp": "install omp, then reopen Humanize",
+     "opencode": "install opencode, then reopen Humanize",
+     "pi": "install pi, then reopen Humanize",
+     "qwen": "install qwen, then reopen Humanize"
+    },
+    "clis": {
+     "dsh": {
+      "accounts": [
+       {
+        "asked": "",
+        "models": [
+         {
+          "efforts": [
+           "max",
+           "high",
+           "low",
+           "off"
+          ],
+          "name": "deepseek-v4-flash"
+         },
+         {
+          "efforts": [
+           "max",
+           "high",
+           "low",
+           "off"
+          ],
+          "name": "deepseek-v4-pro"
+         }
+        ],
+        "name": ""
+       }
+      ],
+      "ready": false
+     },
+     "litellm": {
+      "accounts": [
+       {
+        "asked": "",
+        "models": [],
+        "name": ""
+       }
+      ],
+      "ready": false
+     }
+    },
+    "envs": [
+     "local",
+     "ssh",
+     "docker",
+     "swarm",
+     "apple-container",
+     "slurm"
+    ],
+    "installable": {},
+    "swarms": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.backends",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "adding": {
+     "acp": "install acp, then reopen Humanize",
+     "agy": "install agy, then reopen Humanize",
+     "claude": "install claude, then reopen Humanize",
+     "codex": "install codex, then reopen Humanize",
+     "cursor-agent": "install cursor-agent, then reopen Humanize",
+     "devin": "install devin, then reopen Humanize",
+     "dsh": "DeepSeek Harness is not installed; run: uv pip install --python /home/zijian/humanize/target/oracle/.venv/bin/python 'deepseek-harness-sdk>=0.2.3a3,<0.2.4' 'python-dotenv>=1.2.3'; then reopen hmz",
+     "grok": "install grok, then reopen Humanize",
+     "kimi": "Kimi Code is installed, but the websockets package is not; run: uv pip install --python /home/zijian/humanize/target/oracle/.venv/bin/python 'websockets>=17.4,<18'; then reopen hmz",
+     "litellm": "litellm is not installed; run: uv pip install --python /home/zijian/humanize/target/oracle/.venv/bin/python 'litellm>=1.105'; then reopen hmz",
+     "mcode": "install mcode, then reopen Humanize",
+     "mimo": "install mimo, then reopen Humanize",
+     "omp": "install omp, then reopen Humanize",
+     "opencode": "install opencode, then reopen Humanize",
+     "pi": "install pi, then reopen Humanize",
+     "qwen": "install qwen, then reopen Humanize"
+    },
+    "clis": {
+     "dsh": {
+      "accounts": [
+       {
+        "asked": "",
+        "models": [
+         {
+          "efforts": [
+           "max",
+           "high",
+           "low",
+           "off"
+          ],
+          "name": "deepseek-v4-flash"
+         },
+         {
+          "efforts": [
+           "max",
+           "high",
+           "low",
+           "off"
+          ],
+          "name": "deepseek-v4-pro"
+         }
+        ],
+        "name": ""
+       }
+      ],
+      "ready": false
+     },
+     "litellm": {
+      "accounts": [
+       {
+        "asked": "",
+        "models": [],
+        "name": ""
+       }
+      ],
+      "ready": false
+     }
+    },
+    "envs": [
+     "local",
+     "ssh",
+     "docker",
+     "swarm",
+     "apple-container",
+     "slurm"
+    ],
+    "installable": {},
+    "swarms": []
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}
