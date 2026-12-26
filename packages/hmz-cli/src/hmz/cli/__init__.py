@@ -27,6 +27,7 @@ to ask.
 from __future__ import annotations
 
 import contextlib
+import os
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -572,9 +573,6 @@ def opens(humanize: Callable[..., Any]) -> int:
 OPTIONAL_COMMANDS: dict[str, tuple[str, str]] = {
     "tui": ("hmz-tui", "tui"),
     "web": ("hmz-web", "web"),
-    "ctl": ("hmz-daemon", "daemon"),
-    "serve": ("hmz-daemon", "daemon"),
-    "service": ("hmz-daemon", "daemon"),
 }
 
 #: Commands that read their own line.
@@ -614,6 +612,18 @@ def _overview() -> int:
     return 0
 
 
+def _on_this_python() -> None:
+    """Has the daemon this command may start run Python flows and drivers on this Python.
+
+    Only the daemon installed with it, whose flows and drivers are installed here too: it finds
+    the Python beside itself, and one installed for this user alone has none there.
+    """
+    from hmz.cli._internal.reach import daemon
+
+    if not os.environ.get("HMZ_PYTHON") and daemon.installed() is not None:
+        os.environ["HMZ_PYTHON"] = sys.executable
+
+
 def main(argv: list[str] | None = None) -> int:
     """Runs the command named on the command line, or prints help if none is given.
 
@@ -627,6 +637,7 @@ def main(argv: list[str] | None = None) -> int:
         from hmz.cli._internal import memory
 
         memory.withheld()
+        _on_this_python()
     arguments = sys.argv[1:] if argv is None else argv
     if not arguments:
         return _overview()

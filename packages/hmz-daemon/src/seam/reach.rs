@@ -81,6 +81,13 @@ pub trait Nous: Send + Sync {
     fn walk(&self, root: &str) -> Result<Box<dyn Walk>, Failure>;
     /// Every route a turn at a nous may take.
     fn routes(&self, root: &str) -> Result<Vec<Route>, Failure>;
+    /// Where an agent configured at a nous starts: the first route its walk names, whatever has
+    /// been seen to fail.
+    fn entry(&self, root: &str) -> Result<Route, Failure> {
+        let first = self.routes(root)?.into_iter().next();
+        let named = hmz_wire::pyjson::quoted(root);
+        first.ok_or_else(|| Failure::refused(400, format!("{named} names no nous to start at")))
+    }
 }
 
 /// What some tokens came to.

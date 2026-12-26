@@ -19,8 +19,8 @@ __all__ = ["ctl", "missing_daemon"]
 
 
 def missing_daemon(command: str, *, as_json: bool = False) -> int:
-    """Reports a missing `hmz-daemon` binary and returns exit code 4."""
-    msg = f"hmz-daemon is not installed; {daemon_bin.RELEASE_HINT}"
+    """Reports that `hmz-daemon` is not installed and returns exit code 4."""
+    msg = f"hmz-daemon is not installed; {daemon_bin.hint()}"
     if as_json:
         print(
             json.dumps(
@@ -78,7 +78,7 @@ def _probe_local() -> dict[str, Any]:
     return {
         "running": running,
         "pid": pid if running else None,
-        "socket": str(at),
+        "socket": str(at / where.SOCKET),
         "version": info.get("version") if running else None,
     }
 

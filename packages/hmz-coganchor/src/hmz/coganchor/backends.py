@@ -13,7 +13,7 @@ what it says. The efforts are, because they are the backend's own vocabulary rat
 
 Nothing is imported to read this, which is what lets a trace being gathered and the model
 list have it without paying for the agents themselves. The code that acts on a fact lives where its
-purpose does: driving in :mod:`hmz.coganchor.agents`, reading back in :mod:`hmz.runtime.tracing`.
+purpose does: driving in :mod:`hmz.coganchor.agents`, reading back in :mod:`hmz.drivers.tracing`.
 """
 
 from __future__ import annotations

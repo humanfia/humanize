@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 
-use hmz_wire::Fault;
 use serde_json::{Map, Value, json};
 
 use super::{Ask, DaemonApp, workspace};
@@ -37,7 +36,7 @@ pub fn catalog(ask: &Ask) -> Result<Catalog, RpcError> {
 /// Why a change was not made: its call was given up, or what `why` says.
 pub fn unmade(ask: &Ask, why: String) -> RpcError {
     match ask.cancelled.is_cancelled() {
-        true => Fault::cancelled().into(),
+        true => RpcError::cancelled(),
         false => RpcError::bad_request(why),
     }
 }

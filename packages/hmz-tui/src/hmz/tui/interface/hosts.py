@@ -603,7 +603,7 @@ class _Hosts(_Prompt):
         would be it reading the run back for as long as the run took to say it.
 
         Args:
-          message: What was told, as JSON; see `hmz.runtime.doing.hosting`.
+          message: What was told, as JSON: the `message` of an `epic.event`.
           by: The link it was told on, which it is taken from only while that is the one
             heard, or None for one told here.
         """

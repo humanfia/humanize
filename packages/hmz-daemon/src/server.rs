@@ -1,44 +1,46 @@
-//! The daemon itself: its sockets, its record, and how long it stays.
+//! The daemon itself: its sockets, its record, and how it comes and goes.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use anyhow::{Context, bail};
-use serde::Deserialize;
 use serde_json::json;
-use tokio::io::AsyncReadExt;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::Semaphore;
+use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::api::{BEGUN, DaemonApp};
-use crate::places::{FileLock, Places, atomic_write};
+use crate::going::Going;
+use crate::ingress;
+use crate::lifecycle::{self, Idle, Log, signals};
+use crate::places::{FileLock, Places, atomic_write, reached};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::session::{Carried, Sessions};
 use crate::store::secrets;
 
-/// How many connections of untrusted carriers may be saying who they are at once, for how long
-/// each may, and how long a line it says it in.
-const INGRESS_PENDING: usize = 64;
-const INGRESS_PATIENCE: Duration = Duration::from_secs(30);
-const INGRESS_LINE: usize = 1024;
+/// How long a socket that gives no connection, as for want of descriptors, is let be.
+pub const TICK: Duration = Duration::from_millis(100);
 
-/// How long the daemon stays with nobody left, and with nobody ever come.
-const LINGERING: Duration = Duration::from_secs(2);
-const GRACE: Duration = Duration::from_secs(60);
-const TICK: Duration = Duration::from_millis(100);
 /// How long the calls still being carried out as the daemon stops are given to be given up.
 const STOPPING: Duration = Duration::from_secs(5);
 
-/// Serves this machine until it is told to stop, or, where not `kept`, until nobody is left.
-/// `ready` is called once it listens and has taken on the runners left running.
-pub async fn serves(kept: bool, ready: impl FnOnce()) -> anyhow::Result<()> {
-    let mut terminated = signal(SignalKind::terminate())?;
-    let mut interrupted = signal(SignalKind::interrupt())?;
+/// Serves this machine until it is told to stop, or, where not `kept`, until nobody is left, and
+/// gives the status to end with. `ready` is called once it listens and has taken on the runners
+/// left running.
+pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u8> {
+    let mut terminated = Some(signal(SignalKind::terminate())?);
+    let interrupts = !signals::ignores_interrupts();
+    let mut interrupted = interrupts
+        .then(|| signal(SignalKind::interrupt()))
+        .transpose()?;
+    // Taken and let be, rather than ignored: what this starts would be left ignoring them too.
     let _hangups = signal(SignalKind::hangup())?;
+    if let Some(how) = signals::told() {
+        return Ok(signals::status(how));
+    }
 
     let places = Places::resolve();
     places.ensure_dirs()?;
@@ -46,66 +48,77 @@ pub async fn serves(kept: bool, ready: impl FnOnce()) -> anyhow::Result<()> {
         let record = crate::hosts::recorded(&places.daemon_json());
         bail!("a daemon is already running (pid {})", record["pid"]);
     };
-    let bound = Bound::new(&places)?;
-    let app = DaemonApp::new(places.clone());
-    for begins in BEGUN {
-        begins(&app);
-    }
-    let listening = [
-        tokio::spawn(accepts(app.clone(), bound.listen(&places.daemon_sock())?)),
-        tokio::spawn(ingress(app.clone(), bound.listen(&places.ingress_sock())?)),
-    ];
+    let bound = Bound::new(&places);
+    let (own, untrusted) = (
+        bound.listen(&places.daemon_sock())?,
+        bound.listen(&places.ingress_sock())?,
+    );
     let record = json!({
         "pid": std::process::id(), "started": secrets::utc_stamp(),
         "kind": "daemon", "protocol": PROTOCOL_VERSION,
     });
-    let record = serde_json::to_vec_pretty(&record)?;
-    atomic_write(&places.daemon_json(), &record, 0o600)?;
+    let record = serde_json::to_string_pretty(&record)? + "\n";
+    atomic_write(&places.daemon_json(), record.as_bytes(), 0o600)?;
 
-    let serving = async {
-        app.hosts.adopted().await;
-        ready();
-        if kept {
-            std::future::pending::<()>().await;
-        }
-        deserted(&app).await;
-    };
-    tokio::select! {
-        () = serving => {}
-        _ = terminated.recv() => {}
-        _ = interrupted.recv() => {
-            // Another is somebody at a terminal cutting the stopping short.
-            tokio::spawn(async move {
-                interrupted.recv().await;
-                std::process::exit(0);
-            });
-        }
+    let app = DaemonApp::new(places.clone());
+    for begins in BEGUN {
+        begins(&app);
     }
-    for one in listening {
-        one.abort();
-    }
-    app.hosts.release_all();
-    for session in app.sessions.listed() {
-        session.close();
-    }
-    // What a call runs ends with it, and what it was making is taken away.
-    let _ = tokio::time::timeout(STOPPING, app.sessions.going.ended()).await;
-    Ok(())
-}
-
-/// Waits until nobody is served and no host is held, and have not been for a while.
-async fn deserted(app: &DaemonApp) {
-    let began = Instant::now();
-    loop {
-        tokio::time::sleep(TICK).await;
-        if let ((Some(sessions), served), (Some(hosts), held)) =
-            (app.sessions.alone(), app.hosts.alone())
-        {
-            let alone = sessions.min(hosts);
-            if (served || held) && alone > LINGERING || began.elapsed() > GRACE && alone > GRACE {
-                return;
+    tokio::spawn(lifecycle::retouches(vec![
+        places.machine.clone(),
+        places.daemon_sock(),
+        places.ingress_sock(),
+        places.daemon_json(),
+        places.daemon_lock(),
+        places.daemon_log(),
+    ]));
+    let served = AtomicBool::new(false);
+    let mut cut_short = false;
+    let status = {
+        let adopts = async {
+            app.hosts.adopted().await;
+            served.store(true, Ordering::Relaxed);
+            ready(&places);
+        };
+        let idle = (!kept).then(Idle::default);
+        tokio::select! {
+            ((), ()) = async { tokio::join!(adopts, takes(&app, own, idle)) } => 0,
+            () = ingress::takes(app.clone(), untrusted) => 0,
+            () = comes(&mut terminated) => 0,
+            () = comes(&mut interrupted) => {
+                cut_short = true;
+                match served.load(Ordering::Relaxed) {
+                    true => 0,
+                    false => signals::status(libc::SIGINT),
+                }
             }
         }
+    };
+    if cut_short {
+        // Another is somebody at a terminal cutting the stopping short. One after a terminate is
+        // let be: the files are to go with the daemon.
+        tokio::spawn(async move {
+            comes(&mut interrupted).await;
+            std::process::exit(0);
+        });
+    }
+    // The sessions first: a client is to lose its connection, and come back to what it was
+    // attached to, not to hear that its host has gone.
+    app.sessions.closes();
+    app.hosts.release_all();
+    // What a call runs ends with it, and what it was making is taken away.
+    let _ = tokio::time::timeout(STOPPING, app.part::<Going>().ended()).await;
+    let _ = tokio::task::spawn_blocking(move || app.part::<Log>().closes()).await;
+    Ok(status)
+}
+
+/// Waits for a signal: for ever where it is not listened for.
+async fn comes(signal: &mut Option<Signal>) {
+    match signal {
+        Some(signal) => {
+            signal.recv().await;
+        }
+        None => std::future::pending().await,
     }
 }
 
@@ -113,14 +126,15 @@ async fn deserted(app: &DaemonApp) {
 struct Bound(Places);
 
 impl Bound {
-    fn new(places: &Places) -> anyhow::Result<Self> {
+    fn new(places: &Places) -> Self {
         let bound = Self(places.clone());
         bound.clears();
-        Ok(bound)
+        bound
     }
 
     fn listen(&self, at: &Path) -> anyhow::Result<UnixListener> {
-        let listener = UnixListener::bind(at).with_context(|| format!("bind {}", at.display()))?;
+        let bind = || UnixListener::bind(&reached(at)?.at);
+        let listener = bind().with_context(|| format!("bind {}", at.display()))?;
         fs::set_permissions(at, fs::Permissions::from_mode(0o600))?;
         Ok(listener)
     }
@@ -142,78 +156,74 @@ impl Drop for Bound {
     }
 }
 
-/// Whether a connection is of this user's own process.
-fn ours(stream: &UnixStream) -> bool {
-    let uid = nix::unistd::geteuid().as_raw();
-    stream.peer_cred().is_ok_and(|one| one.uid() == uid)
+/// Whether a connection is of this user's own process. The first that is not is logged: whoever
+/// goes on connecting does not fill the log.
+pub fn is_ours(stream: &UnixStream, log: &Log) -> bool {
+    static TOLD: AtomicBool = AtomicBool::new(false);
+    let uid = nix::unistd::getuid().as_raw();
+    let ours = stream.peer_cred().is_ok_and(|one| one.uid() == uid);
+    if !ours && !TOLD.swap(true, Ordering::Relaxed) {
+        log.says("closed a connection from another user");
+    }
+    ours
 }
 
-/// The next connection; one that fails, as for want of descriptors, is tried again in a while.
-async fn accepted(listener: &UnixListener) -> UnixStream {
-    loop {
-        match listener.accept().await {
-            Ok((stream, _)) if ours(&stream) => return stream,
-            Ok(_) => {}
-            Err(_) => tokio::time::sleep(TICK).await,
+/// Takes the clients of this machine, until the daemon has nothing left to stay for.
+async fn takes(app: &Arc<DaemonApp>, listener: UnixListener, mut idle: Option<Idle>) {
+    let log = app.part::<Log>();
+    let admits = |stream: UnixStream| {
+        if is_ours(&stream, &log) {
+            Sessions::admit(app, stream.into_split(), Carried::local(), || true);
         }
-    }
-}
-
-async fn accepts(app: Arc<DaemonApp>, listener: UnixListener) {
+    };
     loop {
-        let stream = accepted(&listener).await;
-        Sessions::admit(&app, stream.into_split(), Carried::local(), || true);
-    }
-}
-
-async fn ingress(app: Arc<DaemonApp>, listener: UnixListener) {
-    let pending = Arc::new(Semaphore::new(INGRESS_PENDING));
-    loop {
-        let stream = accepted(&listener).await;
-        let Ok(permit) = pending.clone().try_acquire_owned() else {
-            continue;
+        let goes = async {
+            match &mut idle {
+                Some(idle) => idle.comes(app, lifecycle::later_installed).await,
+                None => std::future::pending().await,
+            }
         };
-        let app = app.clone();
-        tokio::spawn(async move {
-            downgraded(&app, stream).await;
-            drop(permit);
-        });
+        tokio::select! {
+            biased;
+            taken = listener.accept() => match taken {
+                Ok((stream, _)) => admits(stream),
+                Err(_) => tokio::time::sleep(TICK).await,
+            },
+            // A client that came as it looked is served, rather than dropped with the socket.
+            () = goes => match waiting(&listener) {
+                Some(stream) => admits(stream),
+                None => return,
+            },
+        }
     }
 }
 
-/// What a carrier says of the client it carries, ahead of anything that client says.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Preamble {
-    trusted: bool,
-    device: String,
+/// A client whose connection is there already, if any: asked of the system itself, which knows
+/// of one before the runtime does.
+fn waiting(listener: &UnixListener) -> Option<UnixStream> {
+    use std::os::fd::AsFd;
+    let own = listener.as_fd().try_clone_to_owned().ok()?;
+    let (stream, _) = std::os::unix::net::UnixListener::from(own).accept().ok()?;
+    stream.set_nonblocking(true).ok()?;
+    UnixStream::from_std(stream).ok()
 }
 
-/// Takes on a client its carrier vouched for as the device of a secret, and nothing more
-/// (REQ-DAEMON-004); the connection is dropped where it did not.
-async fn downgraded(app: &Arc<DaemonApp>, mut stream: UnixStream) {
-    let mut said = Vec::new();
-    let reads = async {
-        // A byte at a time: what follows the line is the client's.
-        while said.last() != Some(&b'\n') && said.len() < INGRESS_LINE {
-            said.push(stream.read_u8().await.ok()?);
-        }
-        serde_json::from_slice::<Preamble>(&said).ok()
-    };
-    let Ok(Some(preamble)) = tokio::time::timeout(INGRESS_PATIENCE, reads).await else {
-        return;
-    };
-    let held = app.places.secrets_json();
-    let device = preamble.device;
-    let Some(identity) = secrets::identity(&held, &device).filter(|_| !preamble.trusted) else {
-        return;
-    };
-    let carried = Carried {
-        device: device.clone(),
-        identity: identity.clone(),
-        reach: None,
-    };
-    Sessions::admit(app, stream.into_split(), carried, || {
-        secrets::identity(&held, &device).as_deref() == Some(&identity)
-    });
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// REQ-DAEMON-027: whoever connected as the daemon looked whether to go is there to be
+    /// served, before the runtime has heard of it.
+    #[tokio::test]
+    async fn req_daemon_027_a_client_already_there_is_found() {
+        let root = tempfile::tempdir().unwrap();
+        let at = root.path().join("s");
+        let listener = UnixListener::bind(&at).unwrap();
+        assert!(waiting(&listener).is_none());
+        let client = std::os::unix::net::UnixStream::connect(&at).unwrap();
+        let taken = waiting(&listener).unwrap();
+        assert!(taken.peer_cred().is_ok());
+        assert!(waiting(&listener).is_none());
+        drop(client);
+    }
 }
