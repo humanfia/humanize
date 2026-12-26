@@ -157,7 +157,8 @@ class Session:
         #: and of none since.
         self._open: dict[str, list[str]] = {}
         self._over: set[str] = set()
-        #: Those last told of an environment that is open.
+        #: Those last told of a run that is over, and those of an environment that is open.
+        self._ended: set[str] = set()
         self._holding: set[str] = set()
         self.name = name
         self.closed = False
@@ -231,6 +232,9 @@ class Session:
             (self._holding.add if holds else self._holding.discard)(sub)
         elif message.get("type") == "ended":
             self._over.add(sub)
+            self._ended.add(sub)
+        elif message.get("type") == "started":
+            self._ended.discard(sub)
         return message
 
     def closes(self) -> None:
@@ -252,7 +256,7 @@ class Session:
         Whether a case that waited for the end alone was told so before it is chance.
         """
         until = time.monotonic() + LETS_GO
-        while self._holding & self._over and (left := until - time.monotonic()) > 0:
+        while self._holding & self._ended and (left := until - time.monotonic()) > 0:
             self._socket.settimeout(left)
             try:
                 said = self._told.popleft() if self._told else self.hears()
