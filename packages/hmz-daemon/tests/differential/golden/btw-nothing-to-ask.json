@@ -255,20 +255,20 @@
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
   },
   "data/hmz/chats/-w/<stamp 1>/chat.jsonl": {
-   "mode": "0o664",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"flow\": \"\", \"task\": \"fix it\", \"workspace\": \"/w\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"name\": \"A\"}], \"kind\": \"chat\"}\n"
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"\", \"task\": \"fix it\", \"workspace\": \"/w\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"name\": \"A\"}], \"kind\": \"chat\"}\n"
   },
   "data/hmz/epics/-w/copied/epic.jsonl": {
-   "mode": "0o664",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"flow\": \"ralph\", \"task\": \"fix it\", \"workspace\": \"/w\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"name\": \"A\"}], \"kind\": \"flow\"}\n{\"event\": \"opened\", \"at\": \"<time 2>\", \"agent\": \"A\", \"backend\": \"claude\", \"session\": \"one\", \"name\": \"n\", \"where\": \"sessions/claude\"}\n{\"event\": \"migrated\", \"at\": \"<time 3>\"}\n"
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"ralph\", \"task\": \"fix it\", \"workspace\": \"/w\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"name\": \"A\"}], \"kind\": \"flow\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"A\", \"backend\": \"claude\", \"session\": \"one\", \"name\": \"n\", \"where\": \"sessions/claude\"}\n{\"event\": \"migrated\", \"at\": \"<time>\"}\n"
   },
   "data/hmz/epics/-w/former/epic.jsonl": {
-   "mode": "0o664",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"flow\": \"chat\", \"task\": \"fix it\", \"workspace\": \"/w\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"name\": \"A\"}]}\n{\"event\": \"opened\", \"at\": \"<time 2>\", \"agent\": \"A\", \"backend\": \"claude\", \"session\": \"one\", \"name\": \"n\", \"where\": \"sessions/claude\"}\n"
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"chat\", \"task\": \"fix it\", \"workspace\": \"/w\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"name\": \"A\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"A\", \"backend\": \"claude\", \"session\": \"one\", \"name\": \"n\", \"where\": \"sessions/claude\"}\n"
   },
   "data/hmz/epics/-w/ran/epic.jsonl": {
-   "mode": "0o664",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"flow\": \"ralph\", \"task\": \"fix it\", \"workspace\": \"/w\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"name\": \"A\"}], \"kind\": \"flow\"}\n{\"event\": \"opened\", \"at\": \"<time 2>\", \"agent\": \"A\", \"backend\": \"claude\", \"session\": \"one\", \"name\": \"n\", \"where\": \"sessions/claude\"}\n{\"event\": \"opened\", \"at\": \"<time 2>\", \"agent\": \"B\", \"backend\": \"claude\", \"session\": \"one\", \"name\": \"n\", \"where\": \"sessions/claude\"}\n"
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"ralph\", \"task\": \"fix it\", \"workspace\": \"/w\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"name\": \"A\"}], \"kind\": \"flow\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"A\", \"backend\": \"claude\", \"session\": \"one\", \"name\": \"n\", \"where\": \"sessions/claude\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"B\", \"backend\": \"claude\", \"session\": \"one\", \"name\": \"n\", \"where\": \"sessions/claude\"}\n"
   }
  },
  "told": []

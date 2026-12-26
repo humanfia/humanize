@@ -1026,42 +1026,34 @@
    }
   },
   {
-   "case": "90 env.find []",
-   "found": {
-    "paths": [
-     "bin",
-     "é ü\nx",
-     "empty",
-     "in",
-     "landed.txt",
-     "new/er/file",
-     "idem",
-     "moved"
-    ],
-    "truncated": false
-   }
+   "case": "found",
+   "found": [
+    "bin",
+    "empty",
+    "idem",
+    "in",
+    "landed.txt",
+    "moved",
+    "new/er/file",
+    "é ü\nx"
+   ]
   },
   {
-   "case": "91 env.find [('limit', 2)]",
-   "found": {
-    "paths": [
-     "bin",
-     "é ü\nx"
-    ],
-    "truncated": true
-   }
+   "case": "found of 0",
+   "found": [
+    1,
+    true
+   ]
   },
   {
-   "case": "92 env.find [('limit', 0)]",
-   "found": {
-    "paths": [
-     "bin"
-    ],
-    "truncated": true
-   }
+   "case": "found of 2",
+   "found": [
+    2,
+    true
+   ]
   },
   {
-   "case": "93 env.git.status []",
+   "case": "90 env.git.status []",
    "found": {
     "error": {
      "code": 409,
@@ -1070,7 +1062,7 @@
    }
   },
   {
-   "case": "94 env.git.log []",
+   "case": "91 env.git.log []",
    "found": {
     "error": {
      "code": 409,
@@ -1079,7 +1071,7 @@
    }
   },
   {
-   "case": "95 env.list [('path', '.')]",
+   "case": "92 env.list [('path', '.')]",
    "found": {
     "error": {
      "code": 409,
@@ -1094,7 +1086,7 @@
      "bytes": 768
     },
     "empty": {
-     "mode": "0o664",
+     "mode": "0o644",
      "text": ""
     },
     "idem": {
@@ -1109,7 +1101,7 @@
      "text": "one\n"
     },
     "moved": {
-     "mode": "0o664",
+     "mode": "0o644",
      "text": "six"
     },
     "new/er/file": {
@@ -1117,7 +1109,7 @@
      "text": "seven"
     },
     "é ü\nx": {
-     "mode": "0o664",
+     "mode": "0o644",
      "text": "odd"
     }
    }
@@ -1127,29 +1119,7 @@
   "config/hmz/settings.toml": {
    "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
-  },
-  "data/hmz/chats/<root>-project/<stamp 1>/.held": {
-   "mode": "0o600",
-   "text": ""
-  },
-  "data/hmz/chats/<root>-project/<stamp 1>/chat.jsonl": {
-   "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
-  },
-  "data/hmz/chats/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
-   "mode": "0o644",
-   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 2>\", \"message\": {\"role\": \"user\", \"content\": \"one\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 3>\", \"message\": {\"id\": \"<uuid 4>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: one\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
   }
  },
- "told": [
-  {
-   "records": [
-    {
-     "agent": "<agent 1>",
-     "type": "opened"
-    }
-   ],
-   "stands": {}
-  }
- ]
+ "told": []
 }
