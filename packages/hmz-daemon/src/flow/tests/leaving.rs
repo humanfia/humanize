@@ -16,8 +16,9 @@ use crate::seam::record::Ending;
 use crate::seam::run::Outcome;
 use crate::session::lock;
 
-/// The directory of the flow of [`a_runner_that_is_to_be_killed`], in the environment.
-const RUNNER: &str = "HMZ_TEST_KILLED_RUNNER";
+/// What makes a directory for temporary files that of the flow of
+/// [`a_runner_that_is_to_be_killed`].
+const RUNNER: &str = "to-be-killed";
 
 /// A worker that never looks at its socket again, and a program it started.
 const BLOCKS: &str = "
@@ -33,12 +34,13 @@ fn numbered(at: &std::path::Path) -> i32 {
 /// No test of its own: what the next one runs in a process it kills.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_runner_that_is_to_be_killed() {
-    let Some(at) = std::env::var_os(RUNNER) else {
+    let at = std::env::temp_dir();
+    if !at.join(RUNNER).exists() {
         return;
-    };
+    }
     let mut bench = Bench::new(json!({}));
     bench.launch.flow.exec = Some(["/bin/sh", "-c", BLOCKS].map(str::to_owned).into());
-    bench.launch.flow.at = at.into();
+    bench.launch.flow.at = at;
     let _ = bench.loads().await.unwrap().run(bench.told.clone()).await;
 }
 
@@ -47,12 +49,12 @@ async fn a_runner_that_is_to_be_killed() {
 #[tokio::test]
 async fn a_worker_goes_with_the_process_group_of_its_runner() {
     let home = tempfile::Builder::new().prefix("hr").tempdir().unwrap();
+    std::fs::write(home.path().join(RUNNER), "").unwrap();
     let mut runner = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
             "flow::tests::leaving::a_runner_that_is_to_be_killed",
         ])
-        .env(RUNNER, home.path())
         .env("TMPDIR", home.path())
         .stdout(Stdio::null())
         .process_group(0)
