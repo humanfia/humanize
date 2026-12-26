@@ -698,9 +698,10 @@ class DockerDriver:
         provider = config.name or LOCAL
         name = _called(provider, req.role, config.name_prefix, req.name)
         handle = _handle(endpoint, name)
-        # Asked again under a name it closed, what comes up is another of that name.
-        self._closed.discard(handle)
         async with self._names.opening(handle), sharing.held_async(DRIVER, provider):
+            # What comes up is another of that name than one that was closed, or could not be.
+            self._closed.discard(handle)
+            self._made.pop(handle, None)
             starting = asyncio.ensure_future(
                 asyncio.to_thread(
                     _brought_up, config, req, endpoint, workdir, provider, name
