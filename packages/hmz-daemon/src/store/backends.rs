@@ -36,10 +36,12 @@ impl Harnesses for Backends {
             let driven = self.drivers.driven(&self.places, &found, name, &python);
             let (driver, said) = driven.await?;
             let said = match said {
-                Ok(said) => self.drivers.as_it_is(&driver.plugin, said).await,
+                Ok(said) => said,
                 Err(why) => return Some(Err(why.to_string())),
             };
-            Some(said.map_err(|why| why.message))
+            // One edited into what does not load still logs where it did.
+            let now = self.drivers.as_it_is(&driver.plugin, said.clone()).await;
+            Some(Ok(now.unwrap_or(said)))
         });
         let Some(info) = said.transpose()? else {
             return Ok(None);

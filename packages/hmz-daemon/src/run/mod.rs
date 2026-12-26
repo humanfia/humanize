@@ -28,7 +28,7 @@ mod bench;
 #[cfg(test)]
 mod checking;
 #[cfg(test)]
-mod doubles;
+pub mod doubles;
 #[cfg(test)]
 mod hosted;
 #[cfg(test)]

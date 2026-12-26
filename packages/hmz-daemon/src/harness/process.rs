@@ -232,7 +232,7 @@ pub struct Asked {
 
 /// One harness-driver process, serving every session this one opens of its package.
 pub struct Driving {
-    process: Process,
+    process: Arc<Process>,
     blobs: Arc<Blobs>,
     routes: Arc<Routes>,
     /// Whether it said hello.
@@ -268,7 +268,7 @@ impl Driving {
             Failure::new(kind.as_str(), one.why)
         })?;
         let driving = Self {
-            process,
+            process: Arc::new(process),
             blobs,
             routes,
             greeted: AtomicBool::new(false),
@@ -294,6 +294,11 @@ impl Driving {
 
     pub fn is_closed(&self) -> bool {
         self.process.peer.is_closed()
+    }
+
+    /// Its process, for whoever is to see it end though nobody uses it any more.
+    pub fn process(&self) -> Arc<Process> {
+        self.process.clone()
     }
 
     pub async fn close(&self) {

@@ -143,6 +143,24 @@ fn closed() -> Failure {
     session_error("the session is closed")
 }
 
+/// What a driver refuses an agent with names it as it was told of it, by what the run calls it.
+/// Whoever gave the agent knows it by its role and what they wrote for it, as `-a` spells both.
+fn by_role(talk: &Talk, mut why: Failure) -> Failure {
+    let (who, role) = (&talk.who, &talk.opening.role);
+    let named = why.message.strip_prefix(&who.name);
+    let rest = named.and_then(|rest| rest.strip_prefix('='));
+    let Some(rest) = rest.filter(|_| !role.is_empty()) else {
+        return why;
+    };
+    // One of several of a role is given as every other of it is.
+    let role = role.split('[').next().unwrap_or_default();
+    why.message = match rest.split_once(": ") {
+        Some((_, said)) if who.written => format!("{role}={}: {said}", who.root),
+        _ => format!("{role}={rest}"),
+    };
+    why
+}
+
 /// Where a session's harness runs, as its record says it, where its work or its harness is on
 /// another machine: `env` on the machine of its work, `local` here, or the machine it was put on,
 /// `<driver>[@<provider>]`. "" where neither is, and where only its driver knows which of the two
@@ -437,8 +455,9 @@ impl Seat {
         let mut opens = Opens(Some(live.clone()));
         let opened = driving.call::<Nothing>(method::SESSION_OPEN, &asked).await;
         opens.0 = None;
-        if let Err(mut why) = opened {
+        if let Err(why) = opened {
             driving.unroutes(&live.id);
+            let mut why = by_role(talk, why);
             if asked.carry_on.is_some() && refuses(&why) {
                 why.lost = Some(Box::new(Lost {
                     why: why.message.clone(),
@@ -491,7 +510,7 @@ impl Seat {
             Ok(asked) => asked,
             Err(why) => {
                 flight.runs(None);
-                return Err(why);
+                return Err(by_role(&talk, why));
             }
         };
         flight.gives();
@@ -531,7 +550,7 @@ impl Seat {
             }
             Err(_) => {}
         }
-        answered
+        answered.map_err(|why| by_role(&talk, why))
     }
 
     /// Has it work somewhere else from its next turn on, and says whether it was renamed for it.

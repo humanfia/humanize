@@ -60,7 +60,9 @@ def scripted(on: Side) -> None:
     """Installs the harness that does what its prompt says, a step after another."""
     on.fences()
     of = REPO / "tests/support/harnessdrivers/scripted"
-    shutil.copytree(of, on.data / "hmz/harnessdrivers/scripted")
+    to = on.data / "hmz/harnessdrivers/scripted"
+    shutil.copytree(of, to)
+    on.laid |= {at: at.read_bytes() for at in to.rglob("*") if at.is_file()}
     # Never run, but looked for before the harness is taken for one that is here.
     on.program("scripted", "")
 

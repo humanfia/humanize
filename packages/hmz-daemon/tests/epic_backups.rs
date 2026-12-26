@@ -109,7 +109,8 @@ impl Backed {
     }
 
     /// Has a repository take no push until there is a file `<name>-go`, there being one
-    /// `<name>-asked` once one was asked for.
+    /// `<name>-asked` once one was asked for, and one `<name>-more` once what that hook started
+    /// runs beside it.
     fn holds_up(&self, name: &str) {
         let hook = self.at(&format!("{name}.git/hooks/pre-receive"));
         std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
@@ -119,10 +120,11 @@ impl Backed {
         );
         // Named by where it is, which is how it is told from what other tests run.
         let said = format!(
-            "#!/bin/sh\nexec /bin/sh -c 'touch \"$0\"; while [ ! -e \"$1\" ]; do sleep 0.05; done' \
-             {} {}\n",
-            asked.display(),
-            go.display()
+            "#!/bin/sh\nwaits='touch \"$0\"; while [ ! -e \"$1\" ]; do sleep 0.05; done'\n\
+             /bin/sh -c \"$waits\" {more} {go} &\nexec /bin/sh -c \"$waits\" {asked} {go}\n",
+            more = self.at(&format!("{name}-more")).display(),
+            asked = asked.display(),
+            go = go.display()
         );
         std::fs::write(&hook, said).unwrap();
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -346,8 +348,9 @@ fn an_epic_forced_while_a_backup_is_queued_is_backed_up() {
     ends_while_one_is_queued("epic.force");
 }
 
-/// REQ-DAEMON-037: a backup its runner cannot wait for any longer is said to have failed, as is
-/// the one behind it, and nothing of it is left at work.
+/// REQ-DAEMON-037, REQ-DAEMON-050 (A hook that never ends): a backup its runner cannot wait for any
+/// longer is said to have failed, as is the one behind it, and nothing of it is left at work:
+/// neither the hook that held it up nor what that started.
 #[test]
 fn a_backup_that_never_ends_is_said_to_have_failed() {
     let mut on = Backed::new(&[("slow", "\"session\", \"end\"")]);
@@ -355,6 +358,9 @@ fn a_backup_that_never_ends_is_said_to_have_failed() {
     let go = on.at("go");
     let record = on.starts(&json!(["session", {"wait": go}]), &["slow"]);
     waits("a push", 60, || on.at("slow-asked").exists().then_some(()));
+    waits("what the hook starts", 60, || {
+        on.at("slow-more").exists().then_some(())
+    });
     on.goes("go");
     assert_eq!(ended(&record)["how"], "done");
     on.stops();
