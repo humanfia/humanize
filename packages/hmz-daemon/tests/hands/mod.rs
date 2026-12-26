@@ -83,7 +83,8 @@ impl Lane {
         }
     }
 
-    /// Holds an epic to be over, as its own record says, which it is found by as it was started.
+    /// Holds an epic to have ended, as its own record says, which it is found by as it was started.
+    /// One whose runner died is said there to have failed, of nothing.
     fn is_over(&self, attempt: &Value) {
         let mut client = RpcClient::connect(&self.env.sock());
         client.hello();
@@ -94,7 +95,7 @@ impl Lane {
         loop {
             let epic = client.does("runs.get", json!({"name": found["epic"]}));
             let how = epic["how"].as_str().unwrap();
-            if ["done", "failed", "stopped"].contains(&how) {
+            if ["done", "stopped"].contains(&how) || how == "failed" && epic["error"] != "" {
                 return;
             }
             // Its lock may be held a moment after its end is written.
