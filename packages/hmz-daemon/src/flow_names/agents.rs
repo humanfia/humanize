@@ -68,12 +68,13 @@ impl Installed for Agents {
     async fn clis(&self, workspace: &Path) -> Vec<(String, Nous)> {
         let known = self.0.known();
         let mut found = Vec::new();
-        for one in self.0.drivers.told(&perhaps_here(&known)).await {
+        let told = self.0.drivers.told(&perhaps_here(&known)).await;
+        for one in &told {
             if one.info.is_none() {
                 continue;
             }
-            if let (Here::Whole { .. }, _) = self.here(&one, workspace).await {
-                found.extend(serves(&known, &one).map(|nous| (one.id().to_owned(), nous)));
+            if let (Here::Whole { .. }, _) = self.here(one, workspace).await {
+                found.extend(serves(&told, one).map(|nous| (one.id().to_owned(), nous)));
             }
         }
         found
@@ -90,7 +91,7 @@ impl Installed for Agents {
         let (mut adding, mut swarms) = (Map::new(), Vec::new());
         let mut released = None;
         for one in self.0.drivers.told(&known).await {
-            // One whose driver cannot be used is no coding agent.
+            // One whose driver cannot be used, or not yet, is no coding agent.
             if one.info.is_none() {
                 continue;
             }
@@ -146,7 +147,8 @@ fn perhaps_here(known: &Known) -> Known {
         .any(|one| matches!(one.source, Source::Added(_)));
     let perhaps = known.iter().filter(|one| match &one.source {
         Source::Added(_) => true,
-        Source::Driver(plugin) => {
+        Source::Driver(driver) => {
+            let plugin = &driver.plugin;
             plugin.origin != "builtin"
                 || (adds && one.id == ACP)
                 || starts_none(&plugin.manifest)
@@ -157,15 +159,13 @@ fn perhaps_here(known: &Known) -> Known {
 }
 
 /// What a harness serves a role with. A CLI somebody added is driven over the one protocol.
-fn serves(known: &Known, one: &Told) -> Option<Nous> {
-    let driver = match &one.harness.source {
-        Source::Driver(plugin) => plugin,
-        Source::Added(_) => match &known.named(ACP)?.source {
-            Source::Driver(plugin) => plugin,
-            Source::Added(_) => return None,
-        },
+fn serves(told: &[Told], one: &Told) -> Option<Nous> {
+    let driver = |one: &Told| match &one.harness.source {
+        Source::Driver(driver) => Some(Harness::of(&driver.plugin.manifest)),
+        Source::Added(_) => None,
     };
-    let said = Harness::of(&driver.manifest);
+    let acp = || told.iter().find(|one| one.id() == ACP).and_then(driver);
+    let said = driver(one).or_else(acp)?;
     let modes = [("cli", Mode::Cli), ("mcp", Mode::Mcp)].into_iter();
     let modes = modes.filter(|(name, _)| said.reflective.contains(*name));
     Some(Nous {
@@ -195,10 +195,12 @@ fn adds(one: &Told, missing: &str, python: Option<&Python>, released: Option<&st
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::time::Duration;
 
     use super::*;
     use crate::accounts::known::Harness;
     use crate::places::Places;
+    use crate::plugins::drivers::Drivers;
     use crate::plugins::{Kind, load_manifest};
 
     fn python() -> Python {
@@ -237,8 +239,8 @@ mod tests {
                 .iter()
                 .filter(|one| ["sh", "no-such-cli", "sdk", ACP].contains(&&*one.id));
             let all = all.cloned().map(|mut one| {
-                if let Source::Driver(plugin) = &mut one.source {
-                    plugin.origin = origin.to_owned();
+                if let Source::Driver(driver) = &mut one.source {
+                    driver.plugin.origin = origin.to_owned();
                 }
                 one
             });
@@ -253,6 +255,7 @@ mod tests {
         let mine = Harness {
             id: "mine".to_owned(),
             source: Source::Added(vec!["sh".to_owned()]),
+            behind: Vec::new(),
         };
         assert_eq!(of("builtin", Some(mine)), [ACP, "mine", "sdk", "sh"]);
     }
@@ -296,6 +299,8 @@ mod tests {
         let told = |info| Told {
             harness: harness.clone(),
             info,
+            pending: false,
+            passing: false,
         };
         let info = json!({
             "profile": {
@@ -322,5 +327,34 @@ mod tests {
         let adds = |released| adds(&one, "It is not here", Some(&python), released);
         assert_eq!(adds(None), said("'sdk>=1' other"));
         assert_eq!(adds(Some("1.2.3")), said("'hmz[dsh]==1.2.3'"));
+    }
+
+    /// One whose driver is still getting ready is left out: neither here nor to be installed.
+    #[tokio::test]
+    async fn a_harness_whose_driver_gets_ready_is_left_out() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let at = places.data.join("harnessdrivers/sh");
+        std::fs::create_dir_all(&at).unwrap();
+        let program = "harness_driver.py";
+        let double = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doubles/told");
+        std::fs::copy(Path::new(double).join(program), at.join(program)).unwrap();
+        let manifest = "format = \"1\"\ntype = \"harness-driver\"\nid = \"sh\"\nname = \"sh\"\n\
+                        [exec]\ncommand = [\"python3\", \"harness_driver.py\"]\n[driver]\n";
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+        std::fs::write(at.join("info.wait"), "").unwrap();
+        let agents = Agents(Arc::new(Accounts::over(places, Drivers::own())));
+        let moves = async {
+            while !at.join("heard.jsonl").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            tokio::time::pause();
+            tokio::time::advance(Duration::from_mins(1)).await;
+            tokio::time::resume();
+        };
+        let (said, ()) = tokio::join!(agents.backends(root.path()), moves);
+        for of in ["clis", "installable", "adding"] {
+            assert!(!said[of].as_object().unwrap().contains_key("sh"), "{of}");
+        }
     }
 }

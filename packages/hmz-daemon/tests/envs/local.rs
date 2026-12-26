@@ -183,7 +183,13 @@ async fn a_terminal_is_typed_at_resized_and_read_to_its_end() {
     let pty = here.env.pty(Some(argv), 90, 30).await.unwrap();
 
     pty.write(b"stty size; echo $TERM; pwd\n").await;
-    let said = says(&pty, here.home.work().to_str().unwrap()).await;
+    let work = here.home.work().to_str().unwrap().to_owned();
+    let mut said = says(&pty, &work).await;
+    // Before it prompts, bash reads the size of its terminal and sets that again: a new one given
+    // in between is lost.
+    if !said.rsplit(&work).next().unwrap().contains("$ ") {
+        said += &says(&pty, "$ ").await;
+    }
     assert!(
         said.contains("30 90") && said.contains("xterm-256color"),
         "{said}"

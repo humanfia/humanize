@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Ask, DaemonApp};
 use crate::catalog::offloaded;
+use crate::harness::added::all;
 use crate::lifecycle::logs;
 use crate::plugins::drivers::Drivers;
 use crate::plugins::finding::{Driver, drivers};
@@ -85,7 +86,7 @@ pub async fn profiled(
         claimed.extend(names.map(str::to_owned));
         if let Ok(info) = said {
             claimed.extend(info.profile.aliases.iter().cloned());
-            profiles.push(info.profile);
+            profiles.push(info.profile.clone());
         }
     }
     Ok((profiles, claimed))
@@ -94,45 +95,14 @@ pub async fn profiled(
 /// Every CLI somebody added to the settings, by name. An entry that is not one is passed over, and
 /// said in the log.
 pub fn added(settled: &Value) -> Vec<String> {
-    let all = settled["clis"].as_object().into_iter().flatten();
-    let good = all.filter(|(name, entry)| match fault(entry) {
-        None => true,
-        Some(why) => {
+    let good = all(settled).filter_map(|(name, read)| match read {
+        Ok(_) => Some(name.clone()),
+        Err(why) => {
             logs(format_args!("clis.{name} in settings.toml: {why}; ignored"));
-            false
+            None
         }
     });
-    good.map(|(name, _)| name.clone()).collect()
-}
-
-/// What is wrong with an added CLI: a command as a list, or a table with one.
-fn fault(entry: &Value) -> Option<String> {
-    let command = match entry {
-        Value::Array(_) => entry,
-        Value::Object(said) => {
-            let known = ["command", "hosts", "state"];
-            if let Some(name) = said.keys().find(|name| !known.contains(&name.as_str())) {
-                return Some(format!(
-                    "unknown key '{name}'; expected command, hosts and state"
-                ));
-            }
-            let lists = ["hosts", "state"].into_iter();
-            let mut wrong = lists.filter(|name| said.get(*name).is_some_and(|one| !one.is_array()));
-            if let Some(name) = wrong.next() {
-                return Some(format!("{name} must be a list"));
-            }
-            &entry["command"]
-        }
-        _ => {
-            let why = "expected a command as a list, such as [my-agent, --acp], or a mapping";
-            return Some(why.to_owned());
-        }
-    };
-    match command {
-        Value::String(_) => Some("command must be a list".to_owned()),
-        Value::Array(argv) if !argv.is_empty() => None,
-        _ => Some("command must be a non-empty list".to_owned()),
-    }
+    good.collect()
 }
 
 fn home() -> PathBuf {

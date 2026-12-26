@@ -9,7 +9,7 @@ use crate::seam::money::Usage;
 use crate::session::lock;
 
 /// How long one text in a message may be, in characters, before the rest is counted instead.
-const LONGEST: usize = 256 * 1024;
+pub(super) const LONGEST: usize = 256 * 1024;
 /// How much of a run is kept for a frontend that arrives late, in bytes as it is written.
 const KEPT: usize = 32 << 20;
 

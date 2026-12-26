@@ -8,6 +8,17 @@ use tokio::task::JoinError;
 
 use crate::rpc::RpcError;
 
+/// A conversation whose process went, and which could not be opened again in another.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Lost {
+    /// What it was refused with, which the turn may have failed of something else than.
+    pub why: String,
+    /// Whether an agent had been asked for the turn before that, and may have acted on it.
+    pub asked: bool,
+    /// What the last attempt of the turn failed with, where one did.
+    pub went: Option<Box<Failure>>,
+}
+
 /// Why something did not come to an end of its own.
 ///
 /// `kind` is the class of `hmz.flows` or `hmz.envdrivers` whose exception it is, as the plugin
@@ -21,6 +32,8 @@ pub struct Failure {
     pub code: Option<i64>,
     /// Whether it came of a panic, which its hook has reported: nothing reports it once more.
     pub told: bool,
+    /// The conversation that is lost with it, where nothing can be carried on of one.
+    pub lost: Option<Lost>,
 }
 
 impl Failure {
@@ -31,6 +44,7 @@ impl Failure {
             fields: Box::default(),
             code: None,
             told: false,
+            lost: None,
         }
     }
 
@@ -110,6 +124,7 @@ impl From<Fault> for Failure {
             fields: Box::new(fields),
             code: None,
             told: false,
+            lost: None,
         }
     }
 }

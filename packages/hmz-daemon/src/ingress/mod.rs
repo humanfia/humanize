@@ -96,14 +96,18 @@ where
     let Some(taken) = pipe.take() else {
         return Ok(());
     };
+    // Before the session is there to be answered, and off the threads that serve.
+    let used = {
+        let (secrets, identity) = (secrets.clone(), identity.clone());
+        move || secrets.used(&identity, OffsetDateTime::now_utc())
+    };
+    let _ = tokio::task::spawn_blocking(used).await;
     // Looked at again once the session is held: a secret changed before that is seen here, and
     // one changed after it finds the session to close.
     Sessions::admit(app, taken, carried, || asks().as_ref() == Some(&identity))
         .ok_or_else(unknown)?;
     app.part::<Log>()
         .says(format!("{device} was admitted over ingress.sock"));
-    let used = move || secrets.used(&identity, OffsetDateTime::now_utc());
-    tokio::task::spawn_blocking(used);
     Ok(())
 }
 
@@ -205,6 +209,21 @@ mod tests {
             let closed = tokio::time::timeout(Duration::from_secs(5), reads).await;
             assert!(closed.is_ok(), "{device} is still connected");
             assert_eq!(answered, "");
+        }
+    }
+
+    /// openrpc.json `secrets.list`: a session is there to be answered only once its secret is
+    /// written down as used.
+    #[tokio::test]
+    async fn req_daemon_004_a_secret_is_used_by_the_time_its_session_is_served() {
+        for _ in 0..20 {
+            let (app, _root) = daemon();
+            let (mut ours, theirs) = tokio::io::duplex(1024);
+            ours.write_all(PHONE.as_bytes()).await.unwrap();
+            let mut pipe = Some(tokio::io::split(theirs));
+            admitted(&app, &mut pipe).await.unwrap();
+            let listed = app.part::<Secrets>().listed();
+            assert!(listed[0]["used"].is_string(), "{listed}");
         }
     }
 

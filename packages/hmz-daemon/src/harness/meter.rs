@@ -351,7 +351,7 @@ impl Meter {
         }
         let spent = spent
             .into_iter()
-            .map(|(kind, some)| (kind.to_owned(), count(some)));
+            .map(|(kind, some)| (kind.to_owned(), json!(some)));
         said.spent = spent.collect::<Map<_, _>>();
         if !attempt.models.values().any(spends) {
             return said;

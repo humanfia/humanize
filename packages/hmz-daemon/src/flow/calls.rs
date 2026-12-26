@@ -74,12 +74,20 @@ impl Epic {
         if let Some(journal) = self.journal.get() {
             journal.end(call.journaled, ok);
         }
+        let out = !ok && {
+            let live = lock(&call.live);
+            live.expired || live.spent_out
+        };
+        // Whoever called it meets the same, and ends by it where nothing of its own catches it.
+        if let Some(above) = call.parent.as_ref().filter(|_| out) {
+            above.runs_out();
+        }
         let Writes::Own(record) = lock(&call.writes).clone() else {
             return;
         };
         let how = if ok {
             Ending::Done
-        } else if lock(&call.live).expired || self.stopping.is_cancelled() {
+        } else if out || self.stopping.is_cancelled() {
             Ending::Stopped
         } else {
             // What it raised is the worker's own, which says only that it did.

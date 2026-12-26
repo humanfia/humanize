@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from . import case
-from .chat import AGENT, listens, standin
+from .chat import AGENT, ended, listens, standin
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -92,7 +92,7 @@ def nothing_to_ask(on: Side) -> None:
     client.call("btw.leave", workspace=f"{where}/nowhere", aside="a")
 
 
-@case(drives=True, due="the Python host of the built-in drivers")
+@case(drives=True)
 def beside_a_chat(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()
@@ -108,3 +108,5 @@ def beside_a_chat(on: Side) -> None:
     client.call("btw.list", workspace=where, chat=chat)
     client.call("btw.leave", workspace=where)
     client.call("btw.list", workspace=where, chat=chat)
+    client.call("chat.say", workspace=where, slot=started["slot"], text="")
+    client.until(ended)
