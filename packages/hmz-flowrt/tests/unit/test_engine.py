@@ -157,18 +157,8 @@ class Toys(EnvCollection):
         lambda: HARNESS_AGENTS[HarnessKind("toy")],
         lambda: REFLECTIVE_MODES[HarnessKind("toy")],
         lambda: env_roles(Toys, globals(), {}),
-        lambda: load("review"),
-        lambda: load("@core/review"),
-        lambda: load("./review"),
     ],
-    ids=[
-        "HARNESS_AGENTS",
-        "REFLECTIVE_MODES",
-        "DriverEnv",
-        "name",
-        "flowverse",
-        "path",
-    ],
+    ids=["HARNESS_AGENTS", "REFLECTIVE_MODES", "DriverEnv"],
 )
 def test_what_only_the_daemon_knows_is_a_runtime_error_without_one(
     asks: Callable[[], object],

@@ -23,6 +23,7 @@ from hmz.sdk.running import Opened, Runner, backed
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from pathlib import Path
 
 #: What the daemon's check answered of the epic.
 _CHECKED: dict[str, Any] = {
@@ -1058,3 +1059,16 @@ def test_located_handles_strings_paths_modules_and_invalid_objects(
 
     with pytest.raises(Refused, match="is not a flow"):
         located(42)
+
+
+def test_a_flow_a_script_loaded_is_sent_as_the_ref_it_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-FLOW-035: nothing of it is looked for, nor imported, to say where it is."""
+    from hmz.flows import load
+    from hmz.sdk.running import located
+
+    monkeypatch.chdir(tmp_path)
+    for ref in ("@local/none", "none:key", "git+https://example.com/flows#check"):
+        assert located(load(ref)) == ref
+    assert located(load("./none:key")) == f"{tmp_path}/none:key"
