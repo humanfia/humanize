@@ -1,6 +1,6 @@
 //! The nous book as it was once read, with what the drivers of the harnesses it names say.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::book::Book;
 use super::names::{parts, reads};
-use super::routes::{Profiles, harnesses, passed, reachable};
+use super::routes::{Profiles, entry, harnesses, passed, reachable};
 use super::seen::Seen;
 use super::turn::Turn;
 use super::walk::{Means, Walk};
@@ -21,7 +21,7 @@ use crate::api::{DaemonApp, Part};
 use crate::harness;
 use crate::harness::spec::{AUTO, parted};
 use crate::seam::Failure;
-use crate::seam::reach::{self, Clock, Picked, Prices, Route, SystemClock};
+use crate::seam::reach::{self, Clock, Picked, Prices, Reached, Route, SystemClock};
 use crate::session::lock;
 use crate::store::settings;
 
@@ -96,23 +96,13 @@ impl Reader {
         Book::read(&self.settings(), known)
     }
 
-    /// Reads the book for turns at `roots`, asking the driver of every harness they may come to
-    /// what it is.
-    pub async fn read(&self, roots: &[&str]) -> Reading {
+    /// Reads the book, asking nobody anything.
+    pub fn read(&self) -> Reading {
         let known = Known::of(self.accounts.store.places(), &self.settings());
-        let book = self.book(&known);
-        let named = harnesses(&book, &known, roots);
-        let named = known.iter().filter(|one| named.contains(&one.id)).cloned();
-        let named = Known::new(named.collect());
-        let told = self.accounts.drivers.told(&named).await;
-        let told = told.into_iter().filter_map(|one| {
-            let info = one.info?;
-            Some((one.harness.id, info))
-        });
         Reading {
-            book: Arc::new(book),
+            book: Arc::new(self.book(&known)),
             known: Arc::new(known),
-            profiles: Arc::new(Profiles(told.collect())),
+            accounts: self.accounts.clone(),
             means: Means {
                 seen: self.seen.clone(),
                 clock: self.clock.clone(),
@@ -123,11 +113,9 @@ impl Reader {
     }
 }
 
-#[async_trait]
 impl reach::Books for Reader {
-    async fn read(&self, roots: &[String]) -> Result<Arc<dyn reach::Nous>, Failure> {
-        let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
-        Ok(Arc::new(Self::read(self, &roots).await))
+    fn read(&self) -> Result<Arc<dyn reach::Nous>, Failure> {
+        Ok(Arc::new(Self::read(self)))
     }
 }
 
@@ -147,8 +135,45 @@ fn price(prices: &dyn Prices, name: &str) -> Option<f64> {
 pub struct Reading {
     pub book: Arc<Book>,
     pub known: Arc<Known>,
-    pub profiles: Arc<Profiles>,
+    /// Whose drivers say what the harnesses it names are.
+    pub accounts: Arc<Accounts>,
     pub means: Means,
+}
+
+impl Reading {
+    /// What the driver of every harness a turn at any of `roots` may come to says of it.
+    async fn profiles(&self, roots: &[String]) -> Profiles {
+        let named = roots
+            .iter()
+            .flat_map(|root| harnesses(&self.book, &self.known, root));
+        let named: BTreeSet<_> = named.collect();
+        let named = self.known.iter().filter(|one| named.contains(&one.id));
+        let named = Known::new(named.cloned().collect());
+        let mut said = Profiles::default();
+        for one in self.accounts.drivers.told(&named).await {
+            match one.info {
+                Some(info) => {
+                    said.known.insert(one.harness.id, info);
+                }
+                None if one.passing => {
+                    said.unsaid.insert(one.harness.id);
+                }
+                None => {}
+            }
+        }
+        said
+    }
+
+    /// Everywhere a turn at `root` may be taken, where that is what the drivers say.
+    pub fn among(&self, profiles: &Profiles, root: &str) -> Result<Vec<Reached>, Failure> {
+        let found = reachable(&self.book, &self.known, profiles, root).map_err(refused)?;
+        let reached = found.iter().map(|name| {
+            let route = route(name);
+            let unsaid = profiles.unsaid.contains(&route.harness);
+            Reached { route, unsaid }
+        });
+        Ok(reached.collect())
+    }
 }
 
 /// A concrete nous as a route: its effort is the one it names, "" for none.
@@ -168,6 +193,7 @@ fn refused(why: String) -> Failure {
     Failure::refused(400, why)
 }
 
+#[async_trait]
 impl reach::Nous for Reading {
     fn walk(&self, root: &str) -> Result<Box<dyn reach::Walk>, Failure> {
         self.carries(root, &Picked::default(), None)
@@ -192,10 +218,15 @@ impl reach::Nous for Reading {
         Ok(Box::new(Turn::new(means, walk, picked.clone())))
     }
 
-    fn routes(&self, root: &str) -> Result<Vec<Route>, Failure> {
-        let found = reachable(&self.book, &self.known, &self.profiles, root).map_err(refused)?;
-        let routes = found.iter().map(|name| route(name));
-        Ok(routes.collect())
+    async fn routes(&self, roots: &[String]) -> Vec<Result<Vec<Reached>, Failure>> {
+        let profiles = self.profiles(roots).await;
+        let each = roots.iter().map(|root| self.among(&profiles, root));
+        each.collect()
+    }
+
+    fn entry(&self, root: &str) -> Result<Route, Failure> {
+        let first = entry(&self.book, &self.known, root).map_err(refused)?;
+        Ok(route(&first))
     }
 
     fn candidates(&self, root: &str) -> Result<Vec<Route>, Failure> {

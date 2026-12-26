@@ -305,6 +305,17 @@ mod tests {
     }
 
     #[test]
+    fn a_run_that_started_nothing_has_no_profile() {
+        let epic = tempfile::tempdir().unwrap();
+        let mut look = Looking::new(&epic.path().join(PROFILE), Written::default());
+        look.table.0 = vec![process(1, 0, 1, "init"), process(2, 1, 1, "runner")];
+        look.passes_over(&ours(&[2]));
+        look.look(&ours(&[2]), 5.0);
+        look.ends();
+        assert!(!epic.path().join(PROFILE).exists());
+    }
+
+    #[test]
     fn a_program_is_written_as_it_comes_and_as_it_goes() {
         let epic = tempfile::tempdir().unwrap();
         let mut look = Looking::new(&epic.path().join(PROFILE), Written::default());

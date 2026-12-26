@@ -14,6 +14,7 @@ use super::turn::Flight;
 use super::{answers, efforts, hooks, tools};
 use crate::seam::Failure;
 use crate::seam::agent::Admission;
+use crate::seam::failure::Lost;
 use crate::seam::reach::{Route, Step, Walk};
 
 /// What one round asks, wherever it is taken.
@@ -56,7 +57,8 @@ pub(super) async fn admits(
         agent: who.agent(at, model, effort, None)?,
         permission: asked.permission.clone(),
         dirs: asked.dirs.iter().map(|one| super::said(one)).collect(),
-        elsewhere: asked.elsewhere,
+        // Whatever takes a turn of an agent works where its own harness does.
+        elsewhere: asked.elsewhere && who.own.needs_environment(),
         fenceless: asked.fenceless,
         probe: asked.probe,
     };
@@ -88,7 +90,9 @@ impl Talk {
         ask: &Ask,
     ) -> Result<(TurnResult, String), Failure> {
         let root = self.root();
-        let mut walk: Box<dyn Walk> = match self.who.book(&root).await? {
+        let nous = self.who.book()?;
+        let begins = nous.as_deref().and_then(|nous| self.who.begins(nous));
+        let mut walk: Box<dyn Walk> = match nous {
             Some(nous) => nous.carries(&root, &self.picked, self.who.listed())?,
             None => Box::new(Once(Some(self.current().plan.route()))),
         };
@@ -96,6 +100,8 @@ impl Talk {
         let mut skipped = root;
         // What the last attempt failed with, by which fault, and where.
         let mut last: Option<(Failure, String, Arc<Seat>)> = None;
+        // A conversation at one of the routes that is lost, which takes no turn from now on.
+        let mut lost = None;
         let mut step = walk.next(None, false);
         loop {
             if cut.is_cancelled() {
@@ -105,7 +111,11 @@ impl Talk {
             let fault = last.as_ref().map(|one| one.1.clone());
             let route = match step {
                 Step::Spent => {
-                    return Err(last.map_or_else(|| self.nowhere(&skipped, ask), |one| one.0));
+                    let went = last.map(|one| one.0);
+                    let why = went.clone();
+                    let mut why = why.unwrap_or_else(|| self.nowhere(&skipped, ask));
+                    why.lost = lost;
+                    return Err(flight.loses(why, went));
                 }
                 Step::Wait(lasting) => {
                     if let Some((why, fault, at)) = &last {
@@ -126,14 +136,18 @@ impl Talk {
                 Step::Take(route) => route,
             };
             let found = tokio::select! {
-                found = self.stands(&route, ask) => found,
-                () = cut.cancelled() => None,
+                found = self.stands(&route, begins.as_deref(), ask) => found,
+                () = cut.cancelled() => Err(None),
             };
-            let Some(at) = found else {
-                skipped = route.nous;
-                let fault = fault.filter(|one| !one.is_empty());
-                step = walk.next(Some(fault.as_deref().unwrap_or("missing")), true);
-                continue;
+            let at = match found {
+                Ok(at) => at,
+                Err(found) => {
+                    lost = found.or(lost);
+                    skipped = route.nous;
+                    let fault = fault.filter(|one| !one.is_empty());
+                    step = walk.next(Some(fault.as_deref().unwrap_or("missing")), true);
+                    continue;
+                }
             };
             if let Some((why, fault, was)) = &last
                 && !Arc::ptr_eq(was, &at.seat)
@@ -164,7 +178,7 @@ impl Talk {
                 return Err(why);
             }
             let Some(fault) = answers::fault_of(&why) else {
-                return Err(why);
+                return Err(flight.loses(why, last.map(|one| one.0)));
             };
             let plan = &at.seat.plan;
             let why = answers::answered(why, &fault, || {
@@ -206,7 +220,7 @@ impl Talk {
             prompt: ask.prompt.clone(),
             goal: Some(ask.goal),
             native: Some(ask.native),
-            onward: Some(flight.tries(&answers::spelled(&plan.route()))),
+            onward: Some(flight.tries(&at.seat)),
             effort: at.effort.clone(),
             hooks: hooks::hung(&self.opening.hooks, &plan.capabilities()),
             output_schema: ask.output_schema.clone(),
@@ -216,47 +230,56 @@ impl Talk {
         at.seat.attempts(flight, turn_id, asked).await
     }
 
-    /// The conversation a route's turns are taken in, or None where this turn cannot be taken
-    /// there.
-    async fn stands(&self, route: &Route, ask: &Ask) -> Option<At> {
+    /// The conversation a route's turns are taken in; or, where this turn cannot be taken there,
+    /// what is lost with it, if it is for that.
+    async fn stands(
+        &self,
+        route: &Route,
+        begins: Option<&str>,
+        ask: &Ask,
+    ) -> Result<At, Option<Lost>> {
         let who = &self.who;
-        let plan = who.plan(route).await?;
+        let plan = who.plan(route, begins).await.ok_or(None)?;
+        let own = Arc::ptr_eq(&plan, &who.own);
+        let pin = who.pins(&plan, route);
         let asked = ask.effort.as_deref();
         let effort = match asked {
-            Some(asked) => Some(who.rung(&plan, Some(asked)).await),
+            Some(asked) => Some(who.rung(&plan, pin, Some(asked)).await),
             None => None,
         };
-        let held = efforts::held(&self.seats(), &plan);
-        let own = Arc::ptr_eq(&plan, &who.own);
+        let held = efforts::held(who, &self.seats(), &plan);
         if !own && ask.goal && !plan.capabilities().contains("goal-command") {
-            return None;
+            return Err(None);
         }
         if !own && !tools::takes(&plan.reflective(), &self.opening.tools) {
-            return None;
+            return Err(None);
         }
         if asked.and_then(named).is_some() {
             let at = (held.as_ref(), effort.as_deref().unwrap_or_default());
             if !efforts::is_taken(who, &plan, at, &self.opening.permission).await {
-                return None;
+                return Err(None);
             }
         }
         if own {
-            return held.map(|seat| At { seat, effort });
+            return held.map(|seat| At { seat, effort }).ok_or(None);
         }
         let seat = match held {
             Some(seat) => seat,
             None => {
-                let rung = who.rung(&plan, None).await;
+                let rung = who.rung(&plan, pin, None).await;
                 Seat::new(plan, rung, From::Nothing, self.weak())
             }
         };
         // A fork that comes too late is refused as one, and goes on nowhere else.
-        if seat.opens().await.is_err_and(|why| bars(&why)) && !seat.is_outrun() {
-            return None;
+        if let Err(why) = seat.opens().await
+            && bars(&why)
+            && !seat.is_outrun()
+        {
+            return Err(why.lost);
         }
         if !self.seats().iter().any(|one| Arc::ptr_eq(one, &seat)) {
             self.holds(&seat);
         }
-        Some(At { seat, effort })
+        Ok(At { seat, effort })
     }
 }

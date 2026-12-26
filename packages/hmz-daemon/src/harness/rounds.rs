@@ -134,13 +134,13 @@ impl Talk {
             Ok((landed, turn_id)) => {
                 let own = landed.cut.filter(|one| !one.is_empty());
                 if let Some(why) = cut.map(str::to_owned).or(own) {
-                    self.narrates(format!("turn cut off: {why}"));
+                    self.cut_off(&why);
                 }
                 self.says(&self.meter.result(landed.text.clone(), Some(&turn_id)));
                 Ok(landed.text.trim().to_owned())
             }
             Err(_) if cut.is_some() => {
-                self.narrates(format!("turn cut off: {}", cut.unwrap_or_default()));
+                self.cut_off(cut.unwrap_or_default());
                 let said = self.sofar();
                 self.says(&self.meter.result(said.clone(), None));
                 Ok(said)

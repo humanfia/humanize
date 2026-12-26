@@ -802,9 +802,7 @@
      "type": "run"
     },
     "sessions": {
-     "open": [
-      "<agent 1>/1"
-     ],
+     "open": [],
      "run": 1,
      "type": "sessions",
      "working": []

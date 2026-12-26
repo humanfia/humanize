@@ -176,6 +176,7 @@ jobs:
               - tests/support/fakes.py
               - tests/support/doubles_core.py
               - tests/support/doubles_daemon.py
+              - tests/support/core/**
               - tests/integration/*_core*.py
               - protocol/cli/**
               - protocol/daemon/schemas/settings.schema.json

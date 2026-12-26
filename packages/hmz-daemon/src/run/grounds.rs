@@ -31,6 +31,8 @@ pub trait Listings: Send + Sync {
 /// What an agent is asked before it is opened.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Check {
+    /// The role it is given to, which what it is refused with is said of.
+    pub role: String,
     pub at: Turn,
     pub strictness: Strictness,
     pub permission: Permission,

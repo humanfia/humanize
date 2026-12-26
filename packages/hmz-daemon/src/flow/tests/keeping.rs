@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::bench::{Bench, Said, Wire, agent, env, spec};
 use super::resume::jsons;
-use crate::epic::{HEADER, Making, events, journal, picks_up, replayable};
+use crate::epic::{HEADER, Making, PICKING, events, journal, picks_up, replayable};
 use crate::flow::journal::{Journal, Past, RESUME};
 use crate::flow::scan;
 use crate::seam::Failure;
@@ -117,6 +117,19 @@ async fn a_run_is_picked_up_from_the_records_of_this_machine() {
         json!(first.file_name().unwrap().to_str())
     );
     assert!(picks_up(&bench.places(), &next));
+
+    // Nor is an epic made where those beside the one to pick up cannot be held still.
+    bench.launch.resume = Some(next.clone());
+    let held_by = next.parent().unwrap().join(PICKING);
+    std::fs::remove_file(&held_by).unwrap();
+    std::fs::create_dir(&held_by).unwrap();
+    let (unheld, none) = ran(&bench, |_| async { panic!("never run") }).await;
+    let (why, name) = (unheld.unwrap_err(), next.file_name().unwrap());
+    let says = format!("{} cannot be resumed: ", name.display());
+    assert!(why.message.starts_with(&says), "{why}");
+    assert_eq!((why.code, none), (Some(409), PathBuf::new()));
+    std::fs::remove_dir(&held_by).unwrap();
+    bench.launch.resume = Some(first.clone());
 
     let (again, none) = ran(&bench, |_| async { panic!("never run") }).await;
     assert_eq!(again.unwrap_err().code, Some(409));

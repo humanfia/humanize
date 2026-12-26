@@ -42,10 +42,10 @@ def checked(
       Fault: That it cannot be configured so; Cancelled, where the call was given up first.
     """
     agent = configured(served, asked.agent, cancelled)
-    return waited(lambda: _checked(served, agent, asked), cancelled)
+    return waited(lambda: _checked(agent, asked), cancelled)
 
 
-def _checked(served: Served, agent: Agent, asked: params.AgentCheck) -> dict[str, Any]:
+def _checked(agent: Agent, asked: params.AgentCheck) -> dict[str, Any]:
     """The same, of the agent configured."""
     permission = fencing.permitted(asked.permission)
     dirs = [PurePosixPath(one) for one in asked.dirs]
@@ -58,7 +58,6 @@ def _checked(served: Served, agent: Agent, asked: params.AgentCheck) -> dict[str
         made = agent.asked(agent.config)
         return {**_counted(made), "unheld": "", "prediction": None}
     made = agent.asked(drawn)
-    elsewhere = asked.elsewhere and served.works
     return {
         **_counted(made),
         "unheld": _unheld(
@@ -68,7 +67,7 @@ def _checked(served: Served, agent: Agent, asked: params.AgentCheck) -> dict[str
             drawn,
             dirs,
             at,
-            elsewhere=elsewhere,
+            elsewhere=asked.elsewhere,
             fenceless=asked.fenceless,
             probing=asked.probe,
         ),
@@ -77,7 +76,7 @@ def _checked(served: Served, agent: Agent, asked: params.AgentCheck) -> dict[str
             made,
             permission,
             drawn,
-            elsewhere=elsewhere and not asked.fenceless,
+            elsewhere=asked.elsewhere and not asked.fenceless,
         ),
     }
 

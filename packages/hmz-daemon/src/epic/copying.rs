@@ -252,11 +252,14 @@ pub fn opened(at: &Path) -> io::Result<File> {
     }
 }
 
-/// Opens the directory at a path to be read, reached from `/` through no link, as [`opened`] does.
+/// Opens the directory at a path for what is in it to be opened, reached from `/` through no link.
+/// It may be one that lets nobody list it.
 pub(crate) fn entered(at: &Path) -> io::Result<OwnedFd> {
+    if at == Path::new("/") {
+        return Ok(nix::fcntl::open(at, PASSED, Mode::empty())?);
+    }
     let (above, name) = above(at)?;
-    let how = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
-    Ok(openat(&above, name, how, Mode::empty())?)
+    Ok(openat(&above, name, PASSED, Mode::empty())?)
 }
 
 /// Whether a path is a regular file reached from `/` through no link. It is not opened: a
@@ -277,11 +280,16 @@ const PASSING: OFlag = OFlag::from_bits_retain(libc::O_SEARCH);
 #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
 const PASSING: OFlag = OFlag::O_RDONLY;
 
+/// The same of one that no link may stand for.
+pub(crate) const PASSED: OFlag = PASSING
+    .union(OFlag::O_DIRECTORY)
+    .union(OFlag::O_NOFOLLOW)
+    .union(OFlag::O_CLOEXEC);
+
 /// The directory a path is in, entered from `/` a name at a time, none of them a link, and the
 /// name it has there.
 fn above(at: &Path) -> io::Result<(OwnedFd, &OsStr)> {
     let refused = || io::Error::from_raw_os_error(libc::EINVAL);
-    let how = PASSING | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
     let mut names = at.components();
     if names.next() != Some(Component::RootDir) {
         return Err(refused());
@@ -292,7 +300,7 @@ fn above(at: &Path) -> io::Result<(OwnedFd, &OsStr)> {
         if names.peek().is_none() {
             return Ok((held, name));
         }
-        held = openat(&held, name, how, Mode::empty())?;
+        held = openat(&held, name, PASSED, Mode::empty())?;
     }
     Err(refused())
 }

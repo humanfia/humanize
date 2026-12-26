@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, ClassVar
 from hmz.harnessdrivers import Adoption, Listing, Mirroring
 
 from . import agy_listing, agy_traces
-from .agy_agent import AntigravityCLIAgent, AntigravityCLIAgentConfig
 from .agy_profile import PROFILE
 from .agy_sessions import SUMMARIES, summarised
 
@@ -30,7 +29,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.harnessdrivers import Profile
-    from hmz.harnessdrivers.engine import AgentBase, AgentConfig, Session
+    from hmz.harnessdrivers.engine import Session
+
+    from .agy_agent import AntigravityCLIAgent, AntigravityCLIAgentConfig
 
 __all__ = ["AgyDriver"]
 
@@ -39,8 +40,20 @@ class AgyDriver:
     """Antigravity CLI, driven by :class:`~.agy_agent.AntigravityCLIAgent`."""
 
     profile: ClassVar[Profile] = PROFILE
-    agent: ClassVar[type[AgentBase]] = AntigravityCLIAgent
-    config: ClassVar[type[AgentConfig]] = AntigravityCLIAgentConfig
+
+    @property
+    def agent(self) -> type[AntigravityCLIAgent]:
+        """The class driving it, imported with the engine it is written on."""
+        from .agy_agent import AntigravityCLIAgent
+
+        return AntigravityCLIAgent
+
+    @property
+    def config(self) -> type[AntigravityCLIAgentConfig]:
+        """What that is built from."""
+        from .agy_agent import AntigravityCLIAgentConfig
+
+        return AntigravityCLIAgentConfig
 
     def listing(self) -> Listing:
         """`agy models`, its effort read off each name."""

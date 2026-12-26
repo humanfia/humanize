@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+import threading
+from typing import TYPE_CHECKING, Any
 
 from textual.app import App, ComposeResult
 from textual.widgets import Input, OptionList, Static
@@ -11,10 +12,13 @@ from hmz.tui import humanfia
 from hmz.tui._internal import words
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.shell import Hints
-from hmz.tui.views import newchat
+from hmz.tui.views import chips, newchat
 from hmz.tui.views.chips import Desk, Start
 from hmz.tui.views.harness import Session
 from hmz.tui.views.newchat import Chip, NewChat
+
+if TYPE_CHECKING:
+    import pytest
 
 HERE = "/w/project"
 
@@ -362,6 +366,61 @@ async def test_a_harness_session_picked_is_read_on_its_own_page() -> None:
     assert daemon.calls("chat.harness.get") == [
         {"workspace": HERE, "harness": "codex", "session": "s1", "trace": True}
     ]
+
+
+async def test_sessions_listed_before_their_harness_is_named_are_drawn_again_in_place(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    named = threading.Event()
+
+    class Unhurried(Daemon):
+        """Says what its harnesses are called only once `named`."""
+
+        def __call__(self, method: str, **said: Any) -> dict[str, Any]:
+            if method == "harnessdrivers.list":
+                named.wait(30)
+            return super().__call__(method, **said)
+
+    monkeypatch.setattr(chips, "_LEARNED", {})
+    daemon = Unhurried(
+        **{
+            "chat.harness.list": {
+                "sessions": [
+                    {"id": "s1", "harness": "codex", "title": "old work"},
+                    {"id": "s2", "harness": "claude", "title": "older work"},
+                ]
+            },
+            "harnessdrivers.list": {
+                "harness_drivers": [
+                    {"id": "codex", "name": "Codex"},
+                    {"id": "claude", "name": "Claude Code"},
+                ]
+            },
+        }
+    )
+    async with _Stands(_desk(daemon)).run_test(size=(140, 40)) as pilot:
+        try:
+            listing = pilot.app.screen.query_one("#waiting", OptionList)
+            for _ in range(500):
+                if listing.option_count:
+                    break
+                await pilot.pause(0.01)
+            drawn = [str(one.prompt) for one in listing.options]
+            assert "codex session" in drawn[1]
+            assert "claude session" in drawn[2]
+
+            await pilot.press(*"fix it", "tab", "down")
+            assert listing.highlighted == 2
+        finally:
+            named.set()
+        await _settled(pilot)
+
+        drawn = [str(one.prompt) for one in listing.options]
+        assert "Codex session" in drawn[1]
+        assert "Claude Code session" in drawn[2]
+        assert pilot.app.focused is listing
+        assert listing.highlighted == 2
+        assert pilot.app.screen.query_one("#message", Input).value == "fix it"
 
 
 async def test_harness_sessions_are_not_listed_where_the_setting_says_not() -> None:
