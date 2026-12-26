@@ -203,7 +203,9 @@ def said_of(on: Side, client: Session, method: str, **params: Any) -> None:
     """
     said = quietly(on, client, method, **params)
     why = said.get("error", {}).get("message", "done")
-    why = re.sub(r"(/pinned/\w+/\.)(?:clone\.\w+|[0-9a-f]{8})(?=/)", r"\1<other>", why)
+    why = re.sub(
+        r"(/pinned/\w+/\.)(?:clone\.\w+/clone|[0-9a-f]+)(?=/)", r"\1<other>", why
+    )
     on.says(method, re.sub(r"(/\.[\w-]+)\.\w+(?:/clone)?(?=['/])", r"\1.<other>", why))
 
 
