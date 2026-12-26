@@ -255,6 +255,9 @@ impl RpcClient {
 // Black-box TLS-PSK mock anchor node speaking `protocol/coganchor/control.openrpc.json`
 // ---------------------------------------------------------------------------
 
+type Reads = Box<dyn tokio::io::AsyncRead + Send + Unpin>;
+type Writes = Box<dyn tokio::io::AsyncWrite + Send + Unpin>;
+
 #[derive(Default)]
 struct ChannelTracker {
     /// Active connections per `(machine_id, uid)` that have been configured (`node.configure`)
@@ -276,33 +279,91 @@ impl ChannelTracker {
 
 struct MockAnchor {
     target: String,
-    token: String,
+    /// What it is reached with, where it listens for itself at a `tcp://` target.
+    token: Option<String>,
+    /// Where it listens.
+    at: String,
     machine_id: String,
     uid: u64,
+    _road: Option<tempfile::TempDir>,
     _task: tokio::task::JoinHandle<()>,
 }
 
+/// What stands for a command that reaches a machine: `coganchor` is said to be installed there,
+/// and attaching carries this end's streams to what listens on the port it was made for.
+const ROAD: &str = r#"#!/bin/sh
+case "$2:$3" in
+  attach:*) exec python3 -c '
+import socket, sys, threading
+one = socket.create_connection(("127.0.0.1", int(sys.argv[1])))
+def inwards():
+    while said := sys.stdin.buffer.raw.read(65536):
+        one.sendall(said)
+    one.shutdown(socket.SHUT_WR)
+threading.Thread(target=inwards, daemon=True).start()
+while said := one.recv(65536):
+    sys.stdout.buffer.raw.write(said)
+' PORT ;;
+  -c:*uname*) exec "$@" ;;
+  *) cat >/dev/null; echo /far/coganchor ;;
+esac
+"#;
+
+/// The `exec://` target of the machine whose anchor listens at `at`, reached by a script in `dir`.
+fn reached(dir: &Path, name: &str, at: &str) -> String {
+    use std::os::unix::fs::PermissionsExt as _;
+    let script = dir.join(name);
+    let port = at.rsplit_once(':').unwrap().1;
+    std::fs::write(&script, ROAD.replace("PORT", port)).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("exec://{name}?argv={}", script.display())
+}
+
 impl MockAnchor {
+    /// One down a road, as the anchors the controller starts are.
     async fn spawn(
         machine_id: impl Into<String>,
         uid: u64,
         tracker: Arc<Mutex<ChannelTracker>>,
     ) -> Self {
-        Self::holding(machine_id, uid, tracker, Secret::generate()).await
+        let mut anchor = Self::made(machine_id, uid, tracker, None).await;
+        let road = tempfile::tempdir_in("/tmp").unwrap();
+        let name = format!("m{}", anchor.at.rsplit_once(':').unwrap().1);
+        anchor.target = reached(road.path(), &name, &anchor.at);
+        anchor._road = Some(road);
+        anchor
     }
 
-    /// One reached with `secret`.
-    async fn holding(
+    /// One its owner started, which listens for itself.
+    async fn listening(
         machine_id: impl Into<String>,
         uid: u64,
         tracker: Arc<Mutex<ChannelTracker>>,
-        secret: Secret,
+    ) -> Self {
+        Self::made(machine_id, uid, tracker, Some(Secret::generate())).await
+    }
+
+    /// What `anchors.open` is asked for one.
+    fn asked(&self) -> Value {
+        let mut asked = json!({"target": self.target, "exports": []});
+        if let Some(token) = &self.token {
+            asked["token"] = json!(token);
+        }
+        asked
+    }
+
+    async fn made(
+        machine_id: impl Into<String>,
+        uid: u64,
+        tracker: Arc<Mutex<ChannelTracker>>,
+        secret: Option<Secret>,
     ) -> Self {
         let machine_id = machine_id.into();
-        let token = secret.text();
+        let token = secret.as_ref().map(Secret::text);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let target = format!("tcp://127.0.0.1:{port}");
+        let at = format!("127.0.0.1:{port}");
+        let target = format!("tcp://{at}");
         let mid = machine_id.clone();
 
         let task = tokio::spawn(async move {
@@ -314,16 +375,23 @@ impl MockAnchor {
                 let mid = mid.clone();
                 let tracker = tracker.clone();
                 tokio::spawn(async move {
-                    let Ok((stream, _)) = psk::answer(tcp, move |identity| {
-                        secret::find([("anchor", &sec)], identity)
-                    })
-                    .await
-                    else {
-                        return;
+                    let (read_half, mut write_half) = match sec {
+                        None => {
+                            let (read, write) = tokio::io::split(tcp);
+                            (Box::new(read) as Reads, Box::new(write) as Writes)
+                        }
+                        Some(sec) => {
+                            let found =
+                                move |identity: &str| secret::find([("anchor", &sec)], identity);
+                            let Ok((stream, _)) = psk::answer(tcp, found).await else {
+                                return;
+                            };
+                            let (read, write) = tokio::io::split(stream);
+                            (Box::new(read) as Reads, Box::new(write) as Writes)
+                        }
                     };
                     let chan_id = tracker.lock().unwrap().next_id();
                     let key = (mid.clone(), uid);
-                    let (read_half, mut write_half) = tokio::io::split(stream);
                     let mut lines = tokio::io::BufReader::new(read_half).lines();
                     while let Ok(Some(line)) = lines.next_line().await {
                         let Ok(req) = serde_json::from_str::<Value>(&line) else {
@@ -413,8 +481,10 @@ impl MockAnchor {
         Self {
             target,
             token,
+            at,
             machine_id,
             uid,
+            _road: None,
             _task: task,
         }
     }
@@ -602,36 +672,22 @@ async fn req_coganchor_007_deduplicates_routes_by_machine_id_and_uid() {
     let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
     let socket = started.socket.clone();
 
-    let t1 = n1.target.clone();
-    let tok1 = n1.token.clone();
-    let t2 = n2.target.clone();
-    let tok2 = n2.token.clone();
-    let t3 = n3.target.clone();
-    let tok3 = n3.token.clone();
+    let (a1, a2, a3) = (n1.asked(), n2.asked(), n3.asked());
 
     tokio::task::spawn_blocking(move || {
         let mut client = RpcClient::connect(&socket);
         client.hello();
 
         // Scenario 1: Distinct routes T1 and T2 to same (machine_id, uid) share one pooled channel.
-        let o1 = client.ok(
-            "anchors.open",
-            json!({"target": t1, "exports": [], "token": tok1}),
-        );
-        let o2 = client.ok(
-            "anchors.open",
-            json!({"target": t2, "exports": [], "token": tok2}),
-        );
+        let o1 = client.ok("anchors.open", a1);
+        let o2 = client.ok("anchors.open", a2);
         assert_eq!(o1["machine_id"].as_str(), Some("mid-shared-host"));
         assert_eq!(o1["uid"].as_u64(), Some(1001));
         assert_eq!(o2["machine_id"].as_str(), Some("mid-shared-host"));
         assert_eq!(o2["uid"].as_u64(), Some(1001));
 
         // Scenario 2: Distinct OS user U2 on same machine_id keeps a separate pooled channel.
-        let o3 = client.ok(
-            "anchors.open",
-            json!({"target": t3, "exports": [], "token": tok3}),
-        );
+        let o3 = client.ok("anchors.open", a3);
         assert_eq!(o3["machine_id"].as_str(), Some("mid-shared-host"));
         assert_eq!(o3["uid"].as_u64(), Some(1002));
 
@@ -672,17 +728,67 @@ async fn req_coganchor_007_deduplicates_routes_by_machine_id_and_uid() {
     .unwrap();
 }
 
-/// Carries what connects to `127.0.0.1:<port>` to the anchor `to` names, for as long as it names
-/// that one: naming another ends what it carries.
-async fn road(to: tokio::sync::watch::Receiver<String>) -> String {
+// REQ-COGANCHOR-007: an anchor its owner started serves what they exported, so each `tcp://`
+// target has a channel of its own, whatever other route leads to that machine and user.
+#[tokio::test]
+async fn req_coganchor_007_a_listening_anchor_is_merged_with_no_other() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let tracker = Arc::new(Mutex::new(ChannelTracker::default()));
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut asked = Vec::new();
+    let mut held = Vec::new();
+    for listens in [true, false, true, false] {
+        let one = if listens {
+            MockAnchor::listening("mid-one", 1001, tracker.clone()).await
+        } else {
+            MockAnchor::spawn("mid-one", 1001, tracker.clone()).await
+        };
+        asked.push(one.asked());
+        held.push(one);
+    }
+    let (socket, tracker) = (started.socket.clone(), tracker.clone());
+    tokio::task::spawn_blocking(move || {
+        let mut client = RpcClient::connect(&socket);
+        client.hello();
+        let key = ("mid-one".to_owned(), 1001);
+        let mut seen = HashSet::new();
+        let mut opened = |one: &Value| {
+            assert_eq!(
+                client.ok("anchors.open", one.clone())["machine_id"],
+                "mid-one"
+            );
+            // The channel of the scope that is new.
+            let guard = tracker.lock().unwrap();
+            let new = guard.open_scopes[&key]
+                .iter()
+                .filter(|one| !seen.contains(one.0));
+            let new: Vec<_> = new.map(|(scope, on)| (scope.clone(), *on)).collect();
+            assert_eq!(new.len(), 1);
+            seen.insert(new[0].0.clone());
+            new[0].1
+        };
+        let on: Vec<u64> = asked.iter().map(&mut opened).collect();
+        assert_eq!(on[1], on[3], "the two of no owner's share one");
+        assert_eq!(HashSet::from([on[0], on[1], on[2]]).len(), 3, "{on:?}");
+        // Each its own again, asked once more.
+        assert_eq!(asked.iter().map(&mut opened).collect::<Vec<_>>(), on);
+    })
+    .await
+    .unwrap();
+}
+
+/// Carries what connects to it, after `delay`, to the anchor at the address `to` names, for as
+/// long as it names that one: naming another ends what it carries.
+async fn road(to: tokio::sync::watch::Receiver<String>, delay: Duration) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let here = format!("tcp://{}", listener.local_addr().unwrap());
+    let here = listener.local_addr().unwrap().to_string();
     tokio::spawn(async move {
         while let Ok((mut from, _)) = listener.accept().await {
             let mut to = to.clone();
             tokio::spawn(async move {
-                let target = to.borrow_and_update().clone();
-                let at = target.strip_prefix("tcp://").unwrap();
+                let at = to.borrow_and_update().clone();
+                tokio::time::sleep(delay).await;
                 let mut anchor = tokio::net::TcpStream::connect(at).await.unwrap();
                 tokio::select! {
                     _ = tokio::io::copy_bidirectional(&mut from, &mut anchor) => {}
@@ -695,41 +801,60 @@ async fn road(to: tokio::sync::watch::Receiver<String>) -> String {
 }
 
 // REQ-COGANCHOR-007: two routes merged as one machine are two again once one of them leads
-// elsewhere: neither is ever handed the channel of the machine the other leads to.
+// elsewhere: neither is ever handed the channel of the machine the other leads to, nor is a call
+// that waited while the other was opened.
 #[tokio::test]
 async fn req_coganchor_007_a_merged_route_that_leads_elsewhere_takes_no_other_with_it() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let tracker = Arc::new(Mutex::new(ChannelTracker::default()));
-    let secret = Secret::generate();
-    let first = MockAnchor::holding("mid-first", 1001, tracker.clone(), secret.clone()).await;
-    let second = MockAnchor::holding("mid-second", 1001, tracker, secret).await;
+    let first = MockAnchor::spawn("mid-first", 1001, tracker.clone()).await;
+    let second = MockAnchor::spawn("mid-second", 1001, tracker).await;
     let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
     let socket = started.socket.clone();
 
-    let (steady, steadily) = tokio::sync::watch::channel(first.target.clone());
-    let (moving, moved) = tokio::sync::watch::channel(first.target.clone());
-    let routes = [road(steadily).await, road(moved).await];
-    let token = first.token.clone();
+    let (steady, steadily) = tokio::sync::watch::channel(first.at.clone());
+    let (moving, moved) = tokio::sync::watch::channel(first.at.clone());
+    let delay = Duration::from_millis(500);
+    let roads = [road(steadily, delay).await, road(moved, delay).await];
+    let routes = ["steady", "moving"];
+    let routes = [0, 1].map(|one| reached(ctrl_dir.path(), routes[one], &roads[one]));
     tokio::task::spawn_blocking(move || {
-        let mut client = RpcClient::connect(&socket);
-        client.hello();
-        let mut opened = |route: &str| {
-            let asked = json!({"target": route, "exports": [], "token": token});
-            let said = client.ok("anchors.open", asked);
+        let connected = || {
+            let mut client = RpcClient::connect(&socket);
+            client.hello();
+            client
+        };
+        let opened = |client: &mut RpcClient, route: &str| {
+            let said = client.ok("anchors.open", json!({"target": route, "exports": []}));
             client.ok("anchors.close", json!({"anchor": said["anchor"]}));
             said["machine_id"].as_str().unwrap().to_owned()
         };
-        assert_eq!(opened(&routes[0]), "mid-first");
-        assert_eq!(opened(&routes[1]), "mid-first");
+        let mut client = connected();
+        assert_eq!(opened(&mut client, &routes[0]), "mid-first");
+        assert_eq!(opened(&mut client, &routes[1]), "mid-first");
 
         // Every channel ends, and the second route leads to another machine from here on.
-        steady.send(first.target.clone()).unwrap();
-        moving.send(second.target.clone()).unwrap();
+        steady.send(first.at.clone()).unwrap();
+        moving.send(second.at.clone()).unwrap();
         std::thread::sleep(Duration::from_millis(500));
+        // The second of the calls down each road waits for what the first of all opens.
+        let clients = [1, 0, 1, 0].map(|route| (connected(), route));
+        let said = std::thread::scope(|scope| {
+            let asking = clients.map(|(mut client, route)| {
+                let one = scope.spawn({
+                    let (opened, target) = (&opened, &routes[route]);
+                    move || opened(&mut client, target)
+                });
+                std::thread::sleep(delay / 10);
+                one
+            });
+            asking.map(|one| one.join().unwrap())
+        });
+        assert_eq!(said, ["mid-second", "mid-first", "mid-second", "mid-first"]);
         for _ in 0..2 {
-            assert_eq!(opened(&routes[1]), "mid-second");
-            assert_eq!(opened(&routes[0]), "mid-first");
+            assert_eq!(opened(&mut client, &routes[1]), "mid-second");
+            assert_eq!(opened(&mut client, &routes[0]), "mid-first");
         }
     })
     .await
@@ -767,16 +892,9 @@ async fn inv_coganchor_003_pbt_canonical_channel_pooling() {
 
     let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
     let socket = started.socket.clone();
-    let route_specs: Vec<(String, String, String, u64)> = routes
+    let route_specs: Vec<(Value, String, u64)> = routes
         .iter()
-        .map(|n| {
-            (
-                n.target.clone(),
-                n.token.clone(),
-                n.machine_id.clone(),
-                n.uid,
-            )
-        })
+        .map(|n| (n.asked(), n.machine_id.clone(), n.uid))
         .collect();
     let tracker_check = tracker.clone();
 
@@ -797,11 +915,8 @@ async fn inv_coganchor_003_pbt_canonical_channel_pooling() {
                 client.ok("anchors.close", json!({"anchor": handle}));
             } else {
                 let idx = rng.random_range(0..route_specs.len());
-                let (ref target, ref token, ref expected_mid, expected_uid) = route_specs[idx];
-                let opened = client.ok(
-                    "anchors.open",
-                    json!({"target": target, "exports": [], "token": token}),
-                );
+                let (ref asked, ref expected_mid, expected_uid) = route_specs[idx];
+                let opened = client.ok("anchors.open", asked.clone());
                 assert_eq!(
                     opened["machine_id"].as_str(),
                     Some(expected_mid.as_str()),
