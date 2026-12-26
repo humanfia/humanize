@@ -162,3 +162,16 @@ pub fn folderless(places: &Places, workspace: &str) -> bool {
     at.parent() == Some(tmp.join(format!("humanize-{uid}/nofolder")).as_path())
         || at.parent() == Some(tmp.as_path()) && was
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// REQ-DAEMON-001: why a record cannot be read is said in the system's words alone.
+    #[test]
+    fn a_record_that_cannot_be_read_says_why() {
+        let why = unreadable("x", &io::Error::from_raw_os_error(libc::EIO));
+        let said = "The record of chat x cannot be read: Input/output error.";
+        assert_eq!((why.code, why.message.as_str()), (503, said));
+    }
+}
