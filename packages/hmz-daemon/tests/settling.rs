@@ -1,0 +1,275 @@
+//! Black-box tests of what a runner that dies leaves, over real runners killed with what they
+//! hold going on.
+
+mod common;
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use hmz_daemon::epic::{self, Liveness, Making};
+use hmz_daemon::places::Places;
+use hmz_daemon::seam::record::{EpicBegins, Record, Records};
+use nix::sys::signal::{Signal, killpg};
+use nix::unistd::Pid;
+use serde_json::{Value, json};
+
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
+
+const DIED: &str = "the runner running this died\n";
+
+struct Home {
+    daemon: Option<DaemonGuard>,
+    env: IsolatedEnv,
+}
+
+impl Home {
+    fn new() -> Self {
+        let env = IsolatedEnv::new();
+        let daemon = Some(env.spawn_foreground());
+        Self { daemon, env }
+    }
+
+    fn client(&self) -> RpcClient {
+        let mut client = RpcClient::connect(&self.env.sock());
+        assert!(client.hello().get("result").is_some());
+        client
+    }
+
+    fn workspace(&self) -> PathBuf {
+        self.env.workspace.canonicalize().unwrap()
+    }
+
+    fn at(&self, slot: &str) -> Value {
+        json!({"workspace": self.workspace(), "slot": slot})
+    }
+
+    fn places(&self) -> Places {
+        let hmz = |at: &Path| at.join("hmz");
+        Places {
+            config: hmz(&self.env.config),
+            data: hmz(&self.env.data),
+            state: hmz(&self.env.state),
+            cache: hmz(&self.env.data.with_file_name("cache")),
+            machine: hmz(self.env.runtime()),
+        }
+    }
+
+    /// The pids of the runners there are records of.
+    fn recorded(&self) -> Vec<i64> {
+        let hosts = std::fs::read_dir(self.places().machine.join("hosts"));
+        let records = hosts.into_iter().flatten().flatten().map(|one| one.path());
+        let records = records.filter(|one| one.extension().is_some_and(|kind| kind == "json"));
+        let said = records.filter_map(|one| std::fs::read(one).ok());
+        let said = said.filter_map(|one| serde_json::from_slice::<Value>(&one).ok());
+        said.filter_map(|one| one["pid"].as_i64()).collect()
+    }
+
+    /// An epic a runner has going, its record as that runner writes it. It goes for as long as
+    /// what is given back is held.
+    fn epic(&self, pid: i64) -> Arc<dyn Record> {
+        let begins = EpicBegins {
+            flow: "f".into(),
+            task: "do it".into(),
+            workspace: self.workspace(),
+            git_ref: "local:f".into(),
+            params: json!({}),
+            ..EpicBegins::default()
+        };
+        let epic = Making(self.places()).epic(begins).unwrap();
+        let record = epic.path().join(epic::JOURNAL);
+        let said = std::fs::read_to_string(&record).unwrap();
+        let mut lines = said.lines();
+        let mut began: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+        began["pid"] = json!(pid);
+        let rest: String = lines.map(|line| format!("{line}\n")).collect();
+        std::fs::write(&record, format!("{began}\n{rest}")).unwrap();
+        epic
+    }
+
+    /// How an epic ended, or "" where its record says no end.
+    fn how(&self, epic: &Path) -> String {
+        epic::read(&self.places(), epic).unwrap().unwrap().how
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        // Runners outlive their daemon: these are ended with the test.
+        for pid in self.recorded() {
+            kills(pid);
+        }
+        self.daemon.take();
+    }
+}
+
+fn kills(pid: i64) {
+    let _ = killpg(Pid::from_raw(pid as i32), Signal::SIGKILL);
+}
+
+fn waits(what: &str, mut until: impl FnMut() -> bool) {
+    let over = Instant::now() + Duration::from_secs(20);
+    while !until() {
+        assert!(Instant::now() < over, "{what} did not come to be");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// How many times a record says it ended.
+fn ends(record: &Path) -> usize {
+    let events = epic::events(record);
+    events.iter().filter(|one| one["event"] == "ended").count()
+}
+
+/// The next message of the one subscription a client has, of a type.
+fn told(client: &mut RpcClient, kind: &str) -> Value {
+    loop {
+        let said = client.next().expect("more is told");
+        if said["params"]["message"]["type"] == kind {
+            return said["params"]["message"].clone();
+        }
+    }
+}
+
+/// REQ-DAEMON-026: a runner killed in the middle of a turn leaves its chat and its epic ended as
+/// failed, each saying why in its log, once; whoever was attached is told, and its record goes
+/// after.
+#[test]
+fn req_daemon_026_what_a_killed_runner_held_has_failed() {
+    let home = Home::new();
+    let mut client = home.client();
+    client.does(
+        "harnessdrivers.install",
+        json!({"source": double("harness")}),
+    );
+    let given = json!({"workspace": home.workspace(), "agent": "double/m:high", "task": "wait"});
+    let slot = client.does("chat.start", given)["slot"].clone();
+    client.does("epic.attach", home.at(slot.as_str().unwrap()));
+    told(&mut client, "event");
+    let pid = home.recorded()[0];
+    let chat = epic::chats(&home.places(), Some(&home.workspace())).remove(0);
+    assert_eq!(epic::liveness(&chat), Liveness::Running);
+    let epic = home.epic(pid);
+    let at = epic.path().to_owned();
+    drop(epic);
+
+    kills(pid);
+    let gone = json!({"type": "gone", "why": "the host went away"});
+    assert_eq!(told(&mut client, "gone"), gone);
+    waits("its record's removal", || home.recorded().is_empty());
+    assert_eq!(home.how(&at), "failed");
+    assert_eq!(epic::read_chat(&chat).unwrap().unwrap().how, "failed");
+    let log = std::fs::read_to_string(at.join("host.log")).unwrap();
+    assert_eq!(log, DIED);
+    let log = std::fs::read_to_string(chat.join("host.log")).unwrap();
+    assert!(
+        log.ends_with(DIED) && log.matches(DIED).count() == 1,
+        "{log}"
+    );
+    assert_eq!(ends(&at.join(epic::JOURNAL)), 1);
+    assert_eq!(ends(&chat.join(epic::CHATTED)), 1);
+}
+
+/// REQ-DAEMON-026: what a runner killed while no daemon ran left is settled by the next, once;
+/// a runner that goes on is let be, with what it holds.
+#[test]
+fn req_daemon_026_the_next_daemon_settles_what_died_meanwhile() {
+    let mut home = Home::new();
+    let mut client = home.client();
+    let [died, goes] = ["", "exec:0a"].map(|slot| {
+        let pid = client.does("hosts.open", home.at(slot))["pid"]
+            .as_i64()
+            .unwrap();
+        (pid, home.epic(pid))
+    });
+    home.daemon.take();
+    let at = died.1.path().to_owned();
+    drop(died.1);
+    // Nothing holds this one's either, and it is of a runner that is there all the same.
+    let kept = goes.1.path().to_owned();
+    drop(goes.1);
+    kills(died.0);
+    let pid = Pid::from_raw(died.0 as i32);
+    waits("its end", || nix::sys::signal::kill(pid, None).is_err());
+    assert_eq!(home.how(&at), "");
+
+    for _ in 0..2 {
+        home.daemon = Some(home.env.spawn_foreground());
+        waits("its settling", || home.recorded() == [goes.0]);
+        assert_eq!(home.how(&at), "failed");
+        let log = std::fs::read_to_string(at.join("host.log")).unwrap();
+        assert_eq!(log, DIED);
+        assert_eq!(ends(&at.join(epic::JOURNAL)), 1);
+        let mut client = home.client();
+        waits("the other's dialling", || {
+            client.does("hosts.list", json!({}))["held"][0]["pid"] == json!(goes.0)
+        });
+        assert_eq!(home.how(&kept), "");
+        assert!(!kept.join("host.log").exists());
+        home.daemon.take();
+    }
+}
+
+/// Lets a record be written, or not.
+fn may(record: &Path, mode: u32) {
+    let mode = std::fs::Permissions::from_mode(mode);
+    std::fs::set_permissions(record, mode).unwrap();
+}
+
+/// REQ-DAEMON-026: an epic whose end cannot be written keeps nobody out of its workspace: the
+/// next runner starts there, and the epic is ended, once, when it can be.
+#[test]
+fn req_daemon_026_what_cannot_be_settled_is_tried_again() {
+    let home = Home::new();
+    let mut client = home.client();
+    let mut opens = || {
+        let said = client.does("hosts.open", home.at(""));
+        said["pid"].as_i64().unwrap()
+    };
+    let pid = opens();
+    let [stuck, free] = [home.epic(pid), home.epic(pid)].map(|one| one.path().to_owned());
+    let record = stuck.join(epic::JOURNAL);
+    may(&record, 0o400);
+    kills(pid);
+    waits("the other's end", || home.how(&free) == "failed");
+    waits("its record's removal", || home.recorded().is_empty());
+    let next = opens();
+    assert_ne!(next, pid);
+    assert_eq!(home.how(&stuck), "");
+
+    may(&record, 0o600);
+    waits("its settling", || home.how(&stuck) == "failed");
+    for one in [&stuck, &free] {
+        waits("its line", || one.join("host.log").exists());
+        assert_eq!(ends(&one.join(epic::JOURNAL)), 1);
+        let log = std::fs::read_to_string(one.join("host.log")).unwrap();
+        assert_eq!(log, DIED);
+    }
+    // The one that has the slot by now is let be.
+    assert_eq!(home.recorded(), [next]);
+    assert_eq!(opens(), next);
+}
+
+/// REQ-DAEMON-026: an epic that could not be ended for as long as its daemon ran is not the next
+/// one's to end, which has no word of its runner: it stays as one that was killed where it stood.
+#[test]
+fn req_daemon_026_what_was_never_settled_is_unfinished() {
+    let mut home = Home::new();
+    let pid = home.client().does("hosts.open", home.at(""))["pid"]
+        .as_i64()
+        .unwrap();
+    let stuck = home.epic(pid).path().to_owned();
+    let record = stuck.join(epic::JOURNAL);
+    may(&record, 0o400);
+    kills(pid);
+    waits("its record's removal", || home.recorded().is_empty());
+    home.daemon.take();
+    may(&record, 0o600);
+
+    home.daemon = Some(home.env.spawn_foreground());
+    home.client().does("hosts.open", home.at(""));
+    let had = epic::read(&home.places(), &stuck).unwrap().unwrap();
+    assert_eq!(epic::liveness(&stuck), Liveness::Stopped);
+    assert_eq!(epic::ending(&had, false), epic::UNFINISHED);
+}

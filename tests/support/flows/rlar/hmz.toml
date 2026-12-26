@@ -9,5 +9,6 @@ url = "git+https://github.com/humanfia/flows#rlar"
 command = ["hmz-flowrt-worker", "--package", "."]
 
 [entries.rlar]
+function = "__init__:rlar"
 name = "RLAR"
 description = "An actor works in one session until a fresh reviewer says the task is done."

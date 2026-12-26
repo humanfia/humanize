@@ -365,6 +365,31 @@ fn req_daemon_003_a_repeat_waits_for_the_first_and_can_be_given_up() {
     assert_eq!(&held["phone"]["secret"], secret);
 }
 
+/// asyncapi.yaml, `session`: a machine directory the daemon can no longer be named by is an
+/// unforeseen failure to whatever asks, -32603 with the whole of why.
+#[test]
+fn a_daemon_that_cannot_be_named_says_the_whole_of_why() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut greeted = local(&env);
+    let mut others = [(); 2].map(|()| RpcClient::connect(&env.sock()));
+    let machine = env.runtime().join("hmz");
+    let mut refused = |other: &mut RpcClient, why: &str| {
+        let why = format!("Something went wrong here: {}{why}", machine.display());
+        let why = json!({"code": -32603, "message": why});
+        assert_eq!(other.hello()["error"], why);
+        let at = json!({"workspace": env.workspace, "slot": "", "attempt": "ffffffffffff_x"});
+        assert_eq!(greeted.call("epic.attach", at)["error"], why);
+    };
+    let away = env.tmp.path().join("away");
+    std::fs::rename(env.runtime(), &away).unwrap();
+    refused(&mut others[0], ": No such file or directory (os error 2)");
+    std::fs::rename(&away, env.runtime()).unwrap();
+    std::fs::set_permissions(&machine, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let why = " is not a directory only this user can write; remove it";
+    refused(&mut others[1], why);
+}
+
 /// REQ-DAEMON-003: a refusal is replayed as an answer is, another device's key is its own, and a
 /// key the contract does not allow is refused with nothing carried out.
 #[test]

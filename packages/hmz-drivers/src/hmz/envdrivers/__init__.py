@@ -19,12 +19,12 @@ here::
     here-default = false
 
 The object is an :class:`EnvDriver`: an instance of a class that has its methods, or a class
-whose instance made with no arguments is one. Humanize imports it into each of its processes
-that opens environments of it -- the daemon, a run, a worker -- after Humanize on the module
-path, makes one of it there, and calls every method of that one but `unfenced` on a loop of its own
-(:mod:`hmz.runtime.envdriving.hosting`). What crosses between them -- every argument and every
-result below but a callback -- is a pydantic model that reads back from its JSON as itself:
-a sandbox is read again from what its driver set alone, and its handle is all the bridge an
+whose instance made with no arguments is one. Whatever opens environments of it -- the daemon,
+a run -- starts a process for the driver (:mod:`hmz.drivers`), which imports it after Humanize
+on the module path, makes one of it, and calls every method of that one but `unfenced` on a loop
+of its own (:mod:`hmz.drivers.envdriving.hosting`). What crosses between them -- every argument
+and every result below but a callback -- is a pydantic model that reads back from its JSON as
+itself: a sandbox is read again from what its driver set alone, and its handle is all the bridge an
 `exec` target runs through is handed.
 
 What a driver does is the lifecycle of one machine and no more. :meth:`EnvDriver.open`

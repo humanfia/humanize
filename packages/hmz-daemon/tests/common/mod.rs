@@ -223,10 +223,15 @@ impl RpcClient {
     }
 
     pub fn read_json(&mut self) -> Value {
+        serde_json::from_str(&self.read_text()).unwrap()
+    }
+
+    /// The next message as it is written.
+    pub fn read_text(&mut self) -> String {
         let mut line = String::new();
         let n = self.reader.read_line(&mut line).unwrap();
         assert!(n > 0, "unexpected EOF from daemon");
-        serde_json::from_str(&line).unwrap()
+        line
     }
 
     pub fn call(&mut self, method: &str, params: Value) -> Value {
