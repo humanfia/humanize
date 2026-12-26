@@ -12,7 +12,7 @@ use super::doubles::{Envs, Installed, Kept, Opened, Opens};
 use super::ending::until;
 pub use super::wire::{Said, Wire};
 use crate::flow::{Epics, Workers};
-use crate::places::Places;
+use crate::places::{Places, ensure_own_dir};
 use crate::seam::Failure;
 use crate::seam::agent::Opening;
 use crate::seam::fake::{FakeAgent, FakeClock, FakeOutworlder, FakeRecord, Heard};
@@ -112,9 +112,10 @@ impl Bench {
     pub fn with(said: Value, agent: Arc<FakeAgent>) -> Self {
         // Under the cache of whoever runs it, whose path is short enough for a socket's.
         let home = tempfile::Builder::new().prefix("hf").tempdir().unwrap();
-        for one in ["flow", "work", "m", "epics", "there"] {
+        for one in ["flow", "work", "epics", "there"] {
             std::fs::create_dir(home.path().join(one)).unwrap();
         }
+        ensure_own_dir(&home.path().join("m")).unwrap();
         let spec = spec(said);
         let agents = spec.agents.iter().filter(|one| !one.outworlder);
         let agents = agents.map(|one| (one.name.clone(), vec!["fake/model".to_owned()]));

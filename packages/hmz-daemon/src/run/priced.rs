@@ -35,7 +35,7 @@ fn list(m: u32, n: u32) -> String {
 /// A machine with a virtual nous `v` that takes the cheapest, and prices read from a file.
 async fn machine(root: &Path) -> Places {
     let places = Places::under(root);
-    places.ensure_dirs().unwrap();
+    std::fs::create_dir_all(&places.config).unwrap();
     for name in ["claude", "codex"] {
         let at = places.data.join("harnessdrivers").join(name);
         std::fs::create_dir_all(&at).unwrap();

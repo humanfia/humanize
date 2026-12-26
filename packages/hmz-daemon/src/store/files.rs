@@ -15,7 +15,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 
-use crate::places::ensure_private_dir;
+use crate::places::make_private_dir;
 use crate::rpc::RpcError;
 use crate::seam::reach::{Clock, SystemClock};
 use crate::session::{Session, lock};
@@ -132,7 +132,7 @@ impl FileStore {
 
     /// Makes a directory for one file a handle is to carry, or a method is to make.
     pub fn scratch(&self) -> io::Result<Scratch> {
-        ensure_private_dir(&self.0.root).map_err(io::Error::other)?;
+        make_private_dir(&self.0.root).map_err(io::Error::other)?;
         loop {
             let name = hex::encode(rand::random::<[u8; 4]>());
             let at = self.0.root.join(format!("hmz.{name}"));

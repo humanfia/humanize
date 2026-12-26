@@ -7,8 +7,9 @@ from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE
 
-from . import case
+from . import case, puts
 from .chat import AGENT, standin
+from .flows import NO_VALUES
 
 if TYPE_CHECKING:
     from sides import Session, Side
@@ -201,8 +202,13 @@ def of_a_chat(on: Side) -> None:
 
 @case(
     differs={
-        r"/calls/8/error/message": "REQ-FLOW-027: params refused are told by path and "
-        "message, without the values, which may be secrets"
+        r"/calls/8/error/message": (
+            (
+                "REQ-FLOW-027: params refused are told by path and message, without the values, "
+                "which may be secrets"
+            ),
+            NO_VALUES,
+        )
     }
 )
 def refused(on: Side) -> None:
@@ -262,7 +268,12 @@ async def means(task, *, agents, envs, params, ctx):
     differs={
         r"/calls/2/error/message": (
             "REQ-DAEMON-012: the refusal names the agent the flow's author suggests",
-            r".* its author suggests -a coder=claude/opus:high -a 'judge=codex/m;n'",
+            puts(
+                (
+                    "$",
+                    "; its author suggests -a coder=claude/opus:high -a 'judge=codex/m;n'",
+                )
+            ),
         )
     }
 )

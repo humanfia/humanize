@@ -56,7 +56,7 @@ def listed(on: Side) -> None:
 
 
 #: The one refusal openrpc.json states for `paths.list`.
-UNLISTED = "openrpc.json: `paths.list` refuses with `NotFound` alone"
+UNLISTED = ("openrpc.json: `paths.list` refuses with `NotFound` alone", "404")
 
 
 @case(drives=True, differs={"/calls/32/error/code": UNLISTED})

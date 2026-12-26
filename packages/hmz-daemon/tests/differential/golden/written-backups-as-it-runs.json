@@ -37,55 +37,6 @@
      {
       "agents": [
        {
-        "name": "Otter1",
-        "role": "worker",
-        "runs": "claude/claude-haiku-4-5:auto"
-       }
-      ],
-      "asking": [],
-      "backed": {
-       "each": {
-        "at": "<time>",
-        "error": "",
-        "ok": true,
-        "why": "session"
-       },
-       "last": {
-        "at": "<time>",
-        "error": "",
-        "ok": true,
-        "why": "end"
-       }
-      },
-      "backup": [
-       "each",
-       "last"
-      ],
-      "began": "<time>",
-      "ended": "<time>",
-      "error": "",
-      "flow": "./works:works",
-      "folderless": false,
-      "held": false,
-      "how": "done",
-      "kind": "flow",
-      "name": "<stamp 1>",
-      "resumable": false,
-      "sessions": 1,
-      "slot": "",
-      "spent": {
-       "money": "",
-       "output_tokens": 7,
-       "seconds": "<float>",
-       "tokens": "7",
-       "worked": "<lasting>"
-      },
-      "task": "hi",
-      "workspace": "<root>/project"
-     },
-     {
-      "agents": [
-       {
         "name": "Otter2",
         "role": "worker",
         "runs": "claude/claude-haiku-4-5:auto"
@@ -117,6 +68,55 @@
       "folderless": false,
       "held": false,
       "how": "failed",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": false,
+      "sessions": 1,
+      "slot": "",
+      "spent": {
+       "money": "",
+       "output_tokens": 7,
+       "seconds": "<float>",
+       "tokens": "7",
+       "worked": "<lasting>"
+      },
+      "task": "hi",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "Otter1",
+        "role": "worker",
+        "runs": "claude/claude-haiku-4-5:auto"
+       }
+      ],
+      "asking": [],
+      "backed": {
+       "each": {
+        "at": "<time>",
+        "error": "",
+        "ok": true,
+        "why": "session"
+       },
+       "last": {
+        "at": "<time>",
+        "error": "",
+        "ok": true,
+        "why": "end"
+       }
+      },
+      "backup": [
+       "each",
+       "last"
+      ],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "./works:works",
+      "folderless": false,
+      "held": false,
+      "how": "done",
       "kind": "flow",
       "name": "<stamp 2>",
       "resumable": false,
@@ -157,55 +157,6 @@
      {
       "agents": [
        {
-        "name": "Otter1",
-        "role": "worker",
-        "runs": "claude/claude-haiku-4-5:auto"
-       }
-      ],
-      "asking": [],
-      "backed": {
-       "each": {
-        "at": "<time>",
-        "error": "",
-        "ok": true,
-        "why": "session"
-       },
-       "last": {
-        "at": "<time>",
-        "error": "",
-        "ok": true,
-        "why": "end"
-       }
-      },
-      "backup": [
-       "each",
-       "last"
-      ],
-      "began": "<time>",
-      "ended": "<time>",
-      "error": "",
-      "flow": "./works:works",
-      "folderless": false,
-      "held": false,
-      "how": "done",
-      "kind": "flow",
-      "name": "<stamp 1>",
-      "resumable": false,
-      "sessions": 1,
-      "slot": "",
-      "spent": {
-       "money": "",
-       "output_tokens": 7,
-       "seconds": "<float>",
-       "tokens": "7",
-       "worked": "<lasting>"
-      },
-      "task": "hi",
-      "workspace": "<root>/project"
-     },
-     {
-      "agents": [
-       {
         "name": "Otter2",
         "role": "worker",
         "runs": "claude/claude-haiku-4-5:auto"
@@ -237,6 +188,55 @@
       "folderless": false,
       "held": false,
       "how": "failed",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": false,
+      "sessions": 1,
+      "slot": "",
+      "spent": {
+       "money": "",
+       "output_tokens": 7,
+       "seconds": "<float>",
+       "tokens": "7",
+       "worked": "<lasting>"
+      },
+      "task": "hi",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "Otter1",
+        "role": "worker",
+        "runs": "claude/claude-haiku-4-5:auto"
+       }
+      ],
+      "asking": [],
+      "backed": {
+       "each": {
+        "at": "<time>",
+        "error": "",
+        "ok": true,
+        "why": "session"
+       },
+       "last": {
+        "at": "<time>",
+        "error": "",
+        "ok": true,
+        "why": "end"
+       }
+      },
+      "backup": [
+       "each",
+       "last"
+      ],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "./works:works",
+      "folderless": false,
+      "held": false,
+      "how": "done",
       "kind": "flow",
       "name": "<stamp 2>",
       "resumable": false,
@@ -309,7 +309,7 @@
       "held": false,
       "how": "done",
       "kind": "flow",
-      "name": "<stamp 1>",
+      "name": "<stamp 2>",
       "resumable": false,
       "sessions": 1,
       "slot": "",
@@ -340,7 +340,7 @@
       "backend": "claude",
       "effort": "auto",
       "model": "claude-haiku-4-5",
-      "name": "Otter2",
+      "name": "Otter1",
       "provider": "",
       "role": "worker",
       "runs": "claude/claude-haiku-4-5:auto"
@@ -382,7 +382,7 @@
     "folderless": false,
     "foreign": "",
     "held": false,
-    "how": "failed",
+    "how": "done",
     "kind": "flow",
     "line": [
      "<stamp 2>"
@@ -390,7 +390,7 @@
     "liveness": "stopped",
     "name": "<stamp 2>",
     "params": {
-     "fails": true
+     "fails": false
     },
     "picked_up": "",
     "picks_up": false,
@@ -400,13 +400,13 @@
     "resumable": false,
     "sessions": [
      {
-      "agent": "Otter2",
+      "agent": "Otter1",
       "at": "<time>",
       "backend": "claude",
       "flow": "./works:works",
       "harness": "",
       "ident": "<uuid 1>",
-      "name": "Otter2-claude@local-<uuid 1>",
+      "name": "Otter1-claude@local-<uuid 1>",
       "parent": "",
       "provider": "local",
       "record": "epic.jsonl",
@@ -451,7 +451,7 @@
       "backend": "claude",
       "effort": "auto",
       "model": "claude-haiku-4-5",
-      "name": "Otter1",
+      "name": "Otter2",
       "provider": "",
       "role": "worker",
       "runs": "claude/claude-haiku-4-5:auto"
@@ -493,7 +493,7 @@
     "folderless": false,
     "foreign": "",
     "held": false,
-    "how": "done",
+    "how": "failed",
     "kind": "flow",
     "line": [
      "<stamp 1>"
@@ -501,7 +501,7 @@
     "liveness": "stopped",
     "name": "<stamp 1>",
     "params": {
-     "fails": false
+     "fails": true
     },
     "picked_up": "",
     "picks_up": false,
@@ -511,13 +511,13 @@
     "resumable": false,
     "sessions": [
      {
-      "agent": "Otter1",
+      "agent": "Otter2",
       "at": "<time>",
       "backend": "claude",
       "flow": "./works:works",
       "harness": "",
       "ident": "<uuid 2>",
-      "name": "Otter1-claude@local-<uuid 2>",
+      "name": "Otter2-claude@local-<uuid 2>",
       "parent": "",
       "provider": "local",
       "record": "epic.jsonl",
@@ -567,7 +567,7 @@
        "backend": "claude",
        "effort": "auto",
        "model": "claude-haiku-4-5",
-       "name": "Otter2",
+       "name": "Otter1",
        "provider": "",
        "runs": "claude/claude-haiku-4-5:auto"
       }
@@ -591,11 +591,11 @@
      "epic": "<stamp 2>",
      "held": [
       "epic.jsonl",
-      "sessions/Otter2-claude@local-<uuid 1>/projects/<root>-project/<uuid 1>.jsonl",
+      "sessions/Otter1-claude@local-<uuid 1>/projects/<root>-project/<uuid 1>.jsonl",
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "machine": "<machine>-with-glibc2.43",
      "made": "<time>",
      "python": "<version>",
      "redacted": [
@@ -608,20 +608,20 @@
       "began": "<time>",
       "ended": "<time>",
       "flow": "./works:works",
-      "how": "failed",
+      "how": "done",
       "resumable": false,
       "task": "hi"
      },
      "sessions": [
       {
-       "agent": "Otter2",
+       "agent": "Otter1",
        "at": "<time>",
        "backend": "claude",
        "flow": "./works:works",
        "logs": [
         "projects/<root>-project/<uuid 1>.jsonl"
        ],
-       "name": "Otter2-claude@local-<uuid 1>",
+       "name": "Otter1-claude@local-<uuid 1>",
        "provider": "local",
        "record": "epic.jsonl",
        "session": "<uuid 1>"
@@ -649,7 +649,7 @@
       "",
       ""
      ],
-     "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"attempt-0002\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter2\"}], \"envs\": [], \"params\": {\"fails\": true}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"each\", \"last\"], \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Otter2\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"Otter2-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"each\", \"ok\": true, \"error\": \"\", \"why\": \"session\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"last\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n"
+     "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"attempt-0001\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter1\"}], \"envs\": [], \"params\": {\"fails\": false}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"each\", \"last\"], \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Otter1\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"Otter1-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"each\", \"ok\": true, \"error\": \"\", \"why\": \"session\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"last\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n"
     },
     "<stamp 2>/manifest.json": {
      "mode": 420,
@@ -666,7 +666,7 @@
         "backend": "claude",
         "effort": "auto",
         "model": "claude-haiku-4-5",
-        "name": "Otter2",
+        "name": "Otter1",
         "provider": "",
         "runs": "claude/claude-haiku-4-5:auto"
        }
@@ -690,11 +690,11 @@
       "epic": "<stamp 2>",
       "held": [
        "epic.jsonl",
-       "sessions/Otter2-claude@local-<uuid 1>/projects/<root>-project/<uuid 1>.jsonl",
+       "sessions/Otter1-claude@local-<uuid 1>/projects/<root>-project/<uuid 1>.jsonl",
        "manifest.json"
       ],
       "humanize": "0.0.0",
-      "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+      "machine": "<machine>-with-glibc2.43",
       "made": "<time>",
       "python": "<version>",
       "redacted": [
@@ -707,20 +707,20 @@
        "began": "<time>",
        "ended": "<time>",
        "flow": "./works:works",
-       "how": "failed",
+       "how": "done",
        "resumable": false,
        "task": "hi"
       },
       "sessions": [
        {
-        "agent": "Otter2",
+        "agent": "Otter1",
         "at": "<time>",
         "backend": "claude",
         "flow": "./works:works",
         "logs": [
          "projects/<root>-project/<uuid 1>.jsonl"
         ],
-        "name": "Otter2-claude@local-<uuid 1>",
+        "name": "Otter1-claude@local-<uuid 1>",
         "provider": "local",
         "record": "epic.jsonl",
         "session": "<uuid 1>"
@@ -733,7 +733,7 @@
       }
      }
     },
-    "<stamp 2>/sessions/Otter2-claude@local-<uuid 1>/projects/<root>-project/<uuid 1>.jsonl": {
+    "<stamp 2>/sessions/Otter1-claude@local-<uuid 1>/projects/<root>-project/<uuid 1>.jsonl": {
      "mode": 420,
      "owner": [
       0,
@@ -783,7 +783,7 @@
       "backend": "claude",
       "effort": "auto",
       "model": "claude-haiku-4-5",
-      "name": "Otter2",
+      "name": "Otter1",
       "provider": "",
       "role": "worker",
       "runs": "claude/claude-haiku-4-5:auto"
@@ -809,7 +809,7 @@
     "folderless": false,
     "foreign": "",
     "held": false,
-    "how": "failed",
+    "how": "done",
     "kind": "flow",
     "line": [
      "<stamp 2>"
@@ -817,7 +817,7 @@
     "liveness": "stopped",
     "name": "<stamp 2>",
     "params": {
-     "fails": true
+     "fails": false
     },
     "picked_up": "",
     "picks_up": false,
@@ -827,13 +827,13 @@
     "resumable": false,
     "sessions": [
      {
-      "agent": "Otter2",
+      "agent": "Otter1",
       "at": "<time>",
       "backend": "claude",
       "flow": "./works:works",
       "harness": "",
       "ident": "<uuid 1>",
-      "name": "Otter2-claude@local-<uuid 1>",
+      "name": "Otter1-claude@local-<uuid 1>",
       "parent": "",
       "provider": "local",
       "record": "epic.jsonl",
@@ -873,7 +873,7 @@
        "backend": "claude",
        "effort": "auto",
        "model": "claude-haiku-4-5",
-       "name": "Otter1",
+       "name": "Otter2",
        "provider": "",
        "runs": "claude/claude-haiku-4-5:auto"
       }
@@ -897,11 +897,11 @@
      "epic": "<stamp 1>",
      "held": [
       "epic.jsonl",
-      "sessions/Otter1-claude@local-<uuid 2>/projects/<root>-project/<uuid 2>.jsonl",
+      "sessions/Otter2-claude@local-<uuid 2>/projects/<root>-project/<uuid 2>.jsonl",
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "machine": "<machine>-with-glibc2.43",
      "made": "<time>",
      "python": "<version>",
      "redacted": [
@@ -914,20 +914,20 @@
       "began": "<time>",
       "ended": "<time>",
       "flow": "./works:works",
-      "how": "done",
+      "how": "failed",
       "resumable": false,
       "task": "hi"
      },
      "sessions": [
       {
-       "agent": "Otter1",
+       "agent": "Otter2",
        "at": "<time>",
        "backend": "claude",
        "flow": "./works:works",
        "logs": [
         "projects/<root>-project/<uuid 2>.jsonl"
        ],
-       "name": "Otter1-claude@local-<uuid 2>",
+       "name": "Otter2-claude@local-<uuid 2>",
        "provider": "local",
        "record": "epic.jsonl",
        "session": "<uuid 2>"
@@ -955,7 +955,7 @@
       "",
       ""
      ],
-     "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"attempt-0001\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter1\"}], \"envs\": [], \"params\": {\"fails\": false}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"each\", \"last\"], \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Otter1\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 2>\", \"name\": \"Otter1-claude@local-<uuid 2>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"last\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"each\", \"ok\": true, \"error\": \"\", \"why\": \"session\"}\n"
+     "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"attempt-0002\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter2\"}], \"envs\": [], \"params\": {\"fails\": true}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"each\", \"last\"], \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Otter2\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 2>\", \"name\": \"Otter2-claude@local-<uuid 2>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"each\", \"ok\": true, \"error\": \"\", \"why\": \"session\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"last\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n"
     },
     "<stamp 1>/manifest.json": {
      "mode": 420,
@@ -972,7 +972,7 @@
         "backend": "claude",
         "effort": "auto",
         "model": "claude-haiku-4-5",
-        "name": "Otter1",
+        "name": "Otter2",
         "provider": "",
         "runs": "claude/claude-haiku-4-5:auto"
        }
@@ -996,11 +996,11 @@
       "epic": "<stamp 1>",
       "held": [
        "epic.jsonl",
-       "sessions/Otter1-claude@local-<uuid 2>/projects/<root>-project/<uuid 2>.jsonl",
+       "sessions/Otter2-claude@local-<uuid 2>/projects/<root>-project/<uuid 2>.jsonl",
        "manifest.json"
       ],
       "humanize": "0.0.0",
-      "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+      "machine": "<machine>-with-glibc2.43",
       "made": "<time>",
       "python": "<version>",
       "redacted": [
@@ -1013,20 +1013,20 @@
        "began": "<time>",
        "ended": "<time>",
        "flow": "./works:works",
-       "how": "done",
+       "how": "failed",
        "resumable": false,
        "task": "hi"
       },
       "sessions": [
        {
-        "agent": "Otter1",
+        "agent": "Otter2",
         "at": "<time>",
         "backend": "claude",
         "flow": "./works:works",
         "logs": [
          "projects/<root>-project/<uuid 2>.jsonl"
         ],
-        "name": "Otter1-claude@local-<uuid 2>",
+        "name": "Otter2-claude@local-<uuid 2>",
         "provider": "local",
         "record": "epic.jsonl",
         "session": "<uuid 2>"
@@ -1039,7 +1039,7 @@
       }
      }
     },
-    "<stamp 1>/sessions/Otter1-claude@local-<uuid 2>/projects/<root>-project/<uuid 2>.jsonl": {
+    "<stamp 1>/sessions/Otter2-claude@local-<uuid 2>/projects/<root>-project/<uuid 2>.jsonl": {
      "mode": 420,
      "owner": [
       0,
@@ -1089,7 +1089,7 @@
       "backend": "claude",
       "effort": "auto",
       "model": "claude-haiku-4-5",
-      "name": "Otter1",
+      "name": "Otter2",
       "provider": "",
       "role": "worker",
       "runs": "claude/claude-haiku-4-5:auto"
@@ -1115,7 +1115,7 @@
     "folderless": false,
     "foreign": "",
     "held": false,
-    "how": "done",
+    "how": "failed",
     "kind": "flow",
     "line": [
      "<stamp 1>"
@@ -1123,7 +1123,7 @@
     "liveness": "stopped",
     "name": "<stamp 1>",
     "params": {
-     "fails": false
+     "fails": true
     },
     "picked_up": "",
     "picks_up": false,
@@ -1133,13 +1133,13 @@
     "resumable": false,
     "sessions": [
      {
-      "agent": "Otter1",
+      "agent": "Otter2",
       "at": "<time>",
       "backend": "claude",
       "flow": "./works:works",
       "harness": "",
       "ident": "<uuid 2>",
-      "name": "Otter1-claude@local-<uuid 2>",
+      "name": "Otter2-claude@local-<uuid 2>",
       "parent": "",
       "provider": "local",
       "record": "epic.jsonl",
@@ -1188,11 +1188,11 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"attempt-0001\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter1\"}], \"envs\": [], \"params\": {\"fails\": false}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"each\", \"last\"], \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Otter1\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 2>\", \"name\": \"Otter1-claude@local-<uuid 2>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"last\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"each\", \"ok\": true, \"error\": \"\", \"why\": \"session\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 1>.hmzepic\", \"head\": \"\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"attempt-0002\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter2\"}], \"envs\": [], \"params\": {\"fails\": true}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"each\", \"last\"], \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Otter2\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 2>\", \"name\": \"Otter2-claude@local-<uuid 2>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"each\", \"ok\": true, \"error\": \"\", \"why\": \"session\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"last\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 1>.hmzepic\", \"head\": \"\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/manifest.json": {
    "mode": "0o644",
-   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"./works:works\",\n    \"task\": \"hi\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"worker\",\n      \"name\": \"Otter1\",\n      \"backend\": \"claude\",\n      \"model\": \"claude-haiku-4-5\",\n      \"effort\": \"auto\",\n      \"provider\": \"\",\n      \"runs\": \"claude/claude-haiku-4-5:auto\"\n    }\n  ],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [\n    {\n      \"name\": \"Otter1-claude@local-<uuid 2>\",\n      \"agent\": \"Otter1\",\n      \"backend\": \"claude\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 2>\",\n      \"flow\": \"./works:works\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/<root>-project/<uuid 2>.jsonl\"\n      ]\n    }\n  ],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"<root>/bin/claude\",\n      \"version\": \"2.1.0 (Claude Code)\",\n      \"sha256\": \"<hex 2>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"sessions/Otter1-claude@local-<uuid 2>/projects/<root>-project/<uuid 2>.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"<machine>-with-glibc2.43\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"./works:works\",\n    \"task\": \"hi\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"failed\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"worker\",\n      \"name\": \"Otter2\",\n      \"backend\": \"claude\",\n      \"model\": \"claude-haiku-4-5\",\n      \"effort\": \"auto\",\n      \"provider\": \"\",\n      \"runs\": \"claude/claude-haiku-4-5:auto\"\n    }\n  ],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [\n    {\n      \"name\": \"Otter2-claude@local-<uuid 2>\",\n      \"agent\": \"Otter2\",\n      \"backend\": \"claude\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 2>\",\n      \"flow\": \"./works:works\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/<root>-project/<uuid 2>.jsonl\"\n      ]\n    }\n  ],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"<root>/bin/claude\",\n      \"version\": \"2.1.0 (Claude Code)\",\n      \"sha256\": \"<hex 2>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"sessions/Otter2-claude@local-<uuid 2>/projects/<root>-project/<uuid 2>.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 2>.jsonl": {
    "mode": "0o644",
@@ -1200,11 +1200,11 @@
   },
   "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"attempt-0002\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter2\"}], \"envs\": [], \"params\": {\"fails\": true}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"each\", \"last\"], \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Otter2\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"Otter2-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"each\", \"ok\": true, \"error\": \"\", \"why\": \"session\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"last\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 2>.hmzepic\", \"head\": \"\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"attempt-0001\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter1\"}], \"envs\": [], \"params\": {\"fails\": false}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"each\", \"last\"], \"spelling\": 2, \"held\": {\"ino\": <int>}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Otter1\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"Otter1-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"each\", \"ok\": true, \"error\": \"\", \"why\": \"session\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"last\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 2>.hmzepic\", \"head\": \"\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 2>/manifest.json": {
    "mode": "0o644",
-   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43\",\n  \"epic\": \"<stamp 2>\",\n  \"run\": {\n    \"flow\": \"./works:works\",\n    \"task\": \"hi\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"failed\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"worker\",\n      \"name\": \"Otter2\",\n      \"backend\": \"claude\",\n      \"model\": \"claude-haiku-4-5\",\n      \"effort\": \"auto\",\n      \"provider\": \"\",\n      \"runs\": \"claude/claude-haiku-4-5:auto\"\n    }\n  ],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [\n    {\n      \"name\": \"Otter2-claude@local-<uuid 1>\",\n      \"agent\": \"Otter2\",\n      \"backend\": \"claude\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 1>\",\n      \"flow\": \"./works:works\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/<root>-project/<uuid 1>.jsonl\"\n      ]\n    }\n  ],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"<root>/bin/claude\",\n      \"version\": \"2.1.0 (Claude Code)\",\n      \"sha256\": \"<hex 2>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"sessions/Otter2-claude@local-<uuid 1>/projects/<root>-project/<uuid 1>.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"<machine>-with-glibc2.43\",\n  \"epic\": \"<stamp 2>\",\n  \"run\": {\n    \"flow\": \"./works:works\",\n    \"task\": \"hi\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"worker\",\n      \"name\": \"Otter1\",\n      \"backend\": \"claude\",\n      \"model\": \"claude-haiku-4-5\",\n      \"effort\": \"auto\",\n      \"provider\": \"\",\n      \"runs\": \"claude/claude-haiku-4-5:auto\"\n    }\n  ],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [\n    {\n      \"name\": \"Otter1-claude@local-<uuid 1>\",\n      \"agent\": \"Otter1\",\n      \"backend\": \"claude\",\n      \"provider\": \"local\",\n      \"session\": \"<uuid 1>\",\n      \"flow\": \"./works:works\",\n      \"record\": \"epic.jsonl\",\n      \"at\": \"<time>\",\n      \"logs\": [\n        \"projects/<root>-project/<uuid 1>.jsonl\"\n      ]\n    }\n  ],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"<root>/bin/claude\",\n      \"version\": \"2.1.0 (Claude Code)\",\n      \"sha256\": \"<hex 2>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"sessions/Otter1-claude@local-<uuid 1>/projects/<root>-project/<uuid 1>.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
   },
   "data/hmz/epics/<root>-project/<stamp 2>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
    "mode": "0o644",
