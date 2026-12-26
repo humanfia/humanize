@@ -102,9 +102,9 @@ impl State {
         for run in self.held.values().filter(|run| run.going) {
             let calls = run.driven.running().calls();
             let before = said.len();
-            let at = |id: &String| calls.iter().position(|one| one.id == *id);
+            let at = |number: u64| calls.iter().position(|one| one.number == number);
             said.extend(calls.iter().map(|one| {
-                let parent = one.parent.as_ref().and_then(at);
+                let parent = one.parent.and_then(at);
                 call(one, parent.map(|at| before + at), now)
             }));
         }

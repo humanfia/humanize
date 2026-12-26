@@ -49,9 +49,12 @@ pub fn mono() -> f64 {
 /// One flow call going, as a snapshot of a run lists it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LiveCall {
-    pub id: String,
-    /// The `id` of the call it was made in, or None for the run's own.
-    pub parent: Option<String>,
+    /// Which call of its run it is.
+    pub number: u64,
+    /// What the run's journal knows it by, or 0 where the run keeps none.
+    pub id: u64,
+    /// The `number` of the call it was made in, or None for the run's own.
+    pub parent: Option<u64>,
     /// The flow's canonical ref, and its name.
     pub canonical: String,
     pub name: String,
