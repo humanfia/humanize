@@ -52,6 +52,7 @@ const TOOLS: &[&str] = &[
     "sha256sum",
     "dirname",
     "xargs",
+    "sed",
 ];
 
 fn b64(data: impl AsRef<[u8]>) -> String {

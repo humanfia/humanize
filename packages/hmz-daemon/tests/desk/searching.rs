@@ -2,6 +2,7 @@
 
 use hmz_daemon::seam::env::Ran;
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -151,8 +152,10 @@ async fn a_search_with_rg_is_told_the_same_files() {
         &tools,
         "rg",
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >>'{}'\ncase \" $* \" in\n  \
-             *' --files-with-matches '*) printf '%s\\0' ./gen/c.py ./a.py ./d/-b.py ;;\nesac\n",
+            "#!/bin/sh\n\
+             case \" $* \" in *' --invert-match '*) exit ;; *' --no-config '*) exec cat ;; esac\n\
+             {{ [ -z \"$RIPGREP_CONFIG_PATH\" ] || cat \"$RIPGREP_CONFIG_PATH\"\n\
+             printf '%s\\n' \"$@\"; }} >>'{}'\n",
             told.display()
         ),
     );
@@ -180,21 +183,27 @@ async fn a_search_with_rg_is_told_the_same_files() {
     ] {
         assert!(outside.contains(&one), "{one} in {outside:?}");
     }
-    // In a repository, what its glob finds is said by git to be ignored or not.
+    // In a repository, what its glob brings back is left out again: what git ignores, by name.
     repository(&work);
-    for name in [".gitignore", "a.py", "d/-b.py", "gen/c.py", "d.txt"] {
-        put(&work, name, "gen/\n");
+    for name in [
+        ".gitignore",
+        "a.py",
+        "d/-b.py",
+        "gen/c.py",
+        "d.txt",
+        "d/e.log",
+    ] {
+        put(&work, name, "gen/\n*.log\n");
     }
     client.asks("env.search", asked.clone()).await;
     let inside = args();
     assert!(!inside.contains("--no-ignore\n"), "{inside}");
     assert!(inside.contains("--no-ignore-dot\n"), "{inside}");
-    let walks = "--glob\n*.py\n--glob\n!.git\n--\n.\n";
-    assert!(inside.contains(walks), "{inside}");
-    assert!(
-        inside.ends_with("--json\n--\na.py\nd/-b.py\n/dev/null\n"),
-        "{inside}"
-    );
+    assert!(inside.contains("--glob\n*.py\n--\n/dev/null\n"), "{inside}");
+    let names = "--glob=*.py\n--glob=!/d/e.log\n--glob=!/gen/\n";
+    let (_, walk) = inside.split_once(names).expect(&inside);
+    assert!(walk.contains("--json\n"), "{inside}");
+    assert!(walk.ends_with("--glob\n!.git\n--\n.\n"), "{inside}");
     client.asks("env.search", json!({"query": "print"})).await;
     let args = args();
     assert!(args.ends_with("--glob\n!.git\n--\n.\n"), "{args}");
@@ -363,6 +372,260 @@ async fn a_file_in_conflict_is_searched_once() {
     let said = json!({"query": "needle", "glob": "*.txt"});
     let said = client.asks("env.search", said).await;
     assert_eq!(found(&said).len(), 1, "{said}");
+}
+
+/// The same of one that git lists last of as many files as are easily asked about at once.
+#[tokio::test]
+async fn a_file_in_conflict_is_searched_once_among_many() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let Some(machine) = with_rg(&work, &root.path().join("tools")) else {
+        return;
+    };
+    repository(&work);
+    for at in 0..499 {
+        put(&work, &format!("a{at}.txt"), "a needle\n");
+    }
+    for branch in ["base", "ours", "theirs"] {
+        put(&work, "z.txt", format!("{branch}\n"));
+        git(&work, &["add", "."]);
+        git(&work, &["commit", "-qm", branch]);
+        git(&work, &["branch", branch]);
+    }
+    git(&work, &["read-tree", "ours"]);
+    git(&work, &["read-tree", "-i", "-m", "base", "ours", "theirs"]);
+    put(&work, "z.txt", "a needle\n");
+    let (_doing, client) = going(machine).await;
+    let said = json!({"query": "needle", "glob": "*.txt"});
+    let said = client.asks("env.search", said).await;
+    let found = found(&said);
+    assert_eq!(found.iter().filter(|one| one.0 == "z.txt").count(), 1);
+    assert_eq!(found.len(), 500);
+}
+
+/// What is in a submodule, or in a repository git was never told of, is found with a glob as it
+/// is without one.
+#[tokio::test]
+async fn a_glob_finds_what_is_in_a_repository_within() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let Some(machine) = with_rg(&work, &root.path().join("tools")) else {
+        return;
+    };
+    repository(&work);
+    put(&work, "a.ts", "a needle\n");
+    for name in ["sub", "nested"] {
+        let within = work.join(name);
+        put(&within, "deep/b.ts", "a needle\n");
+        repository(&within);
+        git(&within, &["add", "."]);
+        git(&within, &["commit", "-qm", "some"]);
+    }
+    git(&work, &["add", "a.ts", "sub"]);
+    assert!(git(&work, &["ls-files", "-s", "sub"]).starts_with("160000 "));
+    let (_doing, client) = going(machine).await;
+    for glob in ["", "*.ts", "**/*.ts", "!*.md"] {
+        let said = json!({"query": "needle", "glob": glob});
+        let said = client.asks("env.search", said).await;
+        let paths: Vec<String> = found(&said).into_iter().map(|one| one.0).collect();
+        assert_eq!(
+            paths,
+            ["a.ts", "nested/deep/b.ts", "sub/deep/b.ts"],
+            "{glob}"
+        );
+    }
+}
+
+/// What git ignores is left out by its name to the letter, whatever is in it.
+#[tokio::test]
+async fn an_ignored_name_is_no_pattern() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let Some(machine) = with_rg(&work, &root.path().join("tools")) else {
+        return;
+    };
+    repository(&work);
+    let left = [
+        "日志",
+        "q?",
+        "s*",
+        "[a]",
+        "{b,c}",
+        "end ",
+        "tab\t",
+        "new\nline",
+        "back\\",
+        "!no",
+        "#no",
+        "d/in",
+        "back\\ ",
+    ];
+    for name in left {
+        put(&work, name, "a needle\n");
+    }
+    let ignored = git(&work, &["ls-files", "-z", "-o"]);
+    let ignored = ignored.split_terminator('\0').map(|one| {
+        let escaped = one.chars().map(|one| match one {
+            '\n' => "?".to_owned(),
+            one if one.is_alphanumeric() || one == '/' => one.to_string(),
+            one => format!("\\{one}"),
+        });
+        format!("/{}\n", escaped.collect::<String>())
+    });
+    put(&work, ".git/info/exclude", ignored.collect::<String>());
+    let kept = ["a", "b", "d/on", "end", "in", "no", "qa", "sa", "文档"];
+    for name in kept {
+        put(&work, name, "a needle\n");
+    }
+    let (_doing, client) = going(machine).await;
+    let said = json!({"query": "needle", "glob": "*"});
+    let search = async || {
+        let said = client.asks("env.search", said.clone()).await;
+        found(&said)
+            .into_iter()
+            .map(|one| one.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(search().await, kept);
+    // One whose name is no text does not bring the others back.
+    let odd = std::os::unix::ffi::OsStrExt::from_bytes(b"odd\xff.log");
+    let odd: &std::ffi::OsStr = odd;
+    if std::fs::write(work.join(odd), "a needle\n").is_err() {
+        return; // This file system takes no such name.
+    }
+    let exclude = std::fs::read_to_string(work.join(".git/info/exclude")).unwrap();
+    put(&work, ".git/info/exclude", format!("{exclude}*.log\n"));
+    assert_eq!(search().await, kept);
+}
+
+/// A program that stands in for one of a machine's tools.
+fn stands_in(tools: &Path, name: &str, script: &str) {
+    let at = tools.join(name);
+    let _ = std::fs::remove_file(&at);
+    std::fs::write(&at, format!("#!/bin/sh\n{script}")).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(at, mode).unwrap();
+}
+
+/// A search answers once it has the lines it is asked for, and nothing goes on searching: each
+/// tool here prints enough, and then would search on for minutes, finding no more.
+#[tokio::test]
+async fn a_search_ends_once_it_has_enough() {
+    let matched = r#"{"type":"match","data":{"path":{"text":"a.txt"},"lines":{"text":"needle"},"line_number":1,"submatches":[{"start":0,"end":6}]}}"#;
+    for (tool, searches, line, is_git, glob) in [
+        ("rg", "--json", format!("{matched}\\n"), false, ""),
+        ("rg", "--json", format!("{matched}\\n"), true, ""),
+        ("rg", "--json", format!("{matched}\\n"), true, "*.txt"),
+        (
+            "git",
+            "-nIz",
+            "a.txt\\0001\\0needle\\n".to_owned(),
+            true,
+            "",
+        ),
+        (
+            "grep",
+            "-rnI",
+            "a.txt\\0001:needle\\n".to_owned(),
+            false,
+            "",
+        ),
+        ("find", "-exec", "a.txt:1:needle\\n".to_owned(), false, ""),
+    ] {
+        let case = format!("{tool} {is_git} {glob}");
+        let root = tempfile::tempdir().unwrap();
+        let work = root.path().join("work");
+        put(&work, "a.txt", "needle\n");
+        if is_git {
+            repository(&work);
+        }
+        let tools = root.path().join("tools");
+        let mut machine = bare(&work, &tools, TOOLS);
+        let path = format!("{}:/usr/bin:/bin", tools.display());
+        let on = root.path().join("on");
+        let real = match tool {
+            "rg" => {
+                "case \" $* \" in *' --files-with-matches '*) printf 'a.txt\\0' ;; esac".to_owned()
+            }
+            one => format!("PATH=/usr/bin:/bin exec {one} \"$@\""),
+        };
+        stands_in(
+            &tools,
+            tool,
+            &format!(
+                "case \" $* \" in\n*' /dev/null '*) ;;\n*' {searches} '*)\n\
+                 echo $$ >'{}'; for i in $(PATH='{path}' seq 200); do printf '{line}'; done\n\
+                 PATH='{path}' exec sleep 300 ;;\nesac\n{real}\n",
+                on.display()
+            ),
+        );
+        if tool == "find" {
+            // As BusyBox's, which knows no long option.
+            stands_in(
+                &tools,
+                "grep",
+                "case \"$1\" in --*) exit 2 ;; esac\nexec /usr/bin/grep \"$@\"",
+            );
+        }
+        machine.env.retain(|one| one.0 != "PATH");
+        machine
+            .env
+            .push(("PATH".to_owned(), tools.display().to_string()));
+        let (_doing, client) = going(machine).await;
+        let said = json!({"query": "needle", "glob": glob, "limit": 2});
+        let said = client.asks("env.search", said);
+        let said = tokio::time::timeout(Duration::from_secs(20), said).await;
+        let said = said.unwrap_or_else(|_| panic!("{case}: it searches on"));
+        assert_eq!(
+            (found(&said).len(), &said["truncated"]),
+            (2, &json!(true)),
+            "{case}"
+        );
+        let pid = std::fs::read_to_string(&on).unwrap();
+        let mut rounds = 0;
+        let is_there = || {
+            let mut asks = std::process::Command::new("sh");
+            let asks = asks.args(["-c", "kill -0 \"$0\" 2>/dev/null", pid.trim()]);
+            asks.status().unwrap().success()
+        };
+        while is_there() {
+            rounds += 1;
+            assert!(rounds < 200, "{case}: {pid} is still there");
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+}
+
+/// However many files a glob finds, git is asked once which are ignored.
+#[tokio::test]
+async fn git_is_asked_of_a_glob_once() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let tools = root.path().join("tools");
+    let Some(machine) = with_rg(&work, &tools) else {
+        return;
+    };
+    repository(&work);
+    for at in 0..1200 {
+        put(&work, &format!("{at}.txt"), "a needle\n");
+    }
+    let asked = root.path().join("asked");
+    let script = format!(
+        "echo \"$*\" >>'{}'\nexec /usr/bin/git \"$@\"",
+        asked.display()
+    );
+    stands_in(&tools, "git", &script);
+    let (_doing, client) = going(machine).await;
+    let said = json!({"query": "needle", "glob": "*.txt", "limit": 2000});
+    let said = client.asks("env.search", said).await;
+    assert_eq!(found(&said).len(), 1200);
+    let asked = std::fs::read_to_string(asked).unwrap();
+    let lists = asked.lines().filter(|one| one.contains("ls-files"));
+    assert_eq!(lists.count(), 1, "{asked}");
 }
 
 /// A line is cut at 1000 characters.
