@@ -879,7 +879,7 @@ fn req_daemon_047_a_driver_is_installed_over_ssh_by_a_key_an_agent_holds() {
     let child = command.arg("run").stdout(Stdio::null()).spawn().unwrap();
     let daemon = home.daemon.insert(DaemonGuard(child));
     daemon.comes_up(&home.env.sock());
-    let url = format!("git+ssh://git@host.example{}", repository.display());
+    let url = format!("git+ssh://host.example{}", repository.display());
     let mut client = home.client();
     let said = client.does("envdrivers.install", json!({ "source": url }));
     assert_eq!(said["touched"]["installed"]["url"], json!(url));
