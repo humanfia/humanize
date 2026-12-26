@@ -7,11 +7,12 @@ import json
 import threading
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
+from unittest import mock
 
 import pydantic
 import pytest
 
-from hmz.sdk import Ask, Refused, Run
+from hmz.sdk import Ask, Hmz, Refused, Run
 from hmz.sdk._internal.errors import (
     BudgetExceeded,
     CostExceeded,
@@ -23,6 +24,7 @@ from hmz.sdk.running import Opened, Runner, backed
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from pathlib import Path
 
 #: What the daemon's check answered of the epic.
 _CHECKED: dict[str, Any] = {
@@ -169,6 +171,23 @@ def test_starting_attaches_a_new_exec_slot_sets_everyone_away_and_starts(
     assert run.running
     with pytest.raises(RuntimeError):
         run.start()
+
+
+@pytest.mark.parametrize("given", ["docker@box/w", None])
+def test_the_environment_of_a_flow_is_checked_and_started_as_it_was_given(
+    monkeypatch: pytest.MonkeyPatch, daemon: _Daemon, given: str | None
+) -> None:
+    """REQ-CLI-009: as `flow_env`, and with no such member where none was given."""
+    session = mock.MagicMock(daemon={}, call=daemon.call)
+    session.__enter__.return_value = session
+    monkeypatch.setattr(Runner, "client", mock.Mock(return_value=session))
+    runner = Hmz("/w").runner("asks", agents={"coder": "claude/m"}, flow_env=given)
+    runner.checked = dict(_CHECKED)
+    Run(runner, "do it").start()
+
+    for method in ("flows.check", "epic.start"):
+        params = daemon.calls(method, 1)[0]
+        assert params.get("flow_env", "left out") == (given or "left out"), method
 
 
 def test_a_start_refused_is_raised_and_the_daemon_let_go(daemon: _Daemon) -> None:
@@ -1058,3 +1077,16 @@ def test_located_handles_strings_paths_modules_and_invalid_objects(
 
     with pytest.raises(Refused, match="is not a flow"):
         located(42)
+
+
+def test_a_flow_a_script_loaded_is_sent_as_the_ref_it_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-FLOW-035: nothing of it is looked for, nor imported, to say where it is."""
+    from hmz.flows import load
+    from hmz.sdk.running import located
+
+    monkeypatch.chdir(tmp_path)
+    for ref in ("@local/none", "none:key", "git+https://example.com/flows#check"):
+        assert located(load(ref)) == ref
+    assert located(load("./none:key")) == f"{tmp_path}/none:key"

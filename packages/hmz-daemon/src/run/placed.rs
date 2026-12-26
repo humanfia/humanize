@@ -134,6 +134,12 @@ async fn a_role_given_a_machine_keeps_it() {
     let why = starts(&[BOX, LAB], envs, given("docker@box/x")).await;
     let refused = "put: 'gpu' is typed as ssh's own, and cannot be given a docker environment";
     assert_eq!(why.unwrap_err().message, refused);
+    // So is what the flow itself is to run in.
+    let typed = json!({"flow_env": env("flow_env", json!({"local": true}))});
+    let given = json!({"flow_env": "ssh@prod/x"});
+    let launch = starts(&[PROD, LAB, MORE], typed, given).await.unwrap();
+    assert_eq!(launch.flow_env.as_deref(), Some("ssh@prod/x"));
+    assert_eq!(others(&launch), []);
 }
 
 /// REQ-DAEMON-012, REQ-FLOW-009: a flow that says what it runs in goes to a machine opted in, and

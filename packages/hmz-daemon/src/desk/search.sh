@@ -95,7 +95,9 @@ if command -v rg >/dev/null 2>&1; then
   fi
 elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo grep
-  # The repository's settings may name a program that is asked what changed: none is.
+  # The repository's settings may name a program that is asked what changed, and a server that has
+  # what a partial clone left out: neither is asked.
+  export GIT_ALLOW_PROTOCOL='' GIT_NO_LAZY_FETCH=1
   git -c core.fsmonitor=false grep "-$how" -e "$q" -- . ':!.' >/dev/null
   [ "$?" -lt 2 ] || exit 2
   set -- -nIz --no-color --untracked --exclude-standard "-$how"

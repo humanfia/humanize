@@ -28,6 +28,8 @@ pub struct About {
 /// What says which processes there are.
 pub trait Table: Send {
     fn running(&mut self) -> Vec<Running>;
+    /// The one a pid is of now.
+    fn one(&mut self, pid: i32) -> Option<Running>;
     /// What one is, or None where it has gone.
     fn about(&mut self, one: &Running) -> Option<About>;
 }
@@ -122,14 +124,18 @@ mod linux {
             let held = fs::read_dir("/proc").into_iter().flatten().flatten();
             let held = held.filter_map(|one| {
                 let pid = one.file_name().to_str()?.parse().ok()?;
-                let said = stat(&one.path())?;
-                Some(Running {
-                    pid,
-                    ppid: said.ppid,
-                    started: *said.numbers.get(STARTED)?,
-                })
+                self.one(pid)
             });
             held.collect()
+        }
+
+        fn one(&mut self, pid: i32) -> Option<Running> {
+            let said = stat(&Path::new("/proc").join(pid.to_string()))?;
+            Some(Running {
+                pid,
+                ppid: said.ppid,
+                started: *said.numbers.get(STARTED)?,
+            })
         }
 
         fn about(&mut self, one: &Running) -> Option<About> {
@@ -183,19 +189,29 @@ mod portable {
     #[derive(Default)]
     pub struct System(sysinfo::System);
 
+    fn told(one: &sysinfo::Process) -> Option<Running> {
+        Some(Running {
+            pid: i32::try_from(one.pid().as_u32()).ok()?,
+            ppid: one.parent().map_or(0, |one| one.as_u32() as i32),
+            started: one.start_time(),
+        })
+    }
+
     impl Table for System {
         fn running(&mut self) -> Vec<Running> {
             let how = ProcessRefreshKind::nothing().without_tasks();
             self.0
                 .refresh_processes_specifics(ProcessesToUpdate::All, true, how);
-            let held = self.0.processes().iter().filter_map(|(pid, one)| {
-                Some(Running {
-                    pid: i32::try_from(pid.as_u32()).ok()?,
-                    ppid: one.parent().map_or(0, |one| one.as_u32() as i32),
-                    started: one.start_time(),
-                })
-            });
+            let held = self.0.processes().values().filter_map(told);
             held.collect()
+        }
+
+        fn one(&mut self, pid: i32) -> Option<Running> {
+            let pid = Pid::from_u32(u32::try_from(pid).ok()?);
+            let how = ProcessRefreshKind::nothing().without_tasks();
+            self.0
+                .refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, how);
+            self.0.process(pid).and_then(told)
         }
 
         fn about(&mut self, one: &Running) -> Option<About> {

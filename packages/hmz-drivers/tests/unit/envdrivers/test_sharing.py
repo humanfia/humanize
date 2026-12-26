@@ -78,6 +78,7 @@ def test_two_asks_of_what_is_there_once_the_second_is_unmet_naming_the_holder() 
 
 
 def test_everything_short_is_named_at_once() -> None:
+    """REQ-ENVDRV-010."""
     has = Has(cpus=2, memory=2 * GIB, gpus=("0",), gpu_memory=8 * GIB, machines=1)
     held_ = [_theirs("x", cpus=1.0, memory=GIB, gpus="all")]
 

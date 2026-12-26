@@ -389,6 +389,7 @@ class _State(App[None]):
         agents: Mapping[str, Runs] | None = None,
         params: BaseModel | None = None,
         link: Link | None = None,
+        afar: tuple[str, str] | None = None,
     ) -> None:
         """Initializes an interface holding no agents, because nothing is running yet.
 
@@ -407,6 +408,8 @@ class _State(App[None]):
             hold them here, in this process -- where closing the interface and stopping the
             run are the same thing, and `/exit` offers staying here rather than an answer
             that cannot be carried out.
+          afar: The daemon of another machine that link is through and the workspace there, or
+            None for this machine's.
         """
         # `ansi_color` up front rather than left to the theme: Textual picks the filter it
         # runs every colour through inside `App.__init__`, before a theme set below could
@@ -542,9 +545,9 @@ class _State(App[None]):
         self._daemon = LOCAL_DAEMON
         #: The daemon of another machine and the workspace there whose host this follows,
         #: or None for this machine's: where every host is reached, until esc comes back.
-        self._afar: tuple[str, str] | None = None
+        self._afar: tuple[str, str] | None = afar
         #: Which host the link held is attached to, as `(slot, afar)`.
-        self._linked_to: tuple[str, tuple[str, str] | None] = ("", None)
+        self._linked_to: tuple[str, tuple[str, str] | None] = ("", afar)
         #: And the Ai-chan conversation that host is, or None.
         self._linked_ai: dict[str, Any] | None = None
         #: Requests waiting to be asked, in order, on the one thread that asks them: a line
