@@ -455,6 +455,85 @@ async fn a_pool_hands_on_no_machine_that_is_too_small() {
     ran.await.unwrap();
 }
 
+/// REQ-DAEMON-011, REQ-DAEMON-012: a pool nobody gave a machine is on the first of those there
+/// are that holds what is acquired, and stays there. While none has, each acquire tries them all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pool_nobody_gave_anything_is_on_the_first_that_will_do() {
+    let mut bench = Bench::new(json!({"pools": [pool(json!({"total": {}}))]}));
+    bench.launch.envs = vec![("farm".to_owned(), "nowhere".to_owned())];
+    let left = ["small", "big", "spare"].map(str::to_owned).to_vec();
+    bench.launch.admitted.others = vec![("farm".to_owned(), left)];
+    let sized = |cpus| Hardware {
+        cpus,
+        ..Hardware::default()
+    };
+    lock(&bench.envs.sized).extend([("small", sized(1)), ("big", sized(3)), ("spare", sized(3))]);
+    let spec = bench.launch.spec.clone();
+    let envs = bench.envs.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let farm = &call["pools"]["farm"]["pool"];
+        let acquires = |id: &str, cpus: u64| {
+            let amounts = json!({"cpu_count": cpus});
+            let said = json!({"call": call["call"], "pool": farm, "amounts": amounts});
+            let (wire, id) = (wire.clone(), id.to_owned());
+            async move { wire.calls(&id, "pool.acquire", said).await }
+        };
+        let opened = |name: &str| count(&envs.log(), &format!("opened {name}"));
+        // None of them holds this one, which is no reason to give any of them up.
+        let why = acquires("large", 4).await.unwrap_err();
+        assert_eq!(why.kind(), "ResourceUnmet");
+        let named = ["nowhere", "small", "big", "spare"].map(|one| {
+            let said = format!("{one} cannot hold 'farm': ");
+            why.message.contains(&said)
+        });
+        assert_eq!(named, [true; 4], "{}", why.message);
+        assert_eq!((opened("small"), opened("big"), opened("spare")), (1, 1, 1));
+        // Two at once are on the same one, and so is what is acquired from then on.
+        let (one, other) = tokio::join!(acquires("one", 3), acquires("other", 2));
+        one?;
+        other?;
+        assert_eq!((opened("small"), opened("big"), opened("spare")), (2, 3, 1));
+        let why = acquires("larger", 4).await.unwrap_err();
+        assert_eq!(why.kind(), "ResourceUnmet");
+        assert!(!why.message.contains("cannot hold"), "{}", why.message);
+        assert_eq!((opened("small"), opened("big"), opened("spare")), (2, 4, 1));
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let log = bench.envs.log();
+    assert_eq!(count(&log, "opened"), count(&log, "closed"), "{log:?}");
+    let told = bench.told.all();
+    let told = told.iter().filter(|one| one.0 == "notice");
+    let told: Vec<&str> = told.map(|one| one.1.as_str()).collect();
+    let [told] = told[..] else { panic!("{told:?}") };
+    assert!(
+        told.starts_with("nowhere cannot hold 'farm': nowhere cannot be reached; small cannot")
+            && told.ends_with("; using big"),
+        "{told}"
+    );
+}
+
+/// What goes wrong with a machine of a pool that is not the machine's doing is told as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pool_goes_nowhere_else_for_what_no_other_machine_mends() {
+    let mut bench = Bench::new(json!({"pools": [pool(json!({}))]}));
+    bench.launch.envs = vec![("farm".to_owned(), "broken".to_owned())];
+    bench.launch.admitted.others = vec![("farm".to_owned(), vec!["big".to_owned()])];
+    let spec = bench.launch.spec.clone();
+    let envs = bench.envs.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let farm = &call["pools"]["farm"]["pool"];
+        let said = json!({"call": call["call"], "pool": farm, "amounts": {}});
+        let why = wire.call("pool.acquire", said).await.unwrap_err();
+        assert_eq!(why.message, "its driver went wrong");
+        assert_eq!(count(&envs.log(), "opened big"), 0);
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
 /// REQ-FLOW-020: the environment a flow says it runs in, and what is not one it may.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_environment_of_a_flow_is_what_its_turns_work_in() {
