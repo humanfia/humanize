@@ -175,8 +175,13 @@ def test_a_driver_only_asked_what_it_is_imports_nothing_it_drives_with(
 
 def test_a_driver_asked_of_an_agent_holds_what_it_drives_it_with() -> None:
     """An update may put another release in this one's place before a session is opened."""
-    no = {"elsewhere": False, "fenceless": False, "probe": False}
-    asked = {"agent": agent(), "permission": allowed(), "dirs": [], **no}
+    no: dict[str, Any] = {"elsewhere": False, "fenceless": False, "probe": False}
+    asked: dict[str, Any] = {
+        "agent": agent(),
+        "permission": allowed(),
+        "dirs": [],
+        **no,
+    }
     said, imported = held(SCRIPTED, ("agent.check", asked))
 
     assert said["counting"] == "exact"

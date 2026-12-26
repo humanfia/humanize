@@ -454,8 +454,9 @@ def _whole() -> None:
     It is one release from here on: an update may put another in this one's place before the
     first of its sessions opens.
     """
-    for name in ("asking", "opening", "turn"):
-        import_module(f"{__package__}.{name}")
+    import_module("hmz.drivers.harnessdriving.asking")
+    import_module("hmz.drivers.harnessdriving.opening")
+    import_module("hmz.drivers.harnessdriving.turn")
 
 
 def _kills() -> None:
