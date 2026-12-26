@@ -3,7 +3,6 @@
 
 mod common;
 
-use std::io::BufRead;
 use std::path::Path;
 
 use rand::RngExt;
@@ -18,8 +17,7 @@ fn local(env: &IsolatedEnv) -> RpcClient {
 }
 
 fn closed(client: &mut RpcClient) -> bool {
-    let mut line = String::new();
-    matches!(client.reader.read_line(&mut line), Ok(0) | Err(_)) && line.is_empty()
+    client.is_closed_unanswered()
 }
 
 fn preamble(env: &IsolatedEnv, line: &str) -> RpcClient {
@@ -56,7 +54,8 @@ fn req_daemon_004_ingress_admits_only_a_held_secret() {
         r#"{"trusted":false}"#,
     ] {
         let mut client = preamble(&env, line);
-        client.send_raw(r#"{"jsonrpc":"2.0","id":1,"method":"rpc.discover","params":{}}"#);
+        client
+            .send_unless_closed(r#"{"jsonrpc":"2.0","id":1,"method":"rpc.discover","params":{}}"#);
         assert!(closed(&mut client), "admitted by {line}");
     }
 
@@ -68,7 +67,7 @@ fn req_daemon_004_ingress_admits_only_a_held_secret() {
     assert!(gone.get("result").is_some(), "{gone}");
     assert!(closed(&mut phone), "a revoked device kept its session");
     let mut again = preamble(&env, r#"{"trusted":false,"device":"phone"}"#);
-    again.send_raw(r#"{"jsonrpc":"2.0","id":1,"method":"rpc.discover","params":{}}"#);
+    again.send_unless_closed(r#"{"jsonrpc":"2.0","id":1,"method":"rpc.discover","params":{}}"#);
     assert!(closed(&mut again), "a revoked device was admitted");
 }
 

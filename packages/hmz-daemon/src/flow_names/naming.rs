@@ -76,7 +76,7 @@ pub fn split(name: &str) -> Result<(&str, &str), String> {
         None => (OFFICIAL, name),
     };
     if !is_verse(verse) || flow.is_empty() || flow.starts_with('.') || flow.contains('/') {
-        let name = quoted(name);
+        let name = shown(name);
         return Err(format!(
             "{name} is not a flow's name, [@<flowverse>/]<flow>"
         ));
@@ -115,6 +115,12 @@ pub fn renamed<'a>(name: &str, mut verses: impl Iterator<Item = &'a str>) -> Str
 pub fn plain(url: &str) -> String {
     static SIGNED: LazyLock<Regex> = LazyLock::new(|| Regex::new("//[^/]+@").expect("a pattern"));
     SIGNED.replace_all(url, "//***@").into_owned()
+}
+
+/// What somebody wrote, as a message quotes it: as Python does, and as [`plain`] text. A message
+/// is never struck whole, for its own words hold an `@` too.
+pub fn shown(written: &str) -> String {
+    plain(&quoted(written))
 }
 
 #[cfg(test)]

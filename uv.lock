@@ -12,6 +12,7 @@ members = [
     "hmz",
     "hmz-cli",
     "hmz-coganchor",
+    "hmz-daemon",
     "hmz-drivers",
     "hmz-flowrt",
     "hmz-sdk",
@@ -872,13 +873,24 @@ version = "0.0.0"
 source = { editable = "packages/hmz" }
 dependencies = [
     { name = "hmz-cli" },
-    { name = "hmz-flowrt" },
+    { name = "hmz-coganchor" },
+    { name = "hmz-daemon" },
 ]
 
 [package.optional-dependencies]
 all = [
+    { name = "hmz-daemon", extra = ["dsh", "kimi", "litellm"] },
     { name = "hmz-tui" },
     { name = "hmz-web" },
+]
+dsh = [
+    { name = "hmz-daemon", extra = ["dsh"] },
+]
+kimi = [
+    { name = "hmz-daemon", extra = ["kimi"] },
+]
+litellm = [
+    { name = "hmz-daemon", extra = ["litellm"] },
 ]
 tui = [
     { name = "hmz-tui" },
@@ -889,13 +901,17 @@ web = [
 
 [package.metadata]
 requires-dist = [
-    { name = "hmz", extras = ["tui", "web"], marker = "extra == 'all'", editable = "packages/hmz" },
+    { name = "hmz", extras = ["tui", "web", "dsh", "kimi", "litellm"], marker = "extra == 'all'", editable = "packages/hmz" },
     { name = "hmz-cli", editable = "packages/hmz-cli" },
-    { name = "hmz-flowrt", editable = "packages/hmz-flowrt" },
+    { name = "hmz-coganchor", editable = "packages/hmz-coganchor" },
+    { name = "hmz-daemon", editable = "packages/hmz-daemon" },
+    { name = "hmz-daemon", extras = ["dsh"], marker = "extra == 'dsh'", editable = "packages/hmz-daemon" },
+    { name = "hmz-daemon", extras = ["kimi"], marker = "extra == 'kimi'", editable = "packages/hmz-daemon" },
+    { name = "hmz-daemon", extras = ["litellm"], marker = "extra == 'litellm'", editable = "packages/hmz-daemon" },
     { name = "hmz-tui", marker = "extra == 'tui'", editable = "packages/hmz-tui" },
     { name = "hmz-web", marker = "extra == 'web'", editable = "packages/hmz-web" },
 ]
-provides-extras = ["tui", "web", "all"]
+provides-extras = ["tui", "web", "dsh", "kimi", "litellm", "all"]
 
 [[package]]
 name = "hmz-cli"
@@ -954,6 +970,38 @@ requires-dist = [
     { name = "tomlkit", specifier = ">=0.15.1" },
     { name = "typing-extensions", specifier = ">=4.13" },
 ]
+
+[[package]]
+name = "hmz-daemon"
+version = "0.0.0"
+source = { editable = "packages/hmz-daemon" }
+dependencies = [
+    { name = "hmz-coganchor" },
+    { name = "hmz-drivers" },
+    { name = "hmz-flowrt" },
+]
+
+[package.optional-dependencies]
+dsh = [
+    { name = "hmz-drivers", extra = ["dsh"] },
+]
+kimi = [
+    { name = "hmz-drivers", extra = ["kimi"] },
+]
+litellm = [
+    { name = "hmz-drivers", extra = ["litellm"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hmz-coganchor", editable = "packages/hmz-coganchor" },
+    { name = "hmz-drivers", editable = "packages/hmz-drivers" },
+    { name = "hmz-drivers", extras = ["dsh"], marker = "extra == 'dsh'", editable = "packages/hmz-drivers" },
+    { name = "hmz-drivers", extras = ["kimi"], marker = "extra == 'kimi'", editable = "packages/hmz-drivers" },
+    { name = "hmz-drivers", extras = ["litellm"], marker = "extra == 'litellm'", editable = "packages/hmz-drivers" },
+    { name = "hmz-flowrt", editable = "packages/hmz-flowrt" },
+]
+provides-extras = ["dsh", "kimi", "litellm"]
 
 [[package]]
 name = "hmz-drivers"

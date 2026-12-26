@@ -19,10 +19,10 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::chat::Chat;
 use crate::envs::LocalEnvs;
 use crate::epic::Making;
-use crate::harness::Harnesses;
+use crate::harness::{Harnesses, Means};
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
-use crate::places::{Places, atomic_write, ensure_private_dir};
+use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
 use crate::run::parts::epics;
@@ -81,6 +81,7 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
     let places = Places::resolve();
     let named = workspace.to_string_lossy().into_owned();
     let record = places.host_record(&named, slot);
+    ensure_own_dir(&places.machine)?;
     ensure_private_dir(&places.machine.join("hosts"))?;
     let Some(_held) = holding(&record)? else {
         let pid = &recorded(&record)["pid"];
@@ -148,7 +149,7 @@ async fn carries(
         started: started.clone(),
         run: None,
     };
-    let harnesses = Harnesses::new(places.clone(), owner, None);
+    let harnesses = Harnesses::new(places.clone(), owner, Means::default());
     let runs = Runner {
         places: places.clone(),
         parts: Parts {

@@ -195,7 +195,7 @@ fn copied(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Copies an open regular file to a name nothing has, with its mode and its times.
-fn filled(mut reading: File, to: &Path) -> io::Result<()> {
+pub(crate) fn filled(mut reading: File, to: &Path) -> io::Result<()> {
     let seen = reading.metadata()?;
     if !seen.is_file() {
         return Err(io::Error::from_raw_os_error(libc::EINVAL));

@@ -1,0 +1,103 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'workspace=docker@none/~': no docker runtime is saved as 'none'; save one on the runtimes page of /settings, or write workspace=docker/~ for docker on this machine"
+   },
+   "method": "paths.list",
+   "params": {
+    "at": "~",
+    "env": "docker@none"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'workspace=docker@/~': an @ is written only before a provider; write workspace=docker/~"
+   },
+   "method": "paths.list",
+   "params": {
+    "at": "~",
+    "env": "docker@"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'workspace=nope/~': 'nope' is not a driver; one of apple-container, docker, local, slurm, ssh, swarm"
+   },
+   "method": "paths.list",
+   "params": {
+    "at": "~",
+    "env": "nope"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'workspace=local@one/~': local takes no provider; write workspace=local/~"
+   },
+   "method": "paths.list",
+   "params": {
+    "at": "~",
+    "env": "local@one"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'workspace=ssh/~': ssh has nothing on this machine; name a runtime saved for it: write workspace=ssh@<name>/~, or ssh@[<address>]/~ for one not saved"
+   },
+   "method": "paths.list",
+   "params": {
+    "at": "~",
+    "env": "ssh"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'workspace=ssh@none/~': no ssh runtime is saved as 'none'; write workspace=ssh@[none]/~ for one not saved"
+   },
+   "method": "paths.list",
+   "params": {
+    "at": "~",
+    "env": "ssh@none"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

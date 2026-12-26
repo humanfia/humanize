@@ -451,7 +451,7 @@ proptest! {
             let one = one.unwrap();
             let name = one.file_name().to_string_lossy().into_owned();
             let own = one.depth() == 0
-                || ["x.hmzepic", "data", "hmz", "epics", "chats"].contains(&&*name);
+                || ["x.hmzepic", "data", "hmz", "epics", "chats", "run"].contains(&&*name);
             prop_assert!(own, "{name}");
         }
     }

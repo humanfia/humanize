@@ -201,8 +201,8 @@ export function explainDaemonFailure({ name = '', routes = [], detail = '' } = {
         ? t('Could not reach the daemon over TCP (Tailscale address).')
         : t('Could not reach the daemon at its TCP address.'),
       overTailscale
-        ? t('Confirm Tailscale is connected on both machines, ACLs and firewall allow the port, and hmz daemon serve is listening on the Tailscale IP.')
-        : t('Confirm hmz daemon serve is running with a tcp:// listener, a secret exists, and the firewall allows the port.'),
+        ? t('Confirm Tailscale is connected on both machines, ACLs and firewall allow the port, and hmz serve is listening on the Tailscale IP.')
+        : t('Confirm hmz serve is running with a tcp:// listener, a secret exists, and the firewall allows the port.'),
       TROUBLESHOOTING_ANCHORS.tcp,
     )
   }
@@ -211,7 +211,7 @@ export function explainDaemonFailure({ name = '', routes = [], detail = '' } = {
     return make(
       'p2p',
       t('Could not establish a direct P2P connection to the remote daemon.'),
-      t('Confirm hmz daemon serve is running with the p2p listener and a matching secret, and that both networks allow public signalling and WebRTC.'),
+      t('Confirm hmz serve is running with the p2p listener and a matching secret, and that both networks allow public signalling and WebRTC.'),
       TROUBLESHOOTING_ANCHORS.p2p,
     )
   }

@@ -13,9 +13,9 @@ never replaced: a broken one is yanked, and the next one fixes it.
 
 ## How it works
 
-`main`'s 11 Python workspace `packages/hmz*/pyproject.toml`,
-`packages/hmz-desktop/src-tauri/tauri.conf.json`, `packages/hmz-coganchor/Cargo.toml`, and the
-JS workspace `package.json` files say `0.0.0`. A release run releases the commit `release/X.Y` is
+`main`'s `packages/hmz*/pyproject.toml`, `packages/hmz-desktop/src-tauri/tauri.conf.json`, the
+`Cargo.toml` of `packages/hmz-coganchor`, `packages/hmz-connector` and `packages/hmz-daemon`, and
+the JS workspace `package.json` files say `0.0.0`. A release run releases the commit `release/X.Y` is
 at when it is dispatched, as the version given in lockstep; every job stamps that version where
 it builds and pins `hmz`'s first-party subpackage dependencies to `==X.Y.Z`.
 
@@ -37,24 +37,26 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
 **`publish.yml`**, dispatched on `release/X.Y` with the version:
 
 1. **plan** (`release-line.sh plan`): the version is `X.Y.0-beta.N` or `X.Y.Z`; the run is on
-   `release/X.Y`; and neither the tag nor PyPI has the version yet. What it refuses it names, and
-   nothing is built.
+   `release/X.Y`; and neither the tag nor PyPI has the version yet, of any of the packages. What
+   it refuses it names, and nothing is built.
 2. **suite**: every check of `full-check.yml` (`dispatch` → 4-runtime `run` → `analyze`, with
    `post_issue: false`) on every system, on that commit. One release runs at a time, queued in its
    own concurrency group rather than waiting on `full-check.yml`.
-3. **builds**: `coganchor` for Linux and macOS on x86-64 and arm64; wheels and sdists for all
-   8 Python packages under `packages/` (embedding the four `coganchor` binaries only in
-   `hmz-coganchor`, `hmz-web`'s bundled frontend in `hmz-web`, and `protocol/daemon/openrpc.json` in
-   `hmz-daemon`, all checked with `twine check --strict`); and the attested apps,
-   `humanize-X.Y.Z-macos-universal.dmg` and `humanize-X.Y.Z-windows-x64-setup.exe`, with their
+3. **builds**: `coganchor`, `hmz-connector` and `hmz-daemon`, each for Linux and macOS on x86-64
+   and arm64, with `hmz-connector` and `hmz-daemon` attested; a wheel and an sdist of each PyPI
+   package but `hmz-daemon`, with the four `coganchor` builds in `hmz-coganchor`; four wheels of `hmz-daemon`, one for each platform; all
+   of them checked with `twine check --strict`, and `hmz` installed from them on Linux x86-64 and
+   run; and the attested apps, `humanize-X.Y.Z-macos-universal.dmg` and `humanize-X.Y.Z-windows-x64-setup.exe`, with their
    updates.
 4. **assemble**: every file of the GitHub release, `latest.json` checked against the version,
-   and the sha256 of these and of the wheel and the sdist. Nothing is uploaded anywhere before
+   and the sha256 of these and of every wheel and sdist. Nothing is uploaded anywhere before
    all of it exists.
 5. **publish to PyPI** (environment `pypi`): every file PyPI already holds of the version must be
    one of this run's, byte for byte; then the missing ones are uploaded by trusted publishing, with
-   attestations, and the run checks that PyPI holds exactly this run's files. From here on the
-   version is out.
+   attestations, and the run checks that PyPI holds exactly this run's files. It is one job after
+   another, each package after all it depends on: `hmz-flowrt`, `hmz-coganchor`, `hmz-sdk`,
+   `hmz-tui` and `hmz-web`; then `hmz-drivers` and `hmz-cli`; then `hmz-daemon`; and last `hmz`.
+   From here on the version is out.
 6. **publish the release** (environment `release`, authenticated as the `humanfia-release` GitHub App): a draft release holding exactly this run's files, each checked by its
    sha256; the annotated tag `vX.Y.Z` on the commit, its message its name; and, last, the release
    out of draft. A version with a `-` is a pre-release and never the latest release; a stable
@@ -107,8 +109,8 @@ workflow and commit.
    Each push to `release/X.Y` triggers `full-check.yml` on that branch (cancelling any earlier
    in-progress run on the same branch).
 
-2. **Run the end-to-end tests that cover what changed** since the last release, on the branch's
-   tip, a file at a time: `uv run pytest tests/e2e/test_flows_ralph.py`. CI never runs them.
+2. **Run a real agent on the branch's tip**, over what changed since the last release. CI never
+   does.
 3. **Dispatch the release** on `release/X.Y`:
 
    ```sh
@@ -133,10 +135,26 @@ workflow and commit.
 A run uses the `publish.yml` and `.github/scripts/` of the commit it releases, so a line cut
 before a change to either needs those commits backported in a pull request against `release/X.Y`.
 
-**Checking the package without releasing**: copy in what `publish.yml` copies
-(`cp protocol/daemon/openrpc.json packages/hmz-daemon/src/hmz/daemon/_internal/rpc/`), build the workspace packages
-with `uv build --all-packages --no-sources`, then check with
-`uvx --find-links dist --from hmz hmz version`, and remove the staged copy again.
+### hmz-daemon's wheels {#hmz-daemon-s-wheels}
+
+`tools/daemon_wheel.py` puts a built `hmz-daemon` into the wheel of the platform the program says
+it is for, and prints the wheel's path. On Linux it takes a static build alone, so that one wheel
+runs on every distribution. `hmz-daemon` has no sdist: what an install built from one would be is
+a Rust build on the person's machine. So `hmz` installs only where one of the four wheels fits.
+
+**Checking the packages without releasing**, on Linux:
+
+```sh
+rustup target add x86_64-unknown-linux-musl
+cargo zigbuild --locked --release -p hmz-daemon --target x86_64-unknown-linux-musl
+python3 tools/daemon_wheel.py --out-dir dist target/x86_64-unknown-linux-musl/release/hmz-daemon
+for package in hmz hmz-cli hmz-sdk hmz-flowrt hmz-drivers hmz-coganchor hmz-tui hmz-web; do
+  uv build --package "$package" --no-sources --out-dir dist
+done
+uvx twine check --strict dist/*
+uv venv /tmp/hmz-check && uv pip install --python /tmp/hmz-check --find-links dist hmz==0.0.0
+/tmp/hmz-check/bin/hmz version
+```
 
 ## Yanking
 
@@ -157,7 +175,7 @@ left, so a rerun goes on from there; never dispatch the version again once PyPI 
 | --- | --- |
 | `plan` | nothing was built, and the log says why. A version other than `X.Y.0-beta.N` or `X.Y.Z`, or dispatched off `release/X.Y`: dispatch it right. A version already tagged or on PyPI is out: release the next one |
 | `suite` or a build | nothing is out: fix it on `main`, bring the fix onto `release/X.Y`, and dispatch again |
-| `publish to PyPI` | PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi` |
+| `publish to PyPI` | PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing, and `hmz` only once all the others are there. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi`. Each of the nine packages has a publisher of its own there; a package new to PyPI needs a pending one before its first release |
 | `publish the release` | PyPI has the version: rerun it, never dispatch again. A draft or a tag that is not this run's, or a published release that differs stops it: find out who made it before anything else |
 
 GitHub reruns a run for 30 days. A version that reached PyPI but whose run could not be finished
