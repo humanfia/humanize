@@ -119,6 +119,41 @@ async def main(task, *, agents: Agents, envs: Envs, params: Params, pools: Pools
     assert said["flow_env"]["local"] is True
 
 
+def test_the_harness_of_a_driver_somebody_installed_is_what_the_driver_says(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-026: its mixins and its modes are its own, and so are a role's typed by it."""
+    asked: list[Any] = []
+
+    def drivers(ask: Ask) -> Any:
+        asked.append(ask.params)
+        return {
+            "agent_mixins": ["ForkInPlaceAgentMixin"],
+            "reflective": ["cli"],
+            "environment": False,
+        }
+
+    at = package(
+        tmp_path / "demo",
+        f"""
+echo = HarnessKind("echo-cli")
+class Agents(AgentCollection):
+    coder: HARNESS_AGENTS[echo]
+print("takes", sorted(REFLECTIVE_MODES[echo]), echo in tuple(HarnessKind))
+@flow
+async def main(task, *, {NOTHING.replace("AgentCollection", "Agents")}): ...
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        daemon.on["driver.get"] = drivers
+        said = daemon.call("flow.describe", at=str(at), entry="main").result()
+        assert "takes ['cli'] False" in worker.log
+    (coder,) = said["agents"]
+    assert coder["harness"] == "echo-cli"
+    assert coder["capabilities"] == ["ForkInPlaceAgentMixin"]
+    assert {"type": "harness", "id": "echo-cli"} in asked
+
+
 def test_the_manifest_says_what_a_flow_is_shown_as(tmp_path: Path) -> None:
     """REQ-FLOW-013."""
     at = package(tmp_path / "demo", f"@flow\nasync def main(task, *, {NOTHING}): ...")
@@ -190,6 +225,15 @@ def test_the_manifest_says_what_a_flow_is_shown_as(tmp_path: Path) -> None:
             "FlowDefinitionError",
             "not an EnvPoolCollection",
         ),
+        (
+            "main",
+            (
+                "class P(EnvPoolCollection):\n    boxes: LocalEnv\n"
+                "@flow(pools=P)\nasync def main(task: str, *, pools): ..."
+            ),
+            "FlowDefinitionError",
+            "not an EnvPool of one",
+        ),
     ],
 )
 def test_a_flow_that_is_none_is_refused(
@@ -200,7 +244,7 @@ def test_a_flow_that_is_none_is_refused(
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         asked: list[tuple[str, dict[str, Any]]] = [("flow.describe", {})]
         # What a role declares is no part of what its params are.
-        if says not in ("Missing", "conflicts"):
+        if says not in ("Missing", "conflicts", "not an EnvPool of one"):
             asked.append(("flow.params", {"params": {}}))
         for method, more in asked:
             with pytest.raises(Failed, match=says) as failed:

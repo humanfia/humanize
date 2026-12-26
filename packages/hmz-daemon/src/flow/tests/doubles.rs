@@ -36,6 +36,10 @@ pub struct Opened {
     pub is_direct: AtomicBool,
     /// What the next session opened waits for before it is.
     pub waits: Mutex<Option<CancellationToken>>,
+    /// How many turns it was asked of whether it takes their effort.
+    pub weighed: AtomicU64,
+    /// What the next of those waits for before it is answered.
+    pub weighs: Mutex<Option<CancellationToken>>,
 }
 
 struct Opener(Arc<FakeAgent>, Arc<Mutex<Vec<Opening>>>, Arc<Opened>);
@@ -91,6 +95,11 @@ impl AgentDriver for Opener {
         self.0.words(effort).await
     }
     async fn reaches(&self, asked: &Rung) -> Result<(), Failure> {
+        self.2.weighed.fetch_add(1, Ordering::Relaxed);
+        let weighs = lock(&self.2.weighs).take();
+        if let Some(weighs) = weighs {
+            weighs.cancelled().await;
+        }
         self.0.reaches(asked).await
     }
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
@@ -457,12 +466,13 @@ impl OpensEnvs for Envs {
         &self,
         spec: &str,
         need: &Need,
-        moved: &(dyn Fn(String) + Send + Sync),
+        moved: &(dyn Fn(String, String) + Send + Sync),
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
+        let env = self.open(spec).await?;
         if spec == "moves" {
-            moved(format!("{}: moved", need.role));
+            moved(format!("{}: moved", need.role), env.spelled());
         }
-        self.open(spec).await
+        Ok(env)
     }
 }
 

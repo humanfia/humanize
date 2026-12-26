@@ -30,9 +30,5 @@ fn own() -> Option<String> {
 /// given none, its host name up to its first `.`.
 pub fn machine_id() -> String {
     let own = own().filter(|one| !one.is_empty() && !one.contains('/'));
-    own.unwrap_or_else(|| {
-        let host = nix::unistd::gethostname().unwrap_or_default();
-        let host = host.to_string_lossy().into_owned();
-        host.split('.').next().unwrap_or("").to_owned()
-    })
+    own.unwrap_or_else(crate::places::machine_name)
 }

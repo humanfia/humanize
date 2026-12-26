@@ -1,11 +1,21 @@
 from __future__ import annotations
 
+import os
+import socket
 import tempfile
 from pathlib import Path
 
 import pytest
 
-from hmz.sdk._internal.reach.unix import LINK, LONGEST, linked, reached, sockets
+from hmz.sdk._internal import where
+from hmz.sdk._internal.reach.unix import (
+    LINK,
+    LONGEST,
+    admits,
+    linked,
+    reached,
+    sockets,
+)
 
 
 def test_a_socket_that_fits_goes_under_the_temporary_directory(
@@ -56,3 +66,30 @@ def test_with_no_link_named_no_daemon_is_reached(
     monkeypatch.delenv(LINK, raising=False)
     with pytest.raises(OSError, match="HUMANIZE_AICHAN_LINK is unset"):
         linked()
+
+
+@pytest.mark.parametrize("who", [None, os.getuid() + 1], ids=["nobody", "another"])
+def test_a_socket_of_another_user_or_of_none_known_is_closed_and_refused(
+    monkeypatch: pytest.MonkeyPatch, who: int | None
+) -> None:
+    monkeypatch.setattr(where, "peer", lambda _: who)
+    ours, theirs = socket.socketpair()
+    with theirs:
+        with pytest.raises(where.NotOurs, match="is another user's"):
+            where.mine(ours, "/run/hmz/daemon.sock")
+        assert ours.fileno() == -1
+        # Closed with nothing written to it.
+        assert theirs.recv(1) == b""
+    ours, theirs = socket.socketpair()
+    with theirs:
+        assert not admits(ours)
+        assert ours.fileno() == -1
+        assert theirs.recv(1) == b""
+
+
+def test_a_socket_of_this_user_is_taken() -> None:
+    ours, theirs = socket.socketpair()
+    with ours, theirs:
+        assert where.mine(ours, "it") is ours
+        assert admits(ours)
+        assert ours.fileno() != -1

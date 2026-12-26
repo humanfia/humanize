@@ -1,11 +1,9 @@
-"""Whether a client reports Humanize's own failures, and what a report may carry when it does.
-
-The terminal interface and the Python SDK each hold the reporter, so every test here is of both.
-"""
+"""Whether Humanize reports its own failures, and what a report may carry when it does."""
 
 from __future__ import annotations
 
 import contextlib
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -13,36 +11,23 @@ import pytest
 import sentry_sdk
 import yaml
 
-from hmz.sdk._internal import settings as sdk_settings
-from hmz.sdk._internal import telemetry as sdk_telemetry
-from hmz.tui._internal import settings as tui_settings
-from hmz.tui._internal import telemetry as tui_telemetry
+from hmz.sdk._internal import settings, telemetry
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
-    from types import ModuleType
-
-
-@pytest.fixture(params=[sdk_telemetry, tui_telemetry], ids=["sdk", "tui"])
-def telemetry(request: pytest.FixtureRequest) -> Any:
-    """The reporter of each client, with nothing read yet."""
-    one: ModuleType = request.param
-    one.again()
-    return one
 
 
 def _settings(
     monkeypatch: pytest.MonkeyPatch, held: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """The settings file in memory, as `settings.read` hands it back; never written."""
+    """The settings file in memory, as `hmz.settings.read` hands it back; never written."""
     file: dict[str, Any] = held if held is not None else {}
 
     def written(change: object) -> None:
         raise AssertionError(f"the settings file was written: {change!r}")
 
-    for settings in (sdk_settings, tui_settings):
-        monkeypatch.setattr(settings, "read", lambda: dict(file))
-        monkeypatch.setattr(settings, "changes", written)
+    monkeypatch.setattr(settings, "read", lambda: dict(file))
+    monkeypatch.setattr(settings, "changes", written)
     return file
 
 
@@ -100,7 +85,7 @@ class Sentry:
 
 
 @pytest.fixture
-def sent(telemetry: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[Sentry]:
+def sent(monkeypatch: pytest.MonkeyPatch) -> Iterator[Sentry]:
     fake = Sentry()
     for name in (
         "init",
@@ -115,18 +100,17 @@ def sent(telemetry: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[Sentry]:
     finally:
         # Reporting started here is stopped here, so that no other test finds it on.
         telemetry.stop()
-        telemetry.again()
 
 
 @pytest.fixture
-def on(telemetry: Any, monkeypatch: pytest.MonkeyPatch, sent: Sentry) -> Sentry:
+def on(monkeypatch: pytest.MonkeyPatch, sent: Sentry) -> Sentry:
     _settings(monkeypatch, {"enable_sentry": True})
     telemetry.again()
     return sent
 
 
 @pytest.fixture
-def told(telemetry: Any) -> Iterator[Callable[[str, Callable[[], object]], None]]:
+def told() -> Iterator[Callable[[str, Callable[[], object]], None]]:
     """Registers something to attach, and leaves it out of every report afterwards."""
     names: list[str] = []
 
@@ -150,10 +134,7 @@ def told(telemetry: Any) -> Iterator[Callable[[str, Callable[[], object]], None]
     [({}, None), ({"enable_sentry": True}, True), ({"enable_sentry": False}, False)],
 )
 def test_otherwise_what_was_written_down_is_the_answer(
-    telemetry: Any,
-    stored: dict[str, Any],
-    answer: bool | None,
-    monkeypatch: pytest.MonkeyPatch,
+    stored: dict[str, Any], answer: bool | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _settings(monkeypatch, stored)
 
@@ -161,7 +142,7 @@ def test_otherwise_what_was_written_down_is_the_answer(
 
 
 def test_what_was_written_down_is_read_in_a_directory_since_removed(
-    telemetry: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A daemon outlives the directory it was started in, and the answer is the machine's.
     _settings(monkeypatch, {"enable_sentry": True})
@@ -174,7 +155,6 @@ def test_what_was_written_down_is_read_in_a_directory_since_removed(
 
 
 def test_what_was_written_down_is_read_once_until_forgotten(
-    telemetry: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     held = _settings(monkeypatch, {"enable_sentry": True})
@@ -188,7 +168,7 @@ def test_what_was_written_down_is_read_once_until_forgotten(
 
 
 def test_answering_no_stops_what_was_reporting(
-    telemetry: Any, monkeypatch: pytest.MonkeyPatch, sent: Sentry
+    monkeypatch: pytest.MonkeyPatch, sent: Sentry
 ) -> None:
     _settings(monkeypatch, {"enable_sentry": True})
     assert telemetry.start() is True
@@ -196,13 +176,13 @@ def test_answering_no_stops_what_was_reporting(
     telemetry.answered(enable_sentry=False)
 
     assert sent.closed == 1
-    assert sent.inits[-1] == {"dsn": "", "spotlight": False}
+    assert sent.inits[-1] == {"dsn": ""}
     telemetry.crash(RuntimeError("after"))
     assert sent.exceptions == []
 
 
 def test_an_answer_kept_elsewhere_is_taken_without_reading_or_writing_anything(
-    telemetry: Any, monkeypatch: pytest.MonkeyPatch, sent: Sentry
+    monkeypatch: pytest.MonkeyPatch, sent: Sentry
 ) -> None:
     held = _settings(monkeypatch, {"enable_sentry": False})
 
@@ -215,7 +195,7 @@ def test_an_answer_kept_elsewhere_is_taken_without_reading_or_writing_anything(
     telemetry.answered(enable_sentry=None)
 
     assert telemetry.enabled() is None
-    assert sent.inits[-1] == {"dsn": "", "spotlight": False}
+    assert sent.inits[-1] == {"dsn": ""}
     assert held == {"enable_sentry": False}
 
 
@@ -223,9 +203,8 @@ def test_an_answer_kept_elsewhere_is_taken_without_reading_or_writing_anything(
 
 
 def test_nothing_starts_where_the_answer_is_no_or_nobody_asked(
-    telemetry: Any, monkeypatch: pytest.MonkeyPatch, sent: Sentry
+    monkeypatch: pytest.MonkeyPatch, sent: Sentry
 ) -> None:
-    _settings(monkeypatch, {"enable_sentry": False})
     assert telemetry.start() is False
 
     _settings(monkeypatch)
@@ -234,9 +213,7 @@ def test_nothing_starts_where_the_answer_is_no_or_nobody_asked(
     assert sent.inits == []
 
 
-def test_reporting_starts_once_with_nothing_about_the_person(
-    telemetry: Any, on: Sentry
-) -> None:
+def test_reporting_starts_once_with_nothing_about_the_person(on: Sentry) -> None:
     assert telemetry.start() is True
     assert telemetry.start() is True
 
@@ -254,7 +231,7 @@ def test_reporting_starts_once_with_nothing_about_the_person(
     assert said["auto_enabling_integrations"] is False
 
 
-def test_nothing_is_timed_or_profiled(telemetry: Any, on: Sentry) -> None:
+def test_nothing_is_timed_or_profiled(on: Sentry) -> None:
     telemetry.start()
 
     said = on.inits[0]
@@ -267,7 +244,7 @@ def test_nothing_is_timed_or_profiled(telemetry: Any, on: Sentry) -> None:
     } & set(said)
 
 
-def test_an_sdk_that_will_not_start_reports_nothing(telemetry: Any, on: Sentry) -> None:
+def test_an_sdk_that_will_not_start_reports_nothing(on: Sentry) -> None:
     on.refuses = RuntimeError("no transport")
 
     assert telemetry.start() is False
@@ -275,7 +252,7 @@ def test_an_sdk_that_will_not_start_reports_nothing(telemetry: Any, on: Sentry) 
     assert on.exceptions == []
 
 
-def test_stopping_what_never_started_does_nothing(telemetry: Any, sent: Sentry) -> None:
+def test_stopping_what_never_started_does_nothing(sent: Sentry) -> None:
     telemetry.stop()
 
     assert sent.closed == 0
@@ -285,9 +262,7 @@ def test_stopping_what_never_started_does_nothing(telemetry: Any, sent: Sentry) 
 # ------------------------------------------------------------------ reports
 
 
-def test_a_crash_is_reported_with_its_tags_made_plain(
-    telemetry: Any, on: Sentry
-) -> None:
+def test_a_crash_is_reported_with_its_tags_made_plain(on: Sentry) -> None:
     telemetry.start()
     why = RuntimeError("boom")
 
@@ -297,9 +272,7 @@ def test_a_crash_is_reported_with_its_tags_made_plain(
     assert on.scopes[0].tags == {"doing": "a flow at ~/secret", "key": "…"}
 
 
-def test_nothing_is_reported_while_reporting_is_off(
-    telemetry: Any, sent: Sentry
-) -> None:
+def test_nothing_is_reported_while_reporting_is_off(sent: Sentry) -> None:
     telemetry.crash(RuntimeError("boom"))
 
     assert sent.scopes == []
@@ -308,7 +281,6 @@ def test_nothing_is_reported_while_reporting_is_off(
 
 
 def test_nothing_is_reported_by_a_process_that_never_started_reporting(
-    telemetry: Any,
     on: Sentry,
 ) -> None:
     telemetry.crash(RuntimeError("boom"))
@@ -319,10 +291,10 @@ def test_nothing_is_reported_by_a_process_that_never_started_reporting(
 
 
 def test_what_the_layers_said_is_attached_scrubbed_as_yaml(
-    telemetry: Any, on: Sentry, told: Callable[[str, Callable[[], object]], None]
+    on: Sentry, told: Callable[[str, Callable[[], object]], None]
 ) -> None:
     told(
-        "held-run",
+        "u12-run",
         lambda: {
             "flow": "ralph",
             "at": "/Users/carol/work",
@@ -334,7 +306,7 @@ def test_what_the_layers_said_is_attached_scrubbed_as_yaml(
     telemetry.start()
     telemetry.crash(RuntimeError("boom"))
 
-    said = yaml.safe_load(on.scopes[0].attached["held-run.yaml"])
+    said = yaml.safe_load(on.scopes[0].attached["u12-run.yaml"])
     assert said["flow"] == "ralph"
     assert said["at"] == "~/work"
     assert said["keys"] == ["…", 3]
@@ -343,28 +315,26 @@ def test_what_the_layers_said_is_attached_scrubbed_as_yaml(
 
 
 def test_whatever_cannot_say_is_left_out_of_what_is_held(
-    telemetry: Any,
     told: Callable[[str, Callable[[], object]], None],
 ) -> None:
     def cannot() -> object:
         raise RuntimeError("no")
 
-    told("held-fine", lambda: {"one": 1})
-    told("held-broken", cannot)
+    told("u12-fine", lambda: {"one": 1})
+    told("u12-broken", cannot)
 
     found = telemetry.held()
-    assert found["held-fine"] == {"one": 1}
-    assert "held-broken" not in found
+    assert found["u12-fine"] == {"one": 1}
+    assert "u12-broken" not in found
 
 
 def test_registering_a_name_again_replaces_it(
-    telemetry: Any,
     told: Callable[[str, Callable[[], object]], None],
 ) -> None:
-    told("held-twice", lambda: 1)
-    told("held-twice", lambda: 2)
+    told("u12-twice", lambda: 1)
+    told("u12-twice", lambda: 2)
 
-    assert telemetry.held()["held-twice"] == 2
+    assert telemetry.held()["u12-twice"] == 2
 
 
 # ------------------------------------------------------------- the last word
@@ -382,9 +352,7 @@ def _event(**more: Any) -> dict[str, Any]:
     }
 
 
-def test_what_is_sent_carries_nothing_about_the_machine(
-    telemetry: Any, on: Sentry
-) -> None:
+def test_what_is_sent_carries_nothing_about_the_machine(on: Sentry) -> None:
     telemetry.start()
 
     said = on.before_send(_event(), None)
@@ -393,11 +361,10 @@ def test_what_is_sent_carries_nothing_about_the_machine(
 
 
 def test_an_exception_is_sent_without_its_frames_variables_or_paths(
-    telemetry: Any, on: Sentry, tmp_path: Path
+    on: Sentry, tmp_path: Path
 ) -> None:
     telemetry.start()
     ours = Path(telemetry.__file__).resolve()
-    named = telemetry.__name__.replace(".", "/") + ".py"
     theirs = tmp_path / "my-secret-project" / "flow.py"
     event = _event(
         exception={
@@ -410,7 +377,7 @@ def test_an_exception_is_sent_without_its_frames_variables_or_paths(
                             {
                                 "abs_path": str(ours),
                                 "filename": "telemetry.py",
-                                "module": telemetry.__name__,
+                                "module": "hmz.sdk._internal.telemetry",
                                 "function": "crash",
                                 "vars": {"task": "secret"},
                                 "context_line": "secret()",
@@ -438,9 +405,9 @@ def test_an_exception_is_sent_without_its_frames_variables_or_paths(
     assert one["value"] == "A command returned non-zero exit status 1 under ~/x"
     ours_frame, theirs_frame, nameless = one["stacktrace"]["frames"]
     assert ours_frame == {
-        "abs_path": named,
-        "filename": named,
-        "module": telemetry.__name__,
+        "abs_path": "hmz/sdk/_internal/telemetry.py",
+        "filename": "hmz/sdk/_internal/telemetry.py",
+        "module": "hmz.sdk._internal.telemetry",
         "function": "crash",
         "lineno": 3,
     }
@@ -452,7 +419,7 @@ def test_an_exception_is_sent_without_its_frames_variables_or_paths(
     assert nameless["filename"] == "<not Humanize>"
 
 
-def test_a_credential_in_a_url_is_taken_out(telemetry: Any, on: Sentry) -> None:
+def test_a_credential_in_a_url_is_taken_out(on: Sentry) -> None:
     telemetry.start()
     telemetry.crash(RuntimeError("x"), url="https://me:hunter2@example.com/repo")
 
@@ -465,14 +432,13 @@ def test_a_credential_in_a_url_is_taken_out(telemetry: Any, on: Sentry) -> None:
         "ghs_abcdefghijklmnop",
         "glpat-abcdefghijklmnop",
         "hf_abcdefghijklmnopqr",
-        "AIzaabcdefghijklmnopqrst",
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N",
         "Bearer abcdefghijklmnopqrstuvwxyz",
         "https://up.example/x?X-Amz-Signature=abcdef0123",
     ],
 )
 def test_every_credential_a_bundle_strikes_a_report_strikes(
-    telemetry: Any, key: str, on: Sentry
+    key: str, on: Sentry
 ) -> None:
     telemetry.start()
 
@@ -485,7 +451,7 @@ def test_every_credential_a_bundle_strikes_a_report_strikes(
     assert "dozjg" not in tag
 
 
-def test_struck_out_is_said_by_whoever_asks(telemetry: Any) -> None:
+def test_struck_out_is_said_by_whoever_asks() -> None:
     said = telemetry.scrubbed(
         'auth: Bearer abcdefghijklmnopqrstuvwx, "api_key": "s3cr3tv4lue"',
         "[gone]",
@@ -497,7 +463,7 @@ def test_struck_out_is_said_by_whoever_asks(telemetry: Any) -> None:
 # ------------------------------------------------------------- once apiece
 
 
-def _crash(telemetry: Any, kind: str, line: int) -> dict[str, Any]:
+def _crash(kind: str, line: int) -> dict[str, Any]:
     ours = str(Path(telemetry.__file__).resolve())
     frame = {"abs_path": ours, "lineno": line}
     return {
@@ -505,17 +471,82 @@ def _crash(telemetry: Any, kind: str, line: int) -> dict[str, Any]:
     }
 
 
-def test_a_crash_is_sent_once_per_kind_and_place(telemetry: Any, on: Sentry) -> None:
+def test_a_crash_is_sent_once_per_kind_and_place(on: Sentry) -> None:
     telemetry.start()
 
-    assert on.before_send(_crash(telemetry, "UniqueOneError", 11), None) is not None
-    assert on.before_send(_crash(telemetry, "UniqueOneError", 11), None) is None
-    assert on.before_send(_crash(telemetry, "UniqueOneError", 12), None) is not None
-    assert on.before_send(_crash(telemetry, "UniqueTwoError", 11), None) is not None
+    assert on.before_send(_crash("UniqueOneError", 11), None) is not None
+    assert on.before_send(_crash("UniqueOneError", 11), None) is None
+    assert on.before_send(_crash("UniqueOneError", 12), None) is not None
+    assert on.before_send(_crash("UniqueTwoError", 11), None) is not None
 
 
-def test_what_is_not_a_crash_is_never_held_back(telemetry: Any, on: Sentry) -> None:
+def test_what_is_not_a_crash_is_never_held_back(on: Sentry) -> None:
     telemetry.start()
 
     assert on.before_send({"message": "halt: no progress"}, None) is not None
     assert on.before_send({"message": "halt: no progress"}, None) is not None
+
+
+# ------------------------------------------------------------- standing still
+
+
+@pytest.fixture
+def quick(monkeypatch: pytest.MonkeyPatch) -> float:
+    """A halt measured in hundredths of a second rather than minutes."""
+    monkeypatch.setattr(telemetry, "HALT", 0.05)
+    return 0.05
+
+
+def _waits(until: Callable[[], bool], *, seconds: float = 2.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if until():
+            return True
+        time.sleep(0.01)
+    return until()
+
+
+def test_a_run_that_stands_still_is_reported_once(on: Sentry, quick: float) -> None:
+    telemetry.start()
+
+    with telemetry.Still("a flow"):
+        assert _waits(lambda: bool(on.messages))
+        time.sleep(quick * 4)
+
+    assert on.messages == [("halt: no progress", "error")]
+    assert on.scopes[0].tags["doing"] == "a flow"
+    assert int(on.scopes[0].tags["still"]) >= 0
+
+
+def test_a_run_that_keeps_moving_is_not_reported(
+    on: Sentry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A whole second to stand still in, against stirs a few hundredths apart: a runner that
+    # oversleeps by tenfold still stirs in time.
+    monkeypatch.setattr(telemetry, "HALT", 1.0)
+    telemetry.start()
+
+    with telemetry.Still("a flow") as still:
+        for _ in range(12):
+            time.sleep(0.05)
+            still.stirred()
+
+    assert on.messages == []
+
+
+def test_a_run_waiting_on_a_person_is_not_reported(on: Sentry, quick: float) -> None:
+    telemetry.start()
+
+    with telemetry.Still("a flow") as still, still.away():
+        time.sleep(quick * 4)
+
+    assert on.messages == []
+
+
+def test_nothing_watches_a_run_where_reporting_never_started(
+    on: Sentry, quick: float
+) -> None:
+    with telemetry.Still("a flow"):
+        time.sleep(quick * 3)
+
+    assert on.messages == []

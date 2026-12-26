@@ -62,6 +62,15 @@ WHEN the web client starts this machine's daemon, installed with the Python that
 - **WHEN** the web client connects to the local daemon
 - **THEN** that daemon has `HMZ_PYTHON` as the user set it
 
+### Requirement: REQ-WEB-006 Routes of kind p2p through the connector
+
+WHEN a route of kind `p2p` is dialled, `hmz web` SHALL leave finding the daemon and the connection to it to `hmz-connector`, and open no connection of its own for it.
+
+#### Scenario: What the program itself connects to
+- **GIVEN** a daemon that is reached by `p2p` alone
+- **WHEN** the page opens that daemon
+- **THEN** the daemon answers, and every connection that leads off this machine is one of `hmz-connector`'s
+
 ## Invariants
 
 ### Invariant: INV-WEB-001 OpenAPI contract compliance

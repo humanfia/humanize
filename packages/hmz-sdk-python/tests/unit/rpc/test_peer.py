@@ -1,7 +1,4 @@
-"""A session as the SDK holds its end of one: its peer, its lines and its hello.
-
-The pipe is held in memory; no daemon is asked.
-"""
+"""One end of a JSON-RPC 2.0 session over an in-memory pipe."""
 
 import errno
 import json
@@ -9,101 +6,27 @@ import queue
 import secrets
 import threading
 import time
-from collections.abc import Callable, Iterator
-from pathlib import Path
+from collections.abc import Callable
 from typing import Any, NoReturn, cast
 
 import pytest
 
 from hmz.sdk._internal.rpc import (
     LONGEST,
-    PROTOCOL,
     Call,
     Closed,
     Code,
-    LineError,
-    Lines,
     Peer,
     Pipe,
     RpcError,
     Unsent,
     Untaken,
     encode,
-    hello,
 )
 from tests.support import held
 
 type Pipes = Callable[[], tuple[Pipe, Pipe]]
 type Received = Callable[[Pipe], dict[str, Any]]
-
-
-class End:
-    """One end of an in-memory pipe: what the other end writes, this one reads."""
-
-    def __init__(self) -> None:
-        self.inbox = bytearray()
-        self.shut = False
-        self.cond = threading.Condition()
-        self.other: End = self
-
-    def recv(self, size: int) -> bytes:
-        with self.cond:
-            self.cond.wait_for(lambda: bool(self.inbox) or self.shut)
-            data = bytes(self.inbox[:size])
-            del self.inbox[:size]
-            return data
-
-    def sendall(self, data: bytes) -> None:
-        if self.shut:
-            raise OSError("closed")
-        with self.other.cond:
-            if self.other.shut:
-                raise OSError("closed")
-            self.other.inbox += data
-            self.other.cond.notify_all()
-
-    def close(self) -> None:
-        for end in (self, self.other):
-            with end.cond:
-                end.shut = True
-                end.cond.notify_all()
-
-
-def joined() -> tuple[End, End]:
-    one, two = End(), End()
-    one.other, two.other = two, one
-    return one, two
-
-
-@pytest.fixture
-def pipes() -> Iterator[Callable[[], tuple[Pipe, Pipe]]]:
-    made: list[End] = []
-
-    def make() -> tuple[Pipe, Pipe]:
-        one, two = joined()
-        made.extend((one, two))
-        return one, two
-
-    yield make
-    for end in made:
-        end.close()
-
-
-@pytest.fixture
-def received() -> Callable[[Pipe], dict[str, Any]]:
-    """Reads the next line's JSON off a pipe that has no peer on it."""
-    lines: dict[int, tuple[Lines, list[bytes]]] = {}
-
-    def receive(pipe: Pipe) -> dict[str, Any]:
-        reader, held = lines.setdefault(id(pipe), (Lines(), []))
-        while not held:
-            data = pipe.recv(1 << 16)
-            if not data:
-                raise EOFError
-            held.extend(reader.feed(data))
-        return cast("dict[str, Any]", json.loads(held.pop(0)))
-
-    return receive
 
 
 def echo(call: Call) -> None:
@@ -820,87 +743,3 @@ def test_a_call_whose_session_closed_as_it_waited_its_turn_to_write_is_unsent(
     first.join(5)
     assert len(said) == 1
     assert isinstance(said[0], Unsent)
-
-
-def test_non_ascii_is_written_as_itself_and_other_values_as_text() -> None:
-    line = encode({"name": "日本", "path": Path("/tmp/x")})
-    assert "日本".encode() in line
-    assert json.loads(line) == {"name": "日本", "path": "/tmp/x"}
-
-
-def test_a_float_that_is_not_finite_is_written_as_its_text() -> None:
-    line = encode(
-        {"at": Path("/x"), "n": [float("nan"), float("inf")], "d": {"m": -float("inf")}}
-    )
-    assert json.loads(line, parse_constant=pytest.fail) == {
-        "at": "/x",
-        "n": ["NaN", "Infinity"],
-        "d": {"m": "-Infinity"},
-    }
-
-
-def test_a_cycle_is_still_not_encoded() -> None:
-    cycle: dict[str, object] = {"n": float("nan")}
-    cycle["self"] = cycle
-    with pytest.raises(ValueError, match="Circular"):
-        encode(cycle)
-
-
-def test_an_empty_line_is_handed_out_as_it_is() -> None:
-    assert Lines().feed(b"\n{}\n") == [b"", b"{}"]
-
-
-def test_the_longest_line_is_accepted() -> None:
-    lines = Lines()
-    assert lines.feed(b" " * LONGEST) == []
-    assert lines.feed(b"\n") == [b" " * LONGEST]
-
-
-def test_a_longer_line_is_refused_after_the_lines_ahead_of_it() -> None:
-    with pytest.raises(LineError) as refused:
-        Lines().feed(b"{}\n" + b" " * (LONGEST + 1) + b"\n")
-    assert refused.value.whole == [b"{}"]
-
-
-def test_a_longer_line_is_refused_before_its_line_feed_arrives() -> None:
-    lines = Lines()
-    assert lines.feed(b" " * LONGEST) == []
-    with pytest.raises(LineError):
-        lines.feed(b" ")
-
-
-def test_a_line_longer_than_a_reader_accepts_is_not_encoded() -> None:
-    with pytest.raises(LineError):
-        encode({"a": "x" * LONGEST})
-
-
-def test_hello_says_the_protocol_and_the_client_and_asks_for_the_newest_only_where_told(
-    pipes: Pipes,
-) -> None:
-    said: list[tuple[str, dict[str, Any]]] = []
-
-    def serve(call: Call) -> None:
-        said.append((call.method, call.params))
-        call.answer({"daemon_id": "d", "protocol": PROTOCOL})
-
-    near, far = pipes()
-    Peer(far, serve)
-    client = Peer(near)
-    answered = hello(client, "laptop", "tui", timeout=5)
-    hello(client, "laptop", "cli", timeout=5, newest=True)
-
-    assert answered == {"daemon_id": "d", "protocol": PROTOCOL}
-    assert said == [
-        (
-            "session.hello",
-            {"protocol": PROTOCOL, "client": {"name": "laptop", "kind": "tui"}},
-        ),
-        (
-            "session.hello",
-            {
-                "protocol": PROTOCOL,
-                "client": {"name": "laptop", "kind": "cli"},
-                "newest": True,
-            },
-        ),
-    ]

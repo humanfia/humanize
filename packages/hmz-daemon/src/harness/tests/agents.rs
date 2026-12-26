@@ -43,6 +43,68 @@ async fn req_hrndrv_020_an_agent_is_refused_before_it_runs() {
     assert_eq!(agent.reflective(), ["cli", "mcp"].map(str::to_owned).into());
 }
 
+/// REQ-HRNDRV-020: a refusal of its driver names an agent as whoever gave it knows it: by its role,
+/// as `-a` spells it.
+#[tokio::test]
+async fn a_refusal_names_an_agent_by_its_role() {
+    let bench = Bench::new();
+    let refuses = async |spec: &str, role: &str| {
+        let opening = Opening {
+            role: role.into(),
+            ..bench.opening()
+        };
+        let why = bench.agent(spec).await.open(opening).await.err().unwrap();
+        assert_eq!(why.kind, "HarnessSandboxed");
+        why.message
+    };
+    let no = "cannot put the fence up here";
+    let whole = format!("worker=double/unfenced:high: {no}");
+    assert_eq!(refuses("double/unfenced:high", "worker").await, whole);
+    assert_eq!(refuses("double/unfenced:high", "worker[1]").await, whole);
+    assert_eq!(
+        refuses("double/unfenced:high", "").await,
+        format!("Ada=double/unfenced:high: {no}")
+    );
+
+    let session = bench.session().await;
+    let failed = bench
+        .turn(&session, "fail HarnessError Ada=double/m:high: no")
+        .await;
+    assert_eq!(why(failed).1, "worker=double/m:high: no");
+}
+
+/// REQ-HRNDRV-008: its driver is told that it keeps no memory of its own unless it is to, and how
+/// the fence of its turns is put up where that is pinned, as it is for a chat.
+#[tokio::test]
+async fn an_agent_is_opened_with_its_memory_off_and_its_fence_as_it_is_pinned() {
+    let bench = Bench::new();
+    let told = async |how: How| {
+        let agent = bench.harnesses().open("double/m", how).await.unwrap();
+        agent.open(bench.opening()).await.unwrap();
+        let one = |method: &str| bench.asked("double", method).pop().unwrap()["agent"].clone();
+        let of = |said: serde_json::Value| [said["memory"].clone(), said["fence_backend"].clone()];
+        assert_eq!(of(one("agent.check")), of(one("session.open")));
+        of(one("session.open"))
+    };
+    assert_eq!(told(How::default()).await, [json!(false), json!(null)]);
+    let pinned = How {
+        fence: "bwrap".into(),
+        memory: true,
+        ..How::default()
+    };
+    assert_eq!(told(pinned).await, [json!(true), json!("bwrap")]);
+    let wrong = How {
+        fence: "moat".into(),
+        ..How::default()
+    };
+    let agent = bench.harnesses().open("double/m", wrong).await;
+    let opened = match agent {
+        Ok(agent) => agent.open(bench.opening()).await.map(drop),
+        Err(why) => Err(why),
+    };
+    assert_eq!(opened.unwrap_err().message, "moat puts up no fence.");
+}
+
 /// An account is found by its name, and one nobody saved is not run as another.
 #[tokio::test]
 async fn an_agent_runs_as_its_account() {

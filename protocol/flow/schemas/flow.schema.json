@@ -131,7 +131,7 @@
                 "type": "string",
                 "minLength": 1
               },
-              "description": "A command run once in the flow's directory when it is installed."
+              "description": "A command run once in the flow's directory when it is installed, in the copy to be installed, which is moved into place after it: nothing it leaves may name the directory it ran in."
             }
           }
         }

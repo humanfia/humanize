@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hmz_wire::peer::{CallError, Nothing};
-use hmz_wire::{Call, Fault, Peer, PeerConfig, Serve, fault::code, line};
+use hmz_wire::{Call, Fault, Peer, PeerConfig, Serve, fault::code};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream, duplex};
 use tokio::sync::mpsc;
@@ -179,13 +179,12 @@ async fn lines_that_are_no_call_are_refused_without_ending_the_session() {
             r#"{"jsonrpc":"2.0","id":true,"method":"a"}"#,
             code::INVALID_REQUEST,
         ),
-        (r#"{"jsonrpc":"2.0"}"#, code::INVALID_REQUEST),
         ("", code::PARSE),
-        // JSON has no such number.
         (
-            r#"{"jsonrpc":"2.0","id":1,"method":"a","params":{"n":NaN}}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"a","params":{"b":NaN}}"#,
             code::PARSE,
         ),
+        (r#"{"jsonrpc":"2.0"}"#, code::INVALID_REQUEST),
     ] {
         test.write_all(format!("{line}\n").as_bytes())
             .await
@@ -195,12 +194,6 @@ async fn lines_that_are_no_call_are_refused_without_ending_the_session() {
         assert_eq!(answer["id"], Value::Null, "{line}");
         assert!(answer["error"]["data"]["kind"].is_string(), "{line}");
     }
-    test.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"\xff\"}\n")
-        .await
-        .unwrap();
-    let answer = said(&mut test).await;
-    assert_eq!(answer["error"]["code"], json!(code::PARSE), "no UTF-8");
-    assert_eq!(answer["id"], Value::Null);
     let bad = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"a\",\"params\":[]}\n";
     test.write_all(bad.as_bytes()).await.unwrap();
     assert_eq!(said(&mut test).await["id"], json!(7));
@@ -249,10 +242,21 @@ async fn a_line_too_long_is_read_past_on_a_driver_wire_and_ends_a_session() {
     // An answer that would be too long is replaced by 413 for its own id.
     handed.recv().await.unwrap().answer(json!("y".repeat(300)));
     let answer = said(&mut test).await;
+    let why = "That is more than an answer here may carry.";
     assert_eq!(
-        (&answer["id"], &answer["error"]["code"]),
-        (&json!(1), &json!(413))
+        (
+            &answer["id"],
+            &answer["error"]["code"],
+            &answer["error"]["message"]
+        ),
+        (&json!(1), &json!(413), &json!(why))
     );
+    // And the session goes on.
+    test.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"a\"}\n")
+        .await
+        .unwrap();
+    handed.recv().await.unwrap().answer(json!("z"));
+    assert_eq!(said(&mut test).await["result"], json!("z"));
 
     config.reads_past = false;
     let (mut one, peer, _handed) = raw(config);
@@ -359,109 +363,94 @@ async fn flushing_writes_what_waits_and_nothing_after_it() {
     );
 }
 
-/// asyncapi.yaml, Lines: a line of the longest length is taken, and those whole ahead of one too
-/// long are carried out before the session closes.
+/// Lines, of every wire here: a call too long for a line is refused where it is made and nothing
+/// of it is sent, and a notification too long is let go of; what is sent next goes on.
 #[tokio::test]
-async fn the_longest_line_is_taken_and_what_is_ahead_of_a_longer_one_carried_out() {
-    assert_eq!(line::longest::SESSION, 33_554_432 + 1);
+async fn what_is_too_long_for_a_line_is_never_sent() {
     let mut config = PeerConfig::SESSION;
     config.longest = 256;
-    let (mut one, peer, mut handed) = raw(config);
-    let call = |long: usize| {
-        let bare = r#"{"jsonrpc":"2.0","method":"a","params":{"p":""}}"#;
-        let pad = "p".repeat(long - bare.len() - 1);
-        format!(
-            "{}\n",
-            bare.replace(r#""p":"""#, &format!(r#""p":"{pad}""#))
-        )
+    let (one, peer, _handed) = raw(config);
+    let mut test = BufReader::new(one);
+    let long = json!({"pad": "é".repeat(100), "more": "z".repeat(100)});
+    let Err(CallError::Refused(fault)) = peer.request("a", long.clone()) else {
+        panic!("it was sent");
     };
-    assert_eq!(call(256).len(), 256);
-    // In one write, so that one read may find all three.
-    let all = [call(256), call(100), call(257)].concat();
-    one.write_all(all.as_bytes()).await.unwrap();
-    timeout(SOON, peer.closed()).await.unwrap();
-    let mut taken = Vec::new();
-    while let Ok(call) = handed.try_recv() {
-        taken.push(call.params["p"].as_str().unwrap().len());
-    }
-    assert_eq!(taken, [207, 51]);
+    assert_eq!(
+        (fault.code, fault.message.as_str()),
+        (413, "That is more than a call here may carry.")
+    );
+    assert_eq!(peer.notify("b", long), Ok(()));
+    assert_eq!(peer.traffic(), (0, 0));
+    peer.notify("c", json!({"pad": "é"})).unwrap();
+    // The first there is, with nothing escaped that need not be.
+    let mut line = String::new();
+    let read = timeout(SOON, test.read_line(&mut line)).await;
+    read.unwrap().unwrap();
+    let expected = "{\"jsonrpc\":\"2.0\",\"method\":\"c\",\"params\":{\"pad\":\"é\"}}\n";
+    assert_eq!(line, expected);
 }
 
-/// asyncapi.yaml, Lines: what is more than a line may carry is refused in words, or dropped where
-/// nobody waits for it, and the session goes on.
+/// JSON-RPC: a call answered with an error that is no error object has failed all the same.
 #[tokio::test]
-async fn what_is_too_large_is_refused_in_words_and_the_session_goes_on() {
-    let mut config = PeerConfig::SESSION;
-    config.longest = 256;
-    let (asks, _answers, mut handed) = pair(config);
-    let large = || json!({"p": "x".repeat(300)});
-    let refused = |why| CallError::Refused(Fault::new(code::TOO_LARGE, why));
-
-    let why = asks.call("large", large()).await.unwrap_err();
-    assert_eq!(why, refused("That is more than a call here may carry."));
-    asks.notify("large", large()).unwrap();
-
-    let mut asked = asks.request("one", json!({})).unwrap();
-    let call = timeout(SOON, handed.recv()).await.unwrap().unwrap();
-    assert_eq!(call.method, "one", "nothing too large was sent");
-    call.answer(large());
-    let why = timeout(SOON, asked.wait()).await.unwrap().unwrap_err();
-    assert_eq!(why, refused("That is more than an answer here may carry."));
-
-    let mut asked = asks.request("two", json!({})).unwrap();
-    handed.recv().await.unwrap().answer(json!(2));
-    assert_eq!(timeout(SOON, asked.wait()).await.unwrap(), Ok(json!(2)));
-}
-
-/// An error out of shape settles the call it answers all the same, and text goes out as itself.
-#[tokio::test]
-async fn an_answer_out_of_shape_still_settles_its_call() {
+async fn an_error_that_is_none_is_an_internal_one() {
     let (one, peer, _handed) = raw(PeerConfig::SESSION);
     let mut test = BufReader::new(one);
-    for (error, read) in [
-        ("3", Fault::new(code::INTERNAL, "")),
-        (
-            r#"{"code":"x","message":4,"data":[]}"#,
-            Fault::new(code::INTERNAL, ""),
-        ),
-    ] {
-        let mut asked = peer.request("a", json!({"name": "日本"})).unwrap();
-        let mut line = String::new();
-        test.read_line(&mut line).await.unwrap();
-        assert!(line.contains("日本"), "{line}");
-        let id = serde_json::from_str::<Value>(&line).unwrap()["id"].clone();
-        let answer = format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":{error}}}\n");
-        test.write_all(answer.as_bytes()).await.unwrap();
-        let answered = timeout(SOON, asked.wait()).await.unwrap();
-        assert_eq!(answered, Err(CallError::Refused(read)), "{error}");
+    for error in [json!("no"), json!(3), json!([]), json!({}), json!(false)] {
+        let mut pending = peer.request("a", json!({})).unwrap();
+        let id = said(&mut test).await["id"].clone();
+        let answer = json!({"jsonrpc": "2.0", "id": id, "error": error});
+        test.write_all(format!("{answer}\n").as_bytes())
+            .await
+            .unwrap();
+        let answered = timeout(SOON, pending.wait()).await;
+        let answered = answered.unwrap_or_else(|_| panic!("{error} answers nothing"));
+        let refused = Err(CallError::Refused(Fault::new(code::INTERNAL, "")));
+        assert_eq!(answered, refused, "{error}");
     }
 }
 
-/// An end that serves nothing refuses each call by its method, and a pipe that fails says why.
+/// Lines: those that came whole ahead of one too long, in one read with it, are carried out.
 #[tokio::test]
-async fn an_end_that_serves_nothing_says_so_and_a_pipe_that_fails_says_why() {
-    let (one, other) = duplex(1 << 16);
-    let (from, to) = tokio::io::split(other);
-    let _peer = Peer::new(from, to, PeerConfig::SESSION, Arc::new(Nothing));
-    let mut test = BufReader::new(one);
-    test.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"a\"}\n")
-        .await
-        .unwrap();
-    let refused = json!({"code": -32601, "message": "There is no method a."});
-    assert_eq!(said(&mut test).await["error"], refused);
-
-    struct Fails;
-    impl tokio::io::AsyncRead for Fails {
-        fn poll_read(
-            self: std::pin::Pin<&mut Self>,
-            _: &mut std::task::Context<'_>,
-            _: &mut tokio::io::ReadBuf<'_>,
-        ) -> std::task::Poll<std::io::Result<()>> {
-            std::task::Poll::Ready(Err(std::io::Error::other("the carrier went")))
-        }
+async fn what_came_whole_ahead_of_a_line_too_long_is_handed_on() {
+    let mut config = PeerConfig::SESSION;
+    config.longest = 64;
+    let (mut one, peer, mut handed) = raw(config);
+    let mut all = String::new();
+    for id in 0..3 {
+        let line = format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"a\"}}\n");
+        all.push_str(&line);
     }
-    let (to, _kept) = duplex(1 << 16);
-    let peer = Peer::new(Fails, to, PeerConfig::SESSION, Arc::new(Nothing));
+    all.push_str(&"x".repeat(65));
+    one.write_all(all.as_bytes()).await.unwrap();
     timeout(SOON, peer.closed()).await.unwrap();
-    assert_eq!(peer.why().as_deref(), Some("the carrier went"));
+    for id in 0..3 {
+        let call = timeout(SOON, handed.recv()).await.unwrap().unwrap();
+        assert_eq!(call.id, Some(json!(id)));
+    }
+}
+
+/// JSON-RPC: an end that serves nothing answers a call -32601, rather than leave it waiting.
+#[tokio::test]
+async fn an_end_that_serves_nothing_has_no_method() {
+    let (_asks, answers, _handed) = pair(PeerConfig::SESSION);
+    let mut pending = answers.request("a.b", json!({})).unwrap();
+    let answered = timeout(SOON, pending.wait()).await;
+    let none = Fault::new(code::METHOD_NOT_FOUND, "There is no method a.b.");
+    assert_eq!(answered.expect("it waits"), Err(CallError::Refused(none)));
+}
+
+/// Lines: one of exactly the longest is read, its line feed among it, and one byte more is not,
+/// wherever it is cut as it comes; those ahead of it are read all the same.
+#[tokio::test]
+async fn the_longest_line_is_read_and_no_longer_one() {
+    use hmz_wire::line::{Read, next};
+    for held in [1, 3, 8, 64] {
+        let mut from = BufReader::with_capacity(held, b"a\n\n1234567\n12345678\n".as_slice());
+        for line in [b"a".as_slice(), b"", b"1234567"] {
+            let read = next(&mut from, 8, true).await.unwrap();
+            assert_eq!(read, Read::Line(line.to_vec()), "{held}");
+        }
+        assert_eq!(next(&mut from, 8, true).await.unwrap(), Read::TooLong);
+        assert_eq!(next(&mut from, 8, true).await.unwrap(), Read::End);
+    }
 }

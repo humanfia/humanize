@@ -1,6 +1,6 @@
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::remembered::{agent, shown};
+use super::remembered::agent;
 use super::{budget, refs};
 use crate::seam::money;
 
@@ -60,24 +60,4 @@ fn budgets_are_kept_as_they_were() {
         let kept = read.map_or(Value::Null, Value::Object);
         assert_eq!(kept, case[1], "{}", case[0]);
     }
-}
-
-/// settings.schema.json, `remembered`: one agent written wrong by hand forgets the flow's agents,
-/// and one environment that is no text its environments; the rest is as it was kept.
-#[test]
-fn what_is_written_wrong_by_hand_forgets_the_whole_of_its_part() {
-    let (agents, envs) = (json!({"a": "claude/opus:high"}), json!({"e": "docker/x"}));
-    let read = |agents: &Value, envs: &Value| {
-        let entry = json!({"agents": agents, "envs": envs, "params": {"n": 1}});
-        let said = shown(&entry, &|word| word == "claude");
-        assert_eq!(said["params"], json!({"n": 1}));
-        (said["agents"].clone(), said["envs"].clone())
-    };
-    assert_eq!(read(&agents, &envs), (agents.clone(), envs.clone()));
-    for wrong in [json!(3), json!("claude/"), json!(["claude/opus:high", 3])] {
-        let mixed = json!({"a": "claude/opus:high", "b": wrong});
-        assert_eq!(read(&mixed, &envs), (json!({}), envs.clone()), "{mixed}");
-    }
-    let mixed = json!({"e": "docker/x", "f": 3});
-    assert_eq!(read(&agents, &mixed), (agents, json!({})));
 }

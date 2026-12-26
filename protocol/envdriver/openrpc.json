@@ -178,7 +178,7 @@
     {
       "name": "env.open",
       "summary": "Bring up the machine of one role, or answer the one already up under request.name.",
-      "description": "Idempotent by request.name within one process. Runs as long as the platform takes, a job queue included, and reports lines by env.progress until it answers. Once it has read a cancel it answers no sandbox, but Cancelled once the machine is down, one the driver brings up regardless being closed; the same request.name may be asked for again after that answer.",
+      "description": "Idempotent by request.name within one process. Runs as long as the platform takes, a job queue included, and reports lines by env.progress until it answers. Once it has read a cancel it answers no sandbox, but Cancelled once the machine is down or its platform has refused to remove it, one the driver brings up regardless being closed; the same request.name may be asked for again after that answer.",
       "paramStructure": "by-name",
       "params": [
         {

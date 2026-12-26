@@ -1,17 +1,18 @@
-//! Tests of what is not carried out: the calls of a session closed as it is admitted, and one given
-//! up before its turn came; and of what is answered all the same: a call that broke off, and a
-//! client that fell behind.
+//! Tests of what is not carried out: the calls of a session closed as it is admitted, one given
+//! up before its turn came and one that fails as nobody foresaw; and of a session that is behind.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use hmz_wire::{Call, Peer, PeerConfig, Serve};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
-use super::{Carried, Served, Session, Sessions, lock};
-use crate::api::{Answering, Ask, DaemonApp, Handler};
+use super::{Carried, Session, Sessions, lock};
+use crate::api::{Answering, Ask, DaemonApp, Handler, served};
 use crate::places::Places;
-use crate::rpc::RpcError;
+use crate::rpc::catalog;
 use crate::store::secrets::Secrets;
 
 struct Daemon {
@@ -125,149 +126,198 @@ async fn req_daemon_022_a_call_waiting_its_turn_is_given_up() {
     assert!(tokio::time::timeout(quiet, reads).await.is_err(), "{more}");
 }
 
-/// REQ-DAEMON-022: what asks an epic's environments, or asks aside, waits for no other call of its
-/// `sub`.
-#[tokio::test]
-async fn req_daemon_022_some_calls_of_a_sub_wait_for_no_other() {
-    let daemon = Daemon::new();
-    let (session, client) = daemon.admits("", || ()).await;
-    let mut client = BufReader::new(client);
+/// The next message a client is sent.
+async fn hears(client: &mut BufReader<DuplexStream>) -> Value {
     let mut said = String::new();
-    for _ in 0..2 {
-        client.read_line(&mut said).await.unwrap();
-    }
-    let session = session.unwrap();
-    let _before = session.lanes.enter("s");
-    for (id, method, params) in [
-        (3, "epic.status", json!({"sub": "s"})),
-        (4, "epic.aside", json!({"sub": "s"})),
-        (5, "env.list", json!({"sub": "s", "env": "e", "path": "."})),
-    ] {
-        let call = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        let line = format!("{call}\n");
-        client.write_all(line.as_bytes()).await.unwrap();
-    }
-    let mut answered = Vec::new();
-    for _ in 0..2 {
-        said.clear();
-        let reads = client.read_line(&mut said);
-        let read = tokio::time::timeout(std::time::Duration::from_secs(5), reads).await;
-        assert!(read.is_ok(), "it waited for its turn");
-        let said: Value = serde_json::from_str(&said).unwrap();
-        assert_eq!(said["error"]["code"], json!(410), "{said}");
-        answered.push(said["id"].as_i64().unwrap());
-    }
-    answered.sort_unstable();
-    assert_eq!(answered, [4, 5]);
+    let reads = client.read_line(&mut said);
+    let read = tokio::time::timeout(Duration::from_secs(20), reads).await;
+    read.expect("nothing is said").unwrap();
+    serde_json::from_str(&said).unwrap()
 }
 
-/// Hands every call on to the test.
-struct Handed(tokio::sync::mpsc::UnboundedSender<Call>);
-
-impl Serve for Handed {
-    fn serve(&self, call: Call) {
-        let _ = self.0.send(call);
-    }
+async fn says(client: &mut BufReader<DuplexStream>, id: u64, method: &str, params: Value) {
+    let call = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+    let line = format!("{call}\n");
+    client.write_all(line.as_bytes()).await.unwrap();
 }
 
-/// REQ-DAEMON-003: a write that breaks off is answered -32603, and a repeat of it as it was, with
-/// nothing carried out; so is one that was refused, with all the refusal said.
+/// asyncapi.yaml, JSON-RPC: a question on the side and what is asked of an environment wait for
+/// no other call naming their `sub`.
 #[tokio::test]
-async fn req_daemon_003_a_write_that_breaks_off_is_answered_and_kept() {
-    fn breaks(_: Ask) -> Answering {
-        Box::pin(async { panic!("nobody anticipated this") })
-    }
-    fn refuses(_: Ask) -> Answering {
-        let why = RpcError::with_data(409, "not now", json!({"why": "busy"}));
-        Box::pin(async { Err(why) })
-    }
-    fn carries_out(_: Ask) -> Answering {
-        Box::pin(async { Ok(json!("again")) })
-    }
-    let daemon = Daemon::new();
-    let (session, _client) = daemon.admits("", || ()).await;
-    let session = session.unwrap();
-    let (near, far) = tokio::io::duplex(1 << 16);
-    let (calls, mut handed) = tokio::sync::mpsc::unbounded_channel();
-    let (from, to) = tokio::io::split(near);
-    let _serves = Peer::new(from, to, PeerConfig::SESSION, Arc::new(Handed(calls)));
-    let (from, to) = tokio::io::split(far);
-    let nothing = Arc::new(hmz_wire::peer::Nothing);
-    let asks = Peer::new(from, to, PeerConfig::SESSION, nothing);
-    let mut answered = async |key: &str, does: Handler| {
-        let said = json!({"name": "made", "idem": key});
-        let mut asked = asks.request("secrets.generate", said).unwrap();
-        let call = handed.recv().await.unwrap();
-        session.answers(daemon.app.clone(), does, call).await;
-        asked.wait().await
-    };
-    let broke = hmz_wire::Fault::new(
-        -32603,
-        "Something went wrong here: the daemon could not carry it out",
-    );
-    let broke = Err(hmz_wire::peer::CallError::Refused(broke));
-    assert_eq!(answered("one", breaks).await, broke);
-    assert_eq!(answered("one", carries_out).await, broke);
-    let refused = answered("two", refuses).await;
-    match &refused {
-        Err(hmz_wire::peer::CallError::Refused(why)) => {
-            assert_eq!((why.code, &*why.message), (409, "not now"));
-            assert_eq!(why.data, Some(json!({"why": "busy"})));
-        }
-        said => panic!("it is refused, not {said:?}"),
-    }
-    assert_eq!(answered("two", carries_out).await, refused);
-    assert_eq!(answered("three", carries_out).await, Ok(json!("again")));
-}
-
-/// asyncapi.yaml, `epic.event` and `notices.event`: a client too far behind is told that each of
-/// its subscriptions ended, and told so again where that was dropped as it fell behind once more.
-#[tokio::test]
-async fn a_client_that_fell_behind_hears_that_its_subscriptions_ended() {
+async fn what_is_asked_beside_a_run_waits_for_no_other_call() {
     let daemon = Daemon::new();
     let (session, client) = daemon.admits("", || ()).await;
     let mut client = BufReader::new(client);
-    let mut line = String::new();
     for _ in 0..2 {
-        client.read_line(&mut line).await.unwrap();
+        hears(&mut client).await;
     }
     let session = session.unwrap();
-    let peer = session.peer().unwrap().clone();
-    let serves = Served(session.clone());
-    let told = |method: &str, params: Value| json!({"method": method, "params": params});
-    let ended = |sub: &str| {
-        let gone = json!({"type": "gone", "why": "the host went away"});
-        told("epic.event", json!({"sub": sub, "message": gone}))
+    let before = session.lanes.enter("s");
+    let mut asked = 0;
+    for (name, method) in &catalog().methods {
+        if name != "epic.aside" && !name.starts_with("env.") {
+            continue;
+        }
+        let needed = method.params.iter().filter(|one| one.required);
+        let given = needed.map(|one| {
+            let value = match one.types.first().map(String::as_str) {
+                _ if one.name == "sub" => json!("s"),
+                Some("integer") => json!(1),
+                Some("array") => json!(["x"]),
+                _ => json!("x"),
+            };
+            (one.name.clone(), value)
+        });
+        says(&mut client, 3, name, given.collect()).await;
+        let said = hears(&mut client).await;
+        assert_eq!(said["error"]["code"], 410, "{name}: {said}");
+        asked += 1;
+    }
+    assert_eq!(asked, 25);
+    session.lanes.leave(before);
+}
+
+/// Carries out each call of a session as [`Session::answers`] does, but for `secrets.generate`,
+/// which breaks.
+struct Breaks {
+    app: Arc<DaemonApp>,
+    session: Arc<Session>,
+}
+
+static BROKE: AtomicUsize = AtomicUsize::new(0);
+
+fn breaks(_: Ask) -> Answering {
+    Box::pin(async {
+        let broke = BROKE.fetch_add(1, Ordering::Relaxed);
+        assert_eq!(broke, usize::MAX, "nobody foresaw this");
+        Ok(json!({}))
+    })
+}
+
+impl Serve for Breaks {
+    fn serve(&self, call: Call) {
+        let (app, session) = (self.app.clone(), self.session.clone());
+        let does: Handler = match call.method.as_str() {
+            "secrets.generate" => breaks,
+            method => served()[method],
+        };
+        tokio::spawn(async move { session.answers(app, does, call).await });
+    }
+}
+
+/// REQ-DAEMON-003; asyncapi.yaml, JSON-RPC: a call that breaks as it is carried out is answered
+/// -32603, a repeat of it the same with nothing carried out again, and its session goes on.
+#[tokio::test]
+async fn req_daemon_003_a_call_that_breaks_is_answered_and_its_session_goes_on() {
+    let daemon = Daemon::new();
+    let (session, _admitted) = daemon.admits("", || ()).await;
+    let serve = Breaks {
+        app: daemon.app.clone(),
+        session: session.unwrap(),
     };
-    let live = json!({"sub": "s2", "message": {"type": "live"}});
-    let live = told("epic.event", live);
-    let notice = told("notices.event", json!({"sub": "s3", "notice": {"n": 1}}));
-    let behind = |dropped: &[&Value]| {
-        let dropped = dropped.iter().map(|one| one.to_string().into_bytes());
-        serves.behind(&peer, dropped.collect());
-    };
-    let mut hears = async |all: &[&Value]| {
-        for one in all {
-            line.clear();
-            let reads = client.read_line(&mut line);
-            let read = tokio::time::timeout(std::time::Duration::from_secs(5), reads).await;
-            assert!(read.is_ok(), "{one} is not said");
-            let mut said: Value = serde_json::from_str(&line).unwrap();
-            said.as_object_mut().unwrap().remove("jsonrpc");
-            assert_eq!(said, **one);
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let (from, to) = tokio::io::split(theirs);
+    let _peer = Peer::new(from, to, PeerConfig::SESSION, Arc::new(serve));
+    let mut client = BufReader::new(ours);
+    let made = json!({"name": "phone", "idem": "k"});
+    let mut said = Vec::new();
+    for id in 1..=2 {
+        says(&mut client, id, "secrets.generate", made.clone()).await;
+        said.push(hears(&mut client).await["error"].clone());
+    }
+    assert_eq!(said[0]["code"], -32603, "{said:?}");
+    assert_eq!(said[0], said[1]);
+    assert_eq!(BROKE.load(Ordering::Relaxed), 1);
+    says(&mut client, 3, "hosts.list", json!({})).await;
+    let said = hears(&mut client).await;
+    assert_eq!(said["id"], 3, "{said}");
+    assert!(said.get("result").is_some(), "{said}");
+}
+
+/// REQ-DAEMON-020; asyncapi.yaml, `NoticesEvent`: a client that reads too little loses its
+/// subscriptions to notices, is told so of each, and may subscribe again.
+#[tokio::test]
+async fn req_daemon_020_a_client_too_far_behind_is_told_no_more_notices() {
+    let daemon = Daemon::new();
+    let (session, client) = daemon.admits("", || ()).await;
+    let session = session.unwrap();
+    let mut client = BufReader::new(client);
+    for _ in 0..2 {
+        hears(&mut client).await;
+    }
+    says(&mut client, 3, "notices.subscribe", json!({})).await;
+    let sub = hears(&mut client).await["result"]["sub"].clone();
+    assert!(sub.is_string());
+    let much = "x".repeat(1 << 20);
+    for _ in 0..70 {
+        session.tell("epic.event", json!({"pad": much}));
+    }
+    let told = loop {
+        let said = hears(&mut client).await;
+        if said["method"] == "notices.event" {
+            break said["params"].clone();
         }
     };
-    let subscribed = Arc::new(tokio::sync::Notify::new());
-    lock(&session.notices).insert("s3".to_owned(), subscribed);
-    behind(&[&ended("s1"), &live, &notice]);
-    let over = json!({"sub": "s3", "gone": "too far behind; subscribe again"});
-    let over = told("notices.event", over);
-    hears(&[&ended("s1"), &over]).await;
-    assert!(lock(&session.notices).is_empty());
+    let why = "too far behind; subscribe again";
+    assert_eq!(told, json!({"sub": sub, "gone": why}));
+    says(&mut client, 4, "notices.unsubscribe", json!({"sub": sub})).await;
+    assert_eq!(hears(&mut client).await["error"]["code"], 410);
+    says(&mut client, 5, "notices.subscribe", json!({})).await;
+    assert!(hears(&mut client).await["result"]["sub"].is_string());
+}
+
+/// REQ-DAEMON-020; asyncapi.yaml, `NoticesEvent` and `EpicEvent`: what ended a subscription is
+/// still told where the client falls behind once more before it read that, beside what this ends.
+#[tokio::test]
+async fn req_daemon_020_a_client_behind_twice_is_told_of_every_end() {
+    let daemon = Daemon::new();
+    let (session, client) = daemon.admits("", || ()).await;
+    let session = session.unwrap();
+    let mut client = BufReader::new(client);
     for _ in 0..2 {
-        behind(&[&over, &ended("s1"), &live]);
-        hears(&[&over, &ended("s1")]).await;
+        hears(&mut client).await;
     }
-    session.tell("last", json!({}));
-    hears(&[&told("last", json!({}))]).await;
+    let until = async |holds: bool| {
+        let waits = async {
+            while lock(&session.notices).is_empty() == holds {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let waited = tokio::time::timeout(Duration::from_secs(20), waits).await;
+        waited.expect("nothing came of it");
+    };
+    let falls = || {
+        let much = "x".repeat(1 << 20);
+        for _ in 0..70 {
+            session.tell("epic.event", json!({"pad": much}));
+        }
+    };
+    says(&mut client, 3, "notices.subscribe", json!({})).await;
+    until(true).await;
+    falls();
+    until(false).await;
+    let gone = json!({"type": "gone", "seq": 1, "why": "over"});
+    session.tell("epic.event", json!({"sub": "e", "message": gone}));
+    says(&mut client, 4, "notices.subscribe", json!({})).await;
+    until(true).await;
+    falls();
+    until(false).await;
+    says(&mut client, 5, "hosts.list", json!({})).await;
+
+    let (mut subs, mut ended) = (Vec::new(), Vec::new());
+    loop {
+        let said = hears(&mut client).await;
+        let params = &said["params"];
+        if said["id"] == 5 {
+            break;
+        } else if said["id"].is_number() {
+            subs.push(said["result"]["sub"].clone());
+        } else if params.get("gone").is_some() || params["message"]["type"] == "gone" {
+            ended.push(params["sub"].clone());
+        }
+    }
+    let [first, second] = &subs[..] else {
+        panic!("{subs:?}");
+    };
+    assert_eq!(ended, [first.clone(), json!("e"), second.clone()]);
 }

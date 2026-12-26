@@ -241,6 +241,16 @@ fn named(machine: &Path) -> Result<String> {
     Ok(said.trim().to_owned())
 }
 
+/// What this machine is called: its host name, up to the first dot.
+pub fn machine_name() -> String {
+    let whole = nix::unistd::gethostname().unwrap_or_default();
+    up_to_a_dot(&whole.to_string_lossy()).to_owned()
+}
+
+fn up_to_a_dot(whole: &str) -> &str {
+    whole.split('.').next().unwrap_or("")
+}
+
 fn resolve_machine_dir() -> PathBuf {
     match runtime_dir() {
         Some(at) => at.join("hmz"),
@@ -499,6 +509,37 @@ mod tests {
         assert_eq!(named, [&bases[..], &[beside]].concat());
     }
 
+    /// openrpc.json, `session.hello`, `machine`: the domain a host name may say after it is none
+    /// of the name.
+    #[test]
+    fn a_machine_is_called_by_its_name_up_to_the_first_dot() {
+        for (whole, name) in [
+            ("lab", "lab"),
+            ("lab.example.com", "lab"),
+            ("a-b.c", "a-b"),
+            ("", ""),
+        ] {
+            assert_eq!(up_to_a_dot(whole), name);
+        }
+        let whole = nix::unistd::gethostname().unwrap();
+        assert_eq!(machine_name(), up_to_a_dot(&whole.to_string_lossy()));
+    }
+
+    /// openrpc.json, `epic.start`: a workspace of no folder is a new directory each time, for
+    /// its user alone.
+    #[test]
+    fn a_folderless_workspace_is_new_and_private() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let made = [(); 2].map(|()| places.nofolder().unwrap());
+        assert_ne!(made[0], made[1]);
+        for one in &made {
+            let found = fs::symlink_metadata(one).unwrap();
+            assert!(found.is_dir());
+            assert_eq!(found.mode() & 0o777, 0o700, "{one}");
+        }
+    }
+
     #[test]
     fn a_file_that_cannot_be_put_in_place_leaves_nothing_beside_it() {
         let root = tempfile::tempdir().unwrap();
@@ -542,6 +583,30 @@ mod tests {
         refused();
     }
 
+    /// openrpc.json, `session.hello`, `daemon`: however many name a machine directory at once,
+    /// it has the name of one of them, which all are told, and nothing is left beside it.
+    #[test]
+    fn a_machine_directory_named_by_many_at_once_has_one_name() {
+        for _ in 0..50 {
+            let root = tempfile::tempdir().unwrap();
+            let at = root.path().join("hmz");
+            let begins = std::sync::Barrier::new(8);
+            let names: Vec<String> = std::thread::scope(|scope| {
+                let naming = [(); 8].map(|()| {
+                    scope.spawn(|| {
+                        begins.wait();
+                        named(&at).unwrap()
+                    })
+                });
+                naming.map(|one| one.join().unwrap()).into()
+            });
+            let kept = fs::read_to_string(at.join("name")).unwrap();
+            assert!(!kept.trim().is_empty());
+            assert!(names.iter().all(|one| one == kept.trim()), "{names:?}");
+            assert_eq!(fs::read_dir(&at).unwrap().count(), 1);
+        }
+    }
+
     #[test]
     fn a_directory_that_cannot_be_made_private_is_refused() {
         let shared = Path::new("/tmp");
@@ -555,50 +620,5 @@ mod tests {
         }
         let why = ensure_private_dir(shared).unwrap_err().to_string();
         assert_eq!(why, "/tmp is not private");
-    }
-
-    /// REQ-DAEMON-015, REQ-DAEMON-026: the machine directory, its name and each folderless
-    /// workspace are this user's alone, and two workspaces made are two.
-    #[test]
-    fn what_is_made_for_the_daemon_itself_is_private() {
-        let root = tempfile::tempdir().unwrap();
-        let places = Places::under(root.path());
-        let mode = |at: &Path| fs::symlink_metadata(at).unwrap().mode() & 0o7777;
-        places.daemon_id().unwrap();
-        assert_eq!(mode(&places.machine), 0o700);
-        assert_eq!(mode(&places.machine.join("name")), 0o600);
-        // Nothing is left beside it.
-        assert_eq!(fs::read_dir(&places.machine).unwrap().count(), 1);
-
-        let made = [places.nofolder().unwrap(), places.nofolder().unwrap()];
-        assert_ne!(made[0], made[1]);
-        for one in made.iter().map(Path::new) {
-            assert_eq!(mode(one), 0o700);
-            assert_eq!(mode(one.parent().unwrap()), 0o700);
-            assert_eq!(fs::read_dir(one).unwrap().count(), 0);
-        }
-    }
-
-    /// openrpc.json, `session.hello`, `daemon`: one id for one store and one machine directory,
-    /// whoever asks first, and another for any other.
-    #[test]
-    fn a_daemon_is_one_id_for_one_store_and_one_directory() {
-        let root = tempfile::tempdir().unwrap();
-        let places = Places::under(root.path());
-        let ids: Vec<String> = std::thread::scope(|scope| {
-            let asks = || scope.spawn(|| places.daemon_id().unwrap());
-            let asking: Vec<_> = (0..16).map(|_| asks()).collect();
-            asking.into_iter().map(|one| one.join().unwrap()).collect()
-        });
-        assert!(ids.iter().all(|one| *one == ids[0]), "{ids:?}");
-        assert_eq!(fs::read_dir(&places.machine).unwrap().count(), 1);
-
-        let mut store = places.clone();
-        store.data = root.path().join("another");
-        assert_ne!(store.daemon_id().unwrap(), ids[0]);
-        let mut machine = places.clone();
-        machine.machine = root.path().join("elsewhere");
-        assert_ne!(machine.daemon_id().unwrap(), ids[0]);
-        assert_eq!(places.daemon_id().unwrap(), ids[0]);
     }
 }

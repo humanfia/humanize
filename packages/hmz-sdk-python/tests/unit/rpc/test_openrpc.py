@@ -16,7 +16,7 @@ from jsonschema import Draft7Validator, ValidationError
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT7
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[5]
 DOCUMENT = ROOT / "protocol" / "daemon" / "openrpc.json"
 META = Path(__file__).with_name("openrpc-meta-schema.json")
 SCHEMA_META = Path(__file__).with_name("json-schema-meta-schema.json")

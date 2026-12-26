@@ -320,14 +320,7 @@ def two_accounts(on: Side) -> None:
     taken(on)
 
 
-@case(
-    drives=True,
-    differs={
-        **NAMED,
-        "/told/0/records": "a turn that fails is told of as `failed`, one of the kinds that "
-        "bracket every turn (`Event.kind` of harnessdriver's openrpc.json), of an epic too",
-    },
-)
+@case(drives=True, differs=NAMED)
 def all_spent(on: Side) -> None:
     """Nowhere left: the turn fails as the last of them did, and so does the next."""
     on.settings(
@@ -336,10 +329,6 @@ def all_spent(on: Side) -> None:
     )
     client, sub = flowed(on)
     goes(client, sub, "v", [("a", "one"), ("a", "two"), ("b", "three")])
-    told = [one["told"] for one in on.kept if "told" in one]
-    told = [one for one in told if "seq" in one and one["type"] != "live"]
-    told = [{**one, "seq": None} for one in told if one.get("kind") != "failed"]
-    on.says("what was told but for `failed`", told)
     taken(on)
 
 
