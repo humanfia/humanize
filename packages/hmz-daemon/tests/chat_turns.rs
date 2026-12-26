@@ -4,6 +4,9 @@
 mod chatting;
 mod common;
 
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+
 use serde_json::{Value, json};
 
 use chatting::{Chat, Home, refused};
@@ -195,6 +198,33 @@ fn req_daemon_001_a_conversation_that_cannot_go_where_a_chat_does_is_a_new_one()
     assert_eq!(chat.answered("where"), said);
     assert_eq!(chat.answered("recall"), "where");
     assert_eq!(home.get(&chat.chat)["env"], json!(env));
+}
+
+/// REQ-DAEMON-016: a chat set to what its record cannot say is refused so, 409, and set to it again
+/// once its record can be written is written of: it is carried on held to it.
+#[test]
+fn req_daemon_016_what_a_record_could_not_say_it_says_once_it_can() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let record = home.record(&chat.chat).join("chat.jsonl");
+    let mode = |mode| std::fs::set_permissions(&record, Permissions::from_mode(mode)).unwrap();
+    mode(0o444);
+    let why = format!("[Errno 13] Permission denied: '{}'", record.display());
+    let sets = |chat: &mut Chat| chat.calls("chat.set", json!({"permission": "read-only"}));
+    for _ in 0..2 {
+        assert_eq!(refused(&sets(&mut chat)), (409, why.clone()));
+    }
+    mode(0o644);
+    assert!(of(&home, &chat.chat, "set").is_empty());
+    for _ in 0..2 {
+        assert_eq!(sets(&mut chat)["result"], json!({}));
+    }
+    chat.ends();
+    let set = of(&home, &chat.chat, "set");
+    assert_eq!(set.len(), 1, "{set:?}");
+    assert_eq!(set[0]["permission"], json!("read-only"));
+    assert_eq!(home.get(&chat.chat)["permission"], json!("read-only"));
 }
 
 /// REQ-DAEMON-016: a chat set to the permission it has is changed in nothing: its record says no
