@@ -19,14 +19,20 @@ use crate::seam::reach::{Agents, Driving, Envs as OpensEnvs, Need};
 use crate::seam::record::{ChatBegins, EpicBegins, Record, Records};
 use crate::session::lock;
 
-/// Opens the one agent it holds, and remembers what each session of it was opened with.
-pub struct Opens(pub Arc<FakeAgent>, pub Arc<Mutex<Vec<Opening>>>);
+/// Opens the one agent it holds, and remembers what each session of it was opened with, and how
+/// it was to be driven.
+pub struct Opens(
+    pub Arc<FakeAgent>,
+    pub Arc<Mutex<Vec<Opening>>>,
+    pub Arc<Mutex<Vec<Driving>>>,
+);
 
 struct Opener(Arc<FakeAgent>, Arc<Mutex<Vec<Opening>>>);
 
 #[async_trait]
 impl Agents for Opens {
-    async fn open(&self, _: &str, _: Driving) -> Result<Arc<dyn AgentDriver>, Failure> {
+    async fn open(&self, _: &str, driven: Driving) -> Result<Arc<dyn AgentDriver>, Failure> {
+        lock(&self.2).push(driven);
         Ok(Arc::new(Opener(self.0.clone(), self.1.clone())))
     }
 }

@@ -171,10 +171,10 @@ impl Epic {
         installed: Installed,
         person: Arc<dyn Outworlder>,
     ) -> Arc<Self> {
-        let strict = if launch.strictly_capped {
-            Counting::Exact
-        } else {
-            Counting::Unknown
+        let strict = match (launch.strictly_capped, launch.admitted.accounted) {
+            (false, _) => Counting::Unknown,
+            (true, true) => Counting::Accounted,
+            (true, false) => Counting::Exact,
         };
         let journaled = AtomicU64::new(loaded.past.as_ref().map_or(0, Past::last));
         Arc::new_cyclic(|me| Self {

@@ -237,3 +237,28 @@ async fn what_went_wrong_here_is_no_refusal() {
     let why = why.unwrap_err();
     assert_eq!((why.kind.as_str(), why.code), ("InternalError", None));
 }
+
+/// A worker signalled after a stop, or one that ends without a word, is no failure of its flow.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_lost_once_it_was_told_to_stop_ends_the_run_as_stopped() {
+    for stopped in [true, false] {
+        let bench = Bench::new(json!({}));
+        let running = bench.loads().await.unwrap();
+        let stops = running.clone();
+        let worker = &bench;
+        let ran = bench.drives(running, Wire::default(), |wire: Wire| async move {
+            if stopped {
+                stops.stop();
+                wire.takes("rpc.cancel").await;
+            }
+            // SAFETY: a plain system call on a process this test started.
+            unsafe { libc::kill(worker.worker(), libc::SIGTERM) };
+            std::future::pending().await
+        });
+        let ran = ran.await;
+        assert_eq!(ran.is_ok(), stopped, "{ran:?}");
+        let ended = bench.record().ended();
+        let lost = Ending::Failed("FlowRuntimeError".into());
+        assert_eq!(ended, Some(if stopped { Ending::Stopped } else { lost }));
+    }
+}

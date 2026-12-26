@@ -92,9 +92,6 @@ async fn what_is_handed_out_is_answered_once() {
     let bench = Bench::new(json!({}));
     let ran = bench.runs(|wire: Wire| async move {
         let mut line = wire.connects(None).await;
-        let twice = json!({"protocol": "1", "wait": 0});
-        let why = line.asks("t", "worker.take", twice).await.unwrap_err();
-        assert_eq!((why.code, why.kind()), (-32600, "InvalidRequest"));
         let longest = json!({"protocol": "1", "wait": 61});
         let why = line.asks("u", "worker.take", longest).await.unwrap_err();
         assert_eq!(why.kind(), "InvalidParams");
@@ -112,6 +109,34 @@ async fn what_is_handed_out_is_answered_once() {
         Ok(json!({"value": [1, 2]}))
     });
     assert_eq!(ran.await.unwrap(), done(json!([1, 2])));
+}
+
+/// REQ-FLOW-015: one `worker.take` at a time. Not over a socket, where nothing says when the
+/// first is under way.
+#[tokio::test]
+async fn a_second_take_is_refused_while_one_waits() {
+    let talk = crate::flow::talk::Talk::new();
+    let takes = async |id: &str, wait: u64| {
+        let line = json!({
+            "jsonrpc": "2.0", "id": id, "method": "worker.take",
+            "params": {"protocol": "1", "wait": wait},
+        });
+        let speaker = crate::flow::talk::Speaker::default();
+        let said = talk
+            .answer(line.to_string().as_bytes(), &speaker, &Nobody)
+            .await;
+        serde_json::from_slice::<Value>(&said.unwrap()).unwrap()
+    };
+    let said = tokio::select! {
+        biased;
+        _ = takes("first", 60) => panic!("there is nothing to take"),
+        said = takes("second", 0) => said,
+    };
+    let why = &said["error"];
+    assert_eq!(
+        (&why["code"], &why["data"]["kind"]),
+        (&json!(-32600), &json!("InvalidRequest"))
+    );
 }
 
 /// REQ-FLOW-018, INV-FLOW-006, INV-FLOW-009.

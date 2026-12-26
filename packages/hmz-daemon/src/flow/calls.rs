@@ -29,10 +29,16 @@ fn lost(canonical: &str, why: impl std::fmt::Display) -> Failure {
 }
 
 /// Does what waits on a disk where nothing else waits for it.
-async fn away<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Failure> {
+pub async fn away<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Failure> {
     let done = tokio::task::spawn_blocking(work).await;
     done.map_err(|why| failure(ErrorKind::InternalError, why.to_string()))
 }
+
+/// How deep a value kept may be nested: within the line that holds it, no deeper than whoever
+/// picks the epic up reads.
+const DEEPEST: usize = crate::epic::DEEPEST - 1;
 
 impl Epic {
     pub async fn ends(&self, said: &CallEndParams) -> Result<(), Failure> {
@@ -156,6 +162,13 @@ impl Epic {
             let value = value.replace(['\n', '\r'], " ");
             scan::is_json(&value).then_some(value)
         });
+        if let Some(Some(value)) = &value
+            && scan::depth(value) > DEEPEST
+        {
+            // Kept, it would keep every later run from going on from this one.
+            let why = format!("the value of {key:?} is nested deeper than {DEEPEST}");
+            return Err(lost(canonical, why));
+        }
         let value = match value {
             Some(None) => return Err(lost(canonical, format!("the value of {key:?} is no JSON"))),
             Some(value) => value,
