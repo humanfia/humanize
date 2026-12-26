@@ -43,7 +43,7 @@ def test_a_task_has_a_runtime_directory_of_its_own(tmp_path: Path) -> None:
     ran = _runs("__test/runtime", tmp_path / "shared")
     modes, at = ran.stdout.split()
     assert modes == "700"
-    assert at.startswith("/tmp/r.")
+    assert Path(at).parent == Path.home() / ".cache"
     assert not Path(at).exists()
 
 

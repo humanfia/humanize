@@ -205,15 +205,10 @@ impl Drop for IsolatedEnv {
                 ends_recorded(pid as i32, recorded);
             }
         }
-        // So do the anchors, which stay ten minutes for whoever may ask for them next.
-        for name in ["coganchor.sock", "cog.sock"] {
-            let there = listener(&self.runtime.join("hmz").join(name));
-            // One this process serves in the place of an anchor is no anchor.
-            if let Some(pid) = there.filter(|pid| *pid != std::process::id()) {
-                let pid = nix::unistd::Pid::from_raw(pid as i32);
-                let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
-            }
-        }
+        // So do the anchors, which stay ten minutes for whoever asks next. One that is just starting
+        // as its home goes has neither a runtime directory nor a temporary one any more: it makes
+        // the `/tmp/hmz-<uid>` of the machine, which has every fence on it refused.
+        processes::ends_those_of(&self.tmp.path().to_string_lossy());
     }
 }
 

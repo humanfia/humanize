@@ -498,9 +498,11 @@ watched_task() {
     *) dispatch_task "$1"; return ;;
   esac
   log="$(mktemp "${RUNNER_TEMP:-/tmp}/shared-directory.XXXXXX")"
-  # Short, for the sockets in it. It is not taken away: what a test left running would make the
+  # Short, for the sockets in it, and not in /tmp, which a fence that keeps a machine directory out
+  # could not write then. It is left there where it was used: what a test left running would make the
   # shared one as soon as its own is gone.
-  XDG_RUNTIME_DIR="$(mktemp -d /tmp/r.XXXXXX)"
+  mkdir -p "$HOME/.cache"
+  XDG_RUNTIME_DIR="$(mktemp -d "$HOME/.cache/r.XXXXXX")"
   export XDG_RUNTIME_DIR
   [[ ! -e "$shared" ]] || was=1
   python3 "$PWD/.github/scripts/shared_directory.py" "$log" "$shared" &
