@@ -192,7 +192,7 @@ mod tests {
         let places = Places::under(root.path());
         let at = places.data.join("harnessdrivers/dsh");
         std::fs::create_dir_all(&at).unwrap();
-        let manifest = "format = \"1\"\ntype = \"harness-driver\"\nid = \"dsh\"\n\
+        let manifest = "format = \"1\"\ntype = \"harness-driver\"\nid = \"dsh\"\nname = \"dsh\"\n\
                         [exec]\ncommand = [\"false\"]\n[driver]\n";
         std::fs::write(at.join("hmz.toml"), manifest).unwrap();
         let known = Known::read(&places);

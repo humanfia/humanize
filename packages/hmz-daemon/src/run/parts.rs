@@ -59,7 +59,7 @@ impl Shelf {
             prices: Some(Arc::new(move || {
                 Ok(prices.pinned().unwrap_or_else(|| prices.clone()))
             })),
-            nous: Some(Arc::new(self.clone())),
+            nous: Some(self.nous.clone().reads(Some(self.prices.clone()))),
             accounts: Some(self.accounts.clone()),
             models: Some(self.accounts.clone()),
             ..Means::default()

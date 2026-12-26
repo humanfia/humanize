@@ -53,7 +53,7 @@ static HARNESSES: LazyLock<Harnesses> = LazyLock::new(|| {
         let at = places.data.join("harnessdrivers").join(name);
         std::fs::create_dir_all(&at).unwrap();
         let manifest = format!(
-            "format = \"1\"\ntype = \"harness-driver\"\nid = \"{name}\"\n[exec]\n\
+            "format = \"1\"\ntype = \"harness-driver\"\nid = \"{name}\"\nname = \"{name}\"\n[exec]\n\
              command = [\"true\"]\n[driver]\norder = {order}\naliases = {}\n",
             said["aliases"]
         );
@@ -140,15 +140,12 @@ fn a_graph_is_read_in_every_shape_it_is_written_in() {
 #[test]
 fn a_book_changes_as_the_table_says() {
     let known = &HARNESSES.known;
+    let mut apart = 0;
     for row in rows("books") {
         let book = Book::read(&json!({"nous": row["rows"]}), known);
         let read: Vec<Value> = book.iter().map(Nous::shown).collect();
         // As text, which holds the order too.
         assert_eq!(json!(read).to_string(), row["read"].to_string());
-        // The Python daemon forgets what names a harness there is none of, which is kept here.
-        if row["rows"].to_string().contains("nobody/m") {
-            continue;
-        }
         let (name, said) = (text(&row["name"]), &row["said"]);
         let made = match text(&row["what"]) {
             "set" => {
@@ -168,7 +165,7 @@ fn a_book_changes_as_the_table_says() {
             "clear" => book.cleared(name, known),
             _ => book.renamed(name, text(&row["to"]), known).map(Some),
         };
-        let made = match made {
+        let mut made = match made {
             Ok(Some(book)) => {
                 let mut settings = json!({});
                 book.write(&mut settings);
@@ -177,7 +174,58 @@ fn a_book_changes_as_the_table_says() {
             Ok(None) => Value::Null,
             Err(why) => json!({"refused": why}),
         };
+        // What names a harness there is none of is kept here, and lost by the Python daemon.
+        let lost = |row: &Value| row.to_string().contains("nobody/m");
+        if let Some(rows) = made.as_object_mut() {
+            rows.retain(|_, row| !lost(row));
+        }
+        let unwritten = |name: &String| {
+            let why = row["made"]["refused"].as_str().unwrap_or_default();
+            why.ends_with(&format!(" names {name}, which is no nous written down"))
+        };
+        let mut names = row["rows"].as_object().unwrap().iter();
+        if names.any(|(name, row)| lost(row) && unwritten(name)) {
+            assert_eq!(made.get("refused"), None, "{row}");
+            apart += 1;
+            continue;
+        }
         assert_eq!(made.to_string(), row["made"].to_string(), "{row}");
+    }
+    assert_eq!(
+        apart, 1,
+        "as `what_was_written_may_name_one_that_is_away` says"
+    );
+}
+
+/// REQ-DAEMON-041: where the Python daemon refuses every change to a book of which one entry names
+/// another whose driver is away, that entry is left as it is. A nous being set may not name one.
+#[test]
+fn what_was_written_may_name_one_that_is_away() {
+    let known = &HARNESSES.known;
+    let rows = json!({"both": {"graph": "nobody/m"}, "over": {"graph": "both"}});
+    let book = Book::read(&json!({"nous": rows}), known);
+    let sets = |name: &str, graph: Value| {
+        let graph = Graph::read(&graph).unwrap();
+        book.with(
+            Nous {
+                graph,
+                ..Nous::plain(name)
+            },
+            known,
+        )
+    };
+    let made = sets("new", json!("claude/m")).unwrap();
+    let mut settings = json!({});
+    made.write(&mut settings);
+    for name in ["both", "over", "new"] {
+        assert!(settings["nous"].get(name).is_some(), "{settings}");
+    }
+    for name in ["new", "over"] {
+        let why = sets(name, json!("both")).unwrap_err();
+        assert_eq!(
+            why,
+            format!("{name} names both, which is no nous written down")
+        );
     }
 }
 

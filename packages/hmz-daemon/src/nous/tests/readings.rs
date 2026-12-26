@@ -32,7 +32,7 @@ impl Home {
             let program = "harness_driver.py";
             std::fs::copy(double.join(program), at.join(program)).unwrap();
             let manifest = format!(
-                "format = \"1\"\ntype = \"harness-driver\"\nid = \"{name}\"\n[exec]\n\
+                "format = \"1\"\ntype = \"harness-driver\"\nid = \"{name}\"\nname = \"{name}\"\n[exec]\n\
                  command = [\"python3\", \"{program}\"]\n[driver]\naliases = [\"{alias}\"]\n"
             );
             std::fs::write(at.join("hmz.toml"), manifest).unwrap();
@@ -141,8 +141,10 @@ async fn a_reading_prices_what_it_balances_by_cost() {
 #[tokio::test]
 async fn a_reading_asks_only_the_drivers_it_needs() {
     let home = Home::new("[nous.v]\ngraph = \"two/n\"\n");
-    let reading = home.reads(&["uno@work/m:high"], None).await;
-    assert!(home.was_asked("one") && home.was_asked("two") && !home.was_asked("three"));
+    home.reads(&["uno@work/m:high"], None).await;
+    assert!(home.was_asked("one") && !home.was_asked("two"));
+    let reading = home.reads(&["v", "uno@work/m:high"], None).await;
+    assert!(home.was_asked("two") && !home.was_asked("three"));
     let routes = reach::Nous::routes(&reading, "uno@work/m:high").unwrap();
     let shown = |one: &reach::Route| {
         let one = [&one.harness, &one.provider, &one.model, &one.effort];

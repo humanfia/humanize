@@ -230,7 +230,13 @@ impl Flowing {
         let ready = tokio::select! {
             biased;
             () = epic.stopping.cancelled() => None,
-            ready = ready => Some(ready.and_then(|params| self.records(params))),
+            ready = ready => Some(ready),
+        };
+        // Made to its end, a stop come meanwhile or not: one let go of halfway is nobody's to end.
+        let ready = match ready {
+            Some(Ok(params)) => Some(self.records(params).await),
+            Some(Err(why)) => Some(Err(why)),
+            None => None,
         };
         match ready {
             Some(Ok(())) => {}
@@ -329,7 +335,7 @@ impl Running for Flowing {
     }
 
     fn budget(&self) -> Option<Value> {
-        Some(self.epic.launch.may_spend().to_json())
+        Some(self.epic.launch.told())
     }
 
     fn usage(&self) -> Usage {

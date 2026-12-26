@@ -47,7 +47,7 @@ async fn hello(ask: Ask) -> RpcResult {
         "wsl": wsl.filter(|one| !one.is_empty()),
         "newer": ask.app.part::<Releases>().newer(ask.flag("newest")).await,
         "device": session.device,
-        "daemon": ask.app.places.daemon_id().map_err(|why| RpcError::internal(why.to_string()))?,
+        "daemon": ask.app.places.daemon_id().map_err(|why| RpcError::internal(format!("{why:#}")))?,
     }))
 }
 

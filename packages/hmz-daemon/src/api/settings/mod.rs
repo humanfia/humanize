@@ -98,9 +98,11 @@ fn written(
     flow: Option<&(String, remembered::SetUp)>,
 ) -> Result<(), RpcError> {
     let sent = |name: &str| ask.params.get(name);
-    ask.fits()?;
     let at = ask.app.places.settings_toml();
     let held = settings::read_settings_json(&at)?;
+    let flows = &held["workspaces"][workspace]["flows"];
+    let kept = flow.map_or(&Value::Null, |(flow, _)| &flows[flow]);
+    ask.fits_beside(&json!({ "remembered": kept }))?;
     let chat = ask
         .said("chat")
         .map(|one| taken::chat(&ask.app.places, one));

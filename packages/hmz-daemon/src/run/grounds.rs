@@ -11,8 +11,15 @@ use super::holding::Reach;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::flow::{Declares, Flows};
-pub use crate::seam::reach::Books;
-use crate::seam::reach::{Accounts, Prices, Route as Turn};
+use crate::seam::reach::{Accounts, Nous, Prices, Route as Turn};
+
+/// Reads the nous book as it now stands.
+#[async_trait]
+pub trait Books: Send + Sync {
+    /// For turns at `roots`, each a nous by its name or as `-a` spells an agent: the drivers of
+    /// the harnesses they may come to are asked what those are.
+    async fn read(&self, roots: &[String]) -> Result<Arc<dyn Nous>, Failure>;
+}
 
 /// The price list, kept and fetched.
 #[async_trait]

@@ -103,14 +103,6 @@ impl Who {
         own.or(self.prices.as_ref()).cloned()
     }
 
-    /// The book a turn from `root` is walked by: the one its run read, or as it stands now.
-    pub async fn book(&self, root: &str) -> Result<Option<Arc<dyn Nous>>, Failure> {
-        match (&self.how.nous, &self.harnesses.means.nous) {
-            (None, Some(books)) => books.read(&[root.to_owned()]).await.map(Some),
-            _ => Ok(self.nous.clone()),
-        }
-    }
-
     pub fn strictness(&self) -> Strictness {
         self.how.strictness.unwrap_or(Strictness::Off)
     }

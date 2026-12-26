@@ -963,3 +963,35 @@ fn req_daemon_016_the_next_package_answers_where_the_nearest_will_not_load() {
         (false, false, true)
     );
 }
+
+/// REQ-DAEMON-022: what installs the dependencies of an install given up is told so, and let take
+/// away what it had so far.
+#[test]
+fn req_daemon_022_a_prepare_given_up_leaves_nothing() {
+    let home = Home::new();
+    let (from, half) = (home.at("from"), home.at("half"));
+    let wants = format!("dependencies = [\"six\"]\n{OBJECT}");
+    package(&from, "env", "one", "0", &wants);
+    let says = json!({ "driver.prepare": { "half": half } });
+    put(&from.join("says.json"), &says.to_string());
+    let mut client = home.client();
+    let asked = json!({
+        "jsonrpc": "2.0", "id": 99, "method": "envdrivers.install", "params": { "source": from },
+    });
+    client.send_raw(&asked.to_string());
+    let until = Instant::now() + Duration::from_secs(20);
+    while !half.exists() {
+        assert!(Instant::now() < until, "nothing was prepared");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let cancel = json!({ "jsonrpc": "2.0", "method": "session.cancel", "params": { "id": 99 } });
+    client.send_raw(&cancel.to_string());
+    let said = client.read_json();
+    assert_eq!(
+        (&said["id"], &said["error"]["code"]),
+        (&json!(99), &json!(-32800)),
+        "{said}"
+    );
+    assert!(!half.exists(), "it was cut short");
+    assert_eq!(home.data("envdrivers").read_dir().unwrap().count(), 0);
+}

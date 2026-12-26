@@ -35,7 +35,7 @@ use figures::Figures;
 use hosted::ANSWERING;
 
 pub use attempts::{Handing, checked};
-pub use following::{Conversations, Settling};
+pub use following::{Conversations, Left, Records, Settling};
 pub use hosted::{CLOSED, Hosted};
 pub use starting::{holding, recorded, running};
 pub use subscription::Subscription;
@@ -75,7 +75,7 @@ pub struct Hosts {
     places: Places,
     state: Mutex<State>,
     ai: OnceLock<Arc<dyn Conversations>>,
-    settling: OnceLock<Arc<dyn Settling>>,
+    settling: Mutex<Option<Arc<dyn Settling>>>,
     prices: OnceLock<Arc<dyn Prices>>,
 }
 
@@ -90,7 +90,7 @@ impl Hosts {
             places,
             state: Mutex::default(),
             ai: OnceLock::new(),
-            settling: OnceLock::new(),
+            settling: Mutex::default(),
             prices: OnceLock::new(),
         })
     }
@@ -101,9 +101,9 @@ impl Hosts {
         let _ = self.ai.set(ai);
     }
 
-    /// Has what a dead runner left settled by this: until it is said, its record is kept.
+    /// Has what a dead runner left settled by this: until it is said, that is tried again.
     pub fn settled_by(&self, settling: Arc<dyn Settling>) {
-        let _ = self.settling.set(settling);
+        *lock(&self.settling) = Some(settling);
     }
 
     /// Has what epics spent priced by this in their figures: until it is said, nobody prices it.
@@ -191,7 +191,7 @@ impl Hosts {
     }
 
     /// Starts the host of a slot, and its conversation where it is Ai-chan's.
-    async fn comes_up(&self, key: &Key) -> Result<Arc<Hosted>, RpcError> {
+    async fn comes_up(self: &Arc<Self>, key: &Key) -> Result<Arc<Hosted>, RpcError> {
         let Some(ai) = self.ai.get().filter(|_| key.1.starts_with("ai:")) else {
             let said = self.starts(&key.0, &key.1, Vec::new()).await;
             return self.started(key, said);

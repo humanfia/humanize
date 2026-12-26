@@ -16,12 +16,17 @@ struct Home {
 
 fn home(settings: &str) -> Home {
     let env = IsolatedEnv::new();
-    // A harness called `claude`, of which nothing but its manifest is read.
-    let harness = env.data.join("hmz/harnessdrivers/claude");
-    std::fs::create_dir_all(&harness).unwrap();
+    // Harnesses called `claude`, and `acp`, which drives a CLI somebody added: nothing but their
+    // manifests is read.
     let manifest = std::fs::read_to_string(double("harness").join("hmz.toml")).unwrap();
-    let manifest = manifest.replace("id = \"double\"", "id = \"claude\"");
-    std::fs::write(harness.join("hmz.toml"), manifest).unwrap();
+    for id in ["claude", "acp"] {
+        let harness = env.data.join("hmz/harnessdrivers").join(id);
+        std::fs::create_dir_all(&harness).unwrap();
+        let named = manifest.replace("id = \"double\"", &format!("id = \"{id}\""));
+        // An alias is one harness's.
+        let named = named.replace("\"dbl\"", "");
+        std::fs::write(harness.join("hmz.toml"), named).unwrap();
+    }
     std::fs::create_dir_all(env.config.join("hmz")).unwrap();
     let here = env.workspace.canonicalize().unwrap();
     let here = here.to_string_lossy().into_owned();
@@ -514,6 +519,91 @@ said = \"18446744073709551616\"
     let kept = home.kept();
     for line in hand.lines() {
         assert!(kept.contains(line), "{line:?} is lost: {kept}");
+    }
+}
+
+/// openrpc.json `settings.set`: what was shown and is sent back as it was shown is kept as it is
+/// written, a number no answer has room for among it.
+#[test]
+fn settings_keep_a_number_sent_back_as_it_was_shown() {
+    let hand = "\
+[workspaces.\"$HERE\".flows.\"./f.py\"]
+agents = {}
+
+[workspaces.\"$HERE\".flows.\"./f.py\".params]
+seed = 18446744073709551616 # kept
+next = 9223372036854775808 # so is this
+born = 1979-05-27
+deep = { all = [ 1, -9223372036854775809 ] }
+n = 1
+";
+    let mut home = home(hand);
+    let at = json!({ "workspace": home.here, "flow": "./f.py" });
+    let mut set_up = home.does("settings.get", at.clone())["remembered"].clone();
+    set_up["params"]["n"] = json!(2);
+    let mut sent = at.clone();
+    sent["remembered"] = set_up.clone();
+    let said = home.does("settings.set", sent);
+    assert_eq!(said["remembered"]["params"], set_up["params"]);
+    let kept = home.kept();
+    for line in hand.lines().skip(3).filter(|line| *line != "n = 1") {
+        assert!(kept.contains(line), "{line:?} is lost: {kept}");
+    }
+    assert!(kept.contains("n = 2"), "{kept}");
+    // The same number where the file has another is one that was made up.
+    let mut other = at;
+    other["remembered"] = json!({
+        "agents": {}, "params": { "n": 9_223_372_036_854_775_808_u64 }
+    });
+    assert_eq!(home.refused("settings.set", other).0, 400);
+    assert_eq!(home.kept(), kept);
+}
+
+/// openrpc.json `settings.set`: what is sent is written: a float is the one that was sent, to its
+/// last digit.
+#[test]
+fn settings_keep_a_float_to_its_last_digit() {
+    let mut home = home("");
+    let here = home.here.clone();
+    let params = json!({
+        "x": 9.034_667_692_057_475_f64, "deep": [{ "y": 0.123_456_789_012_345_68_f64 }],
+    });
+    let sent = format!(
+        r#"{{"jsonrpc":"2.0","id":77,"method":"settings.set","params":{{"workspace":{here:?},"flow":"./f.py","remembered":{{"agents":{{}},"params":{{"x":9.034667692057475,"deep":[{{"y":0.12345678901234568}}]}}}}}}}}"#
+    );
+    home.client.send_raw(&sent);
+    // As text: a reader that rounds would round both alike.
+    let said = home.client.read_text();
+    let kept = home.kept();
+    for number in ["9.034667692057475", "0.12345678901234568"] {
+        assert!(said.contains(number), "{said}");
+        assert!(kept.contains(number), "{kept}");
+    }
+    let said = home.does(
+        "settings.get",
+        json!({ "workspace": here, "flow": "./f.py" }),
+    );
+    assert_eq!(said["remembered"]["params"], params);
+}
+
+/// openrpc.json `settings.set`: a part of the file that is a date or no number where a table goes
+/// is one that says nothing, and what is set takes its place.
+#[test]
+fn settings_are_set_over_what_is_no_table() {
+    let hand = "chat = 1979-05-27\nnotifications = 1979-05-27\ntui = inf\nbackup = inf\n";
+    let sent = json!({
+        "notifications": { "system": false }, "look": { "theme": "nord" }, "prefer": "flow",
+        "backup": { "targets": [{ "name": "a", "url": "u" }], "defaults": ["a"] },
+    });
+    for hand in [hand, "[notifications]\nkinds = nan\n"] {
+        let mut home = home(hand);
+        let said = home.does("settings.set", sent.clone());
+        assert_eq!(said["notifications"]["system"], json!(false));
+        assert_eq!(said["notifications"]["kinds"]["done"], json!(true));
+        assert_eq!(said["look"]["theme"], json!("nord"));
+        assert_eq!(said["prefer"], json!("flow"));
+        assert_eq!(said["backup"]["defaults"], json!(["a"]));
+        assert_eq!(said, home.does("settings.get", json!({})));
     }
 }
 

@@ -89,6 +89,14 @@ impl Process {
         let _ = self.ended.clone().wait_for(Option::is_some).await;
     }
 
+    /// Ends it as [`Process::close`] does, and as [`Process::kill`] once `patience` is over.
+    pub async fn close_within(&self, patience: Duration) {
+        if tokio::time::timeout(patience, self.close()).await.is_err() {
+            self.kill();
+            let _ = self.ended.clone().wait_for(Option::is_some).await;
+        }
+    }
+
     /// Ends it now, with every process it started in its session.
     pub fn kill(&self) {
         if self.ended.borrow().is_none() {

@@ -15,9 +15,10 @@ use serde_json::{Map, Value, json};
 
 use super::files::{Locked, appended, locked, same};
 use super::lineage::first;
+use super::listing::every_record;
 use super::reading::{Event, is, recorded};
 use super::replay::framed;
-use super::{HELD, HOST_LOG, chats, epics, event, journal};
+use super::{HELD, HOST_LOG, event, journal};
 use crate::places::Places;
 
 /// Whether a run goes, as its lock says it.
@@ -109,17 +110,33 @@ pub struct Alone {
 /// Its lock is shared, so that it reads as stopped meanwhile, as it is; its record is held
 /// exclusively, and waited for.
 pub fn alone(at: &Path) -> Option<Alone> {
-    let held = locked(lock_of(at).ok()?, libc::LOCK_SH | libc::LOCK_NB).ok()?;
+    held_alone(at).ok().flatten()
+}
+
+/// As [`alone`], failing where it is not known that another holds it, or that it has no lock.
+fn held_alone(at: &Path) -> io::Result<Option<Alone>> {
+    let held = lock_of(at).and_then(|lock| locked(lock, libc::LOCK_SH | libc::LOCK_NB));
+    let held = match held {
+        Err(why) if matches!(why.kind(), ErrorKind::NotFound | ErrorKind::WouldBlock) => {
+            return Ok(None);
+        }
+        held => held.map_err(|why| named(&at.join(HELD), &why))?,
+    };
     // Open for writing, as an exclusive lock over NFS wants it.
     let record = OpenOptions::new()
         .append(true)
         .custom_flags(libc::O_NOFOLLOW)
-        .open(journal(at))
-        .ok()?;
-    Some(Alone {
-        _record: locked(record, libc::LOCK_EX).ok()?,
+        .open(journal(at));
+    let record = record.and_then(|record| locked(record, libc::LOCK_EX));
+    Ok(Some(Alone {
+        _record: record.map_err(|why| named(&journal(at), &why))?,
         _held: held,
-    })
+    }))
+}
+
+/// An error with the file it is of.
+fn named(at: &Path, why: &io::Error) -> io::Error {
+    io::Error::new(why.kind(), format!("{}: {why}", at.display()))
 }
 
 /// Appends one line to a record from outside whatever writes it.
@@ -133,42 +150,79 @@ pub fn note(at: &Path, name: &str, said: Map<String, Value>) -> io::Result<()> {
 /// Only one that process opened last, in the workspace it ran, that did not end. One held, or
 /// that cannot be locked or read whole, or imported since, is left as it is.
 pub fn settled(at: &Path, how: &str, pid: u32, workspace: &str) -> bool {
-    let Some(_only) = alone(at) else {
-        return false;
+    ends(at, how, pid, workspace).unwrap_or(false)
+}
+
+/// As [`settled`], failing where whether it is that process's to end cannot be told now, or its
+/// end cannot be written.
+fn ends(at: &Path, how: &str, pid: u32, workspace: &str) -> io::Result<bool> {
+    // Read before it is held too: nothing that is not that process's may stand in the way.
+    if !left_by(at, pid, workspace)? {
+        return Ok(false);
+    }
+    let Some(_only) = held_alone(at)? else {
+        return Ok(false);
     };
-    let record = journal(at);
-    let data = std::fs::read(&record).unwrap_or_default();
+    if !left_by(at, pid, workspace)? {
+        return Ok(false);
+    }
+    let ended = event("ended", Map::from_iter([("how".to_owned(), json!(how))]));
+    let written = appended(&journal(at), &ended, true, false);
+    written.map_err(|why| named(&journal(at), &why))?;
+    Ok(true)
+}
+
+/// Whether a process opened a record last, in a workspace, and wrote no end of it. One that is
+/// broken says of nobody that it did; one that cannot be read may.
+fn left_by(at: &Path, pid: u32, workspace: &str) -> io::Result<bool> {
+    let data = match std::fs::read(journal(at)) {
+        Err(why) if why.kind() == ErrorKind::NotFound => return Ok(false),
+        data => data.map_err(|why| named(&journal(at), &why))?,
+    };
     let events = recorded(&data).unwrap_or_default();
     let last = events.iter().rposition(|one| is(one, "reopened"));
     let opening = &events[last.unwrap_or(0)..];
     let said = |one: &Event, name: &str, value: Value| one.get(name) == Some(&value);
-    let theirs = opening
+    Ok(opening
         .first()
         .is_some_and(|one| said(one, "pid", json!(pid)))
         && said(&events[0], "workspace", json!(workspace))
         && !opening
             .iter()
-            .any(|one| is(one, "ended") || is(one, "imported"));
-    let ended = || event("ended", Map::from_iter([("how".to_owned(), json!(how))]));
-    theirs && appended(&record, &ended(), true, false).is_ok()
+            .any(|one| is(one, "ended") || is(one, "imported")))
 }
 
 /// Ends as failed every epic and chat of a workspace that a runner which died left without an
 /// end, each with a line saying so in its `host.log`.
 ///
 /// `started` is when the runner did, in seconds since 1970: a record not written since is none
-/// of its. `status` is what it exited with, or None where nobody saw it end.
-pub fn settles(places: &Places, workspace: &str, pid: u32, started: f64, status: Option<i32>) {
+/// of its. `status` is what it exited with, or None where nobody saw it end. Fails with why the
+/// first of them could not be ended, or not told of, once the others are.
+pub fn settles(
+    places: &Places,
+    workspace: &str,
+    pid: u32,
+    started: f64,
+    status: Option<i32>,
+) -> io::Result<()> {
+    let mut failed = Ok(());
     let how = status.map_or(String::new(), |status| format!(" (status {status})"));
     let at = Path::new(workspace);
-    for one in [epics(places, at), chats(places, Some(at))].concat() {
-        let written = std::fs::metadata(journal(&one));
-        let written = written.map(|one| one.mtime() as f64 + one.mtime_nsec() as f64 / 1e9);
-        if !written.is_ok_and(|written| written >= started)
-            || !settled(&one, "failed", pid, workspace)
-        {
-            continue;
-        }
+    for one in every_record(places, at) {
+        let ended = one.map_err(|(at, why)| named(&at, &why));
+        let ended = ended.and_then(|(one, about)| {
+            let written = about.mtime() as f64 + about.mtime_nsec() as f64 / 1e9;
+            let ended = written >= started && ends(&one, "failed", pid, workspace)?;
+            Ok(ended.then_some(one))
+        });
+        let one = match ended {
+            Ok(Some(one)) => one,
+            Ok(None) => continue,
+            Err(why) => {
+                failed = failed.and(Err(why));
+                continue;
+            }
+        };
         let log = OpenOptions::new()
             .append(true)
             .create(true)
@@ -176,4 +230,5 @@ pub fn settles(places: &Places, workspace: &str, pid: u32, started: f64, status:
         let said = format!("the runner running this died{how}\n");
         let _ = log.and_then(|mut log| log.write_all(said.as_bytes()));
     }
+    failed
 }

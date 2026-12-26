@@ -203,10 +203,21 @@ def checked(on: Side) -> None:
     loadable(on)
     client = on.start()
     there = {"workspace": str(on.project)}
-    client.call("flows.check", **there, flow="@local/one", task="t")
-    client.call(
-        "flows.check", **there, flow="@local/one", task="t", agents=["x=claude"]
-    )
+    worker = {"agents": {"worker": "dsh/deepseek-v4-pro:max"}}
+    budget = {"budget": {"duration": 60}}
+    for more in (
+        {"task": "t"},
+        {},
+        worker,
+        {**worker, **budget},
+        {**worker, **budget, "params": {"rounds": 0}},
+        {**worker, **budget, "params": {"rounds": 2}, "envs": {"repo": "local"}},
+        {**worker, **budget, "resume": True},
+        {"agents": {"worker": "claude/x"}, **budget},
+        {"agents": {"nobody": "dsh/deepseek-v4-pro"}, **budget},
+        {"agents": {"worker": "dsh@work/deepseek-v4-pro"}, **budget},
+    ):
+        client.call("flows.check", **there, flow="@local/one", **more)
 
 
 @case(

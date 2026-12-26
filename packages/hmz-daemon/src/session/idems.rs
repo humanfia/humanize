@@ -28,6 +28,11 @@ struct Kept {
     outcome: Outcome,
 }
 
+fn is_given_up(said: &RpcResult) -> bool {
+    said.as_ref()
+        .is_err_and(|why| why.code == RpcError::cancelled().code)
+}
+
 impl Kept {
     /// Whether it is past being asked for again: never while the write still goes.
     fn is_over(&self) -> bool {
@@ -37,7 +42,8 @@ impl Kept {
 
 impl Idems {
     /// Carries a write out once per device and key; each repeat is answered as the first was,
-    /// waiting for it where it is still going. `cancelled` gives a repeat up, never the write.
+    /// waiting for it where it is still going. `cancelled` gives a repeat up, never the write. One
+    /// that was given up itself was not carried out: a repeat of it is what does.
     pub async fn once(
         &self,
         device: &str,
@@ -46,46 +52,54 @@ impl Idems {
         cancelled: &CancellationToken,
         doing: impl Future<Output = RpcResult>,
     ) -> RpcResult {
-        let (settles, mut outcome) = {
-            let mut kept = lock(&self.0);
-            let kept = kept.entry(device.to_owned()).or_default();
-            kept.retain(|one| !one.is_over());
-            if let Some(one) = kept.iter().find(|one| one.key == key) {
-                if one.method != method {
-                    let why = "That idem key was used for another method.";
-                    return Err(RpcError::conflict(why));
-                }
-                (None, one.outcome.clone())
-            } else {
-                let (settles, outcome) = watch::channel(None);
-                kept.push(Kept {
-                    key: key.to_owned(),
-                    method: method.to_owned(),
-                    at: Instant::now(),
-                    outcome: outcome.clone(),
-                });
-                if kept.len() > KEPT_MOST {
-                    // The oldest one answered: a write still going is kept to its answer.
-                    let oldest = kept.iter().position(|one| one.outcome.borrow().is_some());
-                    if let Some(oldest) = oldest {
-                        kept.remove(oldest);
+        loop {
+            let (settles, mut outcome) = {
+                let mut kept = lock(&self.0);
+                let kept = kept.entry(device.to_owned()).or_default();
+                kept.retain(|one| !one.is_over());
+                if let Some(one) = kept.iter().find(|one| one.key == key) {
+                    if one.method != method {
+                        let why = "That idem key was used for another method.";
+                        return Err(RpcError::conflict(why));
                     }
+                    (None, one.outcome.clone())
+                } else {
+                    let (settles, outcome) = watch::channel(None);
+                    kept.push(Kept {
+                        key: key.to_owned(),
+                        method: method.to_owned(),
+                        at: Instant::now(),
+                        outcome: outcome.clone(),
+                    });
+                    if kept.len() > KEPT_MOST {
+                        // The oldest one answered: a write still going is kept to its answer.
+                        let oldest = kept.iter().position(|one| one.outcome.borrow().is_some());
+                        if let Some(oldest) = oldest {
+                            kept.remove(oldest);
+                        }
+                    }
+                    (Some(settles), outcome)
                 }
-                (Some(settles), outcome)
+            };
+            if let Some(settles) = settles {
+                let said = doing.await;
+                if is_given_up(&said)
+                    && let Some(kept) = lock(&self.0).get_mut(device)
+                {
+                    kept.retain(|one| one.key != key);
+                }
+                let _ = settles.send(Some(said.clone()));
+                return said;
             }
-        };
-        if let Some(settles) = settles {
-            let said = doing.await;
-            let _ = settles.send(Some(said.clone()));
-            return said;
-        }
-        tokio::select! {
-            biased;
-            said = outcome.wait_for(Option::is_some) => match said {
-                Ok(said) => said.clone().expect("waited for"),
-                Err(_) => Err(RpcError::internal("the first call of it was given up")),
-            },
-            () = cancelled.cancelled() => Err(RpcError::cancelled()),
+            tokio::select! {
+                biased;
+                said = outcome.wait_for(Option::is_some) => match said {
+                    Ok(said) if said.as_ref().is_some_and(is_given_up) => {}
+                    Ok(said) => return said.clone().expect("waited for"),
+                    Err(_) => return Err(RpcError::internal("the first call of it was given up")),
+                },
+                () = cancelled.cancelled() => return Err(RpcError::cancelled()),
+            }
         }
     }
 }
@@ -134,6 +148,27 @@ mod tests {
             writes(0).await
         });
         assert_eq!((first, second), (Ok(json!(3)), Ok(json!(3))));
+    }
+
+    /// REQ-DAEMON-003, REQ-DAEMON-022: a write given up was not carried out, so that whoever asks
+    /// for it again, or waited for it, has it carried out; and that answer is kept.
+    #[tokio::test(start_paused = true)]
+    async fn one_given_up_is_carried_out_when_asked_for_again() {
+        let (idems, never) = (Idems::default(), CancellationToken::new());
+        let writes = |lasting: u64, said: RpcResult| {
+            let doing = async move {
+                tokio::time::sleep(Duration::from_secs(lasting)).await;
+                said
+            };
+            idems.once("phone", "k", "m", &never, doing)
+        };
+        let (first, waited) = tokio::join!(writes(9, Err(RpcError::cancelled())), async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::join!(writes(1, Ok(json!(1))), writes(1, Ok(json!(1))))
+        });
+        assert_eq!(first, Err(RpcError::cancelled()));
+        assert_eq!(waited, (Ok(json!(1)), Ok(json!(1))));
+        assert_eq!(writes(0, Ok(json!(2))).await, Ok(json!(1)));
     }
 
     #[tokio::test(start_paused = true)]

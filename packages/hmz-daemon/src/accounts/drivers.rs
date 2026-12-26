@@ -323,7 +323,7 @@ fn here(command: &str) -> bool {
 
 /// What is known of a CLI added by hand: the protocol it speaks, and nothing of its models,
 /// its accounts or its efforts.
-fn added(name: &str) -> DriverInfo {
+pub fn added(name: &str) -> DriverInfo {
     DriverInfo {
         profile: Profile {
             name: name.to_owned(),

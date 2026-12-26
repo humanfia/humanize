@@ -317,7 +317,7 @@ proptest! {
         let inside = outside.all(|one| {
             let at = one.path();
             let kept = at.starts_with(&cache) && !one.path_is_symlink();
-            kept || at == file || cache.starts_with(at)
+            kept || at == file || cache.starts_with(at) || held.places.machine.starts_with(at)
         });
         prop_assert!(inside);
         prop_assert_eq!(held.left(), 0);

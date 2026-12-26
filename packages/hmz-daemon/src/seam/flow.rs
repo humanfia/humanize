@@ -124,6 +124,15 @@ impl Launch {
         let left = self.admitted.cap.left.get();
         left.copied().unwrap_or(self.budget)
     }
+
+    /// The same, as clients are told of it: only the cost may be another than as it was admitted.
+    pub fn told(&self) -> Value {
+        let mut told = self.admitted.budgets[1].clone();
+        if self.admitted.cap.left.get().is_some() {
+            told["cost"] = self.may_spend().to_json()["cost"].take();
+        }
+        told
+    }
 }
 
 /// What runs a flow.

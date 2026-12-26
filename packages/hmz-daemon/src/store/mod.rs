@@ -5,7 +5,7 @@ pub mod backends;
 pub mod backups;
 pub mod beneath;
 pub mod bundle;
-mod document;
+pub mod document;
 pub mod epics;
 pub mod files;
 pub mod machines;

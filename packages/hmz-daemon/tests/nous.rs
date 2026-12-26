@@ -399,9 +399,11 @@ fn an_entry_that_is_away_still_names_and_is_named() {
     client.does("nous.rename", json!({"name": "cheap", "to": "frugal"}));
     // `over` names one that is away, and is no reason to refuse any other.
     client.does("nous.set", json!({"name": "a", "graph": "frugal"}));
-    let round = json!({"name": "frugal", "graph": ["one/m", "both"]});
-    let why = "frugal -> both -> away/m -> frugal comes round";
-    refused(&mut client, "nous.set", round, 400, why);
+    let asked = json!({"name": "frugal", "graph": ["one/m", "both"]});
+    let why = "frugal names both, which is no nous written down";
+    for method in ["nous.set", "nous.check"] {
+        refused(&mut client, method, asked.clone(), 400, why);
+    }
 
     let away = Driver::install(&home.env, "away", 30, &[], json!({}));
     let listed = client.does("nous.set", json!({"name": "b", "graph": "one/m"}));
@@ -427,6 +429,24 @@ fn an_entry_that_is_away_still_names_and_is_named() {
     );
     client.does("nous.clear", json!({"name": "a"}));
     client.does("nous.clear", json!({"name": "frugal"}));
+}
+
+/// REQ-DAEMON-041: a nous that would come round once a driver is back is refused before it is, by
+/// an entry written against the nous it names or against that one without its effort.
+#[test]
+fn what_comes_round_through_an_entry_that_is_away_is_refused() {
+    let home = Home::new(
+        "[nous.cheap]\ngraph = \"two/m\"\n[nous.\"one/m\"]\nthen = [\"away/m\", \"cheap\"]\n",
+    );
+    let mut client = home.client();
+    for name in ["one/m", "one/m:high"] {
+        let asked = json!({"name": "cheap", "graph": name});
+        let why = format!("cheap -> {name} -> cheap comes round");
+        refused(&mut client, "nous.set", asked, 400, &why);
+    }
+    // One with its own entry goes by that alone.
+    client.does("nous.set", json!({"name": "one/m:high", "tries": 1}));
+    client.does("nous.set", json!({"name": "cheap", "graph": "one/m:high"}));
 }
 
 /// REQ-DAEMON-024: settings that cannot be read are never written over.
