@@ -6,6 +6,7 @@ What its prompts say beside what the double's do:
 - `recall` answers every prompt of the conversation so far.
 - `where` answers the directory it works in.
 - `tool <name> <argument>...` calls a tool of its PATH, and answers what it printed.
+- `told <name>` answers a variable of its environment.
 - `leave` takes no word, is answered once there is no file `~/.talker/busy`, and then its process
   ends, whose pid is in `~/.talker/pid`.
 - `title ...` or a prompt for a title is answered with a title.
@@ -217,6 +218,8 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         return "gone"
     if does == "where":
         return session["placement"]["workdir"]
+    if does == "told":
+        return os.environ.get(rest, "unset")
     if does == "tool":
         name, *argv = shlex.split(rest)
         call = {"mode": "cli", "tool": name, "argv": argv}

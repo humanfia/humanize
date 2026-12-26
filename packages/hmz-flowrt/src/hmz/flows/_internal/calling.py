@@ -256,7 +256,15 @@ async def called(
         "default_env": default_env(parent).id,
     }
     return await _runs(
-        flow, parent.run, parent, task, checked, said, made=given.made, here=here
+        flow,
+        parent.run,
+        parent,
+        task,
+        checked,
+        said,
+        made=given.made,
+        here=here,
+        budget=budget,
     )
 
 
@@ -292,20 +300,27 @@ async def _runs(
     *,
     made: Mapping[tuple[str, int], Made],
     here: str | None,
+    budget: Budget | None = None,
 ) -> Any:
     """Begins a call, runs its function, and ends it."""
-    begun = await link.calls(
-        "call.begin",
-        said,
-        undo=lambda late: ("call.end", {"call": late["call"], "ok": False}),
-    )
-    node = Call(run, parent, flow, begun["call"], resumed=begun["resumed"])
+    began = run.loop.time()
+
+    def undo(late: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        return "call.end", {"call": late["call"], "ok": False}
+
+    if parent is None:
+        begun = await link.calls("call.begin", said, undo=undo)
+    else:
+        begun = await run.at_once(parent, "call.begin", said, undo=undo)
+    node = Call(run, parent, flow, begun["call"], began, resumed=begun["resumed"])
+    if budget is not None:
+        node.limited(budget)
     node.default = EnvView(node, begun["default_env"])
     node.here = node.default.chain if here is None else here
     value: Any = None
     raised: BaseException | None = None
     try:
-        run.begins(node)
+        await run.begins(node)
         value = await _function(node, task, params, begun, made)
     except GeneratorExit as gone:
         # Closed where it stood, and so with nothing to wait on.
@@ -317,8 +332,7 @@ async def _runs(
         raised = error
     came = node.settles(raised)
     try:
-        async with run.asked(node):
-            await link.calls("call.end", {"call": node.id, "ok": came is None})
+        await run.at_once(node, "call.end", {"call": node.id, "ok": came is None})
     except Exception as error:
         if came is None:
             raise

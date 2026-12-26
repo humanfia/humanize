@@ -287,7 +287,7 @@ class AgentCheck(Said):
 class SessionOpen(Said):
     """The parameters of `session.open`."""
 
-    absent = ("fork_of", "carry_on")
+    absent = ("fork_of", "carry_on", "regain")
 
     session_id: Id
     agent: Agent
@@ -301,11 +301,14 @@ class SessionOpen(Said):
     prices: dict[str, Any]
     fork_of: Id | None = None
     carry_on: Kept | None = None
+    regain: bool = False
 
     @model_validator(mode="after")
     def _one(self) -> Self:
         if self.fork_of is not None and self.carry_on is not None:
             raise ValueError("fork_of is never with carry_on")
+        if self.regain and self.carry_on is None:
+            raise ValueError("regain is only with carry_on")
         return self
 
 

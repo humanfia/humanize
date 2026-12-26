@@ -28,7 +28,7 @@ use crate::seam::env::EnvDriver;
 use crate::seam::money::{Counting, Usage};
 use crate::seam::reach::Controller;
 use crate::seam::record::Ending;
-use crate::seam::run::{Derived, HeldEnv, LiveCall, Outcome, Running, Told};
+use crate::seam::run::{Derived, HeldEnv, LiveCall, Outcome, Running, Told, apart};
 use crate::session::lock;
 use crate::trace::own;
 use crate::trace::sampler::Sampler;
@@ -460,10 +460,10 @@ impl Running for Flowing {
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
         self.begun.store(true, Ordering::Relaxed);
-        let abandoned = Abandoned(self.clone());
+        let _abandoned = Abandoned(self.clone());
         // A task of its own: whoever waits may go, and the worker is still ended, and what the
         // calls made still let go of.
-        let ran = tokio::spawn(async move {
+        apart(async move {
             // One that panics lets go of all it made and was given too.
             let (mut steps, mut worker, mut sampler) = (Steps::default(), None, None);
             let ran = if self.epic.stopping.is_cancelled() {
@@ -480,10 +480,8 @@ impl Running for Flowing {
             self.closes_given().await;
             steps.goes_on();
             ran
-        });
-        let ran = ran.await;
-        drop(abandoned);
-        ran.unwrap_or_else(|why| Err(failure(ErrorKind::InternalError, why.to_string())))
+        })
+        .await
     }
 
     fn stop(&self) {
