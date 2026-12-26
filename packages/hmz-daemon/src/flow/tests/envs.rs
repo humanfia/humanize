@@ -529,13 +529,16 @@ async fn a_pool_handed_on_counts_what_every_flow_holds_of_it() {
         let held = acquire("top", &top).await?;
         let one = acquire("one", &subs[0]).await?;
         let other = tokio::spawn(acquire("other", &subs[1]));
-        for freed in [&held, &one] {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            assert_eq!(other.is_finished(), std::ptr::eq(freed, &one));
-            wire.call("env.release", json!({"env": freed["env"]}))
-                .await?;
-        }
-        other.await.unwrap()?;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!other.is_finished());
+        // The other has its own as soon as one is let go, with the last still held.
+        wire.call("env.release", json!({"env": held["env"]}))
+            .await?;
+        tokio::time::timeout(Duration::from_secs(30), other)
+            .await
+            .expect("what was let go is handed on")
+            .unwrap()?;
+        wire.call("env.release", json!({"env": one["env"]})).await?;
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();

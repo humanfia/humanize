@@ -10,9 +10,9 @@ use crate::far::{machines, there};
 use crate::home::{Home, is_gone, says, soon};
 use crate::local::here;
 
-/// REQ-ENVDRV-018: what a driver says of the fences of a machine it brings up goes with where that
-/// machine is, by which a session held to a permission is refused there; one that says nothing of
-/// them says nothing there either.
+/// `unfenced` of what `env.open` answers (`protocol/envdriver/openrpc.json`): what a driver says of
+/// the fences of a machine it brings up goes with where that machine is, by which a session held to
+/// a permission is refused there; one that says nothing of them says nothing there either.
 #[tokio::test(flavor = "multi_thread")]
 async fn whether_a_machine_can_fence_is_said_where_it_is() {
     let double = Arc::<Double>::default();

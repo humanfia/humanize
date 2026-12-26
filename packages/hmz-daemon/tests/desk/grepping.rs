@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::machine::Machine;
 use crate::running::going;
-use crate::searching::{found, stands_in};
+use crate::searching::{TR_OF_CHARACTERS, found, stands_in};
 use crate::{TOOLS, UNCLOSED, bare, put};
 
 /// It reads no query before it has a line to look for it in.
@@ -22,6 +22,7 @@ fn of_short_options(work: &Path, tools: &Path) -> Machine {
     let machine = bare(work, tools, TOOLS);
     stands_in(tools, "grep", OF_SHORT_OPTIONS);
     stands_in(tools, "awk", OF_NO_NUL);
+    stands_in(tools, "tr", TR_OF_CHARACTERS);
     machine
 }
 

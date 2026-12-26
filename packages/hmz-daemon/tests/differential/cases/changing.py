@@ -80,13 +80,17 @@ def chatted(on: Side, first: list[Callable[[Session], object]], *turns: object) 
 
 @case(drives=True, differs=NAMED)
 def removed(on: Side) -> None:
-    """An agent goes on as the accounts it took turns as, and others as those there are."""
+    """An agent goes on as the accounts it took turns as; another is refused for want of one."""
     as_accounts()
     on.program("claude", program())
     on.settings(along(FIRST, SECOND, THIRD))
     has = [makes("first", "sk-refused"), makes("second", "sk"), makes("third", "sk-3")]
     gone = does("remove", "second"), does("remove", "first")
-    chatted(on, has, "two", gone[0], "three", gone[1], "four")
+    chat = {"workspace": str(on.project), "agent": "v", "task": "five"}
+    chatted(
+        on, has, "two", gone[0], "three", gone[1], "four",
+        lambda client: client.call("chat.start", **chat),
+    )  # fmt: skip
 
 
 @case(drives=True, differs=NAMED)
