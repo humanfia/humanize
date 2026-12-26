@@ -196,6 +196,7 @@ fn paths_list_one_directory() {
         std::fs::create_dir_all(env.tmp.path().join(name)).unwrap();
     }
     put(&env, "src/afile", "");
+    std::os::unix::fs::symlink("round", env.tmp.path().join("round")).unwrap();
     let docker = env.env_driver("docker").join("hmz.toml");
     let manifest = std::fs::read_to_string(&docker).unwrap() + "here-default = true\n";
     std::fs::write(docker, manifest).unwrap();
@@ -224,6 +225,10 @@ fn paths_list_one_directory() {
     for (at, why) in [
         ("~/none", "~/none cannot be read: No such file or directory"),
         ("~/src/afile", "~/src/afile cannot be read: Not a directory"),
+        (
+            "~/round",
+            "~/round cannot be read: Too many levels of symbolic links",
+        ),
     ] {
         let said = client.call("paths.list", json!({ "at": at }));
         assert_eq!(said["error"], json!({ "code": 404, "message": why }));

@@ -503,19 +503,21 @@ fn no_link_leads_a_relative_path_out_of_the_workspace() {
 }
 
 /// Has two names of a directory trade what they are of, at once.
-#[cfg(target_os = "linux")]
-fn swap(one: &Path, other: &Path) -> nix::Result<()> {
-    use nix::fcntl::{AT_FDCWD, RenameFlags, renameat2};
-    renameat2(AT_FDCWD, one, AT_FDCWD, other, RenameFlags::RENAME_EXCHANGE)
-}
-
-#[cfg(target_os = "macos")]
 fn swap(one: &Path, other: &Path) -> nix::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let named = |at: &Path| std::ffi::CString::new(at.as_os_str().as_bytes()).unwrap();
     let (one, other) = (named(one), named(other));
-    // SAFETY: a plain system call, on two paths that end where they should.
-    let done = unsafe { libc::renamex_np(one.as_ptr(), other.as_ptr(), libc::RENAME_SWAP) };
+    let (one, other) = (one.as_ptr(), other.as_ptr());
+    // SAFETY: a plain system call, which musl has no function for, on two paths that end where
+    // they should.
+    #[cfg(target_os = "linux")]
+    let done = unsafe {
+        let (here, how) = (libc::AT_FDCWD, libc::RENAME_EXCHANGE);
+        libc::syscall(libc::SYS_renameat2, here, one, here, other, how)
+    };
+    // SAFETY: the same.
+    #[cfg(target_os = "macos")]
+    let done = unsafe { libc::renamex_np(one, other, libc::RENAME_SWAP) };
     nix::errno::Errno::result(done).map(drop)
 }
 

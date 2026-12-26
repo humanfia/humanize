@@ -4,9 +4,9 @@
 
 import './files.mjs'
 import assert from 'node:assert/strict'
-import { after, test } from 'node:test'
+import { test } from 'node:test'
 
-import { daemon, provider, sleep, until } from './helpers.mjs'
+import { daemon, ends, provider, sleep, until } from './helpers.mjs'
 import { page } from './page.mjs'
 
 const { body, el } = page()
@@ -66,8 +66,7 @@ function goes(on, harness) {
 location.hash = '#/harness/one/ses_1?workspace=%2Fw'
 await import('../src/hmz/web/static/app.js')
 
-// What the page goes on reading keeps node up.
-after(() => process.exit())
+ends()
 
 test('what a harness is called where a view is opened by its address', async (t) => {
   await t.test('the first view drawn calls a harness by its name', async () => {
