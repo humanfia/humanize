@@ -998,7 +998,10 @@ def test_a_fork_of_a_conversation_its_cli_withholds_is_a_session_error(
     del asking
     withheld = json.dumps([["fail", 1, said]])
     session = host.opens(SHADOW, ENV, **lost_there)
-    kept = {"sessions": lost_there["sessions"], "forked": session.origin()}
+    kept: dict[str, Any] = {
+        "sessions": lost_there["sessions"],
+        "forked": session.origin(),
+    }
     fork = host.opens(SHADOW, ENV, **kept)
 
     with pytest.raises(Fault) as why:
