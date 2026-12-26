@@ -10,7 +10,7 @@ import re
 import socket
 from typing import TYPE_CHECKING, Any
 
-from sides import ORACLE, PYTHON
+from sides import ORACLE, PYTHON, REPO
 
 if TYPE_CHECKING:
     from sides import Side
@@ -53,7 +53,9 @@ class _Settles:
         # What each side runs on.
         beside = (PYTHON if on.side == "rust" else ORACLE / ".venv/bin/python").parent
         self._own += [(str(beside / one), "<python>") for one in ("python3", "python")]
-        self._own.append((str(ORACLE), "<daemon>"))
+        # The worktree of the Python daemon may be a link to one that several repositories share.
+        self._own += [(str(one), "<daemon>") for one in (ORACLE, ORACLE.resolve())]
+        self._own.append((str(REPO), "<repo>"))
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
             *(("agent", one) for one in names),
