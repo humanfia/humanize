@@ -9,10 +9,11 @@ use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use common::flows::{hears, leaves, tasked};
+use common::flows::{leaves, tasked};
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
 /// What every git is told that reaches a repository, whoever named it.
@@ -233,6 +234,11 @@ impl Home {
 
     /// Runs an epic of a flow that is not installed, whose one role names skills, to its end.
     fn runs(&self, client: &mut RpcClient, skills: &[String]) -> Value {
+        self.hears(client, skills).pop().unwrap()
+    }
+
+    /// The same, and answers all that is told of it.
+    fn hears(&self, client: &mut RpcClient, skills: &[String]) -> Vec<Value> {
         let workspace = self.env.workspace.to_string_lossy().into_owned();
         let sub = client.does("epic.attach", json!({ "workspace": workspace }))["sub"].clone();
         let start = tasked(&self.env, &sub, "return");
@@ -241,9 +247,15 @@ impl Home {
         spec["agents"][0]["skills"] = json!(skills);
         std::fs::write(at, spec.to_string()).unwrap();
         client.does("epic.start", start);
-        let ended = hears(client, "ended");
+        let until = Instant::now() + Duration::from_secs(30);
+        let mut told = Vec::<Value>::new();
+        while told.last().is_none_or(|one| one["type"] != "ended") {
+            assert!(Instant::now() < until, "it does not end: {told:?}");
+            let message = client.next().map(|said| said["params"]["message"].clone());
+            told.extend(message);
+        }
         leaves(&self.env, client);
-        ended
+        told
     }
 }
 
@@ -711,5 +723,83 @@ fn inv_daemon_001_no_hook_a_fetched_repository_holds_is_run() {
             put(&at.join("new"), round);
             commits(at);
         }
+    }
+}
+
+/// REQ-DAEMON-047: where the user's own git configuration sends a repository on to a connection
+/// nothing protects, whoever meets that is told of its `insteadOf`: also of what is fetched as the
+/// daemon starts, and of a skill that stays as it was.
+#[test]
+fn req_daemon_047_a_repository_the_users_git_sends_on_is_told_of() {
+    let home = Home::new();
+    let settings = home.env.config.join("git/config");
+    let sends = |official: &str, mirror: &str| {
+        let one = |to: &str, of: &str| format!("[url \"{to}\"]\n\tinsteadOf = https://{of}/\n");
+        let both = [
+            one(official, "github.com/humanfia"),
+            one(mirror, "mirrored.example"),
+        ];
+        put(&settings, &both.concat());
+    };
+    let is_told = |said: &str, scheme: &str| {
+        let told = format!("{scheme} is refused, as nothing protects it on the way");
+        said.contains("insteadOf") && said.contains(&told)
+    };
+    let here = format!("file://{}/", home.at("srv").display());
+    home.skills("srv/skills");
+    let verse = home.at("srv/verse");
+    put(&verse.join("hmz.toml"), VERSE);
+    commits(&verse);
+
+    // As the daemon starts, nobody asks for what it fetches.
+    sends("http://127.0.0.1:1/", &here);
+    let log = home.at("log");
+    let to = std::fs::File::create(&log).unwrap();
+    let _daemon = home.env.spawn_logging(home.env.cmd(), to.into());
+    let mut client = RpcClient::connect(&home.env.sock());
+    assert!(client.hello().get("result").is_some());
+    let until = Instant::now() + Duration::from_secs(30);
+    let logged = || std::fs::read_to_string(&log).unwrap();
+    while !is_told(&logged(), "http") {
+        assert!(Instant::now() < until, "{}", logged());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let listed = client.does("flowverses.list", json!({}));
+    let error = listed["verses"][0]["error"].as_str().unwrap();
+    assert!(is_told(error, "http"), "{listed}");
+
+    let skills = ["https://mirrored.example/skills#skills".to_owned()];
+    let said = home.installs(&mut client, "one", &skills);
+    assert!(!said["result"]["said"].to_string().contains("insteadOf"));
+    // What is told of an epic that ends well, but for what else there may be to note.
+    let runs = |client: &mut RpcClient| {
+        let told = home.hears(client, &skills);
+        assert_eq!(told.last().unwrap()["how"], "done");
+        let noted = told.iter().filter(|one| one["type"] == "notice");
+        let noted = noted.map(|one| one["text"].as_str().unwrap().to_owned());
+        let noted = noted.filter(|text| text.contains("insteadOf"));
+        noted.collect::<Vec<_>>()
+    };
+    assert_eq!(runs(&mut client), [""; 0]);
+
+    for (mirror, scheme) in [
+        ("http://127.0.0.1:1/", "http"),
+        ("git://127.0.0.1:1/", "git"),
+    ] {
+        sends(&here, mirror);
+        let url = "git+https://mirrored.example/verse";
+        let said = client.call("flowverses.add", json!({ "url": url }));
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        assert!(is_told(&said.to_string(), scheme), "{said}");
+        // One that was never here, and one that stays as it was.
+        let others = ["https://mirrored.example/others#others".to_owned()];
+        let said = home.installs(&mut client, "none", &others);
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        assert!(is_told(&said.to_string(), scheme), "{said}");
+        let said = home.installs(&mut client, scheme, &skills);
+        let told = said["result"]["said"].to_string();
+        assert!(is_told(&told, scheme), "{said}");
+        let noted = runs(&mut client);
+        assert!(noted.len() == 1 && is_told(&noted[0], scheme), "{noted:?}");
     }
 }

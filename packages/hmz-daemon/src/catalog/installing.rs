@@ -66,6 +66,9 @@ pub struct Installed {
     /// The skills fetched into its own as it was installed, by the URL its roles name them by.
     #[serde(default)]
     pub skills: BTreeMap<String, Vec<String>>,
+    /// What there is to say of the skills just fetched, which is not kept.
+    #[serde(skip)]
+    pub stale: Vec<String>,
 }
 
 impl Installed {
@@ -203,7 +206,8 @@ impl Catalog {
             setup(&held, &flow)?;
         }
         // Fetched now, so that a run reads every skill it works by out of the flow itself.
-        let skills = self.packed(&held).map_err(|why| {
+        let mut stale = Vec::new();
+        let skills = self.packed(&held, &mut stale).map_err(|why| {
             let version = &chosen.version;
             format!("@{verse}/{id} {version} names a skill that cannot be fetched: {why}")
         })?;
@@ -215,6 +219,7 @@ impl Catalog {
             url: key(&listed.url)?,
             path: fetched.path,
             skills,
+            stale,
         };
         written(&held, &record)?;
         put(&held, &place)?;

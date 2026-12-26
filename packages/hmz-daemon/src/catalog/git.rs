@@ -17,7 +17,7 @@ use super::manifest::reason;
 use super::names::{plain, quoted};
 use super::placing::{Holding, Turn, put};
 use super::program::{run, told};
-use super::source::host_of;
+use super::source::{host_of, protects_skills, unprotected};
 use crate::epic::whole;
 
 /// How long one command is given. A repository of text files takes seconds.
@@ -193,8 +193,31 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
         )),
         Some(true) => Ok(ran.out),
         Some(false) if ran.err.trim().is_empty() => Err(format!("git {named} failed")),
-        Some(false) => Err(signed_out(ran.err.trim())),
+        Some(false) => Err(sent_on(&ran.err).unwrap_or_else(|| signed_out(ran.err.trim()))),
     }
+}
+
+/// How it is said that git was to ask another place than the one named, by a scheme it may not.
+const SENT_ON: &str = "an insteadOf in your git configuration sends it on, and ";
+
+/// What there is to say where git may not ask by the scheme of a URL. That of the one it was given
+/// is seen to before, so that the user's own configuration made another of it.
+fn sent_on(said: &str) -> Option<String> {
+    let (_, said) = said.split_once("transport '")?;
+    let (scheme, _) = said.split_once("' not allowed")?;
+    Some(format!("{SENT_ON}{}", unprotected(scheme)))
+}
+
+/// Whether what went wrong stays so until the user's git is configured otherwise.
+pub fn is_sent_on(why: &str) -> bool {
+    why.contains(SENT_ON)
+}
+
+/// Why a repository cannot be fetched as the user's git is configured, before it is tried.
+pub fn unreachable(url: &str) -> Option<String> {
+    let asked = git(&words(&["ls-remote", "--get-url", "--", url])).ok()?;
+    let why = protects_skills(asked.trim()).err()?;
+    Some(format!("{SENT_ON}{why}"))
 }
 
 /// What git said, without what signs the URLs in it.
@@ -278,16 +301,17 @@ pub fn clone(url: &str, to: &Path, of: Option<&str>) -> Result<(), String> {
 }
 
 /// Has the clone of a repository of skills that a flow names at a path, taken on to what it says
-/// now where it can be reached.
-pub fn skills(url: &str, to: &Path) -> Result<(), String> {
+/// now where it can be reached. What is answered is why it was not, where that is for the user to
+/// mend.
+pub fn skills(url: &str, to: &Path) -> Result<Option<String>, String> {
     if is_clone(to) {
         let works = at_work(to);
         let by = By::Flow(url, works.as_ref().map(AsFd::as_fd));
         // One here already is what a flow works by where the repository cannot be reached.
-        let _ = refreshed(by, to, "origin", None);
-        return Ok(());
+        let why = refreshed(by, to, "origin", None).err();
+        return Ok(why.filter(|why| is_sent_on(why)));
     }
-    cloned(By::Flow(url, None), url, to, None)
+    cloned(By::Flow(url, None), url, to, None).map(|()| None)
 }
 
 /// Says that a git is at work in a clone, to every process here, for as long as what is answered is
