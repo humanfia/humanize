@@ -295,7 +295,7 @@ def bundled(on: Side) -> None:
     client.call("runs.bundle", name="none")
 
 
-@case(drives=True, differs=MEANT, due=HOST)
+@case(drives=True, differs=MEANT)
 def crossed(on: Side) -> None:
     """A bundle the other daemon made is brought in here."""
     with Side("rust" if on.side == "python" else "python") as other:
@@ -446,6 +446,19 @@ def refused(on: Side) -> None:
             f"named {name}",
             packed(good | {f"{ONE}/epic.jsonl": lines(began(on), session)}),
         )
+    for field, value in (
+        ("name", "/x"),
+        ("where", "epic.jsonl"),
+        ("where", "."),
+        ("session", "s[12]"),
+        ("backend", "cli/subdir"),
+        ("epic", "../x"),
+    ):
+        inner = {"agent": "a", "backend": "claude", "session": "s", "name": "a-s"} | {
+            "event": "called" if field == "epic" else "opened", field: value,
+        }  # fmt: skip
+        child = {f"{ONE}/epic.inner.jsonl": lines(began(on), inner)}
+        brings(f"a flow it called, whose {field} is {value}", packed(good | child))
     blob = b"made"
     digest = hashlib.sha256(blob).hexdigest()
     record = {"name": "out", "size": 4, "digest": digest}

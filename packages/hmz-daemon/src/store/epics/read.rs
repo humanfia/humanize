@@ -231,7 +231,7 @@ pub fn read(places: &Places, at: &Path) -> io::Result<Option<Ran>> {
         profile_flow: truth(began.get("profile_flow")),
         profile_environment: truth(began.get("profile_environment")),
         spent: spend::spent(&events),
-        backup: backup.into_iter().flatten().map(respelled).collect(),
+        backup: backup.into_iter().flatten().map(spelled).collect(),
         backed,
         ai: began.get("ai") == Some(&json!(true)),
     }))

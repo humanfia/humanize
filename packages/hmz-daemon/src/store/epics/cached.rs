@@ -16,11 +16,14 @@ use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::session::lock;
 
+/// One as last read, and the stamp of what it was read off.
+type Read = (Vec<i64>, Option<Arc<Ran>>);
+
 /// The epics, or chats, there are, as last read.
 pub struct Runs {
     places: Places,
     kind: Kind,
-    read: Mutex<HashMap<PathBuf, (Vec<i64>, Option<Arc<Ran>>)>>,
+    read: Mutex<HashMap<PathBuf, Read>>,
 }
 
 impl Runs {

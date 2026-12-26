@@ -136,7 +136,7 @@ fn an_import_claims_what_it_goes_on_from() {
 fn what_is_brought_in_is_put_in_the_epic() {
     let here = here();
     let opened = |name: &str, place: &str| {
-        json!({"event": "opened", "agent": "a", "backend": "logger", "name": name,
+        json!({"event": "opened", "at": "2026-01-01T00:00:01Z", "agent": "a", "backend": "logger", "name": name,
                "session": name, "where": place})
     };
     let record = lines(&[
@@ -180,7 +180,7 @@ fn a_session_is_kept_nowhere_an_epic_keeps_anything_else() {
         "a/../../b",
     ] {
         let here = here();
-        let said = json!({"event": "opened", "agent": "a", "backend": "logger", "name": "a-1",
+        let said = json!({"event": "opened", "at": "2026-01-01T00:00:01Z", "agent": "a", "backend": "logger", "name": "a-1",
                           "session": "1", "where": place});
         let went = here.brings("1", &lines(&[began(json!({})), said]), &[]);
         assert!(matches!(went, Err(Refused::Bad(_))), "{place}: {went:?}");
@@ -227,7 +227,46 @@ fn what_a_repository_holds_is_checked_as_a_bundle_is() {
     assert_eq!(here.kept(), Vec::<String>::new());
     let at = made(&|_| ()).unwrap();
     assert_eq!(name_of(&at), "1");
-    assert!(at.join("sessions").is_dir());
+    assert!(at.join(JOURNAL).is_file());
+}
+
+/// REQ-DAEMON-036: a log too long to be held in memory is carried whole, and a bundle takes the
+/// place of the last only once it is made.
+#[test]
+fn a_bundle_is_made_whole_or_not_at_all() {
+    let here = here();
+    let at = under(&here.places, Kind::Epic, "/w").join("1");
+    fs::create_dir_all(at.join("sessions/a-1")).unwrap();
+    let opened = json!({"event": "opened", "at": "2026-01-01T00:00:01Z", "agent": "a",
+                        "backend": "none", "name": "a-1", "session": "1"});
+    let record = lines(&[began(json!({})), opened]);
+    fs::write(at.join(JOURNAL), &record).unwrap();
+    let long = "a line of what was said\n".repeat(100_000);
+    fs::write(at.join("sessions/a-1/1.jsonl"), &long).unwrap();
+    let with = Laying {
+        places: &here.places,
+        harnesses: &NoHarness,
+    };
+    let out = tempfile::tempdir().unwrap();
+    let (archive, _) = bundle(&with, &at, out.path(), false).unwrap();
+    let carried = |name: &str| {
+        let read = flate2::read::GzDecoder::new(fs::File::open(&archive).unwrap());
+        let mut held = tar::Archive::new(read);
+        let mut found = held.entries().unwrap().map(Result::unwrap);
+        let mut one = found.find(|one| one.path().unwrap() == std::path::Path::new(name));
+        let mut said = String::new();
+        std::io::Read::read_to_string(one.as_mut().unwrap(), &mut said).unwrap();
+        said
+    };
+    assert!(carried("1/sessions/a-1/1.jsonl") == long, "cut short");
+    fs::write(at.join(JOURNAL), "no record\n").unwrap();
+    assert!(bundle(&with, &at, out.path(), false).is_err());
+    assert!(carried("1/epic.jsonl").contains("ralph"));
+    let also = lines(&[began(json!({"task": "again"}))]);
+    fs::write(at.join(JOURNAL), also).unwrap();
+    bundle(&with, &at, out.path(), false).unwrap();
+    assert!(carried("1/epic.jsonl").contains("again"));
+    assert_eq!(fs::read_dir(out.path()).unwrap().count(), 1);
 }
 
 proptest! {
@@ -279,12 +318,12 @@ proptest! {
             }
             Err(_) => prop_assert!(kept.len() <= 1, "{kept:?}"),
         }
-        let outside = walkdir::WalkDir::new(here.root.path()).max_depth(2);
+        let outside = walkdir::WalkDir::new(here.root.path()).max_depth(3);
         for one in outside {
             let one = one.unwrap();
             let name = one.file_name().to_string_lossy().into_owned();
             let own = one.depth() == 0
-                || ["x.hmzepic", "data", "epics", "chats"].contains(&&*name);
+                || ["x.hmzepic", "data", "hmz", "epics", "chats"].contains(&&*name);
             prop_assert!(own, "{name}");
         }
     }
@@ -301,7 +340,7 @@ proptest! {
         let place = "sessions/a-1";
         fs::create_dir_all(at.join(place)).unwrap();
         let mut said = vec![began(json!({"task": tasks[0]}))];
-        said.push(json!({"event": "opened", "agent": "a", "backend": "none", "name": "a-1",
+        said.push(json!({"event": "opened", "at": "2026-01-01T00:00:01Z", "agent": "a", "backend": "none", "name": "a-1",
                          "session": "1", "where": place}));
         said.extend(tasks[1..].iter().map(|one| json!({"event": "said", "of": one})));
         fs::write(at.join(JOURNAL), lines(&said)).unwrap();

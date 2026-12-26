@@ -112,7 +112,7 @@ fn hands(
         let Ok(file) = beneath::opened(&source) else {
             continue;
         };
-        let name = names.new(&scrub.struck(&name));
+        let name = names.takes(&scrub.struck(&name));
         if own.contains(&source) {
             let mut text = Vec::new();
             if BufReader::new(file).read_to_end(&mut text).is_err() {
@@ -137,7 +137,7 @@ fn hands(
         let harness = with.harnesses.named(&one.backend).ok().flatten();
         let mut kept = Vec::new();
         for (name, source) in logs(&root, one, harness.as_ref()) {
-            let under = names.new(&scrub.struck(&format!("{SESSIONS}/{}/{name}", one.name)));
+            let under = names.takes(&scrub.struck(&format!("{SESSIONS}/{}/{name}", one.name)));
             let Ok(file) = beneath::opened(&source) else {
                 continue;
             };
@@ -182,7 +182,7 @@ fn hands(
 struct Names(HashSet<String>);
 
 impl Names {
-    fn new(&mut self, name: &str) -> String {
+    fn takes(&mut self, name: &str) -> String {
         let mut taken = name.to_owned();
         let mut at = 1;
         while !self.0.insert(taken.clone()) {

@@ -26,11 +26,14 @@ const AGAIN: Duration = Duration::from_secs(30);
 
 type Said = Result<Harness, String>;
 
+/// What one driver last said and when, held while it is asked.
+type Asked = Arc<Mutex<Option<(Instant, Said)>>>;
+
 /// The harnesses installed, each asked of its driver once.
 pub struct Backends {
     places: Places,
     runtime: Handle,
-    held: Mutex<HashMap<PathBuf, Arc<Mutex<Option<(Instant, Said)>>>>>,
+    held: Mutex<HashMap<PathBuf, Asked>>,
 }
 
 impl Backends {
