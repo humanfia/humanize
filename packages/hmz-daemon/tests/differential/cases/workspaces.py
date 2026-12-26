@@ -59,7 +59,7 @@ def listed(on: Side) -> None:
 UNLISTED = "openrpc.json: `paths.list` refuses with `NotFound` alone"
 
 
-@case(differs={"/calls/32/error/code": UNLISTED})
+@case(drives=True, differs={"/calls/32/error/code": UNLISTED})
 def paths(on: Side) -> None:
     """Directories listed and completed, as they are typed."""
     tree = on.home / "tree"
@@ -104,10 +104,7 @@ def paths(on: Side) -> None:
     client.call("paths.list", at="~/tree", env="docker@box")
 
 
-@case(
-    differs={r"/calls/\d+/error/code": UNLISTED},
-    due="every refusal of an `-e`, in its own words",
-)
+@case(drives=True, differs={r"/calls/\d+/error/code": UNLISTED})
 def unsaved(on: Side) -> None:
     """The directories of machines that are not saved, or are no machine."""
     client = on.start()
