@@ -282,7 +282,9 @@ def opened(params: dict) -> None:
     agent = params["agent"]
     checked(agent)
     if agent["model"] == "unfenced":
-        whole = f"{agent['name']}={agent['harness']}/unfenced:{agent['effort'] or 'auto'}"
+        whole = (
+            f"{agent['name']}={agent['harness']}/unfenced:{agent['effort'] or 'auto'}"
+        )
         raise RefusedError("HarnessSandboxed", f"{whole}: cannot put the fence up here")
     of, carried = params.get("fork_of"), params.get("carry_on")
     had = {one.get("conversation") for one in sessions.values()}
