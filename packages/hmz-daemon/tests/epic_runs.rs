@@ -935,7 +935,7 @@ fn a_runner_asks_for_python_as_it_comes_up() {
     let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
     std::fs::set_permissions(&python, mode).unwrap();
     let mut command = env.cmd();
-    command.arg("run").env("HMZ_PYTHON", &python);
+    command.env("HMZ_PYTHON", &python);
     let daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
