@@ -154,16 +154,21 @@ impl Anchor {
         &self.id
     }
 
-    fn closes(&self) -> Option<(Arc<dyn ControllerSession>, Value)> {
+    /// The call that closes it, where it was not made before.
+    fn closes(&self) -> Option<impl Future<Output = ()> + Send + 'static> {
         let closed = self.closed.swap(true, Ordering::AcqRel);
-        (!closed).then(|| (self.session.clone(), json!({ "anchor": self.id })))
-    }
-
-    /// Lets go of the machine, and ends what still runs there of this. Again, it does nothing.
-    pub async fn close(&self) {
-        if let Some((session, params)) = self.closes() {
+        let (session, params) = (self.session.clone(), json!({ "anchor": self.id }));
+        (!closed).then(|| async move {
             // One it cannot be said to has let go of it already.
             let _ = session.call("anchors.close", params).await;
+        })
+    }
+
+    /// Lets go of the machine, and ends what still runs there of this, whether or not whoever
+    /// asked still waits. Again, it does nothing.
+    pub async fn close(&self) {
+        if let Some(closes) = self.closes() {
+            let _ = tokio::spawn(closes).await;
         }
     }
 
@@ -335,8 +340,8 @@ impl Anchor {
 impl Drop for Anchor {
     fn drop(&mut self) {
         let runtime = tokio::runtime::Handle::try_current();
-        if let (Ok(runtime), Some((session, params))) = (runtime, self.closes()) {
-            runtime.spawn(async move { session.call("anchors.close", params).await });
+        if let (Ok(runtime), Some(closes)) = (runtime, self.closes()) {
+            runtime.spawn(closes);
         }
     }
 }

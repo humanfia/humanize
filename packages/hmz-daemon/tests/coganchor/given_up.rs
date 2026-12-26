@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use hmz_daemon::coganchor::anchor::Anchor;
 use hmz_daemon::coganchor::failure::is_gone;
 use hmz_daemon::coganchor::flows::{Starting, Worker};
 use hmz_daemon::coganchor::running::Status;
@@ -151,4 +152,26 @@ async fn a_callbacks_handle_ends_with_its_connection() {
     let params = json!({ "callbacks": handle });
     let why = within(session.call("callbacks.close", params)).await;
     assert!(is_gone(&why.unwrap_err()));
+}
+
+#[tokio::test]
+async fn an_anchor_whose_closing_is_given_up_is_closed_all_the_same() {
+    let far = Scripted::new();
+    let (session, _worker, mut wire) = worker(&far).await;
+    let opens = tokio::spawn({
+        let session = session.clone();
+        async move { Anchor::open(&session, "ssh://box", &[("/", "/")], None).await }
+    });
+    let asked = wire.next().await.unwrap();
+    let said = json!({ "anchor": "anchor-1", "machine_id": "box", "uid": 7 });
+    wire.answers(&asked, said).await;
+    let anchor = opens.await.unwrap().unwrap();
+    let closes = tokio::spawn(async move { anchor.close().await });
+    let asked = wire.next().await.unwrap();
+    assert_eq!(asked["method"], "anchors.close");
+    closes.abort();
+    assert!(closes.await.unwrap_err().is_cancelled());
+    tokio::spawn(async move { session.call("fence.able", json!({})).await });
+    // And not that the closing is given up, which a controller may heed.
+    assert_eq!(wire.next().await.unwrap()["method"], "fence.able");
 }
