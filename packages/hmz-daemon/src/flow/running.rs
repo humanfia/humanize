@@ -94,7 +94,8 @@ impl Flowing {
         }
     }
 
-    /// Ends every call still going, and waits for what they made to be let go of.
+    /// Ends every call still going, and waits for what they made to be let go of and for their
+    /// turns, whose spending is not all known before.
     async fn settles(&self) {
         let epic = &self.epic;
         let root = epic.root.get().expect("begun");
@@ -114,7 +115,7 @@ impl Flowing {
                 let reaped = epic.reaped.notified();
                 tokio::pin!(reaped);
                 reaped.as_mut().enable();
-                if *lock(&epic.reaping) == 0 {
+                if *lock(&epic.reaping) == 0 && *lock(&epic.turning) == 0 {
                     return;
                 }
                 reaped.await;

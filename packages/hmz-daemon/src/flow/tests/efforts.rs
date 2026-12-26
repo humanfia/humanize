@@ -128,8 +128,7 @@ async fn an_effort_is_asked_under_the_grant_of_its_session() {
         let less = json!({"preset": "read-only", "network": false, "granular": []});
         let less = json!({"agent": coder, "permission": less, "skills": null});
         let less = wire.call("agent.derive", less).await?["agent"].clone();
-        for effort in [json!(null), json!(""), json!("auto")] {
-            let how = json!({ "effort": effort });
+        for how in [json!({}), json!({"effort": ""}), json!({"effort": "auto"})] {
             wire.turns(&call, (&less, &session), how).await?;
         }
         let high = json!({"effort": "high", "prompt": "go"});

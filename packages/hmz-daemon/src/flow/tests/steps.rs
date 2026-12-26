@@ -6,6 +6,7 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::harness::{Kept, NativeCommand};
@@ -57,6 +58,8 @@ struct State {
     closed: usize,
     /// The turn that answered last, until its end is written down.
     answered: Option<String>,
+    /// How long a turn that was held takes to let go.
+    lag: Duration,
 }
 
 /// What every session of one agent, and the records of one epic, share.
@@ -87,6 +90,11 @@ impl Steps {
         self.does
             .get()
             .map_or(Then::GoesOn, |does| does(moment, of))
+    }
+
+    /// Has every turn that was held take that long to let go, however it does.
+    pub fn lags(&self, lag: Duration) {
+        lock(&self.state).lag = lag;
     }
 
     /// The prompts of the turns the agent took, in order.
@@ -202,6 +210,7 @@ struct Session {
 impl Session {
     /// Waits until the turn is let go, and answers the word it was steered with meanwhile.
     async fn holds(&self, prompt: &str) -> Result<Option<String>, Failure> {
+        let _lags = Lags(lock(&self.steps.state).lag);
         loop {
             let moved = self.steps.moved.notified();
             tokio::pin!(moved);
@@ -224,6 +233,15 @@ impl Session {
             Then::GoesOn => Ok(lock(&self.word).take()),
             Then::Holds => self.holds(prompt).await,
         }
+    }
+}
+
+/// Keeps whoever drops it waiting, as a busy machine does.
+struct Lags(Duration);
+
+impl Drop for Lags {
+    fn drop(&mut self) {
+        std::thread::sleep(self.0);
     }
 }
 

@@ -172,6 +172,8 @@ async fn is_cut(mut bench: Bench, cut: Cut, (at, then): (Moment, Then)) {
     let case = format!("{cut:?} at {at:?}, {then:?}");
     let making = bench.records.clone().unwrap();
     let steps_of = steps(&mut bench, &making);
+    // One given up is still leaving while the rest of the run ends.
+    steps_of.lags(Duration::from_millis(100));
     let running = bench.loads().await.unwrap();
     let (home, cuts) = (bench.launch.flow.at.clone(), running.clone());
     let done = AtomicBool::new(false);
