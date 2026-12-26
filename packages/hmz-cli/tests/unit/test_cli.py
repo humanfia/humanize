@@ -11,7 +11,9 @@ from unittest import mock
 
 import pytest
 
+import hmz.cli._internal.reach.daemons as _hmz_reach_daemons
 import hmz.cli._internal.reach.local as _hmz_reach_local
+import hmz.sdk._internal.reach.daemons as _hmz_sdk_reach_daemons
 from hmz.cli import COMMANDS, main, many, opens, output, summaries
 
 if TYPE_CHECKING:
@@ -245,6 +247,45 @@ def test_a_daemon_that_cannot_be_reached_is_said_and_not_opened(
         == "hmz tui: the controller cannot be reached: no fork\n"
     )
     assert app.made == []
+
+
+def test_another_machines_controller_is_waited_for_while_hmz_is_installed_there(
+    app: type[_App], attach: mock.Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done: list[str] = []
+
+    class Remotes:
+        """What reaches the box, where `hmz` is being brought to this version."""
+
+        def client(self, name: str, _made: type | None = None) -> mock.Mock:
+            assert name == "box"
+            assert "closed" not in done, "what installs it was stopped"
+            done.append("asked")
+            if done.count("asked") <= 2:
+                state = {"state": ("installing", "connecting")[len(done) - 1]}
+                raise unreached("hmz 1.2.3", state)
+            session = mock.Mock()
+            session.call.return_value = {"client": "c1", "sub": "s1"}
+            session.wait.return_value = True
+            return session
+
+        def close(self) -> None:
+            done.append("closed")
+
+    for daemons in (_hmz_reach_daemons, _hmz_sdk_reach_daemons):
+        unreached = daemons.Unreached
+        registry = mock.Mock()
+        registry.return_value.remotes.return_value = Remotes()
+        monkeypatch.setattr(daemons, "Daemons", registry)
+    monkeypatch.setattr("time.sleep", mock.Mock())
+
+    assert opens(app, target="box", workspace="/w") == 0
+
+    assert done == ["asked"] * 3
+    (made,) = app.made
+    assert made["afar"] == ("box", "/w")
+    assert made["link"].client == "c1"
+    attach.assert_not_called()
 
 
 def test_an_interface_not_installed_is_said_before_anything_else_is_asked(
