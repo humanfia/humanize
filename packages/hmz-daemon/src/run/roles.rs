@@ -182,7 +182,9 @@ impl Binding<'_> {
             return Ok(());
         }
         let there = self.drivers.envs();
-        let lacking = there.get(&given.driver).and_then(|one| one.lacks(role));
+        let lacking = there
+            .get(&given.driver)
+            .and_then(|one| one.serves.lacks(&role.capabilities));
         lacking.map_or(Ok(()), |names| {
             let driver = &given.driver;
             Err(refused(format!(

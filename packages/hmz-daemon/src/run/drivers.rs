@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use hmz_wire::flow::EnvRole;
 use hmz_wire::pyjson::quoted;
 use regex::Regex;
 use serde_json::Value;
@@ -16,7 +15,7 @@ use crate::harness::Harnesses;
 use crate::placement::Machine;
 use crate::places::Places;
 use crate::plugins::{
-    DiscoveredPlugin, Kind, PluginManifest, discover_plugins, is_of_a_machine, lacks, load_manifest,
+    DiscoveredPlugin, Kind, PluginManifest, Serves, discover_plugins, lacks, load_manifest,
 };
 use crate::store::settings::effective_machines;
 
@@ -65,22 +64,8 @@ pub struct EnvKind {
     pub address: Option<Regex>,
     /// Whether it is Humanize's own.
     pub builtin: bool,
-    /// What of a machine it may grant, by the class names of the mixins.
-    pub grants: Vec<String>,
-}
-
-impl EnvKind {
-    /// Which machine mixins of a role it does not serve, as they are said. Every other mixin
-    /// depends on the machine, and is known once that is reached.
-    pub fn lacks(&self, role: &EnvRole) -> Option<String> {
-        let known = role.capabilities.iter().filter(|one| is_of_a_machine(one));
-        let lacking: BTreeSet<&str> = known
-            .filter(|one| !self.grants.contains(one))
-            .map(String::as_str)
-            .collect();
-        let lacking: Vec<&str> = lacking.into_iter().collect();
-        (!lacking.is_empty()).then(|| lacking.join(", "))
-    }
+    /// What of a machine it serves.
+    pub serves: Serves,
 }
 
 /// What harnesses and env drivers there are.
@@ -188,7 +173,7 @@ impl Drivers for Installed {
                 here_default: said["here-default"] == Value::Bool(true),
                 address: address.map(taken),
                 builtin: one.origin == "builtin",
-                grants: one.manifest.machine_mixins(),
+                serves: one.manifest.serves(),
             };
             (id, kind)
         };
@@ -266,10 +251,11 @@ impl Machines {
         let all = self.0.iter().flat_map(|(driver, all)| {
             let kind = there.get(driver);
             all.iter().filter_map(move |(name, entry)| {
-                let capabilities = kind?.grants.clone();
+                let Serves { listed, unsaid } = kind?.serves.clone();
                 let one = Machine::saved(driver, name, entry);
                 (one.auto && self.find(driver, name).is_some()).then_some(Machine {
-                    capabilities,
+                    capabilities: listed,
+                    unsaid,
                     ..one
                 })
             })

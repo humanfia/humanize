@@ -28,9 +28,10 @@ fn role(name: &str, local: bool, more: &Value) -> Value {
 impl Home {
     fn new() -> Self {
         let env = IsolatedEnv::new();
-        // Three whose machines are directories here: one that serves all there is of a machine, one
-        // that says it serves none of it, and one that does not say.
-        for id in ["double", "bare", "silent"] {
+        // Four whose machines are directories here: one that serves all there is of a machine, one
+        // that says it serves none of it, and two that do not say, one of them as packages of
+        // Python were written.
+        for id in ["double", "bare", "silent", "older"] {
             let to = env.data.join("hmz/envdrivers").join(id);
             std::fs::create_dir_all(&to).unwrap();
             for one in std::fs::read_dir(double("env")).unwrap().flatten() {
@@ -46,7 +47,13 @@ impl Home {
                     let none = (id == "bare").then_some("env-mixins = []");
                     if of_it { none } else { Some(one) }
                 });
-                let manifest = serves.collect::<Vec<_>>().join("\n");
+                let mut manifest = serves.collect::<Vec<_>>().join("\n");
+                if id == "older" {
+                    let (head, _) = manifest.split_once("[exec]").unwrap();
+                    let head = head.replace("format = \"1\"", "format = \"0\"");
+                    manifest =
+                        format!("{head}[driver]\nobject = \"older:Older\"\nhere-default = true\n");
+                }
                 std::fs::write(to.join("hmz.toml"), manifest).unwrap();
             }
         }
@@ -279,32 +286,78 @@ const OF_A_MACHINE: [&str; 4] = [
 fn req_daemon_013_a_machine_given_serves_every_machine_mixin_of_its_role() {
     let mut home = Home::new();
     let at = home.directory("there").display().to_string();
-    for mixin in OF_A_MACHINE {
-        for local in [true, false] {
-            let declares = json!({"capabilities": [mixin, "ShellEnvMixin"]});
-            let roles = [role("repo", local, &declares)];
-            let start = home.flow(&roles, &json!({"envs": {"repo": format!("bare{at}")}}));
-            home.refuses(start, &["repo", mixin, "bare"]);
+    // One whose package does not say serves none, which is what the contract has it mean.
+    for driver in ["bare", "silent"] {
+        for mixin in OF_A_MACHINE {
+            for local in [true, false] {
+                let declares = json!({"capabilities": [mixin, "ShellEnvMixin"]});
+                let roles = [role("repo", local, &declares)];
+                let given = json!({"envs": {"repo": format!("{driver}{at}")}});
+                let start = home.flow(&roles, &given);
+                home.refuses(start, &["repo", mixin, driver]);
+            }
         }
+        let start = home.flow(&[], &json!({"flow_env": format!("{driver}{at}")}));
+        let itself = role("flow_env", true, &json!({"capabilities": OF_A_MACHINE}));
+        home.says("flow_env", &itself);
+        home.refuses(start, &["flow_env", "ImageEnvMixin", driver]);
+        home.says("flow_env", &Value::Null);
     }
-    let start = home.flow(&[], &json!({"flow_env": format!("bare{at}")}));
-    let itself = role("flow_env", true, &json!({"capabilities": OF_A_MACHINE}));
-    home.says("flow_env", &itself);
-    home.refuses(start, &["flow_env", "ImageEnvMixin", "bare"]);
-    home.says("flow_env", &Value::Null);
-    // One whose package does not say is not known to lack any.
-    for (driver, local) in [
-        ("double", true),
-        ("double", false),
-        ("silent", true),
-        ("silent", false),
-    ] {
+    for local in [true, false] {
         let roles = [role("repo", local, &json!({"capabilities": OF_A_MACHINE}))];
-        let start = home.flow(&roles, &json!({"envs": {"repo": format!("{driver}{at}")}}));
+        let start = home.flow(&roles, &json!({"envs": {"repo": format!("double{at}")}}));
         let (ended, placed) = home.ends(start);
-        assert_eq!(ended["how"], "done", "{driver}: {ended}");
+        assert_eq!(ended["how"], "done", "{ended}");
         assert_eq!(works(&placed, "repo"), Path::new(&at));
     }
+    leaves(&home.env, &mut home.client);
+}
+
+/// REQ-ENVDRV-008 (Running an existing format 0 package unchanged), REQ-DAEMON-012: a package of
+/// Python that does not say what of a machine it serves is taken where somebody names it, or the
+/// flow does, and is never what a role that declares any of it comes to by itself.
+#[test]
+fn req_envdrv_008_a_package_of_python_that_does_not_say_is_taken_where_it_is_named() {
+    let mut home = Home::new();
+    let at = home.directory("there").display().to_string();
+    let settings = home.env.config.join("hmz/settings.toml");
+    let kept = std::fs::read_to_string(&settings).unwrap();
+    let saved = format!(
+        "{kept}\n[runtimes.older.b]\nworkdir = \"{at}\"\nauto = true\n\
+         [runtimes.double.a]\nworkdir = \"{at}\"\ndoes = \"refuse\"\nkind = \"ResourceUnmet\"\n\
+         why = \"none is left\"\nfallback = [\"older:b\"]\n"
+    );
+    std::fs::write(settings, saved).unwrap();
+    let wants = json!({"capabilities": OF_A_MACHINE});
+    let named = json!({"capabilities": OF_A_MACHINE, "default_env": "older@b"});
+    let given = json!({"envs": {"repo": format!("older{at}")}});
+    let nothing = json!({});
+    for (declares, given, is_taken) in [
+        (&wants, &given, true),
+        (&named, &nothing, true),
+        (&nothing, &nothing, true),
+        (&wants, &nothing, false),
+    ] {
+        let start = home.flow(&[role("repo", false, declares)], given);
+        if is_taken {
+            let checked = home.checks(&start);
+            assert!(checked["error"].is_null(), "{declares} {given}: {checked}");
+        } else {
+            home.refuses(start, &["repo", "ImageEnvMixin", "older@b"]);
+        }
+    }
+    // The runtimes one falls back to were named by whoever saved it.
+    let start = home.flow(
+        &[role("repo", false, &wants)],
+        &json!({"envs": {"repo": "double@a"}}),
+    );
+    let (ended, _) = home.ends(start);
+    let why = ended["why"].as_str().unwrap();
+    assert!(why.contains("older:b cannot hold 'repo'"), "{why}");
+    let start = home.flow(&[], &json!({"flow_env": format!("older{at}")}));
+    home.says("flow_env", &role("flow_env", true, &wants));
+    let checked = home.checks(&start);
+    assert!(checked["error"].is_null(), "{checked}");
     leaves(&home.env, &mut home.client);
 }
 
@@ -321,7 +374,6 @@ fn req_daemon_011_where_a_flow_is_put_serves_the_roles_left_to_it() {
     home.refuses(start, &["'docs'", "ImageEnvMixin", "bare"]);
     for given in [
         json!({"flow_env": bare, "envs": {"docs": format!("double{at}")}}),
-        json!({"flow_env": format!("silent{at}")}),
         json!({"flow_env": format!("double{at}")}),
     ] {
         let start = home.flow(&roles, &given);
