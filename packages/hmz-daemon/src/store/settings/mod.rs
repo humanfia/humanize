@@ -142,7 +142,11 @@ fn written(kept: &Document, was: &Map<String, Value>, held: &Map<String, Value>)
 
 /// Whether what a file reads as is what it was to hold, but for the tables a change emptied: those
 /// may go with the last of what was in them.
-fn says(read: &Map<String, Value>, was: &Map<String, Value>, held: &Map<String, Value>) -> bool {
+pub(in crate::store) fn says(
+    read: &Map<String, Value>,
+    was: &Map<String, Value>,
+    held: &Map<String, Value>,
+) -> bool {
     let none = Map::new();
     let of = |key: &str| was.get(key).and_then(Value::as_object).unwrap_or(&none);
     read.keys().all(|key| held.contains_key(key))
@@ -263,7 +267,7 @@ pub fn migrate_runtimes_to_machines(held: &mut Value) -> &mut Map<String, Value>
 /// The table under a key, made where there is none.
 pub fn table<'a>(held: &'a mut Map<String, Value>, key: &str) -> &'a mut Map<String, Value> {
     let one = held.entry(key).or_insert_with(|| json!({}));
-    if !one.is_object() {
+    if document::as_table(one).is_none() {
         *one = json!({});
     }
     one.as_object_mut().expect("made one")

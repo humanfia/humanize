@@ -43,7 +43,7 @@ fn as_literal(value: &Value) -> Option<&str> {
 }
 
 /// The members of a table, which a date held as an object is not.
-fn as_table(value: &Value) -> Option<&Map<String, Value>> {
+pub fn as_table(value: &Value) -> Option<&Map<String, Value>> {
     value.as_object().filter(|one| !one.contains_key(&*LITERAL))
 }
 
@@ -65,6 +65,29 @@ pub fn plain(value: Value) -> Value {
             .into_iter()
             .map(|(key, one)| (key, plain(one)))
             .collect(),
+        other => other,
+    }
+}
+
+/// What was sent, with what is there in place of each value sent back as [`plain`] shows it, which
+/// is less than a file holds.
+pub fn resent(sent: Value, was: &Value) -> Value {
+    if as_literal(was).is_some() {
+        let is_same = plain(was.clone()) == sent;
+        return if is_same { was.clone() } else { sent };
+    }
+    match sent {
+        Value::Array(all) => {
+            let all = all.into_iter().enumerate();
+            all.map(|(at, one)| resent(one, &was[at])).collect()
+        }
+        Value::Object(all) => {
+            let all = all.into_iter().map(|(name, one)| {
+                let one = resent(one, &was[&name]);
+                (name, one)
+            });
+            Value::Object(all.collect())
+        }
         other => other,
     }
 }
