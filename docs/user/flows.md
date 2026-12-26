@@ -206,6 +206,6 @@ hmz workspace complete '~/co'   # complete a partly typed path
 - In the app and from `hmz flow install`, `hmz flow rm` and `hmz flow source rm`, installing, switching and uninstalling a flow, and removing a flowverse, are refused while an epic is running on the machine: `An epic is running: flows change once none is.`
 - A flowverse name starts with a letter or digit, uses letters, digits, `.`, `-` and `_`, and cannot be `official`, `local` or `user`.
 - While a flow is running in the terminal, `/flow` only opens that flow's roles, and `$` returns `hmz: A flow cannot be chosen while one is running.`.
-- Opening the terminal fetches all flowverses in the background without installing updates, skipping any clone you have edited by hand. When updates are available, the status line shows `1 flow update`.
+- Opening the terminal fetches all flowverses in the background without installing updates, skipping any clone you have edited or added files to by hand. When updates are available, the status line shows `1 flow update`.
 - Flows that fail to load appear in red in the terminal along with the error message.
 - To publish your own flows or host a flowverse, see [Publish and version a flow](../builder/publishing.md).

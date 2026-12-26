@@ -583,6 +583,9 @@ fn req_daemon_008_machines_are_discovered() {
         { "name": "new", "config": { "host": "new.example" }, "saved": false },
     ] });
     assert_eq!(found, expected);
+    // By its old name as well, which ones are kept already among them.
+    let said = json!({ "driver": "ssh" });
+    assert_eq!(lab.client.does("runtimes.discover", said), expected);
     let none = json!({ "driver": "ssh", "source": "none" });
     assert_eq!(
         lab.client.does("runtimes.discover", none),

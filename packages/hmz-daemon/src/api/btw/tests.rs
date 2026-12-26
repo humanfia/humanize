@@ -348,6 +348,12 @@ async fn an_aside_that_never_answered_is_not_kept() {
     assert_eq!(held.ask("a", "", "q").await, Err(why()));
     assert_eq!(held.ask("a", "", "q").await, Err(empty));
     assert_eq!(named(&held.asides, ""), ["a"]);
+
+    let held = Held::new([Host::new("", "e1", "").answers([Err(why()), Err(why())])]);
+    assert_eq!(held.ask("a", "", "q").await, Err(why()));
+    assert_eq!(held.asides.listed(""), Vec::<Value>::new());
+    let last = held.hosts[0].asked().pop();
+    assert_eq!(last, Some(json!({"do": "unaside", "side": "s2"})));
 }
 
 /// `btw.leave`: closes one aside, or every one, and the side conversations with them.

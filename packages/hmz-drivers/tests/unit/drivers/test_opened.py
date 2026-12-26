@@ -127,6 +127,7 @@ def test_the_web_goes_with_the_network_where_the_cli_can_be_told(
     session = opens("claude", permission=grant)
     assert config(session).web_search is grant["network"]
     assert config(session).fence.online is grant["network"]
+    assert config(session).fence.writes
 
 
 #: The harnesses that can be told to leave the web alone. The search of some of them is made by

@@ -88,7 +88,7 @@ def update(argv: list[str]) -> int:
 
     chosen = _how()
     if isinstance(chosen, str):
-        return _fail(400, chosen)
+        return _fail(0, chosen)
     installer, how = chosen
     # Installed, as `_how` found: its metadata says which release this is.
     running = _running()
@@ -121,16 +121,16 @@ def update(argv: list[str]) -> int:
         stderr=subprocess.DEVNULL if args.json else None,
     )
     if done.returncode:
-        return _fail(500, f"{how[0]} exited {done.returncode}")
+        return _fail(0, f"{how[0]} exited {done.returncode}")
     now, mends = _installed()
     if now != newest:
         return _fail(
-            500,
+            0,
             f"{how[0]} left hmz at {now or 'an unknown version'}, not {newest}",
         )
     if mends:
         return _fail(
-            500,
+            0,
             f"{how[0]} left files of hmz {newest} missing; put them back with: {mends}",
         )
     if args.json:

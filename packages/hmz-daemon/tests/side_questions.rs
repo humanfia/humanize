@@ -259,8 +259,7 @@ fn a_chat_that_ended_is_asked_from_what_it_kept() {
     eventually("its own directory goes with it", || home.scratches() == 0);
 }
 
-/// `btw.ask`: 400 for what is no session, 404 for an epic or a session there is none of, and
-/// 409 with what the harness said of a turn that failed.
+/// `btw.ask`: 400 for what is no session, and 404 for an epic or a session there is none of.
 #[test]
 fn a_side_question_of_nothing_is_refused() {
     let mut home = Home::new();
