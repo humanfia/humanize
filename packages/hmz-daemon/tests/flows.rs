@@ -1885,9 +1885,15 @@ fn a_question_is_answered_before_its_worker_goes() {
     let [left, ended] = kept(&at, "children")[..] else {
         panic!("each worker started one");
     };
-    // SAFETY: nothing is sent to the second, and the first is this test's own to end.
-    let runs = unsafe { [libc::kill(left, libc::SIGKILL), libc::kill(ended, 0)] };
-    assert_eq!(runs, [0, -1]);
+    // SAFETY: the first is this test's own to end.
+    assert_eq!(unsafe { libc::kill(left, libc::SIGKILL) }, 0);
+    // One that was ended is there until whoever takes in orphans has waited for it.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    // SAFETY: nothing is sent to it.
+    while unsafe { libc::kill(ended, 0) } == 0 {
+        assert!(std::time::Instant::now() < until, "it was left running");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 /// REQ-DAEMON-027: a worker slow to go keeps the daemon there, which serves whoever comes
@@ -1902,6 +1908,12 @@ fn a_worker_slow_to_go_keeps_the_daemon_serving() {
         .arg("daemon")
         .env("HMZ_PYTHON", "/nonexistent/python3");
     assert!(command.status().unwrap().success());
+    // One that goes on by itself is there a while after what started it is gone.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !home.env.daemon_json().exists() {
+        assert!(std::time::Instant::now() < until, "no daemon came");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     let client = || {
         let mut client = RpcClient::connect(&home.env.sock());
         client.hello();

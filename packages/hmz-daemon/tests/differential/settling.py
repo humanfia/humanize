@@ -39,6 +39,8 @@ _WORKED = re.compile(r"\d+[dhms](?: ?\d+[dhms])*")
 _WORDS = re.compile("|".join(f"(?P<{name}>{pattern})" for name, pattern in _KINDS))
 #: A number in the text of a file, under one of the names above.
 _WRITTEN = re.compile(rf'("(?:{"|".join(sorted(NUMBERS))})": ?)(-?\d+\.\d+|-?\d+)')
+#: What a record says of the file its lock is, whose kind of handle is its file system's.
+_HELD = re.compile(r'("handle": ")\d+:(?=<hex )')
 #: The end of a line and a quote, as they are and as they stand within JSON.
 _END, _QUOTE = r"(?:\n|\\n)", r"(?:\"|\\\")"
 _LINE = rf"(?:(?!{_END}).)*{_END}"
@@ -124,7 +126,7 @@ class _Settles:
         said = _WRITTEN.sub(lambda one: one[1] + _number(one[2]), said)
         # A length of time is no name of anything, nor is a time to the second: which two of a run
         # are the same is chance.
-        return _WORDS.sub(
+        said = _WORDS.sub(
             lambda one: (
                 f"<{one.lastgroup}>"
                 if one.lastgroup in ("lasting", "time")
@@ -132,6 +134,7 @@ class _Settles:
             ),
             said,
         )
+        return _HELD.sub(r"\1<int>:", said)
 
     def _stands(self, key: str) -> str:
         """Where a key stands among others: a name drawn by chance as it was first told of."""

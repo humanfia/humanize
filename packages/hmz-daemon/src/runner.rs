@@ -22,6 +22,7 @@ use crate::chat::Chat;
 use crate::coganchor::{CogAnchorClient, Kind};
 use crate::envs::Environments;
 use crate::epic::Making;
+use crate::flow::Workers;
 use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
@@ -246,10 +247,7 @@ async fn carries(
     }
     drop(linked);
     // Closed by whoever asked it to, and here once more, which waits for the runs to let go.
-    host.close().await;
-    // One that is left has nobody to end it.
-    workers.end().await;
-    harnesses.close().await;
+    lets_go(&host, &workers, harnesses.close()).await;
     envs.close().await;
     telemetry::flushed(LEAVING).await;
     // How it stood as it goes, which nobody can ask of it after.
@@ -260,6 +258,19 @@ async fn carries(
     }
     let _ = tokio::task::spawn_blocking(move || backups.wait(BACKING)).await;
     Ok(())
+}
+
+/// Closes a host, and waits for what its runs leave to be gone. `harnesses` closes their drivers.
+pub(crate) async fn lets_go(
+    host: &Arc<Host>,
+    workers: &Workers,
+    harnesses: impl Future<Output = ()>,
+) {
+    host.close().await;
+    // One that is left has nobody to end it.
+    workers.end().await;
+    // Side by side: a run may be waiting for a driver that hangs, and is let go of with it.
+    tokio::join!(host.settles(), harnesses);
 }
 
 /// Marks a runner's record and its lock as used.
