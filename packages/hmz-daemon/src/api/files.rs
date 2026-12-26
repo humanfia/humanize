@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::Ask;
+use crate::epic::numbered;
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::bundle::plain;
 use crate::store::files::{CHUNK, LARGEST};
@@ -49,7 +50,7 @@ async fn create(ask: Ask) -> RpcResult {
     let size = within(&ask, "size", 0, 0, Some(LARGEST))?;
     aside(move || {
         let made = ask.app.files.create(&ask.session, ask.text("name"), size);
-        let handle = made.map_err(|why| RpcError::internal(format!("{why}.")))?;
+        let handle = made.map_err(|why| RpcError::internal(numbered(&why)))?;
         Ok(json!({"handle": handle}))
     })
     .await

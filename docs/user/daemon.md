@@ -93,9 +93,11 @@ Run `hmz service install` to write and start a user service. The service runs `h
 
 Hosts, and their runs, go on when the service restarts or you uninstall it, and the next daemon takes them over.
 
+**On Linux, your last logout ends the service, its hosts and their runs**, unless your account lingers: systemd then ends everything it runs for you. On a machine that is to keep them while nobody is logged in, run `loginctl enable-linger`, which also starts the service at boot.
+
 On Linux, if `hmz serve` is killed outright, its connectors end with it and leave their ports to the next one. **An `hmz-connector` with file capabilities is the exception**, such as one given `setcap cap_net_bind_service=+ep` to listen on a port below 1024, and so is one with a set-user-ID bit. End it yourself with `kill`, or it keeps its port.
 
-**If 0.5.0-beta.1 or earlier installed the service, uninstall it and install it again**, on Linux and macOS. It recorded no `PATH`, so it may not find [`hmz-connector`](install.md#install-the-connector), and then opens no listener. On Linux, let runs finish first: the older service stops its hosts when it stops.
+**If 0.5.0-beta.1 or earlier installed the service, install it again**, on Linux and macOS. It recorded no `PATH`, so it may not find [`hmz-connector`](install.md#install-the-connector), and then opens no listener. On Linux, run `hmz service install` without uninstalling first: it writes the service anew and restarts it, and its hosts go on. Uninstalling the older service stops them. On macOS, run `hmz service uninstall` first.
 
 ```sh
 hmz service uninstall
@@ -122,7 +124,7 @@ Every host and agent inherits the daemon's environment. A daemon started on dema
 
 The daemon keeps the caller's `HUMANIZE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, and `XDG_RUNTIME_DIR`. Variables the caller left unset stay unset. If the runtime directory is unusable, the daemon and its children use the caller's effective temporary directory as `TMPDIR` so they can find the same socket.
 
-For an installed service, the caller is the shell where you ran `hmz service install`. Install from the environment your clients use, with [`hmz-connector`](install.md#install-the-connector) on its `PATH` if the service is to open listeners. To refresh what it recorded, uninstall and install the service again from that environment.
+For an installed service, the caller is the shell where you ran `hmz service install`. Install from the environment your clients use, with [`hmz-connector`](install.md#install-the-connector) on its `PATH` if the service is to open listeners. To refresh what it recorded, install the service again from that environment, on macOS after `hmz service uninstall`. On Linux, installing it again restarts it where what is written changed.
 
 Because the login service has no terminal, the daemon reads the environment of your login shell to find coding agent CLIs on your `PATH`. A csh or tcsh login reads its rc file and `.login` with `prompt` set, so interactive profile sections run. Sh-family shells export their environment directly, including exported Bash functions. If the shell fails or does not answer within 5 seconds, the daemon reports the failure on standard error and keeps its own environment. Either way, it appends missing directories to `PATH` in this order: `~/.local/bin`, `$UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`.
 
@@ -163,7 +165,7 @@ Epics running on this machine keep hmz <old> until they end; the daemon (pid <pi
 - An on-demand daemon steps aside once no interface is connected and it holds no Ai-chan conversation.
 - If you run `hmz serve` in a terminal, press <kbd>ctrl+c</kbd> and run it again. If it was watching a daemon that already ran, stop that one too, with `kill <pid>`. The hosts keep running.
 - If you use the login service, run `hmz service uninstall` and `hmz service install`. This restarts `hmz serve` and the daemon it started. If the service was watching a daemon that already ran, that one goes on: the `pid` in `daemon.json` is the same as before. Stop it with `kill <pid>`, and the service starts the new one. The hosts keep running.
-- If 0.5.0-beta.1 or earlier installed your login service, [install it again](#run-it-at-login). On Linux, let runs finish first: the older service stops its hosts.
+- If 0.5.0-beta.1 or earlier installed your login service, [install it again](#run-it-at-login). On Linux, do not uninstall it while runs go on: the older service stops its hosts.
 
 If the new `hmz` reaches a 0.4.0 daemon, the daemon refuses the newer protocol (error 426). `hmz tui` exits with status 1 and prints this message. Commands declared to exit with status 3 when the daemon cannot be reached, such as `hmz workspace list`, exit with status 3 and print it prefixed with their name; others exit with status 1.
 

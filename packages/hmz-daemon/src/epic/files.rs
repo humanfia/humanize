@@ -35,6 +35,26 @@ pub fn whole(why: &io::Error, at: &Path) -> String {
     }
 }
 
+/// An error as Python says it whole of a file that is open, whose name it then does not say.
+pub fn numbered(why: &io::Error) -> String {
+    let number = why.raw_os_error();
+    number.map_or_else(
+        || why.to_string(),
+        |number| format!("[Errno {number}] {}", strerror(why)),
+    )
+}
+
+/// Why a line was not written to a record that is there, as Python says it whole: one that could
+/// be opened and has no room is not named.
+pub fn unwritten(why: &io::Error, at: &Path) -> String {
+    match why.kind() {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded | ErrorKind::FileTooLarge => {
+            numbered(why)
+        }
+        _ => whole(why, at),
+    }
+}
+
 /// Appends one line to a record, whole, in one write, on a line of its own.
 ///
 /// Where the record ends partway through a line, which a process that died writing it left,

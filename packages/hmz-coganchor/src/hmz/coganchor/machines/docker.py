@@ -210,6 +210,7 @@ def allocations(
     labels: Mapping[str, str] | None = None,
     *,
     seconds: float | None = None,
+    stopped: bool = False,
 ) -> list[Allocation]:
     """What Humanize's running containers on one daemon hold of its host.
 
@@ -221,6 +222,8 @@ def allocations(
       labels: Labels a container must also carry to be counted, such as the provider it was
         allocated from.
       seconds: How long each question may take, or None for as long as the daemon does.
+      stopped: Whether to list those too that run no more, or never did: they hold nothing,
+        and are there until somebody removes them.
 
     Returns:
       One allocation per container, read off the labels it was started with.
@@ -235,6 +238,7 @@ def allocations(
     listed = asking.run(
         where.docker(
             "ps",
+            *(["--all"] if stopped else []),
             "--quiet",
             "--no-trunc",
             *(word for one in wanted for word in ("--filter", one)),

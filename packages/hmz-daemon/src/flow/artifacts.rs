@@ -1,11 +1,13 @@
 //! The files a run's flows register, each kept once by its SHA-256 beside the run's record.
 
 use std::collections::HashMap;
+use std::io;
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
+use crate::epic::numbered;
 use crate::places::atomic_write;
 
 /// Where they are kept, in the run's directory.
@@ -58,8 +60,15 @@ fn named(name: &str) -> Result<&str, String> {
 }
 
 impl Artifacts {
-    /// Keeps one file in the run's directory, or says why it is not to be.
-    pub fn keeps(&mut self, run: &Path, name: &str, data: &[u8]) -> Result<Artifact, String> {
+    /// Keeps one file in the run's directory, and has it written down, or says why it is not to
+    /// be. One that is not written down is none of what the run registered.
+    pub fn keeps(
+        &mut self,
+        run: &Path,
+        name: &str,
+        data: &[u8],
+        records: impl FnOnce(&Artifact) -> io::Result<()>,
+    ) -> Result<(), String> {
         let shown = named(name)?;
         let size = data.len() as u64;
         if size > MOST_BYTES {
@@ -84,13 +93,15 @@ impl Artifacts {
             let at = run.join(ARTIFACTS).join(&digest);
             atomic_write(&at, data, 0o600)
                 .map_err(|why| format!("{shown} could not be kept: {why:#}"))?;
-            self.kept.insert(digest.clone(), size);
         }
-        self.count += 1;
-        Ok(Artifact {
+        let one = Artifact {
             name: shown.to_owned(),
             size,
             digest,
-        })
+        };
+        records(&one).map_err(|why| numbered(&why))?;
+        self.count += 1;
+        self.kept.insert(one.digest, size);
+        Ok(())
     }
 }

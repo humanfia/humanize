@@ -164,7 +164,7 @@ impl Chatting for Chat {
                 return Err(Failure::refused(409, NONE));
             }
             let wanted = carried_as(&self.places, &state.agent, &agent)?;
-            if runs(&wanted) != runs(&state.agent) {
+            if runs(&wanted) != runs(&state.agent) || state.unsaid.contains("agents") {
                 said.insert("agents".into(), json!([wanted.to_json()]));
                 state.agent = wanted;
             }
@@ -173,12 +173,14 @@ impl Chatting for Chat {
             said.insert("prefer".into(), json!(prefer));
             state.prefer = Some(prefer);
         }
-        if let Some(permission) = change.permission.filter(|one| *one != state.permission) {
+        let unsaid = state.unsaid.contains("permission");
+        let permission = change.permission;
+        if let Some(permission) = permission.filter(|one| unsaid || *one != state.permission) {
             said.insert("permission".into(), json!(permission));
             state.permission = permission;
         }
-        self.sets(state, said);
-        Ok(())
+        self.says(state, said)
+            .map_err(|why| Failure::refused(409, why))
     }
 
     async fn relocate(&self, env: &str, permission: Option<&str>) -> Result<String, Failure> {

@@ -304,6 +304,12 @@ async fn what_waits_past_the_limit_loses_its_notifications_and_keeps_its_answers
     assert_eq!(said(&mut test).await["result"], json!("kept"));
     assert_eq!(said(&mut test).await["params"], json!({"gone": true}));
     assert_eq!(serve.0.lock().unwrap().len(), 4);
+    // What follows on any of those dropped is dropped too.
+    assert_eq!(peer.falls(), 1);
+    for (falls, n) in [(0, 5), (1, 6)] {
+        peer.notify_since(falls, "told", json!({"n": n})).unwrap();
+    }
+    assert_eq!(said(&mut test).await["params"], json!({"n": 6}));
 }
 
 /// REQ-DAEMON-020 keeps every answer: a client that reads none is not asked for more of them than

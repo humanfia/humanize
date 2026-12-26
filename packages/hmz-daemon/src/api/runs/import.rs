@@ -7,11 +7,11 @@ use std::time::Duration;
 use regex::Regex;
 use serde_json::json;
 
-use super::{Recorded, sentence};
+use super::Recorded;
 use crate::api::files::aside;
 use crate::api::workspace::resolved;
 use crate::api::{Ask, DaemonApp};
-use crate::epic::{foreign, picks_up};
+use crate::epic::{foreign, numbered, picks_up};
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::bundle::{Refused, imported};
 use crate::store::epics::name_of;
@@ -29,7 +29,7 @@ pub async fn import(ask: Ask) -> RpcResult {
             let named = plain(&taken.name).then(|| taken.path.with_file_name(&taken.name));
             let named = named.ok_or_else(|| RpcError::bad_request("That is not a file name."))?;
             std::fs::rename(&taken.path, &named)
-                .map_err(|why| RpcError::internal(sentence(&why.to_string())))?;
+                .map_err(|why| RpcError::internal(numbered(&why)))?;
             brings(&ask.app, &named)
         }
         (None, Some(path)) => {
