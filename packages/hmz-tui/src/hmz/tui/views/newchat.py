@@ -359,6 +359,10 @@ class NewChat(Screen[None]):
             ]
         ids = [one.id for one in rows]
         if ids == [one.id for one in listing.options]:
+            # The same rows, one of which may say more since, as its harness's name.
+            for at, one in enumerate(rows):
+                if str(listing.get_option_at_index(at).prompt) != str(one.prompt):
+                    listing.replace_option_prompt_at_index(at, one.prompt)
             return
         at = listing.highlighted
         was = listing.get_option_at_index(at).id if at is not None else None
