@@ -118,6 +118,17 @@ fn until(client: &mut RpcClient, sub: &Value, is: impl Fn(&Value) -> bool) -> Ve
     }
 }
 
+/// The clock of the machine that the records say their `mono` by, in seconds.
+fn monotonic() -> f64 {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: writes the one timespec it is handed.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
+    now.tv_sec as f64
+}
+
 fn is(kind: &str) -> impl Fn(&Value) -> bool + '_ {
     move |one| one["type"] == kind
 }
@@ -1022,15 +1033,7 @@ fn req_daemon_019_figures_are_told_who_asked() {
     until(&mut client, &sub, is("live"));
     let mut plain = home.client();
     let without = plain.does("epic.attach", json!({"workspace": home.workspace()}));
-    let mono = {
-        let mut now = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        // SAFETY: writes the one timespec it is handed.
-        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
-        now.tv_sec as f64
-    };
+    let mono = monotonic();
     let event = |kind: &str, tokens: Value, spent: Value| {
         json!({
             "type": "event", "run": 1, "key": "coder/1", "session": "coder/1", "agent": "coder",
@@ -1078,4 +1081,94 @@ fn req_daemon_019_figures_are_told_who_asked() {
     assert!(said["elapsed"].as_f64().unwrap() >= 60.0, "{said}");
     let heard = until(&mut plain, &without["sub"], |one| one["seq"] == json!(4));
     assert!(heard.iter().all(|one| one["type"] != "figures"));
+}
+
+/// REQ-DAEMON-019: figures count what the logs of a run's sessions say was spent while a turn
+/// still goes, whichever model it went on, and price it by the list this machine keeps.
+#[test]
+fn req_daemon_019_figures_are_read_of_the_logs_and_priced() {
+    let home = Home::new();
+    let mut client = home.client();
+    client.does(
+        "harnessdrivers.install",
+        json!({"source": double("traces")}),
+    );
+    let rates = json!({"input": 100, "output": 1000, "cache_read": 10, "cache_write": 125});
+    let list = json!({
+        "source": "", "etag": "", "fetched": 0, "date": "2026-09-01",
+        "models": {"m": {"provider": "p", "name": "M", "per_million": rates}},
+    });
+    std::fs::write(home.env.runtime().join("hmz/prices.json"), list.to_string()).unwrap();
+    let kept = home
+        .env
+        .data
+        .join("hmz/epics/-somewhere/one/sessions/logged");
+    std::fs::create_dir_all(kept.join("rows")).unwrap();
+    let row = |model: Value, request: &str| {
+        json!({
+            "model": model, "tokens": 1500, "kinds": {"input": 1000, "output": 500},
+            "request": request, "written": null, "hour": 0, "tier": "",
+        })
+    };
+    let rows = [
+        row(Value::Null, "r1"),
+        row(json!("m"), "r2"),
+        row(json!("unlisted"), "r3"),
+    ];
+    let rows: String = rows.iter().map(|one| format!("{one}\n")).collect();
+    std::fs::write(kept.join("rows/s1.jsonl"), rows).unwrap();
+
+    let tags: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let tagged = tags.clone();
+    let runner = Played::dials(
+        &home,
+        "runner",
+        hello(&home, "", json!({})),
+        Box::new(move |played, method, params| {
+            if method == "attach" {
+                tagged.lock().unwrap().push(params["tag"].clone());
+                let live = json!({"type": "live", "seq": 0, "elided": 0});
+                played.tells(&params["tag"], live);
+                return Some(json!({"client": params["name"]}));
+            }
+            Some(json!({}))
+        }),
+    )
+    .unwrap();
+    let at = json!({"workspace": home.workspace(), "figures": true});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    until(&mut client, &sub, is("live"));
+    let mono = monotonic();
+    let records = [
+        json!({"type": "started", "run": 1, "kind": "flow", "flow": "f", "task": "", "by": "t",
+               "client": "c1", "budget": null, "began": mono - 60.0, "at": 0}),
+        json!({"type": "opened", "run": 1, "role": "coder", "key": "coder/1", "agent": "coder",
+               "cli": "logged", "model": "m", "counts": ["input", "output"], "forks": false,
+               "person": false, "kept": kept, "env": null, "harness": "", "mono": mono, "wall": 0}),
+        json!({"type": "event", "run": 1, "key": "coder/1", "session": "coder/1", "agent": "coder",
+               "cli": "logged", "model": "m", "ident": "s1", "kind": "begins", "text": "",
+               "whose": "", "tokens": {}, "spent": {}, "cost": 0, "money": "", "at": 0,
+               "mono": mono}),
+    ];
+    let tag = tags.lock().unwrap()[0].clone();
+    for (seq, mut one) in records.into_iter().enumerate() {
+        one["seq"] = json!(seq + 1);
+        runner.tells(&tag, one);
+    }
+    let said = until(&mut client, &sub, |one| {
+        one["type"] == "figures" && one["spending"].as_array().is_some_and(|one| one.len() == 2)
+    });
+    let said = said.last().unwrap();
+    assert_eq!(said["agents"][0]["working"], json!(true), "{said}");
+    let spent = |one: &Value| {
+        let named = |name: &str| one[name].clone();
+        ["model", "tokens", "dollars", "money"].map(named)
+    };
+    // 2000 tokens in at $100 a million, and 1000 out at $1000.
+    let listed = [json!("m"), json!(3000), json!(1.2), json!("$1.20")];
+    assert_eq!(spent(&said["spending"][0]), listed);
+    let unlisted = [json!("unlisted"), json!(1500), Value::Null, json!("")];
+    assert_eq!(spent(&said["spending"][1]), unlisted);
+    let tally = said["tally"][1].as_str().unwrap();
+    assert!(tally.starts_with("$1.20+ \u{b7} "), "{said}");
 }
