@@ -1,9 +1,14 @@
 //! Repositories read and changed, and rewound where nobody works.
 
+use std::sync::Arc;
+use std::time::Duration;
+
+use hmz_daemon::seam::env::{EnvDriver, Ran};
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 use crate::machine::Machine;
-use crate::running::going;
+use crate::running::{Client, going};
 use crate::{TOOLS, b64, bare, bytes, git, hostile, put, repository};
 
 #[tokio::test]
@@ -221,7 +226,9 @@ async fn a_repository_is_read_and_changed() {
         let named = argv[2].split(|one: char| !(one.is_ascii_uppercase() || one == '_'));
         for name in named.filter(|one| one.starts_with("GIT_")) {
             assert!(
-                allowed.contains(&format!("- {name}\n")),
+                allowed
+                    .lines()
+                    .any(|line| line.split('#').next().unwrap().trim() == format!("- {name}")),
                 "{name} is not allowed"
             );
         }
@@ -413,4 +420,139 @@ async fn a_status_says_how_far_a_branch_is_from_its_upstream() {
         (&said["upstream"], &said["ahead"], &said["behind"]),
         (&json!("origin/main"), &json!(2), &json!(3))
     );
+}
+
+/// Asks for a rewind of the first environment, beside whom the daemon says to work elsewhere.
+async fn rewinds(client: &Client, working: Value) -> Result<(), String> {
+    let said = json!({"ref": "refs/hmz/snapshots/a", "working": working});
+    let said = client.asked("env.git.rewind", client.here(said)).await;
+    match said["ok"] == true {
+        true => Ok(()),
+        false => Err(said["why"].as_str().unwrap().to_owned()),
+    }
+}
+
+fn works_here(role: &str) -> Result<(), String> {
+    Err(format!("{role} is working here; stop it first"))
+}
+
+/// REQ-DAEMON-034: a session works where its turn does now, not where it was opened.
+#[tokio::test]
+async fn req_daemon_034_a_session_works_where_it_was_moved_to() {
+    let (root, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (here, there) = (Machine::at(root.path()), Machine::at(elsewhere.path()));
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let builder = doing.opens("builder", &there);
+    builder.relocate(here.placement()).await.unwrap();
+    doing.says(&builder, "begins");
+    assert_eq!(rewinds(&client, json!([])).await, works_here("builder"));
+    doing.says(&builder, "ends");
+    builder.relocate(there.placement()).await.unwrap();
+    doing.says(&builder, "begins");
+    assert_eq!(rewinds(&client, json!([])).await, Ok(()));
+}
+
+/// REQ-DAEMON-034: a turn anywhere in what is put back is one working there, whichever host has
+/// it, and one in another worktree of the repository is not.
+#[tokio::test]
+async fn req_daemon_034_a_working_tree_is_one_place() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    repository(&work);
+    put(&work, "sub/deep/x", "x\n");
+    put(&work, ".gitignore", "ignored\n");
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "-qm", "first"]);
+    let trees = ["../beside", ".hmz/own", "ignored/tree", "nested"];
+    for (n, at) in trees.iter().enumerate() {
+        git(
+            &work,
+            &["worktree", "add", "-q", "-b", &format!("b{n}"), at],
+        );
+    }
+    std::os::unix::fs::symlink(&work, root.path().join("link")).unwrap();
+    let (doing, client) = going(Machine::at(&work.join("sub"))).await;
+    for (at, is_here) in [
+        ("work/sub", true),
+        ("work", true),
+        ("work/sub/deep", true),
+        ("work/ignored", true),
+        ("link", true),
+        ("link/sub/deep/../..", true),
+        ("work/gone", true),
+        // Cleaning takes away a repository nothing has it leave be.
+        ("work/nested", true),
+        ("work/.hmz/own/sub", false),
+        ("work/ignored/tree", false),
+        ("beside", false),
+        ("beside/sub", false),
+        ("", false),
+        ("work2", false),
+    ] {
+        let expected = if is_here { works_here("one") } else { Ok(()) };
+        let at = root.path().join(at);
+        let far = json!([{"role": "one", "workdir": at}]);
+        assert_eq!(rewinds(&client, far).await, expected, "{at:?}, elsewhere");
+        let session = doing.opens("one", &Machine::at(&at));
+        doing.says(&session, "begins");
+        assert_eq!(rewinds(&client, json!([])).await, expected, "{at:?}");
+        doing.says(&session, "ends");
+    }
+}
+
+/// REQ-DAEMON-034: one that is of no repository, or under a home, is told from others too.
+#[tokio::test]
+async fn req_daemon_034_a_place_is_told_under_a_home() {
+    let home = tempfile::tempdir().unwrap();
+    for at in ["work/sub", "other"] {
+        std::fs::create_dir_all(home.path().join(at)).unwrap();
+    }
+    let (_doing, client) = going(Machine::homely(home.path(), "work")).await;
+    for (at, is_here) in [("~/work/sub", true), ("~/other", false), ("~", false)] {
+        let expected = if is_here { works_here("one") } else { Ok(()) };
+        let far = json!([{"role": "one", "workdir": at}]);
+        assert_eq!(rewinds(&client, far).await, expected, "{at}");
+    }
+}
+
+/// REQ-DAEMON-034: where it cannot be told who works there, nothing is rewound.
+#[tokio::test]
+async fn req_daemon_034_nothing_is_rewound_where_it_cannot_be_told() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let failed = Ran {
+        status: 1,
+        stdout: String::new(),
+        stderr: "it is lost\n".to_owned(),
+    };
+    *doing.machine(0).answers.lock().unwrap() = Some(failed);
+    let far = json!([{"role": "one", "workdir": "/elsewhere"}]);
+    let why = "whether one is working here cannot be told, so nothing is rewound: it is lost";
+    assert_eq!(rewinds(&client, far).await, Err(why.to_owned()));
+    assert!(rewinds(&client, json!("nobody")).await.is_err());
+    assert!(doing.machine(0).rewound.lock().unwrap().is_empty());
+}
+
+/// REQ-DAEMON-034: a turn asked for while the files are put back begins once they are.
+#[tokio::test]
+async fn req_daemon_034_a_turn_begins_once_the_rewind_is_done() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let session = doing.opens("builder", &Machine::at(root.path()));
+    let waits: Arc<(Notify, Notify)> = Arc::default();
+    *doing.machine(0).rewinds.lock().unwrap() = Some(waits.clone());
+    let begins = async {
+        waits.0.notified().await;
+        let mut begins = std::pin::pin!(doing.may_begin(&session));
+        let early = tokio::time::timeout(Duration::from_millis(100), &mut begins).await;
+        assert!(early.is_err(), "it began under the rewind");
+        waits.1.notify_one();
+        begins.await;
+        assert_eq!(doing.machine(0).rewound.lock().unwrap().len(), 1);
+    };
+    let (rewound, ()) = tokio::join!(rewinds(&client, json!([])), begins);
+    assert_eq!(rewound, Ok(()));
+    // From then on it is one working there, before it has said a word.
+    assert_eq!(rewinds(&client, json!([])).await, works_here("builder"));
 }

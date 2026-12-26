@@ -274,6 +274,16 @@ NO_PYTHON = (
 )
 
 
+#: What Python says of the machine besides.
+LIBC = f"-with-{''.join(platform.libc_ver())}"
+
+
+def by_the_other(said: str) -> object:
+    """What one of the two says made it, where the other did."""
+    turned = {"<version>": "", f"<machine>{LIBC}": "<machine>"}
+    return {**turned, **{to: of for of, to in turned.items()}}.get(said)
+
+
 def made_by(at: str) -> dict[str, Meant]:
     """What a manifest told at a place says of what made it."""
     return {f"{at}/python": (NO_PYTHON, ""), f"{at}/machine": (NO_PYTHON, "<machine>")}
@@ -282,7 +292,7 @@ def made_by(at: str) -> dict[str, Meant]:
 BUNDLED = made_by(r"/calls/\d+/found/(files/)?<stamp \d+>/manifest\.json/said")
 #: The same, as it is kept.
 KEPT: dict[str, Meant] = {
-    r"/files/data/hmz/epics/<root>-project/<stamp \d+>/manifest\.json/text": (
+    r"/files/data/hmz/(epics|chats)/<root>-project/<stamp \d+>/manifest\.json/text": (
         NO_PYTHON,
         puts(
             (r'"python": "<version>"', '"python": ""'),
@@ -304,6 +314,9 @@ def bundled(on: Side) -> None:
         on.says(
             "bundle", {"files": found, "named": said["filename"], "type": said["type"]}
         )
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            members = [[one.name, one.type.decode()] for one in tar]
+        on.says("in order", members)
         on.says(
             "told as written", said["manifest"] == found[f"{ONE}/manifest.json"]["said"]
         )
@@ -322,7 +335,7 @@ def bundled(on: Side) -> None:
                 (r'"python": ""', '"python": "<version>"'),
                 (
                     r'"machine": "<machine>"',
-                    f'"machine": "<machine>-with-{"".join(platform.libc_ver())}"',
+                    f'"machine": "<machine>{LIBC}"',
                 ),
             ),
         )
@@ -337,19 +350,21 @@ def crossed(on: Side) -> None:
         archive = fetched(client, said["handle"])
         workspace = str(other.project)
     # Where it ran is a directory of the other's home, put as this one's.
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        members = {one.name: tar.extractfile(one).read() for one in tar.getmembers()}  # type: ignore[union-attr]
-    members = {
-        name: said.replace(workspace.encode(), str(on.project).encode())
-        for name, said in members.items()
-    }
     at = on.root / f"{ONE}.hmzepic"
-    at.write_bytes(packed(members))
+    at.write_bytes(moved(archive, workspace, on))
     client = on.start()
     client.call("runs.import", path=str(at))
     client.call("runs.get", name=ONE)
     client.call("runs.artifacts", name=ONE)
     client.call("runs.import", path=str(at))
+
+
+def moved(archive: bytes, workspace: str, on: Side) -> bytes:
+    """A bundle of an epic of another workspace, as if that had been the case's project."""
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        members = {one.name: tar.extractfile(one).read() for one in tar.getmembers()}  # type: ignore[union-attr]
+    here = str(on.project).encode()
+    return packed({k: v.replace(workspace.encode(), here) for k, v in members.items()})
 
 
 def packed(members: dict[str, bytes], *also: tuple[tarfile.TarInfo, bytes]) -> bytes:

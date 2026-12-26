@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any, Self
 from . import many
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from types import TracebackType
     from typing import IO
 
@@ -44,7 +44,15 @@ if TYPE_CHECKING:
 
     from hmz.sdk.running import Opened
 
-__all__ = ["Out", "Shown", "colours", "terminal", "unclocking", "unreached"]
+__all__ = [
+    "Out",
+    "Shown",
+    "colours",
+    "plainly",
+    "terminal",
+    "unclocking",
+    "unreached",
+]
 
 
 #: The bullet a thing an agent said is set on, and the star a turn is closed with. The same
@@ -103,13 +111,32 @@ def terminal(stream: IO[str] | None = None) -> bool:
         return False
 
 
+#: Whether the line this process runs said `--no-color`, which wins over every variable.
+_plain = False
+
+
+def plainly(argv: Sequence[str]) -> bool:
+    """Takes `--no-color` from a line, for everything written until the next line is read.
+
+    Args:
+      argv: The line. What follows a `--` is words of whatever the line runs.
+
+    Returns:
+      Whether it said so.
+    """
+    global _plain  # noqa: PLW0603 -- one line a process, but for the tests
+    said = list(argv)
+    _plain = "--no-color" in (said[: said.index("--")] if "--" in said else said)
+    return _plain
+
+
 def colours(stream: IO[str] | None = None) -> bool:
     """Whether escapes may be written to a stream.
 
-    The three conventions, in the order they settle it: `NO_COLOR` is unconditional and wins
-    over everything, `TERM=dumb` is a terminal saying it could not read them, and
-    `FORCE_COLOR` is somebody saying to write them anyway -- a CI log is not a terminal and
-    still renders them.
+    `--no-color` on the line, then the three conventions, in the order they settle it:
+    `NO_COLOR` is unconditional and wins over them all, `TERM=dumb` is a terminal saying it
+    could not read them, and `FORCE_COLOR` is somebody saying to write them anyway -- a CI log
+    is not a terminal and still renders them.
 
     Args:
       stream: The stream, or None for this process's own stdout.
@@ -117,7 +144,7 @@ def colours(stream: IO[str] | None = None) -> bool:
     Returns:
       Whether to write them.
     """
-    if os.environ.get("NO_COLOR", ""):
+    if _plain or os.environ.get("NO_COLOR", ""):
         return False
     if os.environ.get("TERM", "") == "dumb":
         return False

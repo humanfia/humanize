@@ -10,7 +10,7 @@ from hmz.flows.errors import FlowRefError
 
 from .manifests import NAME
 
-__all__ = ["Ref", "parse"]
+__all__ = ["PATH", "VERSE", "Ref", "parse"]
 
 #: The schemes a VCS ref may be fetched over.
 _SCHEMES = frozenset({"https", "http", "ssh", "file", "git"})
@@ -19,9 +19,9 @@ _SCHEMES = frozenset({"https", "http", "ssh", "file", "git"})
 _AT = re.compile(r"(?<!/)@")
 
 #: What starts a path rather than a name.
-_PATH = (".", "/", "~")
+PATH = (".", "/", "~")
 #: What starts the name of a flowverse, `@theirs/review` say.
-_VERSE = "@"
+VERSE = "@"
 
 
 class Ref(NamedTuple):
@@ -64,7 +64,7 @@ def parse(ref: str) -> Ref:
         where, sub = said, ""
     elif not where or not NAME.match(sub):
         raise FlowRefError(f"{ref!r} is not <flow>:<key>")
-    if not where.startswith(_PATH):
+    if not where.startswith(PATH):
         _checked(where)
     return Ref(None, None, where, sub)
 
@@ -76,8 +76,8 @@ def _checked(name: str) -> None:
       FlowRefError: For one, a path written without the `./` before it among them.
     """
     verse, flow = "official", name
-    if name.startswith(_VERSE):
-        verse, _, flow = name.removeprefix(_VERSE).partition("/")
+    if name.startswith(VERSE):
+        verse, _, flow = name.removeprefix(VERSE).partition("/")
     if (
         not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", verse)
         or not flow

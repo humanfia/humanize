@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
-use hmz_wire::flow::Moment;
+use hmz_wire::flow::{Hook, Moment};
 use hmz_wire::harness::{self, Kept, NativeCommand};
 use serde_json::{Map, Value};
 use tokio::sync::Notify;
@@ -75,6 +75,8 @@ struct Script {
     rungs: Mutex<Vec<Rung>>,
     /// Whether its sessions can be kept by nobody.
     unkept: AtomicBool,
+    /// Whether its sessions fire their `session_end` as they close.
+    tells: AtomicBool,
     over: AtomicBool,
     /// The commands of the harness's own that each session lists.
     natives: Mutex<Vec<NativeCommand>>,
@@ -129,6 +131,11 @@ impl FakeAgent {
     /// Has no session of its be kept from here on.
     pub fn keeps_none(&self) {
         self.script.unkept.store(true, Ordering::SeqCst);
+    }
+
+    /// Has its sessions fire their `session_end` as they close, and wait for its answer.
+    pub fn tells_its_end(&self) {
+        self.script.tells.store(true, Ordering::SeqCst);
     }
 
     pub fn is_closed(&self) -> bool {
@@ -236,6 +243,7 @@ impl AgentDriver for FakeAgent {
             ident,
             script: self.script.clone(),
             capabilities: self.capabilities.clone(),
+            placement: Mutex::new(opening.placement.clone()),
             opening,
             turning: tokio::sync::Mutex::new(()),
             working: AtomicBool::new(false),
@@ -270,6 +278,7 @@ pub struct FakeSession {
     script: Arc<Script>,
     capabilities: BTreeSet<String>,
     opening: Opening,
+    placement: Mutex<Placement>,
     turning: tokio::sync::Mutex<()>,
     working: AtomicBool,
     steered: Mutex<VecDeque<String>>,
@@ -339,6 +348,7 @@ impl AgentSession for FakeSession {
         for one in self.opening.watch.waiting(&me).await {
             request.prompt = format!("{}\n\n{one}", request.prompt);
         }
+        self.opening.watch.may_begin(&me).await;
         lock(&self.script.asked).push((self.ident.clone(), request.clone()));
         self.interrupted.store(false, Ordering::SeqCst);
         self.working.store(true, Ordering::SeqCst);
@@ -402,8 +412,13 @@ impl AgentSession for FakeSession {
     }
 
     async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {
-        lock(&self.script.relocated).push(placement);
+        lock(&self.script.relocated).push(placement.clone());
+        *lock(&self.placement) = placement;
         Ok(false)
+    }
+
+    fn placement(&self) -> Option<Placement> {
+        Some(lock(&self.placement).clone())
     }
 
     async fn natives(&self) -> Vec<NativeCommand> {
@@ -445,6 +460,11 @@ impl AgentSession for FakeSession {
             lock(&self.script.closed).push(self.ident.clone());
             if let Some(me) = self.me.upgrade() {
                 let me: Arc<dyn AgentSession> = me;
+                if self.script.tells.load(Ordering::SeqCst)
+                    && let Some(hook) = self.opening.hooks.get(Hook::SessionEnd)
+                {
+                    let _ = hook.fire(me.clone(), Moment::SessionEnd {}).await;
+                }
                 self.opening.watch.closed(&me);
             }
         }
@@ -613,6 +633,7 @@ impl Watch for Heard {
     async fn waiting(&self, _session: &Arc<dyn AgentSession>) -> Vec<String> {
         std::mem::take(&mut *lock(&self.lines))
     }
+    async fn may_begin(&self, _session: &Arc<dyn AgentSession>) {}
 }
 
 impl Told for Heard {
@@ -645,6 +666,8 @@ pub struct FakeClock {
     began: (Instant, SystemTime),
     passed: Mutex<Duration>,
     moved: Notify,
+    /// How long each who waits on it is to wait.
+    waited: Mutex<Vec<Duration>>,
     /// Whether a wait is over at once, the clock moving on by it.
     pub skips: bool,
 }
@@ -655,6 +678,7 @@ impl FakeClock {
             began: (Instant::now(), SystemTime::UNIX_EPOCH),
             passed: Mutex::default(),
             moved: Notify::new(),
+            waited: Mutex::default(),
             skips,
         })
     }
@@ -668,6 +692,11 @@ impl FakeClock {
     /// How long it has moved since it was made.
     pub fn passed(&self) -> Duration {
         *lock(&self.passed)
+    }
+
+    /// Whether somebody waits on it for just so long.
+    pub fn is_waited(&self, lasting: Duration) -> bool {
+        lock(&self.waited).contains(&lasting)
     }
 }
 
@@ -685,6 +714,7 @@ impl Clock for FakeClock {
             return tokio::task::yield_now().await;
         }
         let until = self.passed() + lasting;
+        let _waits = Waits::on(self, lasting);
         loop {
             let moved = self.moved.notified();
             if self.passed() >= until {
@@ -692,6 +722,24 @@ impl Clock for FakeClock {
             }
             moved.await;
         }
+    }
+}
+
+/// One who waits on a clock.
+struct Waits<'a>(&'a FakeClock, Duration);
+
+impl<'a> Waits<'a> {
+    fn on(clock: &'a FakeClock, lasting: Duration) -> Self {
+        lock(&clock.waited).push(lasting);
+        Self(clock, lasting)
+    }
+}
+
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        let mut waited = lock(&self.0.waited);
+        let at = waited.iter().position(|one| *one == self.1);
+        waited.swap_remove(at.expect("it waits"));
     }
 }
 

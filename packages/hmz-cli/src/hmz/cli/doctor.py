@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import importlib.util
 import json
 import shutil
@@ -10,6 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .parsing import Parser
 from .tree import DONE, REFUSED, UNREACHED
 from .version import installed_packages
 
@@ -171,7 +171,7 @@ def _check_controller(target: str) -> tuple[dict[str, Any], bool]:
 
 def doctor(argv: list[str]) -> int:
     """Runs ``hmz doctor``."""
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz doctor",
         allow_abbrev=False,
         description="Inspect installed hmz packages, sockets, connectors, and controller health.",

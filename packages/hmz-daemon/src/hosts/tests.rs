@@ -28,7 +28,14 @@ struct Far(mpsc::UnboundedSender<(String, Value)>);
 impl Serve for Far {
     fn serve(&self, call: Call) {
         let _ = self.0.send((call.method.clone(), json!(call.params)));
-        call.answer(json!({"ok": true}));
+        let answer = match call.method.as_str() {
+            "env_on" => {
+                json!({"ok": true, "on": {"driver": "local", "provider": "", "target": null}})
+            }
+            "hold" => json!({"working": [{"role": "one", "workdir": "/work"}]}),
+            _ => json!({"ok": true}),
+        };
+        call.answer(answer);
     }
 }
 
@@ -698,6 +705,38 @@ impl Daemon {
     }
 }
 
+/// REQ-DAEMON-025: a runner left by the daemon before dials whenever it does, and dials once: one
+/// taken on just as its host is asked for is that host, and not waited for again.
+#[tokio::test]
+async fn req_daemon_025_a_runner_that_dials_as_its_host_is_asked_for_is_that_host() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let talks = Talks::new(false);
+    hosts.converses(talks.clone());
+    for slot in ["chat:0a", "ai:0a"] {
+        let (_, lock_of) = daemon.record(slot, &left("running", Value::Null));
+        runs(&lock_of);
+        let mut opening = std::pin::pin!(hosts.opened("/work", slot));
+        // Asked for, with nothing done about it yet.
+        assert!(futures_util::FutureExt::now_or_never(&mut opening).is_none());
+        let (_far, _asked) = daemon.dials(slot, "9999.0");
+        let opened = tokio::time::timeout(Duration::from_secs(5), opening).await;
+        let hosted = opened.expect("it waits for what came already").unwrap();
+        assert!(Arc::ptr_eq(&hosted, &hosts.get("/work", slot).unwrap()));
+        let held = hosts.listed().into_iter();
+        assert_eq!(held.filter(|one| one.slot == slot).count(), 1);
+        assert!(hosts.alone().0.is_none());
+    }
+    // Followed as one that dialled by itself, and not begun again.
+    let mut said = talks.said();
+    while !said.contains(&"again ai:0a".to_owned()) {
+        tokio::task::yield_now().await;
+        said.extend(talks.said());
+    }
+    said.sort();
+    assert_eq!(said, ["again ai:0a", "before ai:0a"]);
+}
+
 /// REQ-DAEMON-025: Ai-chan's hosts are started with what keeps her conversations, which follows
 /// each while it is up.
 #[tokio::test]
@@ -1071,6 +1110,57 @@ async fn req_daemon_026_nobody_attaches_to_a_host_told_to_stop() {
     }
 }
 
+/// Whether a child has ended, having had the time to.
+fn ended(one: &mut std::process::Child) -> bool {
+    for _ in 0..50 {
+        if one.try_wait().unwrap().is_some() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
+
+/// REQ-DAEMON-026: a runner that hears no `close` is ended with all it started, its group sent
+/// SIGTERM after twenty seconds, and SIGKILL after twenty more.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_026_a_runner_that_goes_on_is_ended_with_its_group() {
+    let daemon = Daemon::new();
+    let mut runner = std::process::Command::new("sh")
+        .args(["-c", "trap '' TERM; echo; while :; do sleep 0.05; done"])
+        .stdout(std::process::Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let mut heeds = std::process::Command::new("sleep")
+        .arg("600")
+        .process_group(runner.id() as i32)
+        .spawn()
+        .unwrap();
+    // It heeds no SIGTERM by now.
+    std::io::Read::read_exact(runner.stdout.as_mut().unwrap(), &mut [0]).unwrap();
+    let (session, _far, _asked) = daemon.session(None);
+    let mut said = left("running", Value::Null);
+    said["pid"] = json!(runner.id());
+    said["protocol"] = json!("4.16.0");
+    said["version"] = json!("9999.0");
+    let (_record, lock) = daemon.record("", &said);
+    runs(&lock);
+    daemon.hosts().hello(&session, &said).unwrap();
+    let (_caller, client, _told) = daemon.session(None);
+    let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+    client.call("session.hello", hello).await.unwrap();
+    let at = json!({"workspace": "/work", "slot": ""});
+    client.call("hosts.stop", at).await.unwrap();
+
+    tokio::time::sleep(Duration::from_secs(19)).await;
+    assert!(!ended(&mut heeds) && !ended(&mut runner));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(ended(&mut heeds) && !ended(&mut runner));
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    assert!(ended(&mut runner));
+}
+
 /// REQ-DAEMON-026: `hosts.stop` answers first, and then the host closes: once for one `idem`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn req_daemon_026_a_stop_is_answered_before_the_host_closes() {
@@ -1232,4 +1322,75 @@ async fn req_daemon_025_why_a_host_does_not_start_is_said_whole() {
         "{}",
         said.message
     );
+}
+
+/// What a link is told next of rewinds: the method, and what names the rewind.
+async fn holds(asked: &mut Asked) -> (String, Value) {
+    loop {
+        let (method, said) = asked.recv().await.expect("the link is open");
+        if method.ends_with("hold") {
+            return (method, said["hold"].clone());
+        }
+    }
+}
+
+/// REQ-DAEMON-034: a host that dials while files are put back is told of it before anything else
+/// is asked of it, and let go on as the others are.
+#[tokio::test]
+async fn req_daemon_034_a_host_that_dials_during_a_rewind_waits_for_it() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let (_own, _) = daemon.dials("", "9999.0.0");
+    let (_other, mut others) = daemon.dials("exec:01", "9999.0.0");
+    let by = hosts.get("/work", "").unwrap();
+    let rewinding = hosts.rewinds(&by, "1:local").await.unwrap();
+    assert_eq!(
+        rewinding.working,
+        json!([{"role": "one", "workdir": "/work"}])
+    );
+    let (method, hold) = holds(&mut others).await;
+    assert_eq!(method, "hold");
+    let (_late, mut lates) = daemon.dials("exec:02", "9999.0.0");
+    assert_eq!(holds(&mut lates).await, ("hold".to_owned(), hold.clone()));
+    drop(rewinding);
+    for asked in [&mut others, &mut lates] {
+        assert_eq!(holds(asked).await, ("unhold".to_owned(), hold.clone()));
+    }
+    let (_after, mut after) = daemon.dials("exec:03", "9999.0.0");
+    after.close();
+    assert_eq!(after.recv().await, None, "it is told of no rewind");
+}
+
+/// REQ-DAEMON-034: a runner that runs and has not dialled is waited for, and counts as one with a
+/// turn open where it does not; but for one being started, in which nothing is open yet.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_034_a_runner_not_heard_of_may_be_working() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let (_own, _) = daemon.dials("", "9999.0.0");
+    let by = hosts.get("/work", "").unwrap();
+    let mut said = left("running", Value::Null);
+    said["pid"] = json!(4242);
+    let (_, lock_of) = daemon.record("exec:01", &said);
+    runs(&lock_of);
+    let refused = hosts.rewinds(&by, "1:local").await.err().unwrap();
+    assert_eq!(refused.code, 409);
+    assert_eq!(
+        refused.message,
+        "The host of /work (pid 4242) does not answer, so whether a turn of its is open here is \
+         not known, and nothing is rewound."
+    );
+    assert!(lock(&hosts.state).holds.is_empty());
+
+    let key = ("/work".to_owned(), "exec:01".to_owned());
+    let (_settles, starting) = watch::channel(None);
+    lock(&hosts.state).starting.insert(key.clone(), starting);
+    assert!(hosts.rewinds(&by, "1:local").await.is_ok());
+    lock(&hosts.state).starting.remove(&key);
+    let dials = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        daemon.dials("exec:01", "9999.0.0")
+    };
+    let (rewinding, _dialled) = tokio::join!(hosts.rewinds(&by, "1:local"), dials);
+    assert_eq!(rewinding.unwrap().working.as_array().unwrap().len(), 1);
 }
