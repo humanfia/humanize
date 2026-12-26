@@ -204,9 +204,10 @@ const COMPACT: Style = Style {
     ..Style::DEFAULT
 };
 
-/// REQ-DAEMON-038: an epic of many sessions is one document a client can hold.
+/// REQ-DAEMON-038: an epic of many sessions is one document a client can hold, and need not wait
+/// for.
 #[test]
-fn fifty_thousand_spans_are_laid_out_compactly() {
+fn fifty_thousand_spans_are_laid_out_quickly_and_compactly() {
     let turn = |base: f64, turn: u32| {
         let at = base + f64::from(turn) * 10.0;
         let asked = json!({
@@ -233,9 +234,14 @@ fn fifty_thousand_spans_are_laid_out_compactly() {
             }))
         })
         .collect();
+    let began = std::time::Instant::now();
     let laid = timeline::build(&sessions, &Had::default(), &[], &[], &[]);
+    let said = dumps(&laid.document, COMPACT);
+    let took = began.elapsed();
     assert_eq!(laid.document["summary"]["spans"], 50_100);
-    assert!(dumps(&laid.document, COMPACT).len() < 5_000_000);
+    assert!(said.len() < 5_000_000);
+    // Many times what it takes, for a machine that is busy with other tests.
+    assert!(took.as_secs() < 5, "it took {took:?}");
     for track in laid.document["tracks"].as_array().unwrap() {
         let count = track["count"].as_u64().unwrap() as usize;
         let mut columns = track["spans"].as_object().unwrap().values();

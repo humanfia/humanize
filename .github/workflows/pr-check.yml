@@ -227,6 +227,7 @@ jobs:
               - *blackbox
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
+              - tests/support/core/**
               - tests/integration/*_core*.py
               - protocol/cli/**
               - protocol/daemon/schemas/settings.schema.json
