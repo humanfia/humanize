@@ -280,10 +280,7 @@ impl Agents for Arc<Harnesses> {
                 why
             }
         })?;
-        Ok(Arc::new(Driver {
-            who: Arc::new(who),
-            open: Mutex::new(Some(Vec::new())),
-        }))
+        Ok(Arc::new(Driver::of(who)))
     }
 }
 

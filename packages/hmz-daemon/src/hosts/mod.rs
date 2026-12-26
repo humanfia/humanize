@@ -233,7 +233,7 @@ impl Hosts {
         match said {
             Err(why) => Err(match why.downcast::<RpcError>() {
                 Ok(why) => why,
-                Err(why) => RpcError::new(503, format!("The host could not be started: {why}")),
+                Err(why) => RpcError::new(503, format!("The host could not be started: {why:#}")),
             }),
             // One that closed on its way here has gone already, with nothing to let go of.
             Ok(hosted) if hosted.peer.is_closed() => {

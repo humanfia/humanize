@@ -21,6 +21,8 @@ pub struct About {
     /// The seconds of processor time each thread has used, by its id. Empty where the platform
     /// does not say.
     pub threads: Vec<(i32, f64)>,
+    /// Whether it has ended, and is not waited for yet.
+    pub ended: bool,
 }
 
 /// What says which processes there are.
@@ -70,17 +72,31 @@ mod linux {
         }
     }
 
-    /// The name in a `stat`, and what follows it from the state on. The name may hold anything,
-    /// parentheses too.
-    fn stat(at: &Path) -> Option<(String, Vec<u64>, i32)> {
+    /// What a `stat` says of a process or a thread.
+    struct Stat {
+        name: String,
+        state: String,
+        ppid: i32,
+        /// What follows the `ppid`.
+        numbers: Vec<u64>,
+    }
+
+    /// Reads one. The name may hold anything, parentheses too.
+    fn stat(at: &Path) -> Option<Stat> {
         let said = fs::read(at.join("stat")).ok()?;
         let said = String::from_utf8_lossy(&said).into_owned();
         let (_, rest) = said.split_once('(')?;
         let (name, rest) = rest.rsplit_once(") ")?;
-        let mut rest = rest.split_ascii_whitespace().skip(1);
+        let mut rest = rest.split_ascii_whitespace();
+        let state = rest.next()?.to_owned();
         let ppid = rest.next()?.parse().ok()?;
         let numbers = rest.map(|one| one.parse().unwrap_or(0));
-        Some((name.to_owned(), numbers.collect(), ppid))
+        Some(Stat {
+            name: name.to_owned(),
+            state,
+            ppid,
+            numbers: numbers.collect(),
+        })
     }
 
     /// Where in what follows a `ppid` some of the numbers of a `stat` are.
@@ -106,16 +122,24 @@ mod linux {
             let held = fs::read_dir("/proc").into_iter().flatten().flatten();
             let held = held.filter_map(|one| {
                 let pid = one.file_name().to_str()?.parse().ok()?;
-                let (_, numbers, ppid) = stat(&one.path())?;
-                let started = *numbers.get(STARTED)?;
-                Some(Running { pid, ppid, started })
+                let said = stat(&one.path())?;
+                Some(Running {
+                    pid,
+                    ppid: said.ppid,
+                    started: *said.numbers.get(STARTED)?,
+                })
             });
             held.collect()
         }
 
         fn about(&mut self, one: &Running) -> Option<About> {
             let at = Path::new("/proc").join(one.pid.to_string());
-            let (mut name, numbers, _) = stat(&at)?;
+            let Stat {
+                mut name,
+                state,
+                numbers,
+                ..
+            } = stat(&at)?;
             if numbers.get(STARTED) != Some(&one.started) {
                 return None;
             }
@@ -131,7 +155,7 @@ mod linux {
                 .flatten();
             let tasks = tasks.filter_map(|one| {
                 let tid = one.file_name().to_str()?.parse().ok()?;
-                let (_, numbers, _) = stat(&one.path())?;
+                let numbers = stat(&one.path())?.numbers;
                 let used = numbers.get(UTIME)? + numbers.get(STIME)?;
                 Some((tid, used as f64 / self.ticks))
             });
@@ -142,6 +166,7 @@ mod linux {
                 argv,
                 began: self.booted + one.started as f64 / self.ticks,
                 threads,
+                ended: ["Z", "X"].contains(&state.as_str()),
             })
         }
     }
@@ -151,7 +176,7 @@ mod linux {
 /// be read only through a port that a hardened system can leave waiting for good.
 #[cfg(any(test, not(target_os = "linux")))]
 mod portable {
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, UpdateKind};
 
     use super::{About, Running, Table};
 
@@ -190,6 +215,7 @@ mod portable {
                 argv: held.cmd().iter().map(|one| text(one)).collect(),
                 began: one.started as f64,
                 threads: Vec::new(),
+                ended: matches!(held.status(), ProcessStatus::Zombie | ProcessStatus::Dead),
             })
         }
     }
@@ -244,7 +270,14 @@ mod tests {
             ..one
         };
         assert_eq!(table.about(&other), None);
+        assert!(!about.ended);
         child.0.kill().unwrap();
+        // Until it is waited for it is there, and says that it ended.
+        let ended = (0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            table.about(&one).unwrap().ended
+        });
+        assert!(ended, "it ended");
         child.0.wait().unwrap();
         assert_eq!(table.about(&one), None);
         assert!(!table.running().contains(&one));

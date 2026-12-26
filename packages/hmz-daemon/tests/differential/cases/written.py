@@ -2,8 +2,8 @@
 
 The files other goldens hold are laid out in a home of their own, so that what is read here is
 what the Python daemon wrote as it ran, on a machine that has no Python daemon too. They are
-settled, and are given names, times and numbers again. Record these after those they are read
-from: this module's name comes last.
+settled, and are given names, times and numbers again. Recording the case a golden is of records
+what reads it here too.
 """
 
 from __future__ import annotations
@@ -201,7 +201,7 @@ def ran(golden: str) -> Callable[[Side], None]:
 
 
 for _golden in RAN:
-    case(differs=MADE)(ran(_golden))
+    case(differs=MADE, reads=_golden)(ran(_golden))
 
 
 # Chats that are damaged, that say what this one knows nothing of, and older ones.
