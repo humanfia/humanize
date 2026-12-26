@@ -18,7 +18,7 @@ use nix::sys::stat::{UtimensatFlags, utimensat};
 use nix::sys::time::TimeSpec;
 
 pub use idle::Idle;
-pub use log::{Log, logs, outlive_in, outliving};
+pub use log::{Log, logs};
 pub use release::{later, later_installed, of_an_index};
 
 use crate::places::Places;

@@ -221,7 +221,7 @@ fn req_daemon_014_what_a_driver_prints_is_in_the_log_of_its_epic() {
     let sub = client.does("epic.attach", json!({"workspace": env.workspace}))["sub"].clone();
     let mut logs = Vec::new();
     let mut epic = String::new();
-    for (task, how) in [("return", "done"), ("raise", "failed")] {
+    for (task, how) in [("return", "done"), ("raise", "crashed")] {
         let start = tasked(&env, &sub, task);
         let turn = "                turns[number] = whose =";
         let prints = "                print('heard', params['prompt'], os.getpid(), \
@@ -235,7 +235,7 @@ fn req_daemon_014_what_a_driver_prints_is_in_the_log_of_its_epic() {
     logs.push(env.runtime().join("hmz/daemon.log"));
     // Whose turn was heard, by which process, as each log says.
     let says = || -> Vec<Vec<(String, String)>> {
-        let said = logs.iter().map(|one| std::fs::read_to_string(one));
+        let said = logs.iter().map(std::fs::read_to_string);
         let said = said.map(Result::unwrap_or_default);
         said.map(|said| {
             let heard = said.lines().filter(|one| one.starts_with("heard "));
@@ -349,7 +349,7 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
-    let at = json!({"workspace": env.workspace, "slot": "exec:a"});
+    let at = json!({"workspace": env.workspace, "slot": ""});
     let runner = client.does("hosts.open", at.clone())["pid"].as_i64();
     let runner = i32::try_from(runner.unwrap()).unwrap();
     let sub = client.does("epic.attach", at.clone())["sub"].clone();

@@ -2,12 +2,14 @@
 //!
 //! What the two say over that link is said in [`runner_link`](crate::runner_link).
 
+mod heir;
+
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, bail};
@@ -26,7 +28,7 @@ use crate::flow::Workers;
 use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
-use crate::lifecycle::{logs, outlive_in, telemetry};
+use crate::lifecycle::{logs, telemetry};
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::plugins::drivers::Drivers;
 use crate::rpc::PROTOCOL_VERSION;
@@ -40,6 +42,8 @@ use crate::seam::run::{
 };
 use crate::store::secrets::utc_stamp;
 
+use heir::Heir;
+
 /// How often this looks at whether it is still wanted.
 const TICK: Duration = Duration::from_millis(500);
 /// How long one nobody has reached yet waits for somebody to.
@@ -48,9 +52,9 @@ const GRACE: Duration = Duration::from_secs(60);
 const RETOUCH: Duration = Duration::from_secs(3600);
 /// How long what it says last may take to go out.
 const LEAVING: Duration = Duration::from_secs(5);
-/// How long the driver processes are given to end once the link has closed: less than the start of
-/// another runner waits for this one's record, and more than one of a harness has before it is
-/// killed.
+/// How long the driver processes are given to end once the link has closed, before those of the
+/// harnesses are killed: less than the start of another runner waits for this one's record, and
+/// more than one of a harness has by itself.
 const CLOSING: Duration = Duration::from_secs(22);
 /// How long a backup still going is let finish, which nothing else waits on, before it is given up.
 const BACKING: Duration = Duration::from_secs(15);
@@ -233,7 +237,7 @@ async fn carries(
     let named = workspace.to_string_lossy().into_owned();
     let host = Host::new(places.clone(), &named, slot, Arc::new(runs));
     ready();
-    keeps(places, Arc::downgrade(&host))?;
+    keeps(places, &host)?;
 
     let own = json!({
         "pid": std::process::id(), "workspace": named, "slot": slot, "started": started,
@@ -295,6 +299,10 @@ async fn carries(
     };
     let backs = tokio::task::spawn_blocking(move || backups.leaves(BACKING));
     let _ = tokio::join!(ends, backs, telemetry::flushed(LEAVING));
+    // Nobody ends those that still hang once this process is gone, nor what they started.
+    if tokio::time::timeout(LEAVING, drivers.kill()).await.is_err() {
+        logs("harness drivers that were killed have not ended");
+    }
     Ok(())
 }
 
@@ -325,9 +333,11 @@ fn touches(record: &Path) {
 }
 
 /// Has everything this process and what it starts write to a terminal go into the log beside
-/// the record of the run held here, and into the daemon's while there is none.
-fn keeps(places: &Places, host: Weak<Host>) -> anyhow::Result<()> {
+/// the record of the run held here as it is read, and into the daemon's while there is none. What
+/// is written once this process is gone goes into the last of them.
+fn keeps(places: &Places, host: &Arc<Host>) -> anyhow::Result<()> {
     let (mut reading, writing) = std::io::pipe()?;
+    let heir = Heir::of(&reading);
     for fd in [1, 2] {
         // SAFETY: a plain system call on two descriptors this process has open.
         if unsafe { libc::dup2(writing.as_raw_fd(), fd) } < 0 {
@@ -335,12 +345,31 @@ fn keeps(places: &Places, host: Weak<Host>) -> anyhow::Result<()> {
         }
     }
     drop(writing);
+    let heir = heir
+        .inspect_err(|why| logs(format_args!("nobody reads this log on from here: {why}")))
+        .ok();
     let log = places.machine.join("daemon.log");
-    let into = move || {
-        let run = host.upgrade().and_then(|host| host.record());
-        run.map_or_else(|| log.clone(), |run| run.join(HOST_LOG))
-    };
-    outlive_in(into.clone());
+    let mut changes = host.changes();
+    let host = Arc::downgrade(host);
+    let into = Arc::new(move || {
+        let now = || {
+            let run = host.upgrade().and_then(|host| host.record());
+            run.map_or_else(|| log.clone(), |run| run.join(HOST_LOG))
+        };
+        match &heir {
+            Some(heir) => heir.tells(now),
+            None => now(),
+        }
+    });
+    let tells = into.clone();
+    tokio::spawn(async move {
+        loop {
+            tells();
+            if changes.changed().await.is_err() {
+                return;
+            }
+        }
+    });
     std::thread::Builder::new()
         .name("kept".to_owned())
         .spawn(move || {
