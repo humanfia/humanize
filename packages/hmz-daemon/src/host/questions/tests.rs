@@ -11,6 +11,7 @@ use crate::seam::run::{Ask, Checks, Face, Outworlder};
 use crate::session::lock;
 
 mod asking;
+mod secret;
 
 type Asked = tokio::task::JoinHandle<Result<Value, Failure>>;
 
