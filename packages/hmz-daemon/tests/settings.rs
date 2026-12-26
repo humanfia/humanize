@@ -643,6 +643,77 @@ most = inf
     }
 }
 
+/// openrpc.json `settings.set`: what is sent is written: so is text within the tables or the lists
+/// of a list, one of which is taken out, added or moved; and a number moved among them is one still.
+#[test]
+fn settings_keep_text_that_moves_within_a_list() {
+    let hand = "\
+[workspaces.\"$HERE\".flows.\"./f.py\"]
+agents = {}
+
+[workspaces.\"$HERE\".flows.\"./f.py\".params]
+seed = 18446744073709551616
+rows = [ { id = \"x\" }, { id = \"18446744073709551616\" } ]
+lists = [ [ \"x\" ], [ \"18446744073709551616\" ] ]
+mixed = [ { id = \"x\" }, { id = 18446744073709551616 }, { of = \"18446744073709551616\" } ]
+";
+    let big = "18446744073709551616";
+    let text = "\"18446744073709551616\"";
+    for (params, lines) in [
+        // The first is taken out of each.
+        (
+            json!({
+                "seed": big, "rows": [{ "id": big }], "lists": [[big]],
+                "mixed": [{ "id": big }, { "of": big }],
+            }),
+            [
+                format!("rows = [{{id = {text}}}]"),
+                format!("lists = [[{text}]]"),
+                format!("mixed = [{{id = {big}}}, {{of = {text}}}]"),
+            ],
+        ),
+        // One is put before the others, or they change places.
+        (
+            json!({
+                "seed": big, "rows": [{ "id": 0 }, { "id": "x" }, { "id": big }],
+                "lists": [[big], ["x"]],
+                "mixed": [{ "of": big }, { "id": big }, { "id": "x" }],
+            }),
+            [
+                format!("rows = [{{id = 0}}, {{id = \"x\"}}, {{id = {text}}}]"),
+                format!("lists = [[{text}], [\"x\"]]"),
+                format!("mixed = [{{of = {text}}}, {{id = {big}}}, {{id = \"x\"}}]"),
+            ],
+        ),
+        // The one that moved is changed too.
+        (
+            json!({
+                "seed": big, "rows": [{ "id": big, "n": 1 }], "lists": [[big, 1]],
+                "mixed": [{ "id": "x" }, { "id": big, "n": 1 }, { "of": big }],
+            }),
+            [
+                format!("rows = [{{id = {text}, n = 1}}]"),
+                format!("lists = [[{text}, 1]]"),
+                format!("mixed = [{{id = \"x\"}}, {{id = {big}, n = 1}}, {{of = {text}}}]"),
+            ],
+        ),
+    ] {
+        let mut home = home(hand);
+        let set_up = json!({ "agents": {}, "params": params });
+        let sent = json!({ "workspace": home.here, "flow": "./f.py", "remembered": set_up });
+        let said = home.does("settings.set", sent);
+        assert_eq!(said["remembered"]["params"], params);
+        let table: toml::Table = lines.join("\n").replace(big, "7").parse().unwrap();
+        let kept = home.kept().replace(big, "7");
+        let kept: toml::Table = kept.parse().unwrap();
+        let kept = &kept["workspaces"]["$HERE"]["flows"]["./f.py"]["params"];
+        assert_eq!(kept["seed"], toml::Value::Integer(7));
+        for name in ["rows", "lists", "mixed"] {
+            assert_eq!(kept[name], table[name], "{name} of {params}");
+        }
+    }
+}
+
 /// openrpc.json `Backup`: "a backup url equal to the credential-free one answered, keeps what is
 /// written", whatever number of minutes stands beside it.
 #[test]
@@ -663,6 +734,42 @@ fn settings_take_a_target_back_as_it_was_shown() {
     ] {
         assert!(kept.contains(said), "{said} is not in {kept}");
     }
+}
+
+/// openrpc.json `Backup`: a target written by hand with more minutes than there is a number for is
+/// one still, shown with the most there are, and stays as it is written while others are set.
+#[test]
+fn settings_keep_a_target_of_any_interval() {
+    let hand = "\
+[backup]
+defaults = [ \"main\" ]
+
+[[backup.targets]]
+name = \"main\"
+url = \"https://me:tok@git.example/x\"
+every = 18446744073709551616
+";
+    let mut home = home(hand);
+    let mut backup = home.does("settings.get", json!({}))["backup"].clone();
+    assert_eq!(backup["defaults"], json!(["main"]));
+    assert_eq!(backup["targets"][0]["every"], json!(u64::MAX));
+    let more = json!({ "name": "more", "url": "u" });
+    backup["targets"].as_array_mut().unwrap().push(more);
+    let said = home.does("settings.set", json!({ "backup": backup }));
+    assert_eq!(said["backup"]["targets"][0], backup["targets"][0]);
+    assert_eq!(said["backup"]["targets"][1]["name"], json!("more"));
+    let kept = home.kept();
+    for said in [
+        "https://me:tok@git.example/x",
+        "every = 18446744073709551616\n",
+    ] {
+        assert!(kept.contains(said), "{said} is not in {kept}");
+    }
+    // Another interval that is sent takes its place.
+    backup["targets"][0]["every"] = json!(5);
+    let said = home.does("settings.set", json!({ "backup": backup }));
+    assert_eq!(said["backup"]["targets"][0]["every"], json!(5));
+    assert!(home.kept().contains("https://me:tok@git.example/x"));
 }
 
 /// openrpc.json `settings.set`: what is sent is written: a float is the one that was sent, to its

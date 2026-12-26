@@ -21,8 +21,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
+use super::backups;
+pub use super::document::restored;
 use super::document::{self, Document};
-pub use super::document::{plain, restored};
 use crate::lifecycle::logs;
 use crate::places::{atomic_write, ensure_private_dir};
 use crate::rpc::RpcError;
@@ -35,7 +36,13 @@ const PATIENCE: Duration = Duration::from_secs(30);
 pub fn read_settings_json(path: &Path) -> Result<Value, RpcError> {
     let mut held = reading(path)?.map_or_else(Map::new, |(_, held)| held);
     fixed::fix(&mut held);
-    Ok(document::plain(Value::Object(held)))
+    Ok(as_read(Value::Object(held)))
+}
+
+/// What the settings hold as they are read and shown.
+pub fn as_read(mut held: Value) -> Value {
+    backups::fits(&mut held);
+    document::plain(held)
 }
 
 /// What the settings hold: nothing where there is no file, or none that can be read.
@@ -77,7 +84,7 @@ pub fn source<'a>(held: &'a Value, keys: &[&str], otherwise: &'a str) -> &'a str
 /// Makes one change to what the file holds now, and to nothing else in it: every other part keeps
 /// its comments and its layout. Refused, and nothing written, where the file cannot be read or
 /// `change` refuses. A part made null is one taken out. What JSON has no form for is there as an
-/// object `change` may move about, [`plain`] what it is shown as, and [`restored`] what a client
+/// object `change` may move about, [`as_read`] what it is shown as, and [`restored`] what a client
 /// sent in place of a part of it.
 ///
 /// It may wait for another writer, and does so beside whatever else the daemon does.

@@ -12,7 +12,7 @@ use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::store::backups::{self, Target};
 use crate::store::machines::spelled;
-use crate::store::settings::plain;
+use crate::store::settings::as_read;
 use crate::watch::notices::{KINDS, preferences};
 
 /// A value as a sentence names it: text as it is.
@@ -198,7 +198,8 @@ pub fn backup(sent: &Value, held: &Value) -> Result<Value, RpcError> {
     }
     let defaults = list("defaults", "backup's defaults are a list of target names.")?;
     // As they are shown, whatever `held` says a number by.
-    let written = backups::of(&plain(held.clone())).0;
+    let read = as_read(held.clone());
+    let written = backups::of(&read).0;
     let mut kept = targets.clone();
     for one in &mut kept {
         let named = said(&one["name"]);
@@ -220,11 +221,16 @@ pub fn backup(sent: &Value, held: &Value) -> Result<Value, RpcError> {
     let was = &held["backup"];
     for one in now["targets"].as_array_mut().into_iter().flatten() {
         // The one that is read, where a name is there twice.
-        let mut all = was["targets"].as_array().into_iter().flatten();
-        let same = all.find(|was| {
-            Target::read(&plain((*was).clone())).is_ok_and(|was| one["name"] == was.name)
-        });
-        if let Some(same) = same {
+        let all = read["backup"]["targets"].as_array().into_iter().flatten();
+        let mut all = all.map(Target::read).enumerate();
+        let same = all
+            .find_map(|(at, was)| Some((was.ok()?, at)).filter(|(was, _)| one["name"] == was.name));
+        if let Some((read, at)) = same {
+            let same: &Value = &was["targets"][at];
+            // The interval that was shown is the one written, which it may stand for.
+            if let Some(every) = same.get("every").filter(|_| one["every"] == read.every) {
+                one["every"] = every.clone();
+            }
             beside(one, same);
         }
     }

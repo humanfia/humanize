@@ -13,10 +13,10 @@ mod render;
 mod spread;
 mod table;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use change::Mapping;
@@ -63,6 +63,15 @@ fn as_number(raw: &str) -> Option<Value> {
     }
 }
 
+/// Whether it is a whole number past 64 bits, and none below zero.
+pub fn is_past(value: &Value) -> bool {
+    as_literal(value).is_some_and(|raw| {
+        raw.starts_with(|one: char| one.is_ascii_digit())
+            && raw.bytes().all(|one| one.is_ascii_alphanumeric())
+            && raw.parse::<u64>().is_err()
+    })
+}
+
 /// What a document holds as JSON says it, and as a client is shown it: a date or a time as its
 /// text, and so a number JSON has no room for: `Infinity`, `NaN`, or the digits of a whole one past
 /// 64 bits, which no float holds.
@@ -103,11 +112,15 @@ pub fn settled(said: Value) -> Value {
 }
 
 /// What a client sent in place of `was`. Text that is how a number of `was` is shown is that number
-/// sent back, wherever in it it was put; but text that was already there is text.
+/// sent back, wherever in it it was put; but text that was already there is text, and so is what may
+/// be either of the two once a list of `was` has changed.
 pub fn restored(sent: Value, was: &Value) -> Value {
     let mut shown = HashMap::new();
     numbers(was, &mut shown);
-    restores(sent, was, &shown)
+    if shown.is_empty() {
+        return sent;
+    }
+    restores(sent, was, &shown, None)
 }
 
 /// Every number of a document that is shown as text, by that text.
@@ -125,36 +138,96 @@ fn numbers<'a>(held: &'a Value, shown: &mut HashMap<String, &'a Value>) {
     }
 }
 
-fn restores(sent: Value, was: &Value, shown: &HashMap<String, &Value>) -> Value {
+/// Every text of a document.
+fn texts<'a>(held: &'a Value, all: &mut HashSet<&'a str>) {
+    match held {
+        Value::String(text) => {
+            all.insert(text);
+        }
+        Value::Array(of) => of.iter().for_each(|one| texts(one, all)),
+        Value::Object(of) if as_literal(held).is_none() => {
+            of.values().for_each(|one| texts(one, all));
+        }
+        _ => {}
+    }
+}
+
+/// `listed` is every text of the outermost list `was` is in, where it is in one.
+fn restores(
+    sent: Value,
+    was: &Value,
+    shown: &HashMap<String, &Value>,
+    listed: Option<&HashSet<&str>>,
+) -> Value {
     if as_literal(&sent).is_some() {
         return sent;
     }
     match sent {
-        Value::String(text) => match shown.get(&text) {
-            Some(number) if was.as_str() != Some(&text) => (*number).clone(),
-            _ => Value::String(text),
-        },
+        Value::String(text) => {
+            let is_there = as_literal(was).and_then(as_number) == Some(json!(text));
+            let is_text = was.as_str() == Some(&text)
+                || !is_there && listed.is_some_and(|all| all.contains(text.as_str()));
+            match shown.get(&text) {
+                Some(number) if !is_text => (*number).clone(),
+                _ => Value::String(text),
+            }
+        }
         Value::Array(all) => {
+            let mut held = HashSet::new();
+            let listed = listed.unwrap_or_else(|| {
+                texts(was, &mut held);
+                &held
+            });
             let had = was.as_array().map(Vec::as_slice).unwrap_or_default();
-            let each = |(at, one): (usize, Value)| {
-                // Moved within its list, but for the number that is still where it was.
-                let is_text = one.is_string() && had.contains(&one);
-                if is_text && plain(was[at].clone()) != one {
-                    return one;
-                }
-                restores(one, &was[at], shown)
-            };
-            all.into_iter().enumerate().map(each).collect()
+            let stood = stood(&all, had);
+            let each = all.into_iter().zip(stood);
+            each.map(|(one, was)| restores(one, was, shown, Some(listed)))
+                .collect()
         }
         Value::Object(all) => {
             let each = |(name, one): (String, Value)| {
-                let one = restores(one, &was[&name], shown);
+                let one = restores(one, &was[&name], shown, listed);
                 (name, one)
             };
             Value::Object(all.into_iter().map(each).collect())
         }
         other => other,
     }
+}
+
+/// What each part of a list sent stood as in the one it takes the place of, null where that is
+/// not to be known: the one it was shown as, or the one in its place where that was changed.
+fn stood<'a>(sent: &[Value], had: &'a [Value]) -> Vec<&'a Value> {
+    let shown: Vec<Value> = had.iter().cloned().map(plain).collect();
+    let same = |(one, was): &(&Value, &Value)| one == was;
+    let ahead = sent.iter().zip(&shown).take_while(same).count();
+    let behind = sent.iter().rev().zip(shown.iter().rev());
+    let behind = behind.take_while(same).count();
+    let is_long = sent.len() == had.len();
+    let each = |(at, one): (usize, &Value)| {
+        let left = sent.len() - at;
+        let mut of: Vec<&Value> = Vec::new();
+        if at < ahead {
+            of.push(&had[at]);
+        }
+        if left <= behind {
+            of.push(&had[had.len() - left]);
+        }
+        if of.is_empty() {
+            let all = had.iter().zip(&shown).filter(|(_, shown)| *shown == one);
+            of.extend(all.map(|(was, _)| was));
+        }
+        if of.is_empty() && is_long && !sent.contains(&shown[at]) {
+            of.push(&had[at]);
+        }
+        let first = of.first().copied().unwrap_or(&Value::Null);
+        if of.iter().all(|one| *one == first) {
+            first
+        } else {
+            &Value::Null
+        }
+    };
+    sent.iter().enumerate().map(each).collect()
 }
 
 /// What TOML holds, a date or a time as the object this module says it by.
