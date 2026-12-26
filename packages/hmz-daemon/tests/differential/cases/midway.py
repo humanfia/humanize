@@ -18,7 +18,6 @@ from .chat import (
     waits,
 )
 from .epic import attached, rests
-from .notices import NAMED
 
 if TYPE_CHECKING:
     from sides import Side
@@ -132,7 +131,12 @@ description = "Takes its time to stop."
 
 
 #: What names a subscription, which is of its session alone here.
-SUBS = {r"/calls/\d+/result/sub|/told/\d+/records/\d+/sub": NAMED}
+SUBS = {
+    r"/calls/2/result/sub|/told/1/records/[012]/sub": (
+        "asyncapi.yaml: a `sub` is unique in its session",
+        lambda mine: "s1" if mine == "notices-1" else None,
+    )
+}
 
 
 def flows(on: Side) -> None:
@@ -363,11 +367,11 @@ WHOSE = (
     drives=True,
     differs=SUBS
     | {
-        r"/told/\d+/records/\d+/session": (
+        r"/told/[024]/records/(12|22)/session": (
             WHOSE,
             lambda mine: "<agent 1>/1" if mine == "" else None,
         ),
-        r"/told/\d+/records/\d+/ident": (
+        r"/told/[024]/records/(12|22)/ident": (
             WHOSE,
             lambda mine: "<uuid 1>" if mine == "" else None,
         ),
@@ -430,12 +434,15 @@ KEPT = (
 @case(
     drives=True,
     differs={
-        r"/told/\d+/records/\d+/kept": (KEPT, r"<root>/data/.*/sessions/plain"),
-        r"/files/data/hmz/chats/.*/chat\.jsonl/text": (
+        r"/told/[01]/records/2/kept": (
+            KEPT,
+            "<root>/data/hmz/chats/<root>-project/<stamp 1>/sessions/plain",
+        ),
+        r"/files/data/hmz/chats/<root>-project/<stamp 1>/chat\.jsonl/text": (
             KEPT,
             lambda mine: str(mine).replace('"<root>/home"', '"sessions/plain"'),
         ),
-        r"/told/\d+/records/\d+/because": (
+        r"/told/[01]/records/10/because": (
             "REQ-HRNDRV-015: only what kind of refusal it is is settled, not its words",
             "acp cannot be steered",
         ),
