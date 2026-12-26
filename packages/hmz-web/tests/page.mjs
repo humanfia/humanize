@@ -75,6 +75,10 @@ class El extends EventTarget {
   get children() {
     return this.kids.filter((kid) => kid.tagName !== '#TEXT')
   }
+  /** What a list to pick from offers. */
+  get options() {
+    return this.querySelectorAll('option')
+  }
   get parentElement() {
     return this.parent
   }
