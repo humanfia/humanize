@@ -121,6 +121,9 @@ pub struct Launch {
 pub trait Engine: Send + Sync {
     /// Makes a run ready. Nothing of the flow runs, and nothing is written down, before
     /// [`Running::run`] is called.
+    ///
+    /// It opens no environment and reaches no other machine: nothing can stop a start before it is
+    /// answered, so whatever may take long is done as the run runs, where a stop ends it.
     async fn load(
         &self,
         launch: Launch,

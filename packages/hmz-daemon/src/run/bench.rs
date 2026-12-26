@@ -32,6 +32,8 @@ pub struct Bench {
     pub asked: Mutex<Vec<Check>>,
     /// Whether what is kept of the price list cannot be read.
     pub unpriced: std::sync::atomic::AtomicBool,
+    /// Whether the price list is never brought up to date.
+    pub slow: std::sync::atomic::AtomicBool,
     /// How often the price list was waited for, and how often it was only asked for.
     pub fetched: [AtomicUsize; 2],
 }
@@ -126,6 +128,9 @@ impl Listings for Bench {
     }
     async fn ready(&self) {
         self.fetched[0].fetch_add(1, Ordering::Relaxed);
+        if self.slow.load(Ordering::Relaxed) {
+            std::future::pending::<()>().await;
+        }
     }
     fn read(&self) -> Result<Arc<dyn Prices>, Failure> {
         if self.unpriced.load(Ordering::Relaxed) {

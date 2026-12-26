@@ -409,6 +409,31 @@ async fn forcing_says_how_many_turns_it_closed() {
     assert_eq!(one.hears("ended").await["how"], "stopped");
 }
 
+/// REQ-DAEMON-028: one stopped or forced right after it started, or while the price list is on its
+/// way, runs nothing and lets go of what loading it opened.
+#[tokio::test]
+async fn an_epic_stopped_before_it_runs_lets_go_of_what_it_was_given() {
+    for (does, asked) in [
+        ("stop", vec!["stop", "run"]),
+        ("force", vec!["stop", "force", "run"]),
+    ] {
+        for fetching in [false, true] {
+            let house = House::new("", "", true);
+            house.bench.slow.store(fetching, Ordering::Relaxed);
+            let mut one = house.attaches();
+            let given = json!({"budget": {"cost": 5}});
+            one.starts(given).await.unwrap();
+            if fetching {
+                let waits = || house.bench.fetched[0].load(Ordering::Relaxed) == 1;
+                eventually("it waits for prices", waits).await;
+            }
+            one.asks(json!({"do": does})).await.unwrap();
+            assert_eq!(one.hears("ended").await["how"], "stopped");
+            assert_eq!(*lock(&house.run(0).asked), asked, "{does}, {fetching}");
+        }
+    }
+}
+
 /// An epic that ended with nobody attached holds its host until somebody has come to read it.
 #[tokio::test]
 async fn an_end_nobody_saw_waits_for_somebody() {
@@ -432,7 +457,7 @@ async fn an_end_nobody_saw_waits_for_somebody() {
 /// starts.
 #[tokio::test]
 async fn a_price_list_nobody_can_read_refuses_an_epic() {
-    let house = House::new("", "", false);
+    let house = House::new("", "", true);
     house.bench.unpriced.store(true, Ordering::Relaxed);
     let mut one = house.attaches();
     one.starts(json!({})).await.unwrap();
@@ -442,7 +467,8 @@ async fn a_price_list_nobody_can_read_refuses_an_epic() {
         (&said["how"], &said["why"]),
         (&json!("refused"), &json!(why))
     );
-    assert_eq!(*lock(&house.run(0).asked), Vec::<&str>::new());
+    // Run all the same, stopped, for it to let go of what loading it opened.
+    assert_eq!(*lock(&house.run(0).asked), ["stop", "run"]);
 
     let house = House::new("", STRICT, false);
     house.bench.unpriced.store(true, Ordering::Relaxed);

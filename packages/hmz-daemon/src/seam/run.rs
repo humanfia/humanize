@@ -96,6 +96,9 @@ pub trait Running: Send + Sync {
     }
 
     /// Runs it to its end, telling `told` as it goes. Refused, it wrote nothing down.
+    ///
+    /// It is called of every run a host took on, stopped already or not: one stopped before it
+    /// began runs nothing, lets go of what loading it opened and answers `Stopped`.
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure>;
 
     /// Has it end as soon as it can; `run` then answers `Stopped`.

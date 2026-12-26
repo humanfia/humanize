@@ -91,15 +91,25 @@ impl Running for Admitted {
             self.admission.unreadable(true).await
         };
         // One stopped is not held up by a price list on its way.
-        let blind = tokio::select! {
+        let held = tokio::select! {
             biased;
-            () = self.stopped.cancelled() => return Ok(Outcome::Stopped),
-            said = held => said?,
+            () = self.stopped.cancelled() => Ok(String::new()),
+            said = held => said,
         };
-        if !blind.is_empty() {
-            told.noticed(&blind);
+        match held {
+            Ok(blind) => {
+                if !blind.is_empty() {
+                    told.noticed(&blind);
+                }
+                self.running.clone().run(told).await
+            }
+            // Run all the same, to nothing: what loading it opened is let go of there.
+            Err(why) => {
+                self.running.stop();
+                let _ = self.running.clone().run(told).await;
+                Err(why)
+            }
         }
-        self.running.clone().run(told).await
     }
 
     fn stop(&self) {
