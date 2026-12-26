@@ -13,7 +13,9 @@ use super::names::{bare, parts, reads, spec};
 use super::walk::DEEPEST;
 use crate::accounts::known::Known;
 use crate::accounts::profile::{SWARM, takes};
-use crate::harness::spec::AUTO;
+use crate::harness::spec::{AUTO, Spec};
+use crate::places::Places;
+use crate::store::settings;
 
 /// The efforts that ask for no thinking at all.
 const UNTHINKING: [&str; 2] = ["off", "none"];
@@ -43,6 +45,19 @@ pub fn entry(book: &Book, known: &Known, name: &str) -> Result<String, String> {
         at = first.ok_or_else(|| format!("{} names no nous to start at", quoted(name)))?;
     }
     Ok(at)
+}
+
+/// The virtual nous a word names in the settings as they stand, by the name it is written under,
+/// and the agent it starts at, read as `-a` spells one. Refused where none is written under it.
+///
+/// Whoever opens the agent opens it by the name: this route is only where its first turn goes.
+pub fn starts(places: &Places, said: &str) -> Result<(String, Spec), String> {
+    let settings = settings::read(&places.settings_toml());
+    let known = Known::of(places, &settings);
+    let name = said.trim();
+    let first = entry(&Book::read(&settings, &known), &known, name)?;
+    let read = Spec::read(&first, &|harness| Ok(known.named(harness).is_some()))?;
+    Ok((name.to_owned(), read))
 }
 
 /// The effort a turn is taken at on one concrete nous, "" for the harness's own default.

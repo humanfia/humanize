@@ -1,6 +1,7 @@
 //! Asking every harness here what it runs, as each of its accounts, one asking at a time.
 
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
@@ -10,6 +11,7 @@ use crate::accounts::Accounts;
 use crate::accounts::drivers::Told;
 use crate::accounts::store::Saved;
 use crate::api::{DaemonApp, Part};
+use crate::catalogue::models::kept;
 use crate::rpc::RpcError;
 use crate::session::lock;
 use crate::store::settings::read_settings_json;
@@ -108,8 +110,9 @@ async fn scans(accounts: Arc<Accounts>, stale: bool) -> Found {
         };
         let whose = saved.iter().filter(|saved| saved.cli == one.id()).cloned();
         let whose = [own].into_iter().chain(whose);
-        let whose =
-            whose.filter(|saved| !stale || accounts.catalogue.stale(&saved.cli, &saved.name));
+        let (places, now) = (accounts.store.places(), SystemTime::now());
+        let is_stale = |saved: &Saved| kept(places, &saved.cli, &saved.name).is_stale(now);
+        let whose = whose.filter(|saved| !stale || is_stale(saved));
         asked.extend(whose.map(|saved| asks(accounts.clone(), one.clone(), saved)));
     }
     let at_once = if stale { 1 } else { AT_ONCE };

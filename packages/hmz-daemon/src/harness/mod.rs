@@ -24,8 +24,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use futures_util::future::BoxFuture;
-use hmz_wire::harness::{Account, DriverInfo, ErrorKind, Owner, Permission, Preset};
+use hmz_wire::harness::{Account, ErrorKind, Owner, Permission, Preset};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -34,7 +33,7 @@ use crate::plugins::{DiscoveredPlugin, Kind, find_plugin};
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::seam::reach::{
-    Accounts, Agents, Clock, Driving as How, Models, Nous, Prices, Route, SystemClock,
+    Accounts, Agents, Books, Clock, Driving as How, Models, Nous, Prices, Route, SystemClock,
 };
 use crate::session::lock;
 
@@ -71,20 +70,12 @@ pub fn known(places: &Places, name: &str) -> Result<bool, String> {
 /// Reads what an agent is opened with as it stands then, which it keeps from there on.
 pub type Reads<T> = Arc<dyn Fn() -> Result<Arc<T>, Failure> + Send + Sync>;
 
-/// Reads the nous book for an agent opened at a nous, by its name, asking what the drivers say of
-/// their harnesses of the processes it is opened in.
-pub type ReadsNous = Arc<
-    dyn Fn(Arc<Harnesses>, String) -> BoxFuture<'static, Result<Arc<dyn Nous>, Failure>>
-        + Send
-        + Sync,
->;
-
 /// What agents are driven by beyond their harness drivers. Without a book, an agent has its own
 /// route alone; without accounts, only whoever this machine's CLI is signed in as.
 #[derive(Clone)]
 pub struct Means {
     pub prices: Option<Reads<dyn Prices>>,
-    pub nous: Option<ReadsNous>,
+    pub nous: Option<Arc<dyn Books>>,
     pub accounts: Option<Arc<dyn Accounts>>,
     pub models: Option<Arc<dyn Models>>,
     pub clock: Arc<dyn Clock>,
@@ -183,12 +174,6 @@ impl Harnesses {
         Ok(driving)
     }
 
-    /// What the driver of a package says it is.
-    pub async fn info(&self, plugin: &DiscoveredPlugin) -> Result<Arc<DriverInfo>, Failure> {
-        let driving = self.driving(plugin).await?;
-        Ok(Arc::new(driving.info().await?.clone()))
-    }
-
     /// Asks the driver of a package something that is of no session.
     pub async fn ask<T: DeserializeOwned>(
         &self,
@@ -220,8 +205,8 @@ impl Agents for Arc<Harnesses> {
     async fn open(&self, spec: &str, how: How) -> Result<Arc<dyn AgentDriver>, Failure> {
         let prices = self.means.prices.as_ref().map(|one| one()).transpose()?;
         let nous = match (&how.nous, &self.means.nous) {
-            (Some(read), _) => Some(read.clone()),
-            (None, Some(reads)) => Some(reads(self.clone(), spec.trim().to_owned()).await?),
+            (Some(nous), _) => Some(nous.clone()),
+            (None, Some(books)) => Some(books.read(&[spec.to_owned()]).await?),
             (None, None) => None,
         };
         let (route, named) = self.entry(spec, nous.as_deref())?;
