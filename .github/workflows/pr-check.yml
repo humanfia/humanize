@@ -106,6 +106,10 @@ jobs:
               - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-coganchor/src/hmz/**
               - packages/hmz-drivers/tests/unit/**
+              - protocol/harnessdriver/openrpc.json
+              - tests/support/harness_owner.py
+              - tests/support/harness_talk.py
+              - tests/support/harnessdrivers/**
               - tests/support/daemon/**
               - tests/support/coganchor/**
             unit-hmz-sdk-python:
@@ -145,6 +149,11 @@ jobs:
               - packages/hmz-coganchor/**
               - Cargo.toml
               - Cargo.lock
+              - protocol/harnessdriver/openrpc.json
+              - tests/support/harness_owner.py
+              - tests/support/harness_talk.py
+              - tests/support/harnessdrivers/**
+              - tests/support/doubles_core.py
               - tests/support/standing.py
               - tests/support/coganchor/**
               - tests/support/daemon/**
