@@ -30,28 +30,6 @@ pub fn general(number: f64) -> String {
     format!("{}e{sign}{:02}", trimmed(digits), power.abs())
 }
 
-/// Dollars, cut to what can be read at a glance.
-pub fn money(dollars: f64) -> String {
-    if !dollars.is_finite() {
-        return "$?".to_owned();
-    }
-    if dollars >= 100.0 {
-        let whole = format!("{dollars:.0}");
-        let mut said = String::new();
-        for (at, digit) in whole.chars().enumerate() {
-            if at > 0 && (whole.len() - at) % 3 == 0 {
-                said.push(',');
-            }
-            said.push(digit);
-        }
-        return format!("${said}");
-    }
-    if dollars >= 0.01 || dollars <= 0.0 {
-        return format!("${:.2}", dollars.max(0.0));
-    }
-    format!("${dollars:.4}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,19 +52,6 @@ mod tests {
             (f64::INFINITY, "inf"),
         ] {
             assert_eq!(general(number), said);
-        }
-        for (dollars, said) in [
-            (0.0, "$0.00"),
-            (0.0012, "$0.0012"),
-            (0.01, "$0.01"),
-            (1.239, "$1.24"),
-            (99.999, "$100.00"),
-            (100.4, "$100"),
-            (1234.5, "$1,234"),
-            (1234567.0, "$1,234,567"),
-            (f64::NAN, "$?"),
-        ] {
-            assert_eq!(money(dollars), said);
         }
     }
 }
