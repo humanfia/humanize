@@ -87,7 +87,8 @@ def _unit(hmz: Path, locations: dict[str, str | None]) -> bytes:
     """The systemd user unit running `hmz serve`.
 
     Only that process is systemd's to end: it ends the connectors and the daemon it started, and
-    the runners go on for the next daemon.
+    the runners go on for the next daemon. Where it is ended by force, the connectors end with it,
+    and the next one looks after the daemon.
     """
 
     def word(value: str) -> str:
