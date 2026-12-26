@@ -1849,6 +1849,11 @@ async fn a_flow_of_a_repository_is_pinned() {
         .to_str()
         .unwrap()
         .to_owned();
+    // What installs a flow of it finds the same checkout.
+    let machine = served.home.env.runtime().canonicalize().unwrap();
+    let theirs = format!("file://{}", repository.display());
+    let kept = hmz_daemon::catalog::git::kept(&machine.join("hmz/pinned"), &theirs, &sha);
+    assert_eq!(kept.as_deref(), first.at.parent());
     fs::remove_dir_all(&repository).unwrap();
     let pinned = format!("{url}@{sha}#sub");
     let again = served.finds(&pinned, None).await.unwrap();
@@ -1876,14 +1881,18 @@ async fn one_clone_is_made_for_two_at_once() {
         let root = tempfile::tempdir().unwrap();
         let path = std::env::var("PATH").unwrap();
         let git = root.path().join("git");
-        let said =
-            "#!/bin/sh\necho \"$1\" >> \"$GIT_ASKED\"\nPATH=\"${PATH#*:}\" exec git \"$@\"\n";
-        writes(&git, said);
+        let asked = root.path().join("asked");
+        // It is told nothing but where git and what git needs is.
+        let said = format!(
+            "#!/bin/sh\necho \"$1\" >> '{}'\nPATH=\"${{PATH#*:}}\" exec git \"$@\"\n",
+            asked.display()
+        );
+        writes(&git, &said);
         fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
         let done = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", NAME])
             .env("PATH", format!("{}:{path}", root.path().display()))
-            .env("GIT_ASKED", root.path().join("asked"))
+            .env("GIT_ASKED", asked)
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&done.stdout);

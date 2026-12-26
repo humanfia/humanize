@@ -12,6 +12,7 @@ use crate::accounts::login::{adds, answer, as_made, keeps, kept, made, missing, 
 use crate::accounts::profile::{ENV, asks, signs_in, ways};
 use crate::accounts::store::{Saved, Variables};
 use crate::accounts::{Accounts, serves, way_of};
+use crate::catalogue::models::{self, Catalogue};
 use crate::rpc::{RpcError, RpcResult};
 
 methods! {
@@ -57,11 +58,14 @@ async fn listed(accounts: &Accounts) -> RpcResult {
 async fn account(accounts: &Accounts, one: &Saved, whose: Option<&Told>, all: &[Told]) -> Value {
     let mut sets: Vec<&str> = one.env.iter().map(|one| one.0).collect();
     sets.sort_unstable();
-    let models = whose.map(|whose| {
-        let info = whose.info.as_ref();
-        accounts.catalogue.offered(&whose.harness, info, &one.name)
-    });
-    let models = models.into_iter().flatten().map(|one| one.name);
+    let offered = match whose {
+        Some(whose) => accounts.offered(whose, &one.name),
+        None => Catalogue {
+            models: Vec::new(),
+            ..models::kept(accounts.store.places(), &one.cli, &one.name)
+        },
+    };
+    let models = offered.models.into_iter().map(|one| one.name);
     let usable = match (whose, accounts.store.handed(one)) {
         (_, None) => true,
         (Some(whose), Some(handed)) => accounts.drivers.usable(whose, handed).await,
@@ -74,7 +78,7 @@ async fn account(accounts: &Accounts, one: &Saved, whose: Option<&Told>, all: &[
         "sets": sets,
         "made": one.made,
         "models": models.collect::<Vec<_>>(),
-        "asked": accounts.catalogue.asked(&one.cli, &one.name),
+        "asked": offered.asked,
         "serves": serves(&one.env, &one.cli, all),
         "usable": usable,
     })
@@ -296,7 +300,8 @@ async fn remove(ask: Ask) -> RpcResult {
         if !gone.map_err(RpcError::bad_request)? {
             return Err(nobody(cli, name));
         }
-        accounts.catalogue.forget(&harness.id, name);
+        // One that cannot be taken away is of an account there is none of.
+        let _ = models::forget(accounts.store.places(), &harness.id, name);
     }
     listed(&accounts).await
 }
