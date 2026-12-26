@@ -39,6 +39,7 @@ _UNBEGUN = frozenset(
         "CapabilityNotGranted",
         "HarnessMissing",
         "HarnessNotInstalled",
+        "NotFound",
         "TypeError",
         "UnsupportedOperation",
         "ValueError",

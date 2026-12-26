@@ -291,7 +291,7 @@ WHILE a `hook.invoke` or a `tool.invoke` is unanswered, the harness driver SHALL
 
 ### Requirement: REQ-HRNDRV-017 Forked and carried conversations
 
-WHEN `session.open` names `fork_of` or `carry_on`, the harness driver SHALL continue from a copy of that conversation, leaving the original as it was.
+WHEN `session.open` names `fork_of`, or `carry_on` without `regain`, the harness driver SHALL continue from a copy of that conversation, leaving the original as it was.
 
 #### Scenario: A fork in another directory
 - **GIVEN** a driver whose `agent-mixins` name `fork`, and an open session
@@ -443,12 +443,44 @@ IF a harness-driver process exits with calls unanswered, THEN its owner SHALL fa
 - **GIVEN** a turn in flight whose conversation `session.record` has named
 - **WHEN** the driver process crashes
 - **THEN** the turn fails as `HarnessDropped`
-- **AND** the owner takes the next attempt in a new process, in a session opened with `carry_on` that conversation
+- **AND** the owner takes the next attempt in a new process, in a session opened with `carry_on` that conversation and `regain` true
 
 #### Scenario: Program that is missing
 - **GIVEN** a format 1 package whose `[exec].command` names no program
 - **WHEN** a session is opened on it
 - **THEN** it fails as `HarnessUnrecoverable` with a message naming the driver
+
+### Requirement: REQ-HRNDRV-028 Own conversation regained
+
+WHEN `session.open` has `regain` true, the harness driver SHALL go on with the conversation `carry_on` names in its place, making no copy of it.
+
+#### Scenario: A harness that makes no copies
+- **GIVEN** a driver whose `agent-mixins` name neither `fork` nor `fork-in-place`, and a conversation whose driver process was killed
+- **WHEN** a session is opened with it as `carry_on` and `regain` true, and a turn is started
+- **THEN** the turn knows what was said before, and `session.record` names the same conversation
+
+#### Scenario: A CLI on another machine
+- **GIVEN** a conversation whose CLI runs on another machine, and whose driver process was killed
+- **WHEN** a session is opened with it as `carry_on`, `regain` true and the placement it had
+- **THEN** it is opened, and its next turn runs on that machine and knows what was said before
+
+#### Scenario: Without a conversation
+- **WHEN** `session.open` has `regain` true and no `carry_on`
+- **THEN** it is refused `InvalidParams`
+
+### Requirement: REQ-HRNDRV-029 Kinds of token told
+
+The harness driver SHALL list in `counts` of `driver.info` every kind of token its CLI's reports name, sorted, and no other.
+
+#### Scenario: A CLI that reports no reasoning tokens
+- **GIVEN** a CLI whose reports name `input` and `output` alone
+- **WHEN** `driver.info` is sent
+- **THEN** `counts` is `["input", "output"]`
+
+#### Scenario: A CLI added by hand
+- **GIVEN** a CLI that promises nothing of what it reports
+- **WHEN** `driver.info` is sent
+- **THEN** `counts` is empty
 
 ## Invariants
 

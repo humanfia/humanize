@@ -57,7 +57,7 @@ impl Host {
             };
             while going() && spoke.changed().await.is_ok() {}
         };
-        let envs = outside::roots(run.envs());
+        let envs = outside::roots(run.roots());
         // Each holds its workspace from its start on.
         if envs.is_empty() {
             return Err(No::with(409, outside::NO_FLOW));

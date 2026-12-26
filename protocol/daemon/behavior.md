@@ -168,7 +168,7 @@ IF any candidate or selected binding for `flow_env`, an environment role, or an 
 
 ### Requirement: REQ-DAEMON-012 Layer 2 flow defaults and opt-in auto-selection
 
-WHEN no explicit override is given for `flow_env`, an environment role, or an agent role, the daemon SHALL resolve the binding using flow soft defaults and auto-selection restricted exclusively to machines with `auto` set to `true` and default or opt-in nous.
+WHEN no explicit override is given for `flow_env` or an environment role, the daemon SHALL resolve the binding using flow soft defaults and auto-selection restricted exclusively to machines with `auto` set to `true`. No default fills an agent role: a start that leaves a required one unfilled is refused, naming the role.
 
 #### Scenario: Auto-selecting an opt-in machine when role binding is omitted
 - **GIVEN** a saved machine `machines.ssh.gpu-box` with `auto: true` that satisfies the flow's Layer 1 hard requirements
@@ -179,6 +179,11 @@ WHEN no explicit override is given for `flow_env`, an environment role, or an ag
 - **GIVEN** a saved machine `machines.ssh.prod-box` with `auto: false` or omitted `auto` and no other eligible machine
 - **WHEN** `epic.start` omits `flow_env` or an environment role binding requiring that machine's resources
 - **THEN** the daemon does not select `prod-box` and refuses placement with `ResourceUnmet`
+
+#### Scenario: An agent role nobody filled
+- **GIVEN** a flow whose required role `coder` declares `default_agent` `claude/opus:high`
+- **WHEN** `epic.start` gives no agent for `coder`
+- **THEN** the daemon answers `409` naming `coder` and the flow's `claude/opus:high`, and no agent is started
 
 ### Requirement: REQ-DAEMON-013 Layer 3 explicit override precedence with Layer 1 enforcement
 
@@ -590,9 +595,14 @@ WHEN clients call `epic.start` with `resume` naming one ended epic, the daemon S
 - **THEN** the daemon answers `409` with `data.unsaved` true and the epic is left as it was
 
 #### Scenario: Its record cannot be read
-- **GIVEN** an epic whose journal is damaged
+- **GIVEN** an ended epic whose record, `epic.jsonl`, cannot be read whole
 - **WHEN** a client resumes it
 - **THEN** the daemon answers `503` with `data.unreadable` true and the files are left as they were
+
+#### Scenario: Its saved progress cannot be read
+- **GIVEN** an ended epic whose record can be read and whose saved progress, `resume.jsonl`, is damaged
+- **WHEN** a client resumes it
+- **THEN** the daemon answers `409` saying that its saved progress cannot be read, with neither `data.unreadable` nor `data.unsaved`, and the files are left as they were
 
 ### Requirement: REQ-DAEMON-030 Line queue and steering
 
@@ -890,7 +900,7 @@ WHEN an attempt of a turn fails, the daemon SHALL take the turn again as the nou
 
 ### Requirement: REQ-DAEMON-044 Spending counted and limited
 
-WHEN a harness driver sends `turn.usage`, the daemon SHALL price it by the epic's price list, count it in place of the attempt's last one on the turn, its flow call and every call around it, and cancel the turn at once where a limit that is not graceful is reached.
+WHEN a harness driver sends `turn.usage`, the daemon SHALL price it by the epic's price list, count it in place of the attempt's last one on the turn, its flow call and every call around it, and cancel the turn at once where a limit that is not graceful is reached, on the turn or on any call around it, whatever a tighter graceful limit has left.
 
 #### Scenario: A limit reached in a turn
 - **GIVEN** a flow call with a `cost` limit that is not graceful
@@ -916,6 +926,96 @@ WHEN a harness driver sends `turn.usage`, the daemon SHALL price it by the epic'
 - **GIVEN** a turn whose driver process died
 - **WHEN** the flow reads the usage of its session
 - **THEN** `cost_complete` is false
+
+#### Scenario: A hard limit around a tighter graceful one
+- **GIVEN** an epic with a `cost` limit of 5 that is not graceful, and in it a flow call with a graceful `cost` limit of 1
+- **WHEN** one turn in that call brings what the epic spent to 5
+- **THEN** that turn's `turn.start` is cancelled and `agent.run` is answered with `CostExceeded`
+
+### Requirement: REQ-DAEMON-045 Lists fetched as the daemon starts
+
+WHEN the daemon has started to serve, the daemon SHALL fetch every flowverse nobody has edited and ask every installed harness not asked before for its models, once, while it answers calls as it does otherwise.
+
+#### Scenario: A flow has a newer version
+- **GIVEN** an installed flow of a flowverse that has offered a newer version since it was last fetched
+- **WHEN** the daemon starts and the flowverse can be reached
+- **THEN** `flowverses.list` tells of the newer version, with no client having called `flowverses.fetch`
+
+#### Scenario: No network
+- **GIVEN** a flowverse that cannot be reached
+- **WHEN** the daemon starts
+- **THEN** it answers calls without waiting for the fetch
+- **AND** `flowverses.list` answers what was fetched last
+
+#### Scenario: A flowverse somebody edited
+- **GIVEN** a fetched flowverse whose files a person has changed
+- **WHEN** the daemon starts
+- **THEN** its files are as that person left them
+
+### Requirement: REQ-DAEMON-046 Setup command of a package
+
+WHEN a format 1 package with an `[exec].setup` is installed or updated, the daemon SHALL run that command once in the copy to be installed, before the rename of REQ-DAEMON-042.
+
+#### Scenario: A package that is built
+- **GIVEN** a format 1 flow whose `[exec].setup` writes a program into its directory
+- **WHEN** a client installs it
+- **THEN** the installed flow holds that program
+
+#### Scenario: Setup fails
+- **GIVEN** an installed version of a package, and an update whose `[exec].setup` exits with status 1
+- **WHEN** a client updates it
+- **THEN** the daemon answers `400` with what the command wrote last, and the installed version is as it was
+
+#### Scenario: What it leaves cannot be moved
+- **GIVEN** an `[exec].setup` that writes a script whose first line names the directory it ran in
+- **WHEN** a client installs the package
+- **THEN** the daemon answers `400` naming that file, and installs nothing
+
+#### Scenario: What it is told
+- **GIVEN** a daemon whose environment holds `ANTHROPIC_API_KEY`
+- **WHEN** an `[exec].setup` runs
+- **THEN** its environment does not hold that variable
+
+#### Scenario: A driver whose setup leaves a link
+- **GIVEN** a driver package whose `[exec].setup` leaves a symbolic link in its directory
+- **WHEN** a client installs it
+- **THEN** the daemon answers `400` and installs nothing
+
+### Requirement: REQ-DAEMON-047 Repositories over protected connections only
+
+IF a flowverse, a flow or a driver is named by a `git+` URL whose scheme is not `https`, `ssh` or `file`, THEN the daemon SHALL refuse it, naming the scheme, and start no `git`.
+
+#### Scenario: Plain http
+- **WHEN** a client calls `envdrivers.install` with the source `git+http://example.com/driver`
+- **THEN** the daemon answers `400` naming `http`, and installs nothing
+
+#### Scenario: Over ssh with a key an agent holds
+- **GIVEN** a repository that only a key held by the user's ssh agent can read
+- **WHEN** a client calls `envdrivers.install` with its `git+ssh://` URL
+- **THEN** the driver is installed
+
+### Requirement: REQ-DAEMON-048 Hooks of a backed up tree
+
+WHEN the daemon pushes a backup, the daemon SHALL run no git hook that is held inside the tree backed up, whatever the user's git configuration names.
+
+#### Scenario: Hooks among the files of the repository
+- **GIVEN** a user whose `core.hooksPath` is a relative path, and a backup repository holding a `pre-push` at that path
+- **WHEN** a backup is pushed
+- **THEN** that `pre-push` is not run
+
+#### Scenario: A target that keeps large files by Git LFS
+- **GIVEN** a target whose `.gitattributes` has files kept by Git LFS, and `git-lfs` installed for the user
+- **WHEN** a backup with such a file is pushed and its `backed` record says `ok`
+- **THEN** the bytes of that file are on the server
+
+### Requirement: REQ-DAEMON-049 A dead runner's group killed once
+
+IF the record of a runner that died says `group_killed`, THEN the daemon SHALL send no signal to the process group of its number.
+
+#### Scenario: The daemon ended while it settled a runner
+- **GIVEN** a runner that died, whose record says `group_killed` true, and another program that has its number since
+- **WHEN** the next daemon starts
+- **THEN** it settles that runner's epics, and the other program runs on
 
 ## Invariants
 
