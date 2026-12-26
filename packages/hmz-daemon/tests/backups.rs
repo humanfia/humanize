@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use written::{Home, Written};
+use written::{Home, Written, bundled};
 
 const ONE: &str = "20260102T000000.000Z-aaaaaa";
 const TWO: &str = "20260103T000000.000Z-bbbbbb";
@@ -97,8 +97,8 @@ fn a_backup_needs_a_target() {
     }
 }
 
-/// REQ-DAEMON-037: an epic is pushed as its bundle holds it, struck, without its artifacts, and
-/// is pulled where it is not.
+/// REQ-DAEMON-037: an epic is pushed as its bundle holds it, every file of it, struck, without
+/// its artifacts, and is pulled where it is not.
 #[test]
 fn an_epic_is_backed_up_and_pulled() {
     let home = Home::new();
@@ -108,8 +108,16 @@ fn an_epic_is_backed_up_and_pulled() {
     let epic = home.epic_of(ONE, json!({"task": format!("use {SECRET}")}));
     let digest = epic.artifact("out.txt", b"made");
     epic.session("s-1", &format!("{{\"said\": \"it is {SECRET}\"}}\n"));
+    let at = "2026-01-02T00:00:02.000Z";
+    let inner = "epic.inner_ab12cd34.jsonl";
+    epic.says(json!({"event": "called", "at": at, "flow": "inner", "task": "", "epic": inner}));
+    epic.says_in(inner, json!({"event": "began", "at": at, "flow": "inner"}));
+    for one in ["resume.jsonl", "profile.jsonl", "traces/t.trace.json"] {
+        epic.holds(one, "{}\n");
+    }
     let home = home.started();
     let mut client = home.client();
+    let (manifest, _) = bundled(&mut client, ONE, false);
 
     let said = client.does("runs.backup", json!({"name": ONE, "to": ["own"]}));
     assert_eq!(said, json!({"queued": ["own"]}));
@@ -129,6 +137,29 @@ fn an_epic_is_backed_up_and_pulled() {
     assert_eq!(key.split('/').next_back(), Some(ONE));
     let text = git(&kept, &["show", &format!("main:{record}")]);
     assert!(text.contains("use [redacted]") && !text.contains(SECRET));
+    let mut held: Vec<&str> = manifest["held"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    held.sort_unstable();
+    let under = format!("{key}/");
+    let there: Vec<&str> = files
+        .lines()
+        .filter_map(|one| one.strip_prefix(&under))
+        .collect();
+    assert_eq!(there, held);
+    let all = [
+        inner,
+        "epic.jsonl",
+        "manifest.json",
+        "profile.jsonl",
+        "resume.jsonl",
+        "sessions/NeiKos496-logger@work-s-1/projects/p/s-1.jsonl",
+        "traces/t.trace.json",
+    ];
+    assert_eq!(there, all);
     let log = format!("main:{key}/sessions/NeiKos496-logger@work-s-1/projects/p/s-1.jsonl");
     let log = git(&kept, &["show", &log]);
     assert_eq!(log, "{\"said\": \"it is [redacted]\"}\n");
@@ -391,6 +422,39 @@ fn a_target_that_cannot_be_reached_is_said() {
     assert_eq!(row["backed"]["lost"]["ok"], false);
     let refused = client.call("backups.epics", json!({"target": "lost"}));
     assert_eq!(refused["error"]["code"], 502);
+}
+
+/// REQ-DAEMON-037: a push the target itself refuses is made once more and then given up, with what
+/// it said of it told without a credential.
+#[test]
+fn a_push_refused_twice_is_said() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Home::new();
+    let kept = repository(&home, "kept.git");
+    let hook = kept.join("hooks/pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    let pushed = home.env.tmp.path().join("pushed");
+    let says = format!(
+        "#!/bin/sh\necho one >> '{}'\necho 'no push to https://me:hunter2hunter2@host/kept.git' >&2\n\
+         exit 1\n",
+        pushed.display()
+    );
+    std::fs::write(&hook, says).unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    home.settings(&target("own", &kept));
+    let epic = home.epic(ONE);
+    let home = home.started();
+    let mut client = home.client();
+    client.does("runs.backup", json!({"name": ONE, "to": ["own"]}));
+    let went = backed(&epic, 1);
+    assert_eq!((went.len(), &went[0]["ok"]), (1, &json!(false)), "{went:?}");
+    let why = went[0]["error"].as_str().unwrap();
+    assert!(why.contains("no push to https://"), "{why}");
+    assert!(!why.contains("hunter2"), "{why}");
+    let pushed = std::fs::read_to_string(&pushed).unwrap();
+    assert_eq!(pushed, "one\none\n");
+    assert_eq!(git(&kept, &["for-each-ref"]), "");
 }
 
 /// REQ-DAEMON-037: a backup is seen through by a daemon nobody is left to serve, which then goes.
