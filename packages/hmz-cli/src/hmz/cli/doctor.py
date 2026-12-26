@@ -8,7 +8,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 from .parsing import Parser
 from .tree import DONE, REFUSED, UNREACHED
@@ -140,8 +140,8 @@ def _check_settings() -> Check:
     at = settings.where()
     if (held := settings.reading()) is None:
         return Check("settings", "fail", f"{at} cannot be read as TOML")
-    there = held.get("daemons") or []
-    count = len(there) if isinstance(there, list) else 1
+    there: object = held.get("daemons") or []
+    count = len(cast("list[object]", there)) if isinstance(there, list) else 1
     if lost := count - len(Daemons().all()):
         return Check(
             "settings", "warn", f"{lost} of the {count} remotes in {at} cannot be read"
@@ -325,6 +325,6 @@ def doctor(argv: list[str]) -> int:
             if "hint" in one:
                 print(f"       {one['hint']}")
 
-    if args.target and not reached:
+    if target != "local" and not reached:
         return UNREACHED
     return DONE if ok else REFUSED

@@ -368,6 +368,45 @@ def test_a_daemon_that_left_its_note_behind_is_not_said_to_run(
     assert "Epics held" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("newer", ["0.3.0", ""], ids=["updated", "current"])
+@pytest.mark.parametrize(
+    ("left", "pip", "installer"),
+    [
+        ("uv-receipt.toml", True, "uv tool"),
+        ("pipx_metadata.json", True, "pipx"),
+        (None, True, "pip"),
+        (None, False, "uv pip"),
+    ],
+)
+def test_json_is_what_the_manual_lists(
+    left: str | None,
+    pip: bool,
+    installer: str,
+    newer: str,
+    world: _World,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """hmz-update(1): one object with `previous`, `current`, `updated` and `installer`."""
+    import importlib.util
+
+    if left:
+        (tmp_path / left).touch()
+    monkeypatch.setattr(importlib.util, "find_spec", _pip if pip else _nowhere)
+    world.newer = newer
+    world.daemon = {"pid": 4242}
+    assert main(["update", "--json"]) == 0
+    said = capsys.readouterr()
+    assert json.loads(said.out) == {
+        "previous": "0.2.0",
+        "current": newer or "0.2.0",
+        "updated": bool(newer),
+        "installer": installer,
+    }
+    assert said.err == ""
+
+
 def test_help_takes_nothing_else(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as raised:
         main(["update", "--help"])
