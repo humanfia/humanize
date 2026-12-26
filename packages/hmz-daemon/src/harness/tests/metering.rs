@@ -278,9 +278,11 @@ fn a_turn_ends_after_the_charges_on_their_way_to_its_sink() {
         let ends = all.spawn(|| meter.ends());
         // One that does not wait for the charge has long ended by then.
         std::thread::sleep(Duration::from_millis(200));
-        assert!(!ends.is_finished());
+        let waited = !ends.is_finished();
+        // Let go of before anything is asserted: the charge would be waited for for ever.
         leave.send(()).unwrap();
         ends.join().unwrap().unwrap();
+        assert!(waited);
         // Its time, last of all.
         assert_eq!(*lock(&sink.took), [3.0, 0.0]);
     });

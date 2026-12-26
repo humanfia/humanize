@@ -163,6 +163,23 @@ def test_a_harness_that_starts_no_program_stays_as_it_was_for_a_hook_hung_later(
     assert host.turn(session, "recall")["text"] == "alpha\nbeta"
 
 
+@pytest.mark.parametrize(("scoped", "at"), [(True, IN_MIRROR), (False, NATIVE)])
+def test_a_harness_whose_memory_the_run_keeps_stays_where_the_run_is(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    asking: Asking,
+    scoped: bool,
+    at: tuple[str, bool, str, str | None],
+) -> None:
+    """REQ-HRNDRV-008: the directory of it is on this machine."""
+    del asking
+    homed(tmp_path, monkeypatch, "claude")
+    memory = str(tmp_path / "memory") if scoped else None
+    said = agent(harness="claude", model="m", effort="", memory=True, memory_dir=memory)
+    with serving(BUILTIN / "claude", "claude") as host:
+        assert runs(host.opens(SHADOW, agent=said)) == at
+
+
 # ------------------------------------------------------------------ what it leaves behind
 
 
