@@ -70,7 +70,7 @@ pub fn money(dollars: f64, complete: bool) -> String {
 fn grouped(digits: &str) -> String {
     let mut said = String::new();
     for (nth, one) in digits.chars().enumerate() {
-        if nth > 0 && (digits.len() - nth) % 3 == 0 {
+        if nth > 0 && (digits.len() - nth).is_multiple_of(3) {
             said.push(',');
         }
         said.push(one);
