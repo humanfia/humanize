@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from records import Record, began
 
 from . import case
-from .runs import DONE, HOST, ONE, SPENT, TWO
+from .runs import DONE, ONE, SPENT, TWO
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -49,7 +49,7 @@ def went(epic: Record, many: int) -> None:
         time.sleep(0.05)
 
 
-@case(drives=True, differs=GIT, due=HOST)
+@case(drives=True, differs=GIT)
 def kept(on: Side) -> None:
     own = repository(on, "own.git")
     on.settings(
