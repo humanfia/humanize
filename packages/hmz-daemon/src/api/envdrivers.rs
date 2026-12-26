@@ -1,53 +1,225 @@
-//! `envdrivers.*`: the env drivers installed.
+//! `envdrivers.*`: the env drivers installed, and what both kinds of driver are answered with.
 
-use super::{Ask, unfinished};
-use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, install_plugin};
+use futures_util::future::join_all;
+use serde_json::{Map, Value, json};
+
+use super::flowverses::{catalog, is_going, skipped};
+use super::{Ask, DaemonApp};
+use crate::catalog::names::plain;
+use crate::catalog::scan::Skipped;
+use crate::catalog::{Catalog, offloaded};
+use crate::places::Places;
+use crate::plugins::drivers::Drivers;
+use crate::plugins::finding::{Driver, Found, drivers, project};
+use crate::plugins::installing::{self, Wanted};
+use crate::plugins::site::site;
+use crate::plugins::{Kind, Python, python};
 use crate::rpc::{RpcError, RpcResult};
-use serde_json::{Value, json};
 
 methods! {
     "envdrivers.list" => list,
     "envdrivers.get" => get,
     "envdrivers.install" => install,
-    "envdrivers.remove" => unfinished,
+    "envdrivers.remove" => remove,
 }
 
 async fn list(ask: Ask) -> RpcResult {
-    Ok(listed(&ask))
-}
-
-fn said(one: &DiscoveredPlugin) -> Value {
-    json!({
-        "id": one.manifest.id,
-        "name": one.manifest.name,
-        "description": one.manifest.description,
-        "origin": one.origin,
-        "format": one.manifest.format,
-        "exec": one.manifest.exec,
-    })
-}
-
-fn listed(ask: &Ask) -> Value {
-    let found = discover_plugins(&ask.app.places, Kind::Env);
-    let found: Vec<Value> = found.values().map(said).collect();
-    json!({ "env_drivers": found, "shadowed": [], "skipped": [] })
+    listed(&ask, Kind::Env).await.map(Value::Object)
 }
 
 async fn get(ask: Ask) -> RpcResult {
-    let id = ask.text("id");
-    let found = discover_plugins(&ask.app.places, Kind::Env);
-    let one = found.get(id);
-    let why = || RpcError::not_found(format!("No such env driver `{id}`."));
-    one.map(said).ok_or_else(why)
+    shown(&ask, Kind::Env).await
 }
 
 async fn install(ask: Ask) -> RpcResult {
-    let made = install_plugin(&ask.app.places, ask.text("source"), Kind::Env)?;
-    let mut answer = listed(&ask);
-    let found = answer["env_drivers"].as_array().into_iter().flatten();
-    let touched = found.into_iter().find(|one| one["id"] == json!(made.id));
-    let touched = touched.cloned().unwrap_or_else(|| json!({}));
-    answer["said"] = json!(format!("installed {}", made.id));
-    answer["touched"] = touched;
-    Ok(answer)
+    installed(&ask, Kind::Env).await
+}
+
+async fn remove(ask: Ask) -> RpcResult {
+    removed(&ask, Kind::Env).await
+}
+
+/// What a kind of driver is called where one is said, and the list of them.
+fn words(kind: Kind) -> (&'static str, &'static str) {
+    match kind {
+        Kind::Harness => ("harness driver", "harness_drivers"),
+        _ => ("env driver", "env_drivers"),
+    }
+}
+
+/// The drivers found for a call, and the Python they run on, or why there is none.
+struct Looked {
+    found: Found,
+    /// Those in the workspace's own sources, or those of them that a name is answered by.
+    project: Vec<Skipped>,
+    python: Result<Python, String>,
+}
+
+async fn looked(ask: &Ask, kind: Kind, name: Option<&str>) -> Result<Looked, RpcError> {
+    let catalog = catalog(ask)?;
+    let name = name.map(str::to_owned);
+    let looks = offloaded(move || {
+        let Catalog { places, workspace } = &catalog;
+        Ok(Looked {
+            found: drivers(places, kind),
+            project: project(places, workspace, kind, name.as_deref()),
+            python: python(),
+        })
+    });
+    looks.await.map_err(RpcError::internal)
+}
+
+/// Every driver of a kind, the ones a nearer place hides, and what was skipped.
+pub async fn listed(ask: &Ask, kind: Kind) -> Result<Map<String, Value>, RpcError> {
+    let Looked {
+        found,
+        project,
+        python,
+    } = looked(ask, kind, None).await?;
+    let all = async |all: &[Driver]| {
+        let each = all.iter().map(|one| described(&ask.app, one, &python));
+        join_all(each).await
+    };
+    let (answered, hidden) = tokio::join!(all(&found.drivers), all(&found.shadowed));
+    let mut said = Map::new();
+    said.insert(words(kind).1.into(), answered.into());
+    said.insert("shadowed".into(), hidden.into());
+    let passed = [found.skipped, project].concat();
+    said.insert("skipped".into(), skipped(&passed));
+    Ok(said)
+}
+
+/// The driver a name is answered by, and every one of its id a nearer place hides.
+pub async fn shown(ask: &Ask, kind: Kind) -> RpcResult {
+    let name = ask.text("id");
+    let Looked {
+        found,
+        project,
+        python,
+    } = looked(ask, kind, Some(name)).await?;
+    let Some(one) = found.find(name) else {
+        let none = || format!("There is no {} {name}.", words(kind).0);
+        let why = project.into_iter().next().map_or_else(none, |one| one.why);
+        return Err(RpcError::not_found(why));
+    };
+    let hidden = found.shadowed.iter().filter(|each| each.id() == one.id());
+    let hidden = join_all(hidden.map(|each| described(&ask.app, each, &python))).await;
+    let mut said = described(&ask.app, one, &python).await;
+    said["shadowed"] = hidden.into();
+    Ok(said)
+}
+
+/// Refuses a change while anything is going: whatever does may start a driver.
+async fn idle(ask: &Ask, kind: Kind) -> Result<(), RpcError> {
+    if is_going(&ask.app, |_| true).await {
+        let what = words(kind).0;
+        let why = format!("An epic is running: {what}s change once none is.");
+        return Err(RpcError::conflict(why));
+    }
+    Ok(())
+}
+
+pub async fn installed(ask: &Ask, kind: Kind) -> RpcResult {
+    idle(ask, kind).await?;
+    let wanted = Wanted {
+        kind,
+        source: ask.text("source").to_owned(),
+        version: ask.text("version").to_owned(),
+        catalog: catalog(ask)?,
+    };
+    let done = installing::install(&ask.app, wanted).await;
+    let one = done.map_err(RpcError::bad_request)?;
+    let mut said = listed(ask, kind).await?;
+    let called = match one.verse.as_str() {
+        "" => one.id().to_owned(),
+        verse => format!("@{verse}/{}", one.id()),
+    };
+    let version = one.installed.as_ref().map_or("", |kept| &kept.version);
+    said.insert(
+        "said".into(),
+        match kind {
+            Kind::Harness => json!(format!("installed {called}")),
+            _ => json!(format!("installed {called} {version}")),
+        },
+    );
+    let python = offloaded(|| Ok(python())).await;
+    let python = python.map_err(RpcError::internal)?;
+    said.insert("touched".into(), described(&ask.app, &one, &python).await);
+    Ok(Value::Object(said))
+}
+
+pub async fn removed(ask: &Ask, kind: Kind) -> RpcResult {
+    idle(ask, kind).await?;
+    let catalog = catalog(ask)?;
+    let name = ask.text("id").to_owned();
+    let removing = offloaded(move || installing::remove(&catalog, kind, &name));
+    let gone = removing.await.map_err(RpcError::bad_request)?;
+    if let Some(at) = &gone {
+        ask.app.part::<Drivers>().forget(at).await;
+    }
+    let name = ask.text("id");
+    let mut said = listed(ask, kind).await?;
+    said.insert(
+        "said".into(),
+        match gone {
+            Some(_) => json!(format!("removed {name}")),
+            None => json!(format!("{name} was not installed")),
+        },
+    );
+    said.insert("removed".into(), json!(gone.is_some()));
+    Ok(Value::Object(said))
+}
+
+/// One driver, as every method answers it. A harness driver is loaded, in a process of its own,
+/// to say whether it can be.
+async fn described(app: &DaemonApp, one: &Driver, python: &Result<Python, String>) -> Value {
+    let mut said = declared(&app.places, one, python);
+    if one.plugin.manifest.kind == Kind::Harness.as_str() {
+        let pool = app.part::<Drivers>();
+        let loaded = pool.profiled(&app.places, one, python).await;
+        said["loads"] = json!(loaded.is_ok());
+        said["error"] = json!(loaded.err().unwrap_or_default());
+    }
+    said
+}
+
+/// What the manifest of a driver and where it is say of it.
+fn declared(places: &Places, one: &Driver, python: &Result<Python, String>) -> Value {
+    let manifest = &one.plugin.manifest;
+    let mut said = json!({
+        "id": one.id(),
+        "name": manifest.name,
+        "description": manifest.description,
+        "origin": one.plugin.origin,
+        "verse": one.verse,
+        "at": one.at.to_string_lossy(),
+        "object": manifest.object(),
+    });
+    let words = |name: &str| manifest.words(name).unwrap_or_default();
+    if manifest.kind == Kind::Harness.as_str() {
+        said["aliases"] = json!(words("aliases"));
+        said["agent_mixins"] = json!(words("agent-mixins"));
+        said["reflective"] = json!(manifest.reflective());
+        said["environment"] = json!(manifest.environment());
+    } else {
+        said["env_mixins"] = json!(words("env-mixins"));
+        said["pool"] = json!(manifest.pool());
+        said["here_default"] = json!(manifest.here_default());
+    }
+    let known = python.as_ref().ok();
+    let site = known.and_then(|python| site(places, one, python));
+    said["dependencies"] = json!(manifest.dependencies);
+    said["requires_python"] = json!(manifest.requires_python.as_deref().unwrap_or(""));
+    said["url"] = json!(plain(manifest.url.as_deref().unwrap_or("")));
+    said["installed"] = one.installed.as_ref().map_or(Value::Null, |kept| {
+        json!({
+            "version": kept.version,
+            "commit": kept.commit,
+            "url": plain(&kept.url),
+            "path": kept.path,
+        })
+    });
+    said["ready"] = json!(site.as_ref().is_none_or(|at| at.is_dir()));
+    said["site"] = json!(site.unwrap_or_default().to_string_lossy());
+    said
 }

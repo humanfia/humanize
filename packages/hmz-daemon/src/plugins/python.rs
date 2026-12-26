@@ -15,17 +15,21 @@ pub const NAMED: &str = "HMZ_PYTHON";
 /// How long one is given to say whether it has both packages.
 const ANSWERING: Duration = Duration::from_secs(20);
 
-/// Prints where Humanize's own drivers are, where both packages are installed.
+/// Prints where Humanize's own drivers are, where both packages are installed, and which Python it
+/// is.
 const ASKS: &str = r#"
-import importlib.util as u, json, sys
+import importlib.util as u, json, platform, sys
 def at(name):
     try:
         one = u.find_spec(name)
     except ImportError:
         return None
-    return list(one.submodule_search_locations or [])[:1] if one else None
-said = [at(one) for one in ("hmz.flows", "hmz.drivers", "hmz.harnessdrivers", "hmz.envdrivers")]
-json.dump([one[0] if one else None for one in said], sys.stdout)
+    return next(iter(one.submodule_search_locations or []), None) if one else None
+said = {one: at(one) for one in ("hmz.flows", "hmz.drivers", "hmz.harnessdrivers", "hmz.envdrivers")}
+said["version"] = platform.python_version()
+said["implementation"] = sys.implementation.name
+said["platform"] = f"{sys.platform}-{platform.machine()}"
+json.dump(said, sys.stdout)
 "#;
 
 /// An interpreter that has both `hmz-flowrt` and `hmz-drivers`.
@@ -35,6 +39,11 @@ pub struct Python {
     /// The directories of the packages `hmz.harnessdrivers` and `hmz.envdrivers`.
     pub harnessdrivers: PathBuf,
     pub envdrivers: PathBuf,
+    /// Its `platform.python_version()`, `sys.implementation.name`, and `sys.platform` and
+    /// `platform.machine()` with a `-` between.
+    pub version: String,
+    pub implementation: String,
+    pub platform: String,
 }
 
 /// The one found, which stays the one for as long as this process runs.
@@ -114,17 +123,22 @@ fn asked(program: &Path) -> Result<Python, String> {
         std::thread::sleep(Duration::from_millis(5));
     }
     let said = child.wait_with_output().map_err(|why| why.to_string())?;
-    let said: Vec<Value> = serde_json::from_slice(&said.stdout)
+    let answer: Value = serde_json::from_slice(&said.stdout)
         .map_err(|_| format!("it ended with {} and said nothing", said.status))?;
-    let at = |which: usize, package: &str| {
-        let at = said.get(which).and_then(Value::as_str).map(PathBuf::from);
+    let text = |name: &str| answer[name].as_str().map(str::to_owned);
+    let at = |name: &str, package: &str| {
+        let at = text(name).map(PathBuf::from);
         at.ok_or_else(|| format!("it has no {package}"))
     };
-    at(0, "hmz-flowrt")?;
-    at(1, "hmz-drivers")?;
+    at("hmz.flows", "hmz-flowrt")?;
+    at("hmz.drivers", "hmz-drivers")?;
+    let which = |name: &str| text(name).ok_or_else(|| format!("it did not say its {name}"));
     Ok(Python {
         program: program.to_owned(),
-        harnessdrivers: at(2, "hmz-drivers")?,
-        envdrivers: at(3, "hmz-drivers")?,
+        harnessdrivers: at("hmz.harnessdrivers", "hmz-drivers")?,
+        envdrivers: at("hmz.envdrivers", "hmz-drivers")?,
+        version: which("version")?,
+        implementation: which("implementation")?,
+        platform: which("platform")?,
     })
 }
