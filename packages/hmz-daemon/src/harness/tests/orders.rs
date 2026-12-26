@@ -95,7 +95,8 @@ fn inv_hrndrv_004_a_turn_is_answered_once() {
             .iter()
             .any(|one| matches!(one.0, Does::Interrupts | Does::Leaves));
         let answered = tokio::time::timeout(Duration::from_secs(20), taken).await;
-        let answered = answered.map_err(|_| TestCaseError::fail("it was never answered"))?;
+        let answered = answered
+            .unwrap_or_else(|_| panic!("never answered, and no turn after it is: {done:?}"));
         if !stopped {
             let answer = answered.unwrap();
             prop_assert!(answer.is_ok(), "{answer:?}");
