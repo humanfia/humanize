@@ -147,11 +147,22 @@ async fn req_daemon_043_an_agent_goes_on_as_an_account_removed_since() {
     let opened = bench.asked("other", "session.open").pop().unwrap();
     assert_eq!(opened["agent"]["account"]["name"], "work");
 
+    // A copy of it that goes on from its conversation does so there too, as a side question does.
+    let forks = Opening {
+        fork_of: Some(session.clone()),
+        ..bench.opening()
+    };
+    let fork = session.copies("a copy").open(forks).await.unwrap();
+    assert_eq!(bench.turn(&fork, &prompt).await, text("from there"));
+    let opened = bench.asked("other", "session.open").pop().unwrap();
+    assert_eq!(opened["agent"]["account"]["name"], "work");
+    assert!(opened["fork_of"].is_string());
+
     let later = bench.agent(HERE).await;
     let later = later.open(bench.opening()).await.unwrap();
     let failed = bench.turn(&later, &prompt).await.unwrap_err();
     assert_eq!(failed.fields["fault"], "refused");
-    assert_eq!(bench.prompts("other").len(), 3);
+    assert_eq!(bench.prompts("other").len(), 4);
 }
 
 /// What the fence of a session takes away is said of it once, not at each route again, and again

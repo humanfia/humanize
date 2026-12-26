@@ -121,6 +121,8 @@ impl Talk {
             if let Some(of) = elsewhere {
                 carried = Some(answers::spelled(&of.plan.route()));
                 let (plan, (_, effort)) = (of.plan.clone(), of.runs_at());
+                // Its account may be gone by now, which the other goes on as.
+                who.takes(&plan);
                 current = Seat::new(plan, effort, From::fork(of), me.clone());
                 seats.push(current.clone());
             }
