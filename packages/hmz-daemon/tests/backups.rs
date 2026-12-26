@@ -362,23 +362,73 @@ fn a_push_another_came_before_is_made_again() {
     assert!(!git(&kept, &["ls-tree", "-r", "--name-only", "main"]).contains(TWO));
 }
 
-/// `effects.yaml`, `env.read`: git, whether it backs an epic up or looks at the workspace of one,
-/// is told what it reaches a repository by, and nothing else of what the daemon was told.
+/// `effects.yaml`, `env.read`, and REQ-DAEMON-052: git, whether it backs an epic up or looks at the
+/// workspace of one, is told what it reaches a repository and finds a sign-in by, and nothing else
+/// of what the daemon was told; and whose the commits are, for a backup.
 #[test]
 fn git_is_told_nothing_but_what_reaches_a_repository() {
     use std::os::unix::fs::PermissionsExt;
 
-    const TOLD: [&str; 7] = [
+    // Where a sign-in of the user's is found among them, and settings of git's by variables.
+    const TOLD: [&str; 32] = [
         "SSH_AUTH_SOCK",
         "HTTP_PROXY",
         "HTTPS_PROXY",
         "ALL_PROXY",
         "NO_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "no_proxy",
         "SSL_CERT_FILE",
         "SSL_CERT_DIR",
+        "GIT_SSL_CAINFO",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "GNUPGHOME",
+        "PASSWORD_STORE_DIR",
+        "GH_CONFIG_DIR",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+        "GIT_ASKPASS",
+        "SSH_ASKPASS",
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "XAUTHORITY",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_VALUE_0",
+        "GIT_CONFIG_KEY_1",
+        "GIT_CONFIG_VALUE_1",
     ];
-    const OWN: [&str; 3] = ["OF_THE_USERS_OWN", "GIT_DIR", "GIT_WORK_TREE"];
+    /// Whose the commits of a backup are, and those of nothing else.
+    const WHOSE: [&str; 4] = [
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+    ];
+    const OWN: [&str; 7] = [
+        "OF_THE_USERS_OWN",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "AWS_SECRET_ACCESS_KEY",
+        "OPENAI_API_KEY",
+        "GIT_CONFIG_KEY_2",
+        "GIT_CONFIG_VALUE_2",
+    ];
     let home = Home::new();
+    let configured = home.env.config.join("git/config").display().to_string();
+    let given = |name: &str| match name {
+        "GIT_CONFIG_COUNT" => "2".to_owned(),
+        "GIT_CONFIG_GLOBAL" => configured.clone(),
+        // A setting of nobody's, and a file or a directory that is nowhere.
+        _ if name.starts_with("GIT_CONFIG_KEY") => format!("of.{}", name.replace('_', "-")),
+        _ => format!("/of/{name}"),
+    };
     let kept = repository(&home, "kept.git");
     home.settings(&target("own", &kept));
     let workspace = home.workspace();
@@ -407,8 +457,8 @@ fn git_is_told_nothing_but_what_reaches_a_repository() {
     std::fs::set_permissions(programs.join("git"), runs).unwrap();
     let mut daemon = home.env.cmd();
     daemon.env("PATH", format!("{}:{path}", programs.display()));
-    for name in TOLD.iter().chain(&OWN) {
-        daemon.env(name, format!("/of/{name}"));
+    for name in TOLD.iter().chain(&WHOSE).chain(&OWN) {
+        daemon.env(name, given(name));
     }
     let _daemon = home.env.spawns(daemon);
     let mut client = home.client();
@@ -425,14 +475,21 @@ fn git_is_told_nothing_but_what_reaches_a_repository() {
         assert!(told.iter().any(is_asked), "no git was asked to{asked}");
     }
     for one in &told {
-        let has = |name: &&str| one.lines().any(|line| line == format!("{name}=/of/{name}"));
+        let told = |name: &&str| format!("{name}={}", given(name));
+        let has = |name: &&&str| one.lines().any(|line| line == told(name));
         let asked = one.lines().next().unwrap();
-        assert!(TOLD.iter().all(has), "{asked}: told too little");
-        let more: Vec<_> = OWN.iter().filter(|name| has(name)).collect();
+        let less: Vec<_> = TOLD.iter().filter(|name| !has(name)).collect();
+        assert!(less.is_empty(), "{asked}: not told {less:?}");
+        let more: Vec<_> = OWN.iter().filter(has).collect();
         assert!(more.is_empty(), "{asked}: told {more:?}");
+        let backs_up = asked.contains("commit.gpgSign=false");
+        let whose = WHOSE.iter().filter(has).count();
+        assert_eq!(whose, if backs_up { WHOSE.len() } else { 0 }, "{asked}");
     }
     assert_eq!(went[0]["ok"], true, "{went:?}");
     assert_eq!(row["foreign"], "");
+    let whose = git(&kept, &["log", "-1", "--format=%an %ae %cn %ce", "main"]);
+    assert_eq!(whose.trim(), WHOSE.map(given).join(" "));
 }
 
 /// REQ-DAEMON-037: one target that cannot be reached is said so, and the other is backed up to.
