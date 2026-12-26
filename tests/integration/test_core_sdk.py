@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.flows import Agent, AgentCollection, flow, load
+from hmz.flows import Agent, AgentCollection, FlowRuntimeError, flow, load
 from hmz.sdk import Hmz, Refused
 from hmz.sdk._internal.errors import (
     BudgetExceeded,
@@ -42,13 +42,6 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 pytestmark = pytest.mark.usefixtures("daemon")
-
-#: Over either daemon: a flow is declared in the test's own process, which is no flow worker.
-declared_here = pytest.mark.xfail(
-    strict=True,
-    raises=RuntimeError,
-    reason="declaring or loading a flow outside a flow worker",
-)
 
 #: The other model the stand-in runs, for a flow of two agents to be told apart by.
 OTHER = "claude-opus-4-1"
@@ -91,7 +84,11 @@ def test_goal_refuses_an_agent_whose_harness_has_no_goal_command(project: Path) 
         )
 
 
-@declared_here
+@pytest.mark.xfail(
+    strict=True,
+    raises=FlowRuntimeError,
+    reason="hmz.flows.load reads a path through the daemon of a flow worker, which a test is not",
+)
 def test_a_flow_object_runs_as_its_path(tmp_path: Path, project: Path) -> None:
     goal = load(str(project / ".hmz" / "flows" / "goal"))
 
@@ -119,7 +116,6 @@ def imported(project: Path) -> Iterator[ModuleType]:
         sys.modules.pop(name, None)
 
 
-@declared_here
 def test_a_flow_module_runs_as_its_path(
     imported: ModuleType, tmp_path: Path, project: Path
 ) -> None:
@@ -130,7 +126,6 @@ def test_a_flow_module_runs_as_its_path(
     assert _said(tmp_path) == ["/goal win"]
 
 
-@declared_here
 def test_a_flow_of_an_imported_module_runs_as_its_path(
     imported: ModuleType, tmp_path: Path, project: Path
 ) -> None:
@@ -141,7 +136,6 @@ def test_a_flow_of_an_imported_module_runs_as_its_path(
     assert _said(tmp_path) == ["/goal win"]
 
 
-@declared_here
 def test_a_flow_made_inside_a_function_is_refused(project: Path) -> None:
     class Agents(AgentCollection):
         worker: Agent
