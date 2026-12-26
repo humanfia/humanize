@@ -1,7 +1,7 @@
 # What the Rust daemon does that the contract still does not say
 
 Nothing here is in force, and nothing of it has been asked before. Each proposal can be taken or
-refused by itself. The numbers go on from those of the proposals approved
+refused by itself; D23 is for the user to choose. The numbers go on from those of the proposals approved
 at b7c5f4158. Code is named by its path under `packages`; "the Python daemon" is the one this
 daemon replaces, at 3c92922b0.
 
@@ -59,6 +59,15 @@ daemon replaces, at 3c92922b0.
 - **Python daemon:** It had the setting too.
 - **If refused:** Nothing breaks; the documents contradict each other or the code.
 - **Advice:** Take it.
+
+### D23 How a start whose machine or agent will not do is refused
+
+- **What:** REQ-DAEMON-011, REQ-DAEMON-012 and REQ-DAEMON-013 have the daemon refuse such a start with `ResourceUnmet` or `CapabilityMissing`. Where the start itself is refused, its answer has a number and a sentence, which names the role and what is lacking, and neither of these names. Where the lack shows only once the environment is up, the start is answered, the epic ends `refused` without its flow having been called, and the `error` of that end is one of these names.
+- **Where:** `hmz-daemon/src/run/roles.rs:20,99-103,152,235-257,323-333` and `src/seam/failure.rs:115-125`, which keeps the name out of the answer; `src/flow/running.rs:177-201`. `openrpc.json` has no field for the name in the answer of `epic.start`.
+- **Python daemon:** The same: a number and a sentence.
+- **To choose:** For a person the sentence says it all, such as `goal: 'worker' needs GoalCommandAgentMixin, which codex does not support`. A program that wants to tell the two apart in a refused start cannot, but by reading the sentence.
+- **If refused:** The answer gets a field with the name, in the code and in `openrpc.json`: a small change that breaks no client.
+- **Advice:** Take it: correct the three requirements. The field can be added the day a program needs it.
 
 ## Inbound Contract Diff
 
@@ -159,6 +168,65 @@ WHERE a proxy variable is set in small letters and not in capitals, the daemon S
 - **THEN** the connection is asked of that proxy
 
 ## MODIFIED Requirements
+
+D23:
+
+### Requirement: REQ-DAEMON-011 Layer 1 hard-requirement validation for placement
+
+IF the binding given or selected for `flow_env`, an environment role, or an agent role fails a flow's declared driver, mixin, or resource hard requirements, THEN the daemon SHALL refuse the start with a message naming the role and what is lacking, or, where bringing the environment up is what tells it, end the epic `refused`, with the `error` `ResourceUnmet` or `CapabilityMissing`, before its flow is called.
+
+#### Scenario: Refusing a machine that fails resource requirements
+- **GIVEN** a flow whose environment role `train` declares `GPUEnvMixin` with `gpu_count = 2`, and a machine with `0` GPUs given for it
+- **WHEN** the epic brings that environment up
+- **THEN** the epic ends `refused` before its flow is called, with `error` `ResourceUnmet` and a message that names `train`, the `2` GPUs it needs and the `0` there are
+
+#### Scenario: Refusing an agent missing a declared capability
+- **GIVEN** a flow whose agent role `worker` declares a mixin that the harness given for it does not support
+- **WHEN** a client calls `epic.start`
+- **THEN** it is answered with error `409` whose message names `worker`, the mixin and the harness, and no epic is made
+
+#### Scenario: Refusing an environment on another driver
+- **GIVEN** a flow whose environment role `box` is typed as the `docker` driver's own
+- **WHEN** a client calls `epic.start` with `envs: {"box": "ssh@lab/srv"}`
+- **THEN** it is answered with error `409` whose message names `box`, `docker` and `ssh`, and no epic is made
+
+#### Scenario: Refusing a machine missing a declared capability
+- **GIVEN** a flow whose environment role `box` declares a mixin that the machine given for it cannot serve
+- **WHEN** the epic brings that environment up
+- **THEN** the epic ends `refused` before its flow is called, with `error` `CapabilityMissing` and a message that names `box` and the mixin
+
+### Requirement: REQ-DAEMON-012 Layer 2 flow defaults and opt-in auto-selection
+
+WHEN no explicit override is given for `flow_env` or an environment role, the daemon SHALL resolve the binding using flow soft defaults and auto-selection restricted exclusively to machines with `auto` set to `true`. No default fills an agent role: a start that leaves a required one unfilled is refused, naming the role.
+
+#### Scenario: Auto-selecting an opt-in machine when role binding is omitted
+- **GIVEN** a saved machine `machines.ssh.gpu-box` with `auto: true` that satisfies the flow's Layer 1 hard requirements
+- **WHEN** `epic.start` omits `flow_env` or an environment role binding
+- **THEN** the daemon selects an eligible opt-in machine matching the flow's soft defaults and hard requirements
+
+#### Scenario: Excluding non-opt-in machines from auto-selection
+- **GIVEN** a saved machine `machines.ssh.prod-box` with `auto: false` or omitted `auto` and no other saved machine
+- **WHEN** `epic.start` omits the binding of a required environment role
+- **THEN** the daemon does not select `prod-box` and answers `409` with a message that names the role
+
+#### Scenario: An agent role nobody filled
+- **GIVEN** a flow whose required role `coder` declares `default_agent` `claude/opus:high`
+- **WHEN** `epic.start` gives no agent for `coder`
+- **THEN** the daemon answers `409` naming `coder` and the flow's `claude/opus:high`, and no agent is started
+
+### Requirement: REQ-DAEMON-013 Layer 3 explicit override precedence with Layer 1 enforcement
+
+WHEN a caller supplies an explicit `flow_env`, `-e`, or `-a` override, the daemon SHALL give that override precedence over flow defaults and auto-selection while enforcing all Layer 1 hard requirements against the chosen binding.
+
+#### Scenario: Explicit override selects a non-opt-in machine that satisfies Layer 1
+- **GIVEN** a saved machine `machines.ssh.prod-box` with `auto: false` that satisfies all Layer 1 hard requirements
+- **WHEN** `epic.start` explicitly specifies `flow_env: "ssh@prod-box/srv/work"` or `envs: {"work": "ssh@prod-box/srv/work"}`
+- **THEN** the daemon selects `prod-box` despite `auto: false`
+
+#### Scenario: Explicit override failing Layer 1 is refused without fallback
+- **GIVEN** an eligible `auto: true` machine exists and the caller explicitly passes a machine lacking required resources
+- **WHEN** the epic brings that machine up
+- **THEN** the epic ends as REQ-DAEMON-011 says, with `error` `ResourceUnmet`, and no environment is brought up on the `auto: true` machine
 
 D22:
 

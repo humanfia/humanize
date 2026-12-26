@@ -1,7 +1,7 @@
-# Words of the flow protocol that contradict what is approved
+# Words of the flow protocol that contradict the code or what is approved
 
 Nothing here is in force, and nothing of it has been asked before. Each proposal can be taken or
-refused by itself. The numbers go on from those of the proposals approved
+refused by itself; F6 is for the user to choose. The numbers go on from those of the proposals approved
 at b7c5f4158. Code is named by its path under `packages`; "the Python daemon" is the one this
 daemon replaces, at 3c92922b0.
 
@@ -19,6 +19,15 @@ daemon replaces, at 3c92922b0.
 - **Python daemon:** Not to be compared.
 - **If refused:** Nothing breaks; the documents contradict each other or the code.
 - **Advice:** Take it.
+
+### F6 A fenced session where the machine cannot fence
+
+- **What:** With `harness_env=None`, a session held to a permission is refused with `HarnessSandboxed` where the runtime of its env says that its machines cannot fence. REQ-FLOW-004 has its harness run on this machine instead.
+- **Where:** `hmz-drivers/src/hmz/drivers/harnessdriving/landing.py:78-80`. Everything else REQ-FLOW-004 names still goes to this machine: a CLI that is not installed there, a hook that needs it here, and a fence that is found not to hold there though the runtime does not say so. `protocol/daemon/openrpc.json`, `epic.start`, already says that such a session is refused, so two documents contradict each other.
+- **Python daemon:** The same: it refused, with the same words.
+- **To choose:** With the harness on this machine, the commands of the agent still run on the other one, and nothing there holds them to the permission. So either such a session is refused, or it runs with less protection than the flow asked for.
+- **If refused:** The code is changed to run it: an agent limited to, say, reading can then write whatever its user can on such a machine, and nobody is told.
+- **Advice:** Take it: correct the sentence. Refusing is the safe way. Whoever wants the session to run there declares a role without limits.
 
 ## Inbound Contract Diff
 
@@ -41,6 +50,29 @@ daemon replaces, at 3c92922b0.
 None.
 
 ## MODIFIED Requirements
+
+F6:
+
+### Requirement: REQ-FLOW-004 Automatic harness placement when harness_env is None
+
+WHEN `Agent.run` is called with `harness_env=None`, the flow engine SHALL run the harness in the target `work_env` if the harness CLI is installed and fenceable and hook-compatible there, or fall back to the default local harness env otherwise, refusing with `HarnessSandboxed` a session held to a permission in a `work_env` whose runtime says its machines cannot fence.
+
+#### Scenario: Auto selects target work_env when eligible
+- **GIVEN** a target `work_env` where the agent's harness CLI is installed and satisfies the session's fencing and hook requirements
+- **WHEN** the flow calls `agent.run(prompt, session=session, env=work_env, harness_env=None)`
+- **THEN** the harness executes in `work_env`
+
+#### Scenario: Auto falls back to default local harness env when target is ineligible
+- **GIVEN** a target `work_env` whose runtime does not say that its machines cannot fence, and where the harness CLI is missing, unfenceable for the session permission, or incompatible with a hung hook
+- **WHEN** the flow calls `agent.run(prompt, session=session, env=work_env, harness_env=None)`
+- **THEN** the harness executes in the default local harness env instead of `work_env`
+
+#### Scenario: A runtime that says its machines cannot fence
+- **GIVEN** a target `work_env` for whose runtime `env.unfenced` answers `true`, and a session of the default permission
+- **WHEN** the flow calls `agent.run(prompt, session=session, env=work_env, harness_env=None)`
+- **THEN** the turn raises `HarnessSandboxed` with a message that names the runtime and the agent, and no harness is started
+
+F5:
 
 ### Requirement: REQ-FLOW-034 Refusal a flow ends by
 

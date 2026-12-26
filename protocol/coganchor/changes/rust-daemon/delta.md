@@ -1,7 +1,7 @@
 # What coganchor's contract does not say
 
 Nothing here is in force, and nothing of it has been asked before. Each proposal can be taken or
-refused by itself; C3 and C5 are for the user to choose. The numbers go on from those of the proposals approved
+refused by itself; C3, C5 and C8 are for the user to choose. The numbers go on from those of the proposals approved
 at b7c5f4158. Code is named by its path under `packages`; "the Python daemon" is the one this
 daemon replaces, at 3c92922b0.
 
@@ -28,6 +28,15 @@ daemon replaces, at 3c92922b0.
 - **To choose:** Either the contract says what is so, or the code is changed to use the one node. Nobody notices a difference in what works: the single node saves one or two processes and connections on each machine. The change touches how every turn, command and file of another machine travels.
 - **If refused:** The change of the code is to be made as a piece of work of its own, and until then the contract is broken.
 - **Advice:** Take it: have the contract say what is so. The single node can still be made later, when it is worth the risk.
+
+### C8 What a flow on another machine does in an env goes through the daemon
+
+- **What:** A flow that runs on another machine (`--flow-env`) sends every command and file of an env as a call to the daemon, which carries it out and sends the answer back the same way. That is so even where the env is on the flow's own machine. The contract promises the opposite: REQ-COGANCHOR-014 and INV-COGANCHOR-006 have all of it go over an edge between the two machines alone, and never over the control channel or the daemon.
+- **Where:** `hmz-coganchor/src/controller/flows.rs:285-334` brings such an edge up and `src/node/flow.rs:370-411` notes the grant, but nothing reads that note and the worker is told nothing of it; the daemon never calls `flows.grant_scope` (`hmz-daemon/src/coganchor/flows.rs:114`, called by a test alone). What a file holds travels in pieces of at most 45056 bytes (`hmz-wire/src/flow.rs:24`).
+- **Python daemon:** The promise was not kept there either: it had code for a flow on another machine that asked for the grant, which its tests alone ran.
+- **To choose:** Either the contract says what is so, or the direct way is built. Nothing works differently, and nobody gets at more than the contract allows. But what the files hold passes through the daemon's machine, large files take longer, and they share the channel with everything else on that machine.
+- **If refused:** The direct way is to be made as a piece of work of its own, and until then the contract is broken. It is a large one: `protocol/flow` has no way for a worker to use an edge, so that contract changes too.
+- **Advice:** Take it: have the contract say what is so. The direct way can still be made later, as a feature. `docs/maintainer/architecture.md`, which says that the control channel never carries what files hold, is corrected with it.
 
 ### C4 A node without what is asked of it is refused at once
 
@@ -87,6 +96,20 @@ C7, `openrpc.json`, `info.description`:
 ```diff
 -`cache` and `mirrors` are absolute directories there holding coganchor and the mirrors, by default `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` and `.../hmz-mirrors` as the far side expands them; `owned=1` refuses directories that are not the far side's user's alone;
 +`cache` is an absolute directory there holding coganchor, by default `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` as the far side expands it; `mirrors`, an absolute directory, is taken and has no effect; `owned=1` refuses a `cache` that is not the far side's user's alone;
+```
+
+C8, `openrpc.json`, the description of `flows.grant_scope`:
+
+```diff
+-returning `{grant, edge, scope, authority}` so `env.exec`, `env.read`, `env.write`, and bulk transfers flow directly over `coganchor.v1` gRPC and S3.
++returning `{grant, edge, scope, authority}`. The edge is held until the flow is stopped. What the flow does in an env goes over `flows.callback` with a grant as without one.
+```
+
+C8, `control.openrpc.json`, the description of `flow.grant_scope`:
+
+```diff
+-Binds `edge`, `scope`, and `exports` to `flow` so subsequent `env.exec`, `env.read`, `env.write`, and bulk file/stream transfers route directly over the `coganchor.v1` gRPC + S3 TLS 1.3 PSK data edge to `NodeWork`.
++Notes `edge`, `scope`, and `exports` as granted to `flow`, until the flow is stopped. What the flow does in an env goes over `flow.callback` with a grant as without one.
 ```
 
 ## Outbound Effects Diff
@@ -248,6 +271,30 @@ WHEN a client invokes `anchors.*`, `fs.*`, `exec.*`, or `tunnel.*` targeting the
 - **WHEN** the client calls `anchors.close` for the anchor handle
 - **THEN** only that anchor scope closes while the active turn continues running and emitting `turns.output` unaffected
 
+### Requirement: REQ-COGANCHOR-014 Scope grants of a running flow
+
+WHEN `flows.grant_scope` names a running flow and an open anchor, `coganchor controller` SHALL bring up a TLS 1.3 PSK data edge between the flow's node and the anchor's node, note the grant on the flow's node, and give both up once the flow is stopped.
+
+#### Scenario: Granting a scope
+- **GIVEN** a running flow on `NodeFlow` and an open anchor on `NodeWork`
+- **WHEN** a client calls `flows.grant_scope` with the two handles
+- **THEN** `coganchor controller` brings up an edge between the two nodes, over direct TCP, WebRTC or a relay, calls `flow.grant_scope` on `NodeFlow`, and answers `{grant, edge, scope, authority}`
+
+#### Scenario: A handle nobody has
+- **GIVEN** a session without the flow or the anchor that is named
+- **WHEN** a client calls `flows.grant_scope`
+- **THEN** it is answered with error `404` naming that handle, and no edge is brought up
+
+#### Scenario: A flow that is stopped
+- **GIVEN** a flow with a grant
+- **WHEN** `flows.stop` is called for it
+- **THEN** its node forgets the grant and the controller lets go of the edge
+
+#### Scenario: A flow that reads a file
+- **GIVEN** a flow on another machine, and an env of it on that machine
+- **WHEN** the flow reads a file of that env
+- **THEN** the daemon session gets the call as `flows.callback`, and what the file holds reaches the flow in answers to such calls, each line of at most 65536 bytes
+
 ## MODIFIED Invariants
 
 C2 and C3 both change the first of these. Where only C2 is taken, "for each of work, turns and flows" is left out of it, and the second stays as it is; where only C3 is taken, "but `tcp://` ones" is left out.
@@ -263,3 +310,9 @@ The `coganchor controller` SHALL maintain at most one active pooled control chan
 - **Verification:** `pbt`
 
 The `coganchor controller` and `coganchor attach` SHALL converge all requests of one kind, `work`, `harness` or `flow`, for a given `(machine_id, uid)` onto at most one shared listener and at most one active pooled control channel.
+
+## REMOVED Invariants
+
+### Invariant: INV-COGANCHOR-006 Data-plane isolation across NodeFlow-to-NodeWork edges
+- **Reason:** C8. It does not hold: what a flow does in an env goes over the control channel and the daemon.
+- **Migration:** None. No client went by it, as nothing ever sent a flow's commands or files over an edge.
