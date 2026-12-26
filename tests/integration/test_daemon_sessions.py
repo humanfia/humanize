@@ -36,6 +36,7 @@ from tests.support.doubles_daemon import (
     until,
     written,
 )
+from tests.support.homes import ON_CI
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
@@ -244,6 +245,34 @@ def test_a_session_says_hello_first_and_is_local_on_the_socket(
         peer.call("runs.nothing", timeout=10)
     assert missing.value.code == Code.METHOD_NOT_FOUND
     peer.close()
+
+
+@pytest.mark.skipif(not ON_CI, reason="only a runner lends its root to a test")
+def test_a_connection_from_another_user_is_closed_unanswered(workspace: Path) -> None:
+    del workspace
+    start()
+    at = str(where.at() / where.SOCKET)
+    # Neither says a word: this user's is waited on for its hello, and the other's is closed.
+    connects = (
+        "import socket, sys\n"
+        "one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
+        "one.settimeout(float(sys.argv[2]))\n"
+        "one.connect(sys.argv[1])\n"
+        "try:\n"
+        "    print(one.recv(1))\n"
+        "except TimeoutError:\n"
+        "    print('waited on')\n"
+    )
+    said = [
+        subprocess.run(
+            [*by, sys.executable, "-I", "-c", connects, at, patience],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for by, patience in (([], "1"), (["sudo", "-n"], "20"))
+    ]
+    assert said == ["waited on\n", "b''\n"]
 
 
 def test_a_newer_client_is_refused_with_the_daemons_protocol(workspace: Path) -> None:

@@ -1,7 +1,10 @@
 //! The effort of one turn: refused, where it cannot be, before anything of the turn is begun.
 
+use std::time::Duration;
+
 use hmz_wire::fault::Fault;
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::agents::{EVERYTHING, kind};
 use super::bench::{Bench, Wire, agent, over};
@@ -151,4 +154,46 @@ async fn an_effort_is_asked_under_the_grant_of_its_session() {
         ("read-only".to_owned(), false),
     ];
     assert_eq!(asked.collect::<Vec<_>>(), granted);
+}
+
+/// While it is being asked, the session is that turn's alone; given up then, the turn has opened
+/// nothing, and the session takes the next.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_is_held_while_an_effort_is_asked() {
+    let bench = bench(json!({}));
+    let spec = bench.launch.spec.clone();
+    let (openings, opened) = (bench.openings.clone(), bench.opened.clone());
+    // Never answered: only giving the turn up ends it.
+    *lock(&opened.weighs) = Some(CancellationToken::new());
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let coder = &call["agents"]["coder"]["agent"];
+        let session = wire.opens(coder).await?;
+        let turn = json!({
+            "agent": coder, "session": session, "prompt": "p", "effort": "low",
+            "default_env": call["default_env"]["env"],
+        });
+        let (held, beside) = tokio::join!(wire.calls("held", "agent.run", turn), async {
+            while lock(&opened.weighs).is_some() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            let beside = wire.turns(&call, (coder, &session), json!(null)).await;
+            wire.cancels("held").await;
+            beside
+        });
+        assert_eq!(kind(async { beside }).await, "SessionError");
+        assert_eq!(kind(async { held }).await, "Cancelled");
+        assert!(lock(&openings).is_empty());
+
+        let mut next = wire.turns(&call, (coder, &session), json!(null)).await;
+        // The one given up may still be ending.
+        while next.as_ref().is_err_and(|one| one.kind() == "SessionError") {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            next = wire.turns(&call, (coder, &session), json!(null)).await;
+        }
+        next?;
+        assert_eq!(lock(&openings).len(), 1);
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
 }

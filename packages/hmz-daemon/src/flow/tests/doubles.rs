@@ -36,6 +36,8 @@ pub struct Opened {
     pub is_direct: AtomicBool,
     /// What the next session opened waits for before it is.
     pub waits: Mutex<Option<CancellationToken>>,
+    /// What the next effort asked for waits for before it is said whether it is met.
+    pub weighs: Mutex<Option<CancellationToken>>,
 }
 
 struct Opener(Arc<FakeAgent>, Arc<Mutex<Vec<Opening>>>, Arc<Opened>);
@@ -91,6 +93,10 @@ impl AgentDriver for Opener {
         self.0.words(effort).await
     }
     async fn reaches(&self, asked: &Rung) -> Result<(), Failure> {
+        let weighs = lock(&self.2.weighs).take();
+        if let Some(weighs) = weighs {
+            weighs.cancelled().await;
+        }
         self.0.reaches(asked).await
     }
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {

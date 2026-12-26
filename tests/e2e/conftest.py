@@ -1,7 +1,7 @@
 """Real agents on real tasks: optional, slow (5-30 min a test) and paid for in tokens.
 
 Never in CI and left out of a plain `uv run pytest`; run one by naming it, e.g.
-`uv run pytest e2e/test_flows_ralph.py`. A test skips, saying why, where what it
+`uv run pytest tests/e2e/test_flows_ralph.py`. A test skips, saying why, where what it
 needs -- a CLI, its sign-in, docker, ssh -- is not on this machine.
 
 `hmz/tests/homes.py` still keeps each test's Humanize home, daemon and temp dir its own,

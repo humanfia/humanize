@@ -298,6 +298,33 @@ task_topic() {
     --durations=25 --timeout-method=thread -o faulthandler_timeout=240
 }
 
+# The end-to-end tests that a stand-in agent runs, on machines that are real: a container, a swarm
+# task and a host over ssh.
+task_e2e_machines() {
+  test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    machines_at_hand
+  fi
+  whole tests/e2e/machines tests/e2e/test_env_drivers.py --timeout-method=thread
+}
+
+machines_at_hand() {
+  docker pull -q python:3.12-slim
+  docker info --format '{{.Swarm.LocalNodeState}}' | grep -qx active \
+    || docker swarm init --advertise-addr 127.0.0.1 >/dev/null
+}
+
+# Runs end-to-end tests, none of which may be skipped: a machine that is not at hand is no pass.
+whole() {
+  local said
+  said="$(mktemp "${RUNNER_TEMP:-/tmp}/whole.XXXXXX")"
+  uv run --frozen --all-extras pytest -rs --durations=10 "$@" 2>&1 | tee "$said" || return
+  if grep -Eq '[0-9] skipped' "$said"; then
+    echo "::error::skipped above, and none may be" >&2
+    return 1
+  fi
+}
+
 task_runtime_linux_landlock() {
   local status=0 pair kernel abi
   rustup target add x86_64-unknown-linux-musl
@@ -388,6 +415,7 @@ dispatch_task() {
     hmz-daemon) task_pkg_daemon ;;
     hmz-drivers) task_pkg_drivers ;;
     integration/*) task_topic "${task#integration/}" ;;
+    e2e/machines) task_e2e_machines ;;
     runtime/linux-landlock) task_runtime_linux_landlock ;;
     runtime/macos-rust) task_runtime_macos_rust ;;
     runtime/macos-desktop) task_runtime_macos_desktop ;;

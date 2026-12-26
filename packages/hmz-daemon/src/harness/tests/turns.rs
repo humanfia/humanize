@@ -256,6 +256,28 @@ async fn req_hrndrv_015_a_word_that_does_not_go_in_is_not_lost() {
     assert_eq!(lock(&stopped.asked).len(), 1);
 }
 
+/// A word said once the agent has answered, while its stop is still asked about, has the turn go
+/// on: it is neither lost nor left for whichever turn is next.
+#[tokio::test]
+async fn req_hrndrv_015_a_word_said_as_a_turn_stops_is_answered_in_it() {
+    let bench = Bench::new();
+    let stops = bench.holds(HookKind::Stop, |_| Ok(stop("")));
+    let session = bench.session().await;
+    for (asked, queued) in [(1, true), (3, false)] {
+        let taken = bench.takes(&session, asks("echo one"), "text").await;
+        stops.asked_of(asked).await;
+        session.steer("echo two", queued).await.unwrap();
+        for _ in 0..2 {
+            stops.opens();
+        }
+        assert_eq!(taken.await.unwrap(), text("two"));
+        let refused = session.steer("echo late", queued).await.unwrap_err();
+        assert_eq!(refused.fields["refusal"], "no-turn");
+    }
+    let each = ["echo one", "echo two"];
+    assert_eq!(bench.prompts("double"), [each, each].concat());
+}
+
 /// REQ-HRNDRV-021: a harness that serves no steering is asked for none.
 #[tokio::test]
 async fn req_hrndrv_021_what_a_harness_cannot_do_is_refused() {

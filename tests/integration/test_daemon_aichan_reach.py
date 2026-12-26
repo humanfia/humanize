@@ -63,15 +63,21 @@ def _workspaces(peer: Peer) -> dict[str, int]:
     return {one["path"]: one["epics"] for one in listed}
 
 
+def _listed(peer: Peer) -> tuple[set[str], set[str], dict[str, int]]:
+    """The epics, the chats and the workspaces a person is shown."""
+    chats = peer.call("chat.list", {}, timeout=30)["chats"]
+    return _epics(peer), {one["name"] for one in chats}, _workspaces(peer)
+
+
 @contextlib.contextmanager
-def _watched(shown: tuple[set[str], dict[str, int]]) -> Generator[None]:
-    """Reads the epics and the workspaces over and over for a block: each time as `shown`."""
+def _watched(shown: tuple[set[str], set[str], dict[str, int]]) -> Generator[None]:
+    """Reads what a person is shown over and over for a block: each time as `shown`."""
     looking, over = dialed(), threading.Event()
-    seen: list[tuple[set[str], dict[str, int]]] = []
+    seen: list[tuple[set[str], set[str], dict[str, int]]] = []
 
     def looks() -> None:
         while not over.is_set():
-            seen.append((_epics(looking), _workspaces(looking)))
+            seen.append(_listed(looking))
 
     thread = threading.Thread(target=looks, daemon=True)
     thread.start()
@@ -103,7 +109,7 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
                 len(_epics(user)) == 2 and list(_workspaces(user).values()) == [1, 1]
             )
         )
-        shown = _epics(user), _workspaces(user)
+        shown = _listed(user)
         mine, elsewhere = where.workspace(project), where.workspace(other)
 
         with _watched(shown):
