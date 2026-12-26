@@ -10,7 +10,7 @@ use serde_json::json;
 use tokio::sync::{SemaphorePermit, watch};
 use tokio::time::Instant;
 
-use super::files::{Files, files};
+use super::files::{Files, files, shipped};
 use super::{Drivers, PREPARING, Stamp};
 use crate::plugins::DiscoveredPlugin;
 use crate::seam::Failure;
@@ -26,13 +26,17 @@ type Said = Result<Arc<DriverInfo>, Failure>;
 /// What came of asking one, and when.
 pub(super) struct Answer {
     at: Instant,
+    /// What its package was as it was asked, but for what its driver wrote there meanwhile.
+    pub of: Files,
     pub said: Said,
 }
 
 impl Answer {
-    pub fn now(said: Result<DriverInfo, Failure>) -> Self {
+    /// The answer of one asked as its package was of `files`.
+    pub fn now(files: Files, said: Result<DriverInfo, Failure>) -> Self {
         Self {
             at: Instant::now(),
+            of: shipped(files),
             said: said.map(Arc::new),
         }
     }
@@ -46,8 +50,6 @@ impl Answer {
 /// What a driver was asked it is, answered or not yet.
 pub(super) struct Telling {
     of: Stamp,
-    /// Its files before it was asked.
-    files: Files,
     said: watch::Receiver<Option<Answer>>,
     /// Whether its turn to be loaded came.
     begun: watch::Receiver<bool>,
@@ -67,6 +69,11 @@ impl Telling {
         self.of != now || failed
     }
 
+    /// Whether it was answered, and by a package that `holds` still.
+    pub fn is_as_asked(&self, holds: impl Fn(&Files) -> bool) -> bool {
+        matches!(&*self.said.borrow(), Some(answer) if holds(&answer.of))
+    }
+
     /// What it says, whether its turn came, and what whoever waits for it holds.
     fn shared(&self) -> Shared {
         let said = self.said.clone();
@@ -81,13 +88,6 @@ type Shared = (
 );
 
 impl Drivers {
-    /// Whether the files of a package are as they were before it was asked what it is. They are not
-    /// where it was edited, nor where its driver keeps files of its own beside its program.
-    pub(super) fn is_as_asked(&self, root: &Path, files: &Files) -> bool {
-        let told = lock(&self.0.told);
-        told.get(root).is_some_and(|one| one.files == *files)
-    }
-
     /// What a driver says it is, its `driver.info`, kept until its package changes. None for one
     /// that is not ready to say in 60 s from when its turn to be loaded came: it is let get ready,
     /// and whoever asks meanwhile waits for the same answer.
@@ -140,11 +140,11 @@ impl Drivers {
         let (begins, begun) = watch::channel(false);
         let telling = Telling {
             of: now,
-            files: files(&plugin.root),
             said,
             begun,
             asked: Asked::default(),
         };
+        let files = files(&plugin.root);
         let (own, plugin, asked) = (self.clone(), plugin.clone(), telling.asked.clone());
         tokio::spawn(async move {
             let greeted = AtomicBool::new(false);
@@ -173,7 +173,7 @@ impl Drivers {
                     }
                 }
             };
-            tells.send_replace(Some(Answer::now(said)));
+            tells.send_replace(Some(Answer::now(files, said)));
         });
         telling
     }

@@ -2402,8 +2402,9 @@ async fn what_is_in_the_way_of_a_checkout_is_not_taken_for_one() {
         kind == "FlowNotFound" && message.contains(" could not be fetched: [Errno "),
         "{message}"
     );
+    let to: PathBuf = at.components().collect();
     assert!(
-        message.ends_with(&format!(" -> '{}'", at.display())),
+        message.ends_with(&format!(" -> '{}'", to.display())),
         "{message}"
     );
     let kept = fs::read_dir(at.parent().unwrap()).unwrap().flatten();
