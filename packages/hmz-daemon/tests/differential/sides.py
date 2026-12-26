@@ -54,10 +54,6 @@ PATIENCE = 15.0
 UMASK = 0o022
 
 
-class Elsewhere(Exception):  # noqa: N818 -- nothing failed
-    """A case found that this machine has not what it needs, which it says."""
-
-
 def listener(at: Path) -> int | None:
     """The pid of what listens at a socket, if anything does.
 
@@ -71,6 +67,10 @@ def listener(at: Path) -> int | None:
             return None
         said = reached.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
         return struct.unpack("3i", said)[0]
+
+
+class Elsewhere(Exception):  # noqa: N818 -- nothing failed
+    """A case found that this machine has not what it needs, which it says."""
 
 
 class Session:
