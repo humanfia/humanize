@@ -6,6 +6,7 @@ use std::pin::pin;
 use futures_util::future::join_all;
 use serde_json::{Map, Value};
 
+use super::admission::turn;
 use super::grounds::Grounds;
 use super::specs::{AgentSpec, parse_agents};
 
@@ -23,24 +24,26 @@ pub async fn beside<T>(first: impl Future<Output = T>, second: impl Future<Outpu
 }
 
 impl Grounds {
-    /// Has the drivers of the agents a start names say what they are, and with `everywhere` those
-    /// of all the harnesses a turn of them may come to. What is wrong with any is told as it is
-    /// asked again. Given up, this ends those that have not said hello.
+    /// Has the drivers of the agents a start names ready to be asked of them, and with `everywhere`
+    /// has those of all the harnesses a turn of them may come to say what they are. What is wrong
+    /// with any is told as it is asked again. Given up, this ends those that have not said hello.
     pub async fn wakes(&self, said: &Map<String, Value>, everywhere: bool) {
         let Ok(book) = self.books.read() else { return };
         let given = said.get("agents").and_then(Value::as_object);
-        let given = given.into_iter().flatten().flat_map(|one| match one.1 {
-            Value::Array(all) => all.iter().collect(),
-            one => vec![one],
+        let given = given.into_iter().flatten().flat_map(|(role, one)| {
+            let all = match one {
+                Value::Array(all) => all.iter().collect(),
+                one => vec![one],
+            };
+            let all = all.into_iter().filter_map(Value::as_str);
+            all.map(move |one| format!("{role}={one}"))
         });
-        let named = given.filter_map(Value::as_str).filter_map(|one| {
-            let given = [format!("agent={one}")];
-            parse_agents(&given, &*self.drivers, &*book).ok()
-        });
+        let named = given.filter_map(|one| parse_agents(&[one], &*self.drivers, &*book).ok());
         let named: Vec<AgentSpec> = named.flatten().collect();
-        let own = named
-            .iter()
-            .map(|one| self.drivers.driven(one.harness.clone()));
+        let own = named.iter().map(|one| async {
+            self.drivers.driven(one.harness.clone()).await;
+            self.checks.readies(&one.role, turn(one)).await;
+        });
         if everywhere {
             let roots: Vec<String> = named.iter().map(AgentSpec::root).collect();
             tokio::join!(join_all(own), book.routes(&roots));

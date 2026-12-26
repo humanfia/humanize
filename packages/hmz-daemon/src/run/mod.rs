@@ -25,6 +25,8 @@ pub mod starting;
 #[cfg(test)]
 mod admitted;
 #[cfg(test)]
+mod ahead;
+#[cfg(test)]
 mod bench;
 #[cfg(test)]
 mod checking;

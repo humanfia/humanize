@@ -115,6 +115,51 @@ def test_a_driver_s_process_keeps_what_it_compiled_of_humanize_alone(
     assert compiled(root) == set()
 
 
+def test_a_driver_s_process_keeps_what_the_workers_of_flows_import(
+    humanize: Path, tmp_path: Path
+) -> None:
+    """effects.yaml: what Python compiled is "for the next process", whichever that is."""
+    ran(humanize, "hmz.drivers", said=asked(package(tmp_path / "box", "env-driver")))
+    kept = compiled(humanize)
+    imports = (
+        "import sys\n"
+        "from hmz.flows import worker\n"
+        "from hmz.flows._internal import client, engine, link, serving\n"
+        "print(*(n for n in sys.modules if n.startswith('hmz.')))"
+    )
+
+    said = subprocess.run(
+        [sys.executable, "-Pc", imports],
+        env={**os.environ, "PYTHONPATH": str(humanize)},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+
+    assert "hmz.flows._internal.serving" in said
+    named = {one.replace(".", "/") for one in said}
+    assert {one for one in named if one not in kept} == {
+        one for one in named if f"{one}/__init__" in kept
+    }
+
+
+def test_what_is_kept_of_another_source_is_kept_anew(
+    humanize: Path, tmp_path: Path
+) -> None:
+    root = package(tmp_path / "box", "env-driver")
+    ran(humanize, "hmz.drivers", said=asked(root))
+    source = humanize / "hmz" / "flows" / "worker.py"
+    (kept,) = (source.parent / "__pycache__").glob("worker.*.pyc")
+    was = kept.stat().st_mtime_ns
+    ran(humanize, "hmz.drivers", said=asked(root))
+    assert kept.stat().st_mtime_ns == was
+
+    source.write_text(f"{source.read_text()}\n# more\n")
+    ran(humanize, "hmz.drivers", said=asked(root))
+
+    assert kept.stat().st_mtime_ns != was
+
+
 def test_a_bridge_leaves_nothing_beside_its_driver(
     humanize: Path, tmp_path: Path
 ) -> None:
