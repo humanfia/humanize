@@ -28,7 +28,8 @@ program is `talker`, or whose package is, where there is one `~/.talker/packaged
 `~/.talker/missing` has something it needs be missing. While there is one `~/.talker/plain` it lists
 neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it cannot say what
 sessions it had. While there is one `~/.talker/down` every turn fails before its conversation is
-named, and while there is one `~/.talker/deaf` no turn that begins takes a word.
+named, and while there is one `~/.talker/deaf` no turn that begins takes a word. While there is one
+`~/.talker/early` it puts no word into a turn, and refuses each with what that file holds.
 
 A copy of it under another id keeps its home and what it is told by that id.
 
@@ -222,6 +223,9 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
         case "session.natives":
             waits("mute")
             return natives()
+        case "turn.steer" if (HOME / "early").exists():
+            why = (HOME / "early").read_text()
+            raise base.RefusedError("SessionError", "Not yet.", refusal=why)
         case "session.fence":
             return {"fence": None}
     return served(number, method, params)

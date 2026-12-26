@@ -218,6 +218,30 @@ async fn a_stop_cuts_short_what_is_put_there() {
     assert_eq!(names(&there.join(".cache/hmz/flow-workers")), ["flows"]);
 }
 
+/// REQ-DAEMON-014: nor for a machine that answers nothing any more to have what was half made there
+/// taken away, which it is a day after.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_waits_for_no_machine_that_stalls() {
+    let mut bench = Bench::new(json!({}));
+    let there = afar(&mut bench);
+    std::fs::write(there.join("slow"), "").unwrap();
+    bench.launch.flow.format = "0".into();
+    bench.launch.flow.exec = None;
+    bench.controller = Some(Arc::new(Opens(Reaches::of(&bench, None))));
+    let running = bench.loads().await.unwrap();
+    let ran = tokio::spawn(running.clone().run(bench.told.clone()));
+    while !there.join("uv.log").exists() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    bench.envs.stalls();
+    running.stop();
+    // Well before its runner would be killed.
+    let how = tokio::time::timeout(Duration::from_secs(12), ran).await;
+    let how = how.expect("it is stopped").unwrap().unwrap();
+    assert_eq!(how, crate::seam::run::Outcome::Stopped);
+    assert_eq!(names(&there.join(".cache/hmz/flow-workers")).len(), 2);
+}
+
 /// What a directory holds, by name.
 fn names(at: &Path) -> Vec<String> {
     let all = std::fs::read_dir(at).into_iter().flatten().flatten();

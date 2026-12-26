@@ -47,6 +47,9 @@ pub trait Checks: Send + Sync {
     /// `HarnessUnrecoverable` for a model, an effort or an account the harness cannot be
     /// configured at.
     async fn agent(&self, check: Check) -> Result<AgentCheckResult, Failure>;
+    /// Has the driver of an agent that a role is given load what it is to answer by. What is wrong
+    /// is told once it is asked.
+    async fn readies(&self, _role: &str, _at: Turn) {}
     /// Whether no machine of an env driver's settings, saved under a name, can fence what runs
     /// there; None for one that does not say.
     async fn unfenced(&self, _driver: &str, _name: &str, _config: &Value) -> Option<bool> {

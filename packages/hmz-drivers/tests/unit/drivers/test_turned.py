@@ -7,10 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.agents import Failed
+from hmz.coganchor.agents import BetweenTurns, Failed
 from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.types import Strictness
 from hmz.drivers._internal.peer import Cancelled
+from hmz.drivers._internal.steering import NotOpenError
 from hmz.drivers.harnessdriving import params
 from hmz.drivers.harnessdriving import turn as turning
 from hmz.drivers.harnessdriving.turn import Turn
@@ -250,6 +251,8 @@ def test_a_cli_that_goes_on_after_it_was_cut_off_is_cut_off_again(
     ("raises", "kind", "refused"),
     [
         (NotImplementedError("it has no way in"), "UnsupportedOperation", None),
+        (BetweenTurns("no turn is open"), "SessionError", "between-turns"),
+        (NotOpenError("no turn is open yet"), "SessionError", "between-turns"),
         (OSError("the pipe is gone"), "SessionError", "refused"),
         (KeyError(), "SessionError", "refused"),
     ],

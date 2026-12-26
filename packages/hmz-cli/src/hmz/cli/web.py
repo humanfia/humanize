@@ -312,6 +312,8 @@ def web(argv: list[str]) -> int:
         return 0
     except BrokenPipeError as why:
         # Of what this prints its address to: a controller not reached is told of otherwise.
+        # What is still unwritten goes nowhere, or Python's end would fail of it with 120.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         print(f"hmz web: the web interface cannot be served: {why}", file=sys.stderr)
         return REFUSED
     except ConnectionError as why:

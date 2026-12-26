@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE, Elsewhere
 
-from . import case
+from . import UNREAD, case
 from .drivers import package
 from .flowverses import commit, flow, put, ref, verse
 
@@ -228,7 +228,7 @@ def tags(on: Side, version: str) -> None:
     commit(held, f"v{version}")
 
 
-@case()
+@case(differs=UNREAD)
 def adding(on: Side) -> None:
     """Killed while a flowverse is cloned for the first time."""
     _, url = theirs(on)
@@ -242,7 +242,7 @@ def adding(on: Side) -> None:
     tidies(on, killed=True)
 
 
-@case()
+@case(differs=UNREAD)
 def fetching(on: Side) -> None:
     """Killed while one is fetched again, and while what was fetched is put in place."""
     there, url = theirs(on)
@@ -264,7 +264,7 @@ def fetching(on: Side) -> None:
     tidies(on, killed=True)
 
 
-@case()
+@case(differs=UNREAD)
 def installing(on: Side) -> None:
     """Killed while a flow is fetched to be installed, and to be switched to another version."""
     _, url = theirs(on)
@@ -284,7 +284,7 @@ def installing(on: Side) -> None:
     tidies(on, killed=True)
 
 
-@case()
+@case(differs=UNREAD)
 def skills(on: Side) -> None:
     """Killed while a skill of the next version of a flow is fetched, which it then has not."""
     there, url = theirs(on)
@@ -343,7 +343,7 @@ def drivers(on: Side) -> None:
     tidies(on, killed=True)
 
 
-@case()
+@case(differs=UNREAD)
 def flows_at_once(on: Side) -> None:
     """Two clients add, fetch, install, switch and remove the same at once."""
     _, url = theirs(on)

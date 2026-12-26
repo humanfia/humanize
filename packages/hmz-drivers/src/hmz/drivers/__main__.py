@@ -26,7 +26,7 @@ from hmz.flows.wire import (
     Fault,
 )
 
-from ._internal.compiled import keeps_own
+from ._internal.compiled import keeps_own, keeps_workers
 from ._internal.hello import Hello
 from ._internal.peer import Peer
 
@@ -172,6 +172,8 @@ def main() -> int:
         if _is_unread():
             _prints_nowhere()
         host.served.ends()
+        # Now that it has nothing else to do.
+        keeps_workers()
     return 0
 
 
