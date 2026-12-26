@@ -202,6 +202,9 @@ impl Outworlder for Asked {
     fn mount(&self, face: Face) {
         self.0.mount(face);
     }
+    fn printed(&self, line: &str) {
+        self.0.printed(line);
+    }
 }
 
 /// Whoever is told what an epic does: that it has begun starts its clock, and each word of an

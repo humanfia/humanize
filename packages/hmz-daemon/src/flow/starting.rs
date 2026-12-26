@@ -234,7 +234,11 @@ impl Flowing {
         });
         let pools = pools.collect();
         let flow_env = up.flow_env.as_ref().map(|driver| {
-            let place = Place::new(epic.number(), driver.clone());
+            let place = if Arc::ptr_eq(driver, &up.workspace.driver) {
+                up.workspace.clone()
+            } else {
+                Place::new(epic.number(), driver.clone())
+            };
             View {
                 chain: place.root_chain(),
                 granted: Arc::new(mixins::declared(
@@ -250,11 +254,13 @@ impl Flowing {
         let left = launch.spec.envs.iter();
         for role in left.filter(|one| one.local && envs.get(&one.name).is_none()) {
             let placed = epic.places(epic.canonical(), role, None, flow_env.as_ref());
-            if let Ok(Some(view)) = placed
-                && Arc::ptr_eq(&view.place, &up.workspace)
-            {
+            if let Ok(Some(view)) = placed {
                 lock(&epic.held).hands(&role.name, &view.place.driver);
-                here.get_or_insert((view, true));
+                if Arc::ptr_eq(&view.place, &up.workspace) {
+                    here.get_or_insert((view, true));
+                } else {
+                    roots.push((view, true));
+                }
             }
         }
         roots.push(here.unwrap_or_else(|| {
