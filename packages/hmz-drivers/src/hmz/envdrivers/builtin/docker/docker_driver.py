@@ -39,9 +39,9 @@ counted and swept.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import hashlib
 import json
+import logging
 import math
 import os
 import re
@@ -66,12 +66,12 @@ from hmz.envdrivers import (
     hints,
     sharing,
 )
+from hmz.envdrivers._leaving import LeftUpError
 from hmz.envdrivers._owner import owner
-from hmz.envdrivers._threads import on_thread, to_its_end
+from hmz.envdrivers._threads import over, to_its_end
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping, Sequence
-    from threading import Event
+    from collections.abc import Mapping, Sequence
 
     from hmz.coganchor.machines import Docker
     from hmz.coganchor.transport import Endpoint
@@ -85,6 +85,8 @@ __all__ = [
     "DockerDriver",
     "has_of",
 ]
+
+_log = logging.getLogger(__name__)
 
 #: The driver's id, which its lock files are named by.
 DRIVER = "docker"
@@ -113,8 +115,14 @@ _ASKING = 60.0
 #: How long a runtime is given to answer, all told, when it is checked.
 _CHECKING = 30.0
 
+#: Marks a container that only asks which GPUs answer: none of those the runtime hands out.
+_PROBE = "humanize.probe"
+
 #: A container as docker names one, by its name or its id.
 _CONTAINER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
+
+#: What a daemon says of a container it has not got.
+_MISSING = re.compile(r"no such (container|object)", re.IGNORECASE)
 
 #: Who a command in a container runs as: the numeric `UID[:GID]` docker's `-u` takes.
 _EXEC_USER = re.compile(r"[0-9]+(?::[0-9]+)?\Z")
@@ -521,9 +529,11 @@ def _running(endpoint: Endpoint, container: str, where: str) -> None:
         has it stopped.
       EnvConnectionError: If the daemon could not be asked, or did not answer in time.
     """
+    from hmz.coganchor.machines import asking
+
     _info(endpoint, where)
     try:
-        said = subprocess.run(
+        said = asking.run(
             endpoint.docker(
                 "inspect",
                 "--type",
@@ -532,13 +542,9 @@ def _running(endpoint: Endpoint, container: str, where: str) -> None:
                 "{{.State.Running}}",
                 container,
             ),
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=_ASKING,
-            check=False,
+            _ASKING,
         )
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except OSError as error:
         raise EnvConnectionError(f"could not connect to {where}: {error}") from error
     if said.returncode != 0 or said.stdout.strip() != "true":
         why = said.stderr.strip() or "it is not running"
@@ -547,31 +553,19 @@ def _running(endpoint: Endpoint, container: str, where: str) -> None:
         )
 
 
-@contextlib.contextmanager
-def _unanswered(endpoint: Endpoint, name: str) -> Generator[None]:
-    """Takes back what a daemon made after all, once asking it to was given up on.
-
-    A daemon that is slow rather than gone -- one busy taking down a large container, say --
-    may still make the container it was asked for after the `docker` asking was given up on.
-    Nothing that takes an environment down then knows of it: no id came back for it, and a
-    container left made and never started is not among the running ones a sweep finds. So it
-    is looked for by its exact name, and removed where it is this process's.
-    """
-    try:
-        yield
-    except TimeoutError:
-        _removed(endpoint, name, mine=True)
-        raise
-
-
-def _removed(endpoint: Endpoint, name: str, *, mine: bool) -> None:
+def _removed(endpoint: Endpoint, name: str, *, mine: bool) -> str | None:
     """Removes the container of exactly this name, where it is this user's from this host.
 
     Args:
       endpoint: Its daemon.
       name: Its name.
       mine: Whether it must also have been brought up by this very process.
+
+    Returns:
+      None where none such is up, or why one may still be.
     """
+    from hmz.coganchor.machines import asking
+
     try:
         said = subprocess.run(
             endpoint.docker("inspect", "--type", "container", name),
@@ -581,12 +575,13 @@ def _removed(endpoint: Endpoint, name: str, *, mine: bool) -> None:
             timeout=_ASKING,
             check=False,
         )
-        found = cast(
-            "list[dict[str, Any]]",
-            json.loads(said.stdout or "[]") if said.returncode == 0 else [],
-        )
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return  # still not answering: what it makes later is past finding from here
+        if said.returncode:
+            told = said.stderr.strip() or f"docker exited {said.returncode}"
+            return None if _MISSING.search(told) else told
+        found = cast("list[dict[str, Any]]", json.loads(said.stdout or "[]"))
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        return str(error)
+    why = None
     for one in found:
         spec = cast("dict[str, Any]", one.get("Config") or {})
         named = str(one.get("Name") or "").removeprefix("/")
@@ -596,17 +591,12 @@ def _removed(endpoint: Endpoint, name: str, *, mine: bool) -> None:
             continue  # somebody else's of the same name, which is not this one's to remove
         if mine and labels.get(sharing.PID) != _opener():
             continue
-        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run(
-                endpoint.docker("rm", "--force", made),
-                capture_output=True,
-                stdin=subprocess.DEVNULL,
-                timeout=_ASKING,
-                check=False,
-                # In a session of its own: an interrupt typed at a terminal the process
-                # opening environments runs in must not end the cleanup it is doing.
-                start_new_session=True,
-            )
+        # In a session of its own: an interrupt typed at a terminal the process opening
+        # environments runs in must not end the cleanup it is doing.
+        why = asking.removed(
+            endpoint.docker("rm", "--force", made), _ASKING, start_new_session=True
+        )
+    return why
 
 
 def _opener() -> str:
@@ -652,6 +642,8 @@ class DockerDriver:
         self._open: dict[str, Sandbox] = {}
         #: The containers this process brought up, by handle: what takes each down.
         self._made: dict[str, Docker] = {}
+        #: Those it took down since, by handle: there is nothing to ask of one again.
+        self._closed: set[str] = set()
         #: Held while a container is opened, by the name it is asked for under.
         self._opening: dict[str, asyncio.Lock] = {}
 
@@ -674,7 +666,7 @@ class DockerDriver:
         workdir = _workdir(req.workdir, endpoint)
         if config.container:
             name = config.container
-            await asyncio.to_thread(_running, endpoint, name, where)
+            await to_its_end(asyncio.to_thread(_running, endpoint, name, where))
             # One of its own in a container others work in too, which may hold this
             # machine's own directory at the same path: mirrored apart, here.
             box = Sandbox(
@@ -703,6 +695,8 @@ class DockerDriver:
         """
         provider = config.name or LOCAL
         name = _called(provider, req.role, config.name_prefix, req.name)
+        # Asked again under a name it closed, what comes up is another of that name.
+        self._closed.discard(_handle(endpoint, name))
         async with sharing.held_async(DRIVER, provider):
             starting = asyncio.ensure_future(
                 asyncio.to_thread(
@@ -711,10 +705,18 @@ class DockerDriver:
             )
             try:
                 docker, share = await asyncio.shield(starting)
-            except asyncio.CancelledError:
-                with contextlib.suppress(Exception):
-                    late, _ = await starting
-                    await asyncio.to_thread(late.stop)
+            except asyncio.CancelledError as error:
+                await over(starting)
+                failed = starting.exception()
+                if isinstance(failed, LeftUpError):
+                    raise LeftUpError(failed.box, str(failed), error) from None
+                if failed is None:
+                    late, _ = starting.result()
+                    why = await asyncio.to_thread(late.stop)
+                    if why is not None:
+                        box = _left(endpoint, name, config, workdir)
+                        self._made[box.handle] = late
+                        raise LeftUpError(box, why, error) from None
                 raise
         handle = _handle(endpoint, name)
         self._made[handle] = docker
@@ -736,7 +738,11 @@ class DockerDriver:
         )
 
     async def close(self, sandbox: Sandbox) -> None:
-        """Takes a container it started down, leaving the workdir; leaves a named one be."""
+        """Takes a container it started down, leaving the workdir; leaves a named one be.
+
+        Raises:
+          EnvConnectionError: If it may still be up. It may be closed again.
+        """
         for name, one in list(self._open.items()):
             if one.handle == sandbox.handle:
                 del self._open[name]
@@ -745,7 +751,13 @@ class DockerDriver:
             return
         docker = self._made.pop(sandbox.handle, None)
         if docker is not None:
-            await to_its_end(asyncio.to_thread(docker.stop))
+            why = await to_its_end(asyncio.to_thread(docker.stop))
+            if why is not None:
+                self._made.setdefault(sandbox.handle, docker)
+                raise EnvConnectionError(f"{sandbox.handle} may still be up: {why}")
+            self._closed.add(sandbox.handle)
+            return
+        if sandbox.handle in self._closed:
             return
         # Brought up by another process of this driver's: found by its name, and removed
         # where it is this user's, from this host.
@@ -757,7 +769,9 @@ class DockerDriver:
             name = said["name"]
         except (ValueError, KeyError, TypeError):
             return
-        await to_its_end(asyncio.to_thread(_removed, endpoint, name, mine=False))
+        why = await to_its_end(asyncio.to_thread(_removed, endpoint, name, mine=False))
+        if why is not None:
+            raise EnvConnectionError(f"{sandbox.handle} may still be up: {why}")
 
     async def sweep(self, config: DockerConfig) -> None:
         """Takes down the containers on a runtime whose run's process is gone.
@@ -772,8 +786,8 @@ class DockerDriver:
         endpoint = _endpoint(config)
         provider = config.name or LOCAL
         async with sharing.held_async(DRIVER, provider):
-            await on_thread(
-                lambda given_up: _swept(endpoint, _spelled(config), provider, given_up)
+            await to_its_end(
+                asyncio.to_thread(_swept, endpoint, _spelled(config), provider)
             )
 
     async def check(self, config: DockerConfig) -> Check:
@@ -786,9 +800,7 @@ class DockerDriver:
         whether that container is running.
         """
         try:
-            return await on_thread(
-                lambda given_up: _checked(config, _CHECKING, given_up)
-            )
+            return await to_its_end(asyncio.to_thread(_checked, config, _CHECKING))
         except (ValueError, OSError, RuntimeError) as error:
             return Check(ok=False, message=str(error))
 
@@ -807,8 +819,10 @@ def _brought_up(
       ResourceUnmet: If the runtime has not got what the role asks left.
       EnvUnavailable: If the container cannot be started there.
       EnvConnectionError: If the daemon cannot be asked, or does not answer in time.
+      LeftUpError: If any of those, and the container may be up all the same.
     """
     from hmz.coganchor import machines
+    from hmz.coganchor.machines import asking
 
     where = _spelled(config)
     info = _info(endpoint, where)
@@ -817,7 +831,7 @@ def _brought_up(
         if sharing.stale(one):
             # A dead run's, even where nothing swept the runtime: it holds nothing.
             _taken_down(endpoint, one.name)
-        else:
+        elif _PROBE not in one.labels:
             held.append(one)
     image = req.image or config.image or IMAGE
     asked = sharing.Asked(req.cpu_count, req.memory, req.gpu_count, req.gpu_memory)
@@ -827,6 +841,7 @@ def _brought_up(
             image,
             cast("list[Any]", info.get("DiscoveredDevices") or []),
             seconds=_ASKING,
+            labels=_probing(provider),
         )
         if asked.gpus
         else None
@@ -850,46 +865,83 @@ def _brought_up(
         run_args=(*(TRACING if "ptrace" in req.needs else ()), *config.run_args),
         labels=sharing.labels(provider, req.role, share, req.labels),
     ).create()
+    asking.goes_on()
     try:
-        with _unanswered(endpoint, name):
-            docker.start()
-    except TimeoutError as error:
-        raise EnvConnectionError(f"could not connect to {where}: {error}") from error
-    except FileNotFoundError as error:
-        raise EnvUnavailable(
-            f"{where} has no {error.filename or 'docker'} to run a "
-            f"container: {error.strerror or error}"
-        ) from error
-    except (RuntimeError, ValueError) as error:
-        raise EnvUnavailable(f"{where}: {error}") from error
-    except OSError as error:
-        raise EnvConnectionError(f"{where}: {error}") from error
+        docker.start()
+    except Exception as error:
+        why = docker.stop()
+        if isinstance(error, TimeoutError):
+            # A daemon that is slow rather than gone -- one busy taking down a large
+            # container, say -- may still make the container it was asked for after the
+            # `docker` asking was given up on, whose id came back to nobody.
+            why = _removed(endpoint, name, mine=True) or why
+        told = _worded(error, where)
+        if why is not None:
+            box = _left(endpoint, name, config, workdir)
+            raise LeftUpError(box, why, told) from error
+        if told is error:
+            raise
+        raise told from error
     return docker, share
 
 
-def _swept(endpoint: Endpoint, where: str, provider: str, given_up: Event) -> None:
+def _worded(error: Exception, where: str) -> Exception:
+    """What a container that did not start is told of as."""
+    match error:
+        case TimeoutError():
+            return EnvConnectionError(f"could not connect to {where}: {error}")
+        case FileNotFoundError():
+            return EnvUnavailable(
+                f"{where} has no {error.filename or 'docker'} to run a "
+                f"container: {error.strerror or error}"
+            )
+        case RuntimeError() | ValueError():
+            return EnvUnavailable(f"{where}: {error}")
+        case OSError():
+            return EnvConnectionError(f"{where}: {error}")
+        case _:
+            return error
+
+
+def _left(
+    endpoint: Endpoint, name: str, config: DockerConfig, workdir: PurePosixPath
+) -> Sandbox:
+    """A container that may be up though nobody was answered it, for `close` to take."""
+    return Sandbox(
+        handle=_handle(endpoint, name),
+        target=_target(name, endpoint, config),
+        workdir=str(workdir),
+    )
+
+
+def _probing(provider: str) -> dict[str, str]:
+    """The labels of a container asking which GPUs answer, by which a sweep finds it."""
+    nothing = sharing.Share(None, None)
+    return {**sharing.labels(provider, "", nothing), _PROBE: "gpus"}
+
+
+def _swept(endpoint: Endpoint, where: str, provider: str) -> None:
     """Removes every container of the runtime a process that is gone left."""
+    from hmz.coganchor.machines import asking
+
     _info(endpoint, where)
     for one in _held(endpoint, where, provider):
-        if given_up.is_set():
-            return
+        asking.goes_on()
         if sharing.stale(one):
             _taken_down(endpoint, one.name)
 
 
 def _taken_down(endpoint: Endpoint, name: str) -> None:
-    """Removes a container a dead run left."""
-    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-        subprocess.run(
-            endpoint.docker("rm", "--force", name),
-            capture_output=True,
-            stdin=subprocess.DEVNULL,
-            timeout=_ASKING,
-            check=False,
-            # In a session of its own: an interrupt typed at a terminal the process opening
-            # environments runs in must not end the cleanup it is doing.
-            start_new_session=True,
-        )
+    """Removes a container a dead run left; one that stays is the next sweep's."""
+    from hmz.coganchor.machines import asking
+
+    # In a session of its own: an interrupt typed at a terminal the process opening
+    # environments runs in must not end the cleanup it is doing.
+    why = asking.removed(
+        endpoint.docker("rm", "--force", name), _ASKING, start_new_session=True
+    )
+    if why is not None:
+        _log.warning("%s, which a dead run left, may still be up: %s", name, why)
 
 
 # ------------------------------------------------------------------------------- checking
@@ -901,19 +953,22 @@ def _asked(argv: list[str], seconds: float) -> tuple[int, str, str]:
     In a session of its own, so that an `ssh` to a daemon's host wanting a password has no
     terminal to ask on, and told never to ask a program instead, so that it fails rather
     than waits on nobody.
+
+    Raises:
+      GivenUpError: If whoever checks gave it up.
     """
+    from hmz.coganchor.machines import asking
+
     try:
-        said = subprocess.run(
+        said = asking.run(
             argv,
-            capture_output=True,
-            text=True,
-            timeout=seconds,
-            stdin=subprocess.DEVNULL,
+            seconds,
             start_new_session=True,
             env={**os.environ, "SSH_ASKPASS_REQUIRE": "never"},
-            check=False,
         )
-    except subprocess.TimeoutExpired:
+    except asking.GivenUpError:
+        raise
+    except TimeoutError:
         return 124, "", f"it did not answer within {seconds:g}s"
     except OSError as error:
         return 127, "", str(error)
@@ -926,11 +981,12 @@ def _last(said: str, status: int) -> str:
     return lines[-1].strip() if lines else f"exit status {status}"
 
 
-def _checked(config: DockerConfig, seconds: float, given_up: Event) -> Check:
+def _checked(config: DockerConfig, seconds: float) -> Check:
     """A daemon, asked `docker info`, and held up against what the runtime says.
 
     Raises:
       ValueError: If the daemon cannot be reached as the runtime is written.
+      GivenUpError: If whoever checks gave it up.
     """
     from hmz.coganchor import machines
     from hmz.coganchor.machines import store
@@ -968,7 +1024,7 @@ def _checked(config: DockerConfig, seconds: float, given_up: Event) -> Check:
             devices,
             seconds=left,
             fresh=True,
-            given_up=given_up,
+            labels=_probing(config.name or LOCAL),
         )
         if gpus
         else None

@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pydantic
 
+from hmz.coganchor.machines import asking as questions
 from hmz.envdrivers import (
     CanAddress,
     CanDeclareUnfenced,
@@ -47,6 +48,7 @@ from hmz.envdrivers import (
     OpenRequest,
     Sandbox,
 )
+from hmz.envdrivers._leaving import LeftUpError
 from hmz.envdrivers._threads import to_its_end
 from hmz.envdrivers.bridge import BRIDGED, target
 from hmz.flows import EnvError, EnvUnavailable
@@ -104,8 +106,9 @@ class Host:
         #: Whether a declaration made as a coroutine has been told of in the log.
         self._told = False
         self._loop: asyncio.AbstractEventLoop | None = None
-        #: Every call being carried out, on the host's loop.
-        self._carrying: set[asyncio.Task[Any]] = set()
+        #: Every call being carried out, on the host's loop, and what gives up the questions
+        #: its driver asks.
+        self._carrying: dict[asyncio.Task[Any], threading.Event] = {}
         #: The outcome of every call asked and not yet answered, by the loop it was asked of:
         #: what a loop let go of before it carried a call out answers that call.
         self._pending: dict[
@@ -221,7 +224,7 @@ class Host:
         self._lock = threading.Lock()
         self._made, self._loop = None, None
         self._kept = Kept()
-        self._carrying = set()
+        self._carrying = {}
         self._pending = {}
 
     def stop(self) -> None:
@@ -232,7 +235,8 @@ class Host:
             return
 
         def stopping() -> None:
-            for task in list(self._carrying):
+            for task, gives_up in list(self._carrying.items()):
+                gives_up.set()
                 task.cancel()
             loop.stop()
 
@@ -289,7 +293,6 @@ class Host:
           EnvError: The flow API's error the driver raised, an `EnvError` saying what else it
             raised, or `EnvUnavailable` for a driver that cannot be loaded.
           ResourceUnmet: Likewise.
-          StillUpError: What a call that was cancelled did could not be undone.
         """
         driver, loop = await asyncio.to_thread(self._held)
         outcome: concurrent.futures.Future[T] = concurrent.futures.Future()
@@ -297,13 +300,14 @@ class Host:
         # a caller that gave the call up leaves no future with an error nobody reads.
         outcome.set_running_or_notify_cancel()
         started: list[asyncio.Task[T]] = []
+        gives_up = threading.Event()
         with self._lock:
             held = self._pending.setdefault(loop, set())
             held.add(outcome)
         outcome.add_done_callback(held.discard)
 
         def landed(task: asyncio.Task[T]) -> None:
-            self._carrying.discard(task)
+            self._carrying.pop(task, None)
             if task.cancelled():
                 _settled(
                     outcome,
@@ -318,7 +322,8 @@ class Host:
 
         async def carried() -> T:
             try:
-                return await asking(driver)
+                with questions.until(gives_up):
+                    return await asking(driver)
             except (SystemExit, KeyboardInterrupt) as why:
                 # Either would end the loop, and every call of the driver with it.
                 raise failed(why) from why
@@ -326,7 +331,7 @@ class Host:
         def start() -> None:
             task = loop.create_task(carried())
             started.append(task)
-            self._carrying.add(task)
+            self._carrying[task] = gives_up
             task.add_done_callback(landed)
 
         try:
@@ -338,6 +343,7 @@ class Host:
         except asyncio.CancelledError:
 
             async def stopping() -> None:
+                gives_up.set()
                 started[0].cancel()
                 await asyncio.wait(started)
                 if given_up is not None:
@@ -369,11 +375,7 @@ class Host:
             await asyncio.shield(asyncio.wrap_future(over))
 
     async def gives_back(self, handle: str) -> None:
-        """Takes a sandbox `open` answered down, unless another `open` answered it too.
-
-        Raises:
-          StillUpError: The driver did not take it down.
-        """
+        """Takes a sandbox `open` answered down, unless another `open` answered it too."""
         await self._on_loop(self._loop, self._kept.gives_back(handle))
 
     async def closes_all(self) -> None:
@@ -441,7 +443,14 @@ class Host:
 
         async def opening(driver: EnvDriver[Any]) -> Sandbox:
             read = await _read(driver, config)
-            box = cast("object", await driver.open(read, req))
+            try:
+                box = cast("object", await driver.open(read, req))
+            except LeftUpError as left:
+                # Whoever asked is told only what ended it, so nobody else will close it.
+                self._kept.keeps(driver, left.box)
+                up.append(left.box.handle)
+                await to_its_end(given_up())
+                raise left.error from left
             if not isinstance(box, Sandbox):
                 raise EnvError(f"open answered {type(box).__name__}, not a Sandbox")
             self._kept.keeps(driver, box)

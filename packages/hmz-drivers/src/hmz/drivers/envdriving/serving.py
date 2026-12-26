@@ -25,7 +25,7 @@ from .asking import (
     Opening,
     read,
 )
-from .failing import StillUpError, fault
+from .failing import fault
 from .hosting import Host
 from .installing import Installing, in_thread
 
@@ -178,16 +178,13 @@ class Env:
         if work.cancelled():
             return Fault.cancelled()
         error = cast("Exception | None", work.exception())
-        if not call.cancelled or isinstance(error, StillUpError):
-            return error  # Cancelled would say that what is still up is down.
+        if not call.cancelled:
+            return error
         if error is None:
             if call.method != "env.open":
                 return None
             # The cancel was read as the sandbox came up.
-            try:
-                await self._host.gives_back(work.result()["handle"])
-            except StillUpError as why:
-                return why
+            await self._host.gives_back(work.result()["handle"])
         return Fault.cancelled()
 
     # --- the methods

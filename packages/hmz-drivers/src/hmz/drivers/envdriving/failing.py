@@ -10,7 +10,7 @@ from hmz.flows import (
 )
 from hmz.flows.wire import CONFLICT, Fault
 
-__all__ = ["StillUpError", "failed", "fault", "worded"]
+__all__ = ["failed", "fault", "worded"]
 
 #: The kinds the contract knows, each with its code.
 _KINDS: dict[type[BaseException], int] = {
@@ -19,14 +19,6 @@ _KINDS: dict[type[BaseException], int] = {
     ResourceUnmet: CONFLICT,
     EnvError: 502,
 }
-
-
-class StillUpError(Exception):
-    """A sandbox nobody is told of could not be taken down."""
-
-    def __init__(self, handle: str, why: BaseException) -> None:
-        super().__init__(f"the sandbox {handle} is still up: {fault(why).message}")
-        self.why = why
 
 
 def _text(error: BaseException) -> str:
@@ -44,15 +36,11 @@ def worded(error: BaseException) -> str:
 
 def failed(error: BaseException) -> BaseException:
     """What a caller is raised for an exception out of a driver."""
-    told = isinstance(error, (*_KINDS, StillUpError))
-    return error if told else EnvError(worded(error))
+    return error if isinstance(error, tuple(_KINDS)) else EnvError(worded(error))
 
 
 def fault(error: BaseException) -> Fault:
     """What a call that raised this is answered with: the nearest kind it is of."""
-    if isinstance(error, StillUpError):
-        why = fault(error.why)
-        return Fault(why.code, why.kind, str(error))
     for kind in type(error).__mro__:
         if kind in _KINDS:
             text = _text(error) or type(error).__name__

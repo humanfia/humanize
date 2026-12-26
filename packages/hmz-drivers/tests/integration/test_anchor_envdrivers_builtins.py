@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import shutil
 import signal
 import socket
 import subprocess
@@ -16,7 +17,7 @@ import sys
 import threading
 import tomllib
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
@@ -66,7 +67,10 @@ if stuck and args[0] == "run" and "nvidia-smi" in args:
     at = kept / (name + ".json")
     time.sleep(0.1)
     whole = pathlib.Path(f"{{os.environ['FAKE_HELD']}}.{{name}}")
-    said = {{"Id": name, "Name": "/" + name, "Config": {{"Labels": {{}}}}}}
+    labels = dict(
+        said.split("=", 1) for flag, said in zip(args, args[1:]) if flag == "--label"
+    )
+    said = {{"Id": name, "Name": "/" + name, "Config": {{"Labels": labels}}}}
     whole.write_text(json.dumps(said))
     whole.rename(at)
     while at.exists():
@@ -79,6 +83,87 @@ if args[:2] == ["run", "--detach"] or args[0] == "rm":
         time.sleep(0.01)
 os.execv({real!r}, ["docker", *sys.argv[1:]])
 """
+
+
+#: Goes before a stand-in: it refuses, or never ends, what a test has it.
+BETWEEN = """#!{python}
+import os, pathlib, sys, time
+at = pathlib.Path({at!r})
+said = " ".join([{tool!r}, *sys.argv[1:]])
+def told(what):
+    try:
+        return any(one in said for one in (at / what).read_text().splitlines())
+    except OSError:
+        return False
+if told("refused"):
+    sys.exit("the daemon is busy")
+if told("stuck"):
+    with (at / "pids").open("a") as pids:
+        print(os.getpid(), file=pids)
+    while True:
+        time.sleep(0.05)
+os.execv({real!r}, [{tool!r}, *sys.argv[1:]])
+"""
+
+
+class Between:
+    """What stands before a platform's commands, and may keep each from it."""
+
+    def __init__(self, at: Path) -> None:
+        self.at = at
+
+    def refuses(self, said: str) -> None:
+        """Has each command holding these words fail, until :meth:`relents`."""
+        (self.at / "refused").write_text(f"{said}\n")
+
+    def relents(self) -> None:
+        (self.at / "refused").unlink()
+
+    def sticks(self, said: str) -> None:
+        """Has each command holding these words never end."""
+        (self.at / "stuck").write_text(f"{said}\n")
+
+    def pids(self) -> list[int]:
+        """The commands that never end."""
+        held = self.at / "pids"
+        return [int(one) for one in held.read_text().split()] if held.exists() else []
+
+
+type Stands = Callable[..., Between]
+
+
+@pytest.fixture
+def stands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Stands]:
+    """Puts a :class:`Between` before the commands `PATH` names now."""
+    made = Between(tmp_path / "between")
+
+    def puts(*tools: str) -> Between:
+        made.at.mkdir()
+        for tool in tools:
+            real = shutil.which(tool)
+            assert real is not None
+            assert Path(real).is_relative_to(tmp_path)
+            (made.at / tool).write_text(
+                BETWEEN.format(
+                    python=sys.executable, at=str(made.at), tool=tool, real=real
+                )
+            )
+            (made.at / tool).chmod(0o755)
+        monkeypatch.setenv("PATH", f"{made.at}{os.pathsep}{os.environ['PATH']}")
+        return made
+
+    yield puts
+    for pid in made.pids():
+        if _lives(pid):
+            os.kill(pid, signal.SIGKILL)
+
+
+def _lives(pid: int) -> bool:
+    try:
+        said = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return False
+    return said.rpartition(")")[2].split()[0] != "Z"
 
 
 class Daemon:
@@ -112,6 +197,15 @@ class Daemon:
 
     def names(self) -> list[str]:
         return self.fakes.containers()
+
+    def lists_gpus(self, many: int) -> None:
+        """Has it list GPUs by name, whose every `nvidia-smi` never ends."""
+        listed = [
+            {"Source": "cdi", "ID": f"nvidia.com/gpu={one}"} for one in range(many)
+        ]
+        said = {"ServerVersion": "27.0", "NCPU": 8, "MemTotal": 16 << 30}
+        self.fakes.answer("info", json.dumps({**said, "DiscoveredDevices": listed}))
+        Path(f"{self.hold}.stuck").touch()
 
     def labels(self, name: str) -> dict[str, str]:
         said = json.loads((self.fakes.kept / f"{name}.json").read_text())
@@ -495,10 +589,7 @@ def test_a_check_given_up_leaves_no_container_on_a_gpu(
     daemon: Daemon, starts: Starts, ends: str
 ) -> None:
     """REQ-ENVDRV-012."""
-    listed = [{"Source": "cdi", "ID": f"nvidia.com/gpu={one}"} for one in range(2)]
-    said = {"ServerVersion": "27.0", "NCPU": 8, "MemTotal": 16 << 30}
-    daemon.fakes.answer("info", json.dumps({**said, "DiscoveredDevices": listed}))
-    Path(f"{daemon.hold}.stuck").touch()
+    daemon.lists_gpus(2)
     with starts("docker") as owner:
         checking = owner.asks("env.check", config={"name": "m"})
         until(lambda: len(daemon.names()) == 2)
@@ -547,6 +638,269 @@ def test_a_sweep_given_up_is_over_before_it_is_answered(
         else:
             assert owner.process.wait(30) == 0
         assert opening.answer()["target"].startswith("docker://humanize-m-box-")
+
+
+@pytest.mark.parametrize("ends", ["cancel", "end of input"])
+def test_an_open_given_up_as_it_asks_after_gpus_leaves_no_container(
+    tmp_path: Path, daemon: Daemon, starts: Starts, ends: str
+) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
+    daemon.lists_gpus(2)
+    asked = request(workdir=_work(tmp_path), gpu_count=1)
+    with starts("docker") as owner:
+        opening = owner.asks("env.open", config={"name": "m"}, request=asked)
+        until(lambda: len(daemon.names()) == 2)
+        if ends == "cancel":
+            opening.cancel()
+            assert opening.refusal(10).kind == "Cancelled"
+        else:
+            owner.ends_input()
+            assert owner.process.wait(10) == 0
+        assert daemon.names() == []
+    # Nor was one started for whoever gave it up.
+    assert "run" not in Path(f"{daemon.hold}.seen").read_text()
+
+
+@pytest.mark.parametrize("method", ["env.check", "env.open"])
+def test_what_asks_after_gpus_is_swept_once_its_owner_is_gone(
+    tmp_path: Path, daemon: Daemon, starts: Starts, dead: int, method: str
+) -> None:
+    """REQ-ENVDRV-014, REQ-ENVDRV-015."""
+    daemon.lists_gpus(2)
+    machine = {"name": "m"}
+    asked = {"request": request(workdir=_work(tmp_path), gpu_count=1)}
+    first = starts("docker", pid=dead)
+    first.asks(method, config=machine, **(asked if method == "env.open" else {}))
+    until(lambda: len(daemon.names()) == 2)
+    marks = daemon.labels(daemon.names()[0])
+    assert marks["humanize.pid"] == str(dead)
+    first.kill()
+
+    with starts("docker") as other:
+        assert other.call("env.sweep", config={"name": "other"}) == {}
+        assert len(daemon.names()) == 2
+        assert other.call("env.sweep", config=machine) == {}
+        assert daemon.names() == []
+
+
+def test_what_asks_after_gpus_is_no_container_of_the_machines(
+    tmp_path: Path, daemon: Daemon, starts: Starts, living: int
+) -> None:
+    """REQ-ENVDRV-016."""
+    daemon.lists_gpus(1)
+    machine = {"name": "m", "max_containers": 1}
+    asking = starts("docker", pid=living)
+    asking.asks("env.check", config=machine)
+    until(lambda: len(daemon.names()) == 1)
+    with starts("docker") as owner:
+        asked = request(workdir=_work(tmp_path))
+        box = owner.call("env.open", config=machine, request=asked)
+        assert box["target"].startswith("docker://humanize-m-box-")
+
+
+# ---------------------------------------- what a platform refuses, or never answers
+
+
+class Platform:
+    """One of the platforms, with what stands before its commands."""
+
+    #: The commands of each, and the words that take one of its sandboxes down.
+    TOOLS: ClassVar = {
+        "docker": (("docker",), "rm --force"),
+        "swarm": (("docker",), "service rm"),
+        "slurm": (("scancel", "squeue", "sinfo"), "scancel"),
+        "apple-container": (("container",), "delete --force"),
+    }
+
+    def __init__(
+        self,
+        id_: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        stands: Stands,
+    ) -> None:
+        self._held: Path | None = None
+        self.id = id_
+        if id_ == "docker":
+            daemon = Daemon(tmp_path, monkeypatch)
+            self.fakes, self._names, self._held = (
+                daemon.fakes,
+                daemon.names,
+                daemon.hold,
+            )
+        elif id_ == "swarm":
+            self.fakes = doubles.swarm(tmp_path, monkeypatch)
+            self._names = self.fakes.services
+        elif id_ == "slurm":
+            self.fakes = doubles.slurm(tmp_path, monkeypatch)
+            self._names = self._jobs
+            self._pending = tmp_path / "fake-slurm" / "pending"
+        else:
+            mac = Mac(tmp_path, monkeypatch)
+            self.fakes, self._names, self._held = mac.fakes, mac.names, mac.hold
+        tools, self.removing = self.TOOLS[id_]
+        self._squeue = shutil.which("squeue")
+        self.between = stands(*tools)
+
+    def _jobs(self) -> list[str]:
+        assert self._squeue is not None
+        said = subprocess.run(
+            [self._squeue], capture_output=True, text=True, check=True
+        )
+        return [one.partition("|")[0] for one in said.stdout.splitlines()]
+
+    def names(self) -> list[str]:
+        """The sandboxes that are up."""
+        return self._names()
+
+    def holds(self) -> None:
+        """Has what is opened from here on wait to be up."""
+        if self._held is not None:
+            self._held.touch()
+        elif self.id == "swarm":
+            self.fakes.hold()
+        else:
+            self._pending.touch()
+
+    def is_opening(self) -> bool:
+        """Whether one is waiting so."""
+        if self._held is not None:
+            return Path(f"{self._held}.seen").exists()
+        return self.names() != []
+
+    def lets_go(self) -> None:
+        if self._held is not None:
+            self._held.unlink()
+
+
+@pytest.fixture(params=list(Platform.TOOLS))
+def platform(
+    request: pytest.FixtureRequest,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stands: Stands,
+) -> Platform:
+    return Platform(request.param, tmp_path, monkeypatch, stands)
+
+
+def test_a_sandbox_that_is_not_removed_is_told_of_and_closed_again(
+    tmp_path: Path, platform: Platform, starts: Starts
+) -> None:
+    """REQ-ENVDRV-020: `env.close` says that the machine may still be up."""
+    machine = {"name": "m"}
+    with starts(platform.id) as owner:
+        asked = request(workdir=_work(tmp_path))
+        box = owner.call("env.open", config=machine, request=asked)
+        (name,) = platform.names()
+        platform.between.refuses(platform.removing)
+
+        refused = owner.refused("env.close", sandbox=box)
+
+        assert refused.kind == "EnvConnectionError"
+        assert name in refused.message
+        assert "the daemon is busy" in refused.message
+        assert platform.names() == [name]
+        platform.between.relents()
+        assert owner.call("env.close", sandbox=box) == {}
+        until(lambda: platform.names() == [], 10)
+        # One that is gone already is closed.
+        assert owner.call("env.close", sandbox=box) == {}
+
+
+@pytest.mark.parametrize("ends", ["by itself", "end of input"])
+def test_a_sandbox_a_cancelled_open_could_not_remove_is_removed_later(
+    tmp_path: Path, platform: Platform, starts: Starts, ends: str
+) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
+    platform.holds()
+    platform.between.refuses(platform.removing)
+    with starts(platform.id) as owner:
+        opening = owner.asks(
+            "env.open", config={"name": "m"}, request=request(workdir=_work(tmp_path))
+        )
+        until(platform.is_opening)
+        opening.cancel()
+        platform.lets_go()
+
+        # What a cancelled call may be answered, and why it is not down is told the log.
+        assert opening.refusal().kind == "Cancelled"
+        (name,) = platform.names()
+        until(lambda: "is still up" in owner.log())
+        (told,) = [one for one in owner.log().splitlines() if "is still up" in one]
+        assert name in told
+        assert "the daemon is busy" in told
+        platform.between.relents()
+        if ends == "by itself":
+            until(lambda: platform.names() == [], 20)
+    until(lambda: platform.names() == [], 10)
+
+
+#: Every question of each platform's that a check or a sweep asks, by the words of it.
+QUESTIONS = [
+    ("docker", "env.check", "docker info"),
+    ("docker", "env.sweep", "docker info"),
+    ("docker", "env.sweep", "docker ps"),
+    ("swarm", "env.check", "docker info"),
+    ("swarm", "env.check", "docker node ls"),
+    ("swarm", "env.sweep", "docker service ls"),
+    ("slurm", "env.check", "sinfo --version"),
+    ("slurm", "env.check", "sinfo --noheader"),
+    ("slurm", "env.sweep", "squeue"),
+    ("apple-container", "env.check", "container system status"),
+    ("apple-container", "env.sweep", "container list"),
+]
+
+
+@pytest.mark.parametrize("ends", ["cancel", "end of input"])
+@pytest.mark.parametrize(
+    ("platform", "method", "question"), QUESTIONS, indirect=["platform"]
+)
+def test_a_question_that_is_not_answered_is_given_up_with_its_call(
+    platform: Platform, starts: Starts, method: str, question: str, ends: str
+) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
+    platform.between.sticks(question)
+    with starts(platform.id) as owner:
+        asking = owner.asks(method, config={"name": "m"})
+        until(lambda: platform.between.pids() != [])
+        if ends == "cancel":
+            asking.cancel()
+            assert asking.refusal(5).kind == "Cancelled"
+        else:
+            owner.ends_input()
+            assert owner.process.wait(10) == 0
+        (pid,) = platform.between.pids()
+        assert not _lives(pid)
+    # Nor was anything asked after it.
+    assert not any("run" in one for one in platform.fakes.calls("docker"))
+
+
+@pytest.mark.parametrize("ends", ["cancel", "end of input"])
+def test_an_open_given_up_at_a_question_is_over_with_it(
+    tmp_path: Path, platform: Platform, starts: Starts, ends: str
+) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
+    questions = {
+        "docker": "docker ps",
+        "swarm": "docker service ls",
+        "slurm": "squeue",
+        "apple-container": "container list",
+    }
+    platform.between.sticks(questions[platform.id])
+    with starts(platform.id) as owner:
+        opening = owner.asks(
+            "env.open", config={"name": "m"}, request=request(workdir=_work(tmp_path))
+        )
+        until(lambda: platform.between.pids() != [])
+        if ends == "cancel":
+            opening.cancel()
+            assert opening.refusal(5).kind == "Cancelled"
+        else:
+            owner.ends_input()
+            assert owner.process.wait(10) == 0
+        (pid,) = platform.between.pids()
+        assert not _lives(pid)
+    assert platform.names() == []
 
 
 # ------------------------------------------------------- a swarm, a cluster and a Mac

@@ -27,10 +27,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import logging
 import math
 import os
 import shutil
-import subprocess
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import Field, JsonValue, field_validator
@@ -47,7 +47,8 @@ from hmz.envdrivers import (
     hints,
     sharing,
 )
-from hmz.envdrivers._threads import to_its_end
+from hmz.envdrivers._leaving import LeftUpError
+from hmz.envdrivers._threads import over, to_its_end
 
 if TYPE_CHECKING:
     from hmz.coganchor.machines import AppleContainer
@@ -60,6 +61,8 @@ __all__ = [
     "AppleContainerDriver",
     "ContainerConfig",
 ]
+
+_log = logging.getLogger(__name__)
 
 #: The driver, as `-e` and `runtimes.<id>` name it.
 ID = "apple-container"
@@ -218,8 +221,10 @@ class AppleContainerDriver:
                     f"{where}: Apple's container was not found on this machine"
                 )
             try:
-                has = capacity(await asyncio.to_thread(status, _ASKING))
-                live = await asyncio.to_thread(_swept, provider, sweeping=False)
+                has = capacity(await to_its_end(asyncio.to_thread(status, _ASKING)))
+                live = await to_its_end(
+                    asyncio.to_thread(_swept, provider, sweeping=False)
+                )
             except OSError as error:
                 raise EnvConnectionError(
                     f"could not connect to {where}: {error}"
@@ -257,24 +262,25 @@ class AppleContainerDriver:
             except ValueError as error:
                 raise EnvUnavailable(f"{where}: {error}") from error
             starting = asyncio.ensure_future(asyncio.to_thread(container.start))
+            left = Sandbox(
+                handle=name,
+                target=Target.parse(f"{APPLE}://{name}").describe(),
+                workdir=workdir,
+            )
             try:
                 await asyncio.shield(starting)
-            except asyncio.CancelledError:
+            except asyncio.CancelledError as error:
                 # Given up on while it starts: it is taken down once it has, never left up
                 # for nobody.
-                with contextlib.suppress(Exception):
-                    await starting
-                await asyncio.to_thread(container.stop)
+                await over(starting)
+                await _undone(container, left, error)
                 raise
-            except FileNotFoundError as error:
-                raise EnvUnavailable(
-                    f"{where} has no {error.filename or CONTAINER} to run a "
-                    f"container: {error.strerror or error}"
-                ) from error
-            except (RuntimeError, ValueError) as error:
-                raise EnvUnavailable(f"{where}: {error}") from error
-            except OSError as error:
-                raise EnvConnectionError(f"{where}: {error}") from error
+            except Exception as error:
+                told = _worded(error, where)
+                await _undone(container, left, told)
+                if told is error:
+                    raise
+                raise told from error
         try:
             given = await asyncio.to_thread(_given, name, share)
             # Its resources left unsaid where nothing says them: what it has is then probed.
@@ -286,25 +292,35 @@ class AppleContainerDriver:
                     **({"resources": given} if given is not None else {}),
                 }
             )
-        except BaseException:
+        except BaseException as error:
             # Given up on once it is up: taken down, never left up for nobody.
-            await asyncio.to_thread(container.stop)
+            await _undone(container, left, error)
             raise
         return container, box
 
     # --- taking one down
 
     async def close(self, sandbox: Sandbox) -> None:
-        """Takes a container down, leaving the workdir it held as its turns left it."""
+        """Takes a container down, leaving the workdir it held as its turns left it.
+
+        Raises:
+          EnvConnectionError: If it may still be up. It may be closed again.
+        """
+        why = await self._closed(sandbox)
+        if why is not None:
+            raise EnvConnectionError(f"{sandbox.handle} may still be up: {why}")
+
+    async def _closed(self, sandbox: Sandbox) -> str | None:
+        """Takes a container down, and says why it may still be up where it may."""
         for key, (container, box) in list(self._up.items()):
             if box.handle == sandbox.handle:
                 del self._up[key]
                 self._bringing.pop(key, None)
-                await to_its_end(asyncio.to_thread(container.stop))
-                return
+                return await to_its_end(asyncio.to_thread(container.stop))
         if sandbox.handle.startswith(_PREFIX):
             # Another host's: by its name, which only this driver's containers are called.
-            await to_its_end(asyncio.to_thread(_deleted, sandbox.handle))
+            return await to_its_end(asyncio.to_thread(_deleted, sandbox.handle))
+        return None
 
     async def sweep(self, config: ContainerConfig) -> None:
         """Takes down every container a run on this runtime left when it died.
@@ -363,6 +379,37 @@ class AppleContainerDriver:
         return Check(ok=True, message=version, resources=has, details=details)
 
 
+async def _undone(
+    container: AppleContainer, box: Sandbox, error: BaseException
+) -> None:
+    """Takes down a container nobody is answered.
+
+    Raises:
+      LeftUpError: If it may still be up.
+    """
+    why = await asyncio.to_thread(container.stop)
+    if why is not None:
+        raise LeftUpError(box, why, error) from error
+
+
+def _worded(error: Exception, where: str) -> Exception:
+    """What a container that did not start is told of as."""
+    from hmz.coganchor.machines.apple_container import CONTAINER
+
+    match error:
+        case FileNotFoundError():
+            return EnvUnavailable(
+                f"{where} has no {error.filename or CONTAINER} to run a "
+                f"container: {error.strerror or error}"
+            )
+        case RuntimeError() | ValueError():
+            return EnvUnavailable(f"{where}: {error}")
+        case OSError():
+            return EnvConnectionError(f"{where}: {error}")
+        case _:
+            return error
+
+
 def _where(config: ContainerConfig) -> str:
     """The runtime, as `-e` names it and a message says it."""
     return f"{ID}@{config.name}" if config.name else ID
@@ -397,6 +444,7 @@ def _swept(provider: str, *, sweeping: bool) -> list[sharing.Allocation]:
     Raises:
       OSError: If the containers could not be listed.
     """
+    from hmz.coganchor.machines import asking
     from hmz.coganchor.machines.apple_container import allocations
 
     live: list[sharing.Allocation] = []
@@ -408,27 +456,28 @@ def _swept(provider: str, *, sweeping: bool) -> list[sharing.Allocation]:
             labels=dict(one.labels),
         )
         if sweeping and sharing.stale(held):
-            _deleted(one.name)
+            asking.goes_on()
+            why = _deleted(one.name)
+            if why is not None:
+                _log.warning(
+                    "%s, which a dead run left, may still be up: %s", one.name, why
+                )
         else:
             live.append(held)
     return live
 
 
-def _deleted(name: str) -> None:
-    """Takes a container down by its name, however long `container` takes to say it has."""
-    from hmz.coganchor.machines.apple_container import CONTAINER
+def _deleted(name: str) -> str | None:
+    """Takes a container down by its name.
 
-    with contextlib.suppress(subprocess.TimeoutExpired, OSError):
-        subprocess.run(
-            [CONTAINER, "delete", "--force", name],
-            capture_output=True,
-            stdin=subprocess.DEVNULL,
-            timeout=_ASKING,
-            check=False,
-            # In a session of its own: an interrupt typed at a terminal the process opening
-            # environments runs in must not end the cleanup it is doing.
-            start_new_session=True,
-        )
+    Returns:
+      None where it is down, or why it may still be up.
+    """
+    from hmz.coganchor.machines.apple_container import deleted
+
+    # In a session of its own: an interrupt typed at a terminal the process opening
+    # environments runs in must not end the cleanup it is doing.
+    return deleted(name, _ASKING, start_new_session=True)
 
 
 def _given(name: str, share: sharing.Share) -> Resources | None:

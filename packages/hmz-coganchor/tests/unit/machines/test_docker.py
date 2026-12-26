@@ -16,6 +16,7 @@ from hmz.coganchor.machines import (
     Docker,
     DockerConfig,
     allocations,
+    asking,
     gpus_listed,
     gpus_usable,
     info,
@@ -404,13 +405,18 @@ def test_containers_given_up_are_taken_down_and_their_answer_is_not_kept(
     began = time.monotonic()
     seconds = 1.0 if ends == "in time" else 60.0
 
-    assert gpus_usable(endpoint, "img", CDI, seconds=seconds, given_up=given_up) is None
+    with asking.until(given_up):
+        if ends == "in time":
+            assert gpus_usable(endpoint, "img", CDI, seconds=seconds) is None
+        else:
+            with pytest.raises(asking.GivenUpError):
+                gpus_usable(endpoint, "img", CDI, seconds=seconds)
 
     assert time.monotonic() - began < 20
     assert list(kept.iterdir()) == []
     # And whoever asks next is told what they say then.
     docker.write_text("#!/bin/sh\necho 0, GPU-a\n")
-    said = gpus_usable(endpoint, "img", CDI, given_up=threading.Event())
+    said = gpus_usable(endpoint, "img", CDI)
     assert said == (("0", "GPU-a"), ("1", "GPU-a"))
 
 
@@ -422,9 +428,32 @@ def test_a_gpu_that_answers_before_it_is_given_up_is_usable(
     docker.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
 
-    said = gpus_usable(endpoint_of(tmp_path), "img", [], given_up=threading.Event())
+    with asking.until(threading.Event()):
+        said = gpus_usable(endpoint_of(tmp_path), "img", [])
 
     assert said == (("0", "GPU-a"),)
+
+
+def test_nobody_waiting_no_gpu_is_asked_after(runs: Runs, tmp_path: Path) -> None:
+    given_up = threading.Event()
+    given_up.set()
+
+    with asking.until(given_up), pytest.raises(asking.GivenUpError):
+        gpus_usable(endpoint_of(tmp_path), "img", CDI, fresh=True)
+
+    assert runs.calls == []
+
+
+def test_what_asks_after_a_gpu_carries_the_labels_it_is_given(
+    runs: Runs, tmp_path: Path
+) -> None:
+    gpus_usable(
+        endpoint_of(tmp_path), "img", [], labels={"a": "b", "humanize": "x"}, fresh=True
+    )
+
+    assert runs.called("--label", "a=b")
+    assert runs.called("--label", f"humanize={os.getuid()}")
+    assert runs.called("--label", "humanize=x") == []
 
 
 def test_no_answer_is_not_kept(runs: Runs, tmp_path: Path) -> None:
@@ -726,10 +755,35 @@ def test_a_container_its_daemon_does_not_take_down_in_time_is_left_to_it(
     anchor = machine.start()
     runs.on("rm", timeout=True)
 
-    machine.stop()
+    why = machine.stop()
 
     assert runs.called("rm", "--force", "cid-4")
     assert not Path(anchor.shadow or "").parent.exists()
+    assert "did not answer" in (why or "")
+
+
+@pytest.mark.parametrize(
+    ("said", "is_up"),
+    [
+        ("Error: No such container: cid-5", False),
+        ("removal of container cid-5 is already in progress", True),
+        ("dial unix /var/run/docker.sock: connect: no such file or directory", True),
+    ],
+)
+def test_a_container_that_is_not_removed_is_told_of_and_removed_again(
+    runs: Runs, handshake: Handshake, tmp_path: Path, said: str, is_up: bool
+) -> None:
+    runs.on("run", then=cidfile("cid-5"))
+    machine = DockerConfig(workspace=str(tmp_path)).create()
+    machine.start()
+    runs.on("rm", status=1, err=said)
+
+    assert machine.stop() == (said if is_up else None)
+
+    runs.on("rm")
+    assert machine.stop() is None
+    assert machine.stop() is None
+    assert len(runs.called("rm", "--force", "cid-5")) == 1 + is_up
 
 
 def test_stopping_a_container_never_started_runs_nothing(runs: Runs) -> None:

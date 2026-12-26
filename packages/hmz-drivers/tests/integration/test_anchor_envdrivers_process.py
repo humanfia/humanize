@@ -11,6 +11,7 @@ import json
 import os
 import platform
 import random
+import signal
 import subprocess
 import sys
 import threading
@@ -700,16 +701,19 @@ def test_a_sandbox_that_closes_at_the_second_try_is_gone_once_the_cancel_is_answ
     ]
 
 
-def test_a_sandbox_still_up_after_a_cancel_is_told_of(toy: Toy) -> None:
+#: A driver whose sandboxes do not close before a test lets them.
+CLINGING = MODULE.replace(
+    '        log("close", sandbox.handle)\n',
+    '        log("close", sandbox.handle)\n'
+    "        if not os.path.exists(os.environ['TOY_LOG'] + '.lets'):\n"
+    "            raise GoneError('the wire is cut')\n",
+)
+
+
+@pytest.mark.parametrize("ends", ["by itself", "end of input"])
+def test_a_sandbox_still_up_after_a_cancel_is_closed_later(toy: Toy, ends: str) -> None:
     """REQ-ENVDRV-012, REQ-ENVDRV-020."""
-    closing = '        log("close", sandbox.handle)\n'
-    toy.package(
-        MODULE.replace(
-            closing,
-            f"{closing}        if not os.path.exists(os.environ['TOY_LOG'] + '.lets'):\n"
-            "            raise GoneError('the wire is cut')\n",
-        )
-    )
+    toy.package(CLINGING)
     with toy.owner() as owner:
         stubborn = {**HERE, "way": "stubborn", "wait": 60}
         opening = owner.asks("env.open", config=stubborn, request=request())
@@ -718,12 +722,50 @@ def test_a_sandbox_still_up_after_a_cancel_is_told_of(toy: Toy) -> None:
 
         refused = opening.refusal()
 
-        # Cancelled would say that it is down.
-        assert (refused.code, refused.kind) == (503, "EnvConnectionError")
-        assert "box-run-1-box" in refused.message
-        assert "the wire is cut" in refused.message
+        assert (refused.code, refused.kind) == (-32800, "Cancelled")
+        assert "the sandbox box-run-1-box is still up" in owner.log()
+        assert "the wire is cut" in owner.log()
         toy.log.with_name("toy.log.lets").touch()
-    # And it is the end's to close, as whatever is up.
+        if ends == "by itself":
+            until(lambda: toy.did("closed") != [], 20)
+    assert toy.did("closed") == [["closed", "box-run-1-box"]]
+
+
+def test_a_sandbox_still_up_that_is_opened_again_is_its_callers(toy: Toy) -> None:
+    """REQ-ENVDRV-012: what nobody was told of is another's once it is answered."""
+    toy.package(CLINGING)
+    with toy.owner() as owner:
+        stubborn = {**HERE, "way": "stubborn", "wait": 60}
+        opening = owner.asks("env.open", config=stubborn, request=request())
+        until(lambda: opening.progress == ["waiting"])
+        opening.cancel()
+        assert opening.refusal().kind == "Cancelled"
+
+        box = owner.call("env.open", config=HERE, request=request())
+        toy.log.with_name("toy.log.lets").touch()
+
+        assert box["handle"] == "box-run-1-box"
+        threading.Event().wait(2)  # Longer than until it would be tried again.
+        assert toy.did("closed") == []
+    assert toy.did("closed") == [["closed", "box-run-1-box"]]
+
+
+@pytest.mark.parametrize("ends", ["answer", "cancel"])
+def test_a_sandbox_that_is_refused_and_does_not_close_is_closed_later(
+    toy: Toy, ends: str
+) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
+    toy.package(CLINGING)
+    with toy.owner() as owner:
+        config = {**HERE, "way": "no exec"}
+        opening = owner.asks("env.open", config=config, request=request())
+        until(lambda: toy.did("close") != [])
+        if ends == "cancel":
+            opening.cancel()
+        refused = opening.refusal()
+        assert refused.kind == ("Cancelled" if ends == "cancel" else "EnvError")
+        assert "the sandbox box-run-1-box is still up" in owner.log()
+        toy.log.with_name("toy.log.lets").touch()
     assert toy.did("closed") == [["closed", "box-run-1-box"]]
 
 
@@ -952,6 +994,8 @@ at = pathlib.Path(args[args.index("--target") + 1])
 at.mkdir(parents=True)
 if os.environ.get("UV_FAILS"):
     sys.exit("error: no such package")
+if os.environ.get("UV_WAITS") == "alone":
+    time.sleep(3600)
 if os.environ.get("UV_WAITS"):
     # As uv does while it builds: a process of its own, whose end it waits for.
     if (child := os.fork()) == 0:
@@ -1081,6 +1125,32 @@ def test_an_install_given_up_leaves_nothing(toy: Toy, uv: Uv, ends: str) -> None
             assert owner.process.wait(20) == 0
         until(lambda: not any(_lives(one[0]) for one in uv.runs()), 5)
         assert uv.left() == []
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux ends it with its parent")
+def test_an_install_ends_with_a_process_that_is_killed(toy: Toy, uv: Uv) -> None:
+    """REQ-ENVDRV-009."""
+    toy.package(NEEDY, dependencies=["toy-needs"])
+    owner = toy.owner(env={**uv.env, "UV_WAITS": "alone"})
+    owner.asks("driver.prepare")
+    until(lambda: len(uv.runs()) == 1)
+    ((leader, *_),) = uv.runs()
+    until(lambda: uv.left() != [])
+
+    owner.kill()
+
+    try:
+        until(lambda: not _lives(leader), 5)
+    finally:
+        if _lives(leader):
+            os.kill(leader, signal.SIGKILL)
+    # What it leaves is nothing the next one takes for whole.
+    (half,) = uv.left()
+    with toy.owner(env=uv.env) as other:
+        assert other.call("env.check", config=HERE)["ok"] is True
+        assert len(uv.runs()) == 2
+        (whole,) = set(uv.left()) - {half}
+        assert whole in half
 
 
 def _lives(pid: int) -> bool:

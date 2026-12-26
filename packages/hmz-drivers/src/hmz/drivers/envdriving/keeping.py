@@ -8,22 +8,32 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
+from itertools import chain, repeat
 from typing import TYPE_CHECKING, Any
 
-from .failing import StillUpError
+from .failing import fault
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from hmz.envdrivers import EnvDriver, Sandbox
 
 __all__ = ["Kept"]
 
 _log = logging.getLogger(__name__)
 
-#: How long after one try to take a sandbox down whose `open` was given up the next is made.
+#: How long after one try to take down a sandbox nobody was answered the next is made, before
+#: whoever gave its `open` up is told that it is over.
 _PAUSES = (0.1, 0.5)
 
+#: How long trying so may take: a platform that does not answer is asked again later.
+_SOON = 5.0
 
-@dataclass(slots=True)
+#: How long after one try the next is made from then on, the last of them ever again.
+_LATER = (1.0, 5.0, 30.0, 60.0)
+
+
+@dataclass(slots=True, eq=False)
 class _Held:
     driver: EnvDriver[Any]
     box: Sandbox
@@ -32,13 +42,15 @@ class _Held:
 
 
 class Kept:
-    """Every managed sandbox answered and not closed, by its handle."""
+    """Every managed sandbox that is up and not closed, by its handle."""
 
     def __init__(self) -> None:
         self._held: dict[str, _Held] = {}
+        #: What goes on taking down sandboxes that did not go when they were to.
+        self._trying: set[asyncio.Task[None]] = set()
 
     def keeps(self, driver: EnvDriver[Any], box: Sandbox) -> None:
-        """Remembers a sandbox an `open` of the driver answered."""
+        """Remembers a sandbox an `open` of the driver answered, or left up."""
         if not box.managed:
             return
         held = self._held.get(box.handle)
@@ -61,42 +73,82 @@ class Kept:
     async def gives_back(self, handle: str) -> None:
         """Takes a sandbox down whose `open` was given up, unless another answered it too.
 
-        Raises:
-          StillUpError: The driver did not take it down, however often it was asked.
+        One the driver does not take down now is told of in the log, and tried again until it
+        is down: whoever gave it up is told nothing of it.
         """
-        for pause in (*_PAUSES, None):
+        held = self._held.get(handle)
+        if held is None:
+            return
+        why = await self._tried(held, _PAUSES, within=_SOON)
+        if why is None:
+            return
+        _log.error(
+            "the sandbox %s is still up, and is tried again: %s",
+            handle,
+            fault(why).message,
+        )
+        later = chain(_LATER, repeat(_LATER[-1]))
+        trying = asyncio.create_task(self._goes_on(held, later))
+        self._trying.add(trying)
+        trying.add_done_callback(self._trying.discard)
+
+    async def _goes_on(self, held: _Held, pauses: Iterable[float]) -> None:
+        await asyncio.sleep(_LATER[0])
+        if await self._tried(held, pauses) is None:
+            _log.info("the sandbox %s is not kept up any longer", held.box.handle)
+
+    async def _tried(
+        self, held: _Held, pauses: Iterable[float], within: float | None = None
+    ) -> BaseException | None:
+        """Tries to take a sandbox down until it is, or is another's.
+
+        Args:
+          held: The sandbox.
+          pauses: How long after each try the next is made.
+          within: How long there may be a next one, or None for as long as there are pauses.
+
+        Returns:
+          None once it is nobody's to take down any more, or why the last try failed.
+        """
+        clock = asyncio.get_running_loop().time
+        ends = None if within is None else clock() + within
+        for pause in chain(pauses, (None,)):
             # Between two tries it may be taken down at the end, or answered to another.
-            held = self._held.get(handle)
-            if held is None:
-                return
+            if self._held.get(held.box.handle) is not held:
+                return None
             if held.answers > 1:
                 held.answers -= 1
-                return
+                return None
             try:
                 await self.closes(held.driver, held.box)
             except BaseException as why:
                 if _is_cancelled():
                     raise
-                if pause is None:
-                    raise StillUpError(handle, why) from why
+                if pause is None or (ends is not None and clock() > ends):
+                    return why
                 await asyncio.sleep(pause)
             else:
-                return
+                return None
+        return None
 
     async def closes_all(self) -> None:
         """Takes down whatever is up, side by side."""
-        held = list(self._held.values())
-        await asyncio.gather(*(self._closes_quietly(one) for one in held))
+        trying = list(self._trying)
+        for one in trying:
+            one.cancel()
+        # What each of them was taking down is up again, or down, once it is over.
+        await asyncio.gather(*trying, return_exceptions=True)
+        await asyncio.gather(
+            *(self._closes_quietly(one) for one in list(self._held.values()))
+        )
 
     async def _closes_quietly(self, held: _Held) -> None:
         """Takes one down, telling the log where that fails: nobody else is waiting for it."""
-        try:
-            await self.closes(held.driver, held.box)
-        except BaseException:
-            if _is_cancelled():
-                raise
+        held.answers = 1  # Whoever was answered it is gone.
+        why = await self._tried(held, _PAUSES, within=_SOON)
+        if why is not None:
             # A driver may exit or give up here too, which is no reason to leave the others.
-            _log.exception("the sandbox %s is not closed", held.box.handle)
+            _log.error("the sandbox %s is not closed", held.box.handle, exc_info=why)
 
 
 def _is_cancelled() -> bool:
