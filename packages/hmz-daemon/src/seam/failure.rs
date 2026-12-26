@@ -33,7 +33,7 @@ pub struct Failure {
     /// Whether it came of a panic, which its hook has reported: nothing reports it once more.
     pub told: bool,
     /// The conversation that is lost with it, where nothing can be carried on of one.
-    pub lost: Option<Lost>,
+    pub lost: Option<Box<Lost>>,
 }
 
 impl Failure {

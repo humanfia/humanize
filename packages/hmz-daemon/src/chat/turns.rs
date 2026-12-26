@@ -12,7 +12,7 @@ use tokio::sync::MutexGuard;
 use tokio_util::sync::CancellationToken;
 
 use super::changing::KEPT_NOUS;
-use super::losing::{restarted, went};
+use super::losing::{Opened, restarted, went};
 use super::shifting::runs_at;
 use super::talk::{Chat, State};
 use super::telling::fails;
@@ -141,8 +141,10 @@ impl Chat {
             watch: told,
             record,
         };
-        let session = driver.open(opening).await?;
+        let mut opened = Opened(Some(driver.open(opening).await?));
+        let session = opened.0.clone().expect("just opened");
         let natives = session.natives().await;
+        opened.0 = None;
         let mut state = lock(&self.state);
         state.session = Some(session.clone());
         state.natives = natives;
