@@ -14,16 +14,18 @@ use super::{Broken, Res, as_literal, literal};
 /// How deep an array, a table on one line and a dotted key may go.
 const DEEPEST: usize = 100;
 
+/// Numbers that no `i64` or `f64` holds, in order: where each is, and what it is.
+type Wide = Vec<(Range<usize>, String)>;
+
 pub fn parse(text: &str) -> Res<Container> {
     read(text).map(|(body, _)| body)
 }
 
-/// Where the numbers are that no `i64` or `f64` holds, in order, and what each is.
-pub fn wide(text: &str) -> Res<Vec<(Range<usize>, String)>> {
+pub fn wide(text: &str) -> Res<Wide> {
     read(text).map(|(_, wide)| wide)
 }
 
-fn read(text: &str) -> Res<(Container, Vec<(Range<usize>, String)>)> {
+fn read(text: &str) -> Res<(Container, Wide)> {
     let mut parser = Parser {
         text,
         at: 0,
@@ -76,7 +78,7 @@ struct Parser<'a> {
     /// The arrays of tables being read, outermost first.
     arrays: Vec<Vec<String>>,
     depth: usize,
-    wide: Vec<(Range<usize>, String)>,
+    wide: Wide,
 }
 
 impl<'a> Parser<'a> {
