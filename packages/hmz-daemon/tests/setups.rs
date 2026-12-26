@@ -308,3 +308,34 @@ fn req_daemon_042_a_setup_that_cannot_be_moved_is_no_install() {
         }
     }
 }
+
+/// REQ-DAEMON-018: a program a setup names is looked up as that of its worker is, so that the
+/// worker Humanize brings is the one beside the interpreter `HMZ_PYTHON` names.
+#[test]
+fn req_daemon_018_a_setup_finds_the_program_its_worker_would() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = IsolatedEnv::new();
+    let root = env.tmp.path().canonicalize().unwrap();
+    let from = root.join("from");
+    package(&from, "env-driver", "");
+    let manifest = std::fs::read_to_string(from.join("hmz.toml")).unwrap();
+    let manifest = manifest.replace(r#"["sh", "-c", ""]"#, r#"["hmz-flowrt-worker"]"#);
+    put(&from.join("hmz.toml"), &manifest);
+    let answer = json!({
+        "hmz.flows": "/x", "hmz.drivers": "/x", "hmz.harnessdrivers": "/x", "hmz.envdrivers": "/x",
+        "version": "3.12.0", "implementation": "cpython", "platform": "linux-x86_64",
+    });
+    for (name, does) in [
+        ("python3", format!("echo '{answer}'")),
+        ("hmz-flowrt-worker", ": > ran".to_owned()),
+    ] {
+        let at = root.join("named").join(name);
+        put(&at, &format!("#!/bin/sh\n{does}\n"));
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let mut command = env.cmd();
+    command.env("HMZ_PYTHON", root.join("named/python3"));
+    let _daemon = env.spawns(command);
+    client(&env).does("envdrivers.install", json!({ "source": from }));
+    assert!(env.data.join("hmz/envdrivers/one/ran").exists());
+}

@@ -18,7 +18,7 @@ use super::placing::{Holding, Links, Turn, copied, put};
 use super::program::{run_whole, told};
 use super::source::{Source, key, name_of};
 use super::verses::{INSTALLED, away, directories};
-use crate::plugins::{Kind, PluginManifest};
+use crate::plugins::{self, Kind, PluginManifest};
 
 /// What an installed flow's or driver's directory holds that says what it was installed from.
 pub const RECORD: &str = ".installed.json";
@@ -249,10 +249,9 @@ pub fn setup(held: &Path, manifest: &PluginManifest) -> Result<(), String> {
         return Ok(());
     };
     let id = &manifest.id;
-    let own = held.join(program);
-    let mut command = Command::new(if own.is_file() { own } else { program.into() });
-    told(&mut command, &TOLD).args(args).current_dir(held);
     let failed = |why: String| format!("{id} could not be set up by {program}: {why}");
+    let mut command = Command::new(plugins::program(held, program).map_err(failed)?);
+    told(&mut command, &TOLD).args(args).current_dir(held);
     let ran = run_whole(&mut command, SETTING_UP).map_err(|why| failed(reason(&why)))?;
     let told: Vec<&str> = ran.err.trim().lines().rev().take(3).collect();
     match ran.well {

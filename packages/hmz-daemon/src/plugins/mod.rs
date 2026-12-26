@@ -5,11 +5,11 @@ pub mod drivers;
 pub mod finding;
 pub mod installing;
 mod process;
+mod programs;
 mod python;
 pub mod site;
 
 use std::collections::BTreeMap;
-use std::env;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,7 @@ use serde_json::Value;
 
 pub use driven::Unusable;
 pub use process::Process;
+pub use programs::program;
 pub use python::{NAMED, Python, find as python};
 
 use crate::catalog::manifest::{self, Manifest, ORDERLESS};
@@ -262,14 +263,8 @@ pub fn launch(plugin: &DiscoveredPlugin) -> Result<Launch, String> {
         });
     };
     let (program, args) = exec.command.split_first().expect("checked as it was read");
-    let own = plugin.root.join(program);
-    let beside = env::current_exe().ok();
-    let beside = beside.and_then(|one| Some(one.parent()?.join(program)));
-    // One of the package itself, one installed beside this daemon, or else one on PATH.
-    let mut found = [Some(own), beside].into_iter().flatten();
-    let program = found.find(|one| one.is_file());
     Ok(Launch {
-        program: program.unwrap_or_else(|| PathBuf::from(&exec.command[0])),
+        program: self::program(&plugin.root, program)?,
         args: args.to_owned(),
         cwd: Some(plugin.root.clone()),
     })

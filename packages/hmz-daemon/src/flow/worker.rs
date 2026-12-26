@@ -20,7 +20,7 @@ use super::workers::{Workers, over};
 use crate::going::Held;
 use crate::lifecycle::logs;
 use crate::places::Places;
-use crate::plugins::python as interpreter;
+use crate::plugins::{program, python as interpreter};
 use crate::seam::Failure;
 use crate::seam::flow::Found;
 use crate::seam::reach::Clock;
@@ -77,17 +77,6 @@ struct Launch {
     cwd: Option<PathBuf>,
 }
 
-/// The program a package names: one of its own, one beside this program, or one on `PATH`.
-fn program(home: &Path, named: &str) -> PathBuf {
-    let own = home.join(named);
-    let beside = std::env::current_exe().ok();
-    let beside = beside.and_then(|one| Some(one.parent()?.join(named)));
-    let mut found = [Some(own), beside].into_iter().flatten();
-    found
-        .find(|one| one.is_file())
-        .unwrap_or_else(|| PathBuf::from(named))
-}
-
 async fn launch(flow: &Found, workspace: Option<&Path>) -> Result<Launch, Failure> {
     if flow.format == "0" {
         // The first time it is looked for, one or more are started to ask.
@@ -100,8 +89,11 @@ async fn launch(flow: &Found, workspace: Option<&Path>) -> Result<Launch, Failur
         });
     }
     let command = command(flow)?;
+    let (home, named) = (flow.at.clone(), command[0].clone());
+    // An interpreter may be looked for here too.
+    let program = tokio::task::spawn_blocking(move || program(&home, &named)).await;
     Ok(Launch {
-        program: program(&flow.at, &command[0]),
+        program: program.map_err(unstarted)?.map_err(unstarted)?,
         args: command[1..].to_vec(),
         cwd: Some(flow.at.clone()),
     })
