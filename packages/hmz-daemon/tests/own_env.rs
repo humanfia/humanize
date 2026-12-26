@@ -204,3 +204,32 @@ fn req_daemon_013_a_local_env_role_is_held_to_what_it_declares() {
     }
     leaves(&home.env, &mut home.client);
 }
+
+/// REQ-DAEMON-010, INV-CLI-004: a role is given one environment, of the same grammar as a
+/// `flow_env`. What reads as several is refused, as a check and as a start, and none is dropped; a
+/// directory whose name holds a comma is one.
+#[test]
+fn req_daemon_010_a_role_given_several_environments_is_refused() {
+    let mut home = Home::new();
+    let there = home.directory("a,b[lr,seed=3]");
+    let at = there.display().to_string();
+    let roles = [role("repo", false, &json!({}))];
+    let two = format!("double{at},gpu=double{at}");
+    let start = home.flow(&roles, &json!({"envs": {"repo": two}}));
+    let why = format!("-e 'repo={two}': names 2 environments, not one");
+    let checked = home.checks(&start)["error"].clone();
+    assert_eq!(
+        (&checked["code"], &checked["message"]),
+        (&json!(400), &json!(why))
+    );
+    let error = home.client.call("epic.start", start)["error"].clone();
+    assert_eq!(
+        (&error["code"], &error["message"]),
+        (&json!(409), &json!(why))
+    );
+    let start = home.flow(&roles, &json!({"envs": {"repo": format!("double{at}")}}));
+    let (ended, placed) = home.ends(start);
+    assert_eq!(ended["how"], "done", "{ended}");
+    assert_eq!(works(&placed, "repo"), there, "{placed}");
+    leaves(&home.env, &mut home.client);
+}

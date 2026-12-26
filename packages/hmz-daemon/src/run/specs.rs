@@ -235,6 +235,26 @@ pub fn parse_envs(
     Ok(specs)
 }
 
+/// Reads what one role is given, or `flow_env`, which is one environment.
+pub fn parse_env(
+    role: &str,
+    said: &str,
+    drivers: &dyn Drivers,
+    machines: &Machines,
+) -> Result<EnvSpec, String> {
+    let item = format!("{role}={said}");
+    let read = parse_envs(std::slice::from_ref(&item), drivers, machines)?;
+    let [spec] = <[EnvSpec; 1]>::try_from(read).map_err(|read| {
+        let what = if role == "flow_env" {
+            format!("flow_env {}", quoted(said))
+        } else {
+            format!("-e {}", quoted(&item))
+        };
+        format!("{what}: names {} environments, not one", read.len())
+    })?;
+    Ok(spec)
+}
+
 /// A path without what says nothing: empty parts, `.`, and a slash after it.
 pub fn posix(said: &str) -> String {
     let root = match said.bytes().take_while(|one| *one == b'/').count() {
