@@ -78,6 +78,9 @@ def answer(method: str, root: Path, call: int) -> dict | None:
     if "hang" in does:
         return None
     while "once" in does and not Path(does["once"]).exists():
+        if not root.exists():
+            # Its test is over, which took that file with it: it would wait for ever.
+            os._exit(1)
         time.sleep(0.01)
     if "half" in does:
         HALF.append(Path(does["half"]))
