@@ -14,6 +14,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -35,7 +36,6 @@ from tests.support.kept import Settings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 pytestmark = pytest.mark.timeout(90)
 
@@ -109,8 +109,11 @@ def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_envir
             (home / ".cshrc").write_text(
                 'echo "a profile that talks"\nif ( $?prompt ) setenv RC_VALUE bar\n'
             )
+            # With this Python's programs: a daemon built in a checkout has no `python3` beside
+            # it, as an installed one has, and finds one by the `hmz` on `PATH`.
+            ours = Path(sys.executable).parent
             (home / ".login").write_text(
-                'setenv FOO "$RC_VALUE"\nset path = ( /opt/login/bin )\n'
+                f'setenv FOO "$RC_VALUE"\nset path = ( /opt/login/bin "{ours}" )\n'
                 'setenv XDG_DATA_DIRS "$HOME/share"\nsetenv XDG_CONFIG_DIRS "$HOME/etc"\n'
                 'setenv TMPDIR "$HOME"\n'
             )

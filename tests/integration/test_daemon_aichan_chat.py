@@ -406,14 +406,7 @@ def test_ai_chan_keeps_her_nous_and_the_workspaces_chat_agent(
     from hmz.sdk._internal.reach import local
 
     # The stand-in lists its commands as Claude Code does, so its catalog holds both lines.
-    fake = tmp_path / "bin" / "claude"
-    plain = '"session_id": session, "model": model})'
-    assert plain in fake.read_text()
-    fake.write_text(
-        fake.read_text().replace(
-            plain, '"session_id": session, "model": model, "slash_commands": []})'
-        )
-    )
+    assert '"slash_commands": [' in (tmp_path / "bin" / "claude").read_text()
     local.start()
     user = _session()
     remembered = user.call(
