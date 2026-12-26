@@ -50,7 +50,7 @@ impl Places {
     /// Those of this process. One that has no home, and whose variables do not name every
     /// base, has none: a directory anyone may write in is no place for them.
     pub fn resolve() -> Result<Self> {
-        Self::found(env::home_dir(), |name| env::var_os(name))
+        Self::found(home(), |name| env::var_os(name))
     }
 
     fn found(home: Option<PathBuf>, var: impl Fn(&str) -> Option<OsString>) -> Result<Self> {
@@ -203,6 +203,28 @@ impl Places {
     pub fn host_record(&self, workspace: &str, slot: &str) -> PathBuf {
         self.hosts_dir()
             .join(format!("{}.json", Self::host_key(workspace, slot)))
+    }
+}
+
+/// This user's home: what `HOME` says, else what the system keeps of the user. None where neither
+/// says any.
+pub fn home() -> Option<PathBuf> {
+    home_where(env::var_os("HOME"))
+}
+
+/// The same, where `HOME` is what is `set`.
+pub fn home_where(set: Option<OsString>) -> Option<PathBuf> {
+    let home = set.map(PathBuf::from).or_else(env::home_dir);
+    home.map(rooted)
+}
+
+/// A home as it is set or kept. An empty one is `/`, where the clients and the connector look for
+/// what the daemon keeps too; and it never is whatever directory a process works in.
+pub fn rooted(home: PathBuf) -> PathBuf {
+    if home.as_os_str().is_empty() {
+        "/".into()
+    } else {
+        home
     }
 }
 
@@ -482,6 +504,28 @@ mod tests {
             let why = why.unwrap_err().to_string();
             assert_eq!(why, "Could not determine home directory.");
         }
+    }
+
+    /// A home set or kept as nothing is `/`, as the clients and the connector have it.
+    #[test]
+    fn a_home_that_is_nothing_is_the_root() {
+        assert_eq!(super::home_where(Some("".into())), Some("/".into()));
+        assert_eq!(super::rooted(PathBuf::new()), Path::new("/"));
+        let given = super::home_where(Some("/home/dana".into()));
+        assert_eq!(given, Some("/home/dana".into()));
+
+        let root = tempfile::tempdir().unwrap();
+        let mut again = std::process::Command::new(env::current_exe().unwrap());
+        let this = "places::tests::says_where_the_places_are";
+        again.args(["--ignored", "--exact", this]);
+        again.current_dir(root.path()).env_clear().env("HOME", "");
+        again.env("XDG_RUNTIME_DIR", root.path());
+        let ran = again.output().unwrap();
+        assert!(ran.status.success(), "{ran:?}");
+        let found = fs::read_to_string(root.path().join("found")).unwrap();
+        let found: Vec<_> = found.lines().take(4).collect();
+        let base = ["config", "local/share", "local/state", "cache"];
+        assert_eq!(found, base.map(|one| format!("/.{one}/hmz")));
     }
 
     #[test]

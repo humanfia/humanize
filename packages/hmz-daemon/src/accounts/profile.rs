@@ -91,12 +91,7 @@ pub fn serves(env: &Variables, profile: &Profile) -> Option<Variables> {
 }
 
 fn home() -> PathBuf {
-    let user = || nix::unistd::User::from_uid(nix::unistd::getuid());
-    env::var_os("HOME")
-        .filter(|one| !one.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| user().ok().flatten().map(|one| one.dir))
-        .unwrap_or_else(|| "/".into())
+    crate::places::home().unwrap_or_else(|| "/".into())
 }
 
 /// The CLI's own home here.

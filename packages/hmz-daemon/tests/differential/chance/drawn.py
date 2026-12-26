@@ -149,6 +149,13 @@ LIKELY: dict[str, list[Any]] = {
     "aichan.forget.id": [1, 2],
     "env.git.rewind.ref": ["HEAD", "HEAD~1", "nope", "-h", "main", "refs/hmz/snapshots/one"],
     "epic.unsay.id": named("line", "nope"),
+    "epic.answer.question": named("question", "nope"),
+    "epic.answer.text": ["two", '{"many": 4}', '{"many": 4}', '{"many": 5}', "{", "1", "é"],
+    "epic.answer.value": [{"many": 4}, {"many": 4}, {"many": 3}, {"many": "some"}, "yes", "", 1,
+        [], {"many": 4, "more": 1}],
+    "epic.say.to": ["", "", "outworlder:human", "outworlder:nobody", "worker", "nope"],
+    "epic.claim.role": ["human", "human", "worker", "", "nope"],
+    "epic.release.role": ["human", "human", "worker", "", "nope"],
     "envdrivers.get.id": ["one", "ssh", "@theirs/one", "nope", ""],
     "envdrivers.remove.id": ["one", "one", "ssh", "@theirs/one", "../beside", ""],
     "harnessdrivers.get.id": ["claude", "one", "nope", ""],
@@ -275,6 +282,10 @@ class Asked:
         return {key: one for key, one in asdict(self).items() if one or key != "extra"}
 
 
+#: Parameters a call says little without, though its schema leaves them out.
+MOSTLY = {"epic.answer.question", "epic.say.text", "epic.claim.role"}
+
+
 def _by_schema(chance: random.Random, schema: dict[str, Any], depth: int = 0) -> Any:
     """A value of a schema, for a parameter nothing is known of."""
     schema = resolved(schema)
@@ -369,14 +380,27 @@ def _one_off(
     return params, f"{name} {step}"
 
 
+#: What a person does of a flow that waits for an answer.
+OF_A_PERSON = [
+    *["epic.answer"] * 6, *["epic.say"] * 3, *["epic.unsay"] * 3, "epic.claim", "epic.release",
+    "epic.afk",
+]  # fmt: skip
+
+
 def request(chance: random.Random, method: str, session: int = 0) -> Asked:
-    """A request of a method, half of them one step from what it states."""
+    """A request of a method, up to half of them one step from what it states."""
     params = {
         one["name"]: _likely(chance, method, one)
         for one in METHODS[method]["params"]
-        if one.get("required") or chance.random() < 0.35
+        if one.get("required")
+        or chance.random() < (0.9 if f"{method}.{one['name']}" in MOSTLY else 0.35)
     }
-    if chance.random() < 0.5:
+    if method == "epic.answer" and chance.random() < 0.8:
+        # Which says one of the two, as an answer does.
+        left, kept = chance.sample(["text", "value"], 2)
+        params.pop(left, None)
+        params[kept] = copy.deepcopy(chance.choice(LIKELY[f"{method}.{kept}"]))
+    if chance.random() < (0.7 if method in OF_A_PERSON else 0.5):
         return Asked(session, method, params)
     params, odd = _one_off(chance, method, params)
     return Asked(session, method, params, odd)
@@ -391,14 +415,33 @@ ENDING = {"epic.quit", "epic.detach", "hosts.stop", "hosts.detach", "chat.delete
 OF_A_HOST = [one for one in OF_A_HOST for _ in range(1 if one in ENDING else 4)]
 
 
+def of_a_person() -> list[Asked]:
+    """What such a flow has a person do that nothing refuses: take a line back, and answer."""
+    sub, line, question = (named(kind)[0] for kind in ("sub", "line", "question"))
+    return [
+        Asked(0, "epic.say", {"sub": sub, "text": "two"}),
+        Asked(0, "epic.unsay", {"sub": sub, "id": line}),
+        *(
+            Asked(session, "epic.answer", {"sub": sub, "question": question, **said})
+            for session, said in (
+                (0, {"value": {"many": 4}}),
+                (1, {"text": "since"}),
+                (1, {"text": '{"many": 6}'}),
+                (0, {"value": "since"}),
+            )
+        ),
+    ]
+
+
 def is_slow(method: str) -> bool:
     """Whether it may start the driver of every harness there is, which takes a machine seconds."""
     of = ("accounts.", "chat.harness.", "flows.backends", "harnessdrivers.", "nous.")
     return method.startswith(of)
 
 
-def sequence(chance: random.Random, most: int, hosted: bool) -> list[Asked]:
+def sequence(chance: random.Random, most: int, prologue: str) -> list[Asked]:
     """Some requests, one after another, of two sessions, few of them with a slow one."""
+    hosted = prologue != "nothing"
     asked = []
     slow = chance.random() < 0.2
     of_a_host, of_any = (
@@ -407,5 +450,7 @@ def sequence(chance: random.Random, most: int, hosted: bool) -> list[Asked]:
     )
     for _ in range(chance.randint(3, most)):
         of = of_a_host if hosted and chance.random() < 0.75 else of_any
+        if prologue == "asks" and chance.random() < 0.6:
+            of = OF_A_PERSON
         asked.append(request(chance, chance.choice(of), int(chance.random() < 0.25)))
     return asked

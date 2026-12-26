@@ -144,7 +144,10 @@ class AppleContainerConfig(MachineConfig):
 
 
 def allocations(
-    labels: Mapping[str, str] | None = None, *, seconds: float | None = None
+    labels: Mapping[str, str] | None = None,
+    *,
+    seconds: float | None = None,
+    stopped: bool = False,
 ) -> list[Allocation]:
     """What Humanize's running containers on this Mac hold of it.
 
@@ -157,6 +160,8 @@ def allocations(
       labels: Labels a container must also carry to be counted, such as the provider it was
         allocated from.
       seconds: How long the question may take, or None for as long as it does.
+      stopped: Whether to list those too that run no more, or never did: they hold nothing,
+        and are there until somebody deletes them.
 
     Returns:
       One allocation per container: the CPUs and memory its virtual machine has, and the
@@ -165,7 +170,8 @@ def allocations(
     Raises:
       OSError: If the containers could not be listed, or were not in time.
     """
-    listed = asking.run([CONTAINER, "list", "--format", "json"], seconds)
+    every = ["--all"] if stopped else []
+    listed = asking.run([CONTAINER, "list", *every, "--format", "json"], seconds)
     found: object = None
     if listed.returncode == 0:
         with contextlib.suppress(ValueError):

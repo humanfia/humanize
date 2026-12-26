@@ -323,6 +323,39 @@ def test_installed_anew_it_runs_as_it_is_written_now(
     _finishes(workspace)
 
 
+def test_one_installed_half_way_is_started_anew_by_the_next_install(
+    login: Login, tmp_path: Path
+) -> None:
+    """hmz-service(1): 1 where the manager fails, and 0 only once it runs as it is written."""
+    programs = tmp_path / "programs"
+    programs.mkdir()
+    fails = tmp_path / "fails"
+    fake = programs / "systemctl"
+    fake.write_text(
+        f"#!/bin/sh\n[ ! -e '{fails}' ] || case $* in *enable*) exit 1;; esac\n"
+        'exec /usr/bin/systemctl "$@"\n'
+    )
+    fake.chmod(0o755)
+    assert login.service("install").returncode == 0
+    was, first = login.main(), _daemon()
+
+    path = f"{programs}:{os.environ['PATH']}"
+    fails.touch()
+    assert login.service("install", PATH=path).returncode == 1
+    assert login.main() == was
+    fails.unlink()
+    said = login.service("install", PATH=path)
+    assert (said.returncode, said.stderr) == (0, "")
+    now = login.main(was)
+    assert f"PATH={path}" in Path(f"/proc/{now}/environ").read_text().split("\0")
+    _daemon(first)
+    asked = login.systemctl("show", "--property=NeedDaemonReload", _UNIT)
+    assert asked.stdout == "NeedDaemonReload=no\n"
+
+    assert login.service("install", PATH=path).returncode == 0
+    assert login.main() == now
+
+
 def test_one_that_is_masked_is_not_installed(login: Login) -> None:
     """hmz-service(1): and `uninstall` leaves the mask, which is no service of its making."""
     assert login.systemctl("mask", _UNIT).returncode == 0

@@ -129,6 +129,17 @@ def test_only_humanizes_containers_carrying_the_labels_asked_for_are_counted(
     assert runs.calls == [["container", "list", "--format", "json"]]
 
 
+def test_a_container_that_runs_no_more_is_listed_for_who_asks_for_it(
+    runs: Runs,
+) -> None:
+    runs.on("list", out=listed(container("mine", {"humanize": "501"})))
+
+    (found,) = allocations(stopped=True)
+
+    assert found.name == "mine"
+    assert runs.calls == [["container", "list", "--all", "--format", "json"]]
+
+
 def test_a_size_container_does_not_say_is_read_off_the_labels(runs: Runs) -> None:
     labels = {"humanize": "1", CPUS: "3", MEMORY: "oops"}
     runs.on("list", out=listed(container("c", labels, {"cpus": True})))

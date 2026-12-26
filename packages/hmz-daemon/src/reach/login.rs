@@ -128,7 +128,7 @@ fn settled(mut taken: Environment, own: &Environment) -> Environment {
     }
     let said = |name: &str| taken.get(OsStr::new(name)).cloned().unwrap_or_default();
     let home = Some(PathBuf::from(said("HOME"))).filter(|one| one.is_absolute());
-    let home = home.or_else(env::home_dir).unwrap_or_default();
+    let home = home.or_else(places::home).unwrap_or_default();
     let mut path = said("PATH");
     for one in [
         home.join(".local/bin").into_os_string(),
