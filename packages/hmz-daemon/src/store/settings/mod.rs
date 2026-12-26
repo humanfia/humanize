@@ -82,7 +82,7 @@ where
     let _alone = Alone::on(path);
     let (kept, mut held) = match reading(path)? {
         Some((text, held)) => (Document::parse(&text).ok(), held),
-        None => (Some(Document::new()), Map::new()),
+        None => (Some(Document::default()), Map::new()),
     };
     let kept = kept.ok_or_else(|| unreadable(path))?;
     let was = held.clone();
@@ -137,7 +137,7 @@ fn written(kept: &Document, was: &Map<String, Value>, held: &Map<String, Value>)
         let read = document::standard(&text)?;
         says(&read, was, held).then_some(text)
     };
-    as_told(kept).or_else(|| as_told(&Document::new()))
+    as_told(kept).or_else(|| as_told(&Document::default()))
 }
 
 /// Whether what a file reads as is what it was to hold, but for the tables a change emptied: those

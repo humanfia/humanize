@@ -60,7 +60,7 @@ fn key() -> impl Strategy<Value = String> {
 fn only_what_a_change_empties_may_go() {
     let one = |said: Value| said.as_object().unwrap().clone();
     let was = one(json!({ "a": { "b": { "c": 1 } }, "e": {}, "n": 1 }));
-    let document = Document::new();
+    let document = Document::default();
     document.becomes(&was).unwrap();
     // As it is read off a file, which says nothing of `a` but in the name of what is in it.
     let document = Document::parse(&document.text()).unwrap();
@@ -118,7 +118,7 @@ proptest! {
     /// What nobody changes stays as it was written, to the letter.
     #[test]
     fn what_is_not_changed_is_left(held in table(value()), at in 0..4_usize) {
-        let document = Document::new();
+        let document = Document::default();
         document.becomes(&held).unwrap();
         let text = format!("# Mine.\n{}{}", document.text(), "\n".repeat(at));
         let document = Document::parse(&text).unwrap();
@@ -138,7 +138,7 @@ proptest! {
     ) {
         const MINE: &str = "# Mine.\n  by_hand = [ 1, # one\n  2 ]  # both\n";
         const TABLE: &str = "[a_table] # whose\n# above\nx.y = 0x1F # beside\n";
-        let document = Document::new();
+        let document = Document::default();
         document.becomes(&was).unwrap();
         // Values go before the tables, and a table after them.
         let text = format!("{MINE}{}\n{TABLE}", document.text());

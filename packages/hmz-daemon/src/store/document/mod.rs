@@ -142,11 +142,13 @@ pub fn standard(text: &str) -> Option<Map<String, Value>> {
 
 pub struct Document(Container);
 
-impl Document {
-    pub fn new() -> Self {
+impl Default for Document {
+    fn default() -> Self {
         Self(Container::new(false))
     }
+}
 
+impl Document {
     pub fn parse(text: &str) -> Result<Self, Broken> {
         parse::parse(text).map(Self)
     }
