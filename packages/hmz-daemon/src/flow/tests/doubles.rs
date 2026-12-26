@@ -338,6 +338,11 @@ impl EnvDriver for Dir {
         if self.named().starts_with("stuck") {
             std::future::pending::<()>().await;
         }
+        if self.named().starts_with("lingers") {
+            self.says("closing", &self.named());
+            let holds = lock(&self.shared.holds).clone();
+            holds.expect("a hold on it").cancelled().await;
+        }
         self.says("closed", &self.named());
     }
 }
@@ -381,7 +386,7 @@ impl Envs {
         lock(&self.shared.log).clone()
     }
 
-    /// Has every destroy wait until this is let go on.
+    /// Has every destroy, and the closing of what lingers, wait until this is let go on.
     pub fn holds(&self) -> CancellationToken {
         let holds = CancellationToken::new();
         *lock(&self.shared.holds) = Some(holds.clone());

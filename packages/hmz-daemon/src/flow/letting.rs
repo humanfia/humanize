@@ -80,22 +80,24 @@ impl Epic {
             }
         }
         self.changed();
-        let reaped = async {
-            loop {
-                let reaped = self.reaped.notified();
-                tokio::pin!(reaped);
-                reaped.as_mut().enable();
-                if *lock(&self.reaping) == 0 && *lock(&self.turning) == 0 {
-                    return;
-                }
-                reaped.await;
-            }
-        };
         tokio::select! {
-            () = reaped => {}
+            () = self.are_reaped(|| *lock(&self.turning) == 0) => {}
             () = self.parts.clock.sleep(REAP) => {
                 logs("cleaning up after a run took longer than 30 s");
             }
+        }
+    }
+
+    /// Waits until nothing is carried out apart any more, and `also` holds.
+    pub async fn are_reaped(&self, also: impl Fn() -> bool) {
+        loop {
+            let reaped = self.reaped.notified();
+            tokio::pin!(reaped);
+            reaped.as_mut().enable();
+            if *lock(&self.reaping) == 0 && also() {
+                return;
+            }
+            reaped.await;
         }
     }
 

@@ -173,7 +173,15 @@ impl Flowing {
             let agents = epic.loaded.agents.iter().flat_map(|one| &one.1);
             join_all(agents.map(|one| one.close())).await;
             let brought = std::mem::take(&mut *lock(&epic.brought));
-            join_all(brought.iter().rev().map(|one| one.close())).await;
+            let brought = join_all(brought.iter().rev().map(|one| one.close()));
+            // One that ended as it was brought up may be closing what fell short still: what
+            // had begun has waited for all that already.
+            let fell_short = async {
+                if epic.root.get().is_none() {
+                    epic.are_reaped(|| true).await;
+                }
+            };
+            tokio::join!(brought, fell_short);
         };
         self.waits(closes, "closing what a run was given").await;
     }
