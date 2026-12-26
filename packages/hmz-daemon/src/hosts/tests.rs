@@ -446,6 +446,99 @@ async fn req_daemon_019_a_reservation_is_its_own_subscriptions() {
     assert!(hosts.handing("/work", "attempt-1", &two).is_ok());
 }
 
+/// The far end of a link that answers nothing, and keeps every call open.
+struct Mute(Mutex<Vec<Call>>);
+
+impl Serve for Mute {
+    fn serve(&self, call: Call) {
+        lock(&self.0).push(call);
+    }
+}
+
+async fn waits(mut until: impl FnMut() -> bool) {
+    let waited = async {
+        while !until() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let within = tokio::time::timeout(Duration::from_secs(10), waited);
+    within.await.expect("it never came to be");
+}
+
+/// REQ-DAEMON-019: one whose host goes while its start is still being reserved is refused, and
+/// never hears of a subscription it was not answered with.
+#[tokio::test]
+async fn req_daemon_019_one_that_ends_as_it_attaches_is_refused() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let (runner, _asked) = daemon.dials("", "9999.0");
+    daemon.record("", &json!({"data": daemon.app.places.data}));
+    // Another host of the workspace, whose standing is waited for.
+    let (near, far) = tokio::io::duplex(1 << 20);
+    let admitted = Sessions::admit(
+        &daemon.app,
+        tokio::io::split(near),
+        Carried::local(),
+        || true,
+    );
+    let (from, to) = tokio::io::split(far);
+    let mute = Arc::new(Mute(Mutex::default()));
+    let stuck = Peer::new(from, to, PeerConfig::SESSION, mute.clone());
+    let said = json!({
+        "workspace": "/work", "slot": "exec:0a", "pid": 1, "started": "", "protocol": "4.16.0",
+        "version": "9999.0",
+    });
+    hosts.hello(&admitted.unwrap(), &said).unwrap();
+
+    let (session, client, mut told) = daemon.session(None);
+    let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+    client.call("session.hello", hello).await.unwrap();
+    let at = json!({"workspace": "/work", "slot": "", "attempt": "attempt-1"});
+    let asking = client.clone();
+    let attaching = tokio::spawn(async move { asking.call("epic.attach", at).await });
+    waits(|| !lock(&mute.0).is_empty()).await;
+    runner.close();
+    waits(|| hosts.get("/work", "").is_none()).await;
+    stuck.close();
+    match attaching.await.unwrap() {
+        Err(hmz_wire::peer::CallError::Refused(why)) => {
+            assert_eq!((why.code, &*why.message), (409, "This frontend has gone."));
+        }
+        said => panic!("it is refused, not {said:?}"),
+    }
+    client.call("session.info", json!({})).await.ok();
+    assert!(told.try_recv().is_err(), "nothing is told of it");
+    assert!(lock(&session.subs).is_empty());
+    assert!(!hosts.attempted("/work", "attempt-1"));
+}
+
+/// REQ-DAEMON-019: what ends a subscription before its `sub` is answered is told after it, last.
+#[tokio::test]
+async fn req_daemon_019_an_end_waits_for_the_answer() {
+    let daemon = Daemon::new();
+    let (_runner, _asked) = daemon.dials("", "9999.0");
+    let hosted = daemon.hosts().get("/work", "").unwrap();
+    let (session, _far, mut told) = daemon.session(None);
+    let sub = Subscription::new(daemon.hosts(), session.clone(), hosted, false);
+    sub.told(json!({"type": "welcome"}));
+    sub.end("the host went away");
+    sub.told(json!({"type": "live"}));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(
+        told.try_recv().is_err(),
+        "nothing is told before the answer"
+    );
+    sub.opened();
+    for said in [
+        json!({"type": "welcome"}),
+        json!({"type": "gone", "why": "the host went away"}),
+    ] {
+        assert_eq!(told.recv().await.unwrap().1["message"], said);
+    }
+    assert!(lock(&session.subs).is_empty());
+    assert!(told.try_recv().is_err());
+}
+
 /// REQ-DAEMON-026: a dead runner nobody has reaped is no other program: what it started is
 /// killed.
 #[tokio::test]

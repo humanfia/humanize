@@ -77,6 +77,11 @@ async fn attach(ask: Ask) -> RpcResult {
         sub.dropped();
         return Err(why);
     }
+    if sub.is_gone() {
+        // Its client was told of no `sub` yet, so it is told of no end either.
+        sub.dropped();
+        return Err(RpcError::conflict("This frontend has gone."));
+    }
     let hosted = &sub.hosted;
     Ok(json!({
         "sub": sub.sub, "client": sub.client(),

@@ -1,6 +1,6 @@
 //! One epic subscription: a frontend this daemon attached to a host for one session.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -93,7 +93,16 @@ impl Subscription {
     pub fn opened(self: &Arc<Self>) {
         let mut state = lock(&self.state);
         state.open = true;
-        for message in std::mem::take(&mut state.held) {
+        let held = std::mem::take(&mut state.held);
+        if state.gone {
+            // Ended meanwhile, which is the last of what is told.
+            for message in held {
+                self.tells(message);
+            }
+            drop(state);
+            return self.unlisted();
+        }
+        for message in held {
             self.sends(&mut state, message);
         }
         let figured = state.figures.is_some() && !state.gone;
@@ -152,7 +161,8 @@ impl Subscription {
         self.settles(state);
     }
 
-    /// Ends it, telling the session why, and lets the host's frontend go.
+    /// Ends it, telling the session why once that knows its `sub`, and lets the host's frontend
+    /// go.
     pub fn end(&self, why: &str) {
         self.ends(why, true);
     }
@@ -162,19 +172,28 @@ impl Subscription {
         if state.gone {
             return;
         }
-        state.open = true;
-        self.sends(&mut state, json!({"type": "gone", "why": why}));
-        self.settles(state);
+        let gone = json!({"type": "gone", "why": why});
+        if state.open {
+            self.sends(&mut state, gone);
+            self.settles(state);
+        } else {
+            state.held.push(gone);
+            state.gone = true;
+            self.lets_go(state);
+        }
         if detaching && !self.client().is_empty() {
             self.hosted.detach(self.client());
         }
     }
 
-    /// Ends it silently, its session gone, and lets the host's frontend go.
+    /// Ends it silently, its session gone or never answered with its `sub`, and lets the host's
+    /// frontend go.
     pub fn dropped(&self) {
         let mut state = lock(&self.state);
+        state.held.clear();
         if std::mem::replace(&mut state.gone, true) {
-            return;
+            drop(state);
+            return self.unlisted();
         }
         self.settles(state);
         if !self.client().is_empty() {
@@ -203,24 +222,35 @@ impl Subscription {
             return;
         }
         state.gone = message["type"] == "gone";
+        self.tells(message);
+    }
+
+    fn tells(&self, message: Value) {
         let said = json!({"sub": self.sub, "message": message});
         self.session.tell("epic.event", said);
     }
 
     /// Takes it off its session and its host, where it has just ended.
-    fn settles(&self, mut state: std::sync::MutexGuard<'_, State>) {
-        if !state.gone {
-            return;
+    fn settles(&self, state: MutexGuard<'_, State>) {
+        if state.gone {
+            self.lets_go(state);
+            self.unlisted();
         }
-        state.held.clear();
-        state.figures = None;
-        let ending = std::mem::take(&mut state.ending);
-        drop(state);
+    }
+
+    /// Takes it off its session.
+    fn unlisted(&self) {
         let mut subs = lock(&self.session.subs);
         if subs.get(&self.sub).is_some_and(|one| one.is(self)) {
             subs.remove(&self.sub);
         }
-        drop(subs);
+    }
+
+    /// Takes one that has just ended off its host, and says so to who waits for that.
+    fn lets_go(&self, mut state: MutexGuard<'_, State>) {
+        state.figures = None;
+        let ending = std::mem::take(&mut state.ending);
+        drop(state);
         self.hosted.forget(self);
         for one in ending {
             one();
