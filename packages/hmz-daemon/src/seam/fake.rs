@@ -380,6 +380,10 @@ impl AgentSession for FakeSession {
         Ok(())
     }
 
+    async fn interject(&self, text: &str) -> Result<(), Failure> {
+        self.steer(text, true).await
+    }
+
     async fn keep(&self, sessions: &Path) -> Result<Kept, Failure> {
         if self.script.unkept.load(Ordering::SeqCst) {
             return Err(Failure::new("UnsupportedOperation", "it keeps none"));
@@ -403,6 +407,10 @@ impl AgentSession for FakeSession {
         ("model".to_owned(), String::new())
     }
 
+    fn set_to(&self) -> String {
+        self.runs_at().0
+    }
+
     fn forks(&self) -> bool {
         self.capabilities.contains("fork")
     }
@@ -410,6 +418,11 @@ impl AgentSession for FakeSession {
     fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
         let able: Vec<&str> = self.capabilities.iter().map(String::as_str).collect();
         FakeAgent::serving(name, &able, Vec::new())
+    }
+
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let why = "what holds this session cannot be said";
+        Err(Failure::new("UnsupportedOperation", why))
     }
 
     fn interrupt(&self) {

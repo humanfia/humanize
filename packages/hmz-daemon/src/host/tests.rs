@@ -6,6 +6,7 @@ use proptest::prelude::*;
 use tokio::sync::Notify;
 
 use super::*;
+use crate::seam::env::EnvDriver;
 use crate::seam::money::{Counting, Usage};
 use crate::seam::run::{
     ChatSpec, Chatting, EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Person, Running, Told,
@@ -54,8 +55,14 @@ impl Running for Flow {
     fn envs(&self) -> Vec<HeldEnv> {
         Vec::new()
     }
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        Vec::new()
+    }
     fn calls(&self) -> Vec<LiveCall> {
         lock(&self.calls).clone()
+    }
+    fn board(&self) -> Option<Arc<Board>> {
+        None
     }
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
         *lock(&self.told) = Some(told);
@@ -67,6 +74,9 @@ impl Running for Flow {
         if self.heeds {
             self.ends.notify_one();
         }
+    }
+    fn force(&self) {
+        self.stop();
     }
 }
 

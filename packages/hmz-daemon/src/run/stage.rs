@@ -11,14 +11,16 @@ use tokio::sync::{Semaphore, mpsc, watch};
 use super::bench::{Bench, flow};
 use super::doubles::Book;
 use super::epic::Epics;
-use crate::host::{Done, Host};
+use crate::host::{Board, Done, Host};
 use crate::lifecycle::telemetry;
 use crate::places::Places;
 use crate::seam::Failure;
+use crate::seam::env::EnvDriver;
 use crate::seam::flow::{Engine, Launch};
 use crate::seam::money::Usage;
 use crate::seam::run::{
-    ChatSpec, Chatting, EpicSpec, HeldEnv, Outcome, Outworlder, Person, Running, Runs, Told, apart,
+    ChatSpec, Chatting, EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Person, Running, Runs,
+    Told, apart, rooted,
 };
 use crate::session::lock;
 
@@ -35,6 +37,8 @@ pub struct Acting {
     pub asked: Mutex<Vec<&'static str>>,
     /// The environments it holds.
     pub held: Mutex<Vec<HeldEnv>>,
+    /// More names than those of what it holds.
+    pub named: Mutex<Vec<(String, Arc<dyn EnvDriver>)>>,
 }
 
 impl Acting {
@@ -83,6 +87,17 @@ impl Running for Acting {
     }
     fn envs(&self) -> Vec<HeldEnv> {
         lock(&self.held).clone()
+    }
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        let mut roots = rooted(self.envs());
+        roots.extend(lock(&self.named).iter().cloned());
+        roots
+    }
+    fn calls(&self) -> Vec<LiveCall> {
+        Vec::new()
+    }
+    fn board(&self) -> Option<Arc<Board>> {
+        None
     }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
@@ -136,6 +151,7 @@ impl Engine for Stage {
             at: Mutex::default(),
             asked: Mutex::default(),
             held: Mutex::default(),
+            named: Mutex::default(),
         });
         lock(&self.loaded).push(run.clone());
         Ok(run)
