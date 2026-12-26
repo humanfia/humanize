@@ -606,10 +606,12 @@ def lays(on: Side) -> None:
     )
 
 
-def clears(on: Side, client: Session, keeps: dict[str, str]) -> None:
-    """Deletes what the round before made that is its user's to keep."""
-    for one in client.call("chat.list", workspace=str(on.project), limit=200)["chats"]:
-        if one["slot"] not in keeps:
+def clears(on: Side, client: Session, slot: str) -> None:
+    """Deletes what the round before made that is its user's to keep, but the chat of `slot`."""
+    there = client.call("chat.list", workspace=str(on.project), limit=200)["chats"]
+    for one in there:
+        # One that a side question holds is refused, and deleted a few rounds on.
+        if one["slot"] != slot:
             client.call("chat.delete", chat=one["id"])
     for one in (on.data / "hmz/epics").glob("*/*"):
         shutil.rmtree(one, ignore_errors=True)
@@ -654,7 +656,7 @@ def soak(on: Side, asked: argparse.Namespace) -> int:
     began = time.monotonic()
     n = 0
     while n < asked.rounds and time.monotonic() - began < 60 * asked.minutes:
-        clears(on, client, keeps)
+        clears(on, client, slot)
         took: dict[str, float] = {}
 
         def goes(
