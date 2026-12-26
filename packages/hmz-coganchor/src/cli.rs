@@ -403,8 +403,9 @@ pub struct FenceArgs {
     /// inside it, just before it starts the program.
     #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
     pub ready: Option<i32>,
-    /// (--relay) The pipe the program's environment and directory are handed over on.
-    #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
+    /// The pipe the program's environment and directory are handed over on, where they are not
+    /// this process's.
+    #[arg(long, value_name = "FD")]
     pub seat: Option<i32>,
     /// What puts the fence up on Linux: auto, landlock or bwrap.
     #[arg(long, value_name = "BACKEND")]

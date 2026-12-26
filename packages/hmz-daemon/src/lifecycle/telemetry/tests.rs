@@ -430,6 +430,11 @@ fn a_process() {
                 }
             }
             "crashes" => runs::crashes().await,
+            "names" => {
+                assert!(is_on);
+                assert_eq!(runs::names().await, ["code", "docs"]);
+                panic!("the end");
+            }
             _ => panic!("the end"),
         }
     });

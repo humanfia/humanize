@@ -276,6 +276,8 @@ class Endpoint:
 
     url: str
     asked: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    #: The `x-api-key` of each request, or "" of one without.
+    keys: list[str] = field(default_factory=list[str])
     shut: threading.Event = field(default_factory=threading.Event)
 
 
@@ -536,6 +538,7 @@ class _Answers(BaseHTTPRequestHandler):
         asked: dict[str, Any] = json.loads(
             self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"
         )
+        self.endpoint.keys.append(self.headers.get("x-api-key") or "")
         self.endpoint.asked.append(asked)
         if self.path.rstrip("/").endswith("/messages"):
             self._answering(asked)

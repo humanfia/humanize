@@ -25,7 +25,7 @@ use std::ffi::{CString, OsStr, OsString};
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd as _, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -419,6 +419,31 @@ pub fn hand(to: OwnedFd, env: &[(OsString, OsString)], cwd: &Path) -> io::Result
         .name("hmz-seat".into())
         .spawn(move || written(to, &framed))?;
     Ok(())
+}
+
+/// Hands `env` and `cwd` ([`hand`]) to the helper `command` starts, which alone inherits the end
+/// of the pipe this returns: to be named to it (`--seat FD`), and closed once it is started.
+///
+/// # Errors
+/// As [`pipe`] and [`hand`].
+pub fn handing(
+    command: &mut tokio::process::Command,
+    env: &[(OsString, OsString)],
+    cwd: &Path,
+) -> io::Result<OwnedFd> {
+    let (theirs, ours) = pipe()?;
+    let fd = theirs.as_raw_fd();
+    hand(ours, env, cwd)?;
+    // SAFETY: fcntl is async-signal-safe, on a descriptor the caller holds open until then.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok(theirs)
 }
 
 /// Writes `said` on `to`, giving up once its reader has taken nothing for [`HANDING`], or is
