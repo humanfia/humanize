@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
 from pathlib import Path
 
 __all__ = [
@@ -20,7 +19,6 @@ __all__ = [
     "chosen",
     "found",
     "here",
-    "version",
 ]
 
 #: The executable name of the standalone connector binary.
@@ -82,23 +80,3 @@ def here() -> Path:
             f"{BINARY} binary was not found on PATH. {RELEASE_HINT}"
         )
     return path
-
-
-def version(path: Path | None = None) -> str | None:
-    """Returns `hmz-connector --version` output, or None if unavailable."""
-    binary = path or found()
-    if binary is None:
-        return None
-    try:
-        ran = subprocess.run(
-            [str(binary), "--version"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if ran.returncode != 0:
-        return None
-    return (ran.stdout or ran.stderr).strip() or None

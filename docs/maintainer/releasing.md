@@ -153,7 +153,7 @@ for package in hmz hmz-cli hmz-sdk hmz-flowrt hmz-drivers hmz-coganchor hmz-tui 
 done
 uvx twine check --strict dist/*
 uv venv /tmp/hmz-check && uv pip install --python /tmp/hmz-check --find-links dist hmz==0.0.0
-/tmp/hmz-check/bin/hmz version
+/tmp/hmz-check/bin/hmz version -v
 ```
 
 ## Yanking
