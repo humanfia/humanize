@@ -180,6 +180,7 @@ impl crate::seam::agent::Watch for Hush {
     ) {
     }
     fn said(&self, _: &Arc<dyn crate::seam::agent::AgentSession>, _: &Said) {}
+    async fn may_begin(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) {}
 }
 
 impl crate::seam::run::Told for Hush {

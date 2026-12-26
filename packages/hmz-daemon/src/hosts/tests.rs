@@ -28,7 +28,14 @@ struct Far(mpsc::UnboundedSender<(String, Value)>);
 impl Serve for Far {
     fn serve(&self, call: Call) {
         let _ = self.0.send((call.method.clone(), json!(call.params)));
-        call.answer(json!({"ok": true}));
+        let answer = match call.method.as_str() {
+            "env_on" => {
+                json!({"ok": true, "on": {"driver": "local", "provider": "", "target": null}})
+            }
+            "hold" => json!({"working": [{"role": "one", "workdir": "/work"}]}),
+            _ => json!({"ok": true}),
+        };
+        call.answer(answer);
     }
 }
 
@@ -1084,4 +1091,75 @@ async fn req_daemon_025_why_a_host_does_not_start_is_said_whole() {
         "{}",
         said.message
     );
+}
+
+/// What a link is told next of rewinds: the method, and what names the rewind.
+async fn holds(asked: &mut Asked) -> (String, Value) {
+    loop {
+        let (method, said) = asked.recv().await.expect("the link is open");
+        if method.ends_with("hold") {
+            return (method, said["hold"].clone());
+        }
+    }
+}
+
+/// REQ-DAEMON-034: a host that dials while files are put back is told of it before anything else
+/// is asked of it, and let go on as the others are.
+#[tokio::test]
+async fn req_daemon_034_a_host_that_dials_during_a_rewind_waits_for_it() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let (_own, _) = daemon.dials("", "9999.0.0");
+    let (_other, mut others) = daemon.dials("exec:01", "9999.0.0");
+    let by = hosts.get("/work", "").unwrap();
+    let rewinding = hosts.rewinds(&by, "1:local").await.unwrap();
+    assert_eq!(
+        rewinding.working,
+        json!([{"role": "one", "workdir": "/work"}])
+    );
+    let (method, hold) = holds(&mut others).await;
+    assert_eq!(method, "hold");
+    let (_late, mut lates) = daemon.dials("exec:02", "9999.0.0");
+    assert_eq!(holds(&mut lates).await, ("hold".to_owned(), hold.clone()));
+    drop(rewinding);
+    for asked in [&mut others, &mut lates] {
+        assert_eq!(holds(asked).await, ("unhold".to_owned(), hold.clone()));
+    }
+    let (_after, mut after) = daemon.dials("exec:03", "9999.0.0");
+    after.close();
+    assert_eq!(after.recv().await, None, "it is told of no rewind");
+}
+
+/// REQ-DAEMON-034: a runner that runs and has not dialled is waited for, and counts as one with a
+/// turn open where it does not; but for one being started, in which nothing is open yet.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_034_a_runner_not_heard_of_may_be_working() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let (_own, _) = daemon.dials("", "9999.0.0");
+    let by = hosts.get("/work", "").unwrap();
+    let mut said = left("running", Value::Null);
+    said["pid"] = json!(4242);
+    let (_, lock_of) = daemon.record("exec:01", &said);
+    runs(&lock_of);
+    let refused = hosts.rewinds(&by, "1:local").await.err().unwrap();
+    assert_eq!(refused.code, 409);
+    assert_eq!(
+        refused.message,
+        "The host of /work (pid 4242) does not answer, so whether a turn of its is open here is \
+         not known, and nothing is rewound."
+    );
+    assert!(lock(&hosts.state).holds.is_empty());
+
+    let key = ("/work".to_owned(), "exec:01".to_owned());
+    let (_settles, starting) = watch::channel(None);
+    lock(&hosts.state).starting.insert(key.clone(), starting);
+    assert!(hosts.rewinds(&by, "1:local").await.is_ok());
+    lock(&hosts.state).starting.remove(&key);
+    let dials = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        daemon.dials("exec:01", "9999.0.0")
+    };
+    let (rewinding, _dialled) = tokio::join!(hosts.rewinds(&by, "1:local"), dials);
+    assert_eq!(rewinding.unwrap().working.as_array().unwrap().len(), 1);
 }

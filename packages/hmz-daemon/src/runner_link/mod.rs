@@ -16,12 +16,18 @@
 //! - `chat` `{said}`: what `chat.*` asks, `said.do` naming it without its `chat.`, and `said.by`
 //!   who asks.
 //! - `env` `{said}`: a `hosts.env.*`, `said.do` naming it.
+//! - `env_on` `{env}`: answered `{on}`, the machine an environment listed is on.
+//! - `hold` `{hold, on}`: from now on no turn begins on that machine, or on any where `on` is
+//!   null, until `hold` is let go of, or is given up after a while. Answered `{working}`, the
+//!   `role` and `workdir` of each turn open there already, which a rewind is asked with as
+//!   `said.working`.
+//! - `unhold` `{hold}`: lets go of it.
 //! - `detach` `{client}`: lets that frontend go. Answered `{}`.
 //! - `status` `{}`: answered the runner's `pid`, `workspace`, `slot`, `started`, `kind` and
 //!   `protocol`, and the host's `Status`.
 //! - `detach_all` `{}`: lets every frontend go. Answered `{let_go}`, how many there were.
 //!
-//! `ask`, `chat` and `env` are answered `{ok: true, ...}` with the result, or
+//! `ask`, `chat`, `env` and `env_on` are answered `{ok: true, ...}` with the result, or
 //! `{ok: false, why, code?, data?}` with what the call is refused with, 409 where no code is said.
 //! An error of the link itself says the host has closed. The daemon notifies `close` `{}`: the
 //! host closes, and the runner ends.
@@ -172,6 +178,24 @@ impl Carrier {
         Ok(json!({ "client": attached }))
     }
 
+    /// What a `hold` or an `unhold` is answered, or None where it is neither.
+    fn holds(&self, call: &Call) -> Option<Result<Value, Fault>> {
+        let hold = call.params.get("hold").and_then(Value::as_str);
+        let hold = hold.unwrap_or("");
+        match call.method.as_str() {
+            "hold" => {
+                let on = call.params.get("on").cloned().unwrap_or(Value::Null);
+                let on = serde_json::from_value(on).map_err(|why| Fault::new(400, why.to_string()));
+                Some(on.map(|on| json!({ "working": self.host.holds(hold, on) })))
+            }
+            "unhold" => {
+                self.host.unholds(hold);
+                Some(Ok(json!({})))
+            }
+            _ => None,
+        }
+    }
+
     async fn answers(&self, call: &mut Call) -> Result<Value, Fault> {
         let mut said = std::mem::take(&mut call.params);
         let client = said
@@ -192,6 +216,10 @@ impl Carrier {
             "ask" => answered(self.host.asked(&client, asked).await),
             "chat" => answered(self.host.chatted(asked).await),
             "env" => answered(self.host.env(asked).await),
+            "env_on" => {
+                let env = said.get("env").and_then(Value::as_str);
+                answered(self.host.env_on(env.unwrap_or("")))
+            }
             "detach" => {
                 self.host.detach(&client);
                 json!({})
@@ -217,6 +245,10 @@ struct Carried(Arc<Carrier>);
 
 impl Serve for Carried {
     fn serve(&self, mut call: Call) {
+        // Here and now, so that one let go of is never held after.
+        if let Some(answer) = self.0.holds(&call) {
+            return call.settled(answer);
+        }
         let giving = Giving::new(&self.0);
         tokio::spawn(async move {
             let carrier = &giving.0;

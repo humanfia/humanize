@@ -230,6 +230,7 @@ impl AgentDriver for FakeAgent {
             ident,
             script: self.script.clone(),
             capabilities: self.capabilities.clone(),
+            placement: Mutex::new(opening.placement.clone()),
             opening,
             turning: tokio::sync::Mutex::new(()),
             working: AtomicBool::new(false),
@@ -264,6 +265,7 @@ pub struct FakeSession {
     script: Arc<Script>,
     capabilities: BTreeSet<String>,
     opening: Opening,
+    placement: Mutex<Placement>,
     turning: tokio::sync::Mutex<()>,
     working: AtomicBool,
     steered: Mutex<VecDeque<String>>,
@@ -333,6 +335,7 @@ impl AgentSession for FakeSession {
         for one in self.opening.watch.waiting(&me).await {
             request.prompt = format!("{}\n\n{one}", request.prompt);
         }
+        self.opening.watch.may_begin(&me).await;
         lock(&self.script.asked).push((self.ident.clone(), request.clone()));
         self.interrupted.store(false, Ordering::SeqCst);
         self.working.store(true, Ordering::SeqCst);
@@ -391,8 +394,13 @@ impl AgentSession for FakeSession {
         })
     }
 
-    async fn relocate(&self, _placement: Placement) -> Result<bool, Failure> {
+    async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {
+        *lock(&self.placement) = placement;
         Ok(false)
+    }
+
+    fn placement(&self) -> Option<Placement> {
+        Some(lock(&self.placement).clone())
     }
 
     async fn natives(&self) -> Vec<NativeCommand> {
@@ -593,6 +601,7 @@ impl Watch for Heard {
     async fn waiting(&self, _session: &Arc<dyn AgentSession>) -> Vec<String> {
         std::mem::take(&mut *lock(&self.lines))
     }
+    async fn may_begin(&self, _session: &Arc<dyn AgentSession>) {}
 }
 
 impl Told for Heard {

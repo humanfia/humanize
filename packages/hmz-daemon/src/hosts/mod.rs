@@ -9,6 +9,7 @@
 mod attempts;
 mod following;
 mod hosted;
+mod rewinding;
 mod starting;
 mod stopping;
 mod subscription;
@@ -35,6 +36,8 @@ use hosted::ANSWERING;
 pub use attempts::{Handing, checked};
 pub use following::{Conversations, Left, Records, Settling};
 pub use hosted::{CLOSED, Hosted};
+use rewinding::Hold;
+pub use rewinding::Rewinding;
 use starting::Owed;
 pub use starting::{holding, recorded, running};
 pub use subscription::Subscription;
@@ -69,6 +72,8 @@ struct State {
     /// What dead runners left that is still to be settled, by workspace: one task sees to those
     /// of each, and is told of another that joins them.
     unsettled: HashMap<String, (Vec<Owed>, Arc<Notify>)>,
+    /// Every rewind going, which each host taken on meanwhile is told of.
+    holds: Vec<Hold>,
     ever: bool,
     /// Whether this daemon is going, and leaves every runner to the next one.
     releasing: bool,
@@ -265,6 +270,9 @@ impl Hosts {
         }
         // Before anybody else can reach it: what it tells from now on is its own.
         let _ = session.runner.set(hosted.clone());
+        for one in &mut state.holds {
+            one.tells(&hosted);
+        }
         state.ever = true;
         state.since = Some(Instant::now());
         let hosted = match state.waiting.remove(&hosted.record) {

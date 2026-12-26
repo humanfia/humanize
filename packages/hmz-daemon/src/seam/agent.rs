@@ -194,7 +194,7 @@ pub struct Opened {
 /// Whoever follows the sessions of a run as they work.
 ///
 /// Told in the order things happen, from whichever task they happen on: only [`Watch::waiting`]
-/// may wait.
+/// and [`Watch::may_begin`] may wait.
 #[async_trait]
 pub trait Watch: Send + Sync {
     /// A session was opened, before its first turn.
@@ -211,6 +211,10 @@ pub trait Watch: Send + Sync {
     async fn waiting(&self, _session: &Arc<dyn AgentSession>) -> Vec<String> {
         Vec::new()
     }
+
+    /// Answered once the turn about to start may: its `begins` is next. One waits while the files
+    /// it is to work on are being put back.
+    async fn may_begin(&self, session: &Arc<dyn AgentSession>);
 }
 
 /// Nobody.
@@ -220,6 +224,7 @@ pub struct Unwatched;
 impl Watch for Unwatched {
     fn opened(&self, _session: &Arc<dyn AgentSession>, _about: &Opened) {}
     fn said(&self, _session: &Arc<dyn AgentSession>, _said: &Said) {}
+    async fn may_begin(&self, _session: &Arc<dyn AgentSession>) {}
 }
 
 /// What one conversation is opened with.
@@ -277,6 +282,9 @@ pub trait AgentSession: Send + Sync {
     /// Has the next turn work somewhere else, and says whether the conversation was given
     /// another id for it.
     async fn relocate(&self, placement: Placement) -> Result<bool, Failure>;
+
+    /// Where the turn in flight works, or else the next; or None for one that works nowhere.
+    fn placement(&self) -> Option<Placement>;
 
     /// The lines its harness's own prompt takes.
     async fn natives(&self) -> Vec<NativeCommand>;

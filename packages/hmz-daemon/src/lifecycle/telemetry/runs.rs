@@ -224,6 +224,9 @@ impl Watch for Heard {
     async fn waiting(&self, session: &Arc<dyn AgentSession>) -> Vec<String> {
         self.0.waiting(session).await
     }
+    async fn may_begin(&self, session: &Arc<dyn AgentSession>) {
+        self.0.may_begin(session).await;
+    }
 }
 
 impl Told for Heard {

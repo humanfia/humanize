@@ -341,7 +341,7 @@ fn quoted(word: &str) -> String {
 }
 
 /// What a host answered without its `ok`; refused with the code and data it says, 409 without.
-fn accepted(answer: Value) -> Result<Value, RpcError> {
+pub(super) fn accepted(answer: Value) -> Result<Value, RpcError> {
     let Value::Object(mut answer) = answer else {
         return Err(RpcError::conflict("no answer"));
     };

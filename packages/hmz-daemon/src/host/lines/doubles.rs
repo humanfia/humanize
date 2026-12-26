@@ -207,6 +207,9 @@ impl AgentSession for Seated {
     async fn relocate(&self, _: Placement) -> Result<bool, Failure> {
         Ok(false)
     }
+    fn placement(&self) -> Option<Placement> {
+        Some(placed("/work"))
+    }
     async fn natives(&self) -> Vec<NativeCommand> {
         Vec::new()
     }

@@ -38,6 +38,8 @@ mod tests;
 const KNOWN: usize = 256;
 /// How long closing one is waited for by whoever asked, before it goes on by itself.
 const CLOSING: Duration = Duration::from_secs(2);
+/// What each is opened as.
+const ROLE: &str = "btw";
 /// The code a part not finished yet is refused with.
 const UNFINISHED: i64 = -32603;
 
@@ -54,6 +56,8 @@ struct Side {
     client: String,
     talk: Arc<Beside>,
     busy: bool,
+    /// Whether its turn has begun.
+    working: bool,
 }
 
 /// The side conversations open here, and what one can be opened about.
@@ -124,6 +128,12 @@ impl Asides {
         async move {
             let _ = underway.wait_for(|count| *count == 0).await;
         }
+    }
+
+    /// Those with a turn open, by the role each is opened for.
+    pub fn working(&self) -> impl Iterator<Item = (String, Arc<dyn AgentSession>)> {
+        let working = self.sides.iter().filter(|one| one.working);
+        working.map(|one| (ROLE.to_owned(), one.talk.session.clone()))
     }
 
     fn of(&mut self, client: &str, side: &str) -> Result<usize, No> {
@@ -282,7 +292,7 @@ async fn opens(parts: &Parts, state: &Path, asked: Asked) -> Result<(Beside, boo
         }
     };
     let opening = |fork_of, carry_on, sessions| Opening {
-        role: "btw".to_owned(),
+        role: ROLE.to_owned(),
         placement: placement.clone(),
         permission: asked.permission.clone(),
         skills: Vec::new(),
@@ -442,6 +452,7 @@ impl Host {
                     client: by.client.clone(),
                     talk: opened,
                     busy: false,
+                    working: false,
                 });
                 return Ok(members(json!({"side": id, "forked": forked})));
             }
@@ -466,6 +477,12 @@ impl Host {
             prompt: prompt.to_owned(),
             ..TurnRequest::default()
         };
+        let begin = |state: &mut State| {
+            if let Ok(at) = state.asides.of(&by.client, side) {
+                state.asides.sides[at].working = true;
+            }
+        };
+        self.clears(&talk.session, begin).await;
         let answer = talk.session.turn(turn, Arc::new(Uncounted)).await;
         let answer = answer.map_err(refused)?.text();
         Ok(members(json!({"answer": answer.trim()})))
@@ -494,6 +511,7 @@ impl Drop for Busy<'_> {
         let mut state = lock(&self.0.state);
         if let Ok(at) = state.asides.of(&self.1.client, self.2) {
             state.asides.sides[at].busy = false;
+            state.asides.sides[at].working = false;
         }
     }
 }

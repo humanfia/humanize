@@ -5,7 +5,10 @@
 use serde_json::{Map, Value, json};
 
 use super::repository::{self, Side};
-use super::{Answered, Desk, Env, PATIENCE, SNIFFED, encoded, flag, int, members, no, path};
+use super::rewinding::{Holds, Machine, elsewhere};
+use super::{
+    Answered, CLOSED, Desk, Env, PATIENCE, SNIFFED, encoded, flag, int, members, no, path,
+};
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -201,8 +204,11 @@ impl Desk {
         if to.is_empty() {
             return Err(no("what to rewind to is said"));
         }
-        let tells = self.tells.upgrade();
-        if let Some(role) = tells.and_then(|one| one.working_at(env.run, &*env.driver)) {
+        let mut working = elsewhere(said)?;
+        let tells = self.tells.upgrade().ok_or_else(|| no(CLOSED))?;
+        let (_holds, own) = Holds::takes(tells, Machine::of(&env.driver.placement()));
+        working.splice(0..0, own);
+        if let Some(role) = env.worked_by(&working).await? {
             return Err(no(format!("{role} is working here; stop it first")));
         }
         env.on(env.driver.rewind(to), PATIENCE).await?;

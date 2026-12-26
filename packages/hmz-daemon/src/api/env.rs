@@ -1,6 +1,6 @@
 //! `env.*`: the desk of an epic's environments, which its host carries out.
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::Ask;
 use crate::rpc::{RpcError, RpcResult};
@@ -33,7 +33,7 @@ methods! {
     "env.git.discard" => asks,
     "env.git.commit" => asks,
     "env.git.snapshots" => asks,
-    "env.git.rewind" => asks,
+    "env.git.rewind" => rewinds,
 }
 
 /// Asks what runs whatever is typed, which a session admitted by a secret may only where its user
@@ -50,10 +50,24 @@ async fn types(ask: Ask) -> RpcResult {
     asks(ask).await
 }
 
+/// Rewinds with no turn open there, be it one of another host than the one attached: that one is
+/// told of theirs, and theirs wait to begin until it has answered.
+async fn rewinds(ask: Ask) -> RpcResult {
+    let sub = ask.session.subscription(ask.text("sub"))?;
+    let rewinding = ask.app.hosts.rewinds(&sub.hosted, ask.text("env")).await?;
+    let mut said = asked(&ask);
+    said.insert("working".into(), rewinding.working.clone());
+    sub.hosted.ask(sub.client(), said).await
+}
+
 /// Asks the host attached, by the method's whole name.
 async fn asks(ask: Ask) -> RpcResult {
     let sub = ask.session.subscription(ask.text("sub"))?;
+    sub.hosted.ask(sub.client(), asked(&ask)).await
+}
+
+fn asked(ask: &Ask) -> Map<String, Value> {
     let mut said = ask.but(&["sub", "idem"]);
     said.insert("do".into(), Value::from(ask.method.as_str()));
-    sub.hosted.ask(sub.client(), said).await
+    said
 }

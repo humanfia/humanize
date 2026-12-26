@@ -9,6 +9,7 @@ mod files;
 mod git;
 pub(crate) mod outside;
 mod repository;
+mod rewinding;
 mod said;
 mod search;
 mod terms;
@@ -26,6 +27,7 @@ use crate::seam::Failure;
 use crate::seam::env::{Command, EnvDriver, Ran};
 use crate::seam::run::HeldEnv;
 use crate::session::lock;
+pub(crate) use rewinding::{Machine, Working, new_hold};
 use said::{data, decoded, encoded, flag, int, is_under, joined, members, named, normal, path};
 
 /// What each environment mixin serves, by the names a frontend knows them by.
@@ -71,8 +73,11 @@ pub(crate) trait Tells: Send + Sync {
     /// Writes what a frontend did into the run's history.
     fn used(&self, said: Value);
     fn is_attached(&self, client: &str) -> bool;
-    /// The role of a session with a turn open where a driver works.
-    fn working_at(&self, run: u64, driver: &dyn EnvDriver) -> Option<String>;
+    /// Has every turn about to begin on a machine wait for a rewind there, by its name; and
+    /// answers the ones open already.
+    fn holds(&self, hold: &str, on: Option<Machine>) -> Vec<Working>;
+    /// Lets them begin.
+    fn unholds(&self, hold: &str);
 }
 
 pub(crate) type Answered = Result<Map<String, Value>, Failure>;

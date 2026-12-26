@@ -340,6 +340,7 @@ impl Watch for Holds {
         self.took.store(true, std::sync::atomic::Ordering::SeqCst);
         vec!["a line".into()]
     }
+    async fn may_begin(&self, _: &Arc<dyn AgentSession>) {}
 }
 
 /// REQ-HRNDRV-014, REQ-DAEMON-030: a turn given up while it waits for a line takes none, which
@@ -363,6 +364,74 @@ async fn req_hrndrv_014_a_turn_given_up_takes_no_line() {
     assert_eq!(bench.asked("double", "turn.start").len(), 0);
     let took = watch.took.load(std::sync::atomic::Ordering::SeqCst);
     assert!(!took, "it took a line no agent is told");
+}
+
+/// Whether turns may begin, and how often one asked.
+#[derive(Default)]
+struct Rewinds(
+    Arc<Heard>,
+    std::sync::atomic::AtomicUsize,
+    tokio::sync::Notify,
+);
+
+#[async_trait]
+impl Watch for Rewinds {
+    fn opened(&self, session: &Arc<dyn AgentSession>, about: &Opened) {
+        self.0.opened(session, about);
+    }
+    fn said(&self, session: &Arc<dyn AgentSession>, said: &Said) {
+        self.0.said(session, said);
+    }
+    async fn may_begin(&self, _: &Arc<dyn AgentSession>) {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.2.notified().await;
+    }
+}
+
+/// REQ-DAEMON-034: no round of a turn is put to an agent before it may begin, a command of the
+/// harness's own among them; and one given up meanwhile never is.
+#[tokio::test]
+async fn req_daemon_034_a_turn_begins_as_it_may() {
+    let bench = Bench::new();
+    let watch = Arc::new(Rewinds(
+        bench.heard.clone(),
+        Default::default(),
+        Default::default(),
+    ));
+    let opening = Opening {
+        watch: watch.clone(),
+        ..bench.opening()
+    };
+    let session = bench.agent("double/m:high").await.open(opening).await;
+    let session = session.unwrap();
+    let asked = |times: usize| {
+        let watch = watch.clone();
+        async move {
+            while watch.1.load(std::sync::atomic::Ordering::SeqCst) < times {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    for (n, native) in [false, true].into_iter().enumerate() {
+        let request = TurnRequest {
+            native,
+            ..asks("echo on")
+        };
+        let (of, sink) = (session.clone(), bench.spent.clone());
+        let taken = tokio::spawn(async move { of.turn(request, sink).await });
+        asked(n + 1).await;
+        assert_eq!(bench.count("begins"), n);
+        assert_eq!(bench.asked("double", "turn.start").len(), n);
+        watch.2.notify_one();
+        assert!(taken.await.unwrap().is_ok());
+    }
+    let (of, sink) = (session.clone(), bench.spent.clone());
+    let taken = tokio::spawn(async move { of.turn(asks("echo on"), sink).await });
+    asked(3).await;
+    session.interrupt();
+    assert!(taken.await.unwrap().is_err());
+    assert_eq!(bench.asked("double", "turn.start").len(), 2);
 }
 
 /// Two turns of one session are one after the other.
