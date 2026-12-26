@@ -298,6 +298,77 @@ task_topic() {
     --durations=25 --timeout-method=thread -o faulthandler_timeout=240
 }
 
+# The end-to-end tests that a stand-in agent runs, on machines that are real: a container, a swarm
+# task and this runner over ssh, each set up here.
+task_e2e_machines() {
+  test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    machines_at_hand
+  fi
+  whole tests/e2e/machines tests/e2e/test_env_drivers.py --timeout-method=thread
+}
+
+machines_at_hand() {
+  docker pull -q python:3.12-slim
+  docker info --format '{{.Swarm.LocalNodeState}}' | grep -qx active \
+    || docker swarm init --advertise-addr 127.0.0.1 >/dev/null
+  if ! command -v sshd >/dev/null 2>&1; then
+    sudo apt-get update -qq
+    sudo apt-get install -y -qq --no-install-recommends openssh-server
+  fi
+  sudo systemctl start ssh
+  mkdir -p -m 700 ~/.ssh
+  [[ -f ~/.ssh/id_ed25519 ]] || ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
+  cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+  chmod 600 ~/.ssh/authorized_keys
+  # sshd takes no key out of a home that others may write in.
+  chmod go-w ~
+  ssh-keyscan -T 20 localhost >> ~/.ssh/known_hosts 2>/dev/null
+  ssh -o BatchMode=yes localhost true
+}
+
+# Runs end-to-end tests, none of which may be skipped: a machine that is not at hand is no pass.
+whole() {
+  local said
+  said="$(mktemp "${RUNNER_TEMP:-/tmp}/whole.XXXXXX")"
+  uv run --frozen --all-extras pytest -rs --durations=10 "$@" 2>&1 | tee "$said" || return
+  if grep -Eq '[0-9] skipped' "$said"; then
+    echo "::error::skipped above, and none may be" >&2
+    return 1
+  fi
+}
+
+# The scenes of the documentation, tests/e2e/docs, on the built daemon: half 0 or 1 of its pages, every
+# second file. --durations says where the time goes, to keep the halves even. The pictures are drawn
+# and held to the page they are of, and thrown away: those the site shows are of a Mac.
+task_e2e_docs() {
+  local half="$1" files=(tests/e2e/docs/test_docs_*.py) mine=() at
+  test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
+  for ((at = half; at < ${#files[@]}; at += 2)); do
+    [[ ! -f "${files[at]}" ]] || mine+=("${files[at]}")
+  done
+  if ((${#mine[@]} == 0)); then
+    echo "::error::half $half of the documentation's scenes has no files" >&2
+    return 1
+  fi
+  ensure_linux_userns_open
+  # The folder that a Mac lets every user write, where a scene shows the fence refusing to.
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    sudo install -d -m 1777 /Users/Shared
+  fi
+  browsers chromium
+  _SHOTS_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/hmz-shots.XXXXXX")"
+  trap 'trap - RETURN; rm -rf "${_SHOTS_DIR:-}"' RETURN
+  # A worker a processor and no more: each has a browser and a daemon, and drawing takes both.
+  HMZ_SHOTS_TO="$_SHOTS_DIR" whole "${mine[@]}" --daemon=rust -n "$(getconf _NPROCESSORS_ONLN)" \
+    -rfEs --timeout 300 --durations=25
+}
+
+# The browsers that Playwright drives, by name, with what they need of the system.
+browsers() {
+  uv run --frozen --all-extras playwright install --with-deps "$@"
+}
+
 task_runtime_linux_landlock() {
   local status=0 pair kernel abi
   rustup target add x86_64-unknown-linux-musl
@@ -388,6 +459,8 @@ dispatch_task() {
     hmz-daemon) task_pkg_daemon ;;
     hmz-drivers) task_pkg_drivers ;;
     integration/*) task_topic "${task#integration/}" ;;
+    e2e/machines) task_e2e_machines ;;
+    e2e/docs-[01]) task_e2e_docs "${task##*-}" ;;
     runtime/linux-landlock) task_runtime_linux_landlock ;;
     runtime/macos-rust) task_runtime_macos_rust ;;
     runtime/macos-desktop) task_runtime_macos_desktop ;;

@@ -16,8 +16,8 @@ Run it by naming it: `uv run pytest e2e/docs/test_docs_user_permissions.py`.
 
 from __future__ import annotations
 
+import os
 import shutil
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -223,9 +223,11 @@ def test_a_read_only_role_cannot_write(world: World) -> None:
 async def test_a_chat_in_the_terminal_writes_its_folder_only(world: World) -> None:
     # The made-up home is under the temporary directory, which a chat may write: what is
     # outside is a folder every user of a Mac may write, so that only the fence refuses it.
-    if sys.platform != "darwin":
-        pytest.skip("the folder outside the project is a Mac's /Users/Shared")
+    # Another system may be given one: `ci-run-task.sh` makes it on the runner it has.
     outside = Path("/Users/Shared/outside.txt")
+    if not outside.parent.is_dir():
+        pytest.skip("the folder outside the project is a Mac's /Users/Shared")
+    assert os.access(outside.parent, os.W_OK), "refused without the fence as well"
     assert not _there(outside), f"{outside} is somebody's own"
     _runs_commands()
     world.says(

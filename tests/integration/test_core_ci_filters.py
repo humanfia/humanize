@@ -460,6 +460,10 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
         "hmz-connector",
         "hmz-sdk-javascript",
         "runtime/linux-landlock",
+        "e2e/machines",
+        # The scenes of the documentation, half of its pages each.
+        "e2e/docs-0",
+        "e2e/docs-1",
     ):
         assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
     # `runtime/macos-rust` runs all that `hmz-daemon` does, on Linux a task of its own.

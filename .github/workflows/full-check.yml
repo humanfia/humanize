@@ -4,8 +4,8 @@
 #
 # Three-stage topology:
 #   1. `dispatch`: validates complete suite coverage, warms the shared Linux static musl debug
-#      binary cache once on miss, and emits the configurable runtime matrix (`ubuntu-0`, `ubuntu-1`,
-#      `macos-0`, `windows-0` — edit `RUNTIMES` below to rebalance tasks or add runtimes).
+#      binary cache once on miss, and emits the configurable runtime matrix (`ubuntu-0` to
+#      `ubuntu-4`, `macos-0`, `windows-0` — edit `RUNTIMES` below to rebalance tasks or add more).
 #   2. `run`: executes every assigned task per runtime via `.github/scripts/ci-run-task.sh report`
 #      WITHOUT stopping early on failure, uploading `results/<runtime_id>.json`.
 #   3. `analyze`: downloads all runtime artifacts (`if: always()`), reconciles against `dispatch`'s
@@ -75,7 +75,7 @@ jobs:
         id: plan
         env:
           ONLY: ${{ inputs.runtimes }}
-          # Edit this single map to rebalance tasks across runtimes or add ubuntu-2 / macos-1.
+          # Edit this single map to rebalance tasks across runtimes or add ubuntu-3 / macos-1.
           # tests/integration/test_core_ci_filters.py verifies complete package and topic coverage.
           RUNTIMES: |
             - id: ubuntu-0
@@ -126,6 +126,51 @@ jobs:
                 - integration/daemon
                 - integration/tui
                 - runtime/linux-landlock
+            - id: ubuntu-2
+              os: ubuntu-latest
+              timeout: 45
+              fetch_depth: 1
+              needs_uv: true
+              needs_node: false
+              needs_rust: false
+              rust_cache_key: ""
+              needs_static_caches: false
+              needs_debug_bins: true
+              needs_bwrap: true
+              needs_landlock_kernels: false
+              run_musl_release: false
+              tasks:
+                - e2e/machines
+            - id: ubuntu-3
+              os: ubuntu-latest
+              timeout: 45
+              fetch_depth: 1
+              needs_uv: true
+              needs_node: false
+              needs_rust: false
+              rust_cache_key: ""
+              needs_static_caches: false
+              needs_debug_bins: true
+              needs_bwrap: true
+              needs_landlock_kernels: false
+              run_musl_release: false
+              tasks:
+                - e2e/docs-0
+            - id: ubuntu-4
+              os: ubuntu-latest
+              timeout: 45
+              fetch_depth: 1
+              needs_uv: true
+              needs_node: false
+              needs_rust: false
+              rust_cache_key: ""
+              needs_static_caches: false
+              needs_debug_bins: true
+              needs_bwrap: true
+              needs_landlock_kernels: false
+              run_musl_release: false
+              tasks:
+                - e2e/docs-1
             - id: macos-0
               os: hmz-macos
               timeout: 55
@@ -351,7 +396,7 @@ jobs:
           set -euo pipefail
           packages=()
           if [[ "$NEEDS_BWRAP" == true ]]; then
-            packages+=(bubblewrap ripgrep tcsh zsh)
+            packages+=(bubblewrap ksh ripgrep scdoc tcsh zsh)
           fi
           if [[ "$NEEDS_KERNELS" == true ]]; then
             packages+=(busybox-static cpio file jq musl-tools qemu-system-x86)

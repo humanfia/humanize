@@ -1,7 +1,7 @@
 """The world the docs' pictures are taken in: a made-up person, machine and project.
 
-Never in CI, and no real agent runs here: like `tests/e2e/web`, every agent is a stand-in
-and nothing is fetched. Run a file by naming it:
+No real agent runs here: like `tests/e2e/web`, every agent is a stand-in and nothing is
+fetched. In CI `full-check.yml` alone plays them. Run a file by naming it:
 `uv run pytest tests/e2e/docs/test_docs_<page>.py`. `shots.py` beside this says how a
 picture is taken -- every one twice, light and dark, from the one run of a scene -- and this
 says what there is to take one of.

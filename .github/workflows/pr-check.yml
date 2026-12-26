@@ -604,11 +604,11 @@ jobs:
           cp target/debug/hmz-connector "$RUNNER_TEMP/musl-debug-bins/hmz-connector"
           cp target/debug/hmz-daemon "$RUNNER_TEMP/musl-debug-bins/hmz-daemon"
 
-      - name: Install bubblewrap and account shells
+      - name: Install bubblewrap, account shells and what prints manual pages
         if: ${{ matrix.needs_bwrap }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends bubblewrap tcsh zsh
+          sudo apt-get install -y -qq --no-install-recommends bubblewrap ksh scdoc tcsh zsh
 
       - name: Install ripgrep
         if: ${{ matrix.task == 'hmz-daemon' }}

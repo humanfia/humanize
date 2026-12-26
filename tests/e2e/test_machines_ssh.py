@@ -7,12 +7,11 @@ in `~/.ssh/authorized_keys`).
 
 from __future__ import annotations
 
-import getpass
 from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.e2e.doubles_machines import answers, done, run
+from tests.e2e.doubles_machines import done, localhost, run
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -20,12 +19,7 @@ if TYPE_CHECKING:
 
 @pytest.mark.timeout(1800)
 def test_an_agent_codes_on_localhost_over_ssh(workspace: Path, tmp_path: Path) -> None:
-    host = f"{getpass.getuser()}@localhost"
-    ssh = ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-p", "22", host)
-    if why := answers(*ssh, "true"):
-        pytest.skip(f"needs passwordless ssh to localhost: {why}")
-
-    seen = run(tmp_path, workspace, f"ssh@[{host}:22]{workspace}")
+    seen = run(tmp_path, workspace, f"{localhost()}{workspace}")
 
     done(workspace)
     assert seen.ssh, "the machine was not reached over ssh"

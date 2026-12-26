@@ -79,7 +79,8 @@ _AHEAD = 22
 
 #: Brings the row the thread's top edge cuts wholly into view, a little air over it: the
 #: thread is moved up by as much of the row as was hidden, and again while that uncovers
-#: another, never so far that the thread stops following what is said (60 pixels of its end).
+#: another, never so far that the thread stops following what is said (60 pixels of its end)
+#: or that its last row goes under the bottom edge: what is said last is what the reel is of.
 #: Answers how far it was moved, and how far the last row now reaches under the bottom edge.
 _WHOLE = """(log) => {
   let scroller = log
@@ -98,16 +99,18 @@ _WHOLE = """(log) => {
     }
     return found
   }
+  const under = () => Math.max(0, ...rows().map((rect) => rect.bottom)) - edge.bottom
+  const room = Math.min(55, -under())
   let moved = 0
   for (let turn = 0; turn < 8; turn++) {
     const cut = rows().filter((rect) => rect.top < edge.top + 4 && rect.bottom > edge.top)
     if (!cut.length) break
     const by = Math.ceil(edge.top + 4 - Math.min(...cut.map((rect) => rect.top)))
-    if (moved + by >= 56) break
+    if (moved + by > room) break
     scroller.scrollTop -= by
     moved += by
   }
-  return [moved, Math.max(0, ...rows().map((rect) => rect.bottom)) - edge.bottom]
+  return [moved, under()]
 }"""
 
 #: What the stand-in `claude` reads its stream with, in place of the loop that reads a line
