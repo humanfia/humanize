@@ -112,6 +112,21 @@ def test_a_grant_a_cli_refuses_anywhere_says_why() -> None:
     assert said["prediction"] == {"holder": "refused", "why": said["unheld"]}
 
 
+def test_a_harness_that_starts_no_program_holds_a_grant_by_itself() -> None:
+    """REQ-HRNDRV-020."""
+    said = asks("litellm", CLOSED)
+    assert (said["unheld"], said["prediction"]["holder"]) == ("", "native")
+    assert asks("claude", CLOSED)["prediction"]["holder"] == "start"
+
+
+def test_a_grant_whose_fence_may_hold_nothing_somewhere_is_said_nothing_of() -> None:
+    """REQ-HRNDRV-020: it is found out where a session works."""
+    rules = [{"path": "/", "access": "write"}, {"path": ".", "access": "read"}]
+    assert asks("claude", {**OPEN, "granular": rules})["unheld"] == ""
+    held = asks("claude", {**OPEN, "granular": rules[1:]})["unheld"]
+    assert "cannot be held to its permission on this machine" in held
+
+
 def test_a_harness_somebody_added_is_not_answered_for(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
