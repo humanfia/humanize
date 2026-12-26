@@ -371,14 +371,26 @@ impl Epic {
         }
     }
 
-    pub fn lists(&self, view: &View, made: Option<(u64, String, String)>, named: bool) {
-        lock(&self.held).lists(Listed {
+    /// Lists a root: one a role was given, or the workspace, which none names yet.
+    pub fn lists(&self, view: &View, named: bool) {
+        let declared = if named {
+            view.granted.clone()
+        } else {
+            Arc::default()
+        };
+        self.holds(Listed {
             place: view.place.clone(),
             role: view.role.clone(),
             chain: view.chain.clone(),
-            made,
+            parent: None,
+            declared,
+            made: None,
             named,
         });
+    }
+
+    pub fn holds(&self, one: Listed) {
+        lock(&self.held).lists(one);
         self.changed();
     }
 

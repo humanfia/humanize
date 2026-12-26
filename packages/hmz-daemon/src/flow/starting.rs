@@ -205,7 +205,7 @@ impl Flowing {
                 granted: Arc::new(mixins::declared(&declared.capabilities)),
                 role: role.clone(),
             };
-            epic.lists(&view, None, true);
+            epic.lists(&view, true);
             Some((role.clone(), epic.hands_env(&view, &root).env))
         });
         let envs = envs.collect();
@@ -213,7 +213,7 @@ impl Flowing {
             role: "workspace".to_owned(),
             ..epic.here()
         };
-        epic.lists(&here, None, false);
+        epic.lists(&here, false);
         let pools = launch.spec.pools.iter().filter_map(|declared| {
             let given = launch.envs.iter().find(|one| one.0 == declared.name)?;
             let pool = Pool::new(declared.clone(), given.1.clone());
