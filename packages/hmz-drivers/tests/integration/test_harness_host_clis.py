@@ -102,6 +102,28 @@ def test_the_work_of_a_first_turn_cut_down_is_gone_on_with(
     assert one["session"] != two["session"]
 
 
+def test_a_new_turn_says_its_prompt_whatever_the_one_before_it_said(
+    owner: Owner, work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-011."""
+    talk = Talk(owner, work, agent=claude())
+    answered = {
+        "type": "assistant",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "half"}]},
+    }
+    logs, once = f"{tmp_path}/claude/projects/*/*.jsonl", tmp_path / "once"
+    dies = (
+        f"test -e {once} && exec echo again; touch {once};"
+        f"echo '{json.dumps(answered)}' >> $(ls -t {logs} | head -n 1);"
+        " kill -9 $PPID"
+    )
+    prompt = f"run: {json.dumps([['/bin/sh', '-c', dies]])}"
+    assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
+    assert json.loads(talk.turn(prompt=prompt)["text"]) == [[0, "again\n", ""]]
+    first, again = doubles_core.started(tmp_path)
+    assert again["session"] == first["session"]
+
+
 def test_a_first_turn_interrupted_is_gone_on_with(
     owner: Owner, work: Path, tmp_path: Path
 ) -> None:

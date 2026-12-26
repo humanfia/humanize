@@ -452,6 +452,10 @@ class SessionBase(ABC):
     #: Whether the turn being taken is a person's native input; see :meth:`stream`.
     _native_turn: bool = False
 
+    #: Whether what is asked now is a new turn's, rather than what a failed try asked; see
+    #: :meth:`_taking`.
+    _anew: bool = False
+
     #: Whether this backend can be given a tool it was not shipped with, for the length of a
     #: session and without writing anything of the person at this machine's. False for one
     #: with no way of being told, whose sessions refuse a callback rather than quietly never
@@ -1662,7 +1666,7 @@ class SessionBase(ABC):
             raise RuntimeError(f"{agent.id}: goals are disabled")
         with self._lock:
             rung = self._rung(effort)
-            with self._taking(native=native, onward=onward):
+            with self._taking(native=native, onward=onward, anew=not onward):
                 if agent._stopped:
                     raise Stopped(f"{agent.id} was stopped")
                 if self._id is None:
@@ -1769,7 +1773,9 @@ class SessionBase(ABC):
         return []
 
     @contextlib.contextmanager
-    def _taking(self, *, native: bool = False, onward: bool = False) -> Generator[None]:
+    def _taking(
+        self, *, native: bool = False, onward: bool = False, anew: bool = False
+    ) -> Generator[None]:
         """This session's turn, open to being cut off for as long as it is being taken.
 
         Opened by :meth:`stream` for a turn of its own, and by :meth:`_instead` for one it
@@ -1782,6 +1788,8 @@ class SessionBase(ABC):
         Args:
           native: Whether this turn is native chat input (:meth:`stream`).
           onward: Whether it goes on with the turn before it (:meth:`stream`).
+          anew: Whether it is a new turn's own ask, taken in one attempt: said as it is, even
+            in the conversation of a failed one that was asked the same.
 
         Yields:
           Nothing, for as long as the turn is being taken.
@@ -1804,12 +1812,13 @@ class SessionBase(ABC):
             self._sofar = []
             self._working = True
             self._native_turn = native
+            self._anew = anew
         try:
             yield
         finally:
             with self._turn_guard:
                 self._working = False
-                self._native_turn = False
+                self._native_turn = self._anew = False
                 self._active_effort = None
 
     def _goal_events(self, objective: str, trying: Attempt) -> Iterator[Event]:

@@ -873,9 +873,10 @@ class ClaudeCodeSession(Reading):
             # answer is told apart from that of a turn Claude starts by itself.
             self._ticket = said["uuid"] = str(uuid.uuid4())
             self._answering = True
-            if self._picking_up and text == self._prompted:
+            if self._picking_up and text == self._prompted and not self._anew:
                 # In a failed try's conversation, which holds the ask and what the model did
-                # about it: asked again, a step it took would be taken twice.
+                # about it: asked again, a step it took would be taken twice. A new turn that
+                # says the same words asks for those steps once more, and is asked as it is.
                 said["message"]["content"][0]["text"] = _PICKING_UP
             self._picking_up, self._prompted = False, text
             if self._switch != "1":
