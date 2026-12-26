@@ -231,6 +231,7 @@ fn what_is_no_flowverse_is_not_added_and_leaves_nothing() {
     for (url, name, why) in [
         ("  ".to_owned(), "", "no flowverse to add"),
         ("ftp://x.test/v".to_owned(), "", "is not git+<url>"),
+        ("git+http://x.test/v".to_owned(), "", "git+http is refused"),
         (
             "owner/repo".to_owned(),
             "",
