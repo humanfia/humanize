@@ -97,6 +97,12 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
         ours.start("./waits", "ours", budget={"cost": 1})
         theirs.start("./waits", "theirs", budget={"cost": 1})
         user = dialed()
+        # An epic is listed once its record is written, which its start does not wait for.
+        assert until(
+            lambda: (
+                len(_epics(user)) == 2 and list(_workspaces(user).values()) == [1, 1]
+            )
+        )
         shown = _epics(user), _workspaces(user)
         mine, elsewhere = where.workspace(project), where.workspace(other)
 
