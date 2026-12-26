@@ -207,7 +207,7 @@ adopts() {
   else cp -- "$part.now" "$part.staged"; fi
   cat "$part.gone" >>"$part.staged"
   keeps "$part.more" sorts '
-    { name = $0; sub(/\/$/, "", name) }
+    { name = spells($0); sub(/\/$/, "", name) }
     FILENAME == ARGV[1] { spared[name]; next }
     FILENAME == ARGV[2] { before[name]; next }
     FILENAME == ARGV[3] { staged[name]; next }
