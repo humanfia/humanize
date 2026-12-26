@@ -12,6 +12,7 @@ use super::agent::Watch;
 use super::env::EnvDriver;
 use super::failure::Failure;
 use super::money::Usage;
+use super::reach::Parts;
 
 /// How a run came to an end of its own.
 #[derive(Debug, Clone, PartialEq)]
@@ -113,6 +114,10 @@ pub trait Running: Send + Sync {
     fn calls(&self) -> Vec<LiveCall> {
         Vec::new()
     }
+    /// The lines it and the person both write on, where it has any.
+    fn board(&self) -> Option<Arc<crate::host::Board>> {
+        None
+    }
 
     /// Runs it to its end, telling `told` as it goes. Refused, it wrote nothing down.
     ///
@@ -195,6 +200,13 @@ pub struct Face {
     pub hash: String,
 }
 
+/// What says of an answer whether it is one of the flow's own model.
+#[async_trait]
+pub trait Checks: Send + Sync {
+    /// Every way a value does not fit, as `{path, message}`: none for one that does.
+    async fn check(&self, value: &Value) -> Result<Vec<Value>, Failure>;
+}
+
 /// Whoever is outside a flow, taking turns as an agent of it.
 #[async_trait]
 pub trait Outworlder: Send + Sync {
@@ -202,6 +214,14 @@ pub trait Outworlder: Send + Sync {
     fn away_for(&self, role: &str) -> bool;
     /// Asks and waits for the answer: `OutworlderAway` where it goes away meanwhile.
     async fn run(&self, ask: Ask, role: &str) -> Result<Value, Failure>;
+    /// Asks as `run` does, taking only an answer that `checks` finds nothing wrong with: any
+    /// other is refused to whoever gave it, and the question goes on waiting.
+    async fn checked(
+        &self,
+        ask: Ask,
+        role: &str,
+        checks: Arc<dyn Checks>,
+    ) -> Result<Value, Failure>;
     /// Shows what nobody is asked to answer.
     fn show(&self, context: Vec<Value>, session: &str, role: &str);
     fn mount(&self, face: Face);
@@ -251,6 +271,10 @@ pub struct EpicSpec {
 /// What makes the runs a host drives.
 #[async_trait]
 pub trait Runs: Send + Sync {
+    /// What opens an agent asked beside a run, or None where none can be.
+    fn parts(&self) -> Option<Parts> {
+        None
+    }
     fn chat(&self, spec: ChatSpec, person: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure>;
     /// The flows a workspace offers by a bare name, each with what it is about. One that
     /// cannot be read is none to name.

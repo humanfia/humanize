@@ -366,8 +366,11 @@ async fn a_worker_is_stopped_once() {
     let counts = Arc::new(Counts(AtomicUsize::new(0)));
     let callbacks = session.answers(counts).await.unwrap();
     let worker = Worker::start(&session, starting(&callbacks)).await.unwrap();
+    let mut told = session.follow(worker.id());
     worker.stop().await.unwrap();
     worker.stop().await.unwrap();
+    assert_eq!(told.recv().await.unwrap().0, "flows.exited");
+    assert_eq!(told.recv().await, None);
     let params = serde_json::json!({ "flow": worker.id() });
     let why = session.call("flows.stop", params).await.unwrap_err();
     assert_eq!((why.code, is_gone(&why)), (Some(404), false));

@@ -138,7 +138,7 @@ struct State {
     ending: usize,
     /// How many wait for it to end.
     waiting: usize,
-    /// How it will have ended where nothing says so.
+    /// How it will have ended where it was killed, or nothing says how.
     ends: Option<Status>,
     fenced: Vec<Fenced>,
     status: Option<Status>,
@@ -436,7 +436,13 @@ impl Heard {
                 backend: said["backend"].as_str().unwrap_or_default().to_owned(),
                 command: said["command"] == true,
             }),
-            Some("exited") => state.status = Some(Status::of(&said)),
+            Some("exited") => {
+                let status = Status::of(&said);
+                let stopped = state
+                    .ends
+                    .filter(|_| status == Status::Signaled(libc::SIGKILL));
+                state.status = Some(stopped.unwrap_or(status));
+            }
             Some("closed") => state.status = Some(state.ends.unwrap_or(Status::Lost)),
             _ => {}
         }

@@ -33,6 +33,8 @@ pub struct Driving {
     /// The price list its run goes by to its end, set before a session of it is opened; or None
     /// for the one kept as it is opened.
     pub prices: Option<Arc<OnceLock<Arc<dyn Prices>>>>,
+    /// Whether it is a copy of another agent opened here, whose sessions it may fork then.
+    pub copies: bool,
 }
 
 /// Opens agents.

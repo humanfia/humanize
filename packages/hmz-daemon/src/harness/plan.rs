@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::Harnesses;
 use super::answers::spelled;
+use super::seat::Seat;
 use super::spec::AUTO;
 use crate::plugins::DiscoveredPlugin;
 use crate::seam::Failure;
@@ -131,6 +132,17 @@ impl Who {
             && own.provider == route.provider
             && own.model == route.model
             && (rung.unwrap_or_default() == own.effort || rung.is_none() && !self.written)
+    }
+
+    /// Whether a conversation is had at this agent's own route, by it or by one it is a copy of.
+    pub fn has(&self, of: &Seat) -> bool {
+        let (model, effort) = of.runs_at();
+        let at = Route {
+            model,
+            effort,
+            ..of.plan.route()
+        };
+        Arc::ptr_eq(&of.plan, &self.own) || self.how.copies && self.owns(&at)
     }
 
     /// The route made out: this agent's own, another, or None where nothing here can take a turn
