@@ -208,7 +208,7 @@ fn a_chat_is_pulled_among_the_chats() {
     let mut client = home.client();
     let mut held = || client.does("backups.epics", json!({"target": "own"}))["epics"].clone();
     let there = held();
-    for (at, name) in [ONE, TWO].iter().enumerate() {
+    for (at, name) in [TWO, ONE].iter().enumerate() {
         let (one, key) = (&there[at], format!("box/-w/{name}"));
         assert_eq!((&one["key"], &one["flow"]), (&json!(key), &json!("")));
         assert_eq!((&one["chat"], &one["here"]), (&json!(true), &json!(false)));

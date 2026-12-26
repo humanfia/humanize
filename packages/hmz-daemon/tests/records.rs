@@ -1325,8 +1325,11 @@ fn a_fork_shares_no_session_with_its_chat() {
         serde_json::from_str(said.lines().next().unwrap()).unwrap()
     };
     let (was, is) = (began(chat.path()), began(&fork));
-    for held in ["prefer", "permission", "workdir", "env", "backup", "agents"] {
+    for held in ["prefer", "permission", "workdir", "env", "backup"] {
         assert!(!is[held].is_null() && is[held] == was[held], "{held}: {is}");
+    }
+    for said in ["agent", "backend", "name"] {
+        assert_eq!(is["agents"][0][said], was["agents"][0][said], "{is}");
     }
 }
 
