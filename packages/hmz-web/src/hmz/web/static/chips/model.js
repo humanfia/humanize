@@ -106,10 +106,13 @@ function found(rows, hmz) {
  */
 export function nousSaidChip(spec, why) {
   const made = chip('nous-said')
-  say(made, spec, spec)
   made.button.disabled = true
-  made.button.removeAttribute('title')
   made.button.dataset.tip = why
+  naming(made.button, () => {
+    say(made, spec, spec)
+    // Pointed at, it says why instead of how the nous is spelled.
+    made.button.removeAttribute('title')
+  })
   return { node: h('span', { class: 'model-pick' }, made.button) }
 }
 
