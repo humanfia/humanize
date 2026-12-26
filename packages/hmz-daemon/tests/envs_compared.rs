@@ -25,13 +25,17 @@ struct Settles {
     above: String,
     when: Regex,
     hex: Regex,
+    /// What git says of no repository where a file system ends above the directory.
+    mount: Regex,
 }
 
 impl Settles {
     fn said(&self, said: &str) -> String {
         let said = said.replace(&self.base, "$B").replace(&self.above, "$P");
         let said = self.when.replace_all(&said, "<when>");
-        self.hex.replace_all(&said, "<hex>").into_owned()
+        let said = self.hex.replace_all(&said, "<hex>");
+        let nowhere = "(or any of the parent directories): .git";
+        self.mount.replace_all(&said, nowhere).into_owned()
     }
 
     fn value(&self, said: &Value) -> Value {
@@ -197,6 +201,8 @@ async fn does(base: &Path, case: &Value) -> (Vec<Value>, Vec<Value>) {
         above: base.parent().unwrap().to_str().unwrap().to_owned(),
         when: Regex::new(r"\d{8}T\d{4,6}(?:\.\d{6}Z-[0-9a-f]{4})?").unwrap(),
         hex: Regex::new(r"\b[0-9a-f]{7,40}\b").unwrap(),
+        mount: Regex::new(r"\(or any parent up to mount point [^)]*\)\s+Stopping at[^)]*\)\.")
+            .unwrap(),
     };
     plants(base, &case["tree"]);
     let owner = Owner {

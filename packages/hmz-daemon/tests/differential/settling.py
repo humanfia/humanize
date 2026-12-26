@@ -10,7 +10,7 @@ import re
 import socket
 from typing import TYPE_CHECKING, Any
 
-from sides import ORACLE, PYTHON
+from sides import ORACLE, PYTHON, REPO
 
 if TYPE_CHECKING:
     from sides import Side
@@ -41,6 +41,13 @@ _LINE = rf"(?:(?!{_END}).)*{_END}"
 _FRAMES = re.compile(
     rf"(?:  File {_QUOTE}(?!<root>)[^\"\\]*{_QUOTE}, line \d+, in {_LINE}(?:    {_LINE})*)+"
 )
+#: What Python's own asyncio leaves before what a script raised, none of it the script's: that a
+#: run was started from no loop.
+_LOOPLESS = re.compile(
+    rf"Traceback \(most recent call last\):{_END}  <frames>{_END}"
+    rf"RuntimeError: no running event loop{_END}{{2}}"
+    rf"During handling of the above exception, another exception occurred:{_END}{{2}}"
+)
 
 
 class _Settles:
@@ -56,10 +63,16 @@ class _Settles:
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
-        # What each side runs on.
-        beside = (PYTHON if on.side == "rust" else ORACLE / ".venv/bin/python").parent
-        self._own += [(str(beside / one), "<python>") for one in ("python3", "python")]
-        self._own.append((str(ORACLE), "<daemon>"))
+        # What each side runs on. The oracle may be a link to the one of another worktree.
+        for oracle in dict.fromkeys((ORACLE, ORACLE.resolve())):
+            beside = (
+                PYTHON if on.side == "rust" else oracle / ".venv/bin/python"
+            ).parent
+            self._own += [
+                (str(beside / one), "<python>") for one in ("python3", "python")
+            ]
+            self._own.append((str(oracle), "<daemon>"))
+        self._own.append((str(REPO), "<repo>"))
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
             *(("agent", one) for one in names),
@@ -76,7 +89,7 @@ class _Settles:
     def text(self, said: str) -> str:
         for own, called in self._own:
             said = said.replace(own, called)
-        said = _FRAMES.sub(_framed, said)
+        said = _LOOPLESS.sub("", _FRAMES.sub(_framed, said))
         for kind, name in self._named:
             if name in said:
                 said = said.replace(name, self._label(kind, name))
