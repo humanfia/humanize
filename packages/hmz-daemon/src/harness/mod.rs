@@ -29,7 +29,7 @@ use hmz_wire::harness::{Account, DriverInfo, ErrorKind, Permission, Preset};
 
 use crate::places::Places;
 use crate::plugins::drivers::{Drivers, Using};
-use crate::plugins::{self, DiscoveredPlugin, Kind, finding, lacks};
+use crate::plugins::{self, DiscoveredPlugin, Kind, Wanted, finding, lacks};
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::seam::reach::{
@@ -128,20 +128,25 @@ impl Harnesses {
     }
 
     /// The harness of a name, by the package it is driven by.
-    async fn finds(&self, name: &str) -> Result<Option<Found<DiscoveredPlugin>>, String> {
+    async fn finds(
+        &self,
+        name: &str,
+        wanted: Wanted,
+    ) -> Result<Option<Found<DiscoveredPlugin>>, String> {
         let (found, python) = plugins::found(&self.places, Kind::Harness);
         let Some((nearest, command, harness)) = named(&self.places, &found, name)? else {
             return Ok(None);
         };
         let behind = found.behind(nearest);
-        let driven = self.drivers.first(&self.places, nearest, behind, &python);
+        let places = &self.places;
+        let driven = self.drivers.first(places, nearest, behind, &python, wanted);
         let (driver, _) = driven.await;
         Ok(Some((driver.plugin.clone(), command, harness)))
     }
 
     /// The package a harness is driven by; None for one that was added, or for none.
     pub async fn driver(&self, name: &str) -> Option<DiscoveredPlugin> {
-        let (plugin, command, _) = self.finds(name).await.ok()??;
+        let (plugin, command, _) = self.finds(name, Wanted::Known).await.ok()??;
         command.is_none().then_some(plugin)
     }
 
@@ -210,7 +215,10 @@ impl Agents for Arc<Harnesses> {
         };
         let (route, named) = self.entry(spec, nous.as_deref())?;
         let none = || bad(format!("{} is no harness.", route.harness));
-        let found = self.finds(&route.harness).await.map_err(bad)?;
+        let found = self
+            .finds(&route.harness, Wanted::Driven)
+            .await
+            .map_err(bad)?;
         let (plugin, command, harness) = found.ok_or_else(none)?;
         let account = self.account(&harness, &route.provider).map_err(|mut why| {
             why.message = format!("{spec}: {}", why.message);

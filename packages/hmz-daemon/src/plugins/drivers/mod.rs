@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -39,7 +39,7 @@ use crate::store::secrets::utc_stamp;
 const HELLO: Duration = Duration::from_secs(60);
 /// How long installing what a driver depends on is given: wheels of a few hundred megabytes over
 /// a slow link. One asked what it is may install that first.
-const PREPARING: Duration = Duration::from_secs(900);
+pub(super) const PREPARING: Duration = Duration::from_secs(900);
 /// How long one that was told to give a call up is given to answer it.
 const GIVING_UP: Duration = Duration::from_secs(5);
 /// How long a process nobody asks anything is kept.
@@ -74,6 +74,7 @@ struct Pool {
     /// The packages another was driven in place of, and why.
     passed: Mutex<HashSet<(PathBuf, String)>>,
     loading: Semaphore,
+    closed: AtomicBool,
     /// How long a process nobody uses is kept, or None for as long as this one runs.
     idle: Option<Duration>,
 }
@@ -234,6 +235,7 @@ impl Drivers {
                 std::thread::available_parallelism()
                     .map_or(LOADING.0, |cores| cores.get().clamp(LOADING.0, LOADING.1)),
             ),
+            closed: AtomicBool::default(),
             idle,
         }))
     }
@@ -268,6 +270,11 @@ impl Drivers {
                 // Never beside one that is still ending, whose sessions go on in the new one.
                 if let Some((_, ending)) = held.as_ref().filter(|(_, one)| one.is_closed()) {
                     ending.ends().await;
+                }
+                // Read once the slot is held, which closing waits for: nobody would end another.
+                if self.0.closed.load(Ordering::SeqCst) {
+                    let why = "the harness drivers of this process were closed";
+                    return Err(Failure::new(ErrorKind::HarnessDropped.as_str(), why));
                 }
                 // Whoever is in the middle of something there goes on with it.
                 drop(held.take());
@@ -354,8 +361,9 @@ impl Drivers {
         }
     }
 
-    /// Ends every process, whoever uses it.
+    /// Ends every process, whoever uses it, and starts no other.
     pub async fn close(&self) {
+        self.0.closed.store(true, Ordering::SeqCst);
         let held: Vec<_> = lock(&self.0.held).drain().map(|one| one.1).collect();
         let ending = held.into_iter().map(|slot| async move {
             let process = slot.process.lock().await.take();
