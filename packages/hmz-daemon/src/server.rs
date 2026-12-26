@@ -30,6 +30,8 @@ const INGRESS_LINE: usize = 1024;
 const LINGERING: Duration = Duration::from_secs(2);
 const GRACE: Duration = Duration::from_secs(60);
 const TICK: Duration = Duration::from_millis(100);
+/// How long the calls still being carried out as the daemon stops are given to be given up.
+const STOPPING: Duration = Duration::from_secs(5);
 
 /// Serves this machine until it is told to stop, or, where not `kept`, until nobody is left.
 /// `ready` is called once it listens and has taken on the runners left running.
@@ -49,8 +51,10 @@ pub async fn serves(kept: bool, ready: impl FnOnce()) -> anyhow::Result<()> {
     for begins in BEGUN {
         begins(&app);
     }
-    tokio::spawn(accepts(app.clone(), bound.listen(&places.daemon_sock())?));
-    tokio::spawn(ingress(app.clone(), bound.listen(&places.ingress_sock())?));
+    let listening = [
+        tokio::spawn(accepts(app.clone(), bound.listen(&places.daemon_sock())?)),
+        tokio::spawn(ingress(app.clone(), bound.listen(&places.ingress_sock())?)),
+    ];
     let record = json!({
         "pid": std::process::id(), "started": secrets::utc_stamp(),
         "kind": "daemon", "protocol": PROTOCOL_VERSION,
@@ -77,10 +81,15 @@ pub async fn serves(kept: bool, ready: impl FnOnce()) -> anyhow::Result<()> {
             });
         }
     }
+    for one in listening {
+        one.abort();
+    }
     app.hosts.release_all();
     for session in app.sessions.listed() {
         session.close();
     }
+    // What a call runs ends with it, and what it was making is taken away.
+    let _ = tokio::time::timeout(STOPPING, app.sessions.going.ended()).await;
     Ok(())
 }
 

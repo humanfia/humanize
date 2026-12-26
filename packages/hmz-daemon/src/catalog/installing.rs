@@ -7,13 +7,14 @@ use std::process::Command;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use walkdir::WalkDir;
 
 use super::Catalog;
 use super::index::{Index, Listed, prefix, versions};
 use super::manifest::{Manifest, read, reason};
 use super::names::{OFFICIAL, called, is_name, plain, quoted};
 use super::placing::{Holding, Links, Turn, copied, put};
-use super::program::run;
+use super::program::{run_whole, told};
 use super::source::{Source, key, name_of};
 use super::verses::{INSTALLED, away, directories};
 use crate::plugins::{Kind, PluginManifest};
@@ -23,6 +24,26 @@ pub const RECORD: &str = ".installed.json";
 
 /// How long the command a package is set up by is given.
 const SETTING_UP: Duration = Duration::from_secs(900);
+/// All that command is told of this process's environment: where things are, who it is run by and
+/// the language it speaks. No secret is among it, and nothing of Humanize's own.
+const TOLD: [&str; 13] = [
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_RUNTIME_DIR",
+];
+/// How large a file is that is looked through for where it was made: scripts and settings are
+/// small.
+const SMALL: u64 = 256 << 10;
 /// How old what a killed install left is before the next one of its name sweeps it away: longer
 /// than an install takes.
 pub const STALE: Duration = Duration::from_secs(3600);
@@ -146,7 +167,7 @@ impl Catalog {
     pub fn install(&self, name: &str, version: &str) -> Result<Installed, String> {
         let (verse, id) = parted(name)?;
         let place = self.place(&verse, &id);
-        let _turn = Turn::at(&place);
+        let _turn = Turn::at(&place)?;
         let (one, listed, chosen) = self.chosen(&verse, &id, version, Kind::Flow)?;
         if let Some(have) = recorded(&place) {
             let name = have.called();
@@ -204,7 +225,7 @@ impl Catalog {
     pub fn uninstall(&self, name: &str) -> Result<bool, String> {
         let (verse, id) = parted(name)?;
         let place = self.place(&verse, &id);
-        let _turn = Turn::at(&place);
+        let _turn = Turn::at(&place)?;
         if recorded(&place).is_none_or(|one| one.id != id) {
             return Ok(false);
         }
@@ -221,6 +242,7 @@ pub fn written(held: &Path, record: &impl Serialize) -> Result<(), String> {
 }
 
 /// Runs, in the copy of a format 1 package about to be installed, the one command it is set up by.
+/// The copy is moved to its place after, so that one that says where it was is refused.
 pub fn setup(held: &Path, manifest: &PluginManifest) -> Result<(), String> {
     let said = manifest.exec.as_ref().and_then(|exec| exec.setup.as_ref());
     let Some((program, args)) = said.and_then(|all| all.split_first()) else {
@@ -229,12 +251,19 @@ pub fn setup(held: &Path, manifest: &PluginManifest) -> Result<(), String> {
     let id = &manifest.id;
     let own = held.join(program);
     let mut command = Command::new(if own.is_file() { own } else { program.into() });
-    command.args(args).current_dir(held);
+    told(&mut command, &TOLD).args(args).current_dir(held);
     let failed = |why: String| format!("{id} could not be set up by {program}: {why}");
-    let ran = run(&mut command, SETTING_UP).map_err(|why| failed(reason(&why)))?;
+    let ran = run_whole(&mut command, SETTING_UP).map_err(|why| failed(reason(&why)))?;
     let told: Vec<&str> = ran.err.trim().lines().rev().take(3).collect();
     match ran.well {
-        Some(true) => Ok(()),
+        Some(true) => match unmovable(held) {
+            None => Ok(()),
+            Some(at) => Err(failed(format!(
+                "the directory it ran in is named in {}; what [exec].setup leaves must be able to \
+                 be moved",
+                at.display()
+            ))),
+        },
         Some(false) if told.is_empty() => Err(failed("it failed".to_owned())),
         Some(false) => {
             let told: Vec<&str> = told.into_iter().rev().collect();
@@ -242,4 +271,25 @@ pub fn setup(held: &Path, manifest: &PluginManifest) -> Result<(), String> {
         }
         None => Err(failed(format!("it took over {} s", SETTING_UP.as_secs()))),
     }
+}
+
+/// The first small text file or link in a copy, by its path there, that says where the copy is. That
+/// is told by the name of the directory made for it, which nothing else is called.
+fn unmovable(held: &Path) -> Option<PathBuf> {
+    let made = name_of(held.parent()?);
+    let says = |text: &[u8]| text.windows(made.len()).any(|some| some == made.as_bytes());
+    let mut files = WalkDir::new(held).sort_by_file_name().into_iter().flatten();
+    let one = files.find(|one| {
+        let small = || one.metadata().is_ok_and(|of| of.len() <= SMALL);
+        if one.path_is_symlink() {
+            let to = one.path().read_link().unwrap_or_default();
+            says(to.as_os_str().as_encoded_bytes())
+        } else if one.file_type().is_file() && small() {
+            let text = fs::read(one.path()).unwrap_or_default();
+            !text.contains(&0) && says(&text)
+        } else {
+            false
+        }
+    })?;
+    Some(one.path().strip_prefix(held).ok()?.to_owned())
 }

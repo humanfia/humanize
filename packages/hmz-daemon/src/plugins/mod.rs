@@ -1,5 +1,6 @@
 //! The packages installed: found by their `hmz.toml` alone, and started as processes.
 
+mod driven;
 pub mod drivers;
 pub mod finding;
 pub mod installing;
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use driven::Unusable;
 pub use process::Process;
 pub use python::{NAMED, Python, find as python};
 

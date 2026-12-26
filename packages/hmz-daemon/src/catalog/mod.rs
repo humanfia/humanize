@@ -27,6 +27,8 @@ pub mod verses;
 
 use std::path::PathBuf;
 
+use tokio_util::sync::CancellationToken;
+
 use crate::places::Places;
 
 /// The flows and flowverses of this machine, with those a workspace adds.
@@ -46,11 +48,14 @@ impl Catalog {
     }
 }
 
-/// Does what waits for a disk, a program or a host off the threads that serve.
+/// Does what waits for a disk, a program or a host off the threads that serve, for a call: what it
+/// waits for is given up once `cancelled` is.
 pub async fn offloaded<T: Send + 'static>(
+    cancelled: &CancellationToken,
     does: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    let done = tokio::task::spawn_blocking(does).await;
+    let cancelled = cancelled.clone();
+    let done = tokio::task::spawn_blocking(|| program::during(cancelled, does)).await;
     done.unwrap_or_else(|gone| Err(gone.to_string()))
 }
 

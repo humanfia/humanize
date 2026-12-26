@@ -17,6 +17,7 @@ use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::api::{Ask, DaemonApp, served};
+use crate::going::Going;
 use crate::hosts::{Hosted, Subscription};
 use crate::rpc::{RpcError, RpcResult, catalog, validate_params};
 
@@ -186,7 +187,9 @@ impl Session {
             (sub.to_owned(), before, over)
         });
         let session = self.clone();
+        let held = app.sessions.going.hold();
         tokio::spawn(async move {
+            let _held = held;
             let over = match lane {
                 Some((sub, before, over)) => {
                     if let Some(before) = before {
@@ -330,6 +333,7 @@ pub struct Sessions {
     /// Since when nothing has changed, and whether any session was ever served.
     since: Mutex<(Instant, bool)>,
     pub idems: Idems,
+    pub going: Going,
 }
 
 impl Default for Sessions {
@@ -338,6 +342,7 @@ impl Default for Sessions {
             held: Mutex::default(),
             since: Mutex::new((Instant::now(), false)),
             idems: Idems::default(),
+            going: Going::default(),
         }
     }
 }
@@ -421,11 +426,13 @@ impl Sessions {
         }
     }
 
-    /// For how long nobody has been served, or None while somebody is; and whether anybody was.
+    /// For how long nobody has been served, or None while somebody is or a call of one that went
+    /// is not over; and whether anybody was.
     pub fn alone(&self) -> (Option<Duration>, bool) {
         let (since, ever) = *lock(&self.since);
         let alone = lock(&self.held).is_empty().then(|| since.elapsed());
-        (alone, ever)
+        let over = self.going.over();
+        (alone.and_then(|alone| Some(alone.min(over?))), ever)
     }
 }
 

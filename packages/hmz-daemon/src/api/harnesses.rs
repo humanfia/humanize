@@ -8,11 +8,12 @@ use futures_util::future::join_all;
 use hmz_wire::harness::Profile;
 use nix::unistd::{AccessFlags, access};
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::{Ask, DaemonApp};
 use crate::catalog::offloaded;
 use crate::plugins::drivers::Drivers;
-use crate::plugins::finding::drivers;
+use crate::plugins::finding::{Driver, drivers};
 use crate::plugins::{Kind, python};
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::settings::read_settings_json;
@@ -34,9 +35,9 @@ const INSTALLED_AT: [&str; 5] = [
 
 async fn skills(ask: Ask) -> RpcResult {
     let app = &ask.app;
-    let (profiles, claimed) = profiled(app).await?;
+    let (profiles, claimed) = profiled(app, &ask.cancelled).await?;
     let settings = app.places.settings_toml();
-    let more = offloaded(move || {
+    let more = offloaded(&ask.cancelled, move || {
         let settled = read_settings_json(&settings).unwrap_or_default();
         Ok(added(&settled))
     });
@@ -60,25 +61,32 @@ async fn skills(ask: Ask) -> RpcResult {
     Ok(json!({ "harnesses": all }))
 }
 
-/// What each harness driver that can be used says it is, in the order they are offered, and every
-/// name a driver answers to.
-pub async fn profiled(app: &DaemonApp) -> Result<(Vec<Profile>, HashSet<String>), RpcError> {
+/// What each harness that can be used is, as the package it is driven by says, in the order they
+/// are offered; and every name one of those packages answers to.
+pub async fn profiled(
+    app: &DaemonApp,
+    cancelled: &CancellationToken,
+) -> Result<(Vec<Profile>, HashSet<String>), RpcError> {
     let places = app.places.clone();
-    let looks = offloaded(move || Ok((drivers(&places, Kind::Harness).drivers, python())));
-    let (mut found, python) = looks.await.map_err(RpcError::internal)?;
-    found.sort_by_key(|one| (one.plugin.manifest.order(), one.id().to_owned()));
+    let looks = offloaded(cancelled, move || {
+        Ok((drivers(&places, Kind::Harness), python()))
+    });
+    let (found, python) = looks.await.map_err(RpcError::internal)?;
     let pool = app.part::<Drivers>();
-    let said = found
-        .iter()
-        .map(|one| pool.profiled(&app.places, one, &python));
-    let said = join_all(said).await.into_iter();
-    let profiles: Vec<Profile> = said.flatten().map(|info| info.profile).collect();
+    let ids = found.drivers.iter().map(Driver::id);
+    let driven = join_all(ids.map(|id| pool.driven(&app.places, &found, id, &python))).await;
+    let mut driven: Vec<_> = driven.into_iter().flatten().collect();
+    driven.sort_by_key(|(one, _)| (one.plugin.manifest.order(), one.id()));
     let mut claimed: HashSet<String> = HashSet::new();
-    for one in &found {
+    let mut profiles = Vec::new();
+    for (one, said) in driven {
         let names = one.plugin.manifest.names().into_iter();
         claimed.extend(names.map(str::to_owned));
+        if let Ok(info) = said {
+            claimed.extend(info.profile.aliases.iter().cloned());
+            profiles.push(info.profile);
+        }
     }
-    claimed.extend(profiles.iter().flat_map(|one| one.aliases.clone()));
     Ok((profiles, claimed))
 }
 

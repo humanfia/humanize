@@ -1,20 +1,17 @@
 //! The driver processes this daemon asks things of, one to a package, whoever asks.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use hmz_wire::harness::DriverInfo;
 use hmz_wire::peer::CallError;
 use hmz_wire::{Call, Fault, Serve};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
-use super::finding::Driver;
-use super::site::site;
-use super::{DiscoveredPlugin, Kind, Process, Python};
+use super::{DiscoveredPlugin, Kind, Process};
 use crate::api::{DaemonApp, Part};
 use crate::catalog::manifest::FILE;
 use crate::places::Places;
@@ -56,6 +53,8 @@ struct Pool {
     held: Mutex<HashMap<PathBuf, Arc<Slot>>>,
     /// What each driver said it is, for as long as its manifest is as it was.
     told: Mutex<HashMap<PathBuf, (Option<SystemTime>, Value)>>,
+    /// The packages another was driven in place of, and why.
+    passed: Mutex<HashSet<(PathBuf, String)>>,
     loading: Semaphore,
     idle: Duration,
 }
@@ -71,7 +70,7 @@ struct Slot {
 
 impl Part for Drivers {
     fn new(app: &DaemonApp) -> Self {
-        Self::of(owner(&app.places), IDLE)
+        Self::of(owner(&app.places))
     }
 }
 
@@ -101,16 +100,24 @@ fn gone(plugin: &DiscoveredPlugin, started: bool) -> &'static str {
     }
 }
 
+/// A process of one caller's own, ended with all it started where that does not wait for its end.
+struct Own<'a>(&'a Process);
+
+impl Drop for Own<'_> {
+    fn drop(&mut self) {
+        self.0.kill();
+    }
+}
+
 /// Starts the process of a driver and says hello to it.
 async fn start(plugin: &DiscoveredPlugin, owner: &Value) -> Result<Process, Failure> {
     let lost = |why| Failure::new(gone(plugin, false), why);
     let process = Process::start(plugin, Arc::new(Nothing)).map_err(lost)?;
     let hello = json!({ "protocol": "1", "owner": owner, "plugin": Process::plugin(plugin) });
-    let said = asks(&process, plugin, "driver.hello", hello, HELLO).await;
-    if said.is_err() {
-        process.kill();
-    }
-    said.map(|_| process)
+    let own = Own(&process);
+    asks(&process, plugin, "driver.hello", hello, HELLO).await?;
+    std::mem::forget(own);
+    Ok(process)
 }
 
 /// Asks one thing of a process, given up where it is not answered in time.
@@ -150,6 +157,7 @@ pub async fn once(
 ) -> Result<Value, Failure> {
     let owner = json!({ "pid": std::process::id(), "started": utc_stamp() });
     let process = start(plugin, &owner).await?;
+    let _own = Own(&process);
     // What it depends on is installed first, where it is not yet.
     let said = asks(&process, plugin, method, params, PREPARING).await;
     process.close().await;
@@ -197,11 +205,17 @@ impl Slot {
 }
 
 impl Drivers {
-    fn of(owner: Value, idle: Duration) -> Self {
+    /// Those of one process of Humanize's, which is their `owner`.
+    pub fn of(owner: Value) -> Self {
+        Self::kept(owner, IDLE)
+    }
+
+    fn kept(owner: Value, idle: Duration) -> Self {
         Self(Pool {
             owner,
             held: Mutex::default(),
             told: Mutex::default(),
+            passed: Mutex::default(),
             loading: Semaphore::new(LOADING),
             idle,
         })
@@ -262,6 +276,7 @@ impl Drivers {
     pub async fn prepare(&self, plugin: &DiscoveredPlugin) -> Result<(), String> {
         let prepared = async {
             let process = start(plugin, &self.0.owner).await?;
+            let _own = Own(&process);
             let said = asks(&process, plugin, "driver.prepare", json!({}), PREPARING).await;
             process.close().await;
             said
@@ -269,57 +284,9 @@ impl Drivers {
         prepared.await.map(|_| ()).map_err(|why| why.message)
     }
 
-    /// What a harness says it is, once it is known to be the one its package says; or why it
-    /// cannot be used. One whose dependencies are not installed is not loaded, which would install
-    /// them.
-    ///
-    /// `python` is what it would run on, or why there is none.
-    pub async fn profiled(
-        &self,
-        places: &Places,
-        one: &Driver,
-        python: &Result<Python, String>,
-    ) -> Result<DriverInfo, String> {
-        let manifest = &one.plugin.manifest;
-        if manifest.format == "0" {
-            python.as_ref().map_err(String::clone)?;
-        }
-        let site = python
-            .as_ref()
-            .ok()
-            .and_then(|python| site(places, one, python));
-        if site.is_some_and(|at| !at.is_dir()) {
-            let (id, wanted) = (&manifest.id, manifest.dependencies.join(", "));
-            return Err(format!(
-                "OSError: {id} depends on {wanted}, which are not installed: install it with hmz \
-                 driver harness install, or drive it once"
-            ));
-        }
-        let info = self
-            .info(&one.plugin)
-            .await
-            .map_err(|failed| failed.message)?;
-        let what = match manifest.object() {
-            "" => format!("The driver {}", manifest.id),
-            object => object.to_owned(),
-        };
-        let info: DriverInfo = serde_json::from_value(info)
-            .map_err(|why| format!("{what}: its driver.info is not as its contract says: {why}"))?;
-        let (named, id) = (&info.profile.name, &manifest.id);
-        if named != id {
-            return Err(format!(
-                "{what}: its profile is called {named}, and the driver {id}"
-            ));
-        }
-        let mut names = manifest.names();
-        names.retain(|one| !info.profile.aliases.iter().any(|alias| alias == one));
-        if !names.is_empty() {
-            let left = names.join(", ");
-            return Err(format!(
-                "{what}: its profile's aliases leave out {left}, which the driver is called"
-            ));
-        }
-        Ok(info)
+    /// Whether nobody was told yet that a package is passed over, for why.
+    pub(super) fn fell_back(&self, root: &Path, why: &str) -> bool {
+        lock(&self.0.passed).insert((root.to_owned(), why.to_owned()))
     }
 
     /// Ends the process of a package put in its place or taken away.
@@ -366,7 +333,7 @@ mod tests {
     }
 
     fn pool(idle: Duration) -> Drivers {
-        Drivers::of(json!({ "pid": 1, "started": utc_stamp() }), idle)
+        Drivers::kept(json!({ "pid": 1, "started": utc_stamp() }), idle)
     }
 
     /// REQ-DAEMON-016: one process serves whoever asks, until nobody has for a while.
@@ -425,6 +392,40 @@ mod tests {
                     .message
                     .starts_with("The driver one cannot be started: ")
             );
+        }
+    }
+
+    /// REQ-DAEMON-022: an install given up takes with it what installs the dependencies.
+    #[tokio::test]
+    async fn one_no_longer_prepared_is_ended() {
+        let root = tempfile::tempdir().unwrap();
+        let says = r#"{"driver.prepare": {"hang": 1}}"#;
+        let mut one = package(root.path(), "env-driver", says);
+        let command = &mut one.manifest.exec.as_mut().unwrap().command;
+        let (pid, program) = (root.path().join("pid"), command.join(" "));
+        let script = format!("echo $$ > {}; exec {program}", pid.display());
+        *command = vec!["sh".into(), "-c".into(), script];
+        let pool = pool(IDLE);
+        let heard = || std::fs::read_to_string(root.path().join("heard")).unwrap_or_default();
+        let asked = async {
+            while !heard().contains("driver.prepare") {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::select! {
+            _ = pool.prepare(&one) => panic!("it never ends by itself"),
+            () = asked => {}
+        }
+        let pid: i32 = std::fs::read_to_string(pid)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let until = tokio::time::Instant::now() + Duration::from_secs(20);
+        // SAFETY: a question of a process by its number.
+        while unsafe { libc::kill(pid, 0) } == 0 {
+            assert!(tokio::time::Instant::now() < until, "it was left running");
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
 

@@ -283,7 +283,7 @@ impl Catalog {
         }
         check_name(&name)?;
         let kept = self.kept(&name);
-        let _turn = Turn::at(&kept);
+        let _turn = Turn::at(&kept)?;
         if self.flowverse(&name).is_some() {
             let name = quoted(&name);
             return Err(format!("there is already a flowverse called {name}"));
@@ -294,16 +294,20 @@ impl Catalog {
             return Err(format!("{by} is there already; pick another name"));
         }
         let one = self.placed(&name, url, &by, Some(&by));
-        let done = self.fetched(&one).and_then(|()| {
+        // Named first: one that is being fetched is listed as that, and fetched on where this
+        // process ends meanwhile.
+        let done = refers(&by, url).and_then(|()| self.fetched(&one));
+        let done = done.and_then(|()| {
             let one = self.placed(&name, url, &by, Some(&by));
             let problem = self.problem(&one);
             if !problem.is_empty() {
                 let url = plain(url);
                 return Err(format!("{url} is no flowverse: {problem}"));
             }
-            refers(&by, url)
+            Ok(())
         });
         if let Err(why) = done {
+            let _ = fs::remove_dir_all(&by);
             let _ = fs::remove_dir_all(&kept);
             return Err(why);
         }
@@ -312,7 +316,7 @@ impl Catalog {
 
     /// Takes what a flowverse's source says now. What is installed out of it stays as it is.
     pub fn fetch(&self, name: &str) -> Result<Flowverse, String> {
-        let _turn = Turn::at(&self.kept(name));
+        let _turn = Turn::at(&self.kept(name))?;
         let Some(one) = self.flowverse(name) else {
             return Err(format!("no flowverse called {}", quoted(name)));
         };
@@ -354,7 +358,7 @@ impl Catalog {
     /// Whether there was one.
     pub fn remove(&self, name: &str) -> Result<bool, String> {
         let place = self.kept(name);
-        let _turn = Turn::at(&place);
+        let _turn = Turn::at(&place)?;
         let Some(one) = self.flowverse(name) else {
             return Ok(false);
         };

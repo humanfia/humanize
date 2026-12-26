@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use tokio_util::sync::CancellationToken;
+
 use super::drivers::Drivers;
 use super::finding::{
     Driver, Installed, check_place, drivers, installed, project, recorded, runs, unlinked, user,
@@ -16,6 +18,7 @@ use crate::catalog::installing::{RECORD, STALE, setup, written};
 use crate::catalog::manifest::{Manifest, read};
 use crate::catalog::names::quoted;
 use crate::catalog::placing::{Holding, Links, Turn, copied, put};
+use crate::catalog::program::GIVEN_UP;
 use crate::catalog::source::{Source, downloaded, is_within, located, name_of};
 use crate::catalog::verses::away;
 use crate::catalog::{Catalog, offloaded};
@@ -40,15 +43,22 @@ struct Staged {
 }
 
 /// Installs a driver, and what it depends on, in place of the one there is. What fails leaves that
-/// as it was.
-pub async fn install(app: &DaemonApp, wanted: Wanted) -> Result<Driver, String> {
-    let staged = offloaded(move || wanted.staged()).await?;
+/// as it was, and so does what is given up.
+pub async fn install(
+    app: &DaemonApp,
+    wanted: Wanted,
+    cancelled: &CancellationToken,
+) -> Result<Driver, String> {
+    let staged = offloaded(cancelled, move || wanted.staged()).await?;
     let manifest = &staged.plugin.manifest;
     let pool = app.part::<Drivers>();
     if manifest.format == "0" && !manifest.dependencies.is_empty() {
-        pool.prepare(&staged.plugin).await?;
+        tokio::select! {
+            prepared = pool.prepare(&staged.plugin) => prepared?,
+            () = cancelled.cancelled() => return Err(GIVEN_UP.to_owned()),
+        }
     }
-    let driver = offloaded(move || staged.placed()).await?;
+    let driver = offloaded(cancelled, move || staged.placed()).await?;
     pool.forget(&driver.at).await;
     Ok(driver)
 }
@@ -229,7 +239,7 @@ struct From {
 impl Staged {
     fn placed(mut self) -> Result<Driver, String> {
         written(&self.plugin.root, &self.record)?;
-        let _turn = Turn::at(&self.place);
+        let _turn = Turn::at(&self.place)?;
         put(&self.plugin.root, &self.place)?;
         self.plugin.root.clone_from(&self.place);
         Ok(Driver {
@@ -263,7 +273,7 @@ pub fn remove(catalog: &Catalog, kind: Kind, said: &str) -> Result<Option<PathBu
         copies.retain(|at| at.parent() == Some(&user(places, kind)));
     }
     if let Some(at) = copies.into_iter().next() {
-        let _turn = Turn::at(&at);
+        let _turn = Turn::at(&at)?;
         if recorded(&at).is_none() {
             return Ok(None);
         }

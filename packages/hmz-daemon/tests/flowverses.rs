@@ -6,6 +6,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -250,4 +251,87 @@ fn a_flowverse_that_is_none_is_refused_and_nothing_is_left() {
     let said = client.does("flowverses.remove", json!({ "name": "verse" }));
     assert_eq!(said["said"], "removed verse");
     assert!(home.at("verse/hmz.toml").is_file());
+}
+
+/// A flowverse being added is one that is not fetched yet, and says where it is; where the daemon
+/// died meanwhile, fetching it goes on from there.
+#[test]
+fn a_flowverse_is_named_before_it_is_fetched() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = IsolatedEnv::new();
+    let root = env.tmp.path().canonicalize().unwrap();
+    let repository = root.join("repository");
+    put(&repository.join("hmz.toml"), VERSE);
+    commit(&repository);
+    // A git that waits to be let clone.
+    let (bin, asked, goes) = (root.join("bin"), root.join("asked"), root.join("goes"));
+    put(
+        &bin.join("git"),
+        &format!(
+            "#!/bin/sh\ncase \"$*\" in *clone*) touch {0}; for i in $(seq 1000); do [ -e {1} ] && \
+             break; sleep 0.02; done ;; esac\nPATH=${{PATH#*:}}; exec git \"$@\"\n",
+            asked.display(),
+            goes.display()
+        ),
+    );
+    let runs = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(bin.join("git"), runs).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let starts = || {
+        let mut command = env.cmd();
+        command.env("PATH", &path).arg("run");
+        let child = command.stdout(std::process::Stdio::null()).spawn().unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        while std::os::unix::net::UnixStream::connect(env.sock()).is_err() {
+            assert!(Instant::now() < until, "the daemon did not start");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        DaemonGuard(child)
+    };
+    let greeted = || {
+        let mut client = RpcClient::connect(&env.sock());
+        assert!(client.hello().get("result").is_some());
+        client
+    };
+    let url = format!("git+file://{}", repository.display());
+    let mut daemon = starts();
+    let mut adding = greeted();
+    let adds = json!({
+        "jsonrpc": "2.0", "id": 99, "method": "flowverses.add",
+        "params": { "url": url, "name": "theirs" },
+    });
+    adding.send_raw(&adds.to_string());
+    let until = Instant::now() + Duration::from_secs(10);
+    while !asked.exists() {
+        assert!(Instant::now() < until, "nothing was cloned");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let named = |client: &mut RpcClient| {
+        let said = client.does("flowverses.list", json!({}));
+        let all = said["verses"].as_array().unwrap().clone();
+        let one = all.into_iter().find(|one| one["name"] == "theirs").unwrap();
+        (
+            one["url"].clone(),
+            one["fetched"].clone(),
+            one["error"].clone(),
+        )
+    };
+    let not_yet = (json!(url), json!(false), json!(""));
+    assert_eq!(named(&mut greeted()), not_yet);
+    daemon.kill();
+    std::fs::write(&goes, "").unwrap();
+
+    let _daemon = starts();
+    let mut client = greeted();
+    assert_eq!(named(&mut client), not_yet);
+    client.does("flowverses.fetch", json!({ "name": "theirs" }));
+    assert_eq!(named(&mut client), (json!(url), json!(true), json!("")));
+
+    // What cannot be fetched is not there after.
+    let gone = format!("git+file://{}/gone", root.display());
+    let said = client.call("flowverses.add", json!({ "url": gone, "name": "gone" }));
+    assert_eq!(said["error"]["code"], 400);
+    for left in ["flows/gone", "flowverses/gone"] {
+        assert!(!env.data.join("hmz").join(left).exists(), "{left}");
+    }
 }

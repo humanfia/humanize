@@ -3,7 +3,7 @@
 use futures_util::future::join_all;
 use serde_json::{Map, Value, json};
 
-use super::flowverses::{catalog, is_going, skipped};
+use super::flowverses::{catalog, is_going, skipped, unmade};
 use super::{Ask, DaemonApp};
 use crate::catalog::names::plain;
 use crate::catalog::scan::Skipped;
@@ -58,7 +58,7 @@ struct Looked {
 async fn looked(ask: &Ask, kind: Kind, name: Option<&str>) -> Result<Looked, RpcError> {
     let catalog = catalog(ask)?;
     let name = name.map(str::to_owned);
-    let looks = offloaded(move || {
+    let looks = offloaded(&ask.cancelled, move || {
         let Catalog { places, workspace } = &catalog;
         Ok(Looked {
             found: drivers(places, kind),
@@ -127,8 +127,8 @@ pub async fn installed(ask: &Ask, kind: Kind) -> RpcResult {
         version: ask.text("version").to_owned(),
         catalog: catalog(ask)?,
     };
-    let done = installing::install(&ask.app, wanted).await;
-    let one = done.map_err(RpcError::bad_request)?;
+    let done = installing::install(&ask.app, wanted, &ask.cancelled).await;
+    let one = done.map_err(|why| unmade(ask, why))?;
     let mut said = listed(ask, kind).await?;
     let called = match one.verse.as_str() {
         "" => one.id().to_owned(),
@@ -142,7 +142,7 @@ pub async fn installed(ask: &Ask, kind: Kind) -> RpcResult {
             _ => json!(format!("installed {called} {version}")),
         },
     );
-    let python = offloaded(|| Ok(python())).await;
+    let python = offloaded(&ask.cancelled, || Ok(python())).await;
     let python = python.map_err(RpcError::internal)?;
     said.insert("touched".into(), described(&ask.app, &one, &python).await);
     Ok(Value::Object(said))
@@ -152,8 +152,10 @@ pub async fn removed(ask: &Ask, kind: Kind) -> RpcResult {
     idle(ask, kind).await?;
     let catalog = catalog(ask)?;
     let name = ask.text("id").to_owned();
-    let removing = offloaded(move || installing::remove(&catalog, kind, &name));
-    let gone = removing.await.map_err(RpcError::bad_request)?;
+    let removing = offloaded(&ask.cancelled, move || {
+        installing::remove(&catalog, kind, &name)
+    });
+    let gone = removing.await.map_err(|why| unmade(ask, why))?;
     if let Some(at) = &gone {
         ask.app.part::<Drivers>().forget(at).await;
     }
@@ -178,7 +180,7 @@ async fn described(app: &DaemonApp, one: &Driver, python: &Result<Python, String
         let pool = app.part::<Drivers>();
         let loaded = pool.profiled(&app.places, one, python).await;
         said["loads"] = json!(loaded.is_ok());
-        said["error"] = json!(loaded.err().unwrap_or_default());
+        said["error"] = json!(loaded.err().map(|why| why.to_string()).unwrap_or_default());
     }
     said
 }

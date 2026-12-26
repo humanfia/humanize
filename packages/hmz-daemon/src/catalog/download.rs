@@ -12,7 +12,8 @@ use tokio::runtime::Handle;
 
 use super::manifest::reason;
 use super::names::plain;
-use super::placing::Holding;
+use super::placing::{Holding, Turn};
+use super::program::{GIVEN_UP, cancelled};
 use super::source::name_of;
 
 /// How long a server is given to say anything more.
@@ -31,10 +32,18 @@ fn fetched(url: &str, to: &Path, scheme: &'static str, most: u64) -> Result<(), 
     if !url.starts_with(&format!("{scheme}://")) {
         return Err(format!("{shown} is not an {scheme}:// URL"));
     }
+    // However long another of it takes, what that has so far is not taken for left behind.
+    let _turn = Turn::at(to)?;
     let holding = Holding::beside(to, PATIENCE * 10)?;
     let made = holding.0.join(name_of(to));
     let failed = |why: String| format!("{shown} could not be downloaded: {why}");
-    let more = Handle::current().block_on(taken(url, &made, scheme, most));
+    let cancelled = cancelled();
+    let more = Handle::current().block_on(async {
+        tokio::select! {
+            more = taken(url, &made, scheme, most) => more,
+            () = cancelled.cancelled() => Err(GIVEN_UP.to_owned()),
+        }
+    });
     if more.map_err(failed)? {
         return Err(format!("{shown} is larger than {} MiB", most >> 20));
     }
@@ -60,8 +69,10 @@ async fn taken(url: &str, to: &Path, scheme: &'static str, most: u64) -> Result<
         .map_err(|why| said(&why))?;
     let url = Url::parse(url).map_err(|why| why.to_string())?;
     let mut got = client.get(url).send().await.map_err(|why| said(&why))?;
-    if !got.status().is_success() {
-        return Err(format!("HTTP Error {}", got.status()));
+    let status = got.status();
+    if !status.is_success() {
+        let why = status.canonical_reason().unwrap_or("");
+        return Err(format!("HTTP Error {}: {why}", status.as_u16()));
     }
     let mut into = tokio::fs::File::create(to)
         .await
@@ -137,7 +148,7 @@ mod tests {
         let gone = serving(answer("404 Not Found", "", b""));
         let why = asked(gone, to.clone(), 4).await.unwrap_err();
         assert!(
-            why.ends_with("could not be downloaded: HTTP Error 404 Not Found"),
+            why.ends_with("could not be downloaded: HTTP Error 404: Not Found"),
             "{why}"
         );
         let cut = serving(b"HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\nhel".to_vec());
@@ -152,6 +163,38 @@ mod tests {
 
         assert_eq!(fs::read(&to).unwrap(), b"held");
         assert_eq!(left(), 1);
+    }
+
+    #[tokio::test]
+    async fn one_path_is_downloaded_to_by_one_at_a_time() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        let (going, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (counts, highest) = (going, most.clone());
+        std::thread::spawn(move || {
+            for asked in server.incoming() {
+                let (counts, highest) = (counts.clone(), highest.clone());
+                std::thread::spawn(move || {
+                    let mut asked = asked.unwrap();
+                    let _ = asked.read(&mut [0; 4096]);
+                    let now = counts.fetch_add(1, Ordering::SeqCst) + 1;
+                    highest.fetch_max(now, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    counts.fetch_sub(1, Ordering::SeqCst);
+                    let _ = asked.write_all(&answer("200 OK", "", b"held"));
+                });
+            }
+        });
+        let root = tempfile::tempdir().unwrap();
+        let to = |name: &str| asked(url.clone(), root.path().join(name), 9);
+        let (one, other) = tokio::join!(to("x.zip"), to("x.zip"));
+        one.and(other).unwrap();
+        assert_eq!(most.load(Ordering::SeqCst), 1);
+        let (one, other) = tokio::join!(to("a.zip"), to("b.zip"));
+        one.and(other).unwrap();
+        assert_eq!(most.load(Ordering::SeqCst), 2);
     }
 
     #[test]

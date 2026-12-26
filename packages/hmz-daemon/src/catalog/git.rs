@@ -12,7 +12,7 @@ use super::digest::blake2b;
 use super::manifest::reason;
 use super::names::plain;
 use super::placing::{Holding, Turn, put};
-use super::program::run;
+use super::program::{run, told};
 
 /// How long one command is given. A repository of text files takes seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -35,13 +35,8 @@ fn git(words: &[&OsStr]) -> Result<String, String> {
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
     let mut command = Command::new("git");
-    command
+    told(&mut command, &TOLD)
         .args(words)
-        .env_clear()
-        .envs(
-            TOLD.iter()
-                .filter_map(|one| Some((one, std::env::var_os(one)?))),
-        )
         // Never a prompt for a password nobody is there to type.
         .env("GIT_TERMINAL_PROMPT", "0");
     let ran = run(&mut command, PATIENCE).map_err(|why| match why.kind() {
@@ -167,7 +162,7 @@ pub fn kept(under: &Path, url: &str, commit: &str) -> Option<PathBuf> {
 pub fn pinned(under: &Path, url: &str, of: Option<&str>) -> Result<PathBuf, String> {
     let shown = plain(url);
     let kept = pins(under, url);
-    let _turn = Turn::at(&kept);
+    let _turn = Turn::at(&kept)?;
     let commit = match of {
         Some(of) if is_commit(of) => Some(of.to_owned()),
         _ => stands_at(url, of).map_err(|why| format!("{shown} could not be reached: {why}"))?,

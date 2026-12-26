@@ -10,23 +10,31 @@ use std::time::{Duration, SystemTime};
 use uuid::Uuid;
 
 use super::manifest::reason;
+use super::program::{GIVEN_UP, cancelled, wanted};
 use super::source::{is_within, name_of};
 use crate::session::lock;
 
 static HELD: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 static FREED: Condvar = Condvar::new();
+/// How long until one that waits looks whether its call was given up.
+const LOOKING: Duration = Duration::from_millis(50);
 
 /// The turn of whoever changes what is at a path, held by one at a time of this process.
 pub struct Turn(PathBuf);
 
 impl Turn {
-    /// Waits for the turn at a path.
-    pub fn at(place: &Path) -> Self {
+    /// Waits for the turn at a path, for as long as the call it is for is not given up.
+    pub fn at(place: &Path) -> Result<Self, String> {
+        let cancelled = cancelled();
         let mut held = lock(&HELD);
-        while !held.get_or_insert_default().insert(place.to_owned()) {
-            held = FREED.wait(held).unwrap_or_else(|gone| gone.into_inner());
+        while !cancelled.is_cancelled() {
+            if held.get_or_insert_default().insert(place.to_owned()) {
+                return Ok(Self(place.to_owned()));
+            }
+            let waited = FREED.wait_timeout(held, LOOKING);
+            held = waited.unwrap_or_else(|gone| gone.into_inner()).0;
         }
-        Self(place.to_owned())
+        Err(GIVEN_UP.to_owned())
     }
 }
 
@@ -76,8 +84,9 @@ impl Drop for Holding {
 }
 
 /// Moves a finished directory to its place by one rename. What was there is where `held` was after
-/// it, for whoever made that to take away.
+/// it, for whoever made that to take away. Nothing is put anywhere for a call given up.
 pub fn put(held: &Path, at: &Path) -> Result<(), String> {
+    wanted()?;
     let failed = |why: io::Error| {
         format!(
             "{} could not be put in place: {}",
@@ -216,6 +225,7 @@ fn copies(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::program::during;
 
     #[test]
     fn what_was_there_is_exchanged_for_what_is_put() {
@@ -248,10 +258,17 @@ mod tests {
     #[test]
     fn a_turn_is_one_at_a_time() {
         let place = Path::new("/nowhere/x");
-        let held = Turn::at(place);
-        let other = std::thread::spawn(|| drop(Turn::at(Path::new("/nowhere/x"))));
+        let held = Turn::at(place).unwrap();
+        let other = std::thread::spawn(|| drop(Turn::at(Path::new("/nowhere/x")).unwrap()));
         std::thread::sleep(Duration::from_millis(20));
         assert!(!other.is_finished());
+        let call = tokio_util::sync::CancellationToken::new();
+        let gives_up = call.clone();
+        let waits =
+            std::thread::spawn(|| during(call, || Turn::at(Path::new("/nowhere/x")).is_err()));
+        std::thread::sleep(Duration::from_millis(20));
+        gives_up.cancel();
+        assert!(waits.join().unwrap());
         drop(held);
         other.join().unwrap();
     }

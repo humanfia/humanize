@@ -96,7 +96,10 @@ impl Tags {
         if self.asked.is_empty() && self.found.is_empty() {
             return;
         }
-        let _turn = Turn::at(&self.at);
+        // What was found for a call given up says nothing.
+        let Ok(_turn) = Turn::at(&self.at) else {
+            return;
+        };
         let mut kept = read(&self.at);
         for url in self.asked {
             let mine = &self.kept[&url];

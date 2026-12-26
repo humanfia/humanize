@@ -904,3 +904,62 @@ fn drivers_change_once_nothing_is_going() {
     }
     home.daemon.take();
 }
+
+/// REQ-DAEMON-016: a harness whose nearest package will not load is what the next package of its id
+/// says it is, whatever the settings add under that name; one that only waits for its dependencies
+/// is not given up for another.
+#[test]
+fn req_daemon_016_the_next_package_answers_where_the_nearest_will_not_load() {
+    let mut home = Home::new();
+    home.daemon.take();
+    let mine = home.data("harnessdrivers");
+    let theirs = home.data("flowverses/theirs/harnessdrivers");
+    let last = home.data("flowverses/zeta/harnessdrivers");
+    let dies = r#"{"driver.info": {"die": 1}}"#;
+    own(
+        &mine.join("one"),
+        "harness",
+        "one",
+        "driver.aliases = [\"gone\"]",
+    );
+    put(&mine.join("one/says.json"), dies);
+    own(&theirs.join("one"), "harness", "one", "");
+    put(&theirs.join("one/says.json"), dies);
+    own(
+        &last.join("one"),
+        "harness",
+        "one",
+        "driver.aliases = [\"uno\"]",
+    );
+    let wants = format!("dependencies = [\"six\"]\n{OBJECT}");
+    package(&mine.join("two"), "harness", "two", "0", &wants);
+    own(&theirs.join("two"), "harness", "two", "");
+    put(
+        &home.env.settings_toml(),
+        "[clis]\none = [\"x\"]\ngone = [\"x\"]\ntwo = [\"x\"]\n",
+    );
+    home.starts();
+    let mut client = home.client();
+    let said = client.does("harnesses.skills", json!({}));
+    let said: Vec<(&str, &Value)> = said["harnesses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| (one["harness"].as_str().unwrap(), &one["aliases"]))
+        .collect();
+    assert_eq!(
+        said,
+        [("one", &json!(["one", "uno"])), ("gone", &json!(["gone"]))]
+    );
+    // Listed, each still says of itself whether it loads.
+    let said = client.does("harnessdrivers.get", json!({ "id": "one" }));
+    let loads = |one: &Value| one["loads"].as_bool().unwrap();
+    assert_eq!(
+        (
+            loads(&said),
+            loads(&said["shadowed"][0]),
+            loads(&said["shadowed"][1])
+        ),
+        (false, false, true)
+    );
+}

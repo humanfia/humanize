@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use hmz_wire::Fault;
 use serde_json::{Map, Value, json};
 
 use super::{Ask, DaemonApp, workspace};
@@ -31,6 +32,14 @@ pub fn catalog(ask: &Ask) -> Result<Catalog, RpcError> {
         _ => Some(PathBuf::from(workspace::named(ask, true)?)),
     };
     Ok(Catalog::new(&ask.app.places, workspace))
+}
+
+/// Why a change was not made: its call was given up, or what `why` says.
+pub fn unmade(ask: &Ask, why: String) -> RpcError {
+    match ask.cancelled.is_cancelled() {
+        true => Fault::cancelled().into(),
+        false => RpcError::bad_request(why),
+    }
 }
 
 /// Whether a run is going anywhere on this machine, of those in a slot that `counts`.
@@ -120,26 +129,26 @@ async fn changed(
     does: impl FnOnce(&Catalog) -> Result<Value, String> + Send + 'static,
 ) -> RpcResult {
     let catalog = catalog(ask)?;
-    let done = offloaded(move || {
+    let done = offloaded(&ask.cancelled, move || {
         let Value::Object(mut said) = does(&catalog)? else {
             unreachable!("every change says an object");
         };
         said.extend(listed(&catalog));
         Ok(Value::Object(said))
     });
-    done.await.map_err(RpcError::bad_request)
+    done.await.map_err(|why| unmade(ask, why))
 }
 
 async fn list(ask: Ask) -> RpcResult {
     let catalog = catalog(&ask)?;
-    let done = offloaded(move || Ok(Value::Object(listed(&catalog))));
+    let done = offloaded(&ask.cancelled, move || Ok(Value::Object(listed(&catalog))));
     done.await.map_err(RpcError::internal)
 }
 
 async fn get(ask: Ask) -> RpcResult {
     let catalog = catalog(&ask)?;
     let name = ask.text("name").to_owned();
-    let found = offloaded(move || {
+    let found = offloaded(&ask.cancelled, move || {
         let one = catalog.flowverse(&name);
         Ok(one.map(|one| described(&catalog, &one)))
     });
