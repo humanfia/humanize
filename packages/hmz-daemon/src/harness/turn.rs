@@ -33,8 +33,6 @@ struct State {
     running: Option<Running>,
     /// Whether any attempt of the round going was asked for: an agent has had its prompt.
     given: bool,
-    /// Whether any attempt of any round was.
-    asked: bool,
     /// What cuts the round going off, and why.
     cut: CancellationToken,
     why: Option<&'static str>,
@@ -95,20 +93,17 @@ impl Flight {
     }
 
     pub fn runs(&self, running: Option<Running>) {
-        let mut state = lock(&self.state);
-        state.given |= running.is_some();
-        state.asked |= running.is_some();
-        state.running = running;
+        lock(&self.state).running = running;
+    }
+
+    /// Notes that an agent has the prompt of the round going.
+    pub fn gives(&self) {
+        lock(&self.state).given = true;
     }
 
     /// Whether the prompt of the round going was given to an agent.
     pub fn is_given(&self) -> bool {
         lock(&self.state).given
-    }
-
-    /// Whether an agent was asked for any of the turn.
-    pub fn is_asked(&self) -> bool {
-        lock(&self.state).asked
     }
 
     pub fn running(&self) -> Option<Running> {
@@ -123,6 +118,16 @@ impl Flight {
     /// Notes an attempt of it, before it is asked for.
     pub fn attempts(&self, turn_id: &str) {
         lock(&self.attempts).insert(turn_id.to_owned());
+    }
+
+    /// What it fails with where its conversation is lost: whether any attempt of it was asked for
+    /// before, and what the last failed with.
+    pub fn loses(&self, mut why: Failure, went: Option<Failure>) -> Failure {
+        if let Some(lost) = &mut why.lost {
+            lost.asked = !lock(&self.attempts).is_empty();
+            lost.went = went.map(Box::new);
+        }
+        why
     }
 
     /// Whether an attempt is one of it.

@@ -11,6 +11,7 @@ import signal
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 from collections import deque
@@ -36,6 +37,9 @@ SNAPSHOTS = {
     "clients", "claims", "away", "run", "sessions", "calls", "waiting", "pending", "usage",
     "board", "envs", "figures",
 }  # fmt: skip
+
+#: What has every machine fence an agent with the same means.
+CONFINED = Path(__file__).with_name("confined.py")
 
 #: What every home's settings begin with: nothing is asked of the network, nor of a stand-in what
 #: a chat is to be called.
@@ -243,6 +247,7 @@ class Side:
         else:
             command = [str(RUST), "run"]
             env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
+        command = [sys.executable, str(CONFINED), *command]
         log = (self.root / "daemon.out").open("ab")
         self._daemon = subprocess.Popen(
             command, env=env, cwd=self.home, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -296,6 +301,18 @@ class Side:
             if "told" in one:
                 sub = subs.setdefault(one["sub"], {"records": [], "stands": {}})
                 message = one["told"]
+                over = any(told.get("type") == "ended" for told in sub["records"])
+                if message.get("type") == "sessions" and self.side == "python" and over:
+                    # Once a run is over, Python says a conversation of it open for as long as no
+                    # garbage is collected.
+                    message = {**message, "open": []}
+                if message.get("type") == "ended" and "sessions" in sub["stands"]:
+                    # Whether it was told that they closed before its end, or is only after it, is
+                    # a matter of time.
+                    sub["stands"]["sessions"] = {
+                        **sub["stands"]["sessions"],
+                        "open": [],
+                    }
                 if message.get("type") in SNAPSHOTS:
                     sub["stands"][message["type"]] = message
                 elif message.get("type") == "live":

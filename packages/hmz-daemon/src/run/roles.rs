@@ -246,11 +246,11 @@ impl Binding<'_> {
             return Err(refused(format!("{named}: {own} {why}")));
         }
         let account = &read.provider;
-        if !account.is_empty() && self.accounts.find(&harness.id, account)?.is_none() {
+        if !account.is_empty() && self.accounts.find(&harness.cli, account)?.is_none() {
             return Err(refused(format!(
                 "{named}: {own} names no {} account called {}; make it on the accounts page of \
                  /settings",
-                harness.id,
+                harness.cli,
                 quoted(account)
             )));
         }

@@ -16,7 +16,7 @@ use super::record;
 use super::timeline::Timeline;
 use super::{chrome, profile, timeline, when};
 use crate::api::{DaemonApp, Part};
-use crate::epic::{self, Had, TRACES, strerror};
+use crate::epic::{self, Had, Kept, TRACES, strerror};
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
@@ -130,11 +130,16 @@ impl Runs {
         Ok((trace.await?, whole))
     }
 
-    /// What each session of an epic said and did.
+    /// What each session of an epic, or of a chat, said and did.
     pub async fn transcripts(&self, ran: &Had) -> Result<Arc<Value>, RpcError> {
+        Ok(self.transcribed(ran).await?.0)
+    }
+
+    /// The same, and whether no harness was left out of it.
+    pub async fn transcribed(&self, ran: &Had) -> Result<(Arc<Value>, bool), RpcError> {
         let stamp = record::stamp(&ran.at);
         if let Some(held) = lock(&self.transcripts).of(ran, stamp.as_ref()) {
-            return Ok(held);
+            return Ok((held, true));
         }
         let (trace, whole) = self.gathered(ran, ALWAYS).await?;
         let held = Arc::new(transcribed(&trace));
@@ -143,7 +148,25 @@ impl Runs {
         if whole && !ran.ended.is_empty() {
             lock(&self.transcripts).keep(ran.at.clone(), stamp, held.clone());
         }
-        Ok(held)
+        Ok((held, whole))
+    }
+
+    /// What one session a harness had of its own said and did, and every subagent of it, by the
+    /// logs in that harness's own home.
+    pub async fn said(&self, harness: &str, ident: &str) -> Result<Value, RpcError> {
+        let of = Had {
+            sessions: vec![Kept {
+                backend: harness.to_owned(),
+                ident: ident.to_owned(),
+                agent: harness.to_owned(),
+                ..Kept::default()
+            }],
+            ..Had::default()
+        };
+        let sessions = gather(&self.drivers.reading(), &of, &[], ALWAYS).await;
+        let Gathered { sessions, .. } = sessions.map_err(|why| unread(&why))?;
+        let names = [ident.to_owned()];
+        apart(move || transcribed(&chrome::build(&sessions, &names, &[], &[]))).await
     }
 
     /// An epic's trace of some times, in the words of whoever asks, and where it is to be kept.

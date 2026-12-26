@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use hmz_wire::Fault;
 use hmz_wire::harness::{
-    Charge, ErrorKind, Event, GivenSkill, HarnessAt, HookInvokeParams, Kept, Nothing,
+    self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, HookInvokeParams, Kept, Nothing,
     SessionCloseParams, SessionMoveParams, SessionMoveResult, SessionOpenParams,
     SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnResult, TurnStartParams, Verdict,
     method,
@@ -18,7 +18,7 @@ use super::plan::Plan;
 use super::process::{Driving, Route};
 use super::session::Talk;
 use super::turn::{Flight, Running};
-use super::{hooks, said, tools};
+use super::{fence, hooks, said, tools};
 use crate::seam::Failure;
 use crate::seam::env::Placement;
 use crate::seam::failure::Lost;
@@ -110,6 +110,12 @@ pub(super) fn session_error(why: impl Into<String>) -> Failure {
     Failure::new(ErrorKind::SessionError.as_str(), why)
 }
 
+/// Whether a driver turned down a conversation it was to carry on, rather than failed at it.
+fn refuses(why: &Failure) -> bool {
+    let kinds = [ErrorKind::SessionError, ErrorKind::UnsupportedOperation];
+    kinds.iter().any(|one| one.as_str() == why.kind)
+}
+
 fn closed() -> Failure {
     session_error("the session is closed")
 }
@@ -176,7 +182,7 @@ impl Seat {
             return Err(session_error(format!(
                 "{}: the conversation this one was forked from has taken a turn since; fork it \
                  again to branch from where it is now",
-                self.plan.harness
+                self.plan.id()
             )));
         }
         let state = lock(&self.state);
@@ -212,14 +218,13 @@ impl Seat {
 
     /// Where its session works. A harness that starts no program is asked to run it nowhere: an
     /// agent whose own does was, whose turn it takes.
-    fn placed(&self, at: Placement) -> hmz_wire::harness::Placement {
-        let mut wire = at.wire;
+    fn placed(&self, mut at: harness::Placement) -> harness::Placement {
         if !self.plan.needs_environment()
-            && let Some(harness) = &mut wire.harness
+            && let Some(harness) = &mut at.harness
         {
             (harness.kind, harness.on) = (HarnessAt::Auto, None);
         }
-        wire
+        at
     }
 
     /// The session it is had in, opened where none is: in a new process, where the last is gone.
@@ -232,13 +237,16 @@ impl Seat {
         if talk.is_closed() {
             return Err(closed());
         }
+        let placement = talk.placement().wire;
+        if self.plan.needs_environment() {
+            fence::held(&self.plan.harness, &talk.opening.permission, &placement)?;
+        }
         let who = &talk.who;
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
         let (fork_of, carry_on) = self.goes_on(&driving)?;
         let opening = &talk.opening;
         let (model, effort) = self.runs_at();
         let (tools, clis) = tools::offers(&opening.tools);
-        let goes_on = carry_on.is_some();
         let skills = opening.skills.iter().map(|one| GivenSkill {
             name: one.name.clone(),
             at: said(&one.at),
@@ -247,7 +255,7 @@ impl Seat {
         let asked = SessionOpenParams {
             session_id: id.clone(),
             agent: who.agent(&self.plan, &model, &effort, opening.memory.as_deref())?,
-            placement: self.placed(talk.placement()),
+            placement: self.placed(placement),
             permission: opening.permission.clone(),
             skills: skills.collect(),
             hooks: hooks::hung(&opening.hooks, &self.plan.capabilities()),
@@ -273,9 +281,11 @@ impl Seat {
         opens.0 = None;
         if let Err(mut why) = opened {
             driving.unroutes(&live.id);
-            let refused = [ErrorKind::SessionError, ErrorKind::UnsupportedOperation];
-            if goes_on && refused.iter().any(|one| one.as_str() == why.kind) {
-                why.lost = Some(Lost::default());
+            if asked.carry_on.is_some() && refuses(&why) {
+                why.lost = Some(Lost {
+                    why: why.message.clone(),
+                    ..Lost::default()
+                });
             }
             return Err(why);
         }
@@ -314,12 +324,20 @@ impl Seat {
         talk.meter.opens(turn_id);
         flight.attempts(turn_id);
         let driving = &live.driving;
-        let mut asked = driving.ask(method::TURN_START, &asked).await?;
-        lock(&self.state).sent += 1;
+        // Before it is asked for: what an agent says at once may be answered with words for it.
         flight.runs(Some(Running {
             live: live.clone(),
             turn_id: turn_id.to_owned(),
         }));
+        let mut asked = match driving.ask(method::TURN_START, &asked).await {
+            Ok(asked) => asked,
+            Err(why) => {
+                flight.runs(None);
+                return Err(why);
+            }
+        };
+        flight.gives();
+        lock(&self.state).sent += 1;
         let answered = tokio::select! {
             answered = driving.answer(&mut asked) => Some(answered),
             () = cut.cancelled() => None,
@@ -362,7 +380,7 @@ impl Seat {
         let live = self.opens().await?;
         let asked = SessionMoveParams {
             session_id: live.id,
-            placement: self.placed(placement.clone()),
+            placement: self.placed(placement.wire.clone()),
         };
         let moved = live.driving.call(method::SESSION_MOVE, &asked);
         let moved: SessionMoveResult = moved.await?;

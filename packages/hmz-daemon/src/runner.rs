@@ -22,6 +22,7 @@ use crate::chat::Chat;
 use crate::coganchor::{CogAnchorClient, Kind};
 use crate::envs::Environments;
 use crate::epic::Making;
+use crate::flow::Workers;
 use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
@@ -33,7 +34,9 @@ use crate::run::parts::{Shelf, epics};
 use crate::runner_link::{Carrier, Link};
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, Parts, SystemClock};
-use crate::seam::run::{ChatSpec, Chatting, EpicSpec, Outworlder, Person, Running, Runs};
+use crate::seam::run::{
+    ChatSpec, Chatting, EpicSpec, Outcome, Outworlder, Person, Running, Runs, Told,
+};
 use crate::store::secrets::utc_stamp;
 
 /// How often this looks at whether it is still wanted.
@@ -44,7 +47,7 @@ const GRACE: Duration = Duration::from_secs(60);
 const RETOUCH: Duration = Duration::from_secs(3600);
 /// How long what it says last may take to go out.
 const LEAVING: Duration = Duration::from_secs(5);
-/// How long a backup still going is let finish, which nothing else waits on.
+/// How long a backup still going is let finish, which nothing else waits on, before it is given up.
 const BACKING: Duration = Duration::from_secs(15);
 
 /// What a process holding a run wrote while it did, kept beside the run's record.
@@ -89,6 +92,18 @@ impl Runs for Runner {
         outworlder: Arc<dyn Outworlder>,
     ) -> Result<Arc<dyn Running>, Failure> {
         self.epics.epic(spec, outworlder).await
+    }
+
+    async fn drives(&self, run: Arc<dyn Running>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
+        // A chat backs itself up.
+        if run.kind() == "chat" {
+            return run.run(told).await;
+        }
+        // Those its record says too.
+        let names = run.about().shift_remove("backup").unwrap_or_default();
+        let names = serde_json::from_value(names).unwrap_or_default();
+        let backups = &self.backups;
+        backups.follows(run, names, &self.parts.clock, told).await
     }
 }
 
@@ -244,10 +259,7 @@ async fn carries(
     }
     drop(linked);
     // Closed by whoever asked it to, and here once more, which waits for the runs to let go.
-    host.close().await;
-    // One that is left has nobody to end it.
-    workers.end().await;
-    harnesses.close().await;
+    lets_go(&host, &workers, harnesses.close()).await;
     envs.close().await;
     telemetry::flushed(LEAVING).await;
     // How it stood as it goes, which nobody can ask of it after.
@@ -256,8 +268,23 @@ async fn carries(
         peer.flush_then_close();
         let _ = tokio::time::timeout(LEAVING, peer.closed()).await;
     }
-    let _ = tokio::task::spawn_blocking(move || backups.wait(BACKING)).await;
+    let _ = tokio::task::spawn_blocking(move || backups.leaves(BACKING)).await;
     Ok(())
+}
+
+/// Closes a host, and waits for what its runs leave to be gone. `harnesses` closes their drivers.
+pub(crate) async fn lets_go(
+    host: &Arc<Host>,
+    workers: &Workers,
+    harnesses: impl Future<Output = ()>,
+) {
+    host.close().await;
+    // One that is left has nobody to end it.
+    workers.end().await;
+    // Side by side: a chat may be waiting for a driver that hangs, and is let go of with it. An
+    // epic ends its worker only once its turns are over, and what a driver has yet to say of
+    // those is counted: no driver is closed before.
+    tokio::join!(host.settles(), harnesses);
 }
 
 /// Marks a runner's record and its lock as used.

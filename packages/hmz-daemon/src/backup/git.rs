@@ -5,6 +5,8 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use walkdir::WalkDir;
@@ -35,11 +37,17 @@ pub struct Clone {
     branch: String,
     /// Where hooks are run from instead, where git would run those the repository holds.
     hooks: Option<String>,
+    left: Arc<AtomicBool>,
     _held: File,
 }
 
 impl Clone {
     pub fn of(places: &Places, target: &Target) -> io::Result<Self> {
+        Self::until(places, target, &Arc::default())
+    }
+
+    /// The same, whose git ends as soon as `left` is set.
+    pub fn until(places: &Places, target: &Target, left: &Arc<AtomicBool>) -> io::Result<Self> {
         let kept = places.machine.join("backup");
         let at = kept.join(&target.name);
         std::fs::create_dir_all(&at)?;
@@ -53,10 +61,11 @@ impl Clone {
             at: at.canonicalize()?,
             branch: target.branch.clone(),
             hooks: None,
+            left: left.clone(),
             _held: held,
         };
         clone.git(&["init", "-q"])?;
-        clone.hooks = hooks(&clone.at)?;
+        clone.hooks = hooks(&clone.at, left)?;
         clone.git(&["config", "remote.origin.url", &target.url])?;
         let all = "+refs/heads/*:refs/remotes/origin/*";
         clone.git(&["config", "remote.origin.fetch", all])?;
@@ -138,7 +147,7 @@ impl Clone {
         } else {
             self.hooks.as_deref()
         };
-        gits(&self.at, hooks, said)
+        gits(&self.at, hooks, &self.left, said)
     }
 }
 
@@ -157,9 +166,10 @@ fn unlocks(git: &Path) {
 /// What keeps git from running the hooks a repository holds, where a user's configuration has it
 /// look for them among a repository's own files: whoever may push there would run what they like
 /// here. None where it looks elsewhere.
-fn hooks(clone: &Path) -> io::Result<Option<String>> {
+fn hooks(clone: &Path, left: &Arc<AtomicBool>) -> io::Result<Option<String>> {
     let own = clone.join(".git");
-    let Ended::Done(said, _) = gits(clone, None, &["rev-parse", "--git-path", "hooks"])? else {
+    let Ended::Done(said, _) = gits(clone, None, left, &["rev-parse", "--git-path", "hooks"])?
+    else {
         return Err(io::Error::other("git does not say where its hooks are"));
     };
     let said = said.strip_suffix(b"\n").unwrap_or(&said);
@@ -179,15 +189,22 @@ fn hooks(clone: &Path) -> io::Result<Option<String>> {
     Ok((there || theirs(&at)).then(instead))
 }
 
-/// Runs git in a clone, its hooks where `hooks` says or else the user's git does, which never asks anybody anything.
-fn gits(at: &Path, hooks: Option<&str>, said: &[&str]) -> io::Result<Ended> {
+/// Runs git in a clone, its hooks where `hooks` says or else the user's git does, which never
+/// asks anybody anything and ends once `left` is set, or with this process's group.
+fn gits(
+    at: &Path,
+    hooks: Option<&str>,
+    left: &Arc<AtomicBool>,
+    said: &[&str],
+) -> io::Result<Ended> {
     let mut git = Program::git(at)
+        .within(left)
         .args(OWN)
         .args(hooks.map_or_else(Vec::new, |hooks| vec!["-c", hooks]))
         .args(said)
         .env("GIT_TERMINAL_PROMPT", "0");
     if std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() {
-        let asks = "ssh -o BatchMode=yes -o ConnectTimeout=20";
+        let asks = "ssh -o BatchMode=yes -o ConnectTimeout=10";
         git = git.env("GIT_SSH_COMMAND", asks);
     }
     git.runs(PATIENCE).map_err(|why| match why.kind() {
@@ -216,7 +233,7 @@ mod tests {
     }
 
     fn says(at: &Path, said: &[&str]) -> String {
-        match gits(at, None, said).unwrap() {
+        match gits(at, None, &Arc::default(), said).unwrap() {
             Ended::Done(said, _) => String::from_utf8(said).unwrap(),
             Ended::Failed(_, why) => panic!("{}", String::from_utf8_lossy(&why)),
         }

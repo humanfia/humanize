@@ -2,15 +2,18 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::envs::read_env;
 use crate::flow_names::given::{EnvSpec, place};
+use crate::harness::fence::{rooted, runtime};
 use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins};
+use crate::run::drivers::Machines;
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
 use crate::seam::reach::Envs;
+use crate::store::settings::read_settings_json;
 
 const LOCAL: &str = "local";
 
@@ -42,7 +45,35 @@ impl Place {
     pub fn rooted(&self, places: &Places) -> bool {
         let own = discover_plugins(places, Kind::Env).remove(&self.0.driver);
         let own = own.is_some_and(|one| one.origin == "builtin");
-        !own || self.0.workdir == "~" || self.0.workdir.trim_matches('/').is_empty()
+        !own || rooted(&self.0.workdir)
+    }
+
+    /// Its directory, as it was said.
+    pub fn workdir(&self) -> &str {
+        &self.0.workdir
+    }
+
+    /// The machine it is on, without where on it.
+    pub fn runtime(&self) -> String {
+        runtime(&self.0.driver, &self.0.provider)
+    }
+
+    /// Whether the driver of its machine says its machines cannot fence, asked before any is
+    /// brought up; None where it does not say, as Humanize's own do not.
+    pub async fn unfenced(&self, places: &Places, envs: &dyn Envs) -> Option<bool> {
+        let (driver, name) = (&self.0.driver, &self.0.provider);
+        let own = discover_plugins(places, Kind::Env).remove(driver);
+        // The settings of a machine named by its address are read only as it is opened.
+        if own.is_none_or(|one| one.origin == "builtin") || name.starts_with('[') {
+            return None;
+        }
+        let config = if name.is_empty() {
+            json!({})
+        } else {
+            let held = read_settings_json(&places.settings_toml()).ok()?;
+            Machines::of(&held).config(driver, name)?.clone()
+        };
+        envs.unfenced(driver, name, &config).await
     }
 
     /// Reads one, refused in the words `-e` refuses it with.

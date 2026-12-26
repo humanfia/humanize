@@ -4,13 +4,15 @@
 pub mod contract;
 pub mod drivers;
 pub mod flows;
+pub mod pythons;
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -68,6 +70,15 @@ impl IsolatedEnv {
 
     pub fn cmd(&self) -> Command {
         let mut c = Command::new(daemon_bin());
+        // SAFETY: one async-signal-safe call between the fork and the exec. A shell has what it
+        // starts in the background ignore interrupts, which a daemon that inherits that goes on
+        // doing.
+        unsafe {
+            c.pre_exec(|| {
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
+                Ok(())
+            });
+        }
         c.env("XDG_CONFIG_HOME", &self.config)
             .env("XDG_DATA_HOME", &self.data)
             .env("XDG_STATE_HOME", &self.state)
@@ -198,6 +209,51 @@ impl DaemonGuard {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+
+    /// Waits for it to end by itself, for a minute at most: then it is killed, and the test fails
+    /// with what the daemon was doing.
+    pub fn ends(&mut self) -> ExitStatus {
+        let until = Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Some(status) = self.0.try_wait().unwrap() {
+                return status;
+            }
+            if Instant::now() > until {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let doing = doing(self.0.id());
+        self.kill();
+        let mut said = String::new();
+        if let Some(mut from) = self.0.stderr.take() {
+            let _ = from.read_to_string(&mut said);
+        }
+        panic!("hmz-daemon did not end.\n{doing}\nIt said: {said}");
+    }
+}
+
+/// What the system says a process does: the signals it heeds, and what each thread waits in.
+fn doing(pid: u32) -> String {
+    let at = PathBuf::from(format!("/proc/{pid}"));
+    let status = std::fs::read_to_string(at.join("status")).unwrap_or_default();
+    let status = status.lines().filter(|one| {
+        ["State", "Sig", "ShdPnd"]
+            .iter()
+            .any(|name| one.starts_with(name))
+    });
+    let mut all: Vec<String> = status.map(ToOwned::to_owned).collect();
+    let tasks = std::fs::read_dir(at.join("task"));
+    for task in tasks.into_iter().flatten().flatten() {
+        let read = |name: &str| std::fs::read_to_string(task.path().join(name));
+        let (name, waits) = (read("comm"), read("wchan"));
+        all.push(format!(
+            "{}: {}",
+            name.unwrap_or_default().trim(),
+            waits.unwrap_or_default()
+        ));
+    }
+    all.join("\n")
 }
 
 impl Drop for DaemonGuard {

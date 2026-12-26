@@ -11,16 +11,17 @@ use serde_json::Value;
 use crate::flow_names::known::taken;
 use crate::placement::Machine;
 use crate::places::Places;
-use crate::plugins::{
-    DiscoveredPlugin, Kind, PluginManifest, discover_plugins, find_plugin, load_manifest,
-};
+use crate::plugins::{DiscoveredPlugin, Kind, PluginManifest, discover_plugins, load_manifest};
 use crate::store::settings::effective_machines;
 
 /// A harness, as far as what a role may ask of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Harness {
-    /// The name its accounts and its spec are written under.
+    /// The id of its driver, which a role may ask for: that of the protocol for one added by hand.
     pub id: String,
+    /// The name its accounts and its spec are written under: its driver's own, or the one it was
+    /// added by hand under.
+    pub cli: String,
     /// The agent mixins it serves, by their class names.
     pub capabilities: BTreeSet<String>,
     /// The modes of reflective tool it takes: `cli`, `mcp`.
@@ -41,6 +42,7 @@ impl Harness {
         let reflective = said.words("reflective").unwrap_or(vec!["cli", "mcp"]);
         Self {
             id: said.id.clone(),
+            cli: said.id.clone(),
             capabilities,
             reflective: reflective.into_iter().map(str::to_owned).collect(),
             nowhere: !said.environment(),
@@ -138,14 +140,16 @@ fn shell_quoted(said: &str) -> String {
 
 impl Drivers for Installed {
     fn harness(&self, name: &str) -> Result<Option<Harness>, String> {
-        crate::harness::known(&self.places, name)?;
-        let Some(found) = find_plugin(&self.places, Kind::Harness, name) else {
+        let Some((plugin, _, cli)) = crate::harness::finds(&self.places, name)? else {
             return match self.project(Kind::Harness, name) {
                 Some(why) => Err(why),
                 None => Ok(None),
             };
         };
-        Ok(Some(Harness::of(&found.manifest)))
+        Ok(Some(Harness {
+            cli,
+            ..Harness::of(&plugin.manifest)
+        }))
     }
 
     fn envs(&self) -> BTreeMap<String, EnvKind> {

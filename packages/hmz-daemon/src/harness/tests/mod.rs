@@ -17,14 +17,15 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
-use hmz_wire::harness::{Account, HarnessAt, Owner, PlacedHarness, Preset, Usage as Tokens};
+use hmz_wire::harness::{
+    Account, Anchor, HarnessAt, Owner, PlacedHarness, Preset, Usage as Tokens,
+};
 use serde_json::json;
 
 use super::*;
 use crate::seam::agent::{
     AgentSession, Answer, Hook, HookTable, Limits, Opening, Tool, TurnRequest,
 };
-use crate::seam::failure::Lost;
 use crate::seam::fake::{FakeClock, FakeRecord, Heard, Spent, placed};
 use crate::seam::money::{Counting, Usage};
 use crate::seam::reach::{Again, Offered, Quote, Step, Walk};

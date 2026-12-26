@@ -13,7 +13,7 @@ from .chat import AGENT, standin
 from .epic import attached, rests
 
 if TYPE_CHECKING:
-    from sides import Side
+    from sides import Session, Side
 
 WORKED = '''
 import asyncio
@@ -222,9 +222,9 @@ async def fenced(env, beside, agents):
 
 
 async def waits(env, beside, agents):
+    Path("up").touch()
     tree = await env.derive_worktree(dir="../tree")
     under = await env.derive_subdir(subdir="sub")
-    Path("up").touch()
     while not Path("go").exists():
         await asyncio.sleep(0.02)
     return [str(tree.workdir), str(under.workdir)]
@@ -234,7 +234,10 @@ async def waits(env, beside, agents):
 async def worked(task, *, agents, envs, params, ctx):
     """Does what it is told to in its environments."""
     does = {"derives": derives, "gives up": gives_up, "fenced": fenced, "waits": waits}
-    return await does[params.does](envs.workspace, envs.beside, agents)
+    said = await does[params.does](envs.workspace, envs.beside, agents)
+    # What a run holds is told of now and then: this is what is told of last.
+    await asyncio.sleep(1.2)
+    return said
 '''
 
 
@@ -301,11 +304,22 @@ def ready(on: Side) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def ended(told: dict[str, Any]) -> bool:
-    return told["type"] == "ended"
+#: What is the engine's to end and to write down, whatever is done in an environment.
+RECORDED = "what is recorded of how a run began, and the tokens told of"
 
 
-@case(drives=True)
+def over(on: Side, client: Session, sub: str) -> None:
+    """Waits until a run has ended, for as long again after whatever a turn of it says."""
+    while (
+        client.until(lambda one: one["type"] in ("ended", "event"))["type"] != "ended"
+    ):
+        pass
+    rests(client, sub)
+    # Whether the calls are told of once more as it ends is a matter of time.
+    on.kept[:] = [one for one in on.kept if one.get("told", {}).get("type") != "calls"]
+
+
+@case(drives=True, due=RECORDED)
 def derives(on: Side) -> None:
     given = ready(on)
     client = on.start()
@@ -314,24 +328,22 @@ def derives(on: Side) -> None:
     client.call(
         "epic.start", sub=sub, params={"does": "derives"}, **{**given, **beside}
     )
-    client.until(ended)
-    rests(client, sub)
+    over(on, client, sub)
     gone = {"envs": {"beside": f"local{on.home}/gone"}}
     client.call("epic.start", sub=sub, params={"does": "derives"}, **{**given, **gone})
     client.call("runs.list", workspace=str(on.project))
 
 
-@case(drives=True)
+@case(drives=True, due=RECORDED)
 def gives_up(on: Side) -> None:
     given = ready(on)
     client = on.start()
     sub = attached(client, str(on.project))
     client.call("epic.start", sub=sub, params={"does": "gives up"}, **given)
-    client.until(ended)
-    rests(client, sub)
+    over(on, client, sub)
 
 
-@case(drives=True)
+@case(drives=True, due=RECORDED)
 def fenced(on: Side) -> None:
     """Of no golden: what a machine can hold a fence with is its own, and is told."""
     given = ready(on)
@@ -340,11 +352,10 @@ def fenced(on: Side) -> None:
     agents = dict.fromkeys(("writer", "reader", "offline", "ruled"), AGENT)
     given["agents"] = agents
     client.call("epic.start", sub=sub, params={"does": "fenced"}, **given)
-    client.until(ended)
-    rests(client, sub)
+    over(on, client, sub)
 
 
-@case(drives=True)
+@case(drives=True, due=RECORDED)
 def terminals(on: Side) -> None:
     given = ready(on)
     client = on.start()
@@ -362,7 +373,10 @@ def terminals(on: Side) -> None:
     screens = []
     for one in envs:
         at = {"sub": sub, "env": one["id"]}
-        client.call("env.list", **at, path=".")
+        for listed in client.call("env.list", **at, path=".")["entries"]:
+            if listed["kind"] == "dir":
+                # Whatever its file system says of it.
+                listed["size"] = "int"
         client.call("env.git.status", **at)
         term = client.call("env.term.open", **at, cols=90, rows=25)["term"]
         said = 'echo "<$(pwd)|$(stty size)|$TERM|$(tty | cut -c1-8)>"; exit 7\r'
@@ -370,11 +384,11 @@ def terminals(on: Side) -> None:
         client.call("env.term.input", sub=sub, term=term, data=data)
         wrote: list[str] = []
 
-        def over(one: dict[str, Any], wrote: list[str] = wrote) -> bool:
+        def exits(one: dict[str, Any], wrote: list[str] = wrote) -> bool:
             wrote += [one["data"]] if one["type"] == "term" else ()
             return one["type"] == "term_exit"
 
-        client.until(over)
+        client.until(exits)
         screen = b"".join(base64.b64decode(one) for one in wrote).decode()
         screens.append(re.findall(r"^<(/.*)>\r?$", screen, re.MULTILINE))
         client.call("env.term.list", **at)
@@ -389,6 +403,5 @@ def terminals(on: Side) -> None:
     on.says("screens", screens)
     client.call("hosts.env.list", workspace=where)
     (on.project / "go").touch()
-    client.until(ended)
-    rests(client, sub)
+    over(on, client, sub)
     client.call("env.term.open", **held, cols=80, rows=24)
