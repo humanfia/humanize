@@ -221,13 +221,14 @@ fn req_daemon_014_what_a_driver_prints_is_in_the_log_of_its_epic() {
     let sub = client.does("epic.attach", json!({"workspace": env.workspace}))["sub"].clone();
     let mut logs = Vec::new();
     let mut epic = String::new();
+    let mut start = tasked(&env, &sub, "");
+    let turn = "                turns[number] = whose =";
+    let prints = "                print('heard', params['prompt'], os.getpid(), \
+                  file=sys.stderr, flush=True)\n";
+    patches(&env, turn, prints);
     for (task, how) in [("return", "done"), ("raise", "crashed")] {
-        let start = tasked(&env, &sub, task);
-        let turn = "                turns[number] = whose =";
-        let prints = "                print('heard', params['prompt'], os.getpid(), \
-                      file=sys.stderr, flush=True)\n";
-        patches(&env, turn, prints);
-        client.does("epic.start", start);
+        start["task"] = json!(task);
+        client.does("epic.start", start.clone());
         epic = begun(&mut client, &epic);
         assert_eq!(hears(&mut client, "ended")["how"], how);
         logs.push(kept(&env, &epic).join("host.log"));
