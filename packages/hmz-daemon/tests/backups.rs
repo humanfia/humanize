@@ -178,7 +178,7 @@ fn a_backup_outlasts_whoever_asked_for_it() {
     daemon.env("PATH", format!("{}:{path}", slow.display()));
     assert!(daemon.arg("daemon").status().unwrap().success());
     let until = Instant::now() + Duration::from_secs(10);
-    while std::os::unix::net::UnixStream::connect(home.env.sock()).is_err() {
+    while !home.env.is_up() {
         assert!(Instant::now() < until, "no daemon came up");
         std::thread::sleep(Duration::from_millis(20));
     }

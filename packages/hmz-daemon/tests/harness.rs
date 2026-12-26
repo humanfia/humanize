@@ -147,7 +147,11 @@ fn req_hrndrv_015_a_line_that_did_not_go_in_is_kept() {
     let mut chat = Chat::start(r#"do [{"say": "busy"}, {"deaf": 1}]"#);
     chat.hears("text");
     chat.say("echo kept");
-    std::thread::sleep(Duration::from_millis(200));
+    let until = Instant::now() + Duration::from_secs(30);
+    while chat.heard("turn.steer").is_empty() {
+        assert!(Instant::now() < until, "it was never offered the line");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let given = chat.slot.clone();
     chat.client.does("chat.stop", given);
     assert_eq!(chat.hears("result"), "busy");

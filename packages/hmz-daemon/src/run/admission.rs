@@ -62,6 +62,8 @@ pub struct Admission {
     envs: Vec<EnvSpec>,
     /// Where else what was given no environment may go.
     others: Vec<EnvSpec>,
+    /// As the flow's own model writes them.
+    params: Map<String, Value>,
     asked: Asked,
     left: Budget,
     strict: Strict,
@@ -126,7 +128,7 @@ impl Admission {
         let (envs, more) = binding.envs(&object(said.get("envs")))?;
         others.extend(more);
         let params = object(said.get("params"));
-        grounds
+        let params = grounds
             .declares
             .params(&found, params)
             .await
@@ -200,6 +202,7 @@ impl Admission {
             agents,
             envs,
             others,
+            params,
             asked,
             left,
             strict,
@@ -412,7 +415,11 @@ impl Admission {
         }
         Launch {
             workspace: self.workspace.clone(),
-            flow: self.found.clone(),
+            // As it was given: what it is found as may be another way to say it.
+            flow: Found {
+                named: self.named.clone(),
+                ..self.found.clone()
+            },
             spec: self.spec.clone(),
             task: task.to_owned(),
             attempt: attempt.to_owned(),
@@ -433,6 +440,7 @@ impl Admission {
             admitted: Admitted {
                 cap: Cap::new(self.asked.budget, self.strict.level),
                 budgets: [self.asked.to_json(), self.said_budget()],
+                params: self.params.clone(),
                 ai,
                 concrete: spelled(&super::specs::AgentSpec::concrete),
                 others,

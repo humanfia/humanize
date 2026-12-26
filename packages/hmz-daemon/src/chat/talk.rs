@@ -357,6 +357,7 @@ impl Chat {
             if task.is_empty() {
                 return Ok(());
             }
+            lock(&self.state).between = false;
         }
         // From here to the answer to it, so that nothing moves the chat as its turn opens.
         let busy = self.busy.lock().await;

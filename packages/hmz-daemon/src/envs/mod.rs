@@ -23,9 +23,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use hmz_wire::env::Owner;
+use hmz_wire::env::{Capability, Owner};
+use serde_json::Value;
 
 use crate::places::Places;
+use crate::plugins::{Kind, find_plugin};
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
 use crate::seam::reach::{Controller, Envs, Need};
@@ -164,6 +166,20 @@ fn meets(need: &Need, env: &dyn EnvDriver) -> Result<(), Failure> {
 
 #[async_trait]
 impl Envs for Environments {
+    async fn unfenced(&self, driver: &str, name: &str, saved: &Value) -> Option<bool> {
+        let (places, driver) = (self.places.clone(), driver.to_owned());
+        let found = move || find_plugin(&places, Kind::Env, &driver);
+        let found = tokio::task::spawn_blocking(found).await.ok()??;
+        let host = Host {
+            plugin: Arc::new(found),
+            drivers: self.drivers.clone(),
+        };
+        match host.can(Capability::Unfenced).await {
+            Ok(true) => host.unfenced(&drivers::config(name, saved)).await,
+            _ => None,
+        }
+    }
+
     async fn local(&self, workdir: &Path) -> Result<Arc<dyn EnvDriver>, Failure> {
         Ok(self.here(&workdir.to_string_lossy(), true)?)
     }

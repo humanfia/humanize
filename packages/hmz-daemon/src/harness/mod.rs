@@ -21,7 +21,7 @@ mod walk;
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
 use hmz_wire::harness::{Account, ErrorKind, Owner, Permission, Preset};
@@ -42,6 +42,7 @@ use driver::Driver;
 pub use names::codename;
 use plan::{Plan, Who};
 use process::Driving;
+use session::Talk;
 use spec::Spec;
 
 /// A harness as a name finds it: the package that drives it, the command of one that was added,
@@ -99,6 +100,8 @@ pub struct Harnesses {
     owner: Owner,
     means: Means,
     held: Mutex<HashMap<String, Slot>>,
+    /// Every session open, which a copy of its agent may fork.
+    open: Mutex<Vec<Weak<Talk>>>,
 }
 
 /// Where the process of one package is held, which whoever needs it started waits at.
@@ -116,6 +119,7 @@ impl Harnesses {
             owner,
             means,
             held: Mutex::default(),
+            open: Mutex::default(),
         })
     }
 

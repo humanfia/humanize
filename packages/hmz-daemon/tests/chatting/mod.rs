@@ -78,6 +78,14 @@ impl Home {
             .collect()
     }
 
+    /// Has the harness do what a file of a name in its own home has it do, until that is removed.
+    pub fn told(&self, name: &str) -> PathBuf {
+        let at = self.env.tmp.path().join(".talker").join(name);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, "").unwrap();
+        at
+    }
+
     pub fn record(&self, chat: &str) -> PathBuf {
         let chats = self.env.data.join("hmz/chats");
         let mut under = std::fs::read_dir(chats).unwrap().flatten();

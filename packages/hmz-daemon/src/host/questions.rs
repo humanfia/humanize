@@ -1,15 +1,21 @@
 //! What a run asks whoever is outside it, who may answer, and who is away.
 
-use std::sync::Weak;
+mod fits;
+#[cfg(test)]
+mod tests;
+
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
-use super::lines::{OUTWORLDER, TO_CHAT};
+use super::lines::{Line, OUTWORLDER, TO_CHAT};
+use super::runs::wall;
 use super::{By, Done, Host, No, State, members};
 use crate::seam::Failure;
-use crate::seam::run::{Ask, Face, Outworlder};
+use crate::seam::run::{Ask, Checks, Face, Outworlder};
 use crate::session::lock;
 
 /// A page a run has its questions answered in, by its hash.
@@ -25,13 +31,21 @@ pub(super) struct Question {
     pub role: String,
     pub text: String,
     pub options: Vec<String>,
+    /// When it was asked, in epoch seconds.
+    pub at: f64,
     /// Whether it asks what to say next, which any line waiting answers, rather than something
     /// only an answer does.
     pub listens: bool,
     key: String,
     shaped: Shaped,
     settles: Option<oneshot::Sender<Option<String>>>,
+    /// Closed once it waits no longer.
+    waits: watch::Sender<()>,
 }
+
+/// How long a flow has to say whether an answer is one: whatever else the frontend that gave it
+/// asks waits behind that.
+const CHECKING: Duration = Duration::from_secs(30);
 
 /// What a question is asked in beyond its text.
 #[derive(Default)]
@@ -40,6 +54,8 @@ pub(super) struct Shaped {
     pub context: Vec<Value>,
     pub face: String,
     pub session: String,
+    /// What says whether an answer is one, where that is not for the schema alone to say.
+    pub checks: Option<Arc<dyn Checks>>,
 }
 
 impl Question {
@@ -116,10 +132,16 @@ fn hide(said: Value, node: &Map<String, Value>, root: &Value) -> Value {
 }
 
 fn misfit(message: &str) -> No {
+    misfits(vec![json!({"path": [], "message": message})])
+}
+
+/// Refuses an answer with every way it does not fit, of which there is one at least.
+fn misfits(errors: Vec<Value>) -> No {
+    let first = errors[0]["message"].as_str().unwrap_or("");
     No {
-        why: format!("the answer does not fit: {message}"),
+        why: format!("the answer does not fit: {first}"),
         code: Some(400),
-        data: Some(json!({"errors": [{"path": [], "message": message}]})),
+        data: Some(json!({ "errors": errors })),
     }
 }
 
@@ -196,18 +218,26 @@ impl State {
         self.snap("pending", json!({ "pending": pending }));
     }
 
-    /// Answers what a run listens for with the oldest line waiting that does. In a chat, whose
-    /// every line is said to it, any does; of a flow's roles, one said to it or at large.
+    /// Answers everything a run listens for that a line waiting does, the oldest line first. In
+    /// a chat, whose every line is said to it, any does; of a flow's roles, one said to it or
+    /// at large.
     pub fn listened(&mut self) {
+        while self.hears() {}
+    }
+
+    /// Answers one question with a line, and says whether one was.
+    fn hears(&mut self) -> bool {
         let chat = self.going().is_some_and(super::Run::is_chat) || self.slot.starts_with("ai:");
         let listening = self.questions.iter().filter(|one| one.listens);
         let found = listening.into_iter().find_map(|asked| {
             let to = format!("{OUTWORLDER}{}", asked.role);
-            let at = self.queue.iter().position(|one| {
+            let answers = |one: &Line| {
                 (chat || one.to.is_empty() || one.to == to)
                     && self.is_mine(&one.client, &asked.role)
-            })?;
-            Some((asked.id.clone(), at))
+            };
+            let at = self.queue.iter().position(answers)?;
+            let held = self.is_held_back(Some(&self.queue[at]), answers);
+            (!held).then(|| (asked.id.clone(), at))
         });
         if let Some((id, at)) = found
             && let Some(line) = self.queue.remove(at)
@@ -215,7 +245,9 @@ impl State {
             self.claimed_lines.insert(line.id);
             self.answers(&id, &line.text, &line.by, &line.client);
             self.snap_waiting();
+            return true;
         }
+        false
     }
 
     /// Takes an answer for a question.
@@ -281,6 +313,48 @@ impl State {
     }
 }
 
+const NOTHING: &str = "an answer says something";
+
+/// What an answer is given as.
+enum Given<'a> {
+    Text(&'a str),
+    Value(&'a Value),
+}
+
+/// What an answer comes to: text as the flow gets it, or a value to be checked.
+enum Answer {
+    Text(String),
+    Value(Value),
+}
+
+impl<'a> Given<'a> {
+    fn read(said: &'a Map<String, Value>) -> Result<Self, No> {
+        let of = |name: &str| said.get(name).filter(|one| !one.is_null());
+        match (of("text"), of("value")) {
+            (Some(_), Some(_)) => Err(No::new("an answer is text or a value, not both")),
+            (None, Some(value)) => Ok(Self::Value(value)),
+            (text, None) => match text.and_then(Value::as_str) {
+                Some(text) if !text.is_empty() => Ok(Self::Text(text)),
+                _ => Err(No::new(NOTHING)),
+            },
+        }
+    }
+
+    /// What it comes to for one question, whose form says how it is read.
+    fn answers(&self, asked: &Question) -> Result<Answer, No> {
+        match (self, asked.shaped.schema.is_some()) {
+            (Self::Text(text), false) => Ok(Answer::Text(chosen(&asked.options, text))),
+            (Self::Text(text), true) => serde_json::from_str(text)
+                .map(Answer::Value)
+                .map_err(|_| misfit("the answer is not JSON")),
+            (Self::Value(value), true) => Ok(Answer::Value((*value).clone())),
+            (Self::Value(Value::String(text)), false) if text.is_empty() => Err(No::new(NOTHING)),
+            (Self::Value(Value::String(text)), false) => Ok(Answer::Text(text.clone())),
+            (Self::Value(_), false) => Err(misfit("text is expected")),
+        }
+    }
+}
+
 /// A question waited on, taken back where the wait is given up.
 struct Waited<'a>(&'a Host, String);
 
@@ -335,10 +409,12 @@ impl Host {
                 role: role.to_owned(),
                 text: text.to_owned(),
                 options: options.to_vec(),
+                at: wall(),
                 listens,
                 key,
                 shaped,
                 settles: Some(settles),
+                waits: watch::Sender::new(()),
             };
             let (id, said) = (asked.id.clone(), state.about(&asked));
             state.questions.push(asked);
@@ -351,43 +427,50 @@ impl Host {
         answer.await.ok().flatten()
     }
 
-    pub(super) fn answer(&self, by: &By, said: &Map<String, Value>) -> Done {
-        const NOTHING: &str = "an answer says something";
-        let mut state = lock(&self.state);
-        if state.slot.starts_with("chat:") {
-            return Err(No::new(TO_CHAT));
-        }
+    pub(super) async fn answer(&self, by: &By, said: &Map<String, Value>) -> Done {
         let id = said.get("question").and_then(Value::as_str).unwrap_or("");
-        let text = said.get("text").filter(|one| !one.is_null());
-        let value = said.get("value").filter(|one| !one.is_null());
-        let text = match (text, value) {
-            (Some(_), Some(_)) => {
-                return Err(No::new("an answer is text or a value, not both"));
+        let (answer, schema, checks, mut waits) = {
+            let state = lock(&self.state);
+            if state.slot.starts_with("chat:") {
+                return Err(No::new(TO_CHAT));
             }
-            (_, Some(_)) => "",
-            (text, None) => match text.and_then(Value::as_str) {
-                Some(text) if !text.is_empty() => text,
-                _ => return Err(No::new(NOTHING)),
-            },
+            let given = Given::read(said)?;
+            let asked = state.answerable(by, id)?;
+            let shaped = &asked.shaped;
+            (
+                given.answers(asked)?,
+                shaped.schema.clone(),
+                shaped.checks.clone(),
+                asked.waits.subscribe(),
+            )
         };
-        let asked = state.answerable(by, id)?;
-        let answer = match (&asked.shaped.schema, value) {
-            (None, None) => chosen(&asked.options, text),
-            (None, Some(Value::String(said))) if said.is_empty() => {
-                return Err(No::new(NOTHING));
-            }
-            (None, Some(Value::String(said))) => said.clone(),
-            (None, Some(_)) => return Err(misfit("text is expected")),
-            (Some(_), value) => {
-                let value = match value {
-                    Some(value) => value.clone(),
-                    None => {
-                        serde_json::from_str(text).map_err(|_| misfit("the answer is not JSON"))?
-                    }
+        let answer = match answer {
+            Answer::Text(text) => text,
+            Answer::Value(value) => {
+                // The flow's own check takes however long it does, so not under the lock.
+                let wrong = match (checks, schema) {
+                    (Some(checks), _) => tokio::select! {
+                        biased;
+                        wrong = checks.check(&value) => wrong,
+                        // Answered or withdrawn: said below.
+                        _ = waits.changed() => Ok(Vec::new()),
+                        () = tokio::time::sleep(CHECKING) => {
+                            return Err(misfit("the flow did not say in time whether it does"));
+                        }
+                    },
+                    (None, Some(schema)) => Ok(fits::misfits(&value, &schema)),
+                    (None, None) => Ok(Vec::new()),
                 };
+                let wrong = wrong.map_err(|why| misfit(&why.message))?;
+                if !wrong.is_empty() {
+                    return Err(misfits(wrong));
+                }
                 hmz_wire::pyjson::dumps(&value, hmz_wire::pyjson::Style::TEXT)
             }
         };
+        let mut state = lock(&self.state);
+        // It may have been answered by somebody else, or withdrawn, meanwhile.
+        state.answerable(by, id)?;
         state.answers(id, &answer, &by.name, &by.client);
         Ok(Map::new())
     }
@@ -466,6 +549,32 @@ fn away() -> Failure {
     Failure::new("OutworlderAway", "nobody is there to answer")
 }
 
+impl Outside {
+    async fn asks(
+        &self,
+        ask: Ask,
+        role: &str,
+        checks: Option<Arc<dyn Checks>>,
+    ) -> Result<Value, Failure> {
+        let host = self.host.upgrade().ok_or_else(away)?;
+        let valued = ask.schema.is_some();
+        let shaped = Shaped {
+            schema: ask.schema,
+            context: ask.context,
+            face: ask.face,
+            session: ask.session,
+            checks,
+        };
+        let listens = valued.then_some(false);
+        let said = host.waits(self.run, role, &ask.prompt, &[], listens, shaped);
+        let said = said.await.ok_or_else(away)?;
+        if !valued {
+            return Ok(Value::String(said));
+        }
+        serde_json::from_str(&said).map_err(|why| Failure::new("InternalError", why.to_string()))
+    }
+}
+
 #[async_trait]
 impl Outworlder for Outside {
     fn away_for(&self, role: &str) -> bool {
@@ -478,21 +587,16 @@ impl Outworlder for Outside {
     }
 
     async fn run(&self, ask: Ask, role: &str) -> Result<Value, Failure> {
-        let host = self.host.upgrade().ok_or_else(away)?;
-        let valued = ask.schema.is_some();
-        let shaped = Shaped {
-            schema: ask.schema,
-            context: ask.context,
-            face: ask.face,
-            session: ask.session,
-        };
-        let listens = valued.then_some(false);
-        let said = host.waits(self.run, role, &ask.prompt, &[], listens, shaped);
-        let said = said.await.ok_or_else(away)?;
-        if !valued {
-            return Ok(Value::String(said));
-        }
-        serde_json::from_str(&said).map_err(|why| Failure::new("InternalError", why.to_string()))
+        self.asks(ask, role, None).await
+    }
+
+    async fn checked(
+        &self,
+        ask: Ask,
+        role: &str,
+        checks: Arc<dyn Checks>,
+    ) -> Result<Value, Failure> {
+        self.asks(ask, role, Some(checks)).await
     }
 
     fn show(&self, context: Vec<Value>, session: &str, role: &str) {

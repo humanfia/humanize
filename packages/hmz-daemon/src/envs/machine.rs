@@ -58,8 +58,8 @@ impl Shared {
 
     /// Begins something done here, called off at once where the machine was closed: closing calls
     /// off what it finds begun, and this may not have been among it.
-    pub fn begins(&self, also: Option<&Arc<Works>>) -> Begun {
-        let begun = Works::begins([Some(&self.works), also].into_iter().flatten());
+    pub fn begins<'a>(&'a self, also: impl IntoIterator<Item = &'a Arc<Works>>) -> Begun {
+        let begun = Works::begins([&self.works].into_iter().chain(also));
         if self.is_closed() {
             begun.closes();
         }
