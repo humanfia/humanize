@@ -335,7 +335,7 @@ mod tests {
         );
         assert_eq!(said.unheld, "It was not asked.");
         let held = said.prediction.unwrap();
-        assert_eq!((held.holder, &*held.why), (Predicted::Native, "read-only"));
+        assert_eq!((held.holder, &*held.why), (Predicted::Refused, "read-only"));
         assert_eq!(checks.agent(check("m", true)).await.unwrap().unheld, "");
         let why = checks.agent(check("gone", false)).await.unwrap_err();
         assert_eq!(why.kind, "HarnessUnrecoverable");

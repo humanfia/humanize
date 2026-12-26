@@ -322,7 +322,9 @@ def serve(number: object, method: str, params: dict) -> dict:
             preset = params["permission"]["preset"]
             asks = preset == "read-only" and not params["probe"]
             unheld = "It was not asked." if asks else ""
-            held = {"holder": "native", "why": preset}
+            refuses = preset == "read-only"
+            held = {"holder": "refused" if refuses else "native"}
+            held["why"] = preset if refuses else ""
             counted = {
                 "counting": "accounted",
                 "uncounted": params["agent"]["strictness"],
