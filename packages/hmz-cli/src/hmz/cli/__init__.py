@@ -604,7 +604,11 @@ def _said_no(why: OSError) -> bool:
 
 
 def opens(
-    humanize: Callable[..., Any], *, target: str = "", workspace: str | None = None
+    humanize: Callable[..., Any],
+    *,
+    target: str = "",
+    workspace: str | None = None,
+    no_color: bool = False,
 ) -> int:
     """Opens the terminal interface as a frontend of one workspace's runs.
 
@@ -613,6 +617,8 @@ def opens(
       target: The controller, as `hmz remote` names it: "" or `local` for this machine's.
       workspace: The workspace on the controller's machine, or None for the directory this was
         typed in.
+      no_color: Whether the line said `--no-color`, which the interface alone is told: in the
+        environment, the daemon started here and all it starts would inherit it.
 
     Returns:
       What `hmz tui` exits with.
@@ -650,7 +656,10 @@ def opens(
         print(f"hmz tui: the controller cannot be reached: {failed}", file=sys.stderr)
         return UNREACHED
     try:
-        app = humanize(link=link) if afar is None else humanize(link=link, afar=afar)
+        told: dict[str, Any] = {} if afar is None else {"afar": afar}
+        if no_color:
+            told["no_color"] = True
+        app = humanize(link=link, **told)
         app.run()
     finally:
         if afar is not None:

@@ -200,7 +200,9 @@ def test_ctl_run_status_stop_and_runners(
     # ctl stop refuses where none runs, and exits 3 for one there that does not answer.
     assert main(["ctl", "stop", "--json"]) == 1
     assert json.loads(capsys.readouterr().out)["error"]["code"] == 0
-    monkeypatch.setattr(_hmz_where, "held", lambda _at: {"pid": os.getpid()})
+    monkeypatch.setattr(
+        _hmz_where, "held", mock.Mock(return_value={"pid": os.getpid()})
+    )
     monkeypatch.setattr(_hmz_where, "connects", mock.Mock(side_effect=TimeoutError()))
     assert main(["ctl", "stop", "--json"]) == 3
     assert json.loads(capsys.readouterr().out)["error"]["code"] == 504
