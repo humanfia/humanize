@@ -1033,15 +1033,22 @@ def test_the_flow_api_names_nothing_outside_it() -> None:
 
 
 def test_the_flow_api_imports_by_name_only_its_default_engine() -> None:
-    """The one reach above it: Humanize's engine, for a program that never imported it."""
+    """Its own engine, for a program that defines a flow, and the modules of flows it loads."""
     dynamic: dict[str, set[str]] = {}
     flows_dir = ROOT / "packages" / "hmz-flowrt" / "src" / "hmz" / "flows"
     for source in sorted(flows_dir.rglob("*.py")):
         for node in ast.walk(ast.parse(source.read_text())):
             if isinstance(node, ast.Call) and _loader(node.func):
                 dynamic.setdefault(source.name, set()).add(ast.unparse(node))
-    assert dynamic == {"engine.py": {"importlib.import_module(DEFAULT)"}}, dynamic
-    assert DEFAULT == "hmz.runtime.flowing.engine"
+    assert dynamic == {
+        "engine.py": {"importlib.import_module(DEFAULT)"},
+        # Each named by what a flow's package is imported as, which is never `hmz`.
+        "modules.py": {
+            "importlib.import_module(f'{held.name}.{dotted}')",
+            "importlib.import_module(f'{held.name}.{fullname}')",
+        },
+    }, dynamic
+    assert DEFAULT == "hmz.flows._internal.engine"
 
 
 def _loaded(*statements: str) -> set[str]:
