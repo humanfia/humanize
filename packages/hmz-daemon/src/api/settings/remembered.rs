@@ -8,9 +8,8 @@ use serde_json::{Map, Value, json};
 use super::budget;
 use crate::harness::spec::{AUTO, parted};
 use crate::store::backups;
-use crate::store::document::resent;
 use crate::store::machines::spelled;
-use crate::store::settings::table;
+use crate::store::settings::{restored, table};
 
 /// Whether a word is a harness's name.
 type Known<'a> = &'a dyn Fn(&str) -> bool;
@@ -178,10 +177,11 @@ impl SetUp {
         let mut kept = Map::new();
         kept.insert("agents".into(), Value::Object(self.agents.clone()));
         for name in ["envs", "params", "budget"] {
-            let one = match self.under.get(name) {
-                Some(one) => resent(one.clone(), &was[name]),
-                None => was[name].clone(),
-            };
+            let given = self.under.get(name);
+            let one = given.map_or_else(
+                || was[name].clone(),
+                |one| restored(one.clone(), &was[name]),
+            );
             if one.as_object().is_some_and(|one| !one.is_empty()) {
                 kept.insert(name.into(), one);
             }

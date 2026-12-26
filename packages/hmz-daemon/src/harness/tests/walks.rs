@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn book(roots: &[(&'static str, &[Step])]) -> Book {
+pub(super) fn book(roots: &[(&'static str, &[Step])]) -> Book {
     let roots = roots.iter().map(|(root, steps)| (*root, steps.to_vec()));
     Book {
         roots: roots.collect(),
@@ -331,4 +331,38 @@ async fn a_rung_the_agent_itself_does_not_take_is_passed_over() {
         [&checked["agent"]["model"], &checked["agent"]["effort"]],
         ["j", "odd"]
     );
+}
+
+/// REQ-DAEMON-032, REQ-DAEMON-043: a conversation lost at a route the turns have come back from is
+/// begun from nothing there alone: the one they are taken in is not lost with it.
+#[tokio::test]
+async fn a_conversation_lost_at_another_route_leaves_the_one_there_is() {
+    let steps = [take(HERE), take("other/n:low")];
+    let bench = Bench::new().walked(book(&[(HERE, &steps)]));
+    bench.installs("other", |said| said);
+    let session = bench.session().await;
+    let away = |there| does(json!({"double": [failing("throttled")], "other": [there]}));
+    let there = away(json!({"say": "there"}));
+    assert_eq!(bench.turn(&session, &there).await, text("there"));
+    assert_eq!(bench.turn(&session, "echo back").await, text("back"));
+    let ident = session.id();
+    std::fs::write(bench.package("other").join("sole"), "").unwrap();
+    for _ in 0..2 {
+        let died = bench.turn(&session, &away(json!({"die": 1}))).await;
+        assert_eq!(died.unwrap_err().lost, None);
+    }
+    let failed = bench.turn(&session, &away(failing("refused"))).await;
+    assert_eq!(failed.unwrap_err().lost, None);
+    assert_eq!(session.id(), ident);
+    assert_eq!(bench.turn(&session, "echo on").await, text("on"));
+    assert_eq!(session.id(), ident);
+    assert_eq!(bench.asked("double", "session.open").len(), 1);
+
+    // It is lost where that is the one they are taken in.
+    let there = away(json!({"say": "again"}));
+    assert_eq!(bench.turn(&session, &there).await, text("again"));
+    let died = bench.turn(&session, &away(json!({"die": 1}))).await;
+    assert_eq!(died.unwrap_err().lost, None);
+    let lost = bench.turn(&session, &there).await.unwrap_err();
+    assert!(lost.lost.is_some(), "{lost:?}");
 }

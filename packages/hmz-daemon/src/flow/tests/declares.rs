@@ -7,6 +7,7 @@ use hmz_wire::flow::ErrorKind;
 use serde_json::{Map, Value, json};
 
 use super::bench::{Bench, Wire, spec};
+use crate::flow::mixins::declared;
 use crate::flow::{Declaring, Workers};
 use crate::seam::flow::Declares;
 use crate::seam::reach::SystemClock;
@@ -184,4 +185,21 @@ async fn a_worker_that_runs_no_flow_is_served_what_flows_refer_to_alone() {
     let why = said.unwrap_err();
     assert_eq!(why.kind, "FlowRuntimeError");
     assert!(why.message.contains("with status 4"), "{why}");
+}
+
+/// Whoever may have a directory made of one may have one made in it.
+#[test]
+fn each_mixin_that_makes_a_directory_brings_those_in_it() {
+    for one in [
+        "ScratchDirEnvMixin",
+        "TemporaryClonedDirEnvMixin",
+        "GitWorktreeEnvMixin",
+    ] {
+        let all = declared(&[one.to_owned()]);
+        assert!(
+            all.contains("SubdirEnvMixin") && all.contains(one),
+            "{all:?}"
+        );
+    }
+    assert!(!declared(&["ShellEnvMixin".to_owned()]).contains("SubdirEnvMixin"));
 }

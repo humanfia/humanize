@@ -266,7 +266,7 @@ async fn req_daemon_019_how_far_a_call_is_is_said_whatever_it_is() {
 }
 
 /// REQ-DAEMON-019: the calls of every run still going are said, the oldest run's first, each
-/// naming the one it is of by its place among them all.
+/// naming the one it is of by its place among them all, and how far it says it is.
 #[tokio::test(start_paused = true)]
 async fn req_daemon_019_every_call_going_is_said() {
     // Of a run that keeps no journal, every call is told as 0.
@@ -282,7 +282,15 @@ async fn req_daemon_019_every_call_going_is_said() {
     };
     let (one, two) = (flow("attempt-1", false), flow("attempt-2", false));
     let now = mono();
-    *lock(&one.calls) = vec![call(1, 0, None, now), call(2, 0, Some(1), now)];
+    let done = |done, total, one| LiveCall {
+        done: Some(done),
+        total,
+        ..one
+    };
+    *lock(&one.calls) = vec![
+        done(7.0, Some(f64::INFINITY), call(1, 0, None, now)),
+        done(f64::NAN, None, call(2, 0, Some(1), now)),
+    ];
     *lock(&two.calls) = vec![
         call(1, 4, None, now),
         call(2, 5, Some(1), now),
@@ -311,6 +319,9 @@ async fn req_daemon_019_every_call_going_is_said() {
     };
     assert_eq!(each("parent"), json!([null, 0, null, 2, 3]));
     assert_eq!(each("id"), json!([0, 0, 4, 5, 6]));
+    // A number JSON has none for is said by its name.
+    assert_eq!(each("done"), json!([7.0, "NaN", null, null, null]));
+    assert_eq!(each("total"), json!(["Infinity", null, null, null, null]));
     assert_eq!(
         status["flows"],
         json!(["local/1", "local/2", "local/1", "local/2", "local/3"])

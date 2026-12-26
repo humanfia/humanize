@@ -1,6 +1,7 @@
 //! A budget as the settings keep one: a duration in ISO 8601, a cost that is a number or
 //! `Infinity`, a whole number of output tokens, and which of them are graceful.
 
+use hmz_wire::flow::Num;
 use serde_json::{Map, Value, json};
 
 use crate::seam::money::lasting_micros;
@@ -42,12 +43,7 @@ pub fn kept(said: &Map<String, Value>) -> Result<Map<String, Value>, String> {
         kept.insert("duration".into(), json!(lasting_micros(micros)));
     }
     if let Some(cost) = cost {
-        let cost = if cost.is_finite() {
-            json!(cost)
-        } else {
-            json!("Infinity")
-        };
-        kept.insert("cost".into(), cost);
+        kept.insert("cost".into(), json!(Num(cost)));
     }
     if let Some(tokens) = tokens {
         kept.insert("output_tokens".into(), json!(tokens));

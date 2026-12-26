@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::flow::journal::RESUME;
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Opening};
+use crate::seam::agent::{AgentDriver, AgentSession, Opening, Rung};
 use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
 use crate::seam::fake::{FakeAgent, FakeRecord, placed};
 use crate::seam::flow::{Flows, Found};
@@ -26,15 +26,32 @@ pub struct Opens(
     pub Arc<FakeAgent>,
     pub Arc<Mutex<Vec<Opening>>>,
     pub Arc<Mutex<Vec<Driving>>>,
+    pub Arc<Opened>,
 );
 
-struct Opener(Arc<FakeAgent>, Arc<Mutex<Vec<Opening>>>);
+/// How the agent is opened.
+#[derive(Default)]
+pub struct Opened {
+    /// Whether it is a model called directly, which works in no environment.
+    pub is_direct: AtomicBool,
+    /// What the next session opened waits for before it is.
+    pub waits: Mutex<Option<CancellationToken>>,
+}
+
+struct Opener(Arc<FakeAgent>, Arc<Mutex<Vec<Opening>>>, Arc<Opened>);
+
+impl Opener {
+    fn is_direct(&self) -> bool {
+        self.2.is_direct.load(Ordering::Relaxed)
+    }
+}
 
 #[async_trait]
 impl Agents for Opens {
     async fn open(&self, _: &str, driven: Driving) -> Result<Arc<dyn AgentDriver>, Failure> {
         lock(&self.2).push(driven);
-        Ok(Arc::new(Opener(self.0.clone(), self.1.clone())))
+        let opener = Opener(self.0.clone(), self.1.clone(), self.3.clone());
+        Ok(Arc::new(opener))
     }
 }
 
@@ -44,7 +61,14 @@ impl AgentDriver for Opener {
         self.0.name()
     }
     fn harness(&self) -> &str {
-        self.0.harness()
+        if self.is_direct() {
+            "litellm"
+        } else {
+            self.0.harness()
+        }
+    }
+    fn needs_environment(&self) -> bool {
+        !self.is_direct()
     }
     fn model(&self) -> &str {
         self.0.model()
@@ -59,10 +83,22 @@ impl AgentDriver for Opener {
         self.0.capabilities()
     }
     fn reflective(&self) -> BTreeSet<String> {
-        self.0.reflective()
+        let mut takes = self.0.reflective();
+        takes.retain(|one| !self.is_direct() || one == "mcp");
+        takes
+    }
+    async fn words(&self, effort: &str) -> Result<(), Failure> {
+        self.0.words(effort).await
+    }
+    async fn reaches(&self, asked: &Rung) -> Result<(), Failure> {
+        self.0.reaches(asked).await
     }
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
         lock(&self.1).push(opening.clone());
+        let waits = lock(&self.2.waits).take();
+        if let Some(waits) = waits {
+            waits.cancelled().await;
+        }
         self.0.open(opening).await
     }
     async fn close(&self) {
@@ -319,6 +355,8 @@ pub struct Envs {
     pub bare: Mutex<Vec<&'static str>>,
     /// The target every environment but the workspace is reached at.
     pub target: Mutex<Option<String>>,
+    /// The target of one of a name instead.
+    pub targets: Mutex<HashMap<&'static str, &'static str>>,
 }
 
 impl Envs {
@@ -335,6 +373,7 @@ impl Envs {
             sized: Mutex::default(),
             bare: Mutex::default(),
             target: Mutex::default(),
+            targets: Mutex::default(),
         })
     }
 
@@ -404,7 +443,9 @@ impl OpensEnvs for Envs {
             "same" => self.under.join(spec),
             _ => self.under.join(format!("{spec}-{count}")),
         };
-        Ok(self.opens(at, lock(&self.target).clone()))
+        let own = lock(&self.targets).get(spec).map(|one| (*one).to_owned());
+        let target = own.or_else(|| lock(&self.target).clone());
+        Ok(self.opens(at, target))
     }
 
     async fn open_for(

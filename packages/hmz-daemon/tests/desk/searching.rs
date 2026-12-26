@@ -10,7 +10,7 @@ use crate::machine::Machine;
 use crate::running::going;
 use crate::{TOOLS, b64, bare, git, hostile, put, repository};
 
-fn found(said: &Value) -> Vec<(String, u64, u64, String)> {
+pub fn found(said: &Value) -> Vec<(String, u64, u64, String)> {
     let text = |one: &Value, name: &str| one[name].as_str().unwrap().to_owned();
     let number = |one: &Value, name: &str| one[name].as_u64().unwrap();
     let matches = said["matches"].as_array().unwrap().iter();
@@ -343,6 +343,9 @@ async fn a_glob_is_read_by_a_real_rg() {
         assert_eq!(paths, held, "{glob}");
         assert_eq!(said["truncated"], false, "{glob}");
     }
+    let bad = json!({"query": "needle(", "regex": true});
+    let no = client.refused("env.search", bad).await;
+    assert!(no.contains("unclosed group"), "{no}");
     let bad = json!({"query": "needle", "glob": "["});
     let no = client.refused("env.search", bad).await;
     assert!(no.contains("error parsing glob '['"), "{no}");
@@ -354,9 +357,6 @@ async fn a_file_in_conflict_is_searched_once() {
     let root = tempfile::tempdir().unwrap();
     let work = root.path().join("work");
     std::fs::create_dir(&work).unwrap();
-    let Some(machine) = with_rg(&work, &root.path().join("tools")) else {
-        return;
-    };
     repository(&work);
     for branch in ["base", "ours", "theirs"] {
         put(&work, "a.txt", format!("{branch}\n"));
@@ -368,6 +368,12 @@ async fn a_file_in_conflict_is_searched_once() {
     git(&work, &["read-tree", "-i", "-m", "base", "ours", "theirs"]);
     put(&work, "a.txt", "a needle\n");
     assert_eq!(git(&work, &["ls-files", "-u"]).lines().count(), 3);
+    let (_doing, client) = going(Machine::at(&work)).await;
+    let listed = client.asks("env.find", json!({})).await;
+    assert_eq!(listed["paths"], json!(["a.txt"]));
+    let Some(machine) = with_rg(&work, &root.path().join("tools")) else {
+        return;
+    };
     let (_doing, client) = going(machine).await;
     let said = json!({"query": "needle", "glob": "*.txt"});
     let said = client.asks("env.search", said).await;
@@ -654,7 +660,7 @@ async fn an_ignored_name_is_no_pattern() {
 }
 
 /// A program that stands in for one of a machine's tools.
-fn stands_in(tools: &Path, name: &str, script: &str) {
+pub fn stands_in(tools: &Path, name: &str, script: &str) {
     let at = tools.join(name);
     let _ = std::fs::remove_file(&at);
     std::fs::write(&at, format!("#!/bin/sh\n{script}")).unwrap();
