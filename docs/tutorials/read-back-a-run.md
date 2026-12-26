@@ -108,15 +108,15 @@ Open your existing epic, open the **⋯** menu beside its title and choose **Upl
 List the contents of the backup repository in a terminal:
 
 ```sh
-hmz backup list --target epics
+hmz backup list --from epics
 ```
 
-![Terminal: hmz backup list --target epics prints one line for the epic with its key of machine, workdir and name, its ending, flow and task](/shots/tutorials-read-back-a-run-backup-list.svg)
+![Terminal: hmz backup list --from epics prints one line for the epic with its key of machine, workdir and name, its ending, flow and task](/shots/tutorials-read-back-a-run-backup-list.svg)
 
 On another machine configured with the same target, open **Settings**, **Backup**, **Download**, and pick the epic. Or run:
 
 ```sh
-hmz backup pull <epic> --target epics
+hmz backup pull <epic> --from epics
 ```
 
 ## What you did
