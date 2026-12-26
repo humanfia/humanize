@@ -603,7 +603,7 @@ impl hmz_wire::peer::Serve for Hears {
     }
 }
 
-/// REQ-DAEMON-005, REQ-DAEMON-007: while the panic of a runner is being sent, it serves nobody,
+/// REQ-DAEMON-005, REQ-DAEMON-025: while the panic of a runner is being sent, it serves nobody,
 /// and its record is held: no daemon takes it for dead and ends it before the report is out.
 #[tokio::test]
 async fn a_runner_a_panic_ends_is_held_and_unreachable_until_it_is_gone() {
