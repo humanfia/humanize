@@ -11,7 +11,7 @@ use hmz_wire::harness::Anchor;
 use tokio_util::sync::CancellationToken;
 
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Opening};
+use crate::seam::agent::{AgentDriver, AgentSession, Opening, Rung};
 use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
 use crate::seam::fake::{FakeAgent, FakeRecord, placed};
 use crate::seam::flow::{Flows, Found};
@@ -59,6 +59,12 @@ impl AgentDriver for Opener {
     }
     fn reflective(&self) -> BTreeSet<String> {
         self.0.reflective()
+    }
+    async fn words(&self, effort: &str) -> Result<(), Failure> {
+        self.0.words(effort).await
+    }
+    async fn reaches(&self, asked: &Rung) -> Result<(), Failure> {
+        self.0.reaches(asked).await
     }
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
         lock(&self.1).push(opening.clone());

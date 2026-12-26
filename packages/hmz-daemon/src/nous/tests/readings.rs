@@ -237,3 +237,83 @@ fn a_word_names_the_nous_written_under_it() {
         assert_eq!(starts(places, word), Err(why));
     }
 }
+
+/// Every route but the last that would take a turn, whatever each is kept for: each member of a
+/// balance node once, no try made again, and only the edges of a harness that is missing.
+#[tokio::test]
+async fn a_nous_is_looked_through_for_a_route_that_would_do() {
+    let home = Home::new(
+        r#"
+        [nous.v]
+        then = ["one/last"]
+        [nous.v.graph]
+        start = "a"
+        [nous.v.graph.nodes.a]
+        use = "w"
+        on = { refused = "lost", missing = "b" }
+        [nous.v.graph.nodes.lost]
+        use = "one/lost"
+        [nous.v.graph.nodes.b]
+        balance = "cost"
+        among = { "one/m" = 1, "two/n:high" = 1 }
+        spread = 1
+        next = "c"
+        [nous.v.graph.nodes.c]
+        use = "back"
+        next = "d"
+        [nous.v.graph.nodes.d]
+        use = "one/z"
+        on = { throttled = "lost" }
+        [nous.back]
+        graph = ["gone", "one/x"]
+        [nous.w]
+        graph = ["one/w", "two/w"]
+        tries = 3
+        then = ["three/t"]
+        [nous."one/m"]
+        then = ["two/m", "one/w"]
+        "#,
+    );
+    let reading = home.reads(&["v"]).await;
+    let reading: &dyn reach::Nous = &reading;
+    let found = |root: &str| {
+        let found = reading.candidates(root).unwrap().into_iter();
+        found.map(|one| one.nous).collect::<Vec<_>>()
+    };
+    let whole = [
+        "one/w",
+        "two/w",
+        "three/t",
+        "one/m",
+        "two/m",
+        "two/n:high",
+        "one/x",
+        "one/z",
+        "one/last",
+    ];
+    assert_eq!(found("v"), whole);
+    // Any effort of a route goes on as what is written of it without one does.
+    assert_eq!(found("uno/m:high"), ["one/m:high", "two/m", "one/w"]);
+    assert!(found("nobody").is_empty());
+    let last = reading.candidates("v").unwrap().remove(5);
+    assert_eq!(
+        [&*last.harness, &last.model, &last.effort],
+        ["two", "n", "high"]
+    );
+}
+
+/// Nous that name each other twice over are looked through once each.
+#[tokio::test]
+async fn a_nous_named_by_many_is_looked_through_once() {
+    let mut book = String::from("[nous.v0]\ngraph = \"one/m\"\n");
+    for at in 1..30 {
+        let below = at - 1;
+        book += &format!("[nous.v{at}]\ngraph = [\"v{below}\", \"two/n{at}\", \"v{below}\"]\n");
+    }
+    let reading = Home::new(&book).reads(&["v29"]).await;
+    let found = reach::Nous::candidates(&reading, "v29").unwrap();
+    assert_eq!(
+        (found.len(), &*found[0].nous, &*found[29].nous),
+        (30, "one/m", "two/n29")
+    );
+}

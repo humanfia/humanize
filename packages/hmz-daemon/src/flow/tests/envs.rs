@@ -1,5 +1,6 @@
 //! Environments: used, derived, made for a while, acquired of a pool, and let go of.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -527,4 +528,49 @@ proptest! {
             }
         }
     }
+}
+
+/// Every role that takes the run's own workspace names it, from before the flow
+/// runs on, and it goes by no other name then; each thing held is listed once all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_role_of_a_workspace_is_a_name_of_it() {
+    let local = || json!({"local": true, "required": false});
+    let some = ["ShellEnvMixin"];
+    let bench = Bench::new(json!({"envs": [
+        env("one", &some, json!({})), env("code", &some, local()), env("docs", &some, local()),
+    ]}));
+    let spec = bench.launch.spec.clone();
+    let running = bench.loads().await.unwrap();
+    let live = running.clone();
+    let ran = bench.drives(running, Wire::default(), |wire: Wire| async move {
+        let stands = || {
+            let roots = live.roots();
+            let names: Vec<_> = roots.iter().map(|one| one.0.clone()).collect();
+            assert_eq!(names, ["one", "code", "docs"]);
+            assert!(Arc::ptr_eq(&roots[1].1, &roots[2].1));
+            let held: Vec<_> = live.envs().into_iter().map(|one| one.role).collect();
+            assert_eq!(held, ["one", "code"]);
+        };
+        // The flow is told to run, and has not begun its call yet.
+        stands();
+        let call = wire.begins(&spec).await?;
+        stands();
+        wire.ends(&call, true).await?;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
+/// A workspace no role takes goes by a name of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_no_role_takes_is_named_for_what_it_is() {
+    let bench = Bench::new(json!({"envs": [env("one", &["ShellEnvMixin"], json!({}))]}));
+    let running = bench.loads().await.unwrap();
+    let live = running.clone();
+    let ran = bench.drives(running, Wire::default(), |_: Wire| async move {
+        let names: Vec<_> = live.roots().into_iter().map(|one| one.0).collect();
+        assert_eq!(names, ["one", "workspace"]);
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
 }

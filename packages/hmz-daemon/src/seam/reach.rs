@@ -174,6 +174,10 @@ pub trait Nous: Send + Sync {
     }
     /// Every route a turn at a nous may take.
     fn routes(&self, root: &str) -> Result<Vec<Route>, Failure>;
+    /// The routes a turn at a nous comes to where none of them can take it, in that order.
+    fn candidates(&self, root: &str) -> Result<Vec<Route>, Failure> {
+        self.routes(root)
+    }
     /// Where an agent configured at a nous starts: the first route its walk names, whatever has
     /// been seen to fail.
     fn entry(&self, root: &str) -> Result<Route, Failure> {

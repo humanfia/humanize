@@ -9,6 +9,7 @@ mod crowd;
 mod deadlines;
 mod declares;
 mod doubles;
+mod efforts;
 mod ending;
 mod envs;
 mod far;

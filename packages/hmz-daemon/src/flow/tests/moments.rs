@@ -196,6 +196,8 @@ async fn is_cut(mut bench: Bench, cut: Cut, (at, then): (Moment, Then)) {
     assert!(steps_of.is_closed(), "{case}: a session is open");
     assert!(!runs(bench.worker()), "{case}: the worker is there");
     none_is_left(&bench);
+    // Its worker is told nothing went wrong, and prints nothing.
+    assert_eq!(printed(&bench), [""; 0], "{case}");
     assert!(picks_up(&bench.places(), &first), "{case}");
 
     let kept = kept(&first);

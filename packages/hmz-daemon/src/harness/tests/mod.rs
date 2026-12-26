@@ -2,6 +2,7 @@
 
 mod agents;
 mod books;
+mod efforts;
 mod given_up;
 mod limits;
 mod metering;
@@ -92,6 +93,14 @@ impl Nous for Book {
             return Err(bad(format!("there is no nous {root}")));
         }
         Ok(routes)
+    }
+    fn candidates(&self, root: &str) -> Result<Vec<Route>, Failure> {
+        let routes = self.routes(root)?;
+        Ok(if routes.is_empty() {
+            vec![route(root)]
+        } else {
+            routes
+        })
     }
 }
 

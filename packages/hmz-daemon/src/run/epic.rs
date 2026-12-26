@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::admission::{Admission, Grounds, conflict};
 use crate::seam::Failure;
+use crate::seam::env::EnvDriver;
 use crate::seam::flow::Engine;
 use crate::seam::money::Usage;
 use crate::seam::run::{EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Running, Told};
@@ -93,6 +94,9 @@ impl Running for Admitted {
     }
     fn envs(&self) -> Vec<HeldEnv> {
         self.running.envs()
+    }
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        self.running.roots()
     }
     fn calls(&self) -> Vec<LiveCall> {
         self.running.calls()
