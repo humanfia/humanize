@@ -12,7 +12,7 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use super::artifacts::Artifacts;
-use super::budget::Capped;
+use super::cutting::Turns;
 use super::failing::failure;
 use super::held::{Env, Held, Listed, View};
 use super::journal::{Journal, Past};
@@ -141,7 +141,8 @@ pub struct Epic {
     pub held: Mutex<Held>,
     /// Every environment made from another, closed as the epic ends.
     pub derived: Mutex<Vec<Arc<dyn EnvDriver>>>,
-    pub capped: Mutex<Capped>,
+    /// The turns under way, and the budgets over each.
+    pub bound: Mutex<Turns>,
     pub skills: Mutex<HashMap<(String, String), super::begin::Bringing>>,
     /// How many sessions each role of an outworlder opened, which numbers the next.
     pub asked: Mutex<HashMap<String, u64>>,
@@ -202,7 +203,7 @@ impl Epic {
             handles: Mutex::default(),
             held: Mutex::default(),
             derived: Mutex::default(),
-            capped: Mutex::default(),
+            bound: Mutex::default(),
             skills: Mutex::default(),
             asked: Mutex::default(),
             turning: Mutex::default(),
@@ -377,22 +378,28 @@ impl Epic {
         }
     }
 
-    /// Lists a root: one a role was given, or the workspace, which none names yet.
-    pub fn lists(&self, view: &View, named: bool) {
-        let declared = if named {
-            view.granted.clone()
-        } else {
-            Arc::default()
-        };
-        self.holds(Listed {
-            place: view.place.clone(),
-            role: view.role.clone(),
-            chain: view.chain.clone(),
-            parent: None,
-            declared,
-            made: None,
-            named,
-        });
+    /// Lists roots, none seen without the others: each one a role was given, or the workspace,
+    /// where none names it yet.
+    pub fn lists(&self, roots: &[(View, bool)]) {
+        let mut held = lock(&self.held);
+        for (view, named) in roots {
+            let declared = if *named {
+                view.granted.clone()
+            } else {
+                Arc::default()
+            };
+            held.lists(Listed {
+                place: view.place.clone(),
+                role: view.role.clone(),
+                chain: view.chain.clone(),
+                parent: None,
+                declared,
+                made: None,
+                named: *named,
+            });
+        }
+        drop(held);
+        self.changed();
     }
 
     pub fn holds(&self, one: Listed) {

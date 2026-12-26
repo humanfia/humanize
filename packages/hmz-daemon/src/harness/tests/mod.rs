@@ -8,6 +8,7 @@ mod limits;
 mod lost;
 mod metering;
 mod orders;
+mod regained;
 mod sessions;
 mod turns;
 mod walks;
@@ -273,7 +274,9 @@ impl Bench {
             drivers: Drivers::of(owner, None),
             held: Mutex::default(),
         };
-        std::fs::create_dir(bench.home.path().join("work")).unwrap();
+        for one in ["work", "beside", "nowhere", "unfenced"] {
+            std::fs::create_dir(bench.home.path().join(one)).unwrap();
+        }
         bench.installs("double", |said| said);
         bench
     }

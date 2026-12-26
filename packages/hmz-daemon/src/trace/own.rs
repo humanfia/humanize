@@ -7,13 +7,22 @@ use std::sync::Mutex;
 
 use tokio::process::{Child, Command};
 
+use super::processes::{Machine, Running, Table as _};
 use super::sampler::Roots;
 use crate::session::lock;
 
 static OWN: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
+static TURNS: Mutex<Vec<Running>> = Mutex::new(Vec::new());
 
 /// One of Humanize's own processes, until it was waited for and this is dropped.
 pub struct Own(i32);
+
+#[cfg(test)]
+impl Own {
+    pub fn pid(&self) -> i32 {
+        self.0
+    }
+}
 
 impl Drop for Own {
     fn drop(&mut self) {
@@ -31,13 +40,44 @@ pub fn starts(command: &mut Command) -> io::Result<(Child, Option<Own>)> {
     Ok((child, pid.map(Own)))
 }
 
+/// Counts a child of this process that it started another way among Humanize's own.
+pub fn counts(pid: i32) -> Own {
+    lock(&OWN).insert(pid);
+    Own(pid)
+}
+
+/// The process another program started for a turn's CLI: the run's, with all it starts, until this
+/// is dropped.
+pub struct Hosted(Running);
+
+impl Hosted {
+    pub fn pid(&self) -> i32 {
+        self.0.pid
+    }
+}
+
+impl Drop for Hosted {
+    fn drop(&mut self) {
+        let mut turns = lock(&TURNS);
+        if let Some(at) = turns.iter().position(|one| *one == self.0) {
+            turns.swap_remove(at);
+        }
+    }
+}
+
+/// Counts a process among the turns of the run; None where there is none of that number. Which one
+/// it is is settled now, as the number may be given to another once it has ended.
+pub fn hosts(pid: i32) -> Option<Hosted> {
+    let one = Machine::default().one(pid)?;
+    lock(&TURNS).push(one);
+    Some(Hosted(one))
+}
+
 /// What the programs of the run this process holds are started from.
 pub fn roots() -> Roots {
-    let me = std::process::id() as i32;
     Roots {
-        ours: std::iter::once(me)
-            .chain(lock(&OWN).iter().copied())
-            .collect(),
-        turns: Vec::new(),
+        ours: vec![std::process::id() as i32],
+        started: lock(&OWN).iter().copied().collect(),
+        turns: lock(&TURNS).clone(),
     }
 }

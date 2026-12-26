@@ -561,6 +561,8 @@ class SessionBase(ABC):
         #: What holds the process this session's turns now run in (:meth:`_runs_in`): its
         #: own, or the server's its turns run on; None while they have run in none.
         self._held_by: Holding | None = None
+        #: What is called as that is said (:meth:`pid_told`).
+        self._tells_pid: Callable[[], None] | None = None
         #: What fenced the commands its processes ran on another machine, as its record says
         #: it: each once, in the order first said, whichever of them said it.
         self._fenced_there: list[str] = []
@@ -594,6 +596,9 @@ class SessionBase(ABC):
         #: That recalled conversation, held by a fork of it until its first turn brings it in:
         #: held strongly, unlike `_forked_at`, since nothing else holds it at all.
         self._recalled: SessionBase | None = None
+        #: Whether this conversation was had in a process that is gone before it was had here
+        #: (:meth:`AgentBase.resume`), so that no turn here opens it.
+        self._taken_up = False
         #: How many turns have been sent to this conversation. Only a fork reads it, and only
         #: to know whether the conversation has moved since it was asked for.
         self._turns = 0
@@ -1696,6 +1701,11 @@ class SessionBase(ABC):
                 if why := self._cutting() or answered.cut:
                     self._short(why, answered.text)
                     answered = replace(answered, cut=why)
+                if self._taken_up:
+                    # Its first turn here, which opened nothing: noted as one that did is.
+                    self._tells(self.id, strictly=True)
+                    self._taken_up = False
+                    self._told_of(self.id)
                 yield answered
 
     def _rung(self, effort: str | None) -> str | None:
@@ -3163,10 +3173,14 @@ class SessionBase(ABC):
             self._tells(session_id, strictly=True)
             self._id = session_id
             self._forked_at_route = None
-            self._agent._opens(session_id)
-            if self._agent._tail is not None:
-                # And let go of, for a session nobody closes, rather than copied for ever.
-                weakref.finalize(self, self._agent._closes, session_id, wait=False)
+            self._told_of(session_id)
+
+    def _told_of(self, session_id: str) -> None:
+        """Has the agent take note of a session a turn has landed in, and follow what it logs."""
+        self._agent._opens(session_id)
+        if self._agent._tail is not None:
+            # And let go of, for a session nobody closes, rather than copied for ever.
+            weakref.finalize(self, self._agent._closes, session_id, wait=False)
 
     def _tells(self, session_id: str, *, strictly: bool = False) -> None:
         """Writes this session into the run it is one of, once, as soon as the backend names it.
@@ -3259,6 +3273,24 @@ class SessionBase(ABC):
 
         if (holding := Launch.of(launch).holding) is not None:
             self._held_by = holding
+        if self._tells_pid is not None:
+            self._tells_pid()
+
+    @property
+    def pid_here(self) -> int | None:
+        """The process of this machine this session's turns run in, where another started it.
+
+        None while its turns have run in none, or it has ended; for a child of this process;
+        and for one on another machine (:attr:`~hmz.coganchor.holding.Holding.process`).
+        """
+        return None if self._held_by is None else self._held_by.process
+
+    def pid_told(self, told: Callable[[], None]) -> None:
+        """Has `told` called each time the session is told what process its turns run in.
+
+        On whichever thread starts or takes it; :attr:`pid_here` says which it is.
+        """
+        self._tells_pid = told
 
     def _holder(self) -> dict[str, Any] | None:
         """What holds this session now, as its record says it.

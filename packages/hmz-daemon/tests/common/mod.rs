@@ -4,6 +4,7 @@
 pub mod contract;
 pub mod drivers;
 pub mod flows;
+pub mod partial;
 pub mod pythons;
 
 use std::collections::VecDeque;
@@ -17,6 +18,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
+
+/// What git reads in a new home: Humanize's own flowverse, which a daemon fetches as it starts, is
+/// nowhere.
+const NO_GITHUB: &str = "[url \"file:///nowhere/\"]\n\tinsteadOf = https://github.com/\n";
 
 /// The settings of a new home, which ask nobody for prices or releases.
 const ASKS_NOBODY: &str = "prices = \"\"\nreleases = \"\"\n";
@@ -57,6 +62,8 @@ impl IsolatedEnv {
         std::fs::create_dir(config.join("hmz")).unwrap();
         let settings = config.join("hmz/settings.toml");
         std::fs::write(settings, ASKS_NOBODY).unwrap();
+        std::fs::create_dir(config.join("git")).unwrap();
+        std::fs::write(config.join("git/config"), NO_GITHUB).unwrap();
         Self {
             tmp,
             config,

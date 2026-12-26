@@ -9,12 +9,15 @@ use super::Catalog;
 use super::archive::opened;
 use super::download::download;
 use super::git;
+use super::index::tags;
 use super::installing::STALE;
 use super::manifest::{FILE, Flowverse as Described, Manifest, read, reason};
 use super::names::{LOCAL, MINE, OFFICIAL, USER, check_name, is_name, plain, quoted, tilded};
 use super::placing::{Holding, Turn};
+use super::program::{cancelled, during};
 use super::scan::Skipped;
 use super::source::{Source, archived, expanded, kept_at, located, name_of, stem};
+use crate::lifecycle::logs;
 
 /// Humanize's own flowverse, listed whether or not it was ever fetched.
 const OFFICIAL_URL: &str = "git+https://github.com/humanfia/flowverse";
@@ -245,7 +248,8 @@ impl Catalog {
         }
     }
 
-    /// Why one lists nothing, or "" where nothing is wrong: one not fetched yet has nothing wrong.
+    /// Why one lists nothing, or "" where nothing is wrong: one not fetched yet has nothing wrong
+    /// but where the user's git may not fetch it.
     pub fn problem(&self, one: &Flowverse) -> String {
         if one.is_mine() {
             return String::new();
@@ -257,7 +261,10 @@ impl Catalog {
             return format!("there is nothing at {}", one.at.display());
         }
         if !one.fetched {
-            return String::new();
+            return match &one.source {
+                Some(Source::Git(of)) => git::unreachable(&of.url).unwrap_or_default(),
+                _ => String::new(),
+            };
         }
         self.described(one).err().unwrap_or_default()
     }
@@ -316,7 +323,12 @@ impl Catalog {
 
     /// Takes what a flowverse's source says now. What is installed out of it stays as it is.
     pub fn fetch(&self, name: &str) -> Result<Flowverse, String> {
-        let _turn = Turn::at(&self.kept(name))?;
+        let turn = Turn::ahead(&self.kept(name))?;
+        self.takes(name, turn, |tags| drop(fs::remove_file(tags)))
+    }
+
+    /// Fetches a flowverse, then has `renews` see to what is kept of the tags its refs name.
+    fn takes(&self, name: &str, _turn: Turn, renews: impl Fn(&Path)) -> Result<Flowverse, String> {
         let Some(one) = self.flowverse(name) else {
             return Err(format!("no flowverse called {}", quoted(name)));
         };
@@ -329,7 +341,7 @@ impl Catalog {
             return Err(format!("{name} is {why}; there is nothing to fetch"));
         }
         self.fetched(&one)?;
-        let _ = fs::remove_file(self.kept(name).join(TAGS));
+        renews(&self.kept(name).join(TAGS));
         Ok(self.flowverse(name).unwrap_or(one))
     }
 
@@ -345,12 +357,22 @@ impl Catalog {
         }
     }
 
-    /// Fetches every flowverse, but for one whose clone somebody wrote into; one that
-    /// cannot be reached stays as it is.
+    /// Fetches every flowverse, but for one whose clone somebody changed, which nobody asked to
+    /// have taken back. One that cannot be reached stays as it is, and so does what was known of
+    /// the repositories its refs name. Nobody waits for it: one that somebody fetches or removes
+    /// meanwhile is left to them. What stays so until its user sees to it is logged.
     pub fn fetch_every(&self) {
-        let every = self.flowverses().into_iter();
-        for one in every.filter(|one| one.source.is_some() && !one.is_edited()) {
-            let _ = self.fetch(&one.name);
+        for one in self.flowverses() {
+            let changed = one.fetched && one.kind() == "git" && !git::is_untouched(&one.at);
+            if one.source.is_some() && !changed {
+                let done = during(cancelled().child_token(), || {
+                    let turn = Turn::unasked(&self.kept(&one.name))?;
+                    self.takes(&one.name, turn, tags::renews)
+                });
+                if let Some(why) = done.err().filter(|why| git::is_sent_on(why)) {
+                    logs(format_args!("{} was not fetched: {why}", one.name));
+                }
+            }
         }
     }
 
@@ -358,7 +380,7 @@ impl Catalog {
     /// Whether there was one.
     pub fn remove(&self, name: &str) -> Result<bool, String> {
         let place = self.kept(name);
-        let _turn = Turn::at(&place)?;
+        let _turn = Turn::ahead(&place)?;
         let Some(one) = self.flowverse(name) else {
             return Ok(false);
         };

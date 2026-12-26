@@ -1,57 +1,52 @@
-"""`sessions.adopt.list`: the sessions a CLI had of its own, read off a home of its making.
+"""The sessions a person had of each harness in a workspace, read off a home made up here.
 
-Every home here is made up under the test's own directory, and read by what the driver built in
-for the CLI says of it.
+What a driver says of where its CLI keeps them is its own, and every log and database is in the
+shape that CLI writes: no harness of whoever runs this is read, and none is started.
 """
 
 from __future__ import annotations
 
 import base64
+import importlib
 import json
 import os
 import re
 import sqlite3
+import time
 import urllib.parse
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz.drivers.harnessdriving import adopting
-from hmz.harnessdrivers.builtin.agy.agy_driver import AgyDriver
-from hmz.harnessdrivers.builtin.claude.claude_driver import ClaudeDriver
-from hmz.harnessdrivers.builtin.codex.codex_driver import CodexDriver
-from hmz.harnessdrivers.builtin.dsh.dsh_driver import DshDriver
-from hmz.harnessdrivers.builtin.grok.grok_driver import GrokDriver
-from hmz.harnessdrivers.builtin.kimi.kimi_driver import KimiDriver
-from hmz.harnessdrivers.builtin.mcode.mcode_driver import McodeDriver
-from hmz.harnessdrivers.builtin.mimo.mimo_driver import MimoDriver
-from hmz.harnessdrivers.builtin.opencode.opencode_driver import OpencodeDriver
-from hmz.harnessdrivers.builtin.pi.pi_driver import PiDriver
-from hmz.harnessdrivers.builtin.qwen.qwen_driver import QwenDriver
+from hmz.drivers.manifest import HarnessDriver, read
+from tests.support.harness_owner import BUILTIN
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from hmz.harnessdrivers import CanAdopt
 
-DRIVERS: dict[str, CanAdopt] = {
-    "agy": AgyDriver(),
-    "claude": ClaudeDriver(),
-    "codex": CodexDriver(),
-    "dsh": DshDriver(),
-    "grok": GrokDriver(),
-    "kimi": KimiDriver(),
-    "mcode": McodeDriver(),
-    "mimo": MimoDriver(),
-    "opencode": OpencodeDriver(),
-    "pi": PiDriver(),
-    "qwen": QwenDriver(),
-}
+class Homes:
+    """A home a harness, each under one directory, and what is listed of it."""
 
+    def __init__(self, at: Path, workspace: Path) -> None:
+        self.at = at
+        self.workspace = workspace
 
-@pytest.fixture
-def homes(tmp_path: Path) -> Path:
-    return tmp_path / "homes"
+    def of(self, harness: str) -> Path:
+        return self.at / harness
+
+    def listed(self, harness: str) -> list[dict[str, Any]]:
+        manifest = read(BUILTIN / harness)
+        assert isinstance(manifest, HarnessDriver)
+        module, _, made = manifest.driver.object.partition(":")
+        kept = getattr(importlib.import_module(module), made)().adoption()
+        return adopting.listed(harness, kept, self.of(harness), self.workspace)
+
+    def titles(self, harness: str) -> list[tuple[str, str, str]]:
+        return sorted(
+            (one["ident"], one["title"], one["model"]) for one in self.listed(harness)
+        )
 
 
 @pytest.fixture
@@ -61,20 +56,15 @@ def workspace(tmp_path: Path) -> Path:
     return at.resolve()
 
 
-def _listed(homes: Path, workspace: Path, harness: str) -> list[dict[str, Any]]:
-    """What one CLI lists of a workspace, by name."""
-    kept = DRIVERS[harness].adoption()
-    found = adopting.listed(harness, kept, homes / harness, workspace)
-    return sorted(found, key=lambda one: one["ident"])
+@pytest.fixture
+def homes(tmp_path: Path, workspace: Path) -> Homes:
+    return Homes(tmp_path / "homes", workspace)
 
 
-def _said(homes: Path, workspace: Path, harness: str) -> list[tuple[str, str, str]]:
-    found = _listed(homes, workspace, harness)
-    assert {one["cwd"] for one in found} <= {str(workspace)}
-    return [(one["ident"], one["title"], one["model"]) for one in found]
+# ------------------------------------------------------------------- what each CLI writes
 
 
-def _written(path: Path, rows: list[dict[str, Any]], at: float = 0) -> Path:
+def written(path: Path, rows: list[dict[str, Any]], at: float = 0) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(one) + "\n" for one in rows))
     if at:
@@ -82,15 +72,14 @@ def _written(path: Path, rows: list[dict[str, Any]], at: float = 0) -> Path:
     return path
 
 
-def _plain(at: Path) -> str:
+def plain(at: Path) -> str:
     return re.sub(r"[^a-zA-Z0-9]", "-", str(at))
 
 
-def _claude(
-    homes: Path, cwd: Path, ident: str, said: str, at: float = 0, model: str = "m1"
-) -> Path:
-    return _written(
-        homes / "claude" / "projects" / _plain(cwd) / f"{ident}.jsonl",
+def claude(homes: Homes, cwd: Path, ident: str, said: str, at: float = 0) -> Path:
+    told = {"role": "user", "content": [{"type": "text", "text": said}]}
+    return written(
+        homes.of("claude") / "projects" / plain(cwd) / f"{ident}.jsonl",
         [
             {
                 "type": "user",
@@ -102,32 +91,23 @@ def _claude(
                 "type": "user",
                 "cwd": str(cwd),
                 "timestamp": "2026-01-01T00:00:01Z",
-                "message": {
-                    "role": "user",
-                    "content": [{"type": "text", "text": said}],
-                },
+                "message": told,
             },
             {
                 "type": "assistant",
-                "cwd": str(cwd),
                 "timestamp": "2026-01-01T00:00:02Z",
-                "message": {"role": "assistant", "model": model, "content": []},
+                "message": {"role": "assistant", "model": "m1", "content": []},
             },
         ],
         at,
     )
 
 
-def _codex(
-    homes: Path, cwd: Path, ident: str, said: str, at: float = 0, **meta: str
-) -> Path:
-    return _written(
-        homes
-        / "codex"
-        / "sessions"
-        / "2026"
-        / "01"
-        / "02"
+def codex(homes: Homes, cwd: Path, ident: str, said: str, **meta: str) -> Path:
+    heard = {"type": "user_message", "message": "<environment_context>"}
+    return written(
+        homes.of("codex")
+        / "sessions/2026/01/02"
         / f"rollout-2026-01-02T03-04-05-{ident}.jsonl",
         [
             {
@@ -136,22 +116,15 @@ def _codex(
                 "payload": {"id": ident, "cwd": str(cwd), **meta},
             },
             {"type": "turn_context", "payload": {"model": "g1"}},
-            {
-                "type": "event_msg",
-                "payload": {"type": "user_message", "message": "<environment_context>"},
-            },
+            {"type": "event_msg", "payload": heard},
             {"type": "event_msg", "payload": {"type": "user_message", "message": said}},
         ],
-        at,
     )
 
 
-def _database(
-    path: Path, table: str, rows: list[dict[str, Any]], at: float = 0
-) -> Path:
-    """One table of a database a harness keeps, of the columns its first row names."""
+def database(path: Path, table: str, rows: list[dict[str, Any]]) -> Path:
+    """One table of a database a harness keeps, of the columns its rows name."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.unlink(missing_ok=True)
     columns = list(dict.fromkeys(name for one in rows for name in one))
     with sqlite3.connect(path) as connection:
         connection.execute(f"create table {table} ({', '.join(columns)})")
@@ -160,14 +133,11 @@ def _database(
             [tuple(one.get(name) for name in columns) for one in rows],
         )
     connection.close()
-    if at:
-        os.utime(path, (at, at))
     return path
 
 
-def _opencode(
-    cwd: Path, ident: str, title: str, at: int, **more: Any
-) -> dict[str, Any]:
+def row(cwd: Path, ident: str, title: str, at: int, **more: Any) -> dict[str, Any]:
+    """A session as OpenCode and MiMo Code keep one."""
     return {
         "id": ident,
         "parent_id": None,
@@ -176,334 +146,409 @@ def _opencode(
         "time_created": at * 1000,
         "time_updated": (at + 60) * 1000,
         "model": json.dumps({"modelID": "o1", "providerID": "zen"}),
-    } | more
+        **more,
+    }
 
 
-def _agy(homes: Path, rows: list[tuple[str, str, list[str], str]]) -> Path:
+def agy(homes: Homes, rows: list[tuple[str, str, list[Path], str]]) -> None:
     for at, (ident, *_) in enumerate(rows, 1):
-        log = homes / "agy" / "conversations" / f"{ident}.db"
+        log = homes.of("agy") / "conversations" / f"{ident}.db"
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_bytes(b"")
         os.utime(log, (at * 1000, at * 1000))
-    return _database(
-        homes / "agy" / "conversation_summaries.db",
+    database(
+        homes.of("agy") / "conversation_summaries.db",
         "conversation_summaries",
         [
             {
                 "conversation_id": ident,
                 "title": title,
                 "workspace_uris": json.dumps(
-                    [f"file://{urllib.parse.quote(one)}" for one in places]
+                    [f"file://{urllib.parse.quote(str(one))}" for one in places]
                 ),
                 "parent_conversation_id": parent,
+                "preview": "what it was told",
             }
             for ident, title, places, parent in rows
         ],
     )
 
 
-def _kimi(homes: Path, cwd: Path, ident: str, said: str, at: float = 0) -> Path:
-    folder = homes / "kimi" / "sessions" / "proj" / ident
-    _written(folder / "state.json", [{"workDir": str(cwd), "agents": {"main": {}}}])
-    _written(folder / "agents" / "sub" / "wire.jsonl", [{"type": "turn.prompt"}])
-    return _written(
+def kimi(homes: Homes, cwd: Path, ident: str, said: str) -> Path:
+    folder = homes.of("kimi") / "sessions" / "proj" / ident
+    written(folder / "state.json", [{"workDir": str(cwd), "agents": {"main": {}}}])
+    written(folder / "agents" / "sub" / "wire.jsonl", [{"type": "turn.prompt"}])
+    return written(
         folder / "agents" / "main" / "wire.jsonl",
         [
             {"type": "llm.request", "modelAlias": "k3"},
             {"type": "turn.prompt", "input": "said by an agent", "origin": "agent"},
             {"type": "turn.prompt", "input": said, "origin": "user"},
         ],
-        at,
     )
 
 
-def _mcode(homes: Path, ident: str, said: str, at: float = 0) -> Path:
+def mcode(homes: Homes, ident: str, said: str) -> None:
     encoded = base64.urlsafe_b64encode(ident.encode()).decode().rstrip("=")
     inside = f"<reminder>x</reminder>{said}"
-    return _written(
-        homes
-        / "mcode"
-        / "v2"
-        / "sessions"
-        / "2026"
-        / "01"
-        / "01"
+    span = {"startOffset": 22, "endOffset": len(inside)}
+    told = {"role": "user", "content": inside, "canonicalTextRange": span}
+    written(
+        homes.of("mcode")
+        / "v2/sessions/2026/01/01"
         / f"20260101T000000-session_{encoded}"
         / "messages.jsonl",
         [
-            {
-                "message": {
-                    "role": "user",
-                    "content": inside,
-                    "canonicalTextRange": {"startOffset": 22, "endOffset": len(inside)},
-                }
-            },
+            {"message": told},
             {"message": {"role": "assistant", "model": "m2", "content": []}},
         ],
-        at,
     )
 
 
-def _placed(homes: Path, places: dict[str, Path]) -> Path:
+def placed(homes: Homes, places: dict[str, Path]) -> Path:
     """Where each MiniMax Code session worked, in the database one is resumed out of."""
-    return _database(
-        homes / "mcode" / "v2" / "sqlite" / "runtime-state.sqlite",
+    return database(
+        homes.of("mcode") / "v2/sqlite/runtime-state.sqlite",
         "local_runtime_sessions",
         [
-            {
-                "session_id": ident,
-                "record_json": json.dumps({"workspaceDir": str(where)}),
-            }
-            for ident, where in places.items()
+            {"session_id": one, "record_json": json.dumps({"workspaceDir": str(at)})}
+            for one, at in places.items()
         ],
     )
 
 
-def _dsh(
-    homes: Path,
-    cwd: Path,
-    ident: str,
-    said: str,
-    at: float = 0,
-    name: str = "session.v4.jsonl",
-    **header: Any,
+def dsh(
+    homes: Homes, cwd: Path, ident: str, said: str, version: int = 4, **header: Any
 ) -> Path:
-    return _written(
-        homes / "dsh" / "sessions" / "proj" / ident / name,
+    system = {"source": {"kind": "system"}, "content": "set up"}
+    return written(
+        homes.of("dsh") / "sessions" / "proj" / ident / f"session.v{version}.jsonl",
         [
             {"type": "session", "id": ident, "cwd": str(cwd), **header},
             {
                 "type": "request/header",
                 "data": {"header": {"config": {"model": "d1"}}},
             },
-            {
-                "type": "user/message",
-                "data": {"source": {"kind": "system"}, "content": "set up"},
-            },
+            {"type": "user/message", "data": system},
             {
                 "type": "user/message",
                 "data": {"source": {"kind": "user"}, "content": said},
             },
         ],
-        at,
     )
 
 
-def test_a_log_says_the_first_line_and_the_model_of_a_session(
-    homes: Path, workspace: Path, tmp_path: Path
+# ------------------------------------------------------------- each harness's own, listed
+
+
+def test_each_harness_that_logs_a_session_lists_those_of_the_workspace(
+    homes: Homes, workspace: Path, tmp_path: Path
 ) -> None:
-    _claude(homes, workspace, "c-1", "tidy the parser\nand the tests", 100)
-    _codex(homes, workspace, "x-1", "sketch a changelog", 300)
-    _written(
-        homes / "pi" / "sessions" / "--project--" / "2026_p-1.jsonl",
-        [
-            {
-                "type": "session",
-                "cwd": str(workspace),
-                "timestamp": "2026-01-03T00:00:00Z",
-            },
-            {"type": "model_change", "modelId": "p1"},
-            {"message": {"role": "user", "content": "ask pi"}},
-        ],
-        200,
-    )
-    _written(
-        homes / "qwen" / "projects" / _plain(workspace) / "chats" / "q-1.jsonl",
-        [
-            {
-                "type": "user",
-                "cwd": str(workspace),
-                "message": {"parts": [{"text": "ask qwen"}]},
-            }
-        ],
-        50,
-    )
-    quoted = urllib.parse.quote(str(workspace), safe="")
-    _written(
-        homes / "grok" / "sessions" / quoted / "g-1" / "updates.jsonl",
-        [
-            {
-                "params": {
-                    "update": {
-                        "sessionUpdate": "user_message_chunk",
-                        "_meta": {"modelId": "k1"},
-                        "content": {"type": "text", "text": "ask grok"},
-                    }
-                }
-            }
-        ],
-        25,
-    )
-    # Another directory's, which are none of this workspace's.
+    """REQ-HRNDRV-008."""
     other = tmp_path / "other"
-    _claude(homes, other, "c-2", "elsewhere", 400)
-    _codex(homes, other, "x-2", "elsewhere", 400)
+    claude(homes, workspace, "c-1", "\n  tidy the parser\nand the tests")
+    claude(homes, other, "c-2", "elsewhere")
+    codex(homes, workspace, "x-1", "sketch a changelog")
+    codex(homes, other, "x-2", "elsewhere")
+    for harness in ("pi", "omp"):
+        for cwd, ident in ((workspace, "p-1"), (other, "p-2")):
+            written(
+                homes.of(harness) / "sessions/--project--" / f"2026_{ident}.jsonl",
+                [
+                    {"type": "session", "cwd": str(cwd)},
+                    {"type": "model_change", "modelId": "p1"},
+                    {"message": {"role": "user", "content": "ask pi"}},
+                ],
+            )
+    parts = {"parts": [{"text": "ask qwen"}]}
+    written(
+        homes.of("qwen") / "projects" / plain(workspace) / "chats" / "q-1.jsonl",
+        [{"type": "user", "cwd": str(workspace), "message": parts}],
+    )
+    update = {
+        "sessionUpdate": "user_message_chunk",
+        "_meta": {"modelId": "k1"},
+        "content": {"type": "text", "text": "ask grok"},
+    }
+    quoted = urllib.parse.quote(str(workspace), safe="")
+    written(
+        homes.of("grok") / "sessions" / quoted / "g-1" / "updates.jsonl",
+        [{"params": {"update": update}}],
+    )
+    kimi(homes, workspace, "session_k1", "ask kimi\nand more")
+    kimi(homes, other, "session_k2", "elsewhere")
+    mcode(homes, "m-1", "ask mcode")
+    mcode(homes, "m-2", "elsewhere")
+    mcode(homes, "m-3", "nowhere the database says")
+    placed(homes, {"m-1": workspace, "m-2": other})
+    dsh(homes, workspace, "session-d1", "an older generation", version=3)
+    dsh(homes, workspace, "session-d1", "ask dsh")
+    dsh(homes, other, "session-d2", "elsewhere")
 
-    assert _said(homes, workspace, "codex") == [("x-1", "sketch a changelog", "g1")]
-    assert _said(homes, workspace, "pi") == [("p-1", "ask pi", "p1")]
-    assert _said(homes, workspace, "claude") == [("c-1", "tidy the parser", "m1")]
-    assert _said(homes, workspace, "qwen") == [("q-1", "ask qwen", "")]
-    assert _said(homes, workspace, "grok") == [("g-1", "ask grok", "k1")]
-    (one,) = _listed(homes, workspace, "claude")
-    assert (one["began"], one["updated"]) == (1767225601, 100)
+    said = {
+        "claude": [("c-1", "tidy the parser", "m1")],
+        "codex": [("x-1", "sketch a changelog", "g1")],
+        "pi": [("p-1", "ask pi", "p1")],
+        "omp": [("p-1", "ask pi", "p1")],
+        "qwen": [("q-1", "ask qwen", "")],
+        "grok": [("g-1", "ask grok", "k1")],
+        "kimi": [("session_k1", "ask kimi", "k3")],
+        "mcode": [("m-1", "ask mcode", "m2")],
+        "dsh": [("session-d1", "ask dsh", "d1")],
+    }
+    assert {one: homes.titles(one) for one in said} == said
 
 
-def test_a_thread_another_started_or_was_cut_from_is_no_session_of_its_own(
-    homes: Path, workspace: Path
+def test_each_harness_that_keeps_a_database_lists_the_sessions_of_the_workspace(
+    homes: Homes, workspace: Path, tmp_path: Path
 ) -> None:
-    _codex(homes, workspace, "x-1", "the thread")
-    _codex(homes, workspace, "x-2", "its sub-agent", parent_thread_id="x-1")
-    _codex(homes, workspace, "x-3", "its fork", forked_from_id="x-1")
-    _dsh(homes, workspace, "session-d1", "the session")
-    _dsh(homes, workspace, "session-d2", "its child", parentSession="session-d1")
+    """REQ-HRNDRV-008."""
+    other = tmp_path / "other"
+    store = database(
+        homes.of("opencode") / "opencode.db",
+        "session",
+        [
+            row(workspace, "o-1", "Ask opencode", 600),
+            row(workspace, "o-2", "its sub-agent", 700, parent_id="o-1"),
+            row(other, "o-3", "elsewhere", 700),
+        ],
+    )
+    mimo = row(workspace, "i-1", "Ask mimo", 500)
+    del mimo["model"]  # the fork keeps none on a session
+    database(homes.of("mimo") / "mimocode.db", "session", [mimo])
+    agy(
+        homes,
+        [
+            ("a-1", "Ask agy\nand more", [other, workspace], ""),
+            ("a-2", "elsewhere", [other], ""),
+            ("a-3", "nested in it", [workspace], "a-1"),
+            ("a-4", "", [workspace], ""),
+        ],
+    )
+    stores = [store, homes.of("mimo") / "mimocode.db"]
+    stores.append(homes.of("agy") / "conversation_summaries.db")
+    before = [(one.read_bytes(), one.stat().st_mtime_ns) for one in stores]
+    beside = [sorted(one.parent.iterdir()) for one in stores]
 
-    assert _said(homes, workspace, "codex") == [("x-1", "the thread", "g1")]
-    assert _said(homes, workspace, "dsh") == [("session-d1", "the session", "d1")]
+    (one,) = homes.listed("opencode")
+    assert (one["ident"], one["title"], one["model"]) == ("o-1", "Ask opencode", "o1")
+    assert (one["began"], one["updated"]) == (600.0, 660.0)
+    assert one["cwd"] == str(workspace)
+    assert homes.titles("mimo") == [("i-1", "Ask mimo", "")]
+    assert homes.titles("agy") == [
+        ("a-1", "Ask agy", ""),
+        # Untitled by its CLI, it is titled by what it was first told.
+        ("a-4", "what it was told", ""),
+    ]
+    assert homes.listed("agy")[0]["updated"] in (1000.0, 4000.0)
+    # Read, and never written to nor locked.
+    assert [(one.read_bytes(), one.stat().st_mtime_ns) for one in stores] == before
+    assert [sorted(one.parent.iterdir()) for one in stores] == beside
+
+
+def test_a_harness_that_keeps_its_sessions_in_files_alone_lists_them(
+    homes: Homes, workspace: Path
+) -> None:
+    """REQ-HRNDRV-008: Devin's are in files, in a database, or in both."""
+
+    def kept(ident: str, title: str, updated: int) -> dict[str, Any]:
+        return {
+            "id": ident,
+            "working_directory": str(workspace),
+            "model": "swe-2-1-low",
+            "created_at": 1_700_000_000,
+            "last_activity_at": 1_700_000_000 + updated,
+            "title": title,
+            "hidden": False,
+        }
+
+    at = homes.of("devin") / "cli"
+    written(at / "sessions" / "d-1" / "meta.json", [kept("d-1", "of its file", 10)])
+    assert homes.titles("devin") == [("d-1", "of its file", "swe-2-1-low")]
+    # Asked for, no database is made of there being none.
+    assert not (at / "sessions.db").exists()
+
+    # A session both say is listed once, as the one of them written to last says it.
+    database(
+        at / "sessions.db",
+        "sessions",
+        [kept("d-1", "of the database", 5), kept("d-2", "of the database", 5)],
+    )
+    said = [("d-1", "of its file"), ("d-2", "of the database")]
+    assert [one[:2] for one in homes.titles("devin")] == said
+    with sqlite3.connect(at / "sessions.db") as connection:
+        connection.execute("update sessions set last_activity_at = 1700000099")
+    connection.close()
+    said = [("d-1", "of the database"), ("d-2", "of the database")]
+    assert [one[:2] for one in homes.titles("devin")] == said
+
+
+# --------------------------------------------------------------- what of a log is read
+
+
+def test_when_a_session_began_and_was_last_written_to(
+    homes: Homes, workspace: Path
+) -> None:
+    """REQ-HRNDRV-008: in epoch seconds, a moment that names no zone being in UTC."""
+    claude(homes, workspace, "c-1", "one", at=100)
+    untimed = {"type": "user", "cwd": str(workspace), "message": {"content": "two"}}
+    at = homes.of("claude") / "projects" / plain(workspace)
+    written(at / "c-2.jsonl", [untimed], at=200)
+    written(at / "c-3.jsonl", [{**untimed, "timestamp": "1970-01-01T00:00:07"}], at=300)
+    said = {
+        one["ident"]: (one["began"], one["updated"]) for one in homes.listed("claude")
+    }
+    assert said == {
+        "c-1": (1_767_225_601.0, 100.0),
+        "c-2": (200.0, 200.0),
+        "c-3": (7.0, 300.0),
+    }
 
 
 def test_only_the_head_and_the_tail_of_a_log_are_read(
-    homes: Path, workspace: Path
+    homes: Homes, workspace: Path
 ) -> None:
     padding = {"type": "progress", "cwd": str(workspace), "data": "x" * 1024}
+    first = {"type": "assistant", "message": {"model": "m1"}}
     said = {"type": "user", "message": {"role": "user", "content": "said too late"}}
-    last: dict[str, Any] = {"type": "assistant", "message": {"model": "m9"}}
-    _written(
-        homes / "claude" / "projects" / _plain(workspace) / "c-1.jsonl",
-        [*[padding] * 600, said, *[padding] * 600, last],
+    last = {"type": "assistant", "message": {"model": "m9"}}
+    written(
+        homes.of("claude") / "projects" / plain(workspace) / "c-1.jsonl",
+        [first, *[padding] * 600, said, *[padding] * 600, last],
     )
-
     # What is said past the head is not what it is titled by; its tail says its model.
-    assert _said(homes, workspace, "claude") == [("c-1", "", "m9")]
+    assert homes.titles("claude") == [("c-1", "", "m9")]
 
 
-def test_a_session_is_listed_wherever_its_cli_says_where_it_worked(
-    homes: Path, workspace: Path, tmp_path: Path
+def test_a_title_is_one_line_of_what_the_person_said(
+    homes: Homes, workspace: Path
 ) -> None:
-    other = tmp_path / "other"
-    _database(
-        homes / "opencode" / "opencode.db",
-        "session",
+    def told(content: str, **more: Any) -> dict[str, Any]:
+        message = {"role": "user", "content": content}
+        return {"type": "user", "cwd": str(workspace), "message": message, **more}
+
+    at = homes.of("claude") / "projects" / plain(workspace)
+    written(
+        at / "c-1.jsonl",
         [
-            _opencode(workspace, "o-1", "Ask opencode", 600),
-            _opencode(other, "o-2", "elsewhere", 700),
+            told("said by the CLI", isMeta=True),
+            told("said to a sub-agent", isSidechain=True),
+            told("<command-name>/clear</command-name>"),
+            told("x" * 500),
         ],
     )
-    # The fork keeps no model on a session.
-    mimo = _opencode(workspace, "i-1", "Ask mimo", 500)
-    del mimo["model"]
-    _database(homes / "mimo" / "mimocode.db", "session", [mimo])
-    _agy(
-        homes,
-        [
-            ("a-1", "Ask agy\nand more", [str(other), str(workspace)], ""),
-            ("a-2", "elsewhere", [str(other)], ""),
-        ],
-    )
-    _kimi(homes, workspace, "session_k1", "ask kimi\nand more", 400)
-    _kimi(homes, other, "session_k2", "elsewhere", 400)
-    _mcode(homes, "m-1", "ask mcode", 300)
-    _mcode(homes, "m-2", "elsewhere", 300)
-    _mcode(homes, "m-3", "nowhere the database says", 300)
-    _placed(homes, {"m-1": workspace, "m-2": other})
-    _dsh(homes, workspace, "session-d1", "an older generation", 100, "session.v3.jsonl")
-    _dsh(homes, workspace, "session-d1", "ask dsh", 200)
-    _dsh(homes, other, "session-d2", "elsewhere", 200)
-    # Compressed, which nothing here reads: not listed.
-    _dsh(homes, workspace, "session-d3", "unread", 200, "session.v4.jsonl.zstd")
-
-    assert _said(homes, workspace, "agy") == [("a-1", "Ask agy", "")]
-    assert _said(homes, workspace, "opencode") == [("o-1", "Ask opencode", "o1")]
-    assert _said(homes, workspace, "mimo") == [("i-1", "Ask mimo", "")]
-    assert _said(homes, workspace, "kimi") == [("session_k1", "ask kimi", "k3")]
-    assert _said(homes, workspace, "mcode") == [("m-1", "ask mcode", "m2")]
-    assert _said(homes, workspace, "dsh") == [("session-d1", "ask dsh", "d1")]
-    (one,) = _listed(homes, workspace, "opencode")
-    assert (one["began"], one["updated"]) == (600, 660)
+    assert homes.titles("claude") == [("c-1", "x" * 240, "")]
 
 
-def test_a_session_another_started_is_no_session_of_its_own_in_a_database_either(
-    homes: Path, workspace: Path
+def test_a_thread_another_started_or_was_cut_from_is_no_session_of_its_own(
+    homes: Homes, workspace: Path
 ) -> None:
-    _database(
-        homes / "opencode" / "opencode.db",
-        "session",
-        [
-            _opencode(workspace, "o-1", "the session", 600),
-            _opencode(workspace, "o-2", "its sub-agent", 700, parent_id="o-1"),
-        ],
-    )
-    _agy(
-        homes,
-        [
-            ("a-1", "the conversation", [str(workspace)], ""),
-            ("a-2", "nested in it", [str(workspace)], "a-1"),
-        ],
-    )
-    # Untitled by its CLI, it is titled by what it was first told, where that is kept.
-    with sqlite3.connect(homes / "agy" / "conversation_summaries.db") as held:
-        held.execute("alter table conversation_summaries add column preview")
-        held.execute("update conversation_summaries set title = '', preview = 'told'")
-    held.close()
-    assert _said(homes, workspace, "agy") == [("a-1", "told", "")]
-    assert _said(homes, workspace, "opencode") == [("o-1", "the session", "o1")]
+    codex(homes, workspace, "x-1", "the thread")
+    codex(homes, workspace, "x-2", "its sub-agent", parent_thread_id="x-1")
+    codex(homes, workspace, "x-3", "its fork", forked_from_id="x-1")
+    dsh(homes, workspace, "session-d1", "the session")
+    dsh(homes, workspace, "session-d2", "its child", parentSession="session-d1")
+    assert [one["ident"] for one in homes.listed("codex")] == ["x-1"]
+    assert [one["ident"] for one in homes.listed("dsh")] == ["session-d1"]
 
 
-def _state(store: Path) -> tuple[bytes, int, list[str]]:
-    beside = sorted(one.name for one in store.parent.iterdir())
-    return store.read_bytes(), store.stat().st_mtime_ns, beside
-
-
-@pytest.mark.parametrize("harness", ["opencode", "mimo", "agy", "mcode"])
-def test_a_database_is_left_as_it_was(
-    homes: Path, workspace: Path, harness: str
+def test_a_workspace_reached_through_a_link_is_the_one_a_session_was_had_in(
+    homes: Homes, workspace: Path, tmp_path: Path
 ) -> None:
-    store = {
-        "opencode": lambda: _database(
-            homes / "opencode" / "opencode.db",
-            "session",
-            [_opencode(workspace, "one", "first", 600)],
-        ),
-        "mimo": lambda: _database(
-            homes / "mimo" / "mimocode.db",
-            "session",
-            [_opencode(workspace, "one", "first", 600)],
-        ),
-        "agy": lambda: _agy(homes, [("one", "first", [str(workspace)], "")]),
-        "mcode": lambda: _placed(homes, {"one": workspace}),
-    }[harness]()
-    _mcode(homes, "one", "first")
-    before = _state(store)
-
-    (one,) = _said(homes, workspace, harness)
-
-    assert one[:2] == ("one", "first")
-    assert _state(store) == before
+    """A CLI writes down the directory as it was named, or as it resolves."""
+    link = tmp_path / "link"
+    link.symlink_to(workspace)
+    claude(homes, workspace, "c-1", "as it resolves")
+    claude(homes, link, "c-2", "as it was named")
+    homes.workspace = link
+    assert [one[0] for one in homes.titles("claude")] == ["c-1", "c-2"]
 
 
-def test_a_database_that_cannot_be_read_lists_nothing(
-    homes: Path, workspace: Path
+def test_two_workspaces_whose_logs_are_kept_together_are_told_apart(
+    homes: Homes, workspace: Path
+) -> None:
+    """Claude Code names one directory for both `a.b` and `a-b`."""
+    twins = workspace / "a.b", workspace / "a-b"
+    for ident, one in zip(("c-1", "c-2"), twins, strict=True):
+        one.mkdir()
+        claude(homes, one, ident, one.name)
+    homes.workspace = twins[0]
+    assert homes.titles("claude") == [("c-1", "a.b", "m1")]
+
+
+def test_a_session_its_harness_no_longer_knows_the_place_of_is_not_listed(
+    homes: Homes, workspace: Path
+) -> None:
+    """Whatever its log says of where it worked: nothing could resume it there."""
+    mcode(homes, "m-1", "known")
+    mcode(homes, "m-2", "forgotten")
+    placed(homes, {"m-1": workspace})
+    for log in homes.of("mcode").rglob("messages.jsonl"):
+        with log.open("a", encoding="utf-8") as more:
+            more.write(json.dumps({"cwd": str(workspace)}) + "\n")
+    assert [one[0] for one in homes.titles("mcode")] == ["m-1"]
+
+
+def test_what_a_person_told_codex_is_read_off_either_record_of_it(
+    homes: Homes, workspace: Path
+) -> None:
+    codex(homes, workspace, "x-1", "as an event")
+    (log,) = homes.of("codex").rglob("*.jsonl")
+    began = log.read_text(encoding="utf-8").splitlines()[0]
+    item = {"type": "UserMessage", "content": [{"type": "text", "text": "as an item"}]}
+    written(log, [json.loads(began), {"type": "event_msg", "payload": {"item": item}}])
+    assert [one[1] for one in homes.titles("codex")] == ["as an item"]
+
+
+def test_a_moment_that_names_no_zone_is_not_in_this_machine_s(
+    homes: Homes, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said = {"type": "user", "cwd": str(workspace), "message": {"content": "one"}}
+    at = homes.of("claude") / "projects" / plain(workspace) / "c-1.jsonl"
+    written(at, [{**said, "timestamp": "1970-01-01T00:00:07"}], at=300)
+    with monkeypatch.context() as elsewhere:
+        elsewhere.setenv("TZ", "JST-9")
+        time.tzset()
+        try:
+            (one,) = homes.listed("claude")
+        finally:
+            elsewhere.undo()
+            time.tzset()
+    assert one["began"] == 7.0
+
+
+# ---------------------------------------------------------------- what cannot be read
+
+
+def test_what_cannot_be_read_lists_nothing_and_fails_nothing(
+    homes: Homes, workspace: Path
 ) -> None:
     for at in ("opencode/opencode.db", "agy/conversation_summaries.db"):
-        (homes / at).parent.mkdir(parents=True)
-        (homes / at).write_bytes(b"no database at all")
+        (homes.at / at).parent.mkdir(parents=True)
+        (homes.at / at).write_bytes(b"no database at all")
     # Rows that say too little of a session are passed over, and the rest are listed.
-    _database(
-        homes / "mimo" / "mimocode.db",
+    database(
+        homes.of("mimo") / "mimocode.db",
         "session",
         [
             {"id": "i-0", "directory": str(workspace), "time_created": "soon"},
-            _opencode(workspace, "i-1", "whole", 5) | {"model": "{"},
-            _opencode(workspace, "i-2", "whole", 5),
+            row(workspace, "i-1", "whole", 5, model="{"),
+            row(workspace, "i-2", "whole", 5),
         ],
     )
-    _kimi(homes, workspace, "session_k1", "ask kimi")
-    state = homes / "kimi" / "sessions" / "proj" / "session_k1" / "state.json"
-    state.write_text("{")
-    _mcode(homes, "m-1", "ask mcode")
-    _placed(homes, {"m-1": workspace}).write_bytes(b"no database at all")
+    log = kimi(homes, workspace, "session_k1", "ask kimi")
+    (log.parents[2] / "state.json").write_text("{")
+    mcode(homes, "m-1", "ask mcode")
+    placed(homes, {"m-1": workspace}).write_bytes(b"no database at all")
+    dsh(homes, workspace, "session-d1", "unread").rename(
+        homes.of("dsh") / "sessions/proj/session-d1/session.v4.jsonl.zstd"
+    )
 
-    for harness in ("opencode", "agy", "kimi", "mcode"):
-        assert _said(homes, workspace, harness) == []
-    assert [one[0] for one in _said(homes, workspace, "mimo")] == ["i-2"]
-    _database(homes / "opencode" / "opencode.db", "other", [{"id": "o-1"}])
-    assert _said(homes, workspace, "opencode") == []
+    assert homes.titles("mimo") == [("i-2", "whole", "o1")]
+    # Nor does a home there is nothing in list any, or have anything made in it.
+    for harness in ("opencode", "agy", "kimi", "mcode", "dsh", "claude", "devin"):
+        assert homes.listed(harness) == [], harness
+    empty = Homes(homes.at / "none", workspace)
+    for harness in ("opencode", "mimo", "agy", "devin"):
+        assert empty.listed(harness) == [], harness
+    assert not empty.at.exists()

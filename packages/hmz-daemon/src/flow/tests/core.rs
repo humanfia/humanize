@@ -73,6 +73,28 @@ async fn a_flow_runs_from_its_start_to_its_end() {
     );
 }
 
+/// REQ-FLOW-027: a flow is run with the params it was given, and recorded with them as its model
+/// writes them, which may leave a secret out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_flow_is_run_with_its_params_and_recorded_with_what_may_be_said_of_them() {
+    let mut bench = Bench::new(json!({}));
+    let given = json!({"key": "abc"});
+    bench.launch.params = given.as_object().unwrap().clone();
+    let masked = json!({"key": "**********"});
+    let said = masked.clone();
+    let wire = Wire::default().answers("flow.params", move |asked| {
+        assert_eq!(asked["params"], json!({"key": "abc"}));
+        Ok(json!({"params": said}))
+    });
+    let ran = bench.runs_with(wire, |wire: Wire| async move {
+        assert_eq!(wire.run()["params"], given);
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let begins = crate::session::lock(&bench.kept.begins);
+    assert_eq!(json!(begins[0].params), masked);
+}
+
 /// REQ-DAEMON-019: what a start tells of its agents is the name of each that fills a role, numbered
 /// where the role takes many.
 #[tokio::test(flavor = "multi_thread")]

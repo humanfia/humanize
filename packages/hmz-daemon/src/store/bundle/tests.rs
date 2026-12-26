@@ -306,6 +306,40 @@ fn an_artifact_is_what_the_manifest_says() {
     );
 }
 
+/// REQ-DAEMON-036: a refusal of a bundle says what of it is missing, all of it, in one order.
+#[test]
+fn every_artifact_a_bundle_lacks_is_said() {
+    let here = here();
+    let mut digests = ["2", "0", "1"].map(|one| one.repeat(64));
+    let all = digests
+        .each_ref()
+        .map(|one| json!({"name": "one", "digest": one, "size": 1}));
+    let manifest = json!({"artifacts": {"records": all, "carried": all}});
+    let archive = odd(&here, &manifest, |_| {});
+    digests.sort();
+    let said = format!(
+        "1 says it carries artifacts it does not: ['{}']",
+        digests.join("', '")
+    );
+    assert_eq!(refused(&here, &archive), said);
+    let manifest = json!({"artifacts": {"records": [1]}});
+    let archive = odd(&here, &manifest, |_| {});
+    let said = "an artifact record is no record";
+    assert_eq!(refused(&here, &archive), said);
+}
+
+/// REQ-DAEMON-036: a bundle that cannot be opened is said to be where it was looked for.
+#[test]
+fn a_bundle_that_is_not_there_is_said_with_its_path() {
+    let here = here();
+    let at = here.root.path().join("none.hmzepic");
+    let said = format!(
+        "none.hmzepic could not be imported: [Errno 2] No such file or directory: '{}'",
+        at.display()
+    );
+    assert_eq!(imported(&here.places, &at), Err(Refused::Bad(said)));
+}
+
 /// REQ-DAEMON-036: every artifact is of the size the manifest says before the bytes of any are
 /// read.
 #[test]

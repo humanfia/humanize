@@ -312,6 +312,42 @@ fn schemas() -> impl Strategy<Value = Value> {
     })
 }
 
+/// What a validator of the standard says. It holds two objects apart whose members are the same in
+/// another order, which JSON Schema calls equal (Core, 4.2.2), so it is given them in one order.
+fn is_valid(value: &Value, schema: &Value) -> bool {
+    let (mut value, mut schema) = (value.clone(), schema.clone());
+    value.sort_all_objects();
+    schema.sort_all_objects();
+    jsonschema::draft202012::is_valid(&schema, &value)
+}
+
+/// REQ-DAEMON-031: an object is the same in whatever order its members are said.
+#[test]
+fn members_are_the_same_in_any_order() {
+    let value = json!({"c": null, "b": null});
+    let named = json!({
+        "if": false, "then": {}, "else": {"enum": [{"b": null, "c": null}]},
+    });
+    let schema = json!({
+        "allOf": [{
+            "if": {"minimum": 0, "exclusiveMaximum": 0},
+            "then": {"allOf": [{"$ref": "#/$defs/Named"}]},
+            "else": {},
+        }],
+        "$defs": {"Named": named},
+    });
+    let twice = json!([{"a": [value]}, {"a": [{"b": null, "c": null}]}]);
+    for (value, schema, fits) in [
+        (&value, schema, true),
+        (&value, json!({"const": {"b": null, "c": null}}), true),
+        (&value, json!({"const": {"b": null, "c": 0}}), false),
+        (&twice, json!({"uniqueItems": true}), false),
+    ] {
+        assert_eq!(misfits(value, &schema).is_empty(), fits, "{schema}");
+        assert_eq!(is_valid(value, &schema), fits, "{schema}");
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(4000))]
 
@@ -324,7 +360,7 @@ proptest! {
         // Of a reference to itself alone the standard says nothing.
         let named = if named.to_string().contains("$ref") { json!({}) } else { named };
         schema["$defs"] = json!({ "Named": named });
-        let theirs = jsonschema::draft202012::is_valid(&schema, &value);
+        let theirs = is_valid(&value, &schema);
         let ways = misfits(&value, &schema);
         prop_assert_eq!(ways.is_empty(), theirs, "{:?}", ways);
     }

@@ -24,8 +24,8 @@ For a walkthrough, read [The Python SDK](../builder/sdk.md) or [Drive Humanize f
 | `Flows` | class | Available flows. `Hmz().flows`. |
 | `Flowverses` | class | Flow sources and installed flows. `Hmz().verses`. |
 | `Accounts` | class | Accounts that agents run as. `Hmz().accounts`. |
-| `Runtimes` | class | Saved runtimes. `Hmz().runtimes`. |
-| `Machines` | class | Saved execution machines. `Hmz().machines`. |
+| `Machines` | class | Saved machines. `Hmz().machines`. |
+| `Runtimes` | class | What `Machines` was called before, with the same members. `Hmz().runtimes`. |
 | `EnvDrivers` | class | Env drivers and installing them. `Hmz().env_drivers`. |
 | `HarnessDrivers` | class | Harness drivers and installing them. `Hmz().harness_drivers`. |
 | `NousBook` | class | Every nous. `Hmz().nous`. |
@@ -55,7 +55,8 @@ class Hmz:
 | `flows` | `Flows` | [Flows](#flows). |
 | `verses` | `Flowverses` | [Flowverses](#flowverses). Same object as `flows.verses`. |
 | `accounts` | `Accounts` | [Accounts](#accounts). |
-| `runtimes` | `Runtimes` | [Runtimes](#runtimes). |
+| `machines` | `Machines` | [Machines](#machines). |
+| `runtimes` | `Runtimes` | The same, by its earlier name. |
 | `env_drivers` | `EnvDrivers` | [EnvDrivers](#envdrivers). |
 | `harness_drivers` | `HarnessDrivers` | [HarnessDrivers](#harnessdrivers). |
 | `nous` | `NousBook` | [NousBook](#nousbook). |
@@ -102,7 +103,7 @@ This machine's daemon holds the epic, starting first if needed. Every role is gi
 
 | Parameter | Accepts |
 | --- | --- |
-| `flow` | A name as `-f` takes it, a path, or a ref. Or a `Flow` (what `@flow` and `load` return) or the module that holds one, sent to the daemon as the flow it was imported out of: `<where>:<key>` for a `Flow`, `<where>` for a module, where `<where>` is the nearest directory above the module's file that holds an `hmz.toml`, and `<key>` the entry point that `hmz.toml` declares the `Flow` as. The object itself is never sent, so the epic still outlives your program. |
+| `flow` | A name as `-f` takes it, a path, or a ref. Or a `Flow` (what `@flow` and `load` return) or the module that holds one, sent to the daemon as the flow it was imported out of: `<where>:<key>` for a `Flow`, `<where>` for a module, where `<where>` is the nearest directory above the module's file that holds an `hmz.toml`, and `<key>` the entry point that `hmz.toml` declares the `Flow` as. A `Flow` your program got from `hmz.flows.load` is sent as the ref it was loaded by, a path in it made absolute. The object itself is never sent, so the epic still outlives your program. |
 | `task` | The task text. |
 | `agents` | Mapping of role to an `-a` spec without `<role>=` (such as `"claude/claude-haiku-4-5:low"`), or to a sequence of them for a role that takes several, or the `AgentSpec` tuple of a `Line`. |
 | `envs` | Mapping of role to an `-e` spec without `<role>=`, or an `EnvSpec` iterable. |
@@ -387,22 +388,22 @@ Access via `Hmz().accounts`. Every member asks this machine's daemon, starting i
 
 A sign-in method with `terminal` set runs the backend's own sign-in, which needs a terminal: use `/settings` in `hmz` for it. See [Agents and harnesses](agents.md) for each CLI's sign-in methods.
 
-## Runtimes {#runtimes}
+## Machines {#machines}
 
-Access via `Hmz().runtimes`. Every member asks this machine's daemon, starting it if none runs: what a driver finds and every runtime reached are the daemon machine's. `driver` is the id of any env driver but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the driver's own `Config` checks, and its `workdir` and `fallback`. See [Environments and runtimes](environments.md) for runtime fields.
+Access via `Hmz().machines`. `Hmz().runtimes`, `Runtimes`, `Runtime` and `RuntimeDriver` are earlier names of `Hmz().machines`, `Machines`, `MachineRecord` and `MachineDriver`. Every member asks this machine's daemon, starting it if none runs: what a driver finds and every runtime reached are the daemon machine's. `driver` is the id of any env driver but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the driver's own `Config` checks, and its `workdir`, `fallback` and `auto`. See [Environments and runtimes](environments.md) for runtime fields.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
 | `kinds()` | list of `str` | Environment drivers as spelled in `-e`, with `local` first. |
-| `drivers()` | list of `RuntimeDriver` | The drivers a runtime may be saved for, each with the JSON Schema of its `Config`. |
-| `all(driver="")` | list of `Runtime` | Saved runtimes, sorted by driver then name. |
-| `find(driver, name)` | `Runtime` or `None` | Looks up one runtime. |
-| `new(driver, name, config=None, *, workdir="", fallback=())` | `Runtime` | Constructs a runtime without saving; fields of `config` not given take the `Config`'s defaults. Raises `ValueError` for a driver no runtime may be saved for, or a field its schema has not got. The driver checks values when the runtime is saved or checked. |
-| `add(runtime)` | `Runtime` | Saves a new runtime. Raises `Refused` (code 409) if the name is taken, (code 400) for an invalid value, with the `Config`'s message. |
-| `write(runtime)` | `Runtime` | Saves a runtime, overwriting any existing entry with the same name. |
+| `drivers()` | list of `MachineDriver` | The drivers a runtime may be saved for, each with the JSON Schema of its `Config`. |
+| `list(driver="")`, `all(driver="")` | list of `MachineRecord` | Saved runtimes, sorted by driver then name. |
+| `find(driver, name)` | `MachineRecord` or `None` | Looks up one runtime. |
+| `new(driver, name, config=None, *, workdir="", fallback=(), auto=False)` | `MachineRecord` | Constructs a runtime without saving; fields of `config` not given take the `Config`'s defaults. Raises `ValueError` for a driver no runtime may be saved for, or a field its schema has not got. The driver checks values when the runtime is saved or checked. |
+| `add(machine)` | `MachineRecord` | Saves a new runtime. Raises `Refused` (code 409) if the name is taken, (code 400) for an invalid value, with the `Config`'s message. |
+| `write(machine)`, `set(machine, *, replace=True)` | `MachineRecord` | Saves a runtime, overwriting any existing entry with the same name; `set` with `replace=False` refuses a name that is taken, as `add` does. |
 | `remove(driver, name)` | `bool` | Deletes a runtime and returns whether it existed. |
 | `discover(driver, source=None)` | list of `Discovered` | The runtimes a driver finds set up on the daemon's machine, such as the hosts of the SSH config for `ssh` (`source` another config file). Save one with `add(new(driver, found.name, found.config))`. Raises `OSError` if the driver cannot look. |
-| `check(runtime, seconds=30.0)` | `Checked` | Has the daemon check the runtime as given, saved or not, through its driver. Reports a runtime that does not answer, or is invalid, as unreached rather than raising. |
+| `check(machine, seconds=30.0)` | `Checked` | Has the daemon check the runtime as given, saved or not, through its driver. Reports a runtime that does not answer, or is invalid, as unreached rather than raising. |
 
 ## NousBook {#nousbook}
 
@@ -502,8 +503,8 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `Way` | `name`, `about`, `terminal`, `asks` |
 | `Asked` | `env`, `about`, `secret`, `fixed` |
 | `Model` | `name`, `efforts` |
-| `Runtime` | `driver`, `name`, `config`, `workdir`, `fallback`; property `made` (the config's `made`, or `""`) |
-| `RuntimeDriver` | `id`, `name`, `description`, `source`, `schema`, `discovers`, `said` |
+| `MachineRecord` | `driver`, `name`, `config`, `workdir`, `fallback`, `auto`; property `made` (the config's `made`, or `""`) |
+| `MachineDriver` | `id`, `name`, `description`, `source`, `schema`, `discovers`, `said` |
 | `Discovered` | `name`, `config`, `saved` |
 | `Checked` | `reached`, `said`, `home`, `cpus`, `memory`, `gpus`, `usable`, `gpu_memory`, `runtimes`, `version`, `short`, `nodes` |
 | `Nous` | `name`, `tries`, `policy`, `timeout`, `graph`, `then`; property `virtual` |

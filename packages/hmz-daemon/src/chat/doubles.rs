@@ -3,16 +3,18 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use hmz_wire::harness::{Kept, NativeCommand};
+use hmz_wire::harness::{Anchor, Kept, NativeCommand};
 use serde_json::{Map, Value};
 
 use crate::seam::Failure;
-use crate::seam::agent::{AgentSession, Answer, TurnRequest};
+use crate::seam::agent::{AgentDriver, AgentSession, Answer, TurnRequest};
 use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
+use crate::seam::fake::{FakeAgent, placed};
 use crate::seam::money::{Usage, UsageSink};
 use crate::session::lock;
 
@@ -37,17 +39,32 @@ impl AgentSession for Fenced {
     async fn steer(&self, _: &str, _: bool) -> Result<(), Failure> {
         unserved()
     }
+    async fn interject(&self, text: &str) -> Result<(), Failure> {
+        self.steer(text, true).await
+    }
     async fn keep(&self, _: &Path) -> Result<Kept, Failure> {
         unserved()
     }
     async fn relocate(&self, _: Placement) -> Result<bool, Failure> {
         unserved()
     }
+    fn placement(&self) -> Option<Placement> {
+        None
+    }
     async fn natives(&self) -> Vec<NativeCommand> {
         Vec::new()
     }
     fn runs_at(&self) -> (String, String) {
         <(String, String)>::default()
+    }
+    fn set_to(&self) -> String {
+        self.runs_at().0
+    }
+    fn forks(&self) -> bool {
+        false
+    }
+    fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
+        FakeAgent::serving(name, &[], Vec::new())
     }
     async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
         self.0.clone()
@@ -56,16 +73,33 @@ impl AgentSession for Fenced {
     async fn close(&self) {}
 }
 
-/// An environment of a driver, which remembers every script it ran.
+/// An environment of a driver, which remembers every script it ran, and how often it was closed.
 pub struct Here {
     driver: &'static str,
+    /// What reaches the machine it is on, where that is another.
+    target: Option<&'static str>,
     ran: Mutex<Vec<String>>,
+    closed: AtomicUsize,
 }
 
 impl Here {
-    pub fn new(driver: &'static str) -> Arc<Self> {
+    /// One of `<driver>`, or, on another machine, of `<driver>@<target>`.
+    pub fn new(at: &'static str) -> Arc<Self> {
+        let (driver, target) = match at.split_once('@') {
+            Some((driver, target)) => (driver, Some(target)),
+            None => (at, None),
+        };
         let ran = Mutex::default();
-        Arc::new(Self { driver, ran })
+        Arc::new(Self {
+            driver,
+            target,
+            ran,
+            closed: AtomicUsize::new(0),
+        })
+    }
+
+    pub fn closed(&self) -> usize {
+        self.closed.load(Ordering::SeqCst)
     }
 
     pub fn ran(&self) -> Vec<String> {
@@ -97,7 +131,12 @@ impl EnvDriver for Here {
         true
     }
     fn placement(&self) -> Placement {
-        unreachable!("nothing is opened here")
+        let mut at = placed(self.workdir());
+        at.wire.anchor = self.target.map(|target| Anchor {
+            target: target.to_owned(),
+            ..Anchor::default()
+        });
+        at
     }
     async fn exec(
         &self,
@@ -164,12 +203,14 @@ impl EnvDriver for Here {
     async fn snapshot(&self, _: Option<&str>) -> Result<String, Failure> {
         unserved()
     }
-    async fn rewind(&self, _: &str) -> Result<(), Failure> {
+    async fn rewind(&self, _: &str, _: bool) -> Result<(), Failure> {
         unserved()
     }
     async fn snapshots(&self) -> Result<Vec<String>, Failure> {
         unserved()
     }
     async fn released(&self) {}
-    async fn close(&self) {}
+    async fn close(&self) {
+        self.closed.fetch_add(1, Ordering::SeqCst);
+    }
 }

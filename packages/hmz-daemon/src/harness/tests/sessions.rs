@@ -44,6 +44,47 @@ async fn req_hrndrv_027_an_attempt_dropped_is_made_again() {
     let notice = &bench.said("notice")[0];
     let resumes = "; reopening and resuming conversation-";
     assert!(notice.contains(resumes), "{notice}");
+
+    // One whose process still is may begin anew, where it landed no turn to go on from.
+    let session = bench.session().await;
+    let killed = |then: &str| does(json!([[failing("killed")], [{"say": then}]]));
+    for (say, whole) in [("a", false), ("b", true)] {
+        assert_eq!(bench.turn(&session, &killed(say)).await, text(say));
+        let notice = bench.said("notice").pop().unwrap();
+        let anew = notice.contains("; reopening and resuming the conversation; ");
+        assert_eq!(
+            (anew, notice.contains(resumes)),
+            (!whole, whole),
+            "{notice}"
+        );
+    }
+}
+
+/// INV-DAEMON-002: a session named again is a fork of what its driver was given to carry on in a
+/// copy, and of nothing where its harness only began anew, though it went on in its place before.
+#[tokio::test]
+async fn a_session_named_again_is_a_fork_only_of_what_it_carries_on() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let first = does(json!([{"say": "a"}, {"forgets": 1}]));
+    assert_eq!(bench.turn(&session, &first).await, text("a"));
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    bench.turn(&session, "die").await.unwrap_err();
+    let on = does(json!([{"say": "c"}, {"forgets": 1}]));
+    assert_eq!(bench.turn(&session, &on).await, text("c"));
+    assert_eq!(bench.record.sessions().len(), 2);
+    assert_eq!(bench.turn(&session, "echo d").await, text("d"));
+    bench.turn(&session, "die").await.unwrap_err();
+    assert_eq!(
+        session.relocate(placed(&bench.at("beside"))).await,
+        Ok(true)
+    );
+    assert_eq!(bench.turn(&session, "echo e").await, text("e"));
+    let kept = bench.record.sessions();
+    let parents: Vec<_> = kept.iter().map(|one| one.parent.as_str()).collect();
+    assert_eq!(parents, ["", "", "", &kept[2].ident]);
+    let named: std::collections::BTreeSet<_> = kept.iter().map(|one| &one.ident).collect();
+    assert_eq!(named.len(), 4);
 }
 
 /// REQ-HRNDRV-017: a fork goes on from the conversation as it stands, and only of its own agent.
@@ -79,12 +120,16 @@ async fn req_hrndrv_017_a_conversation_is_forked() {
     let refused = other.open(forks(&session)).await.err().unwrap();
     let mine = "a session is forked only by the agent it is a session of";
     assert_eq!(refused.message, mine);
-    // Past the process it was had in, a fork goes on from what was kept.
+    // Past the process it was had in, a fork is of the session that goes on with it in another.
     assert!(bench.turn(&session, "die").await.is_err());
     let fork = agent.open(forks(&session)).await.unwrap();
-    let opened = bench.asked("double", "session.open").pop().unwrap();
-    assert_eq!(opened["carry_on"]["id"], session.id().unwrap());
-    assert_eq!(opened.get("fork_of"), None);
+    let opened = bench.asked("double", "session.open");
+    let [.., again, last] = &opened[..] else {
+        panic!("{opened:?}");
+    };
+    assert_eq!(again["carry_on"]["id"], session.id().unwrap());
+    assert_eq!(again["regain"], json!(true));
+    assert_eq!(last["fork_of"], again["session_id"]);
     session.close().await;
     assert_eq!(bench.turn(&fork, "echo c").await, text("c"));
     let refused = agent.open(forks(&session)).await.err().unwrap();
@@ -151,6 +196,58 @@ async fn req_hrndrv_017_a_fork_is_of_what_answered_last() {
     assert_eq!((own.get("fork_of"), own.get("carry_on")), (None, None));
 }
 
+/// REQ-HRNDRV-017, REQ-DAEMON-034: another agent like the one of a session that moved goes on
+/// from where that answered last, by its own fork while it is open and from what was kept once
+/// it has closed.
+#[tokio::test]
+async fn req_hrndrv_017_an_agent_like_one_that_moved_forks_where_it_answered() {
+    let here = "double/m:high";
+    let there = "other/n:low";
+    let mut roots = HashMap::new();
+    roots.insert(here, vec![take(here), take(there)]);
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.installs("other", |said| said);
+    let agent = bench.agent(here).await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let script = json!({"double": [failing("refused")], "other": [{"say": "there"}]});
+    assert_eq!(bench.turn(&session, &does(script)).await, text("there"));
+    assert!(session.forks());
+
+    for closed in [false, true] {
+        if closed {
+            session.close().await;
+        }
+        let copy = session.copies("beside");
+        let own = (copy.name(), copy.harness(), copy.model(), copy.effort());
+        assert_eq!(own, ("beside", "double", "m", "high"));
+        let fork = Opening {
+            fork_of: Some(session.clone()),
+            ..bench.opening()
+        };
+        let fork = copy.open(fork).await.unwrap();
+        let opened = bench.asked("other", "session.open");
+        let (first, last) = (&opened[0], opened.last().unwrap());
+        assert_eq!(opened.len(), 2 + usize::from(closed));
+        assert_eq!(last["agent"]["model"], "n");
+        assert_eq!(last["agent"]["effort"], "low");
+        if closed {
+            assert_eq!(last.get("fork_of"), None);
+            assert_eq!(last["carry_on"]["harness"], "other");
+            assert_eq!(last["carry_on"]["id"], session.id().unwrap());
+        } else {
+            assert_eq!(last["fork_of"], first["session_id"]);
+        }
+        let had = bench.prompts("double").len();
+        assert_eq!(bench.turn(&fork, "echo a").await, text("a"));
+        assert_eq!(bench.prompts("double").len(), had);
+        assert_eq!(bench.turn(&fork, "echo b").await, text("b"));
+        assert_eq!(bench.prompts("double").len(), had + 1);
+    }
+}
+
 /// REQ-HRNDRV-017, REQ-HRNDRV-018: a conversation kept is gone on with, and written down again
 /// only as something new.
 #[tokio::test]
@@ -207,7 +304,10 @@ async fn req_hrndrv_025_a_session_is_moved() {
     assert_eq!(session.relocate(placed(&bench.at("work"))).await, Ok(false));
     assert!(bench.asked("double", "session.move").is_empty());
 
-    assert_eq!(session.relocate(placed("/elsewhere")).await, Ok(true));
+    assert_eq!(
+        session.relocate(placed(&bench.at("beside"))).await,
+        Ok(true)
+    );
     assert_eq!(session.id(), None);
     assert_eq!(bench.turn(&session, "echo b").await, text("b"));
     let line = bench.record.sessions().pop().unwrap();
@@ -215,9 +315,15 @@ async fn req_hrndrv_025_a_session_is_moved() {
     assert_eq!(line.parent, was);
     assert_ne!(line.ident, was);
 
-    let refused = session.relocate(placed("/nowhere")).await.unwrap_err();
+    let refused = session
+        .relocate(placed(&bench.at("nowhere")))
+        .await
+        .unwrap_err();
     assert_eq!(refused.kind, "UnsupportedOperation");
-    assert_eq!(session.relocate(placed("/elsewhere")).await, Ok(false));
+    assert_eq!(
+        session.relocate(placed(&bench.at("beside"))).await,
+        Ok(false)
+    );
 }
 
 /// What a conversation is opened with, as its harness driver is told.
@@ -275,7 +381,10 @@ async fn an_agent_closes_its_sessions() {
     for refused in [
         session.steer("a", true).await,
         session.interject("a").await,
-        session.relocate(placed("/elsewhere")).await.map(drop),
+        session
+            .relocate(placed(&bench.at("beside")))
+            .await
+            .map(drop),
     ] {
         assert_eq!(refused.unwrap_err().message, "the session is closed");
     }

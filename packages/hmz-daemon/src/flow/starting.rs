@@ -118,8 +118,8 @@ impl Flowing {
             })
         });
         let used = launch.envs.iter().map(|(role, given)| {
-            let opened = up.envs.iter().find(|one| one.0 == *role);
-            let used = opened.map_or_else(|| given.clone(), |one| one.1.spelled());
+            let opened = up.used.iter().find(|one| one.0 == *role);
+            let used = opened.map_or(given, |one| &one.1);
             format!("{role}={used}")
         });
         let envs = launch.envs.iter();
@@ -208,6 +208,7 @@ impl Flowing {
             Some((role.clone(), given))
         });
         let agents = agents.collect();
+        let mut roots = Vec::new();
         let envs = up.envs.iter().filter_map(|(role, driver)| {
             let declared = launch.spec.envs.iter().find(|one| one.name == *role)?;
             let place = Place::new(epic.number(), driver.clone());
@@ -217,16 +218,12 @@ impl Flowing {
                 granted: Arc::new(mixins::declared(&declared.capabilities)),
                 role: role.clone(),
             };
-            epic.lists(&view, true);
             lock(&epic.held).hands(role, driver);
-            Some((role.clone(), epic.hands_env(&view, &root).env))
+            let env = epic.hands_env(&view, &root).env;
+            roots.push((view, true));
+            Some((role.clone(), env))
         });
         let envs: Members<_> = envs.collect();
-        let here = View {
-            role: "workspace".to_owned(),
-            ..epic.here()
-        };
-        epic.lists(&here, false);
         let pools = launch.spec.pools.iter().filter_map(|declared| {
             let given = launch.envs.iter().find(|one| one.0 == declared.name)?;
             let mut on = vec![given.1.clone()];
@@ -249,6 +246,7 @@ impl Flowing {
         });
         // Named from the start, which the flow's own call is a while after: what is refused of a
         // role is refused there.
+        let mut here = None;
         let left = launch.spec.envs.iter();
         for role in left.filter(|one| one.local && envs.get(&one.name).is_none()) {
             let placed = epic.places(epic.canonical(), role, None, flow_env.as_ref());
@@ -256,8 +254,15 @@ impl Flowing {
                 && Arc::ptr_eq(&view.place, &up.workspace)
             {
                 lock(&epic.held).hands(&role.name, &view.place.driver);
+                here.get_or_insert((view, true));
             }
         }
+        roots.push(here.unwrap_or_else(|| {
+            let mut view = epic.here();
+            "workspace".clone_into(&mut view.role);
+            (view, false)
+        }));
+        epic.lists(&roots);
         let default = flow_env.clone().unwrap_or_else(|| epic.here()).bare();
         FlowRunParams {
             at,

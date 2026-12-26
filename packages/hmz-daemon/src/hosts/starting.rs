@@ -22,7 +22,7 @@ use tokio::time::{Instant, timeout_at};
 use super::{Hosted, Hosts, Left, REDIALLING};
 use crate::epic::{self, under};
 use crate::lifecycle::logs;
-use crate::places::ensure_private_dir;
+use crate::places::{atomic_write, ensure_private_dir, temporary};
 use crate::plugins;
 use crate::rpc::RpcError;
 use crate::session::lock;
@@ -35,7 +35,7 @@ const BACKING: Duration = Duration::from_secs(15);
 const RETRYING: Duration = Duration::from_secs(1);
 const RETRIED: Duration = Duration::from_secs(60);
 /// How many times what lasts is tried again, for about a quarter of an hour: the next daemon
-/// tries it anew.
+/// tries it anew where it is of the runner's own.
 const RETRIES: u32 = 20;
 /// How long a runner that let its record go is given to be gone itself.
 const EXITING: Duration = Duration::from_secs(1);
@@ -176,8 +176,9 @@ pub fn signal(pid: i32, how: i32) {
 impl Hosts {
     /// Starts the runner of a host apart from this daemon, and waits for it to dial in.
     ///
-    /// One already running there dials by itself, and is waited for as it is; one still on its
-    /// way out is waited out, and another started after it, with `env` beside this one's own.
+    /// One already running there dials by itself: it is waited for as it is, or is the answer where
+    /// it has. One still on its way out is waited out, and another started after it, with `env`
+    /// beside this one's own.
     pub(super) async fn starts(
         self: &Arc<Self>,
         workspace: &str,
@@ -186,7 +187,15 @@ impl Hosts {
     ) -> anyhow::Result<Arc<Hosted>> {
         let record = self.places.host_record(workspace, slot);
         let (sends, mut waiting) = oneshot::channel();
-        lock(&self.state).waiting.insert(record.clone(), sends);
+        {
+            let mut state = lock(&self.state);
+            // One that dialled since this was asked for was handed to nobody, and dials no more.
+            let held = state.find(workspace, slot);
+            if let Some(held) = held.filter(|one| !one.peer.is_closed()) {
+                return Ok(held.clone());
+            }
+            state.waiting.insert(record.clone(), sends);
+        }
         let until = Instant::now() + PATIENCE + BACKING;
         let mut started = false;
         let said = loop {
@@ -246,7 +255,8 @@ impl Hosts {
         // Found once, here: a runner started for a chat need not look for it again. Where there is
         // none, whatever needs one says so.
         let python = tokio::task::spawn_blocking(plugins::python).await?;
-        let mut command = Command::new(std::env::current_exe()?);
+        let mut command = myself()?;
+        command.env("TMPDIR", temporary());
         if let Ok(python) = python {
             command.env("HMZ_PYTHON", python.program);
         }
@@ -367,7 +377,7 @@ impl Hosts {
         if !record.exists() {
             return Ok(true);
         }
-        let said = recorded(record);
+        let mut said = recorded(record);
         let well = said["state"] == "ended" && said["status"] == json!(0);
         let whose = (
             record.to_owned(),
@@ -378,8 +388,17 @@ impl Hosts {
         let first = lock(&self.state).settled.insert(whose.clone());
         if let Some(left) = left_by(&said).filter(|_| first && !well) {
             let pid = left.pid.and_then(|pid| i32::try_from(pid).ok());
-            if let Some(pid) = pid.filter(|_| !before_boot(&said["started"])) {
+            let killed = said["group_killed"] == json!(true) || before_boot(&said["started"]);
+            if let Some(pid) = pid.filter(|_| !killed) {
                 kills_left(pid).await;
+                // Before anything else is waited for: this daemon may be gone the next moment, and
+                // by the time of another the number may be any program's.
+                said["group_killed"] = json!(true);
+                if let Err(why) = atomic_write(record, format!("{said}\n").as_bytes(), 0o600) {
+                    logs(format_args!(
+                        "the record of a dead runner does not say that its group was killed: {why:#}"
+                    ));
+                }
             }
             let aside = self.aside(&left);
             let aside = fs::rename(record, &aside).is_ok().then_some(aside);
@@ -410,7 +429,7 @@ impl Hosts {
         let why = match ended {
             Ok(()) => match owed.aside.as_deref().map_or(Ok(()), forgets) {
                 Ok(()) => return,
-                Err(why) => why.into(),
+                Err(why) => epic::Unsettled::Own(why).into(),
             },
             Err(why) => why,
         };
@@ -420,8 +439,16 @@ impl Hosts {
                 "the runs of the runner of {workspace} could not be settled: {why:#}"
             ));
         }
-        if why.downcast_ref().is_some_and(epic::lasting) {
+        let unsettled = why.downcast_ref::<epic::Unsettled>();
+        if unsettled.is_some_and(epic::Unsettled::lasts) {
             owed.lasted += 1;
+            // All that is known to be its own is ended.
+            if owed.lasted > RETRIES && matches!(unsettled, Some(epic::Unsettled::Unread(_))) {
+                let _ = owed.aside.as_deref().map(forgets);
+                return logs(format_args!(
+                    "one of {workspace} cannot be read, whoever left it as it is: {why:#}"
+                ));
+            }
             if owed.lasted > RETRIES {
                 return logs(format_args!(
                     "the runs of the runner of {workspace} are left to the next daemon: {why:#}"
@@ -494,6 +521,19 @@ impl Hosts {
             let _ = fs::remove_dir_all(at);
         }
     }
+}
+
+/// This program, to be started again. The path of one replaced or removed since it was started, as
+/// an upgrade does, names it no more; what runs is still to be had from `/proc`.
+fn myself() -> std::io::Result<Command> {
+    let said = std::env::current_exe()?;
+    let running = Path::new("/proc/self/exe");
+    if said.is_file() || !running.exists() {
+        return Ok(Command::new(said));
+    }
+    let mut command = Command::new(running);
+    command.arg0("hmz-daemon");
+    Ok(command)
 }
 
 /// Says that nothing can be told of a dead runner's record, or done with it.

@@ -21,6 +21,7 @@ use super::steps::Steps;
 use super::tree::Call;
 use super::worker::Worker;
 use super::workers::Workers;
+use crate::host::Board;
 use crate::lifecycle::logs;
 use crate::run::ending::ending;
 use crate::seam::Failure;
@@ -86,47 +87,14 @@ impl Flowing {
                 let said: FlowRunResult = reads(method::FLOW_RUN, said)?;
                 Ok(Outcome::Done(said.value))
             }
+            // What its flow makes of its calls being refused is no failure of its own.
+            Err(_) if self.forced.is_cancelled() => Ok(Outcome::Stopped),
             Err(why) => {
                 let why = answered(why);
                 if why.is_cancelled() {
                     return Ok(Outcome::Stopped);
                 }
                 Err(why)
-            }
-        }
-    }
-
-    /// Ends every call still going, and waits for what they made to be let go of and for their
-    /// turns, whose spending is not all known before.
-    async fn settles(&self) {
-        let epic = &self.epic;
-        let root = epic.root.get().expect("begun");
-        lock(&root.live).ended = true;
-        root.moved.notify_waiters();
-        epic.ending.cancel();
-        for call in epic.going() {
-            if epic.ended(&call) {
-                epic.closes_out(&call, false);
-                let me = epic.clone();
-                epic.reaps(async move { me.over(&call).await });
-            }
-        }
-        epic.changed();
-        let reaped = async {
-            loop {
-                let reaped = epic.reaped.notified();
-                tokio::pin!(reaped);
-                reaped.as_mut().enable();
-                if *lock(&epic.reaping) == 0 && *lock(&epic.turning) == 0 {
-                    return;
-                }
-                reaped.await;
-            }
-        };
-        tokio::select! {
-            () = reaped => {}
-            () = epic.parts.clock.sleep(REAP) => {
-                logs("cleaning up after a run took longer than 30 s");
             }
         }
     }
@@ -206,7 +174,15 @@ impl Flowing {
             let agents = epic.loaded.agents.iter().flat_map(|one| &one.1);
             join_all(agents.map(|one| one.close())).await;
             let brought = std::mem::take(&mut *lock(&epic.brought));
-            join_all(brought.iter().rev().map(|one| one.close())).await;
+            let brought = join_all(brought.iter().rev().map(|one| one.close()));
+            // One that ended as it was brought up may be closing what fell short still: what
+            // had begun has waited for all that already.
+            let fell_short = async {
+                if epic.root.get().is_none() {
+                    epic.are_reaped(|| true).await;
+                }
+            };
+            tokio::join!(brought, fell_short);
         };
         self.waits(closes, "closing what a run was given").await;
     }
@@ -298,7 +274,7 @@ impl Flowing {
         let mut ran = ran.unwrap_or_else(crashed);
         let has_begun = epic.root.get().is_some();
         if has_begun {
-            steps.takes(self.settles()).await;
+            steps.takes(epic.settles()).await;
         }
         if let Some(worker) = worker {
             steps.takes(worker.ends()).await;
@@ -454,6 +430,10 @@ impl Running for Flowing {
             .iter()
             .filter_map(|one| live(one))
             .collect()
+    }
+
+    fn board(&self) -> Option<Arc<Board>> {
+        None
     }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {

@@ -25,6 +25,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use hmz_wire::env::{Capability, Owner};
 use serde_json::Value;
+use tokio_util::sync::CancellationToken;
 
 use crate::places::Places;
 use crate::plugins::{Kind, find_plugin};
@@ -60,8 +61,13 @@ impl Environments {
         }
     }
 
-    /// The directory a spec names, absolute as its machine says it, and what is in it.
-    pub async fn listed(&self, spec: &str) -> Result<(String, Vec<Entry>), Failure> {
+    /// The directory a spec names, absolute as its machine says it, and what is in it, unless it is
+    /// `given_up` before.
+    pub async fn listed(
+        &self,
+        spec: &str,
+        given_up: &CancellationToken,
+    ) -> Result<(String, Vec<Entry>), Failure> {
         let (me, said) = (self.clone(), spec.to_owned());
         // Off the runtime's threads: it reads the settings and the packages there are.
         let opened = tokio::task::spawn_blocking(move || {
@@ -71,9 +77,17 @@ impl Environments {
         let env = opened
             .await
             .unwrap_or_else(|why| Err(error(why.to_string())))?;
-        let found = env.listed().await;
+        let found = tokio::select! {
+            found = env.listed() => found,
+            () = given_up.cancelled() => Err(error(format!("listing {spec} was given up"))),
+        };
         env.close().await;
         found
+    }
+
+    /// Whether no env driver was asked anything.
+    pub fn is_unused(&self) -> bool {
+        self.drivers.is_unused()
     }
 
     /// Ends the process of every env driver. The environments are closed before it.
@@ -209,7 +223,7 @@ impl Envs for Environments {
         &self,
         spec: &str,
         need: &Need,
-        moved: &(dyn Fn(String) + Send + Sync),
+        moved: &(dyn Fn(String, String) + Send + Sync),
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
         let (spec, mut onward) = spec::read(&self.places, &need.role, spec)?;
         if let Some(driver) = &need.driver {
@@ -222,7 +236,11 @@ impl Envs for Environments {
             match self.holds(&one, need).await {
                 Ok(env) => {
                     if !refused.is_empty() {
-                        moved(format!("{}; using {}", refused.join("; "), machine(&one)));
+                        let line = format!("{}; using {}", refused.join("; "), machine(&one));
+                        moved(
+                            line,
+                            driver::spelled(&one.driver, &one.provider, &one.workdir),
+                        );
                     }
                     return Ok(env);
                 }

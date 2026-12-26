@@ -21,7 +21,8 @@ fn shown(said: &str) -> String {
 /// The files a package may come as, by the end of their names.
 pub const ARCHIVES: [&str; 5] = [".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz"];
 
-/// The schemes git may fetch over.
+/// The schemes git fetches over. Nothing is fetched over two of them ([`host::protects`]), which a
+/// package may say it is published by.
 const GIT: [&str; 5] = ["https", "http", "ssh", "git", "file"];
 
 /// Where something is, as a `url` said it.
@@ -51,9 +52,14 @@ impl Source {
         Self::read(said, false)
     }
 
-    /// Reads a `url` that may be a path of this machine as well.
+    /// Reads a `url` something is fetched from, which may be a path of this machine as well.
     pub fn reached(said: &str) -> Result<Self, String> {
-        Self::read(said, true)
+        let source = Self::read(said, true)?;
+        if let Self::Git(one) = &source {
+            host::protects(&Split::of(&one.url).scheme)
+                .map_err(|why| format!("{}: {why}", shown(said.trim())))?;
+        }
+        Ok(source)
     }
 
     fn read(said: &str, local: bool) -> Result<Self, String> {
@@ -313,6 +319,42 @@ pub fn name_of(at: &Path) -> String {
         .into_owned()
 }
 
+/// Refuses a repository of skills that is named by any scheme but those a flow may be fetched by.
+/// `<user>@<host>:<path>` is of ssh, and a path is one of this machine.
+pub fn protects_skills(url: &str) -> Result<(), String> {
+    let is_named = |one: char| one.is_ascii_alphanumeric() || "+-.".contains(one);
+    let (scheme, rest) = url.split_at(url.find(|one| !is_named(one)).unwrap_or(url.len()));
+    // What is before `::` is a program git hands the rest to, which may be of any scheme.
+    let refused = match rest {
+        _ if rest.starts_with("::") => format!("{scheme}::"),
+        _ if rest.starts_with("://") => match scheme.to_ascii_lowercase() {
+            scheme if ["https", "ssh", "file"].contains(&scheme.as_str()) => return Ok(()),
+            scheme => scheme,
+        },
+        _ => return Ok(()),
+    };
+    Err(format!("{}: {}", shown(url), unprotected(&refused)))
+}
+
+/// Why nothing is fetched by a scheme.
+pub fn unprotected(scheme: &str) -> String {
+    format!("{scheme} is refused, as nothing protects it on the way: https, ssh or file")
+}
+
+/// The host a repository is asked of, as git reads its URL, in small letters: "" for a path, and
+/// where another reading of the URL could come to another host.
+pub fn host_of(url: &str) -> String {
+    let split = Split::of(url);
+    let said = match url.split_once(':') {
+        _ if split.path.starts_with('/') && !split.netloc.is_empty() => split.netloc.as_str(),
+        // `<user>@<host>:<path>`: a path whose first `:` is after a `/` is one of this machine.
+        Some((said, _)) if !url.contains("://") && !said.contains('/') => said,
+        _ => "",
+    };
+    let host = said.split_once('@').map_or(said, |(_, host)| host);
+    host.split(':').next().unwrap_or("").to_ascii_lowercase()
+}
+
 /// A path as a `file://` URL writes it.
 fn escaped(at: &Path) -> String {
     const KEPT: &AsciiSet = &NON_ALPHANUMERIC
@@ -446,6 +488,23 @@ mod tests {
     #[test]
     fn an_option_of_git_is_no_ref() {
         Source::reached("git+https://h/r@-f").unwrap_err();
+    }
+
+    /// REQ-DAEMON-047: nothing is fetched over a connection that protects nothing, though a package
+    /// may say it is published there.
+    #[test]
+    fn what_nothing_protects_is_not_reached() {
+        for (scheme, read) in [("http", "http"), ("GIT", "git")] {
+            let url = format!(" git+{scheme}://u:p@h.test/r@v1#x ");
+            assert_eq!(
+                Source::reached(&url).unwrap_err(),
+                format!(
+                    "'git+{scheme}://***@h.test/r@v1#x': git+{read} is refused, as nothing \
+                     protects it on the way: git+https, git+ssh or git+file"
+                )
+            );
+            assert_eq!(Source::published(&url).unwrap().tail(), "x");
+        }
     }
 
     #[test]

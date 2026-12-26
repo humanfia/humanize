@@ -2,6 +2,7 @@
 //! the same of it, through [`check`].
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use hmz_wire::flow::FlowSpec;
@@ -19,7 +20,9 @@ use super::roles::{Agents, Binding, labelled, openable, refused};
 use super::routes::Routes;
 use super::setting::{Settings, Strict, backup};
 use super::specs::EnvSpec;
+use super::waking::beside;
 use crate::flow::Ready;
+use crate::flow_names::refs::unprotected;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::flow::{Admitted, Found, Launch};
@@ -86,6 +89,16 @@ fn object(said: Option<&Value>) -> Map<String, Value> {
     said.and_then(Value::as_object).cloned().unwrap_or_default()
 }
 
+/// How a flow is asked what it declares.
+#[derive(Clone, Copy)]
+enum Asks<'a> {
+    /// In the worker its epic runs in, where that is in the workspace.
+    Stays,
+    Afresh,
+    /// As it said when it was checked last, where nothing seen has changed since, which sets this.
+    Again(&'a AtomicBool),
+}
+
 /// A flow that cannot be found, loaded or called so, as a start is refused.
 fn turned_down(why: Failure) -> Failure {
     match why.code {
@@ -101,7 +114,7 @@ impl Admission {
         workspace: &Path,
         said: Map<String, Value>,
     ) -> Result<Self, Failure> {
-        Self::admits(grounds, workspace, said, false).await
+        Self::admits(grounds, workspace, said, Asks::Afresh).await
     }
 
     /// The same, of an epic that starts here: it runs in the worker its flow was asked in, where
@@ -111,14 +124,14 @@ impl Admission {
         workspace: &Path,
         said: Map<String, Value>,
     ) -> Result<Self, Failure> {
-        Self::admits(grounds, workspace, said, true).await
+        Self::admits(grounds, workspace, said, Asks::Stays).await
     }
 
     async fn admits(
         grounds: Grounds,
         workspace: &Path,
         said: Map<String, Value>,
-        starts: bool,
+        asks: Asks<'_>,
     ) -> Result<Self, Failure> {
         let named = said
             .get("flow")
@@ -129,10 +142,16 @@ impl Admission {
         let found = found.map_err(turned_down)?;
         let params = object(said.get("params"));
         let declares = &grounds.declares;
-        let asked = if starts {
-            declares.stays(&found, params).await
-        } else {
-            declares.both(&found, params).await.map(|both| (both, None))
+        let asked = match asks {
+            Asks::Stays => declares.stays(&found, params).await,
+            Asks::Afresh => declares.both(&found, params).await.map(|both| (both, None)),
+            Asks::Again(told) => match declares.told(&found, &params).await {
+                Some(both) => {
+                    told.store(true, Ordering::Relaxed);
+                    Ok((both, None))
+                }
+                None => declares.both(&found, params).await.map(|both| (both, None)),
+            },
         };
         let ((spec, params), ready) = asked.map_err(turned_down)?;
         let settings = Settings::read(&grounds.places);
@@ -533,12 +552,25 @@ pub async fn check(
 ) -> Result<(Map<String, Value>, Admission), RpcError> {
     let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
     if flow.starts_with("git+") {
-        return Err(RpcError::bad_request(format!(
-            "{flow} is fetched from another machine; check it once fetched."
-        )));
+        let why = unprotected(flow).unwrap_or_else(|| {
+            format!("{flow} is fetched from another machine; check it once fetched.")
+        });
+        return Err(RpcError::bad_request(why));
     }
-    let admission = Admission::new(grounds.clone(), workspace, said.clone()).await;
-    let admission = admission.map_err(checked)?;
-    let answer = admission.check().await.map_err(checked)?;
-    Ok((answer, admission))
+    let once = async |asks: Asks<'_>| {
+        let admission = Admission::admits(grounds.clone(), workspace, said.clone(), asks).await?;
+        Ok((admission.check().await?, admission))
+    };
+    let told = AtomicBool::new(false);
+    let admits = async {
+        let first = once(Asks::Again(&told)).await;
+        // It may declare otherwise by now for what changed where nobody looks.
+        if first.is_err() && told.load(Ordering::Relaxed) {
+            return once(Asks::Afresh).await;
+        }
+        first
+    };
+    beside(admits, grounds.wakes(said, true))
+        .await
+        .map_err(checked)
 }

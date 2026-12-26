@@ -1,14 +1,17 @@
 //! Where each harness logs its sessions, as its own driver says.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use hmz_wire::harness::Profile;
+use hmz_wire::harness::{DriverInfo, Profile};
 use tokio::runtime::Handle;
 
 use crate::places::Places;
 use crate::plugins::drivers::Drivers;
 use crate::plugins::{Kind, found};
 use crate::store::epics::{Harness, Harnesses};
+
+type Said = Result<Arc<DriverInfo>, String>;
 
 /// The harnesses installed, each asked of its driver once, and again once that is another.
 pub struct Backends {
@@ -29,22 +32,49 @@ impl Backends {
     }
 }
 
-impl Harnesses for Backends {
-    fn named(&self, name: &str) -> Result<Option<Harness>, String> {
+impl Backends {
+    /// What the driver of a harness says it is now, and what each package of its id last said here
+    /// while it was usable, the nearest first; None where there is no harness of the name.
+    fn asked(&self, name: &str) -> Option<(Said, Vec<Arc<DriverInfo>>)> {
         let (found, python) = found(&self.places, Kind::Harness);
-        let said = self.runtime.block_on(async {
+        let nearest = found.find(name)?;
+        let now = self.runtime.block_on(async {
             let driven = self.drivers.driven(&self.places, &found, name, &python);
             let (driver, said) = driven.await?;
             let said = match said {
-                Ok(said) => self.drivers.as_it_is(&driver.plugin, said).await,
+                Ok(said) => said,
                 Err(why) => return Some(Err(why.to_string())),
             };
-            Some(said.map_err(|why| why.message))
-        });
-        let Some(info) = said.transpose()? else {
+            // One edited into what does not load still logs where it did.
+            let now = self.drivers.as_it_is(&driver.plugin, said.clone()).await;
+            Some(Ok(now.unwrap_or(said)))
+        })?;
+        let all = std::iter::once(nearest).chain(found.behind(nearest));
+        Some((now, all.filter_map(|one| self.drivers.kept(one)).collect()))
+    }
+}
+
+impl Harnesses for Backends {
+    fn named(&self, name: &str) -> Result<Option<Harness>, String> {
+        let Some((now, kept)) = self.asked(name) else {
             return Ok(None);
         };
+        // One that cannot be used any more, or not once this process ends, is what it was.
+        let info = now.or_else(|why| kept.into_iter().next().ok_or(why))?;
         Ok(Some(logging(info.profile.clone())))
+    }
+
+    fn been(&self, name: &str) -> Vec<Harness> {
+        let (now, kept) = self.asked(name).unzip();
+        let all = now.and_then(Result::ok).into_iter();
+        let all = all.chain(kept.into_iter().flatten());
+        let mut been: Vec<Harness> = Vec::new();
+        for one in all.map(|info| logging(info.profile.clone())) {
+            if !been.contains(&one) {
+                been.push(one);
+            }
+        }
+        been
     }
 }
 

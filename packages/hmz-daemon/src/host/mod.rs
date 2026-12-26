@@ -16,6 +16,7 @@ mod chats;
 #[cfg(test)]
 mod closing;
 mod desk;
+mod holds;
 mod lines;
 mod questions;
 mod runs;
@@ -42,6 +43,7 @@ use asides::Asides;
 pub use board::{Board, Whose};
 use bus::Frontend;
 pub use bus::{Heard, Since};
+use holds::Holds;
 use lines::{Given, Line};
 use questions::{Mounted, Question};
 use runs::Run;
@@ -204,6 +206,7 @@ struct State {
     folding: Vec<lines::Waiting>,
 
     asides: Asides,
+    holds: Holds,
 
     /// Since when a chat has been between turns with nobody attached.
     alone: Option<Instant>,
@@ -260,6 +263,7 @@ impl Host {
             handed: false,
             folding: Vec::new(),
             asides: Asides::default(),
+            holds: Holds::default(),
             alone: None,
             folded: false,
             closed: false,
@@ -316,6 +320,11 @@ impl Host {
         let state = lock(&self.state);
         let shown = state.current.or(state.stopping).or(state.last)?;
         state.held.get(&shown)?.driven.running().at()
+    }
+
+    /// Moves on when [`Host::record`] may be another, and at whatever else a wait may be on.
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        lock(&self.state).spoke.subscribe()
     }
 
     /// Does what one frontend asked, and answers it.
@@ -405,11 +414,11 @@ impl Host {
                 state.closed = true;
                 state.wakes();
             }
-            state.asides.lets_go(None);
+            let sides = state.asides.ends();
             let until = *state
                 .letting_go
                 .get_or_insert_with(|| Instant::now() + LETTING_GO);
-            (runs, until, state.asides.closed())
+            (runs, until, sides)
         };
         for one in runs {
             one.force();

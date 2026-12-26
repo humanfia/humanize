@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import itertools
+import os
 import re
 import socket
 import subprocess
@@ -32,7 +33,8 @@ _KINDS = (
     ("uuid", r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
     ("secret", r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}"),
     ("hex", r"(?<![0-9A-Za-z])(?=[a-f]*[0-9])[0-9a-f]{8,64}(?![0-9A-Za-z])"),
-    ("lasting", r"PT\d+(?:\.\d+)?S"),
+    # A budget of whole minutes, which somebody set, says no seconds and stays as it is.
+    ("lasting", r"PT(?:\d+H)?(?:\d+M)?\d+(?:\.\d+)?S"),
 )
 #: How long something worked, as a list of chats or runs says it.
 _WORKED = re.compile(r"\d+[dhms](?: ?\d+[dhms])*")
@@ -98,6 +100,9 @@ class _Settles:
         runs_on = PYTHON if on.side == "rust" else ORACLE / ".venv/bin/python"
         self._version = _version(runs_on)
         self._own.append((str(REPO), "<repo>"))
+        here = os.uname()
+        machine = f"{here.sysname}-{here.release}-{here.machine}"
+        self._own.append((machine, "<machine>"))
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
             *(("agent", one) for one in names),
@@ -199,6 +204,7 @@ def settled(said: dict[str, Any], on: Side) -> Any:
                 names.append(one["agent"])
             if one.get("type") == "started":
                 names += [name for name in one["names"].values() if name not in names]
+    names += [name for name in on.named if name not in names]
     settles = _Settles(on, names, attempts, handles)
     # The calls first: what is first named by an answer is numbered there.
     return {key: settles.value(said[key]) for key in ("calls", "told", "files")}

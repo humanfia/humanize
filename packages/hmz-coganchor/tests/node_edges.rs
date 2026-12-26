@@ -1,7 +1,7 @@
 //! Nodes joined by edges, driven by a controller written here: in-process nodes, each on a
 //! control channel of its own, with stand-ins for TLS-PSK and the p2p carrier that keep their
 //! shape (identity lookup, client and server sides, offer and answer signals) without their
-//! cryptography.
+//! cryptography; but for what holds an edge to its secret, which is by the real TLS-PSK.
 
 use std::collections::HashMap;
 use std::io;
@@ -166,6 +166,9 @@ struct Mesh {
     seen: Vec<Heard>,
     /// What each cog node established, by node.
     cogs: Vec<Option<mpsc::UnboundedReceiver<Delivered>>>,
+    psk: Arc<dyn Psk>,
+    /// How many edges an anchor was handed to serve.
+    served: Arc<AtomicU64>,
 }
 
 fn plain(kind: Role) -> Start {
@@ -188,6 +191,8 @@ impl Mesh {
             heard_tx,
             seen: Vec::new(),
             cogs: Vec::new(),
+            psk: Arc::new(FakePsk),
+            served: Arc::default(),
         }
     }
 
@@ -232,11 +237,17 @@ impl Mesh {
                 let _ = cogs_tx.send(edge);
                 watching
             }),
-            _ => Arc::new(echo),
+            _ => {
+                let served = self.served.clone();
+                Arc::new(move |edge| {
+                    served.fetch_add(1, Ordering::SeqCst);
+                    echo(edge)
+                })
+            }
         };
         self.cogs.push((start.kind == Role::Cog).then_some(cogs_rx));
         let wiring = Wiring {
-            psk: Arc::new(FakePsk),
+            psk: self.psk.clone(),
             p2p: Some(Arc::new(FakeP2p)),
             deliver,
         };
@@ -596,6 +607,137 @@ async fn a_p2p_edge_signalled_through_the_controller() {
         .unwrap();
     ends(&mut carrier).await;
     assert!(carrier.write_all(b"x").await.is_err());
+}
+
+/// coganchor(1), ENVIRONMENT: the TLS secrets of a connection between machines are appended to the
+/// file SSLKEYLOGFILE names, those of both its ends.
+#[test]
+fn the_secrets_of_an_edge_are_appended_where_sslkeylogfile_says() {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = dir.path().join("keys");
+    std::fs::write(&kept, "# mine\n").unwrap();
+    // In a process of its own, whose environment is nobody else's.
+    let ran = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "req_coganchor_004_an_edge_is_opened_by_its_secret_under_tls_1_3_alone",
+        ])
+        .env("SSLKEYLOGFILE", &kept)
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&ran.stdout);
+    assert!(ran.status.success() && out.contains("1 passed"), "{out}");
+
+    let said = std::fs::read_to_string(&kept).unwrap();
+    let mut lines = said.lines();
+    assert_eq!(lines.next(), Some("# mine"));
+    let mut of = std::collections::BTreeMap::<(&str, &str), Vec<&str>>::new();
+    for line in lines {
+        let [what, session, secret] = line.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("{line}");
+        };
+        assert!(
+            session.len() == 64 && hex::decode(session).is_ok(),
+            "{line}"
+        );
+        of.entry((what, session)).or_default().push(secret);
+    }
+    let both = |what: &str| {
+        of.iter()
+            .any(|(at, all)| at.0 == what && all.len() == 2 && all[0] == all[1])
+    };
+    for what in ["CLIENT_TRAFFIC_SECRET_0", "SERVER_TRAFFIC_SECRET_0"] {
+        assert!(both(what), "{what}: {said}");
+    }
+}
+
+/// REQ-COGANCHOR-004: whoever has not the secret the controller gave both ends of an edge gets no
+/// session on it, whichever carrier it comes by, and the anchor serves nothing for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn req_coganchor_004_an_edge_is_opened_by_its_secret_under_tls_1_3_alone() {
+    use coganchor::net::{Secret, psk};
+    let (secret, other) = (Secret::generate(), Secret::generate());
+    let mut mesh = Mesh::new();
+    mesh.psk = coganchor::node::wiring::psk();
+    let secrets = |bad: &Secret| {
+        json!({"e": secret.text(), "p": secret.text(), "bad": bad.text(), "hop-x": other.text(),
+            "hop-y": other.text(), "via": bad.text()})
+    };
+    let anchor = mesh.node(Role::Anchor, secrets(&secret)).await;
+    let cog = mesh.node(Role::Cog, secrets(&other)).await;
+    let listened = mesh.nodes[anchor]
+        .call("link.listen", json!({"edge": "e", "side": "server"}))
+        .await
+        .unwrap();
+    let at = listened["tcp"][0].as_str().unwrap().to_owned();
+
+    let stranger = TcpStream::connect(&at).await.unwrap();
+    let refused = psk::dial(stranger, &other).await.unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
+    // Nor is one served that speaks what an edge carries without any TLS.
+    let mut bare = TcpStream::connect(&at).await.unwrap();
+    bare.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+        .await
+        .unwrap();
+    let mut said = Vec::new();
+    let _ = timeout(WAIT, bare.read_to_end(&mut said)).await.unwrap();
+    // A TLS alert at most: a record of kind 21.
+    assert!(said.is_empty() || said[0] == 21, "{said:?}");
+
+    // Signalled, and through a relay: the ends hold secrets that differ.
+    let refuses = |said: Result<Value, Value>| assert_eq!(said.unwrap_err()["code"], 503);
+    mesh.route("bad", cog, anchor);
+    let listens = json!({"edge": "bad", "side": "server", "p2p": true, "tcp": false});
+    mesh.nodes[anchor]
+        .call("link.listen", listens)
+        .await
+        .unwrap();
+    let dials = json!({"edge": "bad", "side": "client", "p2p": true});
+    refuses(mesh.nodes[cog].call("link.dial", dials).await);
+    let relay = mesh.node(Role::Relay, secrets(&secret)).await;
+    for (node, hop) in [(cog, "hop-x"), (anchor, "hop-y")] {
+        let listens = json!({"edge": hop, "side": "server"});
+        let tcp = mesh.nodes[relay]
+            .call("link.listen", listens)
+            .await
+            .unwrap()["tcp"]
+            .clone();
+        let dials = json!({"edge": hop, "side": "client", "tcp": tcp, "hop": true});
+        mesh.nodes[node].call("link.dial", dials).await.unwrap();
+        mesh.status(relay, hop, "up").await;
+    }
+    let splices = json!({"edge_a": "hop-x", "edge_b": "hop-y"});
+    mesh.nodes[relay]
+        .call("link.splice", splices)
+        .await
+        .unwrap();
+    let (left, right) = tokio::join!(
+        mesh.nodes[cog].call(
+            "link.dial",
+            json!({"edge": "via", "side": "client", "via": "hop-x"})
+        ),
+        mesh.nodes[anchor].call(
+            "link.dial",
+            json!({"edge": "via", "side": "server", "via": "hop-y"})
+        ),
+    );
+    refuses(left);
+    refuses(right);
+    assert!(mesh.cogs[cog].as_mut().unwrap().try_recv().is_err());
+    assert_eq!(mesh.served.load(Ordering::SeqCst), 0);
+
+    // With the secret it is TLS 1.3, and the anchor serves it.
+    let tcp = TcpStream::connect(&at).await.unwrap();
+    let mut session = psk::dial(tcp, &secret).await.unwrap();
+    assert_eq!(session.ssl().version_str(), "TLSv1.3");
+    session.write_all(b"hello").await.unwrap();
+    let mut back = [0u8; 5];
+    timeout(WAIT, session.read_exact(&mut back))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&back, b"hello");
+    assert_eq!(mesh.served.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

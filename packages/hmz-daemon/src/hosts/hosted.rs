@@ -169,6 +169,17 @@ impl Hosted {
         )
     }
 
+    /// Tells the host of a start that is still checked here, for it to check meanwhile. Dropped, it
+    /// lets go of what it started for that.
+    pub async fn readies(&self, client: &str, said: &Map<String, Value>) {
+        if !self.older {
+            // One that knows no such call checks it as it starts.
+            let _ = self
+                .call("ready", json!({"client": client, "said": said}))
+                .await;
+        }
+    }
+
     /// Asks the chat held there what `chat.*` asks.
     pub async fn chat(&self, said: Value) -> Result<Value, RpcError> {
         if said["do"] == "start" {
@@ -187,13 +198,11 @@ impl Hosted {
         if !self.older {
             return Ok(());
         }
-        let mut stop = format!("hmz host stop -w {}", quoted(&self.workspace));
+        let mut stop = format!("hmz run quit -w {}", quoted(&self.workspace));
         if !self.slot.is_empty() {
             stop.push_str(&format!(" --slot {}", quoted(&self.slot)));
         }
-        let machine = nix::unistd::gethostname().unwrap_or_default();
-        let machine = machine.to_string_lossy();
-        let machine = machine.split('.').next().unwrap_or("");
+        let machine = crate::places::machine_name();
         Err(RpcError::conflict(format!(
             "The host (pid {}) runs an earlier release of hmz, so once its runs end, run \
              `{stop}` on the daemon's machine ({machine}) and retry.",
@@ -341,7 +350,7 @@ fn quoted(word: &str) -> String {
 }
 
 /// What a host answered without its `ok`; refused with the code and data it says, 409 without.
-fn accepted(answer: Value) -> Result<Value, RpcError> {
+pub(super) fn accepted(answer: Value) -> Result<Value, RpcError> {
     let Value::Object(mut answer) = answer else {
         return Err(RpcError::conflict("no answer"));
     };

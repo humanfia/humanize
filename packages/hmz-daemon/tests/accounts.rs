@@ -4,6 +4,7 @@ mod common;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -137,11 +138,31 @@ fn an_account_is_kept_for_every_later_daemon() {
     assert_eq!(home.written("one", "work"), whole);
 
     home.restarts();
-    let again = home.client().does("accounts.list", json!({}));
+    let mut client = home.client();
+    let again = client.does("accounts.list", json!({}));
     assert_eq!(
         account(&again, "one", "work"),
         account(&listed, "one", "work")
     );
+
+    // And a turn is had as it.
+    let workspace = json!({"workspace": home.env.workspace});
+    let mut given = workspace.clone();
+    (given["agent"], given["task"]) = (json!("one@work/m"), json!("go"));
+    client.does("chat.start", given);
+    let until = Instant::now() + Duration::from_secs(30);
+    let opened = loop {
+        if let Some(one) = home.one.asked("session.open").first() {
+            break one.clone();
+        }
+        assert!(Instant::now() < until, "no session was opened");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    client.call("hosts.stop", workspace);
+    let as_whom = &opened["agent"]["account"];
+    assert_eq!(as_whom["name"], "work", "{opened}");
+    assert_eq!(as_whom["env"]["OPENAI_API_KEY"], KEY);
+    assert_eq!(as_whom["directory"], json!(at));
 }
 
 /// `accounts.list`: the machine's own last of each CLI that has others, and how each is made.
@@ -245,6 +266,59 @@ fn what_makes_no_account_is_refused() {
         refused(&mut client, "accounts.create", asked, 400, why);
     }
     assert!(!home.env.data.join("hmz/providers").exists());
+}
+
+/// REQ-DAEMON-040: a name that is no plain name of a directory is refused, by a sign-in too, before
+/// anything of it is written; and one that is is taken.
+#[test]
+fn a_name_no_account_may_have_is_refused() {
+    let home = Home::new();
+    let mut client = home.client();
+    for name in ["..", ".hidden", "a b", "-x", "a/b", "a\n"] {
+        let asked = json!({"cli": "one", "name": name, "way": "env", "answers": {"A": "b"}});
+        let login = json!({"cli": "one", "name": name, "way": "sign-in"});
+        for (method, asked) in [("accounts.create", asked), ("accounts.login", login)] {
+            let said = client.call(method, asked);
+            assert_eq!(said["error"]["code"], 400, "{method} {name:?}: {said}");
+            let why = said["error"]["message"].as_str().unwrap();
+            assert!(why.contains(" is not a valid account name: "), "{why}");
+        }
+    }
+    assert!(!home.env.data.join("hmz/providers").exists());
+    for name in ["a.b-c_1", "9"] {
+        account(&makes(&mut client, name), "one", name);
+    }
+    let login = json!({"cli": "one", "name": "8.z", "way": "sign-in"});
+    client.does("accounts.login", login);
+    account(&client.does("accounts.list", json!({})), "one", "8.z");
+}
+
+/// REQ-DAEMON-040: one of variables of somebody's own keeps those it had when another is given, and
+/// so does one whose file says no way.
+#[test]
+fn an_account_of_any_variables_keeps_those_it_had() {
+    let home = Home::new();
+    let mut client = home.client();
+    let had = json!({"OPENAI_API_BASE": "1", "OPENAI_API_KEY": "2"});
+    let asked = json!({"cli": "one", "name": "own", "way": "env", "answers": had});
+    client.does("accounts.create", asked);
+    let at = home.kept("one", "bare");
+    std::fs::create_dir(&at).unwrap();
+    let bare = json!({"cli": "one", "name": "bare", "env": had}).to_string();
+    std::fs::write(at.join("provider.json"), bare).unwrap();
+    for name in ["own", "bare"] {
+        let copied = json!({"cli": "one", "name": name, "into": "two"});
+        account(&client.does("accounts.copy", copied), "two", name);
+        let answers = json!({"NOBODY_ASKS": "3", "OPENAI_API_KEY": "4"});
+        let asked = json!({"cli": "one", "name": name, "answers": answers});
+        let listed = client.does("accounts.correct", asked);
+        let one = account(&listed, "one", name);
+        let sets = json!(["NOBODY_ASKS", "OPENAI_API_BASE", "OPENAI_API_KEY"]);
+        assert_eq!((&one["way"], &one["sets"]), (&json!("env"), &sets));
+        let written: Value = serde_json::from_str(&home.written("one", name)).unwrap();
+        let env = json!({"OPENAI_API_BASE": "1", "OPENAI_API_KEY": "4", "NOBODY_ASKS": "3"});
+        assert_eq!((&written["env"], &written["args"]), (&env, &json!([])));
+    }
 }
 
 /// REQ-DAEMON-024: accounts are not kept in the settings, and need none that can be read.

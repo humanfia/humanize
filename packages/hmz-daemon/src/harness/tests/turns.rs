@@ -4,6 +4,7 @@ use hmz_wire::harness::ErrorKind;
 
 use super::*;
 use crate::seam::agent::{Opened, Said, ToolAnswer, ToolCall, Watch};
+use crate::trace::own;
 
 /// A tool that says what it was asked, and fails where it is asked to.
 pub(super) struct Says;
@@ -22,6 +23,59 @@ impl ToolCall for Says {
             err: "noted".into(),
             status: 0,
         })
+    }
+}
+
+/// REQ-HRNDRV-032: a process a turn's CLI runs in is a program of the run until the turn is
+/// answered, however it ends; one told for a turn there is not, or that has ended, is none.
+#[tokio::test]
+async fn req_hrndrv_032_the_process_of_a_turn_is_the_runs_until_it_is_answered() {
+    let sleeping = || {
+        let started = std::process::Command::new("sleep").arg("60").spawn();
+        started.unwrap()
+    };
+    let counted = |pid: u32| {
+        let turns = own::roots().turns;
+        turns.iter().filter(|one| one.pid as u32 == pid).count()
+    };
+    let bench = Bench::new();
+    let holds = bench.holds(HookKind::PreToolUse, |_| {
+        Ok(Verdict::PreToolUse {
+            block: false,
+            reason: String::new(),
+        })
+    });
+    let session = bench.session().await;
+    let (mut its, mut other, mut ended) = (sleeping(), sleeping(), sleeping());
+    ended.kill().unwrap();
+    ended.wait().unwrap();
+    let ends = [
+        json!({"answer": "done"}),
+        json!({"fail": "HarnessError", "why": "no"}),
+    ];
+    for (before, end) in ends.into_iter().enumerate() {
+        let told = json!([
+            {"hosted": other.id(), "of": "another"},
+            {"hosted": ended.id()},
+            {"hosted": its.id()},
+            {"hosted": its.id()},
+            {"say": "told"},
+            {"hook": {"hook": "pre_tool_use", "tool": "sh", "input": {}}},
+            &end,
+        ]);
+        let told = does(told);
+        let went = tokio::join!(bench.turn(&session, &told), async {
+            holds.asked_of(before + 1).await;
+            assert_eq!(counted(its.id()), 1);
+            assert_eq!(counted(other.id()) + counted(ended.id()), 0);
+            holds.opens();
+        });
+        assert_eq!(went.0.is_ok(), end.get("answer").is_some());
+        assert_eq!(counted(its.id()), 0);
+    }
+    for one in [&mut its, &mut other] {
+        one.kill().unwrap();
+        one.wait().unwrap();
     }
 }
 
@@ -59,9 +113,15 @@ async fn a_turn_is_bracketed_by_its_hooks() {
         })
     });
     let ended = bench.hangs(HookKind::SessionEnd, |_| Ok(Verdict::SessionEnd {}));
-    let session = bench.session().await;
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
     assert!(lock(&started.asked).is_empty());
-    assert_eq!(bench.turn(&session, "go").await, text("more 1"));
+    let go = TurnRequest {
+        effort: Some("low".into()),
+        ..asks("go")
+    };
+    let landed = session.turn(go, bench.spent.clone()).await;
+    assert_eq!(landed, text("more 1"));
     assert_eq!(
         bench.prompts("double"),
         ["before\n\ngo\n\nafter", "more 0", "more 1"]
@@ -82,6 +142,10 @@ async fn a_turn_is_bracketed_by_its_hooks() {
     let onward = bench.asked("double", "turn.start");
     let onward: Vec<_> = onward.iter().map(|one| one["onward"].clone()).collect();
     assert_eq!(onward, [false, true, true]);
+    // What a hook adds goes at the effort of its turn.
+    let efforts = bench.asked("double", "turn.start").into_iter();
+    let efforts: Vec<_> = efforts.map(|one| one["effort"].clone()).collect();
+    assert_eq!(efforts, ["low", "low", "low"]);
     assert_eq!(bench.count("begins"), 3);
     assert_eq!(bench.count("ends"), 3);
 
@@ -92,6 +156,33 @@ async fn a_turn_is_bracketed_by_its_hooks() {
     session.close().await;
     assert_eq!(lock(&ended.asked).len(), 1);
     assert_eq!(bench.heard.all().last().unwrap().0, "closed");
+}
+
+/// A round its Stop hook adds is thought about as hard as the turn was asked to be, and the turn
+/// after it as hard as the agent is.
+#[tokio::test]
+async fn a_round_a_hook_adds_is_at_the_effort_of_its_turn() {
+    let bench = Bench::new();
+    bench.hangs(HookKind::Stop, |moment| {
+        let Moment::Stop { again, .. } = moment else {
+            panic!("{moment:?}")
+        };
+        Ok(stop(if again == 0 { "now the tests" } else { "" }))
+    });
+    // One given an effort of its own is held to that instead.
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let hard = TurnRequest {
+        effort: Some("max".into()),
+        ..asks("fix it")
+    };
+    let answered = session.turn(hard, bench.spent.clone()).await;
+    assert_eq!(answered, text("now the tests"));
+    assert_eq!(bench.turn(&session, "on").await, text("now the tests"));
+    let asked = bench.asked("double", "turn.start").into_iter();
+    let efforts: Vec<_> = asked.map(|one| one.get("effort").cloned()).collect();
+    let max = Some(json!("max"));
+    assert_eq!(efforts, [max.clone(), max, None, None]);
 }
 
 /// A session that took no turn has none to bracket.
@@ -340,6 +431,7 @@ impl Watch for Holds {
         self.took.store(true, std::sync::atomic::Ordering::SeqCst);
         vec!["a line".into()]
     }
+    async fn may_begin(&self, _: &Arc<dyn AgentSession>) {}
 }
 
 /// REQ-HRNDRV-014, REQ-DAEMON-030: a turn given up while it waits for a line takes none, which
@@ -363,6 +455,80 @@ async fn req_hrndrv_014_a_turn_given_up_takes_no_line() {
     assert_eq!(bench.asked("double", "turn.start").len(), 0);
     let took = watch.took.load(std::sync::atomic::Ordering::SeqCst);
     assert!(!took, "it took a line no agent is told");
+}
+
+/// Whether turns may begin, and how often one asked.
+#[derive(Default)]
+struct Rewinds(
+    Arc<Heard>,
+    std::sync::atomic::AtomicUsize,
+    tokio::sync::Notify,
+);
+
+#[async_trait]
+impl Watch for Rewinds {
+    fn opened(&self, session: &Arc<dyn AgentSession>, about: &Opened) {
+        self.0.opened(session, about);
+    }
+    fn said(&self, session: &Arc<dyn AgentSession>, said: &Said) {
+        self.0.said(session, said);
+    }
+    fn closed(&self, session: &Arc<dyn AgentSession>) {
+        self.0.closed(session);
+    }
+    async fn waiting(&self, session: &Arc<dyn AgentSession>) -> Vec<String> {
+        self.0.waiting(session).await
+    }
+    async fn may_begin(&self, _: &Arc<dyn AgentSession>) {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.2.notified().await;
+    }
+}
+
+/// REQ-DAEMON-034: no round of a turn is put to an agent before it may begin, a command of the
+/// harness's own among them; and one given up meanwhile never is.
+#[tokio::test]
+async fn req_daemon_034_a_turn_begins_as_it_may() {
+    let bench = Bench::new();
+    let watch = Arc::new(Rewinds(
+        bench.heard.clone(),
+        Default::default(),
+        Default::default(),
+    ));
+    let opening = Opening {
+        watch: watch.clone(),
+        ..bench.opening()
+    };
+    let session = bench.agent("double/m:high").await.open(opening).await;
+    let session = session.unwrap();
+    let asked = |times: usize| {
+        let watch = watch.clone();
+        async move {
+            while watch.1.load(std::sync::atomic::Ordering::SeqCst) < times {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    for (n, native) in [false, true].into_iter().enumerate() {
+        let request = TurnRequest {
+            native,
+            ..asks("echo on")
+        };
+        let (of, sink) = (session.clone(), bench.spent.clone());
+        let taken = tokio::spawn(async move { of.turn(request, sink).await });
+        asked(n + 1).await;
+        assert_eq!(bench.count("begins"), n);
+        assert_eq!(bench.asked("double", "turn.start").len(), n);
+        watch.2.notify_one();
+        assert!(taken.await.unwrap().is_ok());
+    }
+    let (of, sink) = (session.clone(), bench.spent.clone());
+    let taken = tokio::spawn(async move { of.turn(asks("echo on"), sink).await });
+    asked(3).await;
+    session.interrupt();
+    assert!(taken.await.unwrap().is_err());
+    assert_eq!(bench.asked("double", "turn.start").len(), 2);
 }
 
 /// Two turns of one session are one after the other.

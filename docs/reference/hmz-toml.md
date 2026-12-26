@@ -187,8 +187,8 @@ project or `~/.local/share/hmz/flows/`. The flowverse is named after the directo
 `hmz.toml`, or the archive's name without its extension. The name matches
 `[A-Za-z0-9][A-Za-z0-9._-]*` and is not `official`, `local` or `user`. When two refs give one
 name, your user ref takes precedence over the project's. Within each folder the
-shallower ref wins. `hmz flowverse list` prints the other ref and the reason under `skipped`.
-`hmz flowverse add` writes `<name>/hmz.toml` of this kind into `~/.local/share/hmz/flows/`.
+shallower ref wins. `hmz flow source list` prints the other ref and the reason under `skipped`.
+`hmz flow source add` writes `<name>/hmz.toml` of this kind into `~/.local/share/hmz/flows/`.
 
 Each flowverse is listed with its `origin`: `builtin` for `official`, `workspace` for one a
 ref in the project's `.hmz/flows/` names, and `user` for any other. A ref `add`
@@ -386,7 +386,7 @@ Every place is searched the same way, all the way down:
 | [The places harness drivers are found in](#where-harness-drivers-are-found) | `harness-driver` | Skipped with the reason. |
 
 An entry whose `hmz.toml` cannot be read, does not validate, or has an `id` an earlier entry of
-the same place already has, is skipped. `hmz flow list` and `hmz flowverse show` print what
+the same place already has, is skipped. `hmz flow list` and `hmz flow source show` print what
 was skipped and why.
 
 ## Archives
@@ -406,8 +406,9 @@ was skipped and why.
 | `https://…` ending in an archive extension, with no `#` | every `url` | `https://example.com/review.tar.gz` |
 | A path, absolute or relative, or starting with `~` | a `ref`'s only | `../review`, `~/flows/review.zip` |
 
-- `<scheme>` is `https`, `http`, `ssh`, `git` or `file`. A repository URL names a host, except
-  with `file`.
+- `<scheme>` is `https`, `ssh` or `file`. `http` and `git` are read too, but nothing is fetched
+  over them, since nothing protects it on the way: a ref by one is refused. A repository URL
+  names a host, except with `file`.
 - `@<ref>` is a branch, a tag or a commit, and may hold a `/`, as `@feat/x` does. It starts at
   the first `@` inside a part of the repository's path; an `@` that starts a part, as in
   `/@scope/repo`, is the path's. Without it, the repository's default branch is used, or for

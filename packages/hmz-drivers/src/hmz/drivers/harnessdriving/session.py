@@ -88,19 +88,43 @@ class Session:
         #: The kept conversation it carries on, until a turn has cut one of its own from it: a
         #: session moved before that is cut from it again, wherever it moves to.
         self._carries = asked.carry_on
+        #: Whether it goes on with that one in its place, as its own of a process that is gone.
+        self._regains = asked.regain
         #: What its conversation is to be cut from, until a turn has: the session it is a fork
         #: of, or itself before it moved.
         self._origin = origin
         #: What it has moved on from, kept until it closes: a conversation moved is a fork, cut
         #: from the one before by the turn after.
         self._left: list[tuple[AgentBase, SessionBase]] = []
-        self._epic = Record(peer, id_, Path(asked.sessions) if asked.sessions else None)
+        kept_in = Path(asked.sessions) if asked.sessions else None
+        self._epic = Record(peer, id_, kept_in, self._ran)
         self._moments = Moments(self)
         self.steering = threading.Lock()
         self.unasked = False
         #: Set once the attempt that opened last is over.
         self._attempted = threading.Event()
         self._attempted.set()
+
+    @property
+    def carries(self) -> str:
+        """The kept conversation it carries on, until a turn has landed.
+
+        Whether its CLI still has it, only that turn may say.
+        """
+        return "" if self._carries is None else self._carries.id
+
+    @property
+    def cut_from(self) -> str:
+        """The conversation its own is still to be cut from, until a turn has."""
+        origin = self._origin
+        if origin is None or self.conversation.named is not None:
+            return ""
+        return origin.conversation.named or ""
+
+    @property
+    def resumes(self) -> str:
+        """That conversation, where it is gone on with in its place."""
+        return self.carries if self._regains else ""
 
     @property
     def offers(self) -> bool:
@@ -121,7 +145,10 @@ class Session:
         if kept is not None:
             self._keeps_to(kept)
         self.engine, self.conversation = self._built(
-            self.placement, cancelled, origin=origin, kept=kept
+            self.placement,
+            cancelled,
+            origin=origin,
+            kept=kept,
         )
         self._listens()
 
@@ -135,6 +162,15 @@ class Session:
             raise unsupported(
                 f"{agent.harness} cannot carry on a conversation {kept.harness} kept"
             )
+        if self._regains:
+            if self.sessions and Path(kept.at).parent != Path(self.sessions):
+                raise session_error(
+                    f"the session cannot go on with {kept.id}: it is kept at {kept.at}, "
+                    f"which is not among the sessions of {self.sessions}"
+                )
+            if agent.profile is not None and not agent.profile.resumes:
+                raise unsupported(f"{agent.harness} cannot go on with a session")
+            return
         if agent.profile is None or not agent.profile.forks:
             raise unsupported(f"{agent.harness} cannot fork a session")
 
@@ -148,6 +184,15 @@ class Session:
     ) -> tuple[AgentBase, SessionBase]:
         """An agent of its own where it works, and its conversation there."""
         agent = self.agent
+        # A copy is cut here, where what it is cut from is. One gone on with in its place is
+        # where the harness was: here, if it is found here, or wherever that is decided anew.
+        here = kept is not None and (
+            not self._regains
+            or (
+                placement.harness.kind == "auto"
+                and agent.kind.has(Path(kept.at), kept.id)
+            )
+        )
         cwd = placement.opened_at()
         config = waited(
             lambda: agent.settled(
@@ -164,7 +209,7 @@ class Session:
             hung=self.hung,
             was=None if origin is None else origin.machine,
             follows=origin is not None,
-            carrying=kept is not None,
+            carrying=here,
         )
         if machine is None and (why := waited(agent.missing, cancelled)):
             raise told("HarnessNotInstalled", why)
@@ -199,6 +244,8 @@ class Session:
         engine.loads(Loaded(name=name, at=at) for name, at in self._skills)
         engine.epic = self._epic
         try:
+            if kept is not None and self._regains:
+                return engine, engine.resume(kept.id, cwd)
             if kept is not None:
                 held = engine.recall(kept.id, Path(kept.at), cwd)
                 self._mirrored(held, config.machine)
@@ -212,8 +259,8 @@ class Session:
             if isinstance(why, NotImplementedError):
                 raise unsupported(str(why)) from why
             if isinstance(why, (RuntimeError, ValueError, OSError)):
-                said = f"the session cannot be forked: {why}"
-                raise session_error(said) from why
+                does = "go on" if self._regains and kept is not None else "be forked"
+                raise session_error(f"the session cannot {does}: {why}") from why
             raise
 
     def _mirrored(self, held: SessionBase, machine: MachineConfig | None) -> None:
@@ -234,11 +281,18 @@ class Session:
         self._moments.hangs(self.hung)
         self.engine.watch(self._heard)
         self.conversation.bills(self._bills)
+        self.conversation.pid_told(self.hosts)
         # A fork comes with its original's, which are the original's owner's to answer.
         if self._tools or self.conversation.tools:
             self.conversation.offers(self._tools)
         if self._programs or self.conversation.clis:
             self.conversation.shelves(self._programs)
+
+    def _ran(self, engine: AgentBase) -> str | None:
+        """Where an agent of its own runs its CLI, where that was left to be decided here."""
+        if self.placement.harness.kind != "auto" or self.placement.machine is None:
+            return None
+        return "env" if runs_at(engine.config.machine)[0] else "local"
 
     def _heard(
         self, agent: AgentBase, session: SessionBase | None, event: Event
@@ -246,6 +300,12 @@ class Session:
         del session
         if agent is self.engine and self.channel is not None:
             self.channel.tells(event)
+
+    def hosts(self) -> None:
+        """Tells the owner the process its CLI runs in, where another program started that."""
+        pid = self.conversation.pid_here
+        if pid is not None and self.channel is not None:
+            self.channel.runs(pid)
 
     def _bills(
         self, agent: AgentBase
@@ -349,7 +409,8 @@ class Session:
 
         In the same place nothing moves, but for a harness asked to run elsewhere before its
         first turn. Anywhere else the conversation carries on as a fork of itself, from an
-        agent of its own built there; one that has taken no turn starts afresh there.
+        agent of its own built there; one that has taken no turn starts afresh there, unless
+        it goes on with a conversation in its place.
 
         Raises:
           Fault: What refuses it, which leaves it where it was.
@@ -387,11 +448,16 @@ class Session:
                 self.conversation.starts_again()
             self.placement = placement
             return False
+        # A conversation gone on with in its place is there to be cut from, as one that has
+        # taken a turn is.
         origin = self.origin() if named else self._origin
         if origin is not None:
             origin.reaches(agent, placement, doing="move")
         engine, conversation = self._built(
-            placement, cancelled, origin=origin, kept=None if named else self._carries
+            placement,
+            cancelled,
+            origin=origin,
+            kept=None if origin is not None else self._carries,
         )
         self._left.append((self.engine, self.conversation))
         self._moments.lets_go()

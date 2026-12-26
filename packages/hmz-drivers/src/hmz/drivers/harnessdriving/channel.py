@@ -49,6 +49,8 @@ class Channel:
         self._telling = threading.Lock()
         self._over = False
         self._said: list[str] = []
+        self._runs: set[int] = set()
+        self._did = False
         self._billing = threading.Lock()
         #: What each of the engine's attempts in the turn comes to, which is one but for a
         #: harness whose goal takes several.
@@ -72,8 +74,19 @@ class Channel:
                 return
             if event.kind == "text":
                 self._said.append(event.text)
+            # A notice is the engine's own, of a turn that need not have begun.
+            self._did |= event.kind != "notice"
             with contextlib.suppress(LostError):
                 self._peer.notify("turn.event", **self._of, **said)
+
+    def runs(self, pid: int) -> None:
+        """Tells the owner which process its CLI runs in, once each, until it is over."""
+        with self._telling:
+            if self._over or pid in self._runs:
+                return
+            self._runs.add(pid)
+            with contextlib.suppress(LostError):
+                self._peer.notify("turn.process", **self._of, pid=pid)
 
     def ends(self) -> str:
         """Says nothing more of the turn, which is about to be answered.
@@ -84,6 +97,15 @@ class Channel:
         with self._telling:
             self._over = True
             return "\n".join(self._said).strip()
+
+    @property
+    def idle(self) -> bool:
+        """Whether nothing was said, reached for or charged in the turn, as far as is known."""
+        with self._telling, self._billing:
+            charges = (
+                one.values() for charge in self._charges for one in charge.values()
+            )
+            return not self._did and not any(any(one) for one in charges)
 
     # ------------------------------------------------------------------------- usage
 
@@ -148,6 +170,8 @@ class Channel:
         Raises:
           Fault: The owner refused.
         """
+        with self._telling:
+            self._did = True
         own = Cancelled()
 
         def asked() -> dict[str, Any]:

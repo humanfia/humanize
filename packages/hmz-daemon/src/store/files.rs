@@ -385,8 +385,10 @@ mod tests {
         let held = store.scratch().unwrap();
         let name = held.path().file_name().unwrap().to_str().unwrap();
         assert!(name.len() > 4 && name.starts_with("hmz."), "{name}");
-        let mode = held.path().metadata().unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o700);
+        for one in [held.path(), held.path().parent().unwrap()] {
+            let mode = one.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "{}", one.display());
+        }
     }
 
     /// REQ-DAEMON-035: a handle lasts as long as it is used, and ten minutes more.
@@ -396,10 +398,10 @@ mod tests {
         let (session, _client) = session(&root);
         let handle = store.create(&session, "a", 6).unwrap();
         for at in [0, 3] {
-            clock.passes(UNUSED);
+            clock.passes(Duration::from_secs(600));
             assert_eq!(store.write(&session, &handle, at, "YWJj").unwrap(), at + 3);
         }
-        clock.passes(UNUSED + Duration::from_millis(1));
+        clock.passes(Duration::from_millis(600_001));
         assert_eq!(held(&root), 1);
         assert_eq!(store.taken(&session, &handle).unwrap_err().code, 404);
         assert_eq!(held(&root), 0);

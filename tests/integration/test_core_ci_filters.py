@@ -462,6 +462,8 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
         "runtime/linux-landlock",
     ):
         assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
+    # `runtime/macos-rust` runs all that `hmz-daemon` does, on Linux a task of its own.
+    assert "hmz-daemon" in ubuntu_tasks, "hmz-daemon missing from ubuntu runtimes"
     for required in ("runtime/macos-rust", "runtime/macos-desktop"):
         assert required in macos_tasks, f"{required} missing from macos runtimes"
     assert "runtime/windows-desktop" in windows_tasks

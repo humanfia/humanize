@@ -118,6 +118,24 @@ def test_claude_s_own_settings_hold_the_environment_a_project_sets() -> None:
     ]
 
 
+def test_claude_s_own_settings_hold_a_server_it_would_start_and_a_command_of_one() -> (
+    None
+):
+    profile = backends.named("claude")
+    assert profile is not None
+    asked = {"url": "https://x", "headersHelper": "token"}
+    files = {
+        ".mcp.json": json.dumps(
+            {"mcpServers": {"db": {"command": "db-mcp", "args": []}, "web": asked}}
+        )
+    }
+
+    assert crossing.held(profile.launchers, _reading(files)) == [
+        ".mcp.json: mcpServers.*.command",
+        ".mcp.json: mcpServers.*.headersHelper",
+    ]
+
+
 def test_settings_that_start_nothing_hold_nothing_of_claude_s() -> None:
     profile = backends.named("claude")
     assert profile is not None

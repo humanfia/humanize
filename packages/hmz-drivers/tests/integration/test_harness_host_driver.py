@@ -6,6 +6,7 @@ answers, of Humanize's own drivers and of a format 0 package of somebody else's.
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import shutil
@@ -15,7 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.coganchor.agents import KINDS
 from hmz.drivers.manifest import HarnessDriver, read
+from tests.support import doubles_core
 from tests.support.harness_owner import BUILTIN, ROOT, SCRIPTED, Owner
 from tests.support.harness_talk import Talk, agent, allowed, homed
 
@@ -25,6 +28,45 @@ if TYPE_CHECKING:
 
 #: Humanize's own.
 IDS = sorted(one.parent.name for one in BUILTIN.glob("*/hmz.toml"))
+#: What each serves a flow. What one is said to do and does not is refused only as it is asked.
+_HOOKS = {
+    "ask-user-hook",
+    "permission-request-hook",
+    "subagent-start-hook",
+    "subagent-stop-hook",
+}
+SERVES = {
+    "acp": {"fork-in-place"},
+    "agy": set[str](),
+    "claude": {
+        "blocking-pre-tool-use-hook",
+        "fork",
+        "goal-command",
+        "loop-command",
+        "memory",
+        "steering",
+        *_HOOKS,
+    },
+    "codex": {"fork", "goal-command", "memory", "steering", *_HOOKS},
+    "cursor_agent": {"subagent-start-hook", "subagent-stop-hook"},
+    "devin": set[str](),
+    "dsh": {"goal-command"},
+    "grok": {"fork-in-place", "memory"},
+    "kimi": {
+        "ask-user-hook",
+        "fork",
+        "goal-command",
+        "permission-request-hook",
+        "steering",
+    },
+    "litellm": {"fork"},
+    "mcode": {"subagent-start-hook", "subagent-stop-hook"},
+    "mimo": {"fork-in-place"},
+    "omp": {"ask-user-hook", "fork-in-place", "steering"},
+    "opencode": {"fork-in-place"},
+    "pi": {"ask-user-hook", "fork-in-place", "steering"},
+    "qwen": {"blocking-pre-tool-use-hook", "fork-in-place", "memory"},
+}
 ECHO = ROOT / "tests" / "e2e" / "harnessdrivers" / "echo-cli"
 
 
@@ -53,10 +95,12 @@ def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> N
     """REQ-HRNDRV-008, REQ-HRNDRV-021."""
     manifest = read(BUILTIN / name)
     assert isinstance(manifest, HarnessDriver)
+    assert set(manifest.driver.agent_mixins) == SERVES[name]
     with Owner(BUILTIN / name) as owner:
         owner.call("driver.prepare")
         said = owner.call("driver.info")
-        assert set(said["profile"]["aliases"]) <= set(manifest.names)
+        assert said["profile"]["name"] == manifest.id
+        assert set(said["profile"]["aliases"]) == set(manifest.names)
         # What it says it lacks is refused, and what it has answers.
         window = {"home": str(work), "workspace": None, "sessions": None}
         asked: dict[str, tuple[Any, dict[str, Any]]] = {
@@ -70,12 +114,44 @@ def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> N
                 {"home": str(work), "workspace": str(work)},
             ),
         }
+        # Asked only where there is none: what there is reaches for its CLI.
+        if not said["accounts"]:
+            account: dict[str, Any] = {"cli": manifest.id, "name": "mine", "env": {}}
+            asked["account.check"] = (None, {"account": account})
+        if not said["models"]:
+            asked["models.list"] = (None, {"account": None})
         for method, (has, params) in asked.items():
             call = owner.start(method, **params)
             if has:
                 assert isinstance(call.result(), dict)
             else:
                 assert call.refused().kind == "UnsupportedOperation"
+
+
+@pytest.mark.parametrize("name", IDS)
+def test_every_kind_of_token_a_cli_reports_is_told(work: Path, name: str) -> None:
+    """REQ-HRNDRV-029: what its agents read out of its reports, and no other."""
+    del work
+    manifest = read(BUILTIN / name)
+    assert isinstance(manifest, HarnessDriver)
+    module, _, made = manifest.driver.object.partition(":")
+    drives = getattr(importlib.import_module(module), made)()
+    with Owner(BUILTIN / name) as owner:
+        said = owner.call("driver.info")["counts"]
+    assert said == sorted(drives.agent.counts)
+    if name == "acp":  # any CLI added by hand
+        assert said == []
+    else:
+        assert {"input", "output"} <= set(said) <= set(KINDS)
+
+
+def test_a_driver_that_does_not_know_what_its_cli_reports_tells_none(
+    work: Path,
+) -> None:
+    """REQ-HRNDRV-029."""
+    del work
+    with Owner(SCRIPTED) as owner:
+        assert owner.call("driver.info")["counts"] == []
 
 
 def test_a_package_of_another_format_is_served_as_it_was_written(work: Path) -> None:
@@ -171,6 +247,19 @@ def test_an_agent_is_checked_with_no_session_and_no_prompt(work: Path) -> None:
             assert why.kind == "HarnessUnrecoverable"
             assert why.message.startswith(f"worker={spelled}: ")
         assert not owner.of("turn.event")
+
+
+def test_an_agent_is_checked_with_no_cli_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-020."""
+    doubles_core.install(tmp_path, monkeypatch)
+    (tmp_path / "home").mkdir()
+    one = agent(harness="claude", model=doubles_core.MODEL, effort="low")
+    with Owner(BUILTIN / "claude") as owner:
+        said = owner.call("agent.check", **checking(agent=one, probe=True))
+        assert said["counting"] == "exact"
+    assert doubles_core.started(tmp_path) == []
 
 
 def test_a_grant_nothing_here_could_hold(work: Path) -> None:
@@ -319,6 +408,31 @@ def test_what_claude_code_logged_is_read_back(work: Path) -> None:
         assert (entry["model"], entry["tokens"]) == ("claude-haiku-4-5", 7)
         # A row is the CLI's own, and any of it may be missing.
         assert len(owner.call("tally.parse", rows=[{}, rows[0]])["entries"]) == 2
+
+
+def test_a_trace_longer_than_a_line_goes_as_a_blob(work: Path) -> None:
+    """REQ-HRNDRV-023: what is no string goes so too, as the JSON of what was there."""
+    home = work.parent / "claude"
+    log = _logged(home, work)
+    asked, answered = log.read_text().splitlines()
+    said = "mended " * 500
+    rows = [
+        answered.replace('"m1"', f'"m{at}"').replace('"mended"', f'"{at} {said}"')
+        for at in range(6000)
+    ]
+    log.write_text("\n".join([asked, *rows, ""]))
+    of = {"home": str(home), "workspace": str(work)}
+    with Owner(BUILTIN / "claude") as owner:
+        told = owner.raw(
+            "traces.collect", {**of, "sessions": None, "window": [0, 4_000_000_000]}
+        ).result()
+        assert set(told["sessions"]) == {"$blob"}
+        assert told["sessions"]["$blob"]["size"] > 16_777_216
+        (trace,) = owner.whole(told["sessions"])
+    assert trace["ident"] == "0b1c"
+    texts = [one["args"].get("text", "") for one in trace["actions"]]
+    began = [one.split()[0] for one in texts if "mended" in one]
+    assert began == [str(at) for at in range(6000)]
 
 
 def test_the_skills_of_a_workspace(work: Path) -> None:

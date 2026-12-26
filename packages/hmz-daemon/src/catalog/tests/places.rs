@@ -182,7 +182,13 @@ fn every_flowverse_is_fetched_but_for_one_written_into() {
     verse(&theirs.0, "flows");
     let first = theirs.commit();
     // Written into as well, so that nothing outside this machine is asked for the official one.
-    for (name, edited) in [(OFFICIAL, true), ("clean", false), ("edited", true)] {
+    let all = [
+        (OFFICIAL, true),
+        ("clean", false),
+        ("edited", true),
+        ("committed", false),
+    ];
+    for (name, edited) in all {
         if name != OFFICIAL {
             let url = format!("git+{}", theirs.url());
             refers(&held.mine(name), &url, "flowverse");
@@ -196,11 +202,59 @@ fn every_flowverse_is_fetched_but_for_one_written_into() {
     let gone = format!("git+file://{}", held.at("nowhere").display());
     refers(&held.mine("aside"), &gone, "flowverse");
     let second = theirs.commit();
+    let own = Repository(named(&held, "committed").at);
+    own.write("mine", "mine");
+    let own = own.commit();
     held.catalog.fetch_every();
     let stands = |name: &str| git::standing(&named(&held, name).at);
-    assert_eq!(stands("clean"), second);
+    assert_eq!([stands("clean"), stands("committed")], [second, own]);
+    // Once more, over what a fetch and not a clone left.
+    let third = theirs.commit();
+    held.catalog.fetch_every();
+    assert_eq!(stands("clean"), third);
     assert_eq!([stands("edited"), stands(OFFICIAL)], [first.clone(), first]);
     assert!(!named(&held, "aside").fetched);
+}
+
+/// REQ-DAEMON-045 (No network): what somebody asks of a flowverse does not wait for the fetch of a
+/// start, whose host does not answer.
+#[test]
+fn the_fetch_of_a_start_gives_way_to_what_is_asked() {
+    let held = Fixture::new();
+    // Written into, so that nothing outside this machine is asked for the official one.
+    let theirs = held.repository("srv/theirs.git");
+    verse(&theirs.0, "flows");
+    theirs.commit();
+    let to = named(&held, OFFICIAL).at;
+    git::clone(&theirs.url(), &to, None).unwrap();
+    fs::write(to.join(manifest::FILE), "edited").unwrap();
+    let does: [&dyn Fn(); 2] = [
+        &|| has(held.catalog.fetch("team"), "unable to access"),
+        &|| assert!(held.catalog.remove("team").unwrap()),
+    ];
+    for does in does {
+        // Whoever comes first is told nothing, and whoever comes next is sent away.
+        let host = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("git+https://{}/x", host.local_addr().unwrap());
+        let (asks, asked) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _silent = host.accept().unwrap();
+            asks.send(()).unwrap();
+            host.incoming().for_each(drop);
+        });
+        refers(&held.mine("team"), &url, "flowverse");
+        git::clone(&theirs.url(), &named(&held, "team").at, None).unwrap();
+        std::thread::scope(|scope| {
+            let fetches = scope.spawn(|| held.catalog.fetch_every());
+            asked.recv().unwrap();
+            let since = std::time::Instant::now();
+            does();
+            let took = since.elapsed();
+            assert!(took < std::time::Duration::from_secs(20), "{took:?}");
+            fetches.join().unwrap();
+        });
+    }
+    assert!(!held.catalog.kept("team").exists());
 }
 
 #[test]
@@ -231,6 +285,7 @@ fn what_is_no_flowverse_is_not_added_and_leaves_nothing() {
     for (url, name, why) in [
         ("  ".to_owned(), "", "no flowverse to add"),
         ("ftp://x.test/v".to_owned(), "", "is not git+<url>"),
+        ("git+http://x.test/v".to_owned(), "", "git+http is refused"),
         (
             "owner/repo".to_owned(),
             "",

@@ -94,6 +94,8 @@ Refs that `load` takes:
 | `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<key>` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. |
 | `<pip-style-vcs-url>[#<subdir>][:<key>]` | A flow in a repository, at its root or in the directory (or archive) after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr`, RLCR at one of its tags. |
 
+A program that is not a running flow may call `load` too, with any ref but `:<key>`. It gets a `Flow` that holds the ref, to hand to [`Hmz.run`](sdk.md): nothing is looked for until you read what the flow declares, such as `expected_params`. That finds the flow on this machine, with the working directory as the project, and imports it. What a flow of a repository or in an archive declares cannot be read there and raises `RuntimeError`, as only the daemon fetches or unpacks one. Calling the flow raises `FlowRuntimeError`.
+
 A flow is a directory holding an `hmz.toml`, or an archive holding one at its root or in its one top-level directory (every key and rule: [hmz.toml](hmz-toml.md)):
 
 ```toml
@@ -202,7 +204,7 @@ class Agent(Protocol):
         *,
         session: Session,
         env: Env | None = None,
-        harness_runtime: Env | Machine | None = None,
+        harness_env: Env | None = None,
         output_schema: type[BaseModel] = ...,
         budget: Budget | None = None,
         effort: str | None = None,
@@ -240,11 +242,11 @@ Properties and methods:
 | `role` | Role key in the flow's `AgentCollection`. |
 | `provider` | Account the turns run under, or `""` for the local CLI login. |
 | `spawn` | Opens a new session. The CLI process starts on the first turn. |
-| `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets where this turn alone works (`None` uses the default environment, see `current_env`). `harness_runtime` sets where the agent's CLI runs when that environment is on another machine: an `Env` on that machine runs the CLI installed there, a `Machine` runs Humanize's own harness on it, and `None` runs the installed CLI where it is installed and the turn can be held there, else Humanize's own on this machine. A session's first turn decides it; a `litellm` agent takes only `None`. See [Where the harness runs](../builder/turns.md#where-the-harness-runs). `budget` caps this turn within the flow's budget. [`effort`](../builder/turns.md#switch-effort-for-one-turn) asks for a rung for this turn, including continuations and steers, when the agent has no explicit rung. Pass `None` or `""` to inherit the conversation setting and `"auto"` for the harness default. |
+| `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets where this turn alone works (`None` uses the default environment, see `current_env`). `harness_env` sets where the agent's CLI runs when that environment is on another machine: that environment runs the CLI installed there, another `Env` runs Humanize's own harness in it, and `None` runs the installed CLI where it is installed and the turn can be held there, else Humanize's own on this machine. A session's first turn decides it; a `litellm` agent takes only `None`. See [Where the harness runs](../builder/turns.md#where-the-harness-runs). `budget` caps this turn within the flow's budget. [`effort`](../builder/turns.md#switch-effort-for-one-turn) asks for a rung for this turn, including continuations and steers, when the agent has no explicit rung. Pass `None` or `""` to inherit the conversation setting and `"auto"` for the harness default. |
 | `derive` | Returns a copy of the agent narrowed to a stricter permission or a subset of skills. Raises `CapabilityNotGranted` if either widens the grant. |
 | `on_session_start`, `on_user_prompt_submit`, `on_pre_tool_use`, `on_notification`, `on_stop`, `on_session_end` | Registers a hook for all sessions of this agent, replacing any previous hook for that event. Pass `None` to remove it. See [Hooks](#hooks). |
 
-`run` raises `CapabilityNotGranted` if you use `/goal` or `/loop` without its mixin, `BudgetExceeded` when a budget runs out, `SessionError` if the session belongs to another agent or has ended, `TypeError` if `effort` is neither `None` nor a `str`, `ValueError` if `effort` is not on the harness's ladder, `UnsupportedOperation` if the harness cannot move the conversation to the turn's environment, run where `harness_runtime` asks, or take a named `effort` (generic `acp` and `Outworlder`, where `"auto"` is a no-op), or `HarnessError` if the turn fails.
+`run` raises `CapabilityNotGranted` if you use `/goal` or `/loop` without its mixin, `BudgetExceeded` when a budget runs out, `SessionError` if the session belongs to another agent or has ended, `TypeError` if `effort` is neither `None` nor a `str`, `ValueError` if `effort` is not on the harness's ladder, `UnsupportedOperation` if the harness cannot move the conversation to the turn's environment, run where `harness_env` asks, or take a named `effort` (generic `acp` and `Outworlder`, where `"auto"` is a no-op), or `HarnessError` if the turn fails.
 
 For named efforts, Humanize checks the cached model lists before placement, session opening or hooks. If no reachable model can serve the request, `run` raises `HarnessMissing`. Rejection leaves the session and pending forks unchanged.
 
@@ -419,7 +421,7 @@ Guides: [Environment roles](../builder/environments.md), [Worktrees, clones and 
 | `LocalEnv` | An `Env` bound automatically to the run's starting workspace. Cannot be passed with `-e`. |
 | `EnvDriverKind` | An env driver's id: a `str` subclass taking any `[a-z][a-z0-9-]*`, with Humanize's own six as constants. |
 | `DriverEnv`, `DriverEnvPool[E]` | An environment or pool type bound to the driver its `driver` class attribute names. See [Driver-typed roles](environments.md#driver-typed-roles). |
-| `Machine` | The machine an `Env` is on, without its working directory. Opaque; pass it as `harness_runtime`. |
+| `Machine` | The machine an `Env` is on, without its working directory. Opaque: compare two to tell whether two environments are on one machine. |
 | `SequenceNotStr` | A sequence of strings (excluding `str` itself) used for argument lists. |
 | `current_env()` | Returns the default environment: where a turn without `env` works at this point. Raises `FlowRuntimeError` outside a flow call. |
 | `EnvPoolCollection` | `TypedDict` base class for declaring pool roles, passed to `@flow` as `pools`. |

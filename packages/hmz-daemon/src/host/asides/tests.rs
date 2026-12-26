@@ -11,7 +11,7 @@ use crate::host::lines::doubles::{Client, Flows, Held, settles};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Opened, Opening};
-use crate::seam::fake::{FakeAgent, FakeClock, FakeRecords, Takes};
+use crate::seam::fake::{FakeAgent, FakeClock, FakeRecords, Takes, placed};
 use crate::seam::reach::{Agents, Driving, Parts};
 use crate::session::lock;
 
@@ -25,7 +25,8 @@ struct Making {
     /// Why nothing is carried on, and why nothing is opened.
     unforked: Option<Failure>,
     unopened: Option<Failure>,
-    /// How long each agent takes to close.
+    /// How long an agent named takes to start, and each to close.
+    starting: std::time::Duration,
     closing: std::time::Duration,
 }
 
@@ -37,16 +38,8 @@ impl Agents for Opens {
         if !spec.starts_with("fake") {
             return Err(Failure::refused(400, format!("{spec} is no agent.")));
         }
-        let mut turns = lock(&self.0.turns);
-        let turns = if turns.is_empty() {
-            Vec::new()
-        } else {
-            turns.remove(0)
-        };
-        let agent = FakeAgent::serving(&driving.name, &["fork"], turns);
-        let said = (spec.to_owned(), driving.name, agent.clone());
-        lock(&self.0.made).push(said);
-        Ok(Arc::new(Made(self.0.clone(), agent)))
+        tokio::time::sleep(self.0.starting).await;
+        Ok(self.0.makes(spec, &driving.name))
     }
 }
 
@@ -91,6 +84,18 @@ impl AgentDriver for Made {
 }
 
 impl Making {
+    fn makes(self: &Arc<Self>, of: &str, name: &str) -> Arc<dyn AgentDriver> {
+        let mut turns = lock(&self.turns);
+        let turns = if turns.is_empty() {
+            Vec::new()
+        } else {
+            turns.remove(0)
+        };
+        let agent = FakeAgent::serving(name, &["fork"], turns);
+        lock(&self.made).push((of.to_owned(), name.to_owned(), agent.clone()));
+        Arc::new(Made(self.clone(), agent))
+    }
+
     fn held(self) -> (Arc<Self>, Held) {
         let making = Arc::new(self);
         let root = tempfile::tempdir().unwrap();
@@ -106,6 +111,10 @@ impl Making {
                 envs: Arc::new(envs),
                 records: Arc::new(FakeRecords::default()),
                 clock: FakeClock::new(false),
+            }),
+            copies: Some({
+                let making = making.clone();
+                Arc::new(move |of, name| making.makes(&of.ident, name))
             }),
             ..Flows::default()
         });
@@ -206,7 +215,7 @@ async fn a_side_conversation_is_a_fork_that_writes_nothing() {
     };
     assert_eq!(opening.permission, reads);
     let made = lock(&making.made)[0].clone();
-    assert_eq!((&*made.0, &*made.1), ("fake/model:high", "btw-NeiKos496/1"));
+    assert_eq!((&*made.0, &*made.1), ("NeiKos496-ident", "btw-NeiKos496/1"));
 
     let asked = json!({"side": side, "prompt": "is it?"});
     let said = alice.asks("aside", asked.clone()).await;
@@ -222,6 +231,23 @@ async fn a_side_conversation_is_a_fork_that_writes_nothing() {
     assert_eq!(making.agent(0).sessions().1.len(), 1);
     assert_eq!(scratches(&held), Vec::<PathBuf>::new());
     assert_eq!(alice.asks("aside", asked).await, refused);
+}
+
+/// `epic.aside`: a session its flow moved is asked where it works now, open or closed.
+#[tokio::test(start_paused = true)]
+async fn a_side_conversation_works_where_its_session_was_moved_to() {
+    let (making, held) = Making::default().held();
+    let alice = held.client("alice");
+    let flow = held.started(&alice).await;
+    let seat = flow.opened("NeiKos496", worked()).await;
+    seat.relocate(placed("/moved")).await.unwrap();
+    let about = json!({"key": "NeiKos496/1", "fork": true});
+    open(&alice, about.clone(), true).await;
+    flow.closes(&seat).await;
+    open(&alice, about, true).await;
+    let at = |one: &Opening| one.placement.wire.workdir.clone();
+    let opened: Vec<_> = making.openings().iter().map(at).collect();
+    assert_eq!(opened, ["/moved", "/moved"]);
 }
 
 /// `epic.aside`: where the harness cannot fork, a fork is refused, or none is asked for, a new
@@ -258,8 +284,8 @@ async fn a_side_conversation_that_is_no_fork_is_kept_apart() {
     }
 }
 
-/// `epic.aside`: a session of the last epic can be asked once it has closed, from a copy of
-/// what was kept of it.
+/// `epic.aside`: a session of the last epic can be asked once it has closed, and what is kept
+/// of the side conversation is apart from what was kept of it.
 #[tokio::test(start_paused = true)]
 async fn a_closed_session_is_asked_from_what_was_kept() {
     let (making, held) = Making::default().held();
@@ -272,13 +298,10 @@ async fn a_closed_session_is_asked_from_what_was_kept() {
 
     open(&alice, json!({"key": "NeiKos496/1", "fork": true}), true).await;
     let opening = &making.openings()[0];
-    let kept = Kept {
-        harness: "fake".into(),
-        id: "NeiKos496-ident".into(),
-        at: "/run/sessions/fake".into(),
-    };
-    assert_eq!(opening.carry_on, Some(kept));
-    assert!(opening.fork_of.is_none());
+    let seat: Arc<dyn AgentSession> = seat;
+    let of = opening.fork_of.as_ref().expect("a fork");
+    assert!(Arc::ptr_eq(of, &seat) && opening.carry_on.is_none());
+    assert_eq!(lock(&making.made)[0].0, "NeiKos496-ident");
     assert_eq!(scratches(&held), std::slice::from_ref(&opening.sessions));
 }
 
@@ -350,16 +373,27 @@ async fn a_side_conversation_about_nothing_is_refused() {
     let closed = alice.asks("unaside", json!({"side": "s1"})).await;
     assert_eq!(closed, no("no aside s1 is open"));
 
-    let (_, held) = Making {
+    let (making, held) = Making {
         unopened: Some(Failure::new("HarnessNotFound", "no fake here")),
         ..Making::default()
     }
     .held();
     let alice = held.client("alice");
-    let cwd = held.root.path().to_str().unwrap();
-    let said = alice.asks("aside", json!({"runs": "fake/model:high", "cwd": cwd}));
-    assert_eq!(said.await, no("no fake here"));
-    assert_eq!(scratches(&held), Vec::<PathBuf>::new());
+    let cwd = held.root.path().canonicalize().unwrap();
+    let gone = cwd.join("gone");
+    let nowhere = format!("there is no directory {} on this machine", gone.display());
+    for (at, (cwd, why)) in [(&cwd, "no fake here"), (&gone, &*nowhere)]
+        .into_iter()
+        .enumerate()
+    {
+        let said = alice.asks("aside", json!({"runs": "fake/model:high", "cwd": cwd}));
+        assert_eq!(said.await, no(why));
+        assert_eq!(scratches(&held), Vec::<PathBuf>::new());
+        assert!(
+            making.agent(at).is_closed(),
+            "the agent is left open: {why}"
+        );
+    }
 
     // A process with nothing to open an agent with says that it cannot.
     let held = Held::new(Flows::default());
@@ -392,6 +426,40 @@ async fn one_question_is_answered_at_a_time() {
     let (cut, ()) = tokio::join!(asks("two"), closes);
     assert_eq!(cut, no("The turn was interrupted."));
     assert_eq!(making.agent(0).asked().len(), 2);
+}
+
+/// REQ-DAEMON-034: a question being answered is a turn open where it works, and one asked while
+/// files are put back is asked of its agent once they are.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_034_a_side_question_is_a_turn_open_there() {
+    let (making, held) = Making::takes(vec![Takes::Waits]).held();
+    let alice = held.client("alice");
+    held.started(&alice).await.opened("A", worked()).await;
+    let side = open(&alice, json!({"key": "A/1"}), false).await;
+    let host = held.host.clone();
+    let working = || {
+        let working = host.holds("two", None);
+        host.unholds("two");
+        working
+    };
+    assert!(working().is_empty());
+    assert!(host.holds("one", None).is_empty());
+    let answered = alice.asks("aside", json!({"side": side, "prompt": "one"}));
+    let looks = async {
+        settles().await;
+        assert!(making.agent(0).asked().is_empty());
+        assert!(working().is_empty());
+        host.unholds("one");
+        settles().await;
+        assert_eq!(making.agent(0).asked().len(), 1);
+        assert_eq!(
+            json!(working()),
+            json!([{"role": "btw", "workdir": "/work"}])
+        );
+        alice.asks("unaside", json!({"side": side})).await
+    };
+    tokio::join!(answered, looks);
+    assert!(working().is_empty());
 }
 
 /// `epic.aside`: a side conversation closes with its client leaving, a new epic starting and
@@ -451,4 +519,27 @@ async fn a_side_conversation_slow_to_close_goes_on_closing_by_itself() {
     assert_eq!(scratches(&held).len(), 1);
     held.host.close().await;
     assert_eq!(scratches(&held), Vec::<PathBuf>::new());
+}
+
+/// `epic.aside`: one still being opened as the host closes is given up, and nothing of it is
+/// started, nor left, once the host is done.
+#[tokio::test(start_paused = true)]
+async fn a_side_conversation_being_opened_is_given_up_as_the_host_closes() {
+    let making = Making {
+        starting: std::time::Duration::from_secs(4),
+        ..Making::default()
+    };
+    let (making, held) = making.held();
+    let alice = held.client("alice");
+    let asked = alice.asks("aside", json!({"runs": "fake/model:high", "cwd": "/"}));
+    let closes = async {
+        settles().await;
+        assert_eq!(scratches(&held).len(), 1);
+        held.host.close().await;
+        assert_eq!(scratches(&held), Vec::<PathBuf>::new());
+    };
+    let (asked, ()) = tokio::join!(asked, closes);
+    assert_eq!(asked, no("the host was closed"));
+    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+    assert_eq!(lock(&making.made).len(), 0);
 }

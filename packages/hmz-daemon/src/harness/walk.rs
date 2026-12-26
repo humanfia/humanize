@@ -14,7 +14,7 @@ use super::turn::Flight;
 use super::{answers, efforts, hooks, tools};
 use crate::seam::Failure;
 use crate::seam::agent::Admission;
-use crate::seam::reach::{Route, Step, Walk};
+use crate::seam::reach::{Again, Route, Step, Walk};
 
 /// What one round asks, wherever it is taken.
 pub(super) struct Ask {
@@ -105,6 +105,8 @@ impl Talk {
         // The conversation the session is had in, where it is lost: it takes no turn any more.
         let mut lost: Option<Lost> = None;
         let mut step = walk.next(None, false);
+        // Whether the step after the last wait is another try of the route that failed.
+        let mut tries_again = false;
         loop {
             if cut.is_cancelled() {
                 let gone = || Failure::new(ErrorKind::Cancelled.as_str(), "The turn was cut off.");
@@ -126,10 +128,11 @@ impl Talk {
                     return Err(flight.loses(why, went));
                 }
                 Step::Wait(lasting) => {
+                    let again = walk.again();
+                    tries_again = !matches!(again, Some(Again::Nous { .. }));
                     if let Some((why, fault, at)) = &last {
-                        let ident = at.ident();
+                        let ident = at.resumes();
                         let (harness, ident) = (&at.plan.harness, ident.as_deref());
-                        let again = walk.again();
                         let said = answers::waits(harness, why, fault, ident, lasting, again);
                         self.narrates(said);
                     }
@@ -143,6 +146,7 @@ impl Talk {
                 }
                 Step::Take(route) => route,
             };
+            let tries_again = std::mem::take(&mut tries_again);
             let gone = lost.as_ref().map(|one| &one.1);
             let found = tokio::select! {
                 found = self.stands(&route, begins.as_deref(), ask, gone) => found,
@@ -150,6 +154,9 @@ impl Talk {
             };
             let at = match found {
                 Ok(at) => at,
+                // Lost before this turn was tried anywhere, it fails: another route would answer
+                // with nothing of what was said, and none be told.
+                Err(Some(gone)) if last.is_none() => return Err(flight.loses(gone.0, None)),
                 Err(found) => {
                     lost = found.or(lost);
                     skipped = route.nous;
@@ -158,7 +165,7 @@ impl Talk {
                 }
             };
             if let Some((why, fault, was)) = &last
-                && !Arc::ptr_eq(was, &at.seat)
+                && !(tries_again && Arc::ptr_eq(was, &at.seat))
             {
                 let rung = at.effort.clone().unwrap_or_else(|| at.seat.runs_at().1);
                 let to = answers::spelled(&Route {
@@ -185,7 +192,15 @@ impl Talk {
                 }
                 return Err(why);
             }
-            if why.lost.is_some() {
+            if let Some(gone) = &why.lost {
+                if !Arc::ptr_eq(&at.seat, &self.current()) {
+                    at.seat.restarts(self, &gone.why).await;
+                    step = Step::Take(route);
+                    continue;
+                }
+                if last.is_none() {
+                    return Err(flight.loses(why, None));
+                }
                 lost = Some(Box::new((why, at.seat)));
                 skipped = route.nous;
                 step = walk.next(Some(&passed), true);
@@ -254,7 +269,7 @@ impl Talk {
         gone: Option<&Arc<Seat>>,
     ) -> Result<At, Option<Lost>> {
         let who = &self.who;
-        let plan = who.plan(route, begins).await.ok_or(None)?;
+        let plan = who.plan(route, begins).await.map_err(|_| None)?;
         let own = Arc::ptr_eq(&plan, &who.own);
         let pin = who.pins(&plan, route);
         let asked = ask.effort.as_deref();

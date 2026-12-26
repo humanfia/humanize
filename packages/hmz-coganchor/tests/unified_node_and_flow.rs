@@ -1,17 +1,16 @@
 //! Black-box acceptance and property-based tests for `protocol/coganchor/` Phase 2 & Phase 3:
 //! - `REQ-COGANCHOR-008`: Unified `node` and `attach node` CLI modes with compatibility shims
 //! - `REQ-COGANCHOR-009`: Capability-based `node.configure` and unified `node.sock`
-//! - `REQ-COGANCHOR-010`: Shared node channel routing for controller RPCs
-//! - `INV-COGANCHOR-004`: Single unified node socket and channel per `(machine_id, uid)` (PBT)
+//! - `REQ-COGANCHOR-010`: Shared channels for controller RPCs
+//! - `INV-COGANCHOR-004`: One node per machine, user and kind of work (PBT)
 //! - `REQ-COGANCHOR-011`: Fenced flow worker supervision with isolated callback socket
 //! - `REQ-COGANCHOR-012`: Controller flow lifecycle and scope grant RPCs
 //! - `REQ-COGANCHOR-013`: Bounded `flow.callback` relay over control channel (65536-byte cap, 413)
-//! - `REQ-COGANCHOR-014`: Scoped NodeFlow-to-NodeWork data edge routing
+//! - `REQ-COGANCHOR-014`: Scope grants of a running flow
 //! - `REQ-COGANCHOR-015`: A callback its worker hung up on is given up by `session.cancel`
 //! - `INV-COGANCHOR-005`: Control channel bounded payload and zero direct daemon path
-//! - `INV-COGANCHOR-006`: Data-plane isolation across NodeFlow-to-NodeWork edges (PBT)
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -154,6 +153,11 @@ struct StartedController {
 
 impl StartedController {
     fn start(dir: &Path, runtime: &Path, state: &Path) -> Self {
+        Self::start_with(dir, runtime, state, &[])
+    }
+
+    /// One with `env` beside, and over, the environment of the others.
+    fn start_with(dir: &Path, runtime: &Path, state: &Path, env: &[(&str, &Path)]) -> Self {
         let socket = dir.join("c.sock");
         let record = dir.join("c.json");
         let errors = dir.join(format!("ctrl-{}.err", std::process::id()));
@@ -167,6 +171,8 @@ impl StartedController {
             .env("XDG_STATE_HOME", state)
             .env("HOME", home(runtime))
             .env("TMPDIR", temporary(runtime))
+            .envs(env.iter().copied())
+            .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::from(std::fs::File::create(&errors).unwrap()))
@@ -360,6 +366,38 @@ fn req_coganchor_008_unified_node_cli_and_invalid_cap_usage_error() {
     assert!(anchor_hello["machine_id"].as_str().is_some());
 }
 
+// REQ-COGANCHOR-008: what the node that listens was started without is named and refused at once,
+// and what it has goes on.
+#[test]
+fn req_coganchor_008_a_node_without_a_capability_asked_for() {
+    let machine = Machine::new();
+    let mut work = machine.attach_args(&["attach", "node", "--cap", "work", "--idle", "60"]);
+    let hello = json!({"protocol": NODE_PROTOCOL});
+    assert_eq!(
+        work.ok("node.hello", hello)["capabilities"],
+        json!(["work"])
+    );
+    for (cap, lacks) in [("flow", "flow"), ("work,harness,flow", "harness,flow")] {
+        let refused = Command::new(BIN)
+            .args(["attach", "node", "--cap", cap])
+            .env("XDG_RUNTIME_DIR", &machine.runtime)
+            .env("XDG_STATE_HOME", &machine.state)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let why = String::from_utf8(refused.stderr).unwrap();
+        assert_eq!(refused.status.code(), Some(1), "{cap}: {why}");
+        assert!(
+            why.trim_end().ends_with(&format!("without --cap {lacks}")),
+            "{cap}: {why}"
+        );
+        assert!(refused.stdout.is_empty());
+    }
+    work.ok("node.configure", json!({"capabilities": ["work"]}));
+    let mut again = machine.attach_args(&["attach", "node", "--cap", "work"]);
+    again.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+}
+
 // ---------------------------------------------------------------------------
 // REQ-COGANCHOR-009: Capability-based node.configure and unified node.sock
 // ---------------------------------------------------------------------------
@@ -399,11 +437,32 @@ fn req_coganchor_009_capability_configure_and_conflict_rejection() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-010 & INV-COGANCHOR-004: Shared node channel routing (PBT)
+// REQ-COGANCHOR-010 & INV-COGANCHOR-004: Shared channels for controller RPCs (PBT)
 // ---------------------------------------------------------------------------
 
+/// The control channels the controller `pid` holds to this machine's nodes, by the kind of each:
+/// a channel is a `coganchor attach <kind>` it started.
+fn channels(pid: i32) -> Vec<String> {
+    let said = Command::new("ps")
+        .args(["-A", "-o", "ppid=,args="])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&said.stdout).into_owned();
+    let mut kinds: Vec<String> = said
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let _ = words.next().filter(|one| *one == pid.to_string())?;
+            words.by_ref().find(|one| *one == "attach")?;
+            words.next().map(str::to_owned)
+        })
+        .collect();
+    kinds.sort();
+    kinds
+}
+
 #[test]
-fn req_coganchor_010_and_inv_coganchor_004_shared_node_channel_routing_pbt() {
+fn req_coganchor_010_and_inv_coganchor_004_shared_channel_routing_pbt() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let work = ctrl_dir.path().join("ws");
@@ -415,36 +474,70 @@ fn req_coganchor_010_and_inv_coganchor_004_shared_node_channel_routing_pbt() {
 
     let mut rng = StdRng::seed_from_u64(0xC06A_0004);
     let mut open_anchors: Vec<String> = Vec::new();
-    let mut seen_node_pids: HashSet<i64> = HashSet::new();
+    let mut seen: HashMap<&str, HashSet<i64>> = HashMap::new();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
 
-    // >= 100 randomized trials (100 trials) exercising work + harness operations.
-    for _ in 0..100 {
-        if !open_anchors.is_empty() && rng.random_ratio(1, 3) {
-            let idx = rng.random_range(0..open_anchors.len());
-            let anchor = open_anchors.swap_remove(idx);
-            client.ok("anchors.close", json!({"anchor": anchor}));
+    // >= 100 randomized trials (100 trials) exercising work, harness and flow operations.
+    for trial in 0..100 {
+        match if trial < 4 {
+            trial
         } else {
-            let opened = client.ok(
-                "anchors.open",
-                json!({
-                    "target": "local",
-                    "exports": [{"virtual": "/w", "real": work.to_str().unwrap()}]
-                }),
-            );
-            open_anchors.push(opened["anchor"].as_str().unwrap().to_owned());
+            rng.random_range(0..12)
+        } {
+            0 | 1 => {
+                let cog = json!({
+                    "target": format!("local:{}", work.display()), "workspace": "/w", "native": true,
+                    "shadow": ctrl_dir.path().join("mirror"),
+                });
+                let turn = client.ok("turns.start", json!({"cog": cog, "argv": ["true"]}));
+                client.told_until(turn["sub"].as_str().unwrap(), "turns.exited");
+            }
+            2 | 3 => {
+                let flow = json!({
+                    "target": "local", "argv": ["/bin/true"], "fence": {}, "callbacks": callbacks,
+                });
+                let flow = client.ok("flows.start", flow);
+                client.told_until(flow["sub"].as_str().unwrap(), "flows.exited");
+            }
+            4..8 if !open_anchors.is_empty() => {
+                let idx = rng.random_range(0..open_anchors.len());
+                let anchor = open_anchors.swap_remove(idx);
+                client.ok("anchors.close", json!({"anchor": anchor}));
+            }
+            _ => {
+                let opened = client.ok(
+                    "anchors.open",
+                    json!({
+                        "target": "local",
+                        "exports": [{"virtual": "/w", "real": work.to_str().unwrap()}]
+                    }),
+                );
+                open_anchors.push(opened["anchor"].as_str().unwrap().to_owned());
+            }
         }
 
-        if let Ok(raw) = std::fs::read(machine.hmz().join("node.json"))
-            && let Ok(rec) = serde_json::from_slice::<Value>(&raw)
-            && let Some(pid) = rec["pid"].as_i64()
-        {
-            seen_node_pids.insert(pid);
+        for kind in ["node", "anchor", "cog"] {
+            if let Ok(raw) = std::fs::read(machine.hmz().join(format!("{kind}.json")))
+                && let Ok(rec) = serde_json::from_slice::<Value>(&raw)
+                && let Some(pid) = rec["pid"].as_i64()
+            {
+                seen.entry(kind).or_default().insert(pid);
+            }
         }
         assert!(
-            seen_node_pids.len() <= 1,
-            "INV-COGANCHOR-004: converged onto >1 node.sock listener pids: {seen_node_pids:?}"
+            seen.values().all(|pids| pids.len() == 1),
+            "INV-COGANCHOR-004: more than one listener of a kind: {seen:?}"
+        );
+        let held = channels(started.pid);
+        let alone = held.windows(2).all(|two| two[0] != two[1]);
+        assert!(
+            alone,
+            "INV-COGANCHOR-004: more than one channel of a kind: {held:?}"
         );
     }
+    // REQ-COGANCHOR-010: one for the work, one for the turns and one for the flows.
+    assert_eq!(channels(started.pid), ["anchor", "cog", "node"]);
+    assert_eq!(seen.len(), 3, "{seen:?}");
 
     for anchor in open_anchors {
         client.ok("anchors.close", json!({"anchor": anchor}));
@@ -452,11 +545,11 @@ fn req_coganchor_010_and_inv_coganchor_004_shared_node_channel_routing_pbt() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-011, 012, 013, 014 & INV-COGANCHOR-005, 006: Flow node tests
+// REQ-COGANCHOR-011, 012, 013, 014 & INV-COGANCHOR-005: Flow node tests
 // ---------------------------------------------------------------------------
 
 #[test]
-fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callback() {
+fn req_coganchor_011_012_013_014_and_inv_005_flow_worker_and_bounded_callback() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let work = ctrl_dir.path().join("ws");
@@ -481,7 +574,7 @@ fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callbac
     );
     let flow_handle = flow["flow"].as_str().unwrap().to_owned();
 
-    // Open an anchor and grant scoped data-edge access (REQ-COGANCHOR-014).
+    // Open an anchor and grant its scope (REQ-COGANCHOR-014).
     let anc = client.ok(
         "anchors.open",
         json!({
@@ -500,8 +593,22 @@ fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callbac
     assert!(grant["scope"].as_str().is_some());
     assert!(grant["authority"].as_str().is_some());
 
+    // A handle nobody has is named (REQ-COGANCHOR-014).
+    for (flow, anchor, named) in [
+        ("f-none", &*anc_handle, "f-none"),
+        (&*flow_handle, "a-none", "a-none"),
+    ] {
+        let missing = client.call("flows.grant_scope", json!({"flow": flow, "anchor": anchor}));
+        assert_eq!(missing["error"]["code"], 404, "{missing}");
+        let why = missing["error"]["message"].as_str().unwrap();
+        assert!(why.contains(named), "{why}");
+    }
+
     // Stopping flow revokes access; stopping unknown flow returns 404 (REQ-COGANCHOR-012).
     client.ok("flows.stop", json!({"flow": flow_handle}));
+    let stopped = json!({"flow": flow_handle, "anchor": anc_handle});
+    let missing = client.call("flows.grant_scope", stopped);
+    assert_eq!(missing["error"]["code"], 404, "{missing}");
     let missing = client.call("flows.stop", json!({"flow": "nonexistent-flow"}));
     assert_eq!(missing["error"]["code"].as_i64(), Some(404));
 
@@ -590,12 +697,17 @@ fn written(client: &mut RpcClient, sub: &str, lines: usize) -> String {
 }
 
 /// The directories of flows and turns there are, and those of fences.
+/// The directory of the user's own ssh connections is no flow's: a fence that is built from bwrap
+/// makes it, to keep it from its program, and it stays.
+#[cfg(target_os = "linux")]
 fn left(runtime: &Path) -> Vec<PathBuf> {
+    let masters = format!("hmz-ssh-{}", nix::unistd::getuid());
     [runtime.join("hmz/tmp"), temporary(runtime)]
         .iter()
         .filter_map(|under| std::fs::read_dir(under).ok())
         .flatten()
         .map(|one| one.unwrap().path())
+        .filter(|one| !one.ends_with(&masters))
         .collect()
 }
 
@@ -722,6 +834,232 @@ fn req_coganchor_011_a_flow_is_held_to_its_whole_fence() {
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 
+// REQ-COGANCHOR-011: what fenced a worker is told as this machine puts that fence up, and nothing
+// is told to have fenced one whose fence could not be put up, which does not run.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_what_fenced_a_flow_is_what_did() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let home = home(&machine.runtime);
+    // The machine directory of this user's processes that have this node's temporary directory
+    // and no runtime one: within what the fence writes, which Landlock does not hold.
+    let within = temporary(&machine.runtime);
+    std::fs::create_dir_all(within.join(format!("hmz-{}", nix::unistd::getuid()))).unwrap();
+    let env = json!({"PATH": "/usr/bin:/bin", "HOME": home, "TMPDIR": home});
+    // As the machine puts it up: 126 is a fence that could not be, whose program did not run.
+    let puts_up = |fence: &Value| {
+        let does = "exec \"$0\" internal fence --policy \"$1\" --fenced-fd=7 -- /bin/true 7>\"$2\"";
+        let said = home.join("said");
+        let up = Command::new("/bin/sh")
+            .args(["-c", does, BIN, &fence.to_string()])
+            .arg(&said)
+            .env("XDG_RUNTIME_DIR", &machine.runtime)
+            .env("HOME", &home)
+            .env("TMPDIR", &within)
+            .status()
+            .unwrap();
+        let said = std::fs::read_to_string(&said).unwrap();
+        let said = said.strip_suffix('\n').map(str::to_owned);
+        assert_eq!(
+            said.is_none(),
+            up.code() == Some(126),
+            "{fence}: {up} {said:?}"
+        );
+        (said, up.code().unwrap())
+    };
+    let cases = [
+        json!({"read": ["/"], "online": true}),
+        json!({"read": ["/"], "deny": [within]}),
+        json!({"read": ["/"], "online": false}),
+        json!({"read": ["/"], "write": [within]}),
+    ];
+    // One that holds nothing is put up by nothing.
+    let open = (json!({}), (Some("open".to_owned()), 0));
+    let put_up = cases.map(|fence| (fence.clone(), puts_up(&fence)));
+    for (fence, (expected, code)) in std::iter::once(open).chain(put_up) {
+        let expected = expected.as_deref();
+        let flow = client.ok(
+            "flows.start",
+            json!({
+                "target": "local", "argv": ["/bin/true"], "fence": fence, "env": env,
+                "callbacks": callbacks,
+            }),
+        );
+        let told = client.told_until(flow["sub"].as_str().unwrap(), "flows.exited");
+        let fenced: Vec<_> = told
+            .iter()
+            .filter(|one| one["method"] == "flows.fenced")
+            .map(|one| one["params"]["backend"].as_str().unwrap())
+            .collect();
+        assert_eq!(fenced, Vec::from_iter(expected), "{fence}: {told:?}");
+        assert_eq!(flow["backend"].as_str(), expected, "{fence}: {flow}");
+        let exited = &told.last().unwrap()["params"]["exit_code"];
+        assert_eq!(*exited, code, "{fence}: {told:?}");
+    }
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+/// Where Humanize keeps something, by the variable that names the place, and beneath which.
+#[cfg(target_os = "linux")]
+const STORES: [(&str, &str); 6] = [
+    ("XDG_DATA_HOME", "hmz/secrets.json"),
+    ("XDG_CONFIG_HOME", "hmz/settings.toml"),
+    ("XDG_STATE_HOME", "hmz/history.jsonl"),
+    ("HOME", ".local/share/hmz/secrets.json"),
+    ("HOME", ".config/hmz/settings.toml"),
+    ("HUMANIZE_HOME", "secrets.json"),
+];
+
+/// What a worker of `fence` can do of `files`, with `env` and in `cwd`: each it reads as `read`,
+/// and each beside which, or in whose place, it writes as `wrote`.
+#[cfg(target_os = "linux")]
+fn reached(
+    client: &mut RpcClient,
+    callbacks: &Value,
+    fence: &Value,
+    (env, cwd): (&Value, &Path),
+    files: &[PathBuf],
+) -> HashSet<String> {
+    let does = "for one; do x=$(cat \"$one\") && echo \"read $one\"; \
+                mkdir -p \"${one%/*}\" && echo x > \"$one.new\" && echo \"wrote $one\"; \
+                done; echo done";
+    let argv = ["/bin/sh", "-c", does, "sh"].map(Value::from);
+    let argv: Vec<_> = (argv.into_iter())
+        .chain(files.iter().map(|one| json!(one)))
+        .collect();
+    let mut env = env.clone();
+    env["PATH"] = json!("/usr/bin:/bin");
+    let asked = json!({
+        "target": "local", "argv": argv, "fence": fence, "callbacks": callbacks, "env": env,
+        "cwd": cwd,
+    });
+    let flow = client.ok("flows.start", asked);
+    let sub = flow["sub"].as_str().unwrap();
+    client.told_until(sub, "flows.exited");
+    let said = written(client, sub, usize::MAX);
+    let said = said.strip_suffix("done\n");
+    let said = said.unwrap_or_else(|| panic!("{fence} {env}: did not run to its end"));
+    said.lines().map(str::to_owned).collect()
+}
+
+// REQ-COGANCHOR-011: a worker's fence keeps it out of Humanize's stores wherever its own
+// environment names them, and wherever its node's does, there or not.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_fence_keeps_the_stores_of_node_and_worker() {
+    let machine = Machine::new();
+    let root = machine.runtime.parent().unwrap().to_owned();
+    let places = |whose: &str| {
+        STORES.map(|(name, at)| {
+            let place = root.join(whose).join(name.to_lowercase());
+            let file = place.join(at);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "kept").unwrap();
+            (name, place, file)
+        })
+    };
+    let (nodes, workers) = (places("node"), places("worker"));
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let own = nodes.each_ref().map(|one| (one.0, one.1.as_path()));
+    let started =
+        StartedController::start_with(ctrl_dir.path(), &machine.runtime, &machine.state, &own);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+
+    let work = root.join("work");
+    std::fs::create_dir_all(work.join("rel/.local/share/hmz")).unwrap();
+    std::fs::write(work.join("rel/.local/share/hmz/secrets.json"), "kept").unwrap();
+    std::os::unix::fs::symlink(&nodes[0].1, root.join("also")).unwrap();
+    let plain = work.join("plain");
+    std::fs::write(&plain, "x").unwrap();
+
+    // Each variable alone, one that leads to nothing yet, all of them at once, a home that is
+    // relative or empty, and one place of the node's by another name.
+    let mut cases: Vec<(Value, Vec<PathBuf>)> = (workers.iter())
+        .map(|(name, place, file)| (json!({ *name: place }), vec![file.clone()]))
+        .collect();
+    let missing = root.join("missing");
+    let absent = missing.join("hmz/secrets.json");
+    cases.push((json!({"XDG_DATA_HOME": missing}), vec![absent.clone()]));
+    let all: serde_json::Map<_, _> = (workers.iter())
+        .map(|(name, place, _)| ((*name).to_owned(), json!(place)))
+        .collect();
+    let named = ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"];
+    let files = workers
+        .iter()
+        .filter(|one| named.contains(&one.0) || one.0 == "HUMANIZE_HOME");
+    cases.push((all.into(), files.map(|one| one.2.clone()).collect()));
+    let relative = work.join("rel/.local/share/hmz/secrets.json");
+    cases.push((json!({"HOME": "rel"}), vec![relative]));
+    cases.push((json!({"HOME": ""}), vec![]));
+    let also = root.join("also");
+    cases.push((
+        json!({"XDG_DATA_HOME": also}),
+        vec![also.join("hmz/secrets.json")],
+    ));
+
+    // The node's own home is not where its stores are but for what the other variables leave there.
+    let of_node = nodes.iter().filter(|one| one.0 != "HOME");
+    let of_node: Vec<_> = of_node.map(|one| one.2.clone()).collect();
+    for fence in [
+        json!({"read": ["/"], "online": true}),
+        json!({"read": ["/"], "online": false}),
+        json!({"read": ["/"], "write": [root]}),
+    ] {
+        for (env, out) in &cases {
+            let files = [out.as_slice(), &of_node, std::slice::from_ref(&plain)].concat();
+            let did = reached(&mut client, &callbacks, &fence, (env, &work), &files);
+            let read = format!("read {}", plain.display());
+            assert!(did.contains(&read), "{fence} {env}: {did:?}");
+            let past: Vec<_> = (did.iter())
+                .filter(|one| !one.ends_with(plain.to_str().unwrap()))
+                .collect();
+            assert_eq!(past, Vec::<&String>::new(), "{fence} {env}");
+            assert!(!absent.exists() && !absent.with_extension("json.new").exists());
+        }
+    }
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+// REQ-COGANCHOR-011: a home the node's environment names relatively is the one beneath the
+// directory the node is in, wherever its worker is.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_fence_keeps_the_stores_of_a_relative_home() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let own = [("own", "HOME"), ("former", "HUMANIZE_HOME")];
+    let unset = ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"];
+    let env: Vec<_> = (own.iter().map(|(at, name)| (*name, Path::new(*at))))
+        .chain(unset.map(|name| (name, Path::new(""))))
+        .collect();
+    let started =
+        StartedController::start_with(ctrl_dir.path(), &machine.runtime, &machine.state, &env);
+    let files = ["own/.local/share/hmz/secrets.json", "former/secrets.json"];
+    let files = files.map(|one| ctrl_dir.path().join(one));
+    let work = machine.runtime.with_file_name("work");
+    let plain = work.join("plain");
+    for file in files.iter().chain([&plain]) {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "kept").unwrap();
+    }
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let fence = json!({"read": ["/"], "online": true});
+    let files = [files.as_slice(), std::slice::from_ref(&plain)].concat();
+    let env = json!({"HOME": work});
+    let did = reached(&mut client, &callbacks, &fence, (&env, &work), &files);
+    assert_eq!(did, HashSet::from([format!("read {}", plain.display())]));
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
 // REQ-COGANCHOR-011, REQ-COGANCHOR-012: the socket of a fenced worker is named to its fence,
 // which excepts it alone from the machine directory it keeps the worker out of, and nothing
 // the fence was given to write in outlives a flow that is stopped.
@@ -814,6 +1152,55 @@ fn req_coganchor_012_a_flow_ends_with_a_session_that_closed_as_it_started() {
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 
+// REQ-COGANCHOR-012: nor does a flow outlive the control channel that asked for it, where that
+// ended with the flow still starting.
+#[test]
+fn req_coganchor_012_a_flow_ends_with_a_channel_that_closed_as_it_started() {
+    let machine = Machine::new();
+    let ran = tempfile::tempdir_in("/tmp").unwrap();
+    // The node goes on for as long as this one is open.
+    let mut kept = machine.attach_args(&["attach", "node", "--cap", "flow"]);
+    kept.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+    for round in 0..10 {
+        let mut channel = machine.attach_args(&["attach", "node", "--cap", "flow"]);
+        channel.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+        channel.ok("node.configure", json!({"capabilities": ["flow"]}));
+        let does = "echo $$ > \"$0\"; exec sleep 600";
+        let at = ran.path().join(round.to_string());
+        let start = json!({
+            "jsonrpc": "2.0", "id": 99, "method": "flow.start",
+            "params": {
+                "flow": format!("f{round}"), "fence": {},
+                "argv": ["/bin/sh", "-c", does, at.to_str().unwrap()],
+            },
+        });
+        let mut stdin = channel.stdin.take().unwrap();
+        stdin.write_all(format!("{start}\n").as_bytes()).unwrap();
+        drop(stdin);
+        channel.child.wait().unwrap();
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    let left: Vec<_> = std::fs::read_dir(ran.path())
+        .unwrap()
+        .filter_map(|one| {
+            std::fs::read_to_string(one.unwrap().path())
+                .ok()?
+                .trim()
+                .parse()
+                .ok()
+        })
+        .map(nix::unistd::Pid::from_raw)
+        // What is ended here is what this test started, and is still there only where it failed.
+        .filter(|pid| nix::sys::signal::kill(*pid, nix::sys::signal::Signal::SIGKILL).is_ok())
+        .collect();
+    assert!(
+        left.is_empty(),
+        "{} workers outlive their channel",
+        left.len()
+    );
+    kept.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+}
+
 /// A callback connection of a worker, greeted: `said` is what the worker wrote of
 /// `HMZ_FLOW_CALLBACK`.
 fn called_back(said: &str) -> UnixStream {
@@ -901,6 +1288,21 @@ fn req_coganchor_015_a_callback_is_given_up_with_its_connection() {
     for line in ["three", "four"] {
         let asked = heard(&mut client, "flows.callback");
         assert_eq!(asked["params"]["line"], line, "{asked}");
+        let given_up = heard(&mut client, "session.cancel");
+        assert_eq!(given_up["params"], json!({"id": asked["id"]}), "{given_up}");
+        answers(&mut client, &asked, json!({"result": {}}));
+    }
+
+    // However much was sent ahead of its closing.
+    let mut five = called_back(&said);
+    let long = |of: &str| of.repeat(FLOW_CALLBACK_MAX_BYTES);
+    let sent = ["a", "b", "c"].map(long);
+    five.write_all(format!("{}\n", sent.join("\n")).as_bytes())
+        .unwrap();
+    drop(five);
+    for line in sent {
+        let asked = heard(&mut client, "flows.callback");
+        assert!(asked["params"]["line"] == line, "{}", asked["id"]);
         let given_up = heard(&mut client, "session.cancel");
         assert_eq!(given_up["params"], json!({"id": asked["id"]}), "{given_up}");
         answers(&mut client, &asked, json!({"result": {}}));

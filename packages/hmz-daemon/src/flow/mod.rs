@@ -6,6 +6,8 @@ mod blobs;
 mod budget;
 mod calls;
 mod carrying;
+mod checked;
+mod cutting;
 mod declares;
 pub(crate) mod descent;
 mod efforts;
@@ -46,6 +48,7 @@ mod turns;
 mod worker;
 mod workers;
 
+pub use checked::Tree;
 pub use declares::Declaring;
 pub use loading::Epics;
 pub use ready::Ready;

@@ -100,6 +100,15 @@ WHEN the SDK starts this machine's daemon, installed with the Python that the SD
 - **WHEN** a program connects to the local daemon through the SDK
 - **THEN** that daemon has `HMZ_PYTHON` as the user set it
 
+### Requirement: REQ-SDK-008 Routes of kind p2p through the connector
+
+WHEN a route of kind `p2p` is dialled, the SDK SHALL leave finding the daemon and the connection to it to `hmz-connector`, and open no connection of its own for it.
+
+#### Scenario: What the program itself connects to
+- **GIVEN** a daemon that is reached by `p2p` alone
+- **WHEN** a program opens a client on it
+- **THEN** the daemon answers, and every connection that leads off this machine is one of `hmz-connector`'s
+
 ## Invariants
 
 ### Invariant: INV-SDK-001 Default-deny outbound effects

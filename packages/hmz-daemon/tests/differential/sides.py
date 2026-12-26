@@ -52,8 +52,9 @@ scan_harnesses = false
 chat.titles = false
 """
 
-#: How long anything here waits for what should come.
-PATIENCE = 15.0
+#: How long anything here waits for what should come: as long as a machine takes that has too
+#: much to do, whose every turn of an agent starts half a dozen programs.
+PATIENCE = 60.0
 
 #: What each side starts under, and writes its files' modes by, whoever runs this.
 UMASK = 0o022
@@ -193,6 +194,8 @@ class Side:
         self.config, self.data = self.root / "config", self.root / "data"
         self.runtime, self.bin = self.root / "run", self.root / "bin"
         self.kept: list[Any] = []
+        #: The names of agents a case found that nothing told says, which are made up too.
+        self.named: list[str] = []
         for one in (
             "home",
             "project",
@@ -206,6 +209,14 @@ class Side:
             (self.root / one).mkdir(parents=True)
         self.runtime.mkdir(mode=0o700)
         self.settings("")
+        # What a case put there itself, which is told by its text only once a daemon changed it.
+        self.laid: dict[Path, bytes] = {}
+        # Humanize's own flowverse, which a daemon fetches as it starts, is nowhere.
+        self.gits = self.config / "git/config"
+        self.gits.parent.mkdir()
+        self.gits.write_text(
+            '[url "file:///nowhere/"]\n\tinsteadOf = https://github.com/\n'
+        )
         self._sessions: list[Session] = []
         self._daemon: subprocess.Popen[bytes] | None = None
         self._confined = True
@@ -303,6 +314,12 @@ class Side:
                 raise AssertionError((self.root / "daemon.out").read_text())
             time.sleep(0.02)
 
+    def swaps(self) -> Session:
+        """Puts the other daemon in place of the one there, in this very home, and starts it."""
+        self.stop()
+        self.side = "rust" if self.side == "python" else "python"
+        return self.start()
+
     def stop(self) -> None:
         """Ends the daemon as a service manager does, leaving its runners."""
         for one in self._sessions:
@@ -378,13 +395,17 @@ class Side:
             f"{base.name}/{at.relative_to(base)}": self._read(at)
             for base in (self.config, self.data)
             for at in sorted(base.rglob("*"))
-            if (at.is_file() or at.is_symlink()) and at.parent.name != "__pycache__"
+            if (at.is_file() or at.is_symlink())
+            and at != self.gits
+            and at.parent.name != "__pycache__"
         }
         return {"calls": calls, "told": list(subs.values()), "files": files}
 
     def _read(self, at: Path) -> object:
         if at.is_symlink():
             return {"link": str(at.readlink())}
+        if at in self.laid and at.read_bytes() == self.laid[at]:
+            return {"mode": oct(at.stat().st_mode & 0o777), "text": "<as it was put>"}
         try:
             text = at.read_text()
         except UnicodeDecodeError:

@@ -200,13 +200,16 @@ class EnvView:
         return f"<env {self.role}: {self.chain}>"
 
     def __getattr__(self, name: str) -> Any:
-        # Only what is not found otherwise: what its type says of the machine it is on.
+        # Only what is not found otherwise: what its type says of the machine it is on. None of
+        # its own is there yet while it is copied.
+        if name.startswith("_"):
+            raise AttributeError(name)
         if self._type is not None:
             if name in self._type.amounts:
                 return self._type.amounts[name]
             if _DECLARED.get(name) in self._type.declared.__mro__:
                 return 0
-            if name in ("driver", "image"):
+            if name == "image" or (name == "driver" and self._type.driver is not None):
                 return getattr(self._type, name)
         if name in _GPUS:
             # None that it was promised, as on a machine without one.

@@ -1,0 +1,805 @@
+//! Black-box tests of the repositories git is started for: what it is told of this machine's
+//! sign-ins by who named the repository, and those it is not started for at all.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use common::flows::{leaves, tasked};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
+
+/// What every git is told that reaches a repository, whoever named it.
+const EVERY: [&str; 18] = [
+    "SSH_AUTH_SOCK",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "GIT_SSL_CAINFO",
+    "GIT_CONFIG_SYSTEM",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "GNUPGHOME",
+    "PASSWORD_STORE_DIR",
+    "GH_CONFIG_DIR",
+    "GIT_SSH",
+];
+/// The same, of those that are set to something that is there.
+const HOMES: [&str; 4] = [
+    "XDG_RUNTIME_DIR",
+    "XDG_CACHE_HOME",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_SSH_COMMAND",
+];
+/// What only GitHub is told.
+const GITHUB: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
+/// What answers whatever host asks: told for what the user named, and for no skill of a flow.
+const ANSWERS: [&str; 7] = [
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GIT_ASKPASS",
+    "SSH_ASKPASS",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XAUTHORITY",
+];
+/// Settings of git's own, of which there is said to be one.
+const SETTINGS: [(&str, &str); 3] = [
+    ("GIT_CONFIG_COUNT", "1"),
+    ("GIT_CONFIG_KEY_0", "http.extraheader"),
+    ("GIT_CONFIG_VALUE_0", "X-Token: token"),
+];
+/// Whose the commits of a backup are.
+const WHOSE: [&str; 4] = [
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+];
+/// What no git is told.
+const NEVER: [&str; 12] = [
+    "OF_THE_USERS_OWN",
+    "AWS_SECRET_ACCESS_KEY",
+    "OPENAI_API_KEY",
+    "GH_HOST",
+    "GCM_CREDENTIAL_STORE",
+    "GIT_LFS_SKIP_SMUDGE",
+    "GIT_CONFIG_KEY_1",
+    "GIT_CONFIG_VALUE_1",
+    "GIT_CONFIG_KEY_",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+];
+
+const VERSE: &str = "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \".\"\n";
+
+/// Humanize's own flowverse, which a daemon fetches as it starts, is nowhere.
+const NOWHERE: &str = "[url \"file:///nowhere/\"]\n\tinsteadOf = https://github.com/humanfia/\n";
+
+fn put(at: &Path, text: &str) {
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::write(at, text).unwrap();
+}
+
+fn runnable(at: &Path, text: &str) {
+    put(at, text);
+    std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn git(at: &Path, all: &[&str]) {
+    let done = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(all)
+        .current_dir(at)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .unwrap();
+    let why = String::from_utf8_lossy(&done.stderr);
+    assert!(done.status.success(), "{all:?}: {why}");
+}
+
+fn commits(at: &Path) {
+    git(at, &["init", "--quiet", "--initial-branch=main"]);
+    git(at, &["add", "--all"]);
+    git(at, &["commit", "--quiet", "-m", "x"]);
+}
+
+/// A flow whose one role names skills.
+fn flow(at: &Path, id: &str, skills: &[String]) {
+    let text = format!(
+        "format = \"0\"\ntype = \"flow\"\nid = \"{id}\"\nname = \"The {id}\"\n\
+         [entries.main]\nfunction = \"__init__:main\"\n"
+    );
+    put(&at.join("hmz.toml"), &text);
+    let named = serde_json::to_string(skills).unwrap();
+    let text = format!("class Worker:\n    _skills = {named}\n");
+    put(&at.join("roles.py"), &text);
+}
+
+/// What one git was asked, and told.
+struct Told {
+    asked: String,
+    told: BTreeMap<String, String>,
+}
+
+struct Home {
+    env: IsolatedEnv,
+    given: BTreeMap<String, String>,
+}
+
+impl Home {
+    fn new() -> Self {
+        Self {
+            env: IsolatedEnv::new(),
+            given: BTreeMap::new(),
+        }
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.env.tmp.path().canonicalize().unwrap().join(name)
+    }
+
+    /// A repository that holds a skill of its own name.
+    fn skills(&self, name: &str) -> PathBuf {
+        let at = self.at(name);
+        let skill = at.file_name().unwrap();
+        put(&at.join("skills").join(skill).join("SKILL.md"), name);
+        commits(&at);
+        at
+    }
+
+    /// Has each git leave what it was asked and told in a file of its own.
+    fn listens(&mut self) {
+        let path = std::env::var("PATH").unwrap();
+        std::fs::create_dir_all(self.at("told")).unwrap();
+        let says = format!(
+            "#!/bin/sh\n(echo \"asked $*\"; env) > '{0}/.told'$$\nmv '{0}/.told'$$ '{0}/told'$$\n\
+             PATH='{path}'\nexec git \"$@\"\n",
+            self.at("told").display()
+        );
+        runnable(&self.at("programs/git"), &says);
+        let programs = self.at("programs");
+        let path = format!("{}:{path}", programs.display());
+        self.given.insert("PATH".into(), path);
+    }
+
+    fn starts(&self) -> (DaemonGuard, RpcClient) {
+        let mut command = self.env.cmd();
+        for name in [&GITHUB[..], &ANSWERS, &WHOSE, &EVERY].concat() {
+            command.env_remove(name);
+        }
+        command.envs(&self.given);
+        let daemon = self.env.spawn_logging(command, Stdio::null());
+        let mut client = RpcClient::connect(&self.env.sock());
+        assert!(client.hello().get("result").is_some());
+        (daemon, client)
+    }
+
+    /// What each git was told since this was last asked, but for those of Humanize's flowverse.
+    fn told(&self) -> Vec<Told> {
+        let mut all = Vec::new();
+        for one in std::fs::read_dir(self.at("told")).unwrap() {
+            let one = one.unwrap().path();
+            if !one
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("told")
+            {
+                continue;
+            }
+            let said = std::fs::read_to_string(&one).unwrap();
+            std::fs::remove_file(&one).unwrap();
+            let (asked, told) = said.split_once('\n').unwrap();
+            let told = told.lines().filter_map(|line| line.split_once('='));
+            let told = told.map(|(name, value)| (name.to_owned(), value.to_owned()));
+            if !asked.contains("humanfia/flowverse") {
+                all.push(Told {
+                    asked: asked["asked ".len()..].to_owned(),
+                    told: told.collect(),
+                });
+            }
+        }
+        all
+    }
+
+    /// Asks for a flow of a flowverse in a directory to be installed, whose one role names skills.
+    fn installs(&self, client: &mut RpcClient, id: &str, skills: &[String]) -> Value {
+        let verse = self.at("theirs");
+        if !verse.exists() {
+            put(&verse.join("hmz.toml"), VERSE);
+            client.does("flowverses.add", json!({ "url": verse }));
+        }
+        flow(&verse.join(id), id, skills);
+        let flow = format!("@theirs/{id}");
+        client.call("flowverses.install", json!({ "flow": flow }))
+    }
+
+    /// Runs an epic of a flow that is not installed, whose one role names skills, to its end.
+    fn runs(&self, client: &mut RpcClient, skills: &[String]) -> Value {
+        self.hears(client, skills).pop().unwrap()
+    }
+
+    /// The same, and answers all that is told of it.
+    fn hears(&self, client: &mut RpcClient, skills: &[String]) -> Vec<Value> {
+        let workspace = self.env.workspace.to_string_lossy().into_owned();
+        let sub = client.does("epic.attach", json!({ "workspace": workspace }))["sub"].clone();
+        let start = tasked(&self.env, &sub, "return");
+        let at = self.env.workspace.join("tasked/spec.json");
+        let mut spec: Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
+        spec["agents"][0]["skills"] = json!(skills);
+        std::fs::write(at, spec.to_string()).unwrap();
+        client.does("epic.start", start);
+        let until = Instant::now() + Duration::from_secs(30);
+        let mut told = Vec::<Value>::new();
+        while told.last().is_none_or(|one| one["type"] != "ended") {
+            assert!(Instant::now() < until, "it does not end: {told:?}");
+            let message = client.next().map(|said| said["params"]["message"].clone());
+            told.extend(message);
+        }
+        leaves(&self.env, client);
+        told
+    }
+}
+
+/// What a git was told that is not what it should be, or was not.
+fn wrong(one: &Told, given: &BTreeMap<String, String>, may: &[&[&str]]) -> Vec<String> {
+    let may = may.concat();
+    // The daemon adds to its own.
+    let given = given.iter().filter(|(name, _)| *name != "PATH");
+    let is_wrong = |(name, value): &(&String, &String)| match may.contains(&name.as_str()) {
+        true => one.told.get(*name) != Some(value),
+        false => one.told.contains_key(*name),
+    };
+    let wrong = given.filter(is_wrong);
+    wrong.map(|(name, _)| name.clone()).collect()
+}
+
+/// `effects.yaml`, `env.read`, REQ-DAEMON-051, REQ-DAEMON-052 and REQ-DAEMON-053: each git is told
+/// every variable by which it reaches a host and finds a sign-in of the user's; but for a skill a
+/// flow names, nothing that answers whatever host asks, and GitHub's tokens where GitHub is asked.
+#[test]
+fn a_git_is_told_by_who_named_its_repository() {
+    let mut home = Home::new();
+    home.listens();
+    let settings = SETTINGS.map(|(name, _)| name);
+    for name in [&EVERY[..], &GITHUB, &ANSWERS, &WHOSE, &NEVER].concat() {
+        home.given.insert(name.into(), format!("/of/{name}"));
+    }
+    for (name, value) in SETTINGS {
+        home.given.insert(name.into(), value.into());
+    }
+    // The host is this one, whichever is named: what git would have run there is run here.
+    let ssh = "#!/bin/sh\nfor asked; do :; done\nexec sh -c \"$asked\"\n";
+    runnable(&home.at("ssh"), ssh);
+    put(&home.at("gitconfig"), NOWHERE);
+    let set = |name: &str, at: &Path| (name.to_owned(), at.display().to_string());
+    home.given.extend([
+        set("GIT_SSH_COMMAND", &home.at("ssh")),
+        set("GIT_CONFIG_GLOBAL", &home.at("gitconfig")),
+        set("XDG_CACHE_HOME", &home.at("cache")),
+        set("XDG_RUNTIME_DIR", home.env.runtime()),
+    ]);
+    let (_daemon, mut client) = home.starts();
+
+    // What the user names is told all of it, and so is what looks at a clone of it.
+    let named = home.at("named");
+    put(&named.join("hmz.toml"), VERSE);
+    flow(&named.join("x"), "x", &[]);
+    commits(&named);
+    let url = format!("git+ssh://git@host.example{}", named.display());
+    client.does("flowverses.add", json!({ "url": url, "name": "named" }));
+    client.does("flowverses.fetch", json!({ "name": "named" }));
+    client.does("flowverses.install", json!({ "flow": "@named/x" }));
+    let told = home.told();
+    for asked in ["clone --depth", " fetch "] {
+        assert!(told.iter().any(|one| one.asked.contains(asked)), "{asked}");
+    }
+    for one in told {
+        let wrong = wrong(
+            &one,
+            &home.given,
+            &[&EVERY, &HOMES, &GITHUB, &ANSWERS, &settings],
+        );
+        assert_eq!(wrong, [""; 0], "git {}", one.asked);
+    }
+
+    // What the author of a flow names is told by its host.
+    let hosts = [
+        ("skills-elsewhere", "ssh://git@host.example", false),
+        ("skills-github", "ssh://git@github.com", true),
+        ("skills-company", "ssh://git@acme.ghe.com:22", true),
+        ("skills-short", "git@GitHub.com:", true),
+        ("skills-like", "ssh://git@github.com.example", false),
+        ("skills-ghe", "ssh://git@notghe.com", false),
+        ("skills-login", "ssh://github.com@host.example", false),
+        ("skills-file", "file://", false),
+        ("skills-path", "", false),
+    ];
+    let checks = |of: &str, asks: &[&str]| {
+        let told = home.told();
+        for (name, _, is_github) in hosts {
+            let name = format!("{of}{name}");
+            let all = told.iter().filter(|one| one.asked.contains(&name));
+            let all: Vec<_> = all.collect();
+            for ask in asks {
+                let is_asked = all.iter().any(|one| one.asked.contains(ask));
+                assert!(is_asked, "git was not asked to{ask}of {name}");
+            }
+            for one in all {
+                let github: &[&str] = if is_github { &GITHUB } else { &[] };
+                let wrong = wrong(one, &home.given, &[&EVERY, &HOMES, github]);
+                assert_eq!(wrong, [""; 0], "git {}", one.asked);
+                let asked = &one.asked;
+                assert!(asked.starts_with("-c core.askPass= "), "git {asked}");
+            }
+        }
+    };
+    let urls = |of: &str| {
+        let one = |(name, host, _): (&str, &str, bool)| {
+            let name = format!("{of}{name}");
+            format!("{host}{}#{name}", home.skills(&name).display())
+        };
+        hosts.map(one).to_vec()
+    };
+    // Those of a repository not here yet, and then.
+    let asks: [(&str, &[&str]); 2] = [("one", &[" clone "]), ("two", &[" fetch ", " reset "])];
+    let skills = urls("installed-");
+    for (id, asks) in asks {
+        let said = home.installs(&mut client, id, &skills);
+        assert!(said.get("result").is_some(), "{said}");
+        checks("installed-", asks);
+    }
+    // The same as a flow that is not installed starts.
+    let skills = urls("started-");
+    for (_, asks) in asks {
+        let ended = home.runs(&mut client, &skills);
+        assert_eq!(ended["how"], "done", "{ended}");
+        checks("started-", asks);
+    }
+}
+
+/// REQ-DAEMON-051 (Only the small name is set): a proxy named in small letters alone is asked.
+#[test]
+fn req_daemon_051_a_proxy_in_small_letters_is_asked() {
+    let mut home = Home::new();
+    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = proxy.local_addr().unwrap();
+    home.given
+        .insert("https_proxy".into(), format!("http://{at}"));
+    home.given.insert("no_proxy".into(), "none.example".into());
+    let asked = std::thread::spawn(move || {
+        let (mut one, _) = proxy.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&one).read_line(&mut line).unwrap();
+        let _ = one.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n");
+        line
+    });
+    let (_daemon, mut client) = home.starts();
+    let url = "git+https://host.example/verse";
+    let said = client.call("flowverses.add", json!({ "url": url }));
+    assert_eq!(said["error"]["code"], 400, "{said}");
+    let asked = asked.join().unwrap();
+    assert!(asked.starts_with("CONNECT host.example:443 "), "{asked}");
+}
+
+/// The double of a host of repositories, which lets in whoever says the password `token`.
+struct Host {
+    process: Child,
+    at: String,
+    /// Where the certificate it proves itself by is.
+    certificate: PathBuf,
+    /// Each sign-in it was sent.
+    heard: PathBuf,
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+impl Host {
+    /// One that has every repository under `srv`.
+    fn of(home: &Home) -> Self {
+        let [root, certificate, key, heard] = ["srv", "cert", "key", "heard"].map(|at| home.at(at));
+        let made = Command::new("openssl")
+            .args([
+                "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+            ])
+            .args(["-subj", "/CN=127.0.0.1", "-addext"])
+            .args(["subjectAltName=IP:127.0.0.1", "-out"])
+            .args([certificate.as_os_str(), "-keyout".as_ref(), key.as_os_str()])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        std::fs::write(&heard, "").unwrap();
+        let mut process = Command::new("python3")
+            .arg(double("repositories").join("host.py"))
+            .args([&root, &certificate, &key, &heard])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = String::new();
+        let mut says = BufReader::new(process.stdout.take().unwrap());
+        says.read_line(&mut said).unwrap();
+        let port = said.trim();
+        Self {
+            at: format!("https://127.0.0.1:{port}"),
+            process,
+            certificate,
+            heard,
+        }
+    }
+
+    /// Has git ask it what is asked of another host.
+    fn stands_for(&self, host: &str) -> String {
+        format!("[url \"{}/\"]\n\tinsteadOf = https://{host}/\n", self.at)
+    }
+
+    /// Has git trust it, by a variable of its own alone.
+    fn trusted(&self) -> (String, String) {
+        let at = self.certificate.display();
+        ("GIT_SSL_CAINFO".to_owned(), at.to_string())
+    }
+
+    /// What it was sent since this was last asked.
+    fn heard(&self) -> Vec<String> {
+        let said = std::fs::read_to_string(&self.heard).unwrap();
+        std::fs::write(&self.heard, "").unwrap();
+        said.lines().map(str::to_owned).collect()
+    }
+}
+
+/// REQ-DAEMON-053 (A server that asks for a password): nothing the user has that answers any
+/// question answers a host that only a flow names, while it does one the user named.
+#[test]
+fn req_daemon_053_a_server_a_flow_names_gets_no_password() {
+    let mut home = Home::new();
+    home.skills("srv/skills");
+    let verse = home.at("srv/verse");
+    put(&verse.join("hmz.toml"), VERSE);
+    commits(&verse);
+    let host = Host::of(&home);
+    std::fs::create_dir(home.at("asked")).unwrap();
+    // Whatever it is asked, it says the same.
+    let says = |name: &str| {
+        let marks = home.at("asked").join(name);
+        let says = format!("#!/bin/sh\necho x >> '{}'\necho token\n", marks.display());
+        runnable(&home.at(name), &says);
+        home.at(name).display().to_string()
+    };
+    let configured = says("configured");
+    let given = [
+        ("GIT_ASKPASS", says("given")),
+        ("SSH_ASKPASS", says("of-ssh")),
+        ("GH_TOKEN", "token".into()),
+        ("GITHUB_TOKEN", "token".into()),
+        ("GH_ENTERPRISE_TOKEN", "token".into()),
+        ("GITHUB_ENTERPRISE_TOKEN", "token".into()),
+    ];
+    let set = SETTINGS.map(|(name, value)| (name, value.to_owned()));
+    let stands = format!("{NOWHERE}{}", host.stands_for("elsewhere.example"));
+    let url = "https://elsewhere.example/skills#skills".to_owned();
+    let skills = std::slice::from_ref(&url);
+    put(
+        &home.env.config.join("git/config"),
+        &format!("{stands}[core]\n\taskPass = {configured}\n"),
+    );
+    // By all of them, by the next that is asked where the first is not set, and by git's own
+    // settings alone.
+    let all = [&given[..], &set].concat();
+    for (at, given) in [&all[..], &all[1..], &[]].into_iter().enumerate() {
+        let given = given
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), value.clone()));
+        home.given = given.chain([host.trusted()]).collect();
+        let (mut daemon, mut client) = home.starts();
+        let said = home.installs(&mut client, &format!("x{at}"), skills);
+        assert_eq!(said["error"]["code"], 400, "{at}: {said}");
+        let ended = home.runs(&mut client, skills);
+        assert_ne!(ended["how"], "done", "{at}: {ended}");
+        assert_eq!(host.heard(), [""; 0], "{at}");
+        let asked = std::fs::read_dir(home.at("asked")).unwrap().count();
+        assert_eq!(asked, 0, "{at}: a program was asked for a password");
+
+        let named = "git+https://elsewhere.example/verse";
+        client.does("flowverses.add", json!({ "url": named, "name": "named" }));
+        let heard = host.heard();
+        assert!(heard.contains(&"Basic dG9rZW46dG9rZW4=".to_owned()), "{at}");
+        assert_eq!(heard.contains(&"token".to_owned()), at < 2);
+        client.does("flowverses.remove", json!({ "name": "named" }));
+        std::fs::remove_dir_all(home.at("asked")).unwrap();
+        std::fs::create_dir(home.at("asked")).unwrap();
+        daemon.kill();
+    }
+}
+
+/// REQ-DAEMON-053 (A private repository on GitHub): a helper that signs in by GitHub's token does
+/// so for a skill on GitHub, and has none to give anybody else.
+#[test]
+fn req_daemon_053_a_private_skill_on_github_is_fetched_by_its_token() {
+    for name in ["GH_TOKEN", "GH_ENTERPRISE_TOKEN"] {
+        let mut home = Home::new();
+        home.skills("srv/me/private");
+        let host = Host::of(&home);
+        let says = "#!/bin/sh\necho username=x\n\
+                    echo \"password=$GH_TOKEN$GH_ENTERPRISE_TOKEN\"\n";
+        runnable(&home.at("helper"), says);
+        let settings = format!(
+            "{NOWHERE}{}{}[credential]\n\thelper = {}\n",
+            host.stands_for("github.com"),
+            host.stands_for("github.company.example"),
+            home.at("helper").display()
+        );
+        put(&home.env.config.join("git/config"), &settings);
+        home.given = BTreeMap::from([(name.to_owned(), "token".to_owned()), host.trusted()]);
+        let (_daemon, mut client) = home.starts();
+        let theirs = ["https://github.company.example/me/private#private".to_owned()];
+        let said = home.installs(&mut client, "theirs", &theirs);
+        assert_eq!(said["error"]["code"], 400, "{name}: {said}");
+        let is_told = |host: &Host| host.heard().contains(&"Basic eDp0b2tlbg==".to_owned());
+        assert!(!is_told(&host), "another host was told {name}");
+        let ours = ["https://github.com/me/private#private".to_owned()];
+        let said = home.installs(&mut client, "ours", &ours);
+        let installed = home.env.data.join("hmz/flowverses/theirs/installed/ours");
+        let is_there = installed.join("skills/private/SKILL.md").is_file();
+        let is_githubs = name == "GH_TOKEN";
+        assert_eq!(
+            (is_there, is_told(&host)),
+            (is_githubs, is_githubs),
+            "{said}"
+        );
+        if is_githubs {
+            assert_eq!(home.runs(&mut client, &ours)["how"], "done");
+        }
+    }
+}
+
+/// REQ-DAEMON-047 (A skill over plain http): a flow that names a skill by a scheme nothing protects
+/// is neither installed nor started, and no git is started for it.
+#[test]
+fn req_daemon_047_a_skill_over_a_connection_nothing_protects_is_refused() {
+    let mut home = Home::new();
+    home.listens();
+    let host = TcpListener::bind("127.0.0.1:0").unwrap();
+    host.set_nonblocking(true).unwrap();
+    let at = host.local_addr().unwrap();
+    let (_daemon, mut client) = home.starts();
+    let mark = home.at("mark");
+    let all = [
+        (format!("http://me:key@{at}/skills#one"), "http"),
+        (format!("HTTP://{at}/skills"), "http"),
+        (format!("git://{at}/skills#one"), "git"),
+        (format!("ftp://{at}/skills#one"), "ftp"),
+        (format!("git+https://{at}/skills#one"), "git+https"),
+        (format!("https::http://{at}/skills#one"), "https::"),
+        (format!("ext::touch {}#one", mark.display()), "ext::"),
+    ];
+    for (number, (url, scheme)) in all.into_iter().enumerate() {
+        let skills = [url];
+        let refused =
+            format!("{scheme} is refused, as nothing protects it on the way: https, ssh or file");
+        let said = home.installs(&mut client, &format!("x{number}"), &skills);
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        let why = said["error"]["message"].as_str().unwrap();
+        assert!(why.contains(&refused) && !why.contains("me:key"), "{why}");
+        let ended = home.runs(&mut client, &skills);
+        // What the double of a flow does not repeat is why; `flow::skills` holds that.
+        assert_eq!(ended["how"], "failed", "{ended}");
+        assert!(!ended.to_string().contains("me:key"), "{ended}");
+        for one in home.told() {
+            let is_fetching = ["clone", "fetch"].map(|ask| one.asked.contains(ask));
+            assert_eq!(is_fetching, [false; 2], "git {}", one.asked);
+        }
+    }
+    let nobody = host.accept().unwrap_err().kind();
+    assert_eq!(nobody, std::io::ErrorKind::WouldBlock);
+    assert!(!mark.exists());
+}
+
+/// REQ-DAEMON-047: a repository named by `https` that is sent on to `http` is not fetched, be it the
+/// user who named it or a flow.
+#[test]
+fn req_daemon_047_a_repository_sent_on_to_plain_http_is_not_fetched() {
+    let mut home = Home::new();
+    home.skills("srv/skills");
+    let verse = home.at("srv/verse");
+    put(&verse.join("hmz.toml"), VERSE);
+    commits(&verse);
+    let host = Host::of(&home);
+    let ask = home.at("ask");
+    runnable(&ask, "#!/bin/sh\necho token\n");
+    home.given = BTreeMap::from([
+        ("GIT_ASKPASS".to_owned(), ask.display().to_string()),
+        host.trusted(),
+    ]);
+    let (_daemon, mut client) = home.starts();
+    for (under, is_fetched) in [("", true), ("/moved", false)] {
+        let url = format!("git+{}{under}/verse", host.at);
+        let said = client.call("flowverses.add", json!({ "url": url, "name": "named" }));
+        assert_eq!(said.get("result").is_some(), is_fetched, "{said}");
+        if is_fetched {
+            client.does("flowverses.remove", json!({ "name": "named" }));
+        }
+    }
+    let skills = [format!("{}/moved/skills#skills", host.at)];
+    let said = home.installs(&mut client, "x", &skills);
+    assert_eq!(said["error"]["code"], 400, "{said}");
+    assert!(!host.heard().contains(&"http".to_owned()));
+}
+
+/// `effects.yaml`, `subprocess`, and INV-DAEMON-001: git runs no hook for what is fetched, though
+/// the user's git looks for hooks among the files of the repository it is in.
+#[test]
+fn inv_daemon_001_no_hook_a_fetched_repository_holds_is_run() {
+    let home = Home::new();
+    let ran = home.at("ran");
+    let hooks = [
+        "post-checkout",
+        "post-index-change",
+        "reference-transaction",
+        "post-merge",
+        "fsmonitor",
+    ];
+    let holds = |at: &Path| {
+        for name in hooks {
+            let says = format!("#!/bin/sh\necho {name} >> '{}'\n", ran.display());
+            runnable(&at.join(".hooks").join(name), &says);
+        }
+        commits(at);
+    };
+    let (verse, pinned) = (home.at("verse"), home.at("y"));
+    put(&verse.join("hmz.toml"), VERSE);
+    flow(&verse.join("x"), "x", &[]);
+    flow(&pinned, "y", &[]);
+    let url = format!("git+file://{}@main", pinned.display());
+    let points = format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flow\"\nurl = \"{url}\"\n");
+    put(&verse.join("y/hmz.toml"), &points);
+    let skills = home.at("skills");
+    put(&skills.join("skills/one/SKILL.md"), "one");
+    for at in [&verse, &pinned, &skills] {
+        holds(at);
+    }
+    let settings = home.env.config.join("git/config");
+    let looks = "[core]\n\thooksPath = .hooks\n\tfsmonitor = .hooks/fsmonitor\n";
+    put(&settings, &format!("{NOWHERE}{looks}"));
+
+    // The user's own git runs them.
+    let done = Command::new("git")
+        .args(["clone", "--quiet"])
+        .args([&skills, &home.at("mine")])
+        .env("GIT_CONFIG_GLOBAL", &settings)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+    let theirs = std::fs::read_to_string(&ran).unwrap();
+    assert!(theirs.contains("post-checkout"), "{theirs}");
+    std::fs::remove_file(&ran).unwrap();
+
+    let (_daemon, mut client) = home.starts();
+    let is_run = |after: &str| {
+        let ran = std::fs::read_to_string(&ran).unwrap_or_default();
+        assert_eq!(ran, "", "after {after}");
+    };
+    let named = json!({ "name": "named" });
+    let url = format!("git+file://{}", verse.display());
+    client.does("flowverses.add", json!({ "url": url, "name": "named" }));
+    is_run("a flowverse was added");
+    let skill = [format!("file://{}#one", skills.display())];
+    // Not here yet, and then with something new.
+    for round in ["one", "two"] {
+        client.does("flowverses.fetch", named.clone());
+        is_run("a flowverse was fetched");
+        for id in ["x", "y"] {
+            let flow = format!("@named/{id}");
+            client.does("flowverses.install", json!({ "flow": flow }));
+            is_run("a flow was installed");
+        }
+        let said = home.installs(&mut client, round, &skill);
+        assert!(said.get("result").is_some(), "{said}");
+        is_run("a skill was installed");
+        assert_eq!(home.runs(&mut client, &skill)["how"], "done");
+        is_run("a skill was brought");
+        for at in [&verse, &pinned, &skills] {
+            put(&at.join("new"), round);
+            commits(at);
+        }
+    }
+}
+
+/// REQ-DAEMON-047: where the user's own git configuration sends a repository on to a connection
+/// nothing protects, whoever meets that is told of its `insteadOf`: also of what is fetched as the
+/// daemon starts, and of a skill that stays as it was.
+#[test]
+fn req_daemon_047_a_repository_the_users_git_sends_on_is_told_of() {
+    let home = Home::new();
+    let settings = home.env.config.join("git/config");
+    let sends = |official: &str, mirror: &str| {
+        let one = |to: &str, of: &str| format!("[url \"{to}\"]\n\tinsteadOf = https://{of}/\n");
+        let both = [
+            one(official, "github.com/humanfia"),
+            one(mirror, "mirrored.example"),
+        ];
+        put(&settings, &both.concat());
+    };
+    let is_told = |said: &str, scheme: &str| {
+        let told = format!("{scheme} is refused, as nothing protects it on the way");
+        said.contains("insteadOf") && said.contains(&told)
+    };
+    let here = format!("file://{}/", home.at("srv").display());
+    home.skills("srv/skills");
+    let verse = home.at("srv/verse");
+    put(&verse.join("hmz.toml"), VERSE);
+    commits(&verse);
+
+    // As the daemon starts, nobody asks for what it fetches.
+    sends("http://127.0.0.1:1/", &here);
+    let log = home.at("log");
+    let to = std::fs::File::create(&log).unwrap();
+    let _daemon = home.env.spawn_logging(home.env.cmd(), to.into());
+    let mut client = RpcClient::connect(&home.env.sock());
+    assert!(client.hello().get("result").is_some());
+    let until = Instant::now() + Duration::from_secs(30);
+    let logged = || std::fs::read_to_string(&log).unwrap();
+    while !is_told(&logged(), "http") {
+        assert!(Instant::now() < until, "{}", logged());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let listed = client.does("flowverses.list", json!({}));
+    let error = listed["verses"][0]["error"].as_str().unwrap();
+    assert!(is_told(error, "http"), "{listed}");
+
+    let skills = ["https://mirrored.example/skills#skills".to_owned()];
+    let said = home.installs(&mut client, "one", &skills);
+    assert!(!said["result"]["said"].to_string().contains("insteadOf"));
+    // What is told of an epic that ends well, but for what else there may be to note.
+    let runs = |client: &mut RpcClient| {
+        let told = home.hears(client, &skills);
+        assert_eq!(told.last().unwrap()["how"], "done");
+        let noted = told.iter().filter(|one| one["type"] == "notice");
+        let noted = noted.map(|one| one["text"].as_str().unwrap().to_owned());
+        let noted = noted.filter(|text| text.contains("insteadOf"));
+        noted.collect::<Vec<_>>()
+    };
+    assert_eq!(runs(&mut client), [""; 0]);
+
+    for (mirror, scheme) in [
+        ("http://127.0.0.1:1/", "http"),
+        ("git://127.0.0.1:1/", "git"),
+    ] {
+        sends(&here, mirror);
+        let url = "git+https://mirrored.example/verse";
+        let said = client.call("flowverses.add", json!({ "url": url }));
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        assert!(is_told(&said.to_string(), scheme), "{said}");
+        // One that was never here, and one that stays as it was.
+        let others = ["https://mirrored.example/others#others".to_owned()];
+        let said = home.installs(&mut client, "none", &others);
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        assert!(is_told(&said.to_string(), scheme), "{said}");
+        let said = home.installs(&mut client, scheme, &skills);
+        let told = said["result"]["said"].to_string();
+        assert!(is_told(&told, scheme), "{said}");
+        let noted = runs(&mut client);
+        assert!(noted.len() == 1 && is_told(&noted[0], scheme), "{noted:?}");
+    }
+}

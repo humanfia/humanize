@@ -9,6 +9,7 @@
 mod attempts;
 mod following;
 mod hosted;
+mod rewinding;
 mod starting;
 mod stopping;
 mod subscription;
@@ -35,6 +36,8 @@ use hosted::ANSWERING;
 pub use attempts::{Handing, checked};
 pub use following::{Conversations, Left, Records, Settling};
 pub use hosted::{CLOSED, Hosted};
+use rewinding::Hold;
+pub use rewinding::Rewinding;
 use starting::Owed;
 pub use starting::{holding, recorded, running};
 pub use subscription::Subscription;
@@ -69,6 +72,8 @@ struct State {
     /// What dead runners left that is still to be settled, by workspace: one task sees to those
     /// of each, and is told of another that joins them.
     unsettled: HashMap<String, (Vec<Owed>, Arc<Notify>)>,
+    /// Every rewind going, which each host taken on meanwhile is told of.
+    holds: Vec<Hold>,
     ever: bool,
     /// Whether this daemon is going, and leaves every runner to the next one.
     releasing: bool,
@@ -194,7 +199,7 @@ impl Hosts {
     async fn comes_up(self: &Arc<Self>, key: &Key) -> Result<Arc<Hosted>, RpcError> {
         let Some(ai) = self.ai.get().filter(|_| key.1.starts_with("ai:")) else {
             let said = self.starts(&key.0, &key.1, Vec::new()).await;
-            return self.started(key, said);
+            return Ok(self.started(key, said)?.0);
         };
         let said = match ai.before(&key.0, &key.1).await {
             Ok(env) => self.starts(&key.0, &key.1, env).await,
@@ -203,7 +208,11 @@ impl Hosts {
         if said.is_err() {
             ai.went(&key.1);
         }
-        let hosted = self.started(key, said)?;
+        let (hosted, is_new) = self.started(key, said)?;
+        if !is_new {
+            // Followed since it dialled, by the conversation it has.
+            return Ok(hosted);
+        }
         // An older runner that dialled meanwhile holds its conversation still.
         let talks = if hosted.older {
             ai.again(&hosted).await
@@ -221,19 +230,19 @@ impl Hosts {
             .unwrap_or_else(|why| RpcError::conflict(format!("Ai-chan could not start: {why}"))))
     }
 
-    /// Settles what those waiting on a start are answered.
+    /// Settles what those waiting on a start are answered, and whether the host is held only now.
     fn started(
         &self,
         key: &Key,
         said: anyhow::Result<Arc<Hosted>>,
-    ) -> Result<Arc<Hosted>, RpcError> {
+    ) -> Result<(Arc<Hosted>, bool), RpcError> {
         let mut state = lock(&self.state);
         state.starting.remove(key);
         state.since = Some(Instant::now());
         match said {
             Err(why) => Err(match why.downcast::<RpcError>() {
                 Ok(why) => why,
-                Err(why) => RpcError::new(503, format!("The host could not be started: {why}")),
+                Err(why) => RpcError::new(503, format!("The host could not be started: {why:#}")),
             }),
             // One that closed on its way here has gone already, with nothing to let go of.
             Ok(hosted) if hosted.peer.is_closed() => {
@@ -241,8 +250,11 @@ impl Hosts {
             }
             Ok(hosted) => {
                 state.ever = true;
-                state.held.push(hosted.clone());
-                Ok(hosted)
+                let is_new = !state.held.iter().any(|one| Arc::ptr_eq(one, &hosted));
+                if is_new {
+                    state.held.push(hosted.clone());
+                }
+                Ok((hosted, is_new))
             }
         }
     }
@@ -265,6 +277,9 @@ impl Hosts {
         }
         // Before anybody else can reach it: what it tells from now on is its own.
         let _ = session.runner.set(hosted.clone());
+        for one in &mut state.holds {
+            one.tells(&hosted);
+        }
         state.ever = true;
         state.since = Some(Instant::now());
         let hosted = match state.waiting.remove(&hosted.record) {

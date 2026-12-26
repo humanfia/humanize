@@ -36,6 +36,10 @@ pub struct Opened {
     pub is_direct: AtomicBool,
     /// What the next session opened waits for before it is.
     pub waits: Mutex<Option<CancellationToken>>,
+    /// How many turns it was asked of whether it takes their effort.
+    pub weighed: AtomicU64,
+    /// What the next of those waits for before it is answered.
+    pub weighs: Mutex<Option<CancellationToken>>,
 }
 
 struct Opener(Arc<FakeAgent>, Arc<Mutex<Vec<Opening>>>, Arc<Opened>);
@@ -91,6 +95,11 @@ impl AgentDriver for Opener {
         self.0.words(effort).await
     }
     async fn reaches(&self, asked: &Rung) -> Result<(), Failure> {
+        self.2.weighed.fetch_add(1, Ordering::Relaxed);
+        let weighs = lock(&self.2.weighs).take();
+        if let Some(weighs) = weighs {
+            weighs.cancelled().await;
+        }
         self.0.reaches(asked).await
     }
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
@@ -323,7 +332,8 @@ impl EnvDriver for Dir {
     async fn snapshot(&self, name: Option<&str>) -> Result<String, Failure> {
         Ok(format!("refs/{}", name.unwrap_or("1")))
     }
-    async fn rewind(&self, git_ref: &str) -> Result<(), Failure> {
+    async fn rewind(&self, git_ref: &str, fetches: bool) -> Result<(), Failure> {
+        assert!(fetches, "a flow has what it asks for");
         self.says("rewound", git_ref);
         Ok(())
     }
@@ -337,6 +347,11 @@ impl EnvDriver for Dir {
     async fn close(&self) {
         if self.named().starts_with("stuck") {
             std::future::pending::<()>().await;
+        }
+        if self.named().starts_with("lingers") {
+            self.says("closing", &self.named());
+            let holds = lock(&self.shared.holds).clone();
+            holds.expect("a hold on it").cancelled().await;
         }
         self.says("closed", &self.named());
     }
@@ -381,7 +396,7 @@ impl Envs {
         lock(&self.shared.log).clone()
     }
 
-    /// Has every destroy wait until this is let go on.
+    /// Has every destroy, and the closing of what lingers, wait until this is let go on.
     pub fn holds(&self) -> CancellationToken {
         let holds = CancellationToken::new();
         *lock(&self.shared.holds) = Some(holds.clone());
@@ -393,6 +408,11 @@ impl Envs {
         let makes = CancellationToken::new();
         *lock(&self.shared.makes) = Some(makes.clone());
         makes
+    }
+
+    /// Has what is made from now on wait for nothing.
+    pub fn makes_at_once(&self) {
+        lock(&self.shared.makes).take();
     }
 
     fn opens(&self, at: PathBuf, target: Option<String>) -> Arc<dyn EnvDriver> {
@@ -452,12 +472,13 @@ impl OpensEnvs for Envs {
         &self,
         spec: &str,
         need: &Need,
-        moved: &(dyn Fn(String) + Send + Sync),
+        moved: &(dyn Fn(String, String) + Send + Sync),
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
+        let env = self.open(spec).await?;
         if spec == "moves" {
-            moved(format!("{}: moved", need.role));
+            moved(format!("{}: moved", need.role), env.spelled());
         }
-        self.open(spec).await
+        Ok(env)
     }
 }
 

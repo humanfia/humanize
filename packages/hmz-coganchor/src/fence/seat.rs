@@ -25,7 +25,7 @@ use std::ffi::{CString, OsStr, OsString};
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd as _, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -265,18 +265,31 @@ fn send(group: i32, pid: i32, signal: i32) {
     }
 }
 
-/// The environment and working directory held for this thread, while a turn is set up on it.
-type Held = (Option<Vec<(OsString, OsString)>>, Option<PathBuf>);
+/// The environment and working directory held for this thread, while a turn is set up on it, and
+/// whether this process's own environment counts beside that one ([`hold_beside`]).
+type Held = (Option<Vec<(OsString, OsString)>>, Option<PathBuf>, bool);
 
 thread_local! {
-    static HELD: RefCell<Held> = const { RefCell::new((None, None)) };
+    static HELD: RefCell<Held> = const { RefCell::new((None, None, false)) };
 }
 
 /// Holds `env` and `cwd`, where given, as this thread's environment and working directory for
 /// [`var_os`], [`vars_os`] and [`current_dir`], until what this returns is dropped.
 pub fn hold(env: Option<Vec<(OsString, OsString)>>, cwd: Option<PathBuf>) -> Holding {
-    let was = HELD.with(|held| held.replace((env, cwd)));
+    let was = HELD.with(|held| held.replace((env, cwd, false)));
     Holding(Some(was))
+}
+
+/// [`hold`], for a process whose own environment names places of the same user's too, as a node's
+/// does beside a worker's: what a fence keeps its program out of is by both ([`beside`]).
+pub fn hold_beside(env: Vec<(OsString, OsString)>, cwd: PathBuf) -> Holding {
+    let was = HELD.with(|held| held.replace((Some(env), Some(cwd), true)));
+    Holding(Some(was))
+}
+
+/// Whether what is held for this thread is held beside this process's own ([`hold_beside`]).
+pub(crate) fn beside() -> bool {
+    HELD.with(|held| held.borrow().2)
 }
 
 /// An environment and working directory held for this thread.
@@ -419,6 +432,31 @@ pub fn hand(to: OwnedFd, env: &[(OsString, OsString)], cwd: &Path) -> io::Result
         .name("hmz-seat".into())
         .spawn(move || written(to, &framed))?;
     Ok(())
+}
+
+/// Hands `env` and `cwd` ([`hand`]) to the helper `command` starts, which alone inherits the end
+/// of the pipe this returns: to be named to it (`--seat FD`), and closed once it is started.
+///
+/// # Errors
+/// As [`pipe`] and [`hand`].
+pub fn handing(
+    command: &mut tokio::process::Command,
+    env: &[(OsString, OsString)],
+    cwd: &Path,
+) -> io::Result<OwnedFd> {
+    let (theirs, ours) = pipe()?;
+    let fd = theirs.as_raw_fd();
+    hand(ours, env, cwd)?;
+    // SAFETY: fcntl is async-signal-safe, on a descriptor the caller holds open until then.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok(theirs)
 }
 
 /// Writes `said` on `to`, giving up once its reader has taken nothing for [`HANDING`], or is

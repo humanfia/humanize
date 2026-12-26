@@ -43,6 +43,10 @@ async def main(task, *, agents: Agents, envs: Envs, params: FlowParams, ctx):
 """
 
 
+#: What a refusal raised from a throttled harness says.
+HELD_UP = {"refused": "HarnessThrottled"}
+
+
 def flow(at: Path, body: str, *rest: str, **entries: Any) -> Path:
     """A flow of these roles whose function does this."""
     lines = body.strip("\n").splitlines()
@@ -54,6 +58,20 @@ def flow(at: Path, body: str, *rest: str, **entries: Any) -> Path:
 
 
 # ------------------------------------------------------------------ taking work, and ending
+
+
+def test_a_flow_has_the_environment_the_daemon_handed_it(tmp_path: Path) -> None:
+    """REQ-FLOW-013: `PWD` as well, which says where the daemon was started and not the flow."""
+    at = flow(tmp_path, "import os; return [os.environ['PWD'], os.getcwd()]")
+    home = tmp_path / "home"
+    handed = ["/", str(home.resolve())]
+    assert value(at, home, agents={"coder": "a0"}) == handed
+
+
+def test_what_the_daemon_calls_a_session_is_no_id_of_it(tmp_path: Path) -> None:
+    """REQ-FLOW-013: a flow that asks for the one its harness gave it is not told another."""
+    at = flow(tmp_path, "return hasattr(await coder.spawn(), 'id')")
+    assert value(at, tmp_path / "home", agents={"coder": "a0"}) is False
 
 
 def test_a_run_is_answered_once_and_the_worker_ends_as_it_is_told(
@@ -276,6 +294,7 @@ def test_what_a_flow_never_ends_keeps_neither_its_answer_nor_the_worker(
         f"""
 import threading
 from hmz.flows._internal import serving
+assert serving._LEFT == 30
 serving._LEFT = 0.3
 async def stubborn():
     while True:
@@ -306,6 +325,7 @@ def test_a_task_that_caught_a_cancel_and_went_on_is_waited_for_and_left(
         tmp_path,
         """
 from hmz.flows._internal import serving
+assert serving._LEFT == 30
 serving._LEFT = 1.0
 async def polls():
     for _ in range(2):
@@ -616,27 +636,46 @@ for start in range(0, 100, 5):
 
 
 def test_a_blob_that_is_not_what_it_is_called_is_refused(tmp_path: Path) -> None:
-    """INV-FLOW-009."""
+    """INV-FLOW-009: 150 blobs, most of them not the bytes their names state."""
+    seed, dice = seeded()
     at = flow(
         tmp_path,
         """
-try:
-    await work.read("f")
-except FlowRuntimeError as error:
-    return "refused"
+said = []
+for at in range(150):
+    try:
+        said.append((await work.read(str(at))).hex())
+    except FlowRuntimeError as error:
+        said.append(type(error).__name__)
+return said
 """,
     )
+    wanted: list[str] = []
 
-    def torn(ask: Ask) -> Any:
+    def reads(ask: Ask) -> Any:
         del ask
-        name = daemon.keeps(b"x" * 1000)
-        daemon.blobs[name["id"]]["data"][500] = 0
+        data = dice.randbytes(dice.randint(1, 400))
+        name = daemon.keeps(data)
+        held = daemon.blobs[name["id"]]["data"]
+        wrong = dice.choice(["", "byte", "short", "long", "size", "sha256"])
+        if wrong == "byte":
+            held[dice.randrange(len(data))] ^= 1 << dice.randrange(8)
+        elif wrong == "short":
+            del held[dice.randrange(len(data)) :]
+        elif wrong == "long":
+            held += b"x"
+            name["size"] += 1
+        elif wrong == "size":
+            name["size"] += dice.choice([-1, 1])
+        elif wrong == "sha256":
+            name["sha256"] = dice.randbytes(32).hex()
+        wanted.append("FlowRuntimeError" if wrong else data.hex())
         return {"data": {"$blob": name}}
 
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
-        daemon.on["env.read"] = torn
+        daemon.on["env.read"] = reads
         run = started(daemon, at, agents={"coder": "a0"})
-        assert run.result() == {"value": "refused"}
+        assert run.result(120) == {"value": wanted}, seed
         daemon.wrong = [one for one in daemon.wrong if "env.read" not in one]
 
 
@@ -758,6 +797,123 @@ def test_what_a_flow_raises_is_said_as_the_class_it_is(
         assert "raise " in failed.value.data["traceback"]
 
 
+@pytest.mark.parametrize(
+    ("body", "kind", "says"),
+    [
+        ("raise Stop('no')", "CostExceeded", {"refused": ""}),
+        ("raise Refused('no') from HarnessThrottled('busy')", "Raised", HELD_UP),
+        ("raise Refused('no') from Stuck('busy')", "Raised", HELD_UP),
+        ("raise Refused('no') from CostExceeded('over')", "Raised", {"refused": ""}),
+        ("raise Refused('no') from KeyError('x')", "Raised", {"refused": ""}),
+        ("raise Refused('no')", "Raised", {"refused": ""}),
+        (
+            "raise Refused('no') from failed(7)",
+            "Raised",
+            {"refused": "EnvCommandFailed", "returncode": 7},
+        ),
+        ("raise HarnessThrottled('busy') from Refused('no')", "HarnessThrottled", None),
+        ("raise Alike('no')", "Raised", None),
+    ],
+)
+def test_a_refusal_of_a_flows_own_names_what_it_was_raised_from(
+    tmp_path: Path, body: str, kind: str, says: dict[str, Any] | None
+) -> None:
+    """REQ-FLOW-034."""
+    classes = (
+        "from hmz.sdk import Refused",
+        "class Stop(Refused, CostExceeded): ...",
+        "class Stuck(HarnessThrottled): ...",
+        "class Alike(ValueError): ...",
+        "Alike.__name__ = 'Refused'",
+        "def failed(code):",
+        "    error = EnvCommandFailed('it did not work')",
+        "    error.returncode = code",
+        "    return error",
+    )
+    at = flow(tmp_path, body, *classes)
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        run = started(daemon, at, agents={"coder": "a0"})
+        with pytest.raises(Failed) as failed:
+            run.result()
+    data = failed.value.data
+    assert failed.value.kind == kind
+    said = {one: data[one] for one in ("refused", "returncode") if one in data}
+    assert said == (says or {})
+
+
+@pytest.mark.parametrize(
+    ("body", "cause"),
+    [
+        ("return 1", None),
+        ("raise CostExceeded('over')", "spent"),
+        ("raise Over('over')", "spent"),
+        ("raise asyncio.CancelledError", "cancelled"),
+        ("await asyncio.sleep(3600)", "cancelled"),
+        ("raise SessionError('lost')", "raised"),
+        ("raise KeyError('x')", "raised"),
+        (
+            "try: raise CostExceeded('over')\n    except CostExceeded: raise KeyError('x')",
+            "raised",
+        ),
+    ],
+)
+def test_a_called_flow_that_did_not_return_says_why(
+    tmp_path: Path, body: str, cause: str | None
+) -> None:
+    """REQ-FLOW-030."""
+    at = flow(
+        tmp_path,
+        """
+called = asyncio.create_task(load(":inner")("x", agents={}, envs={}, params={}))
+await asyncio.wait([called], timeout=0.5)
+called.cancel()
+await asyncio.wait([called])
+""",
+        "class Over(SessionError, CostExceeded): ...",
+        "@flow",
+        "async def inner(task, *, agents: AgentCollection, envs: EnvCollection, "
+        "params: FlowParams):",
+        f"    {body}",
+        main="__init__:main",
+        inner="__init__:inner",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        started(daemon, at, agents={"coder": "a0"}).result()
+        inner, outer = daemon.seen("call.end")
+    assert (inner["ok"], inner.get("cause")) == (cause is None, cause)
+    assert outer["ok"] is True
+    assert "cause" not in outer
+
+
+def test_a_called_flow_closed_where_it_stood_was_cancelled(tmp_path: Path) -> None:
+    """REQ-FLOW-030."""
+    at = flow(
+        tmp_path,
+        """
+called = load(":inner")("x", agents={}, envs={}, params={})
+while True:
+    waits = called.send(None)
+    if BEGAN: break
+    waits._asyncio_future_blocking = False
+    await asyncio.wait([waits])
+called.close()
+""",
+        "BEGAN = []",
+        "@flow",
+        "async def inner(task, *, agents: AgentCollection, envs: EnvCollection, "
+        "params: FlowParams):",
+        "    BEGAN.append(task)",
+        "    await asyncio.sleep(3600)",
+        main="__init__:main",
+        inner="__init__:inner",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        started(daemon, at, agents={"coder": "a0"}).result()
+        waited(lambda: len(daemon.seen("call.end")) == 2)
+        ended = [(one["ok"], one.get("cause")) for one in daemon.seen("call.end")]
+    assert sorted(ended, key=str) == [(False, "cancelled"), (True, None)]
+
+
 # --------------------------------------------------------------------- deadlines and the end
 
 
@@ -792,8 +948,10 @@ return said
             daemon.tells("call.expire", call=call, message=f"60 s are up {count}")
         assert run.result() == {"value": ["60 s are up 2", "60 s are up 4", 0]}
         # A call whose beginning was given up is ended behind the back of the one that made it.
-        ended = [one["ok"] for one in daemon.seen("call.end")]
-        assert sorted(ended) == [False] * 4 + [True]
+        ended = daemon.seen("call.end")
+        assert sorted(one["ok"] for one in ended) == [False] * 4 + [True]
+        causes = [one["cause"] for one in ended if not one["ok"]]
+        assert set(causes) == {"spent", "cancelled"}
         # One that names a call which has ended changes nothing.
         assert daemon.seen("call.begin")[1]["budget"]["duration"] == 60
 
@@ -1047,8 +1205,15 @@ if {raises}: raise ValueError
 def test_a_profile_not_asked_for_or_not_kept_changes_nothing(
     tmp_path: Path, *, asked: bool
 ) -> None:
-    """REQ-FLOW-031."""
-    at = flow(tmp_path, "await asyncio.sleep(0.05)\nreturn 1")
+    """REQ-FLOW-031: nor is a run sampled that nobody asked a profile of."""
+    at = flow(
+        tmp_path,
+        """
+import threading
+await asyncio.sleep(0.05)
+return sorted(one.name for one in threading.enumerate())
+""",
+    )
 
     def refuses(ask: Ask) -> Any:
         raise Refused("InternalError", ask.method)
@@ -1056,7 +1221,8 @@ def test_a_profile_not_asked_for_or_not_kept_changes_nothing(
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         daemon.on["profile.write"] = refuses
         run = started(daemon, at, agents={"coder": "a0"}, profile=asked)
-        assert run.result() == {"value": 1}
+        threads = run.result()["value"]
+        assert any("profile" in name for name in threads) == asked, threads
         assert len(daemon.seen("profile.write")) == asked
 
 

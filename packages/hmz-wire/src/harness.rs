@@ -62,6 +62,7 @@ pub mod method {
     pub const RPC_CANCEL: &str = "rpc.cancel";
     pub const TURN_EVENT: &str = "turn.event";
     pub const TURN_USAGE: &str = "turn.usage";
+    pub const TURN_PROCESS: &str = "turn.process";
 }
 
 /// A member that may be absent but not null.
@@ -170,7 +171,7 @@ objects! {
     Bundled {};
     Sign {};
     Launcher {};
-    DriverInfo {};
+    DriverInfo { counts: some(|all: &Vec<String>| distinct(all)) };
     Listing {};
     Accounting {};
     Mirroring {};
@@ -194,6 +195,7 @@ objects! {
     Usage { kinds: kinds, hour: some(counted), tiered: some(all_counted) };
     Charge { session_id: id, turn_id: id };
     Event { session_id: id, turn_id: id };
+    TurnProcess { session_id: id, turn_id: id, pid: positive };
     TurnResult {};
     NativeCommand {};
     Holder {};
@@ -317,7 +319,7 @@ fn kinds(all: &BTreeMap<String, f64>) -> bool {
     all_counted(all) && all.keys().all(named)
 }
 
-fn distinct(all: &[HookKind]) -> bool {
+fn distinct<T: PartialEq>(all: &[T]) -> bool {
     all.iter()
         .enumerate()
         .all(|(at, one)| !all[..at].contains(one))
@@ -476,6 +478,14 @@ words! {
         Auto = "auto",
         /// On `on`, or on the work machine where that is null.
         Env = "env",
+    }
+
+    /// Where a harness ran whose placement left that to its driver.
+    HarnessRan {
+        /// On the machine of the work.
+        Env = "env",
+        /// On this one.
+        Local = "local",
     }
 
     Preset {
@@ -689,6 +699,10 @@ pub struct ErrorData {
     /// Of `turn.steer` alone.
     #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
     pub refusal: Option<Refusal>,
+    /// Of `turn.start` in a session that carries a conversation on: whether its CLI has no such
+    /// conversation, so that no later turn can land either.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub lost: Option<bool>,
 }
 
 impl From<ErrorKind> for ErrorData {
@@ -701,6 +715,7 @@ impl From<ErrorKind> for ErrorData {
             r#final: None,
             said: None,
             refusal: None,
+            lost: None,
         }
     }
 }
@@ -1023,6 +1038,9 @@ pub struct DriverInfo {
     pub traces: bool,
     /// `skills.list`.
     pub skills: bool,
+    /// The kinds of token its CLI reports, sorted. Empty or absent, that is not known.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub counts: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1308,6 +1326,17 @@ pub struct Event {
     /// The CLI's id of the subagent; empty for the rest.
     #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
     pub whose: Option<String>,
+}
+
+/// The process of this machine that a turn's CLI runs in, where another program started it: the
+/// params of `turn.process`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct TurnProcess {
+    pub session_id: Id,
+    pub turn_id: Id,
+    #[serde(deserialize_with = "whole")]
+    pub pid: u64,
 }
 
 /// How one attempt landed: the result of `turn.start`.
@@ -1644,6 +1673,10 @@ pub struct SessionOpenParams {
     pub fork_of: Option<Id>,
     #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
     pub carry_on: Option<Kept>,
+    /// Whether `carry_on` is this session's own conversation, whose driver process is gone: it is
+    /// gone on with in its place, and not in a copy. Absent, false.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub regain: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1815,6 +1848,9 @@ pub struct SessionRecordParams {
     /// Null while it cannot be said.
     #[serde(deserialize_with = "nullable")]
     pub holder: Option<Holder>,
+    /// Where the CLI runs, where its placement left that to the driver; absent until it is known.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub harness: Option<HarnessRan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

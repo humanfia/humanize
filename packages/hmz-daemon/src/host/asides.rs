@@ -15,9 +15,9 @@ use hmz_wire::harness::Access;
 use hmz_wire::harness::{Grant, Kept, Permission, Preset};
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 use super::{By, Done, Host, No, State, members};
-use crate::epic::Agent;
 use crate::lifecycle::logs;
 use crate::places::ensure_private_dir;
 use crate::rpc::RpcError;
@@ -38,6 +38,8 @@ mod tests;
 const KNOWN: usize = 256;
 /// How long closing one is waited for by whoever asked, before it goes on by itself.
 const CLOSING: Duration = Duration::from_secs(2);
+/// What each is opened as.
+const ROLE: &str = "btw";
 /// The code a part not finished yet is refused with.
 const UNFINISHED: i64 = -32603;
 
@@ -54,6 +56,8 @@ struct Side {
     client: String,
     talk: Arc<Beside>,
     busy: bool,
+    /// Whether its turn has begun.
+    working: bool,
 }
 
 /// The side conversations open here, and what one can be opened about.
@@ -62,8 +66,19 @@ pub(super) struct Asides {
     known: VecDeque<Known>,
     sides: Vec<Side>,
     opened: u64,
-    /// How many are closing.
-    closing: Arc<watch::Sender<usize>>,
+    /// How many are being opened or closed.
+    underway: Arc<watch::Sender<usize>>,
+    /// Said once the host closes: none is opened from there on.
+    over: CancellationToken,
+}
+
+/// One side conversation being opened or closed, until this is dropped.
+struct Underway(Arc<watch::Sender<usize>>);
+
+impl Drop for Underway {
+    fn drop(&mut self) {
+        self.0.send_modify(|count| *count -= 1);
+    }
 }
 
 impl Asides {
@@ -91,22 +106,34 @@ impl Asides {
         }
     }
 
+    fn underway(&self) -> Underway {
+        self.underway.send_modify(|count| *count += 1);
+        Underway(self.underway.clone())
+    }
+
     /// Closes one apart from whoever asked, and answers what waits for that.
     fn closes(&self, one: Side) -> tokio::task::JoinHandle<()> {
-        let closing = self.closing.clone();
-        closing.send_modify(|count| *count += 1);
+        let underway = self.underway();
         tokio::spawn(async move {
             one.talk.close().await;
-            closing.send_modify(|count| *count -= 1);
+            drop(underway);
         })
     }
 
-    /// Waits until none is closing.
-    pub fn closed(&self) -> impl Future<Output = ()> + use<> {
-        let mut closing = self.closing.subscribe();
+    /// Closes them all, opens no more, and waits until none is being opened or closed.
+    pub fn ends(&mut self) -> impl Future<Output = ()> + use<> {
+        self.over.cancel();
+        self.lets_go(None);
+        let mut underway = self.underway.subscribe();
         async move {
-            let _ = closing.wait_for(|count| *count == 0).await;
+            let _ = underway.wait_for(|count| *count == 0).await;
         }
+    }
+
+    /// Those with a turn open, by the role each is opened for.
+    pub fn working(&self) -> impl Iterator<Item = (String, Arc<dyn AgentSession>)> {
+        let working = self.sides.iter().filter(|one| one.working);
+        working.map(|one| (ROLE.to_owned(), one.talk.session.clone()))
     }
 
     fn of(&mut self, client: &str, side: &str) -> Result<usize, No> {
@@ -212,15 +239,23 @@ fn reading(permission: Option<&Permission>) -> Permission {
 
 /// How a side conversation goes on from one there is, the best way first.
 enum From {
-    /// A fork of an open session, kept beside it.
-    Open(Arc<dyn AgentSession>, PathBuf),
+    /// A fork of a session of the last run: of one still open, kept beside it.
+    Session(Arc<dyn AgentSession>, Option<PathBuf>),
     /// A copy of a conversation nothing has open.
     Kept(Kept),
 }
 
+/// Who answers a side question.
+enum Asks {
+    /// Another agent like the one a session is of, wherever that answers now.
+    Like(Arc<dyn AgentSession>),
+    /// The one a spec names.
+    Named(String),
+}
+
 /// What a side conversation is opened with.
 struct Asked {
-    spec: String,
+    who: Asks,
     name: String,
     /// Where it works, or None for `cwd` of this machine.
     placement: Option<Placement>,
@@ -234,28 +269,33 @@ async fn opens(parts: &Parts, state: &Path, asked: Asked) -> Result<(Beside, boo
     let made = Scratch::makes(state);
     let scratch = made.map_err(|why| No::new(format!("{why:#}")))?;
     let name = asked.name.clone();
-    let driving = Driving {
-        name: asked.name,
-        copies: true,
-        ..Driving::default()
-    };
-    let driver = parts.agents.open(&asked.spec, driving).await;
-    let driver = driver.map_err(|why| match (why.code, asked.placement.is_some()) {
-        (Some(UNFINISHED), _) | (_, true) => refused(why),
-        _ => No::new(format!(
-            "{} is not an agent that can be made here",
-            asked.spec
-        )),
-    })?;
-    let (placement, env) = match asked.placement {
-        Some(placement) => (placement, None),
-        None => {
-            let env = parts.envs.local(&asked.cwd).await.map_err(refused)?;
-            (env.placement(), Some(env))
+    let driver = match asked.who {
+        Asks::Like(session) => session.copies(&name),
+        Asks::Named(spec) => {
+            let driving = Driving {
+                name: asked.name,
+                copies: true,
+                ..Driving::default()
+            };
+            let driver = parts.agents.open(&spec, driving).await;
+            driver.map_err(|why| match why.code {
+                Some(UNFINISHED) => refused(why),
+                _ => No::new(format!("{spec} is not an agent that can be made here")),
+            })?
         }
     };
+    let (placement, env) = match asked.placement {
+        Some(placement) => (placement, None),
+        None => match parts.envs.local(&asked.cwd).await {
+            Ok(env) => (env.placement(), Some(env)),
+            Err(why) => {
+                driver.close().await;
+                return Err(refused(why));
+            }
+        },
+    };
     let opening = |fork_of, carry_on, sessions| Opening {
-        role: "btw".to_owned(),
+        role: ROLE.to_owned(),
         placement: placement.clone(),
         permission: asked.permission.clone(),
         skills: Vec::new(),
@@ -270,7 +310,8 @@ async fn opens(parts: &Parts, state: &Path, asked: Asked) -> Result<(Beside, boo
     };
     let forked = match asked.from {
         None => None,
-        Some(From::Open(of, sessions)) => {
+        Some(From::Session(of, sessions)) => {
+            let sessions = sessions.unwrap_or_else(|| scratch.0.clone());
             Some(driver.open(opening(Some(of), None, sessions)).await)
         }
         Some(From::Kept(kept)) => {
@@ -291,6 +332,7 @@ async fn opens(parts: &Parts, state: &Path, asked: Asked) -> Result<(Beside, boo
         None => match driver.open(opening(None, None, scratch.0.clone())).await {
             Ok(session) => (session, false),
             Err(why) => {
+                driver.close().await;
                 if let Some(env) = env {
                     env.close().await;
                 }
@@ -321,17 +363,7 @@ impl State {
         let mut known = self.asides.known.iter();
         let Known { session, about, .. } = known.find(|one| one.key == key)?;
         let run = self.held.get(&self.last?)?;
-        let (model, effort) = session.runs_at();
-        let agent = Agent {
-            backend: about.cli.clone(),
-            model: Some(model)
-                .filter(|one| !one.is_empty())
-                .unwrap_or_else(|| about.model.clone()),
-            effort,
-            provider: about.provider.clone(),
-            ..Agent::default()
-        };
-        // A chat moves between its turns, and its sessions with it.
+        // A chat moves between its turns, and a flow a session: it is asked where it works now.
         let moved = run.driven.chat().and_then(|chat| {
             let envs = chat.envs();
             Some(envs.first()?.driver.placement())
@@ -340,23 +372,19 @@ impl State {
             .seats
             .iter()
             .any(|one| Arc::ptr_eq(&one.session, session));
-        let sessions = Path::new(&about.kept).parent();
-        let from = match (sessions, session.id()) {
-            _ if !fork || !about.forks => None,
-            (Some(sessions), _) if is_open => {
-                Some(From::Open(session.clone(), sessions.to_owned()))
-            }
-            (Some(_), Some(id)) => Some(From::Kept(Kept {
-                harness: about.cli.clone(),
-                id,
-                at: about.kept.clone(),
-            })),
-            _ => None,
-        };
+        let from = Path::new(&about.kept)
+            .parent()
+            .filter(|_| fork && session.forks())
+            .map(|sessions| {
+                let beside = is_open.then(|| sessions.to_owned());
+                From::Session(session.clone(), beside)
+            });
         Some(Asked {
-            spec: agent.spec(),
+            who: Asks::Like(session.clone()),
             name: format!("btw-{key}"),
-            placement: moved.or_else(|| about.placement.clone()),
+            placement: moved
+                .or_else(|| session.placement())
+                .or_else(|| about.placement.clone()),
             cwd: PathBuf::from(&self.workspace),
             permission: reading(about.permission.as_ref()),
             from,
@@ -387,7 +415,7 @@ impl Host {
                 at: kept.to_owned(),
             });
             let asked = Asked {
-                spec: runs.to_owned(),
+                who: Asks::Named(runs.to_owned()),
                 name: format!("btw-{}", recall.chars().take(8).collect::<String>()),
                 placement: None,
                 cwd: match cwd {
@@ -406,7 +434,15 @@ impl Host {
         let Some(parts) = self.runs.parts() else {
             return Err(RpcError::unfinished("epic.aside").into());
         };
-        let (opened, forked) = opens(&parts, &self.places.state, asked).await?;
+        let (_underway, over) = {
+            let asides = &lock(&self.state).asides;
+            (asides.underway(), asides.over.clone())
+        };
+        let (opened, forked) = tokio::select! {
+            biased;
+            () = over.cancelled() => return Err(No::new("the host was closed")),
+            opened = opens(&parts, &self.places.state, asked) => opened?,
+        };
         let opened = Arc::new(opened);
         let refused = {
             let mut state = lock(&self.state);
@@ -422,6 +458,7 @@ impl Host {
                     client: by.client.clone(),
                     talk: opened,
                     busy: false,
+                    working: false,
                 });
                 return Ok(members(json!({"side": id, "forked": forked})));
             }
@@ -446,6 +483,12 @@ impl Host {
             prompt: prompt.to_owned(),
             ..TurnRequest::default()
         };
+        let begin = |state: &mut State| {
+            if let Ok(at) = state.asides.of(&by.client, side) {
+                state.asides.sides[at].working = true;
+            }
+        };
+        self.clears(&talk.session, begin).await;
         let answer = talk.session.turn(turn, Arc::new(Uncounted)).await;
         let answer = answer.map_err(refused)?.text();
         Ok(members(json!({"answer": answer.trim()})))
@@ -474,6 +517,7 @@ impl Drop for Busy<'_> {
         let mut state = lock(&self.0.state);
         if let Ok(at) = state.asides.of(&self.1.client, self.2) {
             state.asides.sides[at].busy = false;
+            state.asides.sides[at].working = false;
         }
     }
 }
