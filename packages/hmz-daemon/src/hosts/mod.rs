@@ -36,7 +36,7 @@ pub use attempts::{Handing, checked};
 pub use following::{Conversations, Left, Records, Settling};
 pub use hosted::{CLOSED, Hosted};
 use starting::Owed;
-pub use starting::{exists, holding, recorded, running};
+pub use starting::{holding, recorded, running};
 pub use subscription::Subscription;
 
 /// How long a daemon coming up waits for the runners left running to dial it again.

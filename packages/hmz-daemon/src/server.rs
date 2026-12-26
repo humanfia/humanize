@@ -124,23 +124,28 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     Ok(status)
 }
 
-/// Takes the one daemon of this machine, refused at once where another runs. The lock of one that
-/// was killed is held by what it was starting, until that is exec'd: waited for a while where
-/// nobody that `daemon.json` names is there.
+/// Takes the one daemon of this machine, refused at once where another says it runs. The lock of
+/// one that was killed is held by what it was starting, until that is exec'd: waited for a while
+/// where nobody says it is theirs.
 async fn alone(places: &Places) -> anyhow::Result<FileLock> {
     let until = Instant::now() + LEFT;
+    let at = places.daemon_lock();
     loop {
-        if let Some(lock) = FileLock::try_exclusive(&places.daemon_lock())? {
+        if let Some(lock) = FileLock::try_exclusive(&at)? {
+            lock.owns();
             return Ok(lock);
         }
-        let pid = hosts::recorded(&places.daemon_json())["pid"].as_i64();
-        let pid = pid.and_then(|pid| i32::try_from(pid).ok());
-        if let Some(pid) = pid.filter(|pid| hosts::exists(*pid)) {
+        if let Some(pid) = FileLock::owner(&at) {
             bail!("a daemon is already running (pid {pid})");
         }
         if Instant::now() > until {
-            // Whoever holds it is no daemon that could be named.
-            bail!("a daemon is already running (pid None)");
+            // On Linux one of these would have been found. Elsewhere its record is all there is.
+            let pid = match cfg!(target_os = "linux") {
+                true => None,
+                false => hosts::recorded(&places.daemon_json())["pid"].as_i64(),
+            };
+            let pid = pid.map_or("None".to_owned(), |pid| pid.to_string());
+            bail!("a daemon is already running (pid {pid})");
         }
         tokio::time::sleep(LOOKED).await;
     }

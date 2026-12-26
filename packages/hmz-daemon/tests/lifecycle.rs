@@ -154,14 +154,16 @@ fn req_daemon_015_daemon_detaches_and_says_it_listens() {
         assert_eq!(mode & 0o777, 0o600, "{}", one.display());
     }
 
-    // A second one says at once why it does not start, and leaves the first alone.
+    // A second one says why it does not start, at once where a lock tells whose it is, and
+    // leaves the first alone.
     let since = Instant::now();
     let (status, said) = {
         let mut command = env.cmd();
         command.current_dir(&env.workspace);
         readied(command)
     };
-    assert!(since.elapsed() < HELD, "{:?}", since.elapsed());
+    let since = since.elapsed();
+    assert!(since < HELD || !cfg!(target_os = "linux"), "{since:?}");
     assert_eq!(status.code(), Some(0));
     let why = format!("a daemon is already running (pid {})\n", daemon.pid);
     assert_eq!(said, why);
@@ -260,15 +262,13 @@ fn tries_again(env: &IsolatedEnv) {
 }
 
 /// The lock of a home, held as a program does that a killed daemon was just starting, beside the
-/// record of a daemon that has gone.
+/// record of that daemon, whose pid is another's by now: this one's.
 fn held(env: &IsolatedEnv) -> nix::fcntl::Flock<std::fs::File> {
-    let mut gone = env.cmd().arg("--version").stdout(Stdio::null()).spawn();
-    let gone = gone.as_mut().unwrap();
-    gone.wait().unwrap();
     let machine = env.runtime().join("hmz");
     std::fs::create_dir(&machine).unwrap();
     std::fs::set_permissions(&machine, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let record = json!({"pid": gone.id(), "started": "2026-01-02T03:04:05Z", "kind": "daemon"});
+    let record =
+        json!({"pid": std::process::id(), "started": "2026-01-02T03:04:05Z", "kind": "daemon"});
     std::fs::write(env.daemon_json(), record.to_string()).unwrap();
     let lock = std::fs::File::create(machine.join("daemon.lock")).unwrap();
     let how = nix::fcntl::FlockArg::LockExclusiveNonblock;
@@ -298,9 +298,15 @@ fn req_daemon_015_a_lock_that_stays_held() {
     let _lock = held(&env);
     let since = Instant::now();
     let (code, why) = refused(&env);
-    assert!(since.elapsed() >= HELD, "{:?}", since.elapsed());
+    let since = since.elapsed();
+    assert!(since >= HELD && since < HELD * 5, "{since:?}");
     assert_eq!(code, Some(1));
-    assert_eq!(why, "hmz-daemon: a daemon is already running (pid None)\n");
+    let named = match cfg!(target_os = "linux") {
+        true => "None".to_owned(),
+        false => std::process::id().to_string(),
+    };
+    let said = format!("hmz-daemon: a daemon is already running (pid {named})\n");
+    assert_eq!(why, said);
     let mut command = env.cmd();
     command.arg("run").stdout(Stdio::null());
     let mut daemon = DaemonGuard(command.stderr(Stdio::null()).spawn().unwrap());
@@ -308,6 +314,47 @@ fn req_daemon_015_a_lock_that_stays_held() {
     signals(i64::from(daemon.0.id()), libc::SIGTERM);
     let status = ended(&mut daemon.0, Duration::from_secs(1));
     assert_eq!(status.code(), Some(0));
+}
+
+/// Who has said the lock of a home to be its own.
+#[cfg(target_os = "linux")]
+fn owner(env: &IsolatedEnv) -> Option<i32> {
+    let lock = std::fs::File::open(env.runtime().join("hmz/daemon.lock")).unwrap();
+    let mut held = libc::flock {
+        l_type: libc::F_WRLCK as libc::c_short,
+        l_whence: libc::SEEK_SET as libc::c_short,
+        l_start: 0,
+        l_len: 0,
+        l_pid: 0,
+    };
+    nix::fcntl::fcntl(&lock, nix::fcntl::FcntlArg::F_GETLK(&mut held)).unwrap();
+    (held.l_type != libc::F_UNLCK as libc::c_short).then_some(held.l_pid)
+}
+
+/// hmz-daemon(1), `run`: a daemon is known to have the lock for as long as it runs. It would no
+/// longer be once it had closed the file a second time, whatever it did that for.
+#[test]
+#[cfg(target_os = "linux")]
+fn req_daemon_015_its_lock_stays_its_own() {
+    let env = IsolatedEnv::new();
+    let daemon = env.spawn_foreground();
+    let own = Some(daemon.0.id() as i32);
+    assert_eq!(owner(&env), own);
+    let mut client = local(&env);
+    let workspace = env.workspace.to_string_lossy().into_owned();
+    let sub = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
+    client.does("epic.status", json!({"sub": sub}));
+    let methods = client.does("rpc.discover", json!({}))["methods"].clone();
+    let names = methods.as_array().unwrap().iter();
+    let names = names.map(|one| one["name"].as_str().unwrap());
+    for name in names.filter(|name| name.ends_with(".list")) {
+        client.call(name, json!({}));
+        assert_eq!(owner(&env), own, "{name}");
+    }
+    assert_eq!(refused(&env).0, Some(1));
+    assert_eq!(owner(&env), own);
+    drop(daemon);
+    assert_eq!(owner(&env), None);
 }
 
 /// REQ-DAEMON-015: `run` ends on either signal with status 0, takes its files with it, and does
