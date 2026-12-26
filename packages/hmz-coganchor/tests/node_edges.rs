@@ -609,6 +609,48 @@ async fn a_p2p_edge_signalled_through_the_controller() {
     assert!(carrier.write_all(b"x").await.is_err());
 }
 
+/// coganchor(1), ENVIRONMENT: the TLS secrets of a connection between machines are appended to the
+/// file SSLKEYLOGFILE names, those of both its ends.
+#[test]
+fn the_secrets_of_an_edge_are_appended_where_sslkeylogfile_says() {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = dir.path().join("keys");
+    std::fs::write(&kept, "# mine\n").unwrap();
+    // In a process of its own, whose environment is nobody else's.
+    let ran = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "req_coganchor_004_an_edge_is_opened_by_its_secret_under_tls_1_3_alone",
+        ])
+        .env("SSLKEYLOGFILE", &kept)
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&ran.stdout);
+    assert!(ran.status.success() && out.contains("1 passed"), "{out}");
+
+    let said = std::fs::read_to_string(&kept).unwrap();
+    let mut lines = said.lines();
+    assert_eq!(lines.next(), Some("# mine"));
+    let mut of = std::collections::BTreeMap::<(&str, &str), Vec<&str>>::new();
+    for line in lines {
+        let [what, session, secret] = line.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("{line}");
+        };
+        assert!(
+            session.len() == 64 && hex::decode(session).is_ok(),
+            "{line}"
+        );
+        of.entry((what, session)).or_default().push(secret);
+    }
+    let both = |what: &str| {
+        of.iter()
+            .any(|(at, all)| at.0 == what && all.len() == 2 && all[0] == all[1])
+    };
+    for what in ["CLIENT_TRAFFIC_SECRET_0", "SERVER_TRAFFIC_SECRET_0"] {
+        assert!(both(what), "{what}: {said}");
+    }
+}
+
 /// REQ-COGANCHOR-004: whoever has not the secret the controller gave both ends of an edge gets no
 /// session on it, whichever carrier it comes by, and the anchor serves nothing for it.
 #[tokio::test(flavor = "multi_thread")]
