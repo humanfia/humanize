@@ -14,8 +14,9 @@ use super::serving::Installed;
 use crate::accounts::Accounts;
 use crate::accounts::drivers::Told;
 use crate::accounts::known::{Known, Source};
+use crate::accounts::profile::program;
 use crate::placement::Nous;
-use crate::plugins::{self, Python};
+use crate::plugins::{self, PluginManifest, Python};
 use crate::run::drivers::Harness;
 
 /// The harnesses there are, and the accounts they run as.
@@ -66,7 +67,7 @@ impl Installed for Agents {
     async fn clis(&self, workspace: &Path) -> Vec<(String, Nous)> {
         let known = self.0.known();
         let mut found = Vec::new();
-        for one in self.0.drivers.told(&known).await {
+        for one in self.0.drivers.told(&perhaps_here(&known)).await {
             if let (Here::Whole { .. }, _) = self.here(&one, workspace).await {
                 found.extend(serves(&known, &one).map(|nous| (one.id().to_owned(), nous)));
             }
@@ -115,6 +116,30 @@ impl Installed for Agents {
             ("swarms".to_owned(), json!(swarms)),
         ])
     }
+}
+
+fn starts_none(ours: &PluginManifest) -> bool {
+    !ours.dependencies.is_empty() || ours.driver.get("environment") == Some(&json!(false))
+}
+
+/// Those that may be on this machine, as far as is known with no driver started. A driver of
+/// Humanize's own that starts no program has dependencies, or works in no environment; what
+/// another starts only it says.
+/// Whoever added a CLI by hand has the driver it is spoken to by asked too.
+fn perhaps_here(known: &Known) -> Known {
+    let adds = known
+        .iter()
+        .any(|one| matches!(one.source, Source::Added(_)));
+    let perhaps = known.iter().filter(|one| match &one.source {
+        Source::Added(_) => true,
+        Source::Driver(plugin) => {
+            plugin.origin != "builtin"
+                || (adds && one.id == ACP)
+                || starts_none(&plugin.manifest)
+                || program(&one.id).is_some()
+        }
+    });
+    Known::new(perhaps.cloned().collect())
 }
 
 /// What a harness serves a role with. A CLI somebody added is driven over the one protocol.
@@ -169,7 +194,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::accounts::known::Harness;
     use crate::places::Places;
+    use crate::plugins::{Kind, load_manifest};
 
     /// A Python with Humanize's drivers under `site`.
     fn python(site: &Path) -> Python {
@@ -181,6 +208,75 @@ mod tests {
             implementation: String::new(),
             platform: String::new(),
         }
+    }
+
+    /// A harness that is not here is not asked what it is, but where it may start no program.
+    #[test]
+    fn a_harness_that_is_not_here_is_not_asked() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        for (id, more) in [
+            ("sh", ""),
+            ("no-such-cli", ""),
+            (ACP, ""),
+            ("sdk", "dependencies = [\"a\"]\n"),
+        ] {
+            let at = places.data.join("harnessdrivers").join(id);
+            std::fs::create_dir_all(&at).unwrap();
+            let manifest = format!(
+                "format = \"0\"\ntype = \"harness-driver\"\nid = \"{id}\"\nname = \"{id}\"\n{more}\
+                 [driver]\nobject = \"one:One\"\n"
+            );
+            std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+        }
+        let of = |origin: &str, added: Option<Harness>| {
+            let known = Known::read(&places);
+            let all = known
+                .iter()
+                .filter(|one| ["sh", "no-such-cli", "sdk", ACP].contains(&&*one.id));
+            let all = all.cloned().map(|mut one| {
+                if let Source::Driver(plugin) = &mut one.source {
+                    plugin.origin = origin.to_owned();
+                }
+                one
+            });
+            let perhaps = perhaps_here(&Known::new(all.chain(added).collect()));
+            let mut names: Vec<_> = perhaps.iter().map(|one| one.id.clone()).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(of("builtin", None), ["sdk", "sh"]);
+        assert_eq!(of("user", None), [ACP, "no-such-cli", "sdk", "sh"]);
+        // One added by hand is spoken to by the driver of its protocol.
+        let mine = Harness {
+            id: "mine".to_owned(),
+            source: Source::Added(vec!["sh".to_owned()]),
+        };
+        assert_eq!(of("builtin", Some(mine)), [ACP, "mine", "sdk", "sh"]);
+    }
+
+    #[test]
+    fn a_driver_of_ours_that_starts_no_program_is_known_by_its_manifest() {
+        let own = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../hmz-drivers/src/hmz/harnessdrivers/builtin"
+        );
+        let mut programless = Vec::new();
+        for one in std::fs::read_dir(own).unwrap().flatten() {
+            let Ok(manifest) = load_manifest(&one.path(), Kind::Harness) else {
+                continue;
+            };
+            let files = std::fs::read_dir(one.path()).unwrap().flatten();
+            let says = |at: PathBuf| {
+                std::fs::read_to_string(at).is_ok_and(|it| it.contains("programless=True"))
+            };
+            if files.map(|file| file.path()).any(says) {
+                assert!(starts_none(&manifest), "{}", manifest.id);
+                programless.push(manifest.id);
+            }
+        }
+        programless.sort();
+        assert_eq!(programless, ["dsh", "litellm"]);
     }
 
     /// What a harness lacks is added as the extra of a release, and by its name to any other.
