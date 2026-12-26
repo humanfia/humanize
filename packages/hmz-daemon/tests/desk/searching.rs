@@ -1,11 +1,13 @@
 //! Files found by name and by what they hold, whatever the machine searches with.
 
 use hmz_daemon::seam::env::Ran;
+use std::path::Path;
+
 use serde_json::{Value, json};
 
 use crate::machine::Machine;
 use crate::running::going;
-use crate::{TOOLS, b64, bare, put, repository};
+use crate::{TOOLS, b64, bare, git, put, repository};
 
 fn found(said: &Value) -> Vec<(String, u64, u64, String)> {
     let text = |one: &Value, name: &str| one[name].as_str().unwrap().to_owned();
@@ -148,15 +150,24 @@ async fn a_search_with_rg_is_told_the_same_files() {
     let said = put(
         &tools,
         "rg",
-        format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >'{}'\n", told.display()),
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >>'{}'\ncase \" $* \" in\n  \
+             *' --files-with-matches '*) printf '%s\\0' ./gen/c.py ./a.py ./d/-b.py ;;\nesac\n",
+            told.display()
+        ),
     );
     let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
     std::fs::set_permissions(said, mode).unwrap();
     let (doing, client) = going(machine).await;
     let asked = json!({"query": "print", "glob": "*.py"});
     client.asks("env.search", asked.clone()).await;
-    let args = std::fs::read_to_string(&told).unwrap();
-    let args: Vec<&str> = args.lines().collect();
+    let args = || {
+        let args = std::fs::read_to_string(&told).unwrap();
+        std::fs::remove_file(&told).unwrap();
+        args
+    };
+    let outside = args();
+    let outside: Vec<&str> = outside.lines().collect();
     for one in [
         "--json",
         "--hidden",
@@ -167,24 +178,25 @@ async fn a_search_with_rg_is_told_the_same_files() {
         "!node_modules",
         "*.py",
     ] {
-        assert!(args.contains(&one), "{one} in {args:?}");
+        assert!(outside.contains(&one), "{one} in {outside:?}");
     }
-    // In a repository it is given the files a glob names, which its own would find ignored too.
+    // In a repository, what its glob finds is said by git to be ignored or not.
     repository(&work);
     for name in [".gitignore", "a.py", "d/-b.py", "gen/c.py", "d.txt"] {
         put(&work, name, "gen/\n");
     }
-    std::os::unix::fs::symlink("a.py", work.join("link.py")).unwrap();
     client.asks("env.search", asked.clone()).await;
-    let args = std::fs::read_to_string(&told).unwrap();
+    let inside = args();
+    assert!(!inside.contains("--no-ignore\n"), "{inside}");
+    assert!(inside.contains("--no-ignore-dot\n"), "{inside}");
+    let walks = "--glob\n*.py\n--glob\n!.git\n--\n.\n";
+    assert!(inside.contains(walks), "{inside}");
     assert!(
-        !args.contains("--no-ignore\n") && !args.contains("--glob"),
-        "{args}"
+        inside.ends_with("--json\n--\na.py\nd/-b.py\n/dev/null\n"),
+        "{inside}"
     );
-    assert!(args.contains("--no-ignore-dot"), "{args}");
-    assert!(args.ends_with("--\na.py\nd/-b.py\n/dev/null\n"), "{args}");
     client.asks("env.search", json!({"query": "print"})).await;
-    let args = std::fs::read_to_string(&told).unwrap();
+    let args = args();
     assert!(args.ends_with("--glob\n!.git\n--\n.\n"), "{args}");
 
     let lines = [
@@ -238,6 +250,119 @@ async fn a_search_with_rg_is_told_the_same_files() {
         answers(2, "rg\n".to_owned(), err);
         assert_eq!(client.refused("env.search", asked.clone()).await, why);
     }
+}
+
+/// A machine with the `rg` of this one's PATH, or None where there is none.
+fn with_rg(work: &Path, tools: &Path) -> Option<Machine> {
+    let path = std::env::var_os("PATH")?;
+    let rg = std::env::split_paths(&path).map(|dir| dir.join("rg"));
+    let Some(rg) = rg.into_iter().find(|one| one.is_file()) else {
+        eprintln!("skipped: no rg on PATH");
+        return None;
+    };
+    let machine = bare(work, tools, TOOLS);
+    std::os::unix::fs::symlink(rg, tools.join("rg")).unwrap();
+    Some(machine)
+}
+
+/// What a glob finds in a repository is what `rg` 14.1.1 found for the script this one stands in
+/// for, less what git ignores, which a glob of rg's own brings back.
+#[tokio::test]
+async fn a_glob_is_read_by_a_real_rg() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let Some(machine) = with_rg(&work, &root.path().join("tools")) else {
+        return;
+    };
+    repository(&work);
+    let every = [
+        "-d.ts",
+        ".hid.ts",
+        "a.ts",
+        "lib/main.rs",
+        "main.rs",
+        "readme.md",
+        "src/b.tsx",
+        "src/deep/c.ts",
+        "src/top.ts",
+        "z.dat",
+    ];
+    for name in every.iter().chain(&["gen/made.ts", "e.out.ts"]) {
+        put(&work, name, "a needle\n");
+    }
+    put(&work, ".gitignore", "gen/\n*.out.ts\n");
+    put(
+        &work,
+        "bin.dat",
+        format!("\0\n{}", "a needle\n".repeat(20_000)),
+    );
+    std::os::unix::fs::symlink("a.ts", work.join("link.ts")).unwrap();
+    git(&work, &["add", "a.ts", "bin.dat", "main.rs"]);
+    git(&work, &["commit", "-qm", "some"]);
+    let (_doing, client) = going(machine).await;
+    let but = |gone: &str| every.into_iter().filter(|one| *one != gone).collect();
+    for (glob, held) in [
+        ("", every.to_vec()),
+        ("*", every.to_vec()),
+        ("!*.md", but("readme.md")),
+        (
+            "*.{ts,tsx}",
+            vec![
+                "-d.ts",
+                ".hid.ts",
+                "a.ts",
+                "src/b.tsx",
+                "src/deep/c.ts",
+                "src/top.ts",
+            ],
+        ),
+        ("**/*.rs", vec!["lib/main.rs", "main.rs"]),
+        ("main.rs", vec!["lib/main.rs", "main.rs"]),
+        ("/main.rs", vec!["main.rs"]),
+        ("src/*.ts", vec!["src/top.ts"]),
+        ("src/**/*.ts", vec!["src/deep/c.ts", "src/top.ts"]),
+        ("src", vec![]),
+        ("*.none", vec![]),
+        // The binary has more matching lines than are read of rg for so few.
+        ("*.dat", vec!["z.dat"]),
+    ] {
+        let said = json!({"query": "needle", "glob": glob, "limit": 10});
+        let said = client.asks("env.search", said).await;
+        let mut paths: Vec<String> = found(&said).into_iter().map(|one| one.0).collect();
+        paths.sort();
+        assert_eq!(paths, held, "{glob}");
+        assert_eq!(said["truncated"], false, "{glob}");
+    }
+    let bad = json!({"query": "needle", "glob": "["});
+    let no = client.refused("env.search", bad).await;
+    assert!(no.contains("error parsing glob '['"), "{no}");
+}
+
+/// A file in conflict is one file, though git lists it once for each of its sides.
+#[tokio::test]
+async fn a_file_in_conflict_is_searched_once() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let Some(machine) = with_rg(&work, &root.path().join("tools")) else {
+        return;
+    };
+    repository(&work);
+    for branch in ["base", "ours", "theirs"] {
+        put(&work, "a.txt", format!("{branch}\n"));
+        git(&work, &["add", "."]);
+        git(&work, &["commit", "-qm", branch]);
+        git(&work, &["branch", branch]);
+    }
+    git(&work, &["read-tree", "ours"]);
+    git(&work, &["read-tree", "-i", "-m", "base", "ours", "theirs"]);
+    put(&work, "a.txt", "a needle\n");
+    assert_eq!(git(&work, &["ls-files", "-u"]).lines().count(), 3);
+    let (_doing, client) = going(machine).await;
+    let said = json!({"query": "needle", "glob": "*.txt"});
+    let said = client.asks("env.search", said).await;
+    assert_eq!(found(&said).len(), 1, "{said}");
 }
 
 /// A line is cut at 1000 characters.

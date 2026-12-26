@@ -62,7 +62,7 @@ fn bytes(said: &Value) -> Vec<u8> {
 }
 
 /// The matches `rg --json` printed, one for each line that matched, but for those of a file it
-/// was given by name and says is binary.
+/// says is binary from its beginning on.
 pub(super) fn of_rg(printed: &str, most: usize) -> Vec<Match> {
     let mut found: Vec<Match> = Vec::new();
     let mut of_file = 0;
