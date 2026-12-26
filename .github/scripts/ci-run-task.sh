@@ -241,6 +241,9 @@ task_pkg_daemon() {
   trap restore_musl_debug_bins RETURN
   cargo fmt --check -p hmz-wire -p hmz-daemon
   cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
+  # The golden records were made where bubblewrap works: without it a permission that Landlock
+  # alone cannot hold is refused, as Python's daemon refuses it too.
+  ensure_linux_userns_open
   cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon
   if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
     searches_without_rg
