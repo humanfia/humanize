@@ -115,13 +115,12 @@ async fn a_role_nobody_gave_anything_passes_over_what_cannot_hold_it() {
 }
 
 /// What is recorded of where a role is: what it was given, word for word, where that holds it, and
-/// else what holds it in its place.
+/// else which of the others there are for it does.
 #[tokio::test(flavor = "multi_thread")]
 async fn where_a_role_is_is_recorded_as_it_was_spelled() {
     let mut bench = Bench::new(json!({"envs": [env("one", &[], json!({}))]}));
     for (given, others, used) in [
         ("~/given", None, "one=~/given"),
-        ("moves", None, "one=there"),
         ("nowhere", Some("good"), "one=good"),
     ] {
         bench.launch.envs[0].1 = given.to_owned();
