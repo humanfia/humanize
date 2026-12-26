@@ -26,6 +26,7 @@ class Case:
       drives: Whether it needs flows or drivers, and so a Python with `hmz-drivers`.
       differs: What is meant to differ, a pattern of where to why: the requirement that says so.
       due: What is still to be done before it is the same, whose differences are said and pass.
+      unrecorded: Why it is only compared with Python: what it does is another on each machine.
     """
 
     name: str
@@ -33,6 +34,7 @@ class Case:
     drives: bool = False
     differs: dict[str, str] = field(default_factory=dict)
     due: str = ""
+    unrecorded: str = ""
 
     def meant(self, at: str) -> str | None:
         for pattern, why in self.differs.items():
@@ -45,14 +47,18 @@ _CASES: dict[str, Case] = {}
 
 
 def case(
-    *, drives: bool = False, differs: dict[str, str] | None = None, due: str = ""
+    *,
+    drives: bool = False,
+    differs: dict[str, str] | None = None,
+    due: str = "",
+    unrecorded: str = "",
 ) -> Callable[[Callable[[Side], None]], Callable[[Side], None]]:
     """Makes a function a case, named after its module and itself."""
 
     def names(does: Callable[[Side], None]) -> Callable[[Side], None]:
         family = does.__module__.rpartition(".")[2]
         name = f"{family}-{does.__name__.replace('_', '-')}"
-        _CASES[name] = Case(name, does, drives, differs or {}, due)
+        _CASES[name] = Case(name, does, drives, differs or {}, due, unrecorded)
         return does
 
     return names

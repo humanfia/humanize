@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::{oneshot, watch};
 
 use super::lines::{Line, OUTWORLDER, TO_CHAT};
+use super::runs::wall;
 use super::{By, Done, Host, No, State, members};
 use crate::seam::Failure;
 use crate::seam::run::{Ask, Checks, Face, Outworlder};
@@ -30,6 +31,8 @@ pub(super) struct Question {
     pub role: String,
     pub text: String,
     pub options: Vec<String>,
+    /// When it was asked, in epoch seconds.
+    pub at: f64,
     /// Whether it asks what to say next, which any line waiting answers, rather than something
     /// only an answer does.
     pub listens: bool,
@@ -406,6 +409,7 @@ impl Host {
                 role: role.to_owned(),
                 text: text.to_owned(),
                 options: options.to_vec(),
+                at: wall(),
                 listens,
                 key,
                 shaped,

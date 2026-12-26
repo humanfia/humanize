@@ -305,10 +305,9 @@ impl Waiting {
         let mut command = self.env.cmd();
         command.env("PATH", &self.path).arg("run");
         let child = command.stdout(std::process::Stdio::null()).spawn().unwrap();
-        until("the daemon did not start", || {
-            std::os::unix::net::UnixStream::connect(self.env.sock()).is_ok()
-        });
-        DaemonGuard(child)
+        let mut daemon = DaemonGuard(child);
+        daemon.comes_up(&self.env.sock());
+        daemon
     }
 
     fn client(&self) -> RpcClient {

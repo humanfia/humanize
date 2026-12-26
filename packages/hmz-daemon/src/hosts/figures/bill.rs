@@ -7,7 +7,8 @@ use hmz_wire::harness::Usage as Tokens;
 use serde_json::{Map, Value, json};
 
 use super::listed::Listed;
-use super::words::{money, tenths, thousands};
+use super::words::{tenths, thousands};
+use crate::seam::money::spelled;
 use crate::seam::reach::Prices;
 
 /// How far back the rate is measured, in seconds.
@@ -154,7 +155,7 @@ impl Bill {
                 "tokens": spent.tokens,
                 "rate": tenths(spent.rate),
                 "dollars": spent.dollars.map(finite),
-                "money": spent.dollars.map_or(String::new(), money),
+                "money": spent.dollars.map_or(String::new(), |one| spelled(one, true)),
                 "kinds": kinds,
             })
         });
@@ -182,7 +183,7 @@ impl Bill {
         } else {
             let short = billed.len() < spent().count();
             let short = if short { "+" } else { "" };
-            format!("{}{short}{DOT}", money(billed.iter().sum()))
+            format!("{}{short}{DOT}", spelled(billed.iter().sum(), true))
         };
         let kinds = reckoning.iter().map(|(kind, tokens, whole)| {
             let short = if *whole { "" } else { "+" };

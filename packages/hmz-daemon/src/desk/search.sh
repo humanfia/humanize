@@ -46,9 +46,12 @@ if command -v rg >/dev/null 2>&1; then
     # As rg reads a glob, the ends of lines at its end are none of it.
     named=$(printf '%s' "$named")
     named=$(printf '%s\n' "$named" | tr '\n' '\001' | sed "s/$mark\$//; s/$mark/$broken/g; s/\\\\ \$/[ ]/")
-    # A line for each name that is ignored in a repository.
+    # A line for each name that is ignored in a repository. Its settings may be anybody's, an
+    # agent's too: no program they name is run, and nothing is fetched as they say.
     leaves() {
-      git --no-optional-locks -C "$1" ls-files -z -oi --exclude-standard --directory |
+      GIT_ALLOW_PROTOCOL='' GIT_NO_LAZY_FETCH=1 git --no-optional-locks \
+        -c core.fsmonitor=false -c core.hooksPath=/dev/null -C "$1" \
+        ls-files -z -oi --exclude-standard --directory |
         tr '\n\000' '\001\n'
     }
     ignored=$(
@@ -83,12 +86,14 @@ if command -v rg >/dev/null 2>&1; then
   fi
 elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo grep
-  git grep "-$how" -e "$q" -- . ':!.' >/dev/null; [ "$?" -lt 2 ] || exit 2
+  # The repository's settings may name a program that is asked what changed: none is.
+  git -c core.fsmonitor=false grep "-$how" -e "$q" -- . ':!.' >/dev/null
+  [ "$?" -lt 2 ] || exit 2
   set -- -nIz --no-color --untracked --exclude-standard "-$how"
   [ "$case_" = i ] && set -- "$@" -i
   set -- "$@" -e "$q" --; [ -n "$glob" ] && set -- "$@" "$glob"
   export GIT_OPTIONAL_LOCKS=0 GIT_PAGER=cat
-  some git --no-optional-locks -c core.quotepath=off grep "$@"
+  some git --no-optional-locks -c core.quotepath=off -c core.fsmonitor=false grep "$@"
 else
   echo grep
   grep "-$how" -e "$q" /dev/null; [ "$?" -lt 2 ] || exit 2

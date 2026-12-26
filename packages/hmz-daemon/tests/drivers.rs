@@ -60,12 +60,8 @@ impl Home {
             .env("HMZ_PYTHON", self.at("python"))
             .env("HMZ_TEST_HEARD", self.at("heard"));
         let child = command.arg("run").stdout(Stdio::null()).spawn().unwrap();
-        self.daemon = Some(DaemonGuard(child));
-        let until = Instant::now() + Duration::from_secs(10);
-        while std::os::unix::net::UnixStream::connect(self.env.sock()).is_err() {
-            assert!(Instant::now() < until, "the daemon did not start");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let daemon = self.daemon.insert(DaemonGuard(child));
+        daemon.comes_up(&self.env.sock());
     }
 
     fn at(&self, name: &str) -> PathBuf {

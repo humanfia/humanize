@@ -164,7 +164,8 @@ def test_two_that_see_one_daemon_end_go_on_beside_one_other(machine: Machine) ->
     os.kill(left.pid, signal.SIGKILL)
 
     theirs = machine.daemon(but=left.pid)
-    time.sleep(3.0)
+    # One whose daemon was refused looks for the other's for 5 seconds before it gives up.
+    time.sleep(7.0)
     assert [one.poll() for one in both] == [None, None]
     assert machine.daemon() == theirs
 
