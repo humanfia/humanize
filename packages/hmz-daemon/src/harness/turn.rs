@@ -31,8 +31,8 @@ struct State {
     /// Words the round that begins next goes on with.
     steers: Vec<String>,
     running: Option<Running>,
-    /// Whether any attempt of the round going was asked for: an agent has had its prompt.
-    given: bool,
+    /// The attempts of the round going that were asked for: an agent has had its prompt.
+    given: HashSet<String>,
     /// What cuts the round going off, and why.
     cut: CancellationToken,
     why: Option<&'static str>,
@@ -75,7 +75,7 @@ impl Flight {
         }
         state.cut = CancellationToken::new();
         state.why = None;
-        state.given = false;
+        state.given.clear();
         Some(std::mem::take(&mut state.steers))
     }
 
@@ -97,13 +97,13 @@ impl Flight {
     }
 
     /// Notes that an agent has the prompt of the round going.
-    pub fn gives(&self) {
-        lock(&self.state).given = true;
+    pub fn gives(&self, turn_id: &str) {
+        lock(&self.state).given.insert(turn_id.to_owned());
     }
 
     /// Whether the prompt of the round going was given to an agent.
     pub fn is_given(&self) -> bool {
-        lock(&self.state).given
+        !lock(&self.state).given.is_empty()
     }
 
     pub fn running(&self) -> Option<Running> {
@@ -133,14 +133,8 @@ impl Flight {
     /// Takes an attempt back that its driver sent nobody, as there was no conversation to send it
     /// in.
     pub fn takes_back(&self, turn_id: &str) {
-        let is_first = {
-            let mut attempts = lock(&self.attempts);
-            attempts.remove(turn_id);
-            attempts.is_empty()
-        };
-        if is_first {
-            lock(&self.state).given = false;
-        }
+        lock(&self.attempts).remove(turn_id);
+        lock(&self.state).given.remove(turn_id);
     }
 
     /// What it fails with where its conversation is lost: whether any attempt of it was asked for
