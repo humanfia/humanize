@@ -103,8 +103,17 @@ impl Settling for Settled {
         slot: &str,
         status: Option<i64>,
     ) -> anyhow::Result<()> {
-        if let Some(mut held) = lock(&self.held).take() {
-            held.wait()?;
+        let held = lock(&self.held).take();
+        if let Some(mut held) = held {
+            for _ in 0..100 {
+                if held.try_wait()?.is_some() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let killed = held.try_wait()?.is_some();
+            let _ = held.kill();
+            anyhow::ensure!(killed, "it goes on");
         }
         let said = (workspace.to_owned(), slot.to_owned(), status);
         lock(&self.all).push(said);
@@ -175,10 +184,8 @@ async fn req_daemon_026_what_a_dead_runner_started_is_killed() {
     *lock(&settled.held) = Some(left_behind);
     daemon.hosts().settled_by(settled.clone());
     let (record, _) = daemon.record("", &said);
-    // Its wait in `settles` is over only where it was killed.
-    let settles = daemon.hosts().settles(&record);
-    let within = tokio::time::timeout(Duration::from_secs(10), settles);
-    within.await.unwrap();
+    daemon.hosts().settles(&record).await;
+    // Which keeps nothing where what it started goes on.
     assert_eq!(lock(&settled.all).len(), 1);
 }
 
@@ -437,4 +444,46 @@ async fn req_daemon_019_a_reservation_is_its_own_subscriptions() {
     one.end("let go");
     assert!(hosts.attempted("/work", "attempt-1"));
     assert!(hosts.handing("/work", "attempt-1", &two).is_ok());
+}
+
+/// REQ-DAEMON-026: a dead runner nobody has reaped is no other program: what it started is
+/// killed.
+#[tokio::test]
+async fn req_daemon_026_an_unreaped_runner_is_dead() {
+    // Reaps the leader of a group never, and the other program of it once it ends.
+    const HOLDS: &str = "
+import os
+leader = os.fork()
+if not leader:
+    os.setpgid(0, 0)
+    os._exit(0)
+os.waitid(os.P_PID, leader, os.WEXITED | os.WNOWAIT)
+left = os.fork()
+if not left:
+    os.setpgid(0, leader)
+    os.execvp('sleep', ['sleep', '600'])
+while os.getpgid(left) != leader:
+    pass
+print(leader, flush=True)
+os.waitpid(left, 0)
+print('killed', flush=True)
+";
+    use tokio::io::AsyncBufReadExt;
+    let mut holder = tokio::process::Command::new("python3")
+        .args(["-c", HOLDS])
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut lines = tokio::io::BufReader::new(holder.stdout.take().unwrap()).lines();
+    let pid: i32 = lines.next_line().await.unwrap().unwrap().parse().unwrap();
+    let daemon = Daemon::new();
+    let mut said = left("running", Value::Null);
+    said["pid"] = json!(pid);
+    let (record, _) = daemon.record("", &said);
+    daemon.hosts().settles(&record).await;
+    let killed = tokio::time::timeout(Duration::from_secs(5), lines.next_line()).await;
+    // SAFETY: a plain system call; the group is this test's own while its leader is unreaped.
+    unsafe { libc::killpg(pid, libc::SIGKILL) };
+    assert_eq!(killed.unwrap().unwrap().unwrap(), "killed");
 }

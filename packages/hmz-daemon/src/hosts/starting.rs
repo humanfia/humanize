@@ -353,15 +353,41 @@ async fn kills_left(pid: i32) {
     }
 }
 
-/// Whether there is a process of a number, one that ended and was left to this process to reap
-/// being reaped here.
+/// Whether a process of a number runs. One that ended and that nobody has reaped does not.
 fn exists(pid: i32) -> bool {
-    // SAFETY: plain system calls on a number; no status is asked for.
+    // SAFETY: a plain system call that sends nothing.
+    let there = unsafe { libc::kill(pid, 0) } == 0
+        || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
+    there && !unreaped(pid)
+}
+
+/// Whether a process there is has ended, and waits to be reaped by whoever that falls to. Where
+/// that cannot be told it has not: nothing is killed on a guess.
+#[cfg(target_os = "linux")]
+fn unreaped(pid: i32) -> bool {
+    // SAFETY: plain system calls; the descriptor is owned here from its making, and `polled`
+    // lives as long as the call.
     unsafe {
-        libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) != pid
-            && (libc::kill(pid, 0) == 0
-                || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+        let held = libc::syscall(libc::SYS_pidfd_open, pid, 0);
+        if held < 0 {
+            return false;
+        }
+        let held = OwnedFd::from_raw_fd(held as i32);
+        let mut polled = libc::pollfd {
+            fd: held.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // Readable once it has ended.
+        libc::poll(&mut polled, 1, 0) == 1
     }
+}
+
+/// Whether a process there is has ended and was left to this process to reap, which it does.
+#[cfg(not(target_os = "linux"))]
+fn unreaped(pid: i32) -> bool {
+    // SAFETY: a plain system call that asks for no status.
+    unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) == pid }
 }
 
 /// Whether a directory has anything in it, or cannot be told to have nothing.
