@@ -85,12 +85,13 @@ mod tests {
     #[test]
     fn a_rule_that_grants_less_than_writing_holds_something() {
         use Access::{None as Never, Read, Write};
+        type Rules<'a> = &'a [(&'a str, Access)];
         let (free, own, read) = (
             Preset::DangerFullAccess,
             Preset::WorkspaceWrite,
             Preset::ReadOnly,
         );
-        let table: [(Preset, &str, &[(&str, Access)], bool); 14] = [
+        let table: [(Preset, &str, Rules, bool); 14] = [
             (free, "/a", &[], false),
             (free, "/a", &[("~/.ssh", Never)], true),
             (free, "/a", &[("/etc", Read)], true),

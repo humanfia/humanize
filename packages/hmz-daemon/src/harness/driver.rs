@@ -208,7 +208,7 @@ impl AgentDriver for Driver {
             cli: own.harness.clone(),
             model: own.model.clone(),
             provider: own.provider.clone(),
-            counts: counts(&harness).iter().map(|&one| one.to_owned()).collect(),
+            counts: counts(harness).iter().map(|&one| one.to_owned()).collect(),
             forks: own.forks(),
             kept: super::kept(&opening.sessions)
                 .map_or(String::new(), |one| super::said(&one.join(&own.harness))),

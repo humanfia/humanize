@@ -6,7 +6,7 @@ mod common;
 use std::path::Path;
 
 use rand::RngExt;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use common::{IsolatedEnv, RpcClient};
 
