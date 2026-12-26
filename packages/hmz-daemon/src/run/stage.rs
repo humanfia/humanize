@@ -73,7 +73,7 @@ impl Running for Acting {
             .clone()
     }
     fn budget(&self) -> Option<Value> {
-        Some(self.launch.admitted.budgets[1].clone())
+        Some(self.launch.told())
     }
     fn usage(&self) -> Usage {
         Usage::default()

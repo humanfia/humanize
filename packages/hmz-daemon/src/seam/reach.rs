@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
@@ -17,7 +17,7 @@ use super::failure::Failure;
 use super::money::Counting;
 
 /// How an agent is to be driven, beyond what its spec says.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct Driving {
     /// What the run calls it, or "" for a name of its own.
     pub name: String,
@@ -28,6 +28,12 @@ pub struct Driving {
     /// How well what its turns spend is to be counted, for the finite cost limits of its run to
     /// hold them; None where any counting will do.
     pub strictness: Option<Strictness>,
+    /// The nous book its run goes by to its end, or None for the one that stands
+    /// as it is opened.
+    pub nous: Option<Arc<dyn Nous>>,
+    /// The price list its run goes by to its end, set before a session of it is opened; or None
+    /// for the one kept as it is opened.
+    pub prices: Option<Arc<OnceLock<Arc<dyn Prices>>>>,
 }
 
 /// Opens agents.

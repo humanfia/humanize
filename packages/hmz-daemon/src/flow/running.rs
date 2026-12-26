@@ -335,7 +335,7 @@ impl Running for Flowing {
     }
 
     fn budget(&self) -> Option<Value> {
-        Some(self.epic.launch.admitted.budgets[1].clone())
+        Some(self.epic.launch.told())
     }
 
     fn usage(&self) -> Usage {

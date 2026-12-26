@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use hmz_wire::flow::{ErrorKind, OutworlderHandle, PoolHandle};
+use hmz_wire::harness::Strictness;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -171,10 +172,10 @@ impl Epic {
         installed: Installed,
         person: Arc<dyn Outworlder>,
     ) -> Arc<Self> {
-        let strict = match (launch.strictly_capped, launch.admitted.accounted) {
+        let strict = match (launch.strictly_capped, launch.admitted.cap.level) {
             (false, _) => Counting::Unknown,
-            (true, true) => Counting::Accounted,
-            (true, false) => Counting::Exact,
+            (true, Strictness::Accounted) => Counting::Accounted,
+            (true, _) => Counting::Exact,
         };
         let journaled = AtomicU64::new(loaded.past.as_ref().map_or(0, Past::last));
         Arc::new_cyclic(|me| Self {

@@ -7,40 +7,119 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use hmz_wire::flow::FlowSpec;
-use hmz_wire::harness::{Account, AgentCheckResult, Owner};
-use serde_json::{Map, Value};
+use hmz_wire::harness::{AgentCheckResult, Owner};
+use tokio_util::sync::CancellationToken;
 
 use super::admission::{Books, Check, Checks, Grounds, Listings};
 use super::drivers::Installed;
 use super::epic::Epics;
-use crate::accounts::store::Store;
+use crate::accounts::Accounts;
 use crate::api::{DaemonApp, Part};
+use crate::catalogue::PriceList;
+use crate::flow::{self, Declaring};
 use crate::flow_names::finding::Finding;
+use crate::flow_names::serving::Serving;
 use crate::harness::{Asking, Harnesses, Means};
+use crate::nous::reading::Reader;
 use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins};
-use crate::rpc::RpcError;
 use crate::seam::Failure;
-use crate::seam::flow::{Declares, Engine, Found, Launch};
-use crate::seam::reach::{Accounts, Nous, Prices};
-use crate::seam::run::{Outworlder, Running};
+use crate::seam::flow::Flows;
+use crate::seam::reach::{self, Controller, Nous, Parts, Prices, SystemClock};
 use crate::session::lock;
 use crate::store::secrets::utc_stamp;
 
-/// What the epics of a workspace are checked against, `harnesses` being asked of its agents.
-pub fn grounds(places: &Places, workspace: &Path, harnesses: &Arc<Harnesses>) -> Grounds {
-    let accounts: Arc<dyn Accounts> = Arc::new(Store::new(places.clone()));
-    Grounds {
-        places: places.clone(),
-        flows: Arc::new(Finding::new(places)),
-        declares: Arc::new(Unwritten),
-        drivers: Arc::new(Installed {
+/// What a process keeps for every epic it checks or runs: the flows, accounts, nous and prices.
+#[derive(Clone)]
+pub struct Shelf {
+    pub places: Places,
+    pub flows: Arc<dyn Flows>,
+    pub accounts: Arc<Accounts>,
+    pub nous: Arc<Reader>,
+    pub prices: Arc<PriceList>,
+}
+
+impl Shelf {
+    pub fn new(places: &Places) -> Self {
+        let accounts = Arc::new(Accounts::over(places.clone()));
+        Self {
             places: places.clone(),
+            flows: Arc::new(Finding::new(places)),
+            nous: Arc::new(Reader::over(accounts.clone(), Arc::new(SystemClock))),
+            accounts,
+            prices: PriceList::new(places.clone(), Arc::new(SystemClock)),
+        }
+    }
+
+    /// What the agents of this process are driven by.
+    pub fn means(&self) -> Means {
+        Means {
+            prices: Some(self.prices.reads()),
+            nous: Some(self.nous.clone().reads(Some(self.prices.clone()))),
+            accounts: Some(self.accounts.clone()),
+            models: Some(self.accounts.clone()),
+            ..Means::default()
+        }
+    }
+}
+
+impl Part for Shelf {
+    fn new(app: &DaemonApp) -> Self {
+        Self {
+            places: app.places.clone(),
+            flows: app.part::<Serving>().flows.clone(),
+            accounts: app.part(),
+            nous: app.part(),
+            prices: PriceList::new(app.places.clone(), Arc::new(SystemClock)),
+        }
+    }
+}
+
+#[async_trait]
+impl Books for Shelf {
+    async fn read(&self, roots: &[String]) -> Result<Arc<dyn Nous>, Failure> {
+        let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
+        let prices = self.prices.clone();
+        Ok(Arc::new(self.nous.read(&roots, Some(prices)).await))
+    }
+}
+
+#[async_trait]
+impl Listings for Shelf {
+    fn due(&self) -> bool {
+        self.prices.due()
+    }
+    fn refresh(&self) {
+        self.prices.refresh();
+    }
+    async fn ready(&self) {
+        // What cannot be read of it is said by whoever reads it next.
+        let _ = self.prices.ready(&CancellationToken::new()).await;
+    }
+    fn read(&self) -> Result<Arc<dyn Prices>, Failure> {
+        Ok(self.prices.read()?)
+    }
+}
+
+/// What the epics of a workspace are checked against, `harnesses` being asked of its agents.
+pub fn grounds(shelf: &Shelf, workspace: &Path, harnesses: &Arc<Harnesses>) -> Grounds {
+    let accounts: Arc<dyn reach::Accounts> = shelf.accounts.clone();
+    let shared = Arc::new(shelf.clone());
+    Grounds {
+        places: shelf.places.clone(),
+        flows: shelf.flows.clone(),
+        declares: Arc::new(Declaring {
+            places: shelf.places.clone(),
+            flows: shelf.flows.clone(),
+            workspace: workspace.to_owned(),
+            clock: Arc::new(SystemClock),
+        }),
+        drivers: Arc::new(Installed {
+            places: shelf.places.clone(),
             workspace: workspace.to_owned(),
         }),
-        books: Arc::new(Unwritten),
-        listings: Arc::new(Unwritten),
+        books: shared.clone(),
+        listings: shared,
         checks: Arc::new(Asked {
             harnesses: harnesses.clone(),
             accounts: accounts.clone(),
@@ -49,16 +128,28 @@ pub fn grounds(places: &Places, workspace: &Path, harnesses: &Arc<Harnesses>) ->
     }
 }
 
-/// What makes the epics of a workspace in the process that holds them.
-pub fn epics(places: &Places, workspace: &Path, harnesses: &Arc<Harnesses>) -> Epics {
+/// What makes the epics of a workspace in the process that holds them: `parts` opens what they
+/// run with, and `controller` starts the worker of one on another machine.
+pub fn epics(
+    shelf: &Shelf,
+    workspace: &Path,
+    harnesses: &Arc<Harnesses>,
+    parts: Parts,
+    controller: Arc<dyn Controller>,
+) -> Epics {
     Epics {
-        grounds: grounds(places, workspace, harnesses),
-        engine: Arc::new(Unwritten),
+        grounds: grounds(shelf, workspace, harnesses),
+        engine: Arc::new(flow::Epics {
+            places: shelf.places.clone(),
+            parts,
+            flows: shelf.flows.clone(),
+            controller: Some(controller),
+        }),
     }
 }
 
 /// The harness drivers the daemon asks, which take no turn here, and which packages they are of.
-struct Checking(Mutex<(Vec<Package>, Arc<Harnesses>)>);
+struct Checking(Arc<Shelf>, Mutex<(Vec<Package>, Arc<Harnesses>)>);
 
 /// A package, by where it is, and which directory is there: one installed again is another.
 type Package = (PathBuf, Option<(u64, i64)>);
@@ -73,18 +164,20 @@ fn packages(places: &Places) -> Vec<Package> {
         .collect()
 }
 
-fn asked(places: &Places) -> Arc<Harnesses> {
+fn asked(places: &Places, means: Means) -> Arc<Harnesses> {
     let owner = Owner {
         pid: std::process::id().into(),
         started: utc_stamp(),
         run: None,
     };
-    Harnesses::new(places.clone(), owner, Means::default())
+    Harnesses::new(places.clone(), owner, means)
 }
 
 impl Part for Checking {
     fn new(app: &DaemonApp) -> Self {
-        Self(Mutex::new((packages(&app.places), asked(&app.places))))
+        let shelf = app.part::<Shelf>();
+        let asks = asked(&app.places, shelf.means());
+        Self(shelf, Mutex::new((packages(&app.places), asks)))
     }
 }
 
@@ -92,9 +185,9 @@ impl Checking {
     /// The drivers as they are installed now. Those there were end once nothing asks them.
     fn harnesses(&self, places: &Places) -> Arc<Harnesses> {
         let now = packages(places);
-        let mut held = lock(&self.0);
+        let mut held = lock(&self.1);
         if held.0 != now {
-            let was = std::mem::replace(&mut *held, (now, asked(places))).1;
+            let was = std::mem::replace(&mut *held, (now, asked(places, self.0.means()))).1;
             tokio::spawn(async move {
                 while Arc::strong_count(&was) > 1 {
                     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -108,14 +201,15 @@ impl Checking {
 
 /// What the daemon checks an epic of a workspace against.
 pub fn checking(app: &DaemonApp, workspace: &Path) -> Grounds {
-    let harnesses = app.part::<Checking>().harnesses(&app.places);
-    grounds(&app.places, workspace, &harnesses)
+    let checking = app.part::<Checking>();
+    let harnesses = checking.harnesses(&app.places);
+    grounds(&checking.0, workspace, &harnesses)
 }
 
 /// Asks the drivers of the harnesses.
 struct Asked {
     harnesses: Arc<Harnesses>,
-    accounts: Arc<dyn Accounts>,
+    accounts: Arc<dyn reach::Accounts>,
 }
 
 #[async_trait]
@@ -147,58 +241,6 @@ impl Checks for Asked {
     }
 }
 
-/// A part that is not written yet, which refuses whatever is asked of it.
-struct Unwritten;
-
-fn unwritten() -> Failure {
-    RpcError::unfinished("epic.start").into()
-}
-
-#[async_trait]
-impl Declares for Unwritten {
-    async fn describe(&self, _: &Found) -> Result<FlowSpec, Failure> {
-        Err(unwritten())
-    }
-    async fn params(
-        &self,
-        _: &Found,
-        _: Map<String, Value>,
-    ) -> Result<Map<String, Value>, Failure> {
-        Err(unwritten())
-    }
-}
-
-impl Accounts for Unwritten {
-    fn find(&self, _: &str, _: &str) -> Result<Option<Account>, Failure> {
-        Err(unwritten())
-    }
-}
-
-impl Books for Unwritten {
-    fn read(&self) -> Result<Arc<dyn Nous>, Failure> {
-        Err(unwritten())
-    }
-}
-
-#[async_trait]
-impl Listings for Unwritten {
-    fn due(&self) -> bool {
-        false
-    }
-    fn refresh(&self) {}
-    async fn ready(&self) {}
-    fn read(&self) -> Result<Arc<dyn Prices>, Failure> {
-        Err(unwritten())
-    }
-}
-
-#[async_trait]
-impl Engine for Unwritten {
-    async fn load(&self, _: Launch, _: Arc<dyn Outworlder>) -> Result<Arc<dyn Running>, Failure> {
-        Err(unwritten())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use hmz_wire::harness::{Counting, Permission, Predicted, Preset, Strictness};
@@ -223,8 +265,8 @@ mod tests {
         let places = Places::under(root.path());
         installs(&places, "double");
         let checks = Asked {
-            harnesses: asked(&places),
-            accounts: Arc::new(Unwritten),
+            harnesses: asked(&places, Means::default()),
+            accounts: Arc::new(Accounts::over(places.clone())),
         };
         let check = |model: &str, probe| Check {
             at: Route {

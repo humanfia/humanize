@@ -77,6 +77,16 @@ pub struct Admission {
     pricing: Mutex<()>,
 }
 
+/// Every nous agents were given, as they were spelled.
+pub fn roots(agents: Option<&Value>) -> Vec<String> {
+    let given = agents.and_then(Value::as_object).into_iter().flatten();
+    let each = given.flat_map(|(_, said)| match said {
+        Value::Array(all) => all.iter().collect(),
+        one => vec![one],
+    });
+    each.filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
 fn object(said: Option<&Value>) -> Map<String, Value> {
     said.and_then(Value::as_object).cloned().unwrap_or_default()
 }
@@ -111,7 +121,7 @@ impl Admission {
         let settings = Settings::read(&grounds.places);
         let machines = Machines::of(&settings.held);
         // Read once: a nous written meanwhile is the next run's.
-        let book = grounds.books.read()?;
+        let book = grounds.books.read(&roots(said.get("agents"))).await?;
         let binding = Binding {
             workspace,
             named: &named,
