@@ -135,6 +135,8 @@ jobs:
               - protocol/harnessdriver/openrpc.json
               - tests/support/harness_owner.py
               - tests/support/harness_talk.py
+              - tests/support/doubles_agents.py
+              - tests/support/harness_here.py
               - tests/support/harnessdrivers/**
               - tests/support/daemon/**
               - tests/support/coganchor/**
@@ -183,6 +185,8 @@ jobs:
               - tests/support/doubles_daemon.py
               - tests/support/harness_owner.py
               - tests/support/harness_talk.py
+              - tests/support/doubles_agents.py
+              - tests/support/harness_here.py
               - tests/support/harnessdrivers/**
               - tests/support/doubles_core.py
               - tests/support/records.py

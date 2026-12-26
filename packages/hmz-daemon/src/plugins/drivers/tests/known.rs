@@ -1,0 +1,256 @@
+//! Which package a harness is known by, and what that says as it is edited.
+
+use hmz_wire::harness::DriverInfo;
+
+use super::*;
+use crate::plugins::{Python, Unusable, Wanted};
+use crate::store::backends::Backends;
+use crate::store::epics::Harnesses as _;
+use crate::trace::drivers::{Drivers as Reads, Logs as _};
+
+fn python() -> Python {
+    Python {
+        program: "/nowhere/python".into(),
+        harnessdrivers: "/nowhere".into(),
+        envdrivers: "/nowhere".into(),
+        version: "3.12.1".into(),
+        implementation: "cpython".into(),
+        platform: "linux-x86_64".into(),
+    }
+}
+
+/// REQ-DAEMON-016: a process that died once is no package that will not load: it is asked again
+/// before the one behind it is driven, and that one is where it dies again.
+#[tokio::test]
+async fn one_whose_process_died_once_is_still_the_one_driven() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let none = Err("no Python".to_owned());
+    let died = root.path().join("died");
+    let once = json!({ "driver.info": { "die": 9, "first": died } }).to_string();
+    let behind = driver(&root.path().join("behind"), "{}");
+    let of = |at: &str, says: &str| driver(&root.path().join(at), says);
+
+    let nearest = of("once", &once);
+    let pool = pool(None);
+    let (one, said) = pool
+        .first(&places, &nearest, [&behind], &none, Wanted::Known)
+        .await;
+    assert_eq!((one.at.as_path(), said.is_ok()), (&*nearest.at, true));
+    assert_eq!(hellos(&nearest.at), 2);
+
+    let nearest = of("always", r#"{"driver.info": {"die": 9}}"#);
+    let (one, said) = pool
+        .first(&places, &nearest, [&behind], &none, Wanted::Known)
+        .await;
+    assert_eq!((one.at.as_path(), said.is_ok()), (&*behind.at, true));
+
+    // Nor one whose process could not be started.
+    let nearest = of("starts", r#"{"driver.hello": {"die": 9}}"#);
+    let (says, tries) = (nearest.at.join("says.json"), nearest.at.join("tries"));
+    let mut late = nearest.clone();
+    let command = &mut late.plugin.manifest.exec.as_mut().unwrap().command;
+    let (says, tries) = (says.display(), tries.display());
+    let mends = format!(
+        "test -e {tries} && rm -f {says}; touch {tries}; exec {}",
+        command.join(" ")
+    );
+    *command = vec!["sh".into(), "-c".into(), mends];
+    let (one, said) = pool
+        .first(&places, &late, [&behind], &none, Wanted::Known)
+        .await;
+    assert_eq!((one.at.as_path(), said.is_ok()), (&*late.at, true));
+}
+
+/// REQ-DAEMON-016: where none behind one that will not load does, the first there that only waits
+/// for its dependencies is the one to drive, which installs them.
+#[tokio::test]
+async fn one_behind_that_waits_for_its_dependencies_is_driven() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let dies = r#"{"driver.info": {"die": 9}}"#;
+    let of = |at: &str, says: &str| driver(&root.path().join(at), says);
+    let (nearest, broken, loads) = (of("nearest", dies), of("broken", dies), of("loads", "{}"));
+    let mut waits = of("waits", "{}");
+    waits.plugin.manifest.dependencies = vec!["six".into()];
+    let (pool, python) = (pool(None), Ok(python()));
+    let said = pool.profiled(&places, &waits, &python).await;
+    assert!(said.unwrap_err().passes());
+
+    let behind = [&broken, &waits];
+    let (one, said) = pool
+        .first(&places, &nearest, behind, &python, Wanted::Known)
+        .await;
+    assert_eq!(one.at, waits.at);
+    assert!(matches!(said, Err(Unusable::Unready(_))));
+    // One that loads as it is goes before it.
+    let behind = [&waits, &loads];
+    let (one, said) = pool
+        .first(&places, &nearest, behind, &python, Wanted::Known)
+        .await;
+    assert_eq!((one.at.as_path(), said.is_ok()), (&*loads.at, true));
+}
+
+/// REQ-DAEMON-041: a driver whose process goes, that the machine has no room for, or that waits for
+/// its dependencies may be used the next time; one that will not load, or that is no program, may
+/// not. Behind one that will not, one that may the next time is the one to drive.
+#[tokio::test]
+async fn what_may_be_used_the_next_time_is_told_from_what_may_not() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let none = Err("no Python".to_owned());
+    let of = |at: &str, says: &str| driver(&root.path().join(at), says);
+    let refuses = r#"{"driver.info": {"refuse": ["HarnessUnrecoverable", "It will not load."]}}"#;
+    let (broken, dies) = (
+        of("broken", refuses),
+        of("dies", r#"{"driver.info": {"die": 9}}"#),
+    );
+    let mut missing = of("missing", "{}");
+    missing.plugin.manifest.exec.as_mut().unwrap().command = vec!["/nowhere/at-all".into()];
+    let pool = pool(None);
+    for one in [&broken, &missing] {
+        let said = pool.profiled(&places, one, &none).await.unwrap_err();
+        assert!(
+            matches!(said, Unusable::Refused(_)) && !said.passes(),
+            "{said}"
+        );
+    }
+    let said = pool.profiled(&places, &dies, &none).await.unwrap_err();
+    assert!(
+        matches!(said, Unusable::Dropped(_)) && said.passes(),
+        "{said}"
+    );
+
+    let (one, said) = pool
+        .first(&places, &broken, [&missing, &dies], &none, Wanted::Known)
+        .await;
+    assert_eq!(
+        (one.at.as_path(), said.unwrap_err().passes()),
+        (&*dies.at, true)
+    );
+    let (one, said) = pool
+        .first(&places, &dies, [&broken], &none, Wanted::Known)
+        .await;
+    assert_eq!(
+        (one.at.as_path(), said.unwrap_err().passes()),
+        (&*dies.at, true)
+    );
+    let (one, said) = pool
+        .first(&places, &broken, [&missing], &none, Wanted::Known)
+        .await;
+    assert_eq!(
+        (one.at.as_path(), said.unwrap_err().passes()),
+        (&*broken.at, false)
+    );
+}
+
+/// REQ-DAEMON-036: a driver that keeps files beside its program, as the double does what it heard,
+/// is not another for it: its process goes on, whoever looks what it says it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_writes_in_its_own_package_is_not_started_for_it() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let one = driver(&places.harnessdrivers_dir().join("one"), "{}");
+    let pool = pool(None);
+    let logs = Reads::at(places.clone(), pool.clone()).reading();
+    for _ in 0..3 {
+        assert!(logs.info("one").await.is_some());
+    }
+    assert_eq!(hellos(&one.at), 1);
+    let process = pool.using(&one.plugin).await.unwrap();
+
+    let backends = Backends::new(places, pool.clone(), Handle::current());
+    let named = move || (0..3).all(|_| backends.named("one").unwrap().is_some());
+    assert!(tokio::task::spawn_blocking(named).await.unwrap());
+    assert_eq!(hellos(&one.at), 1);
+    assert!(pool.using(&one.plugin).await.unwrap().is(&process));
+
+    // One edited where it is is asked in a process apart, once.
+    std::fs::write(one.at.join("says.json"), "{} ").unwrap();
+    for _ in 0..3 {
+        assert!(logs.info("one").await.is_some());
+    }
+    assert_eq!(hellos(&one.at), 2);
+    assert!(pool.using(&one.plugin).await.unwrap().is(&process));
+    assert!(!process.is_closed());
+}
+
+/// REQ-DAEMON-016: to drive an agent, what a package depends on is installed as it is looked at, and
+/// one that proves not to load then is passed over at once.
+#[tokio::test]
+async fn one_to_drive_an_agent_by_is_installed_first() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let cache = format!(
+        "XDG_CACHE_HOME={}",
+        places.cache.parent().unwrap().display()
+    );
+    let wants = |at: &str, says: &str| {
+        let mut one = driver(&root.path().join(at), says);
+        let file = one.at.join(FILE);
+        let text = std::fs::read_to_string(&file).unwrap();
+        let text = text.replace("[exec]", &format!("dependencies = [\"{at}\"]\n[exec]"));
+        std::fs::write(&file, text).unwrap();
+        // Of a driver that is a program its manifest reads none, which the double does.
+        one.plugin.manifest.dependencies = vec![at.to_owned()];
+        let command = &mut one.plugin.manifest.exec.as_mut().unwrap().command;
+        command.splice(..0, ["env".to_owned(), cache.clone()]);
+        one
+    };
+    let nearest = wants("nearest", r#"{"driver.info": {"die": 9}}"#);
+    let (waits, loads) = (
+        wants("waits", "{}"),
+        driver(&root.path().join("loads"), "{}"),
+    );
+    let (pool, python) = (pool(None), Ok(python()));
+
+    let behind = [&waits, &loads];
+    let one = pool.first(&places, &nearest, behind, &python, Wanted::Driven);
+    let (one, said) = one.await;
+    assert_eq!((one.at.as_path(), said.is_ok()), (&*waits.at, true));
+    assert_eq!(heard(&nearest.at, "driver.prepare"), 1);
+    assert_eq!(heard(&waits.at, "driver.prepare"), 1);
+    assert_eq!(hellos(&loads.at), 0);
+}
+
+/// REQ-DAEMON-036: one edited into what does not load still logs where it did, and one whose
+/// process died once as it was asked anew is taken as it is now.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_fails_apart_logs_where_it_did() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let one = driver(&places.harnessdrivers_dir().join("one"), "{}");
+    let pool = pool(None);
+    let logs = Reads::at(places.clone(), pool.clone()).reading();
+    assert!(logs.info("one").await.is_some());
+    let backends = Arc::new(Backends::new(places, pool.clone(), Handle::current()));
+    let home = async || {
+        let backends = backends.clone();
+        let named = tokio::task::spawn_blocking(move || backends.named("one").unwrap());
+        named.await.unwrap().unwrap().profile.home_dir
+    };
+    let edits = |says: &Value| {
+        std::fs::write(one.at.join("says.json"), says.to_string()).unwrap();
+    };
+
+    edits(&json!({ "driver.info": { "die": 9 } }));
+    assert_eq!(home().await, ".one");
+    assert_eq!(hellos(&one.at), 3);
+    assert!(logs.info("one").await.is_none());
+
+    let mut said = json!(logs_info(&pool, &one).await);
+    said["profile"]["home_dir"] = json!(".other");
+    let once = root.path().join("died");
+    edits(&json!({
+        "driver.hello": { "die": 9, "first": once }, "driver.info": { "answer": said },
+    }));
+    assert_eq!(home().await, ".other");
+    said["profile"]["name"] = json!("two");
+    edits(&json!({ "driver.info": { "answer": said } }));
+    assert_eq!(home().await, ".one");
+}
+
+/// What the one there is of a driver says it is.
+async fn logs_info(pool: &Drivers, one: &Driver) -> DriverInfo {
+    (*pool.info(&one.plugin).await.unwrap().unwrap()).clone()
+}
