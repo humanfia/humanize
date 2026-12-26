@@ -30,7 +30,7 @@ impl AgentSpec {
     /// Where its turns start: `<cli>[@<account>]/<model>:<effort>`.
     pub fn concrete(&self) -> String {
         let read = Spec {
-            harness: self.harness.id.clone(),
+            harness: self.harness.cli.clone(),
             provider: self.provider.clone(),
             model: self.model.clone(),
             effort: self.effort.clone(),
@@ -41,7 +41,7 @@ impl AgentSpec {
     /// What its turns are walked from: the virtual nous, or its concrete one.
     pub fn root(&self) -> String {
         if self.nous.is_empty() {
-            nous(&self.harness.id, &self.provider, &self.model, &self.effort)
+            nous(&self.harness.cli, &self.provider, &self.model, &self.effort)
         } else {
             self.nous.clone()
         }
