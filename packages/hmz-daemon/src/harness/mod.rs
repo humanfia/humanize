@@ -149,6 +149,14 @@ impl Harnesses {
         Ok(Some((driver.plugin.clone(), command, harness)))
     }
 
+    /// Whether what the driver of a harness depends on is still to be installed, which whoever
+    /// drives it does first.
+    pub fn is_unprepared(&self, name: &str) -> bool {
+        let (found, python) = plugins::found(&self.places, Kind::Harness);
+        let one = named(&self.places, &found, name).ok().flatten();
+        one.is_some_and(|(driver, ..)| plugins::is_unprepared(&self.places, driver, &python))
+    }
+
     /// The package a harness is driven by; None for one that was added, or for none.
     pub async fn driver(&self, name: &str) -> Option<DiscoveredPlugin> {
         let (plugin, command, _) = self.finds(name, Wanted::Known).await.ok()??;

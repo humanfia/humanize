@@ -189,7 +189,7 @@ impl Drivers {
 }
 
 /// Whether what a driver depends on is still to be installed for the Python it would run on.
-fn is_unprepared(places: &Places, one: &Driver, python: &Result<Python, String>) -> bool {
+pub fn is_unprepared(places: &Places, one: &Driver, python: &Result<Python, String>) -> bool {
     let site = python.as_ref().ok().map(|python| site(places, one, python));
     site.flatten().is_some_and(|at| !at.is_dir())
 }
