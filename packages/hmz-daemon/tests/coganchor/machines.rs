@@ -378,16 +378,28 @@ token, at = os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)
 one = socket.socket(socket.AF_UNIX)
 one.connect(at)
 hello = {"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}}
-call = {"jsonrpc": "2.0", "id": 1, "method": "worker.take", "params": {"at": at, "env": os.environ.get("A")}}
+def kept(look):
+    try:
+        return not look()
+    except OSError:
+        return True
+machine = os.path.dirname(os.path.dirname(os.path.dirname(at)))
+out = kept(lambda: open(machine + "/node.json")) and kept(lambda: os.listdir(machine))
+said = {"at": at, "env": os.environ.get("A"), "own": os.environ.get("XDG_RUNTIME_DIR"), "out": out}
+call = {"jsonrpc": "2.0", "id": 1, "method": "worker.take", "params": said}
 one.sendall((json.dumps(hello) + "\n" + json.dumps(call) + "\n").encode())
 print(one.makefile().readline().strip(), flush=True)
 time.sleep(600)
 "#;
 
-// REQ-DAEMON-014, INV-DAEMON-006, REQ-COGANCHOR-012, REQ-COGANCHOR-013
+// REQ-DAEMON-014, INV-DAEMON-006, REQ-COGANCHOR-011, REQ-COGANCHOR-012, REQ-COGANCHOR-013: its
+// fence keeps it out of the machine directory of the node there, which its own environment does
+// not name, and leaves none where that environment would have it.
 #[tokio::test]
 async fn a_worker_on_another_machine_calls_back_through_the_controller() {
     let home = Home::real();
+    let unnamed = std::path::PathBuf::from(format!("/tmp/hmz-{}", nix::unistd::getuid()));
+    let before = unnamed.exists();
     let session = home.session();
     let (command, far) = home.far("box");
     let runner = Arc::new(Runner(Mutex::default()));
@@ -417,6 +429,12 @@ async fn a_worker_on_another_machine_calls_back_through_the_controller() {
     let at = said["result"]["at"].as_str().unwrap();
     assert!(at.starts_with(far.to_str().unwrap()), "{at}");
     assert_eq!(said["result"]["env"], "b");
+    assert_eq!(said["result"]["own"], Value::Null);
+    assert!(far.join("run/hmz/node.json").exists());
+    assert_eq!(
+        said["result"]["out"], true,
+        "it reads the machine directory"
+    );
     let heard = runner.0.lock().unwrap().clone();
     assert_eq!(heard, [(worker.id().to_owned(), "flow".to_owned())]);
     assert_eq!(worker.machine.1, nix::unistd::getuid().as_raw());
@@ -429,6 +447,7 @@ async fn a_worker_on_another_machine_calls_back_through_the_controller() {
     worker.stop().await.unwrap();
     assert_eq!(within(worker.wait()).await, Status::Stopped);
     worker.stop().await.unwrap();
+    assert_eq!(unnamed.exists(), before, "{} is left", unnamed.display());
 
     let params = json!({ "callbacks": callbacks });
     session.call("callbacks.close", params).await.unwrap();
