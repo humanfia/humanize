@@ -181,32 +181,72 @@ To replace the generated form with custom UI, build [a face](faces.md). Its answ
 
 ## Test typed turns
 
-Pass mappings to a scripted agent to simulate typed answers. hmz validates each mapping against the model, consuming a list one turn at a time.
+Move the loop out of the flow, into a function that takes both agents:
+
+```python
+async def passes(task: str, coder: Agent, checker: Agent) -> bool:
+    """Has the coder work until the checker passes the change, and says whether it did."""
+    work = await coder.spawn()
+    await coder.run(task, session=work)
+    for _ in range(3):
+        try:
+            check = await checker.run(
+                "Check the change in this repository.",
+                session=await checker.spawn(),
+                output_schema=Check,
+            )
+        except OutputSchemaError:
+            continue  # not a Check: ask again
+        if check.passed:
+            return True
+        await coder.run(check.notes, session=work)
+    return False
+```
+
+The flow is then `return await passes(task, agents["coder"], agents["checker"])`. Test the function with a stand-in that returns the model you would get, and raises `OutputSchemaError` for an answer that does not fit:
 
 ```python
 # tests/test_checked.py
-from hmz.sdk import fakes
+import asyncio
+
+from checked import Check, passes
+
+from hmz.flows import OutputSchemaError
 
 
-async def test_an_answer_out_of_shape_is_asked_again() -> None:
-    checker = fakes.FakeAgentDriver(
-        reply=[
-            {"passed": "maybe"},  # not a Check: OutputSchemaError
-            {"passed": False, "notes": "cover the empty cart"},
-            {"passed": True, "notes": ""},
-        ]
+class Scripted:
+    """Stands in for an agent: gives its answers in turn, and keeps every prompt."""
+
+    def __init__(self, *answers: object) -> None:
+        self.answers = list(answers)
+        self.prompts: list[str] = []
+
+    async def spawn(self) -> object:
+        return object()
+
+    async def run(
+        self, prompt: str, *, session: object, output_schema: type | None = None
+    ) -> object:
+        self.prompts.append(prompt)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def test_an_answer_out_of_shape_is_asked_again() -> None:
+    coder = Scripted("done", "covered it")
+    checker = Scripted(
+        OutputSchemaError("not a Check"),
+        Check(passed=False, notes="cover the empty cart"),
+        Check(passed=True, notes=""),
     )
-    coder = fakes.FakeAgentDriver()
 
-    done = await fakes.run_fake(
-        "@local/checked", "add a coupon", agents={"coder": coder, "checker": checker}
-    )
-
-    assert done is True
+    assert asyncio.run(passes("add a coupon", coder, checker))
     assert coder.prompts == ["add a coupon", "cover the empty cart"]
 ```
 
-To script a person, pass `outworlder=fakes.FakeOutworlder(reply={"action": "ship", "announce": True, "risk": 2})`. See [Test a flow](testing.md).
+What a model accepts is tested on the model: `Check.model_validate({"passed": "maybe"})` raises `pydantic.ValidationError`. To answer for a person when the whole flow runs, pass an [outworlder driver](outworlder.md#test-and-drive-from-code). See [Test a flow](testing.md).
 
 ## Good to know
 
@@ -216,5 +256,4 @@ To script a person, pass `outworlder=fakes.FakeOutworlder(reply={"action": "ship
 - Catch `OutputSchemaError` or `HarnessError` rather than `Exception`, which would also catch a spent budget.
 - A `grok` agent whose role provides an `mcp`-mode tool is asked for the schema in the prompt rather than held to it by `--json-schema`, which only `grok -p` takes.
 - `pydantic.EmailStr` needs pydantic's `email` extra (`pydantic[email]`) installed beside the flow.
-- A scripted agent with no `reply` builds the model from its field defaults, or raises `OutputSchemaError` if any field is required.
 - Programs answering for a person through the SDK get three attempts to submit a valid answer. See [The Python SDK](sdk.md).
