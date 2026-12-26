@@ -390,6 +390,20 @@ async fn a_command_given_up_is_dead_before_anything_else_is_done() {
     }
 }
 
+/// Nor is anybody told that an environment is closed before what was given up in it is dead.
+#[tokio::test]
+async fn a_command_given_up_is_dead_before_a_closing_environment_answers() {
+    let (home, env, _double) = there().await;
+    let pid = gives_up(env.exec(lasting(), None, &[]), home.pid("pid")).await;
+    let mut closes = env.close();
+    assert!(poll_fn(|cx| Poll::Ready(closes.as_mut().poll(cx).is_pending())).await);
+
+    soon(env.stat(".")).await.unwrap_err();
+
+    assert!(is_gone(pid));
+    soon(closes).await;
+}
+
 /// It is dead, but not known to be until what it left running lets go of what it wrote to: that
 /// holds up the environment it was given up in, and no other of the machine.
 #[tokio::test]
