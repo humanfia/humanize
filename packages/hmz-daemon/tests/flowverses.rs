@@ -512,7 +512,7 @@ impl Waiting {
             &bin.join("git"),
             &format!(
                 "#!/bin/sh\ncase \"$*\" in *github.com*) ;; *{word}*) for i in $(seq 1000); do [ -e {1} ] && \
-                 break; touch {0}; sleep 0.02; done ;; esac\nPATH=${{PATH#*:}}; exec git \"$@\"\n",
+                 break; echo $$ > {0}; sleep 0.02; done ;; esac\nPATH=${{PATH#*:}}; exec git \"$@\"\n",
                 asked.display(),
                 goes.display()
             ),
@@ -690,6 +690,14 @@ fn req_daemon_045_the_fetch_of_a_start_is_waited_for_by_nobody() {
     flow(&repository.join("x"), "x");
     commit(&repository);
     daemon.kill();
+    // It may have been late to look, and have found what was added: that git is not the next one.
+    std::thread::sleep(Duration::from_millis(100));
+    let left = std::fs::read_to_string(&home.asked).unwrap_or_default();
+    if let Ok(left) = left.trim().parse() {
+        // SAFETY: a plain system call, on what this test started.
+        unsafe { libc::kill(left, libc::SIGKILL) };
+    }
+    let _ = std::fs::remove_file(&home.asked);
 
     let _daemon = home.starts();
     let mut client = home.client();
@@ -705,6 +713,29 @@ fn req_daemon_045_the_fetch_of_a_start_is_waited_for_by_nobody() {
     });
     assert_eq!(std::fs::read_to_string(&edited).unwrap(), mine);
     assert_eq!(lists(&mut client, "edited"), [""; 0]);
+}
+
+/// REQ-DAEMON-045: a daemon that is killed as it fetches leaves no git that goes on in a clone, where
+/// the one started after it fetches the same.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_daemon_045_a_fetch_ends_with_the_daemon_that_is_killed() {
+    let home = Waiting::new("fetch");
+    let mut daemon = home.starts();
+    let mut client = home.client();
+    client.does(
+        "flowverses.add",
+        json!({ "url": home.url, "name": "theirs" }),
+    );
+    home.asks(&mut client, "flowverses.fetch", json!({ "name": "theirs" }));
+    let git = || std::fs::read_to_string(&home.asked).unwrap_or_default();
+    until("git was not named", || git().ends_with('\n'));
+    let at = PathBuf::from("/proc").join(git().trim()).join("cmdline");
+    daemon.kill();
+    // One that has ended says nothing of itself, whoever has yet to wait for it.
+    until("git goes on", || {
+        std::fs::read(&at).unwrap_or_default().is_empty()
+    });
 }
 
 /// The `hmz.toml` somewhere in a directory.
