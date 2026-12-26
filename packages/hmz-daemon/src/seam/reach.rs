@@ -35,13 +35,40 @@ pub trait Agents: Send + Sync {
     async fn open(&self, spec: &str, driving: Driving) -> Result<Arc<dyn AgentDriver>, Failure>;
 }
 
+/// What a role of a flow asks of its environment. An amount that is 0 asks for none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Need {
+    /// The flow, as a message names it.
+    pub flow: String,
+    pub role: String,
+    /// The one driver the role is typed as, which it never falls back off.
+    pub driver: Option<String>,
+    pub cpu_count: u64,
+    /// Bytes.
+    pub memory: u64,
+    pub gpu_count: u64,
+    /// Bytes each GPU must have.
+    pub gpu_memory: u64,
+    pub image: String,
+}
+
 /// Opens environments.
 #[async_trait]
 pub trait Envs: Send + Sync {
     /// A directory of this machine.
     async fn local(&self, workdir: &Path) -> Result<Arc<dyn EnvDriver>, Failure>;
-    /// The environment an `-e` spells.
+    /// The environment an `-e` spells, on the machine it names and no other.
     async fn open(&self, spec: &str) -> Result<Arc<dyn EnvDriver>, Failure>;
+    /// The environment an `-e` spells for a role, opened on the first machine that can hold it:
+    /// the one named, and then each it falls back to, which `moved` is told of in a line.
+    async fn open_for(
+        &self,
+        spec: &str,
+        _need: &Need,
+        _moved: &(dyn Fn(String) + Send + Sync),
+    ) -> Result<Arc<dyn EnvDriver>, Failure> {
+        self.open(spec).await
+    }
 }
 
 /// The accounts agents run as.
