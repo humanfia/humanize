@@ -167,7 +167,7 @@ def test_a_shell_line_prints_what_it_printed_and_takes_no_turn(
     assert cli.main(["chat", "start", "-a", AGENT, "--", "!echo hi-from-bang"]) == 0
 
     said = capsys.readouterr()
-    assert said.out == "hi-from-bang\n"
+    assert said.out == "hi-from-bang\n", said.err
     assert "echo hi-from-bang" in said.err
     assert started(tmp_path) == []
 
