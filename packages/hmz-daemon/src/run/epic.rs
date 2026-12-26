@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::admission::{Admission, Grounds, conflict};
 use super::readied::{Readied, Stands};
 use super::waking::beside;
+use crate::flow::Printed;
 use crate::host::Board;
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
@@ -35,7 +36,9 @@ impl Epics {
     pub async fn readies(&self, spec: EpicSpec) {
         let admits = async {
             let was = Stands::of(&self.grounds, &spec).await;
-            (was, self.admits(&spec).await)
+            let printed = Arc::default();
+            let admitted = self.admits(&spec, &printed).await;
+            (was, printed, admitted)
         };
         let given_up = || self.grounds.drivers.rests();
         self.readied
@@ -43,10 +46,10 @@ impl Epics {
             .await;
     }
 
-    async fn admits(&self, spec: &EpicSpec) -> Result<Admission, Failure> {
+    async fn admits(&self, spec: &EpicSpec, printed: &Arc<Printed>) -> Result<Admission, Failure> {
         let admits = async {
             let (grounds, said) = (self.grounds.clone(), spec.said.clone());
-            let admission = Admission::starting(grounds, &spec.workspace, said).await?;
+            let admission = Admission::starting(grounds, &spec.workspace, said, printed).await?;
             admission.admit().await?;
             Ok(admission)
         };
@@ -81,11 +84,22 @@ impl Epics {
             attempt = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
         }
         let readied = self.readied.takes(&spec.said).await;
-        let admission = match readied {
+        let (printed, admission) = match readied {
             // Refused or not, by a flow and settings that are as they were.
-            Some((Some(was), admitted)) if was.stands(&self.grounds).await => admitted?,
-            _ => self.admits(&spec).await?,
+            Some((Some(was), printed, admitted)) if was.stands(&self.grounds).await => {
+                (printed, admitted)
+            }
+            _ => {
+                let printed = Arc::default();
+                let admitted = self.admits(&spec, &printed).await;
+                (printed, admitted)
+            }
         };
+        // It is told of before the epic is, and where it is refused too.
+        for line in printed.takes() {
+            outworlder.printed(&line);
+        }
+        let admission = admission?;
         let launch = admission.launch(&task, &attempt, spec.ai);
         let about = launch.admitted.about.clone();
         let running = self.engine.load(launch, outworlder).await?;

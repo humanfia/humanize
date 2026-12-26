@@ -8,7 +8,7 @@ use tokio::sync::oneshot;
 use super::admission::Admission;
 use super::grounds::Grounds;
 use super::setting::Settings;
-use crate::flow::Tree;
+use crate::flow::{Printed, Tree};
 use crate::seam::Failure;
 use crate::seam::run::EpicSpec;
 use crate::session::lock;
@@ -37,8 +37,8 @@ impl Stands {
     }
 }
 
-/// What came of admitting it, by what.
-type Admitted = (Option<Stands>, Result<Admission, Failure>);
+/// What came of admitting it, by what, and what its flow printed meanwhile.
+type Admitted = (Option<Stands>, Arc<Printed>, Result<Admission, Failure>);
 
 struct One {
     said: Map<String, Value>,

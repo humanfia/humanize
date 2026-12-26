@@ -13,9 +13,10 @@ use serde_json::{Map, Value, json};
 
 use super::admission::{Books, Check, Checks, Grounds, Listings};
 use super::doubles::{Book, Own};
+use crate::flow::{Printed, Ready};
 use crate::places::Places;
 use crate::seam::Failure;
-use crate::seam::flow::{Declares, Flows, Found};
+use crate::seam::flow::{Both, Declares, Flows, Found};
 use crate::seam::money;
 use crate::seam::reach::{Accounts, Nous, Prices, Quote};
 use crate::session::lock;
@@ -89,6 +90,15 @@ impl Flows for Bench {
 
 #[async_trait]
 impl Declares for Bench {
+    async fn stays(
+        &self,
+        flow: &Found,
+        given: Map<String, Value>,
+        printed: &Arc<Printed>,
+    ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
+        printed.prints("loaded");
+        Ok((self.both(flow, given).await?, None))
+    }
     async fn describe(&self, flow: &Found) -> Result<FlowSpec, Failure> {
         let found = self.flows.iter().find(|one| one.name == flow.named);
         found

@@ -625,3 +625,18 @@ async fn a_start_that_will_not_load_is_a_conflict() {
         assert_eq!(no.data, Some(json!({"env": "box"})));
     }
 }
+
+/// REQ-DAEMON-014: what a flow prints as it is loaded is told before its epic starts, and of a
+/// start that is refused after that too.
+#[tokio::test]
+async fn what_a_flow_prints_as_it_is_loaded_is_told_first() {
+    let house = House::new("", "", true);
+    let mut one = house.attaches();
+    let refused = one.starts(json!({"params": {"bad": 1}})).await;
+    assert_eq!(refused.unwrap_err().why, "bad: no");
+    assert_eq!(one.hears("printed").await["text"], "loaded");
+    one.starts(json!({})).await.unwrap();
+    assert_eq!(one.hears("printed").await["text"], "loaded");
+    assert_eq!(one.hears("started").await["run"], 1);
+    assert_eq!(one.left("printed"), 0);
+}

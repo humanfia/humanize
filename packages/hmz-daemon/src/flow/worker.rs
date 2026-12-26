@@ -3,6 +3,7 @@
 use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,7 +11,7 @@ use std::time::Duration;
 use hmz_wire::line::{Read, longest, next};
 use tokio::io::{AsyncRead, BufReader};
 use tokio::process::{Child, Command};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::descent;
 use super::socket::Socket;
@@ -62,6 +63,8 @@ pub struct Worker {
     socket: Option<Socket>,
     /// Has this process stay for it.
     _held: Held,
+    /// What asks whether all it printed was passed on, of one on this machine.
+    catches: Option<mpsc::UnboundedSender<oneshot::Sender<()>>>,
 }
 
 enum Process {
@@ -155,7 +158,8 @@ impl Worker {
         })?;
         let pid = child.id().and_then(|one| i32::try_from(one).ok());
         let pid = pid.ok_or_else(|| unstarted("The worker of the flow ended as it started."))?;
-        let printing = tokio::spawn(passes(child.stdout.take(), prints));
+        let (catches, asked) = mpsc::unbounded_channel();
+        let printing = tokio::spawn(passes(child.stdout.take(), prints, asked));
         let (tells, ended) = watch::channel(false);
         tokio::spawn(attended((child, own), printing, talk.clone(), tells));
         Ok(Self {
@@ -164,6 +168,7 @@ impl Worker {
             process: Process::Here(pid, socket.token.clone()),
             clock,
             socket: Some(socket),
+            catches: Some(catches),
             _held: held,
         })
     }
@@ -182,6 +187,7 @@ impl Worker {
             process: Process::There(there),
             clock,
             socket: None,
+            catches: None,
             _held: held,
         }
     }
@@ -201,6 +207,15 @@ impl Worker {
                 ..why
             }),
             _ => Ok(()),
+        }
+    }
+
+    /// Waits until what it printed so far, on this machine, has been passed on.
+    pub async fn catches_up(&self) {
+        let Some(catches) = &self.catches else { return };
+        let (tells, told) = oneshot::channel();
+        if catches.send(tells).is_ok() {
+            let _ = told.await;
         }
     }
 
@@ -258,12 +273,25 @@ impl Worker {
     }
 }
 
-/// Passes on what a worker prints, which is its standard output, a line at a time.
-pub async fn passes(from: Option<impl AsyncRead + Unpin>, prints: Prints) {
+/// Passes on what a worker prints, which is its standard output, a line at a time. Whoever `asked`
+/// is told once there is no more of it to be read just then.
+pub async fn passes(
+    from: Option<impl AsyncRead + Unpin>,
+    prints: Prints,
+    mut asked: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
+) {
     let Some(from) = from else { return };
     let mut from = BufReader::new(from);
     loop {
-        match next(&mut from, PRINTED, true).await {
+        let mut line = pin!(next(&mut from, PRINTED, true));
+        let line = loop {
+            tokio::select! {
+                biased;
+                line = &mut line => break line,
+                Some(tells) = asked.recv() => { let _ = tells.send(()); }
+            }
+        };
+        match line {
             Ok(Read::Line(line)) => prints(&String::from_utf8_lossy(&line)),
             // Once it ends: the rest of a line this long is none anybody reads.
             Ok(Read::TooLong) => prints("(a line too long to be shown)"),

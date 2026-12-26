@@ -783,6 +783,7 @@ pub struct FakeOutworlder {
     pub refused: Mutex<Vec<Vec<Value>>>,
     pub shown: Mutex<Vec<Value>>,
     pub faces: Mutex<Vec<Face>>,
+    pub printed: Mutex<Vec<String>>,
 }
 
 #[async_trait]
@@ -814,6 +815,9 @@ impl Outworlder for FakeOutworlder {
     }
     fn show(&self, context: Vec<Value>, _session: &str, _role: &str) {
         lock(&self.shown).extend(context);
+    }
+    fn printed(&self, line: &str) {
+        lock(&self.printed).push(line.to_owned());
     }
     fn mount(&self, face: Face) {
         lock(&self.faces).push(face);

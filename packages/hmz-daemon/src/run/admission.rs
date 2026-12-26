@@ -21,7 +21,7 @@ use super::routes::Routes;
 use super::setting::{Settings, Strict, backup};
 use super::specs::EnvSpec;
 use super::waking::beside;
-use crate::flow::Ready;
+use crate::flow::{Printed, Ready};
 use crate::flow_names::refs::unprotected;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
@@ -93,7 +93,8 @@ fn object(said: Option<&Value>) -> Map<String, Value> {
 #[derive(Clone, Copy)]
 enum Asks<'a> {
     /// In the worker its epic runs in, where that is in the workspace.
-    Stays,
+    /// What it prints as it is loaded is kept here.
+    Stays(&'a Arc<Printed>),
     Afresh,
     /// As it said when it was checked last, where nothing seen has changed since, which sets this.
     Again(&'a AtomicBool),
@@ -118,13 +119,15 @@ impl Admission {
     }
 
     /// The same, of an epic that starts here: it runs in the worker its flow was asked in, where
-    /// it runs in the workspace.
+    /// it runs in the workspace. What the flow prints as it is loaded is in `printed`, whether or
+    /// not this is refused.
     pub async fn starting(
         grounds: Grounds,
         workspace: &Path,
         said: Map<String, Value>,
+        printed: &Arc<Printed>,
     ) -> Result<Self, Failure> {
-        Self::admits(grounds, workspace, said, Asks::Stays).await
+        Self::admits(grounds, workspace, said, Asks::Stays(printed)).await
     }
 
     async fn admits(
@@ -143,7 +146,7 @@ impl Admission {
         let params = object(said.get("params"));
         let declares = &grounds.declares;
         let asked = match asks {
-            Asks::Stays => declares.stays(&found, params).await,
+            Asks::Stays(printed) => declares.stays(&found, params, printed).await,
             Asks::Afresh => declares.both(&found, params).await.map(|both| (both, None)),
             Asks::Again(told) => match declares.told(&found, &params).await {
                 Some(both) => {

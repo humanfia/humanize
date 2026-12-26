@@ -46,8 +46,8 @@ impl Dispatch for Hands {
     }
 }
 
-/// What a worker printed before an epic took it, which is the epic's too: a flow may print as it
-/// is loaded. It holds nothing of the epic but where that is told: a program the flow left behind
+/// What a worker printed before an epic took it, which is told of as the epic starts: a flow may
+/// print as it is loaded. It holds nothing of the epic but where that is told: a program the flow left behind
 /// may have the worker's output open long after.
 #[derive(Default)]
 pub struct Printed(Mutex<Lines>);
@@ -59,6 +59,18 @@ struct Lines {
     size: usize,
     /// How many there was no room for.
     more: usize,
+}
+
+impl Lines {
+    fn takes(&mut self) -> Vec<String> {
+        let mut all = std::mem::take(&mut self.early);
+        let more = std::mem::take(&mut self.more);
+        self.size = 0;
+        if more > 0 {
+            all.push(format!("({more} more lines, kept in the log)"));
+        }
+        all
+    }
 }
 
 impl Printed {
@@ -76,14 +88,14 @@ impl Printed {
         }
     }
 
+    /// What was printed since this was last asked, for whoever tells of it.
+    pub fn takes(&self) -> Vec<String> {
+        lock(&self.0).takes()
+    }
+
     fn goes_to(&self, told: Prints) {
         let mut lines = lock(&self.0);
-        std::mem::take(&mut lines.early)
-            .iter()
-            .for_each(|line| told(line));
-        if lines.more > 0 {
-            told(&format!("({} more lines, kept in the log)", lines.more));
-        }
+        lines.takes().iter().for_each(|line| told(line));
         lines.told = Some(told);
     }
 }
