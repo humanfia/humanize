@@ -43,17 +43,20 @@ pub struct Sampler {
 
 impl Sampler {
     /// Begins to sample into an epic's profile, on a thread of its own. What is there already is
-    /// none of the run's: it is looked at before this returns. `roots` is asked at every look.
+    /// none of the run's: it is looked at before this returns. `roots` is asked before and after
+    /// each listing, so that one of ours that came or went meanwhile is not taken for the run's.
     pub fn start(epic: &Path, roots: impl Fn() -> Roots + Send + 'static) -> Self {
         let mut look = Looking::new(&epic.join(PROFILE), Machine::default());
-        look.passes_over(&roots());
+        look.passes_over(&roots);
         let (ends, waits) = channel();
         let (done, ended) = oneshot::channel();
-        std::thread::spawn(move || {
+        let samples = move || {
             sampling(&mut look, &roots, &waits);
             look.ends();
             let _ = done.send(());
-        });
+        };
+        // One that cannot be started is a run without a profile.
+        let _ = std::thread::Builder::new().spawn(samples);
         Self { ends, ended }
     }
 
@@ -67,10 +70,10 @@ impl Sampler {
 fn sampling(look: &mut Looking<Machine>, roots: &dyn Fn() -> Roots, ends: &Receiver<()>) {
     loop {
         let began = Instant::now();
-        look.look(&roots(), now());
+        look.look(roots, now());
         // Dropped rather than ended, it ends too.
         if ends.recv_timeout(EVERY.max(began.elapsed() * APART)) != Err(RecvTimeoutError::Timeout) {
-            return look.look(&roots(), now());
+            return look.look(roots, now());
         }
     }
 }
@@ -107,16 +110,20 @@ impl<T: Table> Looking<T> {
         }
     }
 
-    fn passes_over(&mut self, roots: &Roots) {
+    fn passes_over(&mut self, roots: &dyn Fn() -> Roots) {
         let held = self.under(roots);
         self.before.extend(held.iter().map(key));
     }
 
     /// Every program under the roots, but what was there before the run and all it started since.
-    fn under(&mut self, roots: &Roots) -> Vec<Running> {
+    fn under(&mut self, roots: &dyn Fn() -> Roots) -> Vec<Running> {
         let mut children: HashMap<i32, Vec<Running>> = HashMap::new();
         let mut waiting = Vec::new();
-        for one in self.table.running() {
+        let (before, running) = (roots(), self.table.running());
+        let mut roots = roots();
+        roots.ours.extend(before.ours);
+        roots.turns.extend(before.turns);
+        for one in running {
             if roots.turns.contains(&one.pid) {
                 waiting.push(one);
             }
@@ -140,7 +147,7 @@ impl<T: Table> Looking<T> {
     }
 
     /// Looks once: writes down each program that is new, and each that has gone since.
-    fn look(&mut self, roots: &Roots, now: f64) {
+    fn look(&mut self, roots: &dyn Fn() -> Roots, now: f64) {
         let mut running = HashSet::new();
         for one in self.under(roots) {
             let Some(about) = self.table.about(&one) else {
@@ -287,6 +294,7 @@ mod tests {
             ours: vec![10, 11],
             turns: vec![40],
         };
+        let roots = || roots.clone();
         look.passes_over(&roots);
         look.look(&roots, 5.0);
         assert!(names(&look).is_empty());
@@ -304,13 +312,38 @@ mod tests {
         assert_eq!(names(&look), ["claude", "make", "turn", "again", "grep"]);
     }
 
+    /// One of ours that started after the roots were first asked for, or was waited for before
+    /// they were asked for again, is still ours.
+    #[test]
+    fn one_of_ours_that_comes_or_goes_meanwhile_is_not_the_runs() {
+        let epic = tempfile::tempdir().unwrap();
+        let mut look = Looking::new(&epic.path().join(PROFILE), Written::default());
+        look.table.0 = vec![
+            process(10, 1, 2, "runner"),
+            process(11, 10, 3, "went"),
+            process(12, 10, 4, "came"),
+            process(13, 12, 5, "claude"),
+        ];
+        let asked = std::cell::Cell::new(0);
+        let roots = || {
+            asked.set(asked.get() + 1);
+            ours(if asked.get() == 1 {
+                &[10, 11]
+            } else {
+                &[10, 12]
+            })
+        };
+        look.look(&roots, 6.0);
+        assert_eq!(names(&look), ["claude"]);
+    }
+
     #[test]
     fn a_run_that_started_nothing_has_no_profile() {
         let epic = tempfile::tempdir().unwrap();
         let mut look = Looking::new(&epic.path().join(PROFILE), Written::default());
         look.table.0 = vec![process(1, 0, 1, "init"), process(2, 1, 1, "runner")];
-        look.passes_over(&ours(&[2]));
-        look.look(&ours(&[2]), 5.0);
+        look.passes_over(&|| ours(&[2]));
+        look.look(&|| ours(&[2]), 5.0);
         look.ends();
         assert!(!epic.path().join(PROFILE).exists());
     }
@@ -319,7 +352,7 @@ mod tests {
     fn a_program_is_written_as_it_comes_and_as_it_goes() {
         let epic = tempfile::tempdir().unwrap();
         let mut look = Looking::new(&epic.path().join(PROFILE), Written::default());
-        let roots = ours(&[1]);
+        let roots = || ours(&[1]);
         look.table.0 = vec![process(5, 1, 100, "sh -c make")];
         look.look(&roots, 101.0);
         look.table.0 = vec![process(5, 1, 100, "make"), process(6, 5, 102, "cc")];
