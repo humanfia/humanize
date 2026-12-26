@@ -23,7 +23,8 @@
   - `fail`, a kind, with its `why` and the `data` it is said with;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
 
-No session is opened while there is a file `held` beside this one. It leaves a file `ended` there
+No session is opened while there is a file `held` beside this one, and it says nothing of what it
+is while there is one `dumb`. It leaves a file `ended` there
 once its input has ended, and goes on until no file `lingers` is there.
 
 Where its manifest names no mixin that forks, no conversation is forked or carried on in a copy. One
@@ -382,6 +383,8 @@ def opened(params: dict) -> None:
 def serve(number: object, method: str, params: dict) -> dict:
     match method:
         case "driver.info":
+            while Path(__file__).with_name("dumb").exists():
+                time.sleep(0.001)
             return described()
         case "session.keep":
             session = params["session_id"]
