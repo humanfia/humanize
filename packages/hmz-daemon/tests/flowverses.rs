@@ -720,6 +720,45 @@ fn req_daemon_045_the_fetch_of_a_start_is_waited_for_by_nobody() {
     assert_eq!(lists(&mut client, "edited"), [""; 0]);
 }
 
+/// REQ-DAEMON-045 (A flow has a newer version): a flowverse whose fetch was cut short, once git had
+/// written what was fetched and not yet that it stands there, was edited by nobody: the next daemon
+/// fetches it.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_daemon_045_a_fetch_cut_short_is_no_edit() {
+    let home = Waiting::new("--hard");
+    std::fs::write(&home.goes, "").unwrap();
+    let git = home.env.tmp.path().join("bin/git");
+    let waits = std::fs::read_to_string(&git).unwrap();
+    // As git itself goes about it: the files and its index first, and then where it stands.
+    let writes = "PATH=${PATH#*:} git -C \"$at\" read-tree -m -u HEAD FETCH_HEAD; for i in";
+    let half = waits.replacen("for i in", writes, 1);
+    let half = half.replacen("case", "at=${*#*-C }; at=${at%% reset*}\ncase", 1);
+    let mut daemon = home.starts();
+    let url = json!({ "url": home.url, "name": "theirs" });
+    home.client().does("flowverses.add", url);
+    daemon.kill();
+
+    std::fs::write(&git, half).unwrap();
+    std::fs::remove_file(&home.goes).unwrap();
+    let _ = std::fs::remove_file(&home.asked);
+    let repository = home.env.tmp.path().join("repository");
+    flow(&repository.join("x"), "x");
+    commit(&repository);
+    let mut daemon = home.starts();
+    until("nothing is fetched", || home.asked.exists());
+    daemon.kill();
+
+    std::fs::write(&git, waits).unwrap();
+    std::fs::write(&home.goes, "").unwrap();
+    flow(&repository.join("y"), "y");
+    commit(&repository);
+    let _daemon = home.starts();
+    until("what was cut short is not fetched", || {
+        lists(&mut home.client(), "theirs") == ["x", "y"]
+    });
+}
+
 /// REQ-DAEMON-045: a daemon that is killed as it fetches leaves no git that goes on in a clone, where
 /// the one started after it fetches the same.
 #[cfg(target_os = "linux")]
