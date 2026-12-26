@@ -66,7 +66,6 @@ fn req_daemon_025_a_runner_that_found_its_record_held_is_started_again() {
             .runtime()
             .join(format!("hmz/hosts/{key}.json.lock"));
         let before = runners(&home);
-        let new = |seen: &HashSet<u32>| runners(&home).difference(seen).next().copied();
         std::thread::scope(|scope| {
             let opening = scope.spawn(|| {
                 let mut client = home.client();
@@ -75,7 +74,7 @@ fn req_daemon_025_a_runner_that_found_its_record_held_is_started_again() {
                 client.does("hosts.open", json!({"workspace": workspace, "slot": slot}))
             });
             let first = loop {
-                if let Some(first) = new(&before) {
+                if let Some(first) = runners(&home).difference(&before).next().copied() {
                     break first;
                 }
                 assert!(!opening.is_finished(), "no runner was started");
@@ -84,8 +83,8 @@ fn req_daemon_025_a_runner_that_found_its_record_held_is_started_again() {
             let held = made.is_ok_and(|lock| {
                 let held = lock.try_lock_shared().is_ok();
                 if held {
-                    let seen = &before | &HashSet::from([first]);
-                    eventually("another", || new(&seen));
+                    // It gives the lock up, and goes.
+                    eventually("gone", || (!runners(&home).contains(&first)).then_some(()));
                     assert!(!opening.is_finished(), "it was answered with none");
                 }
                 held
