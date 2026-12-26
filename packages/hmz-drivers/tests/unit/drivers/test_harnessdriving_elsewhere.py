@@ -23,8 +23,8 @@ from hmz.coganchor.providers import lent
 from hmz.drivers._internal.hello import Plugin
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.harnessdriving import params, placing
-from hmz.drivers.harnessdriving import session as sessions
 from hmz.drivers.harnessdriving.asking import Machines
+from hmz.drivers.harnessdriving.opening import opened
 from hmz.drivers.harnessdriving.served import Served
 from hmz.drivers.harnessdriving.turn import Turn
 from hmz.flows.wire import Fault
@@ -131,7 +131,7 @@ class _Host:
         self.placement.update(over.pop("where", {}))
         asked = opening(workdir, f"s{self.n}", placement=self.placement, **over)
         peer: Any = self.peer
-        return sessions.opened(
+        return opened(
             self.served,
             params.SessionOpen.model_validate(asked),
             peer,
@@ -871,7 +871,7 @@ def test_a_fence_is_drawn_around_the_work_where_the_cli_has_it(
     from hmz.drivers.harnessdriving import configuring, fencing
 
     agent = configuring.configured(
-        host.served, params.Agent.model_validate(opening("/")["agent"])
+        host.served, params.Agent.model_validate(opening("/")["agent"]), Cancelled()
     )
     granted = fencing.permitted(params.Permission.model_validate(FENCED))
     config = agent.settled(granted, placement, frozenset(), machine)
@@ -936,7 +936,8 @@ def test_a_session_in_a_directory_made_later_is_decided_under_a_home_that_is_roo
                 "fenceless": False,
                 "probe": True,
             }
-            return checked(served, params.AgentCheck.model_validate(asked))["unheld"]
+            known = params.AgentCheck.model_validate(asked)
+            return checked(served, known, Cancelled())["unheld"]
 
         # A worktree is made later and is never `/`: decided as any directory but `/` is.
         assert unheld()

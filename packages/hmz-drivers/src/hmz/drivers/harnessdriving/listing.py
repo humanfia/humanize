@@ -34,7 +34,6 @@ class Listing:
         self._served = served
         #: Each method, with the shape of its parameters and what carries it out.
         self.methods: dict[str, tuple[type[params.Said], Answers]] = {
-            "driver.prepare": (params.Nothing, self._prepare),
             "driver.info": (params.Nothing, self._info),
             "install.check": (params.InstallCheck, self._installed),
             "account.check": (params.AccountCheck, self._account),
@@ -45,11 +44,6 @@ class Listing:
             "mirror.programs": (params.Programs, self._programs),
             "tally.parse": (params.TallyParse, self._tallied),
         }
-
-    def _prepare(self, asked: params.Nothing, cancelled: Cancelled) -> dict[str, Any]:
-        del asked, cancelled
-        self._served.prepares()
-        return {}
 
     def _info(self, asked: params.Nothing, cancelled: Cancelled) -> dict[str, Any]:
         del asked, cancelled

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from .configuring import GATES
 from .faults import raised, told, unrecoverable, unsupported
 from .placing import native, runs_at, spelled
+from .waiting import waited
 
 if TYPE_CHECKING:
     from hmz.coganchor.agents import AgentConfig
@@ -181,7 +182,8 @@ def _put(
     put = dataclasses.replace(machine, anchor=anchor)
     # Built and let go: a fence is drawn around this machine's paths, and one held to it cannot
     # have its harness on a machine of its own.
-    agent.builds(dataclasses.replace(config, machine=put), prices=None)
+    held = dataclasses.replace(config, machine=put)
+    waited(lambda: agent.builds(held, prices=None), cancelled)
     return put
 
 

@@ -12,15 +12,17 @@ from hmz.coganchor.types import Strictness
 
 from . import accounts, fencing
 from .faults import invalid, told, unrecoverable, unsupported
+from .waiting import waited
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from hmz.coganchor.agents import AgentBase, AgentConfig
-    from hmz.coganchor.harnessed import Flowing
+    from hmz.coganchor.harnessed import Flowing, HarnessDriver
     from hmz.coganchor.machines import MachineConfig
     from hmz.coganchor.prices import Listing
     from hmz.coganchor.profile import Profile
+    from hmz.drivers._internal.peer import Cancelled
     from hmz.flows import Permission
 
     from . import params
@@ -253,22 +255,29 @@ class Agent:
         )
 
 
-def configured(served: Served, said: params.Agent) -> Agent:
+def configured(served: Served, said: params.Agent, cancelled: Cancelled) -> Agent:
     """An agent, made as its harness makes one, its account and catalogue lent to this process.
 
     Raises:
       Fault: InvalidParams, for another package's harness; HarnessUnrecoverable, for a model,
         effort or account the harness cannot be configured at; UnsupportedOperation, for a
-        memory of its own that the harness has no way of keeping.
+        memory of its own that the harness has no way of keeping; Cancelled, where the call
+        was given up first.
     """
-    from hmz.coganchor import backends
-    from hmz.coganchor.agents.base import identifying
-
     if not served.answers(said.harness):
         raise invalid(f"agent.harness: {said.harness} is not driven by {served.id}")
     if said.memory_dir is not None and "memory" not in served.mixins:
         raise unsupported(f"{served.id} does not support scoped memory")
-    driver = served.driver()
+    driver = served.readies(cancelled)
+    # Apart from the loading, so that a call given up while it loads lends nothing after.
+    return waited(lambda: _configured(served, driver, said), cancelled)
+
+
+def _configured(served: Served, driver: HarnessDriver, said: params.Agent) -> Agent:
+    """The same, of the driver loaded."""
+    from hmz.coganchor import backends
+    from hmz.coganchor.agents.base import identifying
+
     profile = backends.named(said.harness)
     known = profile.name if profile is not None else said.harness
     if said.account is not None:

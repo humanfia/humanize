@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import shutil
 import threading
 from importlib.resources import files
 from pathlib import Path
@@ -22,11 +23,11 @@ from .asking import Machines
 from .checking import checked
 from .faults import conflict, raised, session_error, unknown, unsupported
 from .listing import Listing
+from .opening import opened
 from .placing import placed
 from .served import Served
-from .session import opened
 from .turn import Turn
-from .waiting import Turnstile
+from .waiting import Turnstile, waited
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -97,6 +98,7 @@ class Harness:
         self._closing: set[_Held] = set()
         self._idle = threading.Condition(self._lock)
         self._claims: dict[str, Callable[[Call], None]] = {
+            "driver.prepare": self._prepares,
             "session.open": self._opens,
             "session.move": self._moves,
             "session.keep": self._keeps,
@@ -120,7 +122,21 @@ class Harness:
             said = f"There is no method {call.method}."
             raise Fault(METHOD_NOT_FOUND, "MethodNotFound", said)
         shape, does = listed
-        self._runs(call, shape, lambda asked: dict(does(asked, call.cancelled)))
+
+        def answered(asked: Any) -> dict[str, Any]:
+            self._served.readies(call.cancelled)
+            return waited(lambda: dict(does(asked, call.cancelled)), call.cancelled)
+
+        self._runs(call, shape, answered)
+
+    def _fails(self, error: BaseException, cancelled: Cancelled) -> Exception:
+        """What a call is answered with that raised something, given up on or not."""
+        if isinstance(error, Fault) and error.kind == "Cancelled":
+            return error
+        if cancelled:
+            # Whatever it failed with is what giving it up did to it.
+            return Fault.cancelled()
+        return error if isinstance(error, Exception) else raised(error, self._served.id)
 
     def fault(self, error: Exception) -> Fault:
         """What a call that raised this is answered with."""
@@ -171,11 +187,7 @@ class Harness:
                 finally:
                     lets_go()
             except BaseException as error:  # noqa: BLE001 -- whatever it is, the call is answered
-                call.fails(
-                    error
-                    if isinstance(error, Exception)
-                    else raised(error, self._served.id)
-                )
+                call.fails(self._fails(error, call.cancelled))
             else:
                 call.answers(result)
             finally:
@@ -185,6 +197,14 @@ class Harness:
                     self._idle.notify_all()
 
         threading.Thread(target=run, name=f"call-{call.method}", daemon=True).start()
+
+    def _prepares(self, call: Call) -> None:
+        def does(asked: params.Nothing) -> dict[str, Any]:
+            del asked
+            self._served.prepares(call.cancelled)
+            return {}
+
+        self._runs(call, params.Nothing, does)
 
     # ---------------------------------------------------------------------- sessions
 
@@ -280,8 +300,11 @@ class Harness:
         def does(
             session: Session, asked: params.SessionKeep, given_up: Cancelled
         ) -> dict[str, Any]:
-            del given_up
-            return session.keeps(Path(asked.sessions))
+            return waited(
+                lambda: session.keeps(Path(asked.sessions)),
+                given_up,
+                undo=lambda kept: shutil.rmtree(kept["at"], ignore_errors=True),
+            )
 
         self._changes(call, params.SessionKeep, "being kept", does)
 
@@ -294,20 +317,27 @@ class Harness:
     def _reads(self, call: Call, does: Callable[[Session], dict[str, Any]]) -> None:
         """Runs a call that changes nothing of its session."""
         session = _open(self._held(_id(call, "session_id")))
-        self._runs(call, params.SessionOf, lambda _asked: does(session))
+        self._runs(
+            call,
+            params.SessionOf,
+            lambda _asked: waited(lambda: does(session), call.cancelled),
+        )
 
     def _closes(self, call: Call) -> None:
         id_ = _id(call, "session_id")
         params.read(params.SessionClose, call.params)
         with self._lock:
             held = self._sessions.pop(id_, None)
+            if held is not None:
+                self._closing.add(held)
         if held is None:
             call.answers({})
             return
 
         def does(asked: params.SessionClose) -> dict[str, Any]:
             del asked
-            self._ends(held)
+            # Closed to its end, whoever still waits for that.
+            waited(lambda: self._closed(held), call.cancelled)
             return {}
 
         self._runs(call, params.SessionClose, does)
@@ -365,7 +395,11 @@ class Harness:
         self._runs(call, params.TurnSteer, does, lets_go=passes.lets_go)
 
     def _checks(self, call: Call) -> None:
-        self._runs(call, params.AgentCheck, lambda asked: checked(self._served, asked))
+        self._runs(
+            call,
+            params.AgentCheck,
+            lambda asked: checked(self._served, asked, call.cancelled),
+        )
 
     # ------------------------------------------------------------------------ ending
 
@@ -379,12 +413,12 @@ class Harness:
                 target=self._closed, args=(one,), name="ends", daemon=True
             ).start()
         with self._idle:
-            ended = self._idle.wait_for(
+            self._idle.wait_for(
                 lambda: self._working == 0 and not self._closing,
                 timeout=ENDING_SECONDS,
             )
-        if not ended:
-            _kills()
+        # What a call given up on had started may be there still, whether or not all ended.
+        _kills()
 
     def _closed(self, held: _Held) -> None:
         try:

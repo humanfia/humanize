@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from hmz.coganchor.providers import lent
 from hmz.coganchor.types import Model, Provider
+from hmz.flows.wire import Fault
 
 from .faults import told, unrecoverable
 
@@ -106,6 +107,8 @@ def runner(
         check: bool,
     ) -> subprocess.CompletedProcess[Any]:
         del capture_output, text, check  # Always so, as the one asking says.
+        if cancelled:
+            raise Fault.cancelled()
         with popen(
             argv,
             stdin=subprocess.PIPE,

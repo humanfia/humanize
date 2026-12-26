@@ -11,11 +11,13 @@ from hmz.flows.wire import Fault
 from . import fencing
 from .configuring import configured
 from .placing import Placement
+from .waiting import waited
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from hmz.coganchor.agents import AgentBase, AgentConfig
+    from hmz.drivers._internal.peer import Cancelled
     from hmz.flows import Permission
 
     from . import params
@@ -31,13 +33,20 @@ _SOMEWHERE: Final = PurePosixPath("/somewhere")
 _ROOT: Final = PurePosixPath("/")
 
 
-def checked(served: Served, asked: params.AgentCheck) -> dict[str, Any]:
+def checked(
+    served: Served, asked: params.AgentCheck, cancelled: Cancelled
+) -> dict[str, Any]:
     """Whether an agent can be configured so, counted, and held to a permission.
 
     Raises:
-      Fault: That it cannot be configured so.
+      Fault: That it cannot be configured so; Cancelled, where the call was given up first.
     """
-    agent = configured(served, asked.agent)
+    agent = configured(served, asked.agent, cancelled)
+    return waited(lambda: _checked(served, agent, asked), cancelled)
+
+
+def _checked(served: Served, agent: Agent, asked: params.AgentCheck) -> dict[str, Any]:
+    """The same, of the agent configured."""
     permission = fencing.permitted(asked.permission)
     dirs = [PurePosixPath(one) for one in asked.dirs]
     known = [one for one in dirs if one != _ROOT]

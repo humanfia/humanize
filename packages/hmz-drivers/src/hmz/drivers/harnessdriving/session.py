@@ -11,12 +11,12 @@ from typing import TYPE_CHECKING, Any
 
 from hmz.flows.wire import Fault
 
-from . import configuring, fencing, landing
+from . import landing
 from .channel import Channel
 from .cutting import Origin
-from .faults import invalid, session_error, told, unsupported
+from .faults import session_error, told, unsupported
 from .moments import Moments, Program, Tool
-from .placing import apart, placed, runs_at
+from .placing import apart, runs_at
 from .recorded import Record
 from .waiting import waited
 
@@ -34,9 +34,8 @@ if TYPE_CHECKING:
     from .asking import Machines
     from .configuring import Agent
     from .placing import Placement
-    from .served import Served
 
-__all__ = ["Session", "opened"]
+__all__ = ["Session"]
 
 
 class Session:
@@ -147,8 +146,11 @@ class Session:
         """An agent of its own where it works, and its conversation there."""
         agent = self.agent
         cwd = placement.opened_at()
-        config = agent.settled(
-            self._permission, placement, self.hung, placement.machine
+        config = waited(
+            lambda: agent.settled(
+                self._permission, placement, self.hung, placement.machine
+            ),
+            cancelled,
         )
         machine = landing.landed(
             agent,
@@ -161,13 +163,18 @@ class Session:
             follows=origin is not None,
             carrying=kept is not None,
         )
-        if machine is None and (why := agent.missing()):
+        if machine is None and (why := waited(agent.missing, cancelled)):
             raise told("HarnessNotInstalled", why)
         # Its fence drawn again for the machine it was put on: around the mirror of the work
         # here, for a CLI run here in one.
-        config = agent.settled(self._permission, placement, self.hung, machine)
         return waited(
-            lambda: self._made(config, placement, cwd, origin, kept),
+            lambda: self._made(
+                agent.settled(self._permission, placement, self.hung, machine),
+                placement,
+                cwd,
+                origin,
+                kept,
+            ),
             cancelled,
             undo=lambda made: _stopped(*made),
         )
@@ -349,12 +356,15 @@ class Session:
         there = was.harness.kind, was.harness.on
         same = was.machine == placement.machine and was.workdir == placement.workdir
         if same and (named or there == (placement.harness.kind, placement.harness.on)):
-            now = agent.settled(
-                self._permission,
-                placement,
-                self.hung,
-                self.machine,
-                base=self.engine.config,
+            now = waited(
+                lambda: agent.settled(
+                    self._permission,
+                    placement,
+                    self.hung,
+                    self.machine,
+                    base=self.engine.config,
+                ),
+                cancelled,
             )
             if there != (placement.harness.kind, placement.harness.on):
                 landing.landed(
@@ -445,65 +455,6 @@ class Session:
             _stopped(*made)
         self._left = []
         self.cut_loose()
-
-
-def opened(
-    served: Served,
-    asked: params.SessionOpen,
-    peer: Peer,
-    machines: Machines,
-    cancelled: Cancelled,
-    forked: Origin | None,
-) -> Session:
-    """A session, open.
-
-    Args:
-      served: The package.
-      asked: What was asked for.
-      peer: The owner.
-      machines: What each machine has said of itself.
-      cancelled: Whether the call was given up.
-      forked: What it is a fork of, where one was named and is open.
-
-    Raises:
-      Fault: What refuses it, which leaves nothing of it.
-    """
-    from hmz.coganchor import prices
-
-    agent = configuring.configured(served, asked.agent)
-    if asked.fork_of is not None:
-        if forked is None:
-            raise session_error(f"There is no session {asked.fork_of} to fork.")
-        if forked.agent.signed != agent.signed:
-            raise invalid("agent: a fork is of the harness and account of its original")
-        if forked.sessions != asked.sessions:
-            raise invalid("sessions: a fork is kept where its original is")
-    _offers(served, asked)
-    placement = placed(asked.placement)
-    permission = fencing.permitted(asked.permission)
-    session = Session(
-        asked.session_id,
-        agent,
-        peer,
-        machines,
-        placement=placement,
-        permission=permission,
-        prices=prices.published(asked.prices),
-        asked=asked,
-        origin=forked,
-    )
-    session.opens(cancelled)
-    if cancelled:
-        session.closes()
-        raise Fault.cancelled()
-    return session
-
-
-def _offers(served: Served, asked: params.SessionOpen) -> None:
-    """Refuses the flow's own tools to a harness whose manifest takes none in their mode."""
-    for mode, given in (("mcp", asked.tools), ("cli", asked.clis)):
-        if given and mode not in served.reflective:
-            raise unsupported(f"{served.id} takes no {mode}-mode tools of a flow's own")
 
 
 def _unbilled(

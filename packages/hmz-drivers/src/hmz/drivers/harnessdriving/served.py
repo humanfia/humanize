@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import threading
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from hmz.coganchor import harnessed
+from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.envdriving.sites import prepared
 from hmz.drivers.manifest import FILE, HarnessDriver, read
 
@@ -14,6 +15,7 @@ from .faults import unrecoverable, unsupported
 from .finding import Package, builtin
 from .known import of
 from .loaded import loaded, site_of
+from .waiting import waited
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -28,6 +30,38 @@ __all__ = ["Served"]
 
 #: The id of the driver of every CLI added by hand, whose agents name that CLI instead.
 ADDED = "acp"
+
+#: How many seconds an install given up on is given to be gone before its call is answered.
+_GOING: Final = 6.0
+
+
+class _Install:
+    """One installing of what the package depends on, for all who wait for it.
+
+    Attributes:
+      site: Where it installs it.
+      waiting: How many calls wait for it.
+      given_up: Set as the last of them no longer does, which ends it.
+      over: Set once nothing of it runs.
+      failed: What it failed with.
+    """
+
+    def __init__(self, manifest: HarnessDriver, site: Path) -> None:
+        self.site = site
+        self.waiting = 0
+        self.given_up = Cancelled()
+        self.over = threading.Event()
+        self.failed: BaseException | None = None
+        self._manifest = manifest
+        threading.Thread(target=self._runs, name="install", daemon=True).start()
+
+    def _runs(self) -> None:
+        try:
+            prepared(self._manifest, self.given_up)
+        except BaseException as why:  # noqa: BLE001 -- raised by each call that waits
+            self.failed = why
+        finally:
+            self.over.set()
 
 
 class Served:
@@ -45,6 +79,7 @@ class Served:
         self._package: Package | None = None
         self._table: Mapping[str, Described] = MappingProxyType({})
         self._made: Driver | None = None
+        self._installing: _Install | None = None
 
     # ------------------------------------------------------------------- the package
 
@@ -86,15 +121,45 @@ class Served:
             f"{why or type(why).__name__}"
         )
 
-    def prepares(self) -> None:
-        """Installs what the package depends on, where that is not installed yet."""
+    def prepares(self, cancelled: Cancelled) -> None:
+        """Installs what the package depends on, where that is not installed yet.
+
+        Once for every call that waits for it, and until the last of them is given up.
+
+        Raises:
+          Fault: That it cannot be installed, and why; Cancelled, where the call was given up.
+        """
         package = self.package()
-        if site_of(package) is None:
+        site = site_of(package)
+        if site is None or site.is_dir():
             return
+        with self._lock:
+            one = self._installing
+            if one is None or one.site != site:
+                one = self._installing = _Install(package.manifest, site)
+            one.waiting += 1
         try:
-            prepared(package.manifest)
-        except (OSError, ValueError) as why:
-            raise self.refusal(why) from why
+            waited(one.over.wait, cancelled)
+        finally:
+            with self._lock:
+                one.waiting -= 1
+                last = not one.waiting
+                if last and self._installing is one:
+                    self._installing = None
+            if last:
+                one.given_up.set()
+                one.over.wait(_GOING)
+        if one.failed is not None:
+            raise self.refusal(one.failed) from one.failed
+
+    def readies(self, cancelled: Cancelled) -> Driver:
+        """The driver, as :meth:`driver` has it, waited for until its call is given up.
+
+        Raises:
+          Fault: That it cannot be loaded, and why; Cancelled, where the call was given up.
+        """
+        self.prepares(cancelled)
+        return waited(self.driver, cancelled)
 
     def driver(self) -> Driver:
         """The driver, loaded once and what it depends on installed first.
