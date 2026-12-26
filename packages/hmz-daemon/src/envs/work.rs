@@ -23,6 +23,9 @@ const OVER_WITHIN: Duration = Duration::from_secs(2 * KILLED_WITHIN.as_secs());
 /// started is killed then, where otherwise it goes on until its start is answered.
 const ANSWERED_WITHIN: Duration = Duration::from_secs(2);
 
+/// How long a program asked to end is given to, before it is killed.
+const ASKED_WITHIN: Duration = Duration::from_secs(2);
+
 /// Why called off work comes to nothing, as whoever still waits for it is told.
 fn gone() -> Failure {
     error("the environment was closed")
@@ -90,10 +93,32 @@ impl Work {
     /// Waits for a command to end. Where the work is called off it is killed, and dead once this
     /// says so, as `shown`; dropped, this leaves it running.
     pub async fn waits(&self, running: &dyn Running, shown: &str) -> Result<Arc<Ended>, Failure> {
+        self.waits_for(running, shown, false).await
+    }
+
+    /// As [`waits`](Self::waits), for what is asked to end before it is killed.
+    pub async fn waits_asking(
+        &self,
+        running: &dyn Running,
+        shown: &str,
+    ) -> Result<Arc<Ended>, Failure> {
+        self.waits_for(running, shown, true).await
+    }
+
+    async fn waits_for(
+        &self,
+        running: &dyn Running,
+        shown: &str,
+        asking: bool,
+    ) -> Result<Arc<Ended>, Failure> {
         self.runs.store(true, Ordering::SeqCst);
         let said = tokio::select! {
             biased;
             () = self.called_off.cancelled() => {
+                if asking {
+                    running.asks();
+                    let _ = timeout(ASKED_WITHIN, running.finished()).await;
+                }
                 running.kill().await;
                 return Err(killed(shown));
             }

@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 use sha2::Digest;
 
+use common::played::{Answers, PROTOCOL, Played, hello, idle};
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
-const PROTOCOL: &str = "4.16.0";
 const SNAPSHOTS: [&str; 11] = [
     "clients", "claims", "away", "run", "sessions", "calls", "waiting", "pending", "usage",
     "board", "envs",
@@ -177,127 +177,6 @@ fn seqs(said: &[Value]) -> Vec<u64> {
         .filter(|one| one["type"] != "live")
         .filter_map(|one| one["seq"].as_u64())
         .collect()
-}
-
-/// A runner a test plays: what it answers of each call, by the method.
-#[derive(Clone)]
-struct Played {
-    /// What was asked of it, in order.
-    asked: Arc<Mutex<Vec<(String, Value)>>>,
-    writer: Arc<Mutex<UnixStream>>,
-}
-
-type Answers = Box<dyn Fn(&Played, &str, &Value) -> Option<Value> + Send>;
-
-impl Played {
-    /// Dials and says both hellos: the daemon's refusal of the second, where it refuses it.
-    fn dials(home: &Home, kind: &str, hello: Value, answers: Answers) -> Result<Self, Value> {
-        let stream = UnixStream::connect(home.env.sock()).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(20)))
-            .unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let played = Self {
-            asked: Arc::default(),
-            writer: Arc::new(Mutex::new(stream)),
-        };
-        let client = json!({"protocol": PROTOCOL, "client": {"name": "played", "kind": kind}});
-        for (id, method, params) in [(1, "session.hello", client), (2, "runners.hello", hello)] {
-            played.writes(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            let said: Value = serde_json::from_str(&line).unwrap();
-            if said.get("error").is_some() {
-                return Err(said);
-            }
-        }
-        // It plays on however long nothing is asked of it.
-        reader.get_ref().set_read_timeout(None).unwrap();
-        let playing = played.clone();
-        std::thread::spawn(move || {
-            for line in reader.lines() {
-                let Ok(line) = line else { return };
-                let said: Value = serde_json::from_str(&line).unwrap();
-                let Some(method) = said["method"].as_str() else {
-                    continue;
-                };
-                let known = (method.to_owned(), said["params"].clone());
-                playing.asked.lock().unwrap().push(known);
-                if let Some(result) = answers(&playing, method, &said["params"])
-                    && let Some(id) = said.get("id")
-                {
-                    playing.writes(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
-                }
-            }
-        });
-        Ok(played)
-    }
-
-    fn writes(&self, said: &Value) {
-        let mut writer = self.writer.lock().unwrap();
-        let _ = writer.write_all(format!("{said}\n").as_bytes());
-    }
-
-    fn tells(&self, tag: &Value, message: Value) {
-        let params = json!({"tag": tag, "message": message});
-        self.writes(&json!({"jsonrpc": "2.0", "method": "told", "params": params}));
-    }
-
-    fn hangs_up(&self) {
-        let _ = self
-            .writer
-            .lock()
-            .unwrap()
-            .shutdown(std::net::Shutdown::Both);
-    }
-
-    fn was_asked(&self, method: &str) -> Option<Value> {
-        let asked = self.asked.lock().unwrap();
-        let found = asked.iter().find(|one| one.0 == method);
-        found.map(|one| one.1.clone())
-    }
-}
-
-/// What a runner of the workspace says of itself.
-fn hello(home: &Home, slot: &str, more: Value) -> Value {
-    let mut said = json!({
-        "workspace": home.workspace(), "slot": slot, "pid": std::process::id(),
-        "started": "2026-01-02T03:04:05Z", "protocol": PROTOCOL, "version": "9999.0.0",
-    });
-    for (key, one) in more.as_object().unwrap() {
-        said[key] = one.clone();
-    }
-    said
-}
-
-/// How a runner with nothing going answers, but for what `status` adds.
-fn idle(status: Value) -> Answers {
-    Box::new(move |played, method, params| {
-        Some(match method {
-            "attach" => {
-                played.tells(
-                    &params["tag"],
-                    json!({"type": "live", "seq": 0, "elided": 0}),
-                );
-                json!({"client": "c1"})
-            }
-            "status" => {
-                let mut said = json!({
-                    "attached": 0, "clients": [], "slot": "", "state": "idle", "run": 0,
-                    "epic_kind": "", "flow": "", "epic": "", "chat": "", "starting": [],
-                    "task": "", "pending": [], "ended": null, "budget": null, "usage": null,
-                    "flows": [], "calls": [],
-                });
-                for (key, one) in status.as_object().unwrap() {
-                    said[key] = one.clone();
-                }
-                said
-            }
-            "detach_all" => json!({"let_go": 3}),
-            "ask" => json!({"ok": true, "run": 1, "attempt": "played-start"}),
-            _ => json!({}),
-        })
-    })
 }
 
 /// REQ-DAEMON-025: a runner waits for a daemon that takes a while to take it on, on one link.
@@ -648,10 +527,10 @@ fn req_daemon_020_a_client_that_stops_reading() {
     let home = Home::new();
     let tag: Arc<Mutex<Vec<Value>>> = Arc::default();
     let tags = tag.clone();
-    let _runner = Played::dials(
-        &home,
+    let runner = Played::dials(
+        &home.env,
         "runner",
-        hello(&home, "", json!({})),
+        hello(&home.env, "", json!({})),
         Box::new(move |played, method, params| {
             if method == "attach" {
                 tags.lock().unwrap().push(params["tag"].clone());
@@ -659,7 +538,7 @@ fn req_daemon_020_a_client_that_stops_reading() {
                     &params["tag"],
                     json!({"type": "live", "seq": 0, "elided": 0}),
                 );
-                return Some(json!({"client": params["name"]}));
+                return Some(json!({"client": params["tag"]}));
             }
             Some(json!({}))
         }),
@@ -680,7 +559,7 @@ fn req_daemon_020_a_client_that_stops_reading() {
         // What waits for `late` stays under the limit.
         for tag in &tags[usize::from(seq > 60)..] {
             let said = json!({"type": "printed", "seq": seq, "text": text});
-            _runner.tells(tag, said);
+            runner.tells(tag, said);
         }
         // As fast as it is read by the one that does.
         let said = until(&mut reads, &sub, is("printed"));
@@ -704,6 +583,18 @@ fn req_daemon_020_a_client_that_stops_reading() {
     }
     assert!(slow.iter().all(|one| gone.contains(one)), "{gone:?}");
     assert!(heard < 80, "{heard}");
+    // Its host lets go of those two, and of them alone, once.
+    waits("their being let go of", || {
+        runner.every("detach").len() == 2
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    let detached = runner.every("detach");
+    let detached: Vec<_> = detached.iter().map(|one| &one["client"]).collect();
+    assert_eq!(detached.len(), 2);
+    assert!(
+        tags[1..3].iter().all(|one| detached.contains(&one)),
+        "{detached:?}"
+    );
     // It attaches again.
     attaches(&mut idles);
     for one in &slow {
@@ -722,22 +613,22 @@ fn req_daemon_025_a_second_runner_is_refused() {
     let mut client = home.client();
     let at = json!({"workspace": home.workspace()});
     let opened = client.does("hosts.open", at.clone());
-    let said = hello(&home, "", json!({}));
-    let why = Played::dials(&home, "runner", said, idle(json!({})))
+    let said = hello(&home.env, "", json!({}));
+    let why = Played::dials(&home.env, "runner", said, idle(json!({})))
         .err()
         .unwrap();
     let held = format!("The runner of {}  is held here already.", home.workspace());
     refused(&why, 409, &held);
     assert_eq!(client.does("hosts.open", at)["pid"], opened["pid"]);
 
-    let said = hello(&home, "exec:0a", json!({}));
-    let why = Played::dials(&home, "cli", said, idle(json!({})))
+    let said = hello(&home.env, "exec:0a", json!({}));
+    let why = Played::dials(&home.env, "cli", said, idle(json!({})))
         .err()
         .unwrap();
     let only = "Only a runner on this daemon's own socket says hello as a runner.";
     refused(&why, 403, only);
-    let said = hello(&home, "exec:0a", json!({"protocol": "5.0.0"}));
-    let why = Played::dials(&home, "runner", said, idle(json!({})))
+    let said = hello(&home.env, "exec:0a", json!({"protocol": "5.0.0"}));
+    let why = Played::dials(&home.env, "runner", said, idle(json!({})))
         .err()
         .unwrap();
     assert_eq!(why["error"]["code"], json!(409), "{why}");
@@ -761,9 +652,13 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
         .unwrap()
         .to_owned();
     let older = |slot: &str| {
+        let slot = match slot {
+            "" => String::new(),
+            slot => format!(" --slot {slot}"),
+        };
         format!(
             "The host (pid {}) runs an earlier release of hmz, so once its runs end, run `hmz run \
-             quit -w {workspace} --slot {slot}` on the daemon's machine ({machine}) and retry.",
+             quit -w {workspace}{slot}` on the daemon's machine ({machine}) and retry.",
             std::process::id()
         )
     };
@@ -775,6 +670,7 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
     };
     let (names, caps) = ("say what a start is called", "hold strict cost caps");
     for (slot, says, strict, why) in [
+        ("", json!({"version": "0.0.0.dev1"}), "", older("")),
         (
             "exec:01",
             json!({"version": "0.0.0.dev1"}),
@@ -818,7 +714,7 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
             said => format!("strict_cost_caps = {said}\n"),
         };
         std::fs::write(&settings, strict).unwrap();
-        let mut said = hello(&home, slot, says);
+        let mut said = hello(&home.env, slot, says);
         said.as_object_mut()
             .unwrap()
             .retain(|_, one| !one.is_null());
@@ -834,7 +730,7 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
             };
             as_it_is(played, method, params)
         });
-        let runner = Played::dials(&home, "runner", said, answers).unwrap();
+        let runner = Played::dials(&home.env, "runner", said, answers).unwrap();
         let at = json!({"workspace": workspace, "slot": slot});
         let sub = client.does("epic.attach", at.clone())["sub"].clone();
         for (state, ended) in [
@@ -870,8 +766,8 @@ fn req_daemon_025_an_earlier_runner_is_given_no_start() {
 fn req_daemon_025_a_host_that_does_not_answer() {
     let home = Home::new();
     let says = Box::new(|_: &Played, _: &str, _: &Value| None);
-    let said = hello(&home, "", json!({}));
-    let runner = Played::dials(&home, "runner", said, says).unwrap();
+    let said = hello(&home.env, "", json!({}));
+    let runner = Played::dials(&home.env, "runner", said, says).unwrap();
     let at = json!({"workspace": home.workspace()});
     let asks = |method: &str, params: Value| {
         let mut client = home.client();
@@ -1038,7 +934,13 @@ fn req_daemon_019_a_start_taken_is_not_reserved() {
     let home = Home::new();
     let workspace = home.workspace();
     let took = idle(json!({"starting": ["attempt-took"], "slot": "exec:0a"}));
-    let _took = Played::dials(&home, "runner", hello(&home, "exec:0a", json!({})), took).unwrap();
+    let _took = Played::dials(
+        &home.env,
+        "runner",
+        hello(&home.env, "exec:0a", json!({})),
+        took,
+    )
+    .unwrap();
     let said = |slot: &str, attempt: &str| json!({"workspace": workspace, "slot": slot, "attempt": attempt});
     let mut client = RpcClient::connect(&home.env.sock());
     let patient = Some(Duration::from_secs(20));
@@ -1052,7 +954,13 @@ fn req_daemon_019_a_start_taken_is_not_reserved() {
     );
     // One that does not answer stands in nobody's way.
     let mute: Answers = Box::new(|_, _, _| None);
-    let mute = Played::dials(&home, "runner", hello(&home, "exec:0b", json!({})), mute).unwrap();
+    let mute = Played::dials(
+        &home.env,
+        "runner",
+        hello(&home.env, "exec:0b", json!({})),
+        mute,
+    )
+    .unwrap();
     client.does("epic.attach", said("", "attempt-free"));
     mute.hangs_up();
     waits("its going", || {
@@ -1133,8 +1041,8 @@ fn req_daemon_019_a_start_is_handed_to_its_host() {
     let home = Home::new();
     let workspace = home.workspace();
     let slot = "exec:0a";
-    let runner = hello(&home, slot, json!({}));
-    let runner = Played::dials(&home, "runner", runner, idle(json!({}))).unwrap();
+    let runner = hello(&home.env, slot, json!({}));
+    let runner = Played::dials(&home.env, "runner", runner, idle(json!({}))).unwrap();
     // Where it keeps its epics, which its record says: the same store as the daemon's.
     let key = sha2::Sha256::digest(format!("{workspace}\0{slot}"));
     let key: String = key.iter().take(8).map(|one| format!("{one:02x}")).collect();
@@ -1233,9 +1141,9 @@ fn a_face_is_read_of_whoever_holds_the_epic() {
     let known = hash.clone();
     let others = idle(json!({}));
     let runner = Played::dials(
-        &home,
+        &home.env,
         "runner",
-        hello(&home, "", json!({})),
+        hello(&home.env, "", json!({})),
         Box::new(move |played, method, params| {
             if method != "ask" {
                 return others(played, method, params);
@@ -1264,9 +1172,9 @@ fn req_daemon_019_figures_are_told_who_asked() {
     let tags: Arc<Mutex<Vec<Value>>> = Arc::default();
     let kept = tags.clone();
     let runner = Played::dials(
-        &home,
+        &home.env,
         "runner",
-        hello(&home, "", json!({})),
+        hello(&home.env, "", json!({})),
         Box::new(move |played, method, params| {
             if method == "attach" {
                 kept.lock().unwrap().push(params["tag"].clone());
@@ -1274,7 +1182,7 @@ fn req_daemon_019_figures_are_told_who_asked() {
                     &params["tag"],
                     json!({"type": "live", "seq": 0, "elided": 0}),
                 );
-                return Some(json!({"client": params["name"]}));
+                return Some(json!({"client": params["tag"]}));
             }
             Some(json!({}))
         }),
@@ -1403,15 +1311,15 @@ fn figured(prices: Value, rows: &[Value], models: usize) -> Value {
     let tags: Arc<Mutex<Vec<Value>>> = Arc::default();
     let tagged = tags.clone();
     let runner = Played::dials(
-        &home,
+        &home.env,
         "runner",
-        hello(&home, "", json!({})),
+        hello(&home.env, "", json!({})),
         Box::new(move |played, method, params| {
             if method == "attach" {
                 tagged.lock().unwrap().push(params["tag"].clone());
                 let live = json!({"type": "live", "seq": 0, "elided": 0});
                 played.tells(&params["tag"], live);
-                return Some(json!({"client": params["name"]}));
+                return Some(json!({"client": params["tag"]}));
             }
             Some(json!({}))
         }),
@@ -1597,8 +1505,8 @@ fn req_daemon_034_every_other_host_is_asked_before_a_rewind() {
         "hold" => Some(json!({ "working": *says.lock().unwrap() })),
         _ => idles(played, method, params),
     });
-    let said = hello(&rewound.home, "exec:01", json!({}));
-    let runner = Played::dials(&rewound.home, "runner", said, answers).unwrap();
+    let said = hello(&rewound.home.env, "exec:01", json!({}));
+    let runner = Played::dials(&rewound.home.env, "runner", said, answers).unwrap();
     assert_eq!(rewound.asks()["result"], json!({}));
     let held = runner.was_asked("hold").unwrap();
     assert_eq!(
@@ -1618,8 +1526,9 @@ fn req_daemon_034_every_other_host_is_asked_before_a_rewind() {
     runner.hangs_up();
 
     // One that does not answer.
-    let said = hello(&rewound.home, "exec:02", json!({}));
-    let runner = Played::dials(&rewound.home, "runner", said, Box::new(|_, _, _| None)).unwrap();
+    let said = hello(&rewound.home.env, "exec:02", json!({}));
+    let runner =
+        Played::dials(&rewound.home.env, "runner", said, Box::new(|_, _, _| None)).unwrap();
     let why = format!(
         "The host of {workspace} (pid {pid}) does not answer, so whether a turn of its is open \
          here is not known, and nothing is rewound."
@@ -1651,7 +1560,7 @@ fn req_daemon_034_an_earlier_host_counts_while_it_runs_something() {
         };
         let client = json!({"protocol": PROTOCOL, "client": {"name": "old", "kind": "runner"}});
         let slot = format!("exec:0{n}");
-        let own = hello(&rewound.home, &slot, json!({"version": "0.0.1"}));
+        let own = hello(&rewound.home.env, &slot, json!({"version": "0.0.1"}));
         for (id, method, params) in [(1, "session.hello", client), (2, "runners.hello", own)] {
             says(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
             let mut line = String::new();

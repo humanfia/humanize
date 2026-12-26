@@ -135,7 +135,16 @@ impl Drivers {
         if wanted == Wanted::Driven && is_unprepared(places, one, python) {
             let (does, nothing) = (method::DRIVER_PREPARE, json!({}));
             let done = self.call::<Value>(&one.plugin, does, &nothing, PREPARING);
-            done.await.map_err(Unusable::Uninstalled)?;
+            done.await.map_err(|mut why| {
+                if why.kind != ErrorKind::HarnessUnrecoverable.as_str() {
+                    // Its process went, or took too long: the next that is started may install them.
+                    return Unusable::Unready(why.message);
+                }
+                // Of an install it says why alone; here it is what the driver is not loaded for.
+                let (id, failed) = (one.id(), &why.message);
+                why.message = format!("the harness driver {id} cannot be loaded: {failed}");
+                Unusable::Uninstalled(why)
+            })?;
         }
         self.profiled(places, one, python).await
     }
@@ -181,7 +190,7 @@ impl Drivers {
 }
 
 /// Whether what a driver depends on is still to be installed for the Python it would run on.
-fn is_unprepared(places: &Places, one: &Driver, python: &Result<Python, String>) -> bool {
+pub fn is_unprepared(places: &Places, one: &Driver, python: &Result<Python, String>) -> bool {
     let site = python.as_ref().ok().map(|python| site(places, one, python));
     site.flatten().is_some_and(|at| !at.is_dir())
 }

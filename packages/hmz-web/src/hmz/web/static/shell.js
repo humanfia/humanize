@@ -334,7 +334,9 @@ function left() {
     if (node.getAnimations?.().some((one) => one.transitionProperty === 'width')) return parseFloat(getComputedStyle(node).getPropertyValue('--panel-wide')) || 0
     return node.getBoundingClientRect().width || parseFloat(getComputedStyle(node).width) || 0
   }
-  return shown().reduce((room, pane) => room - (main.contains(pane.node) ? wide(pane.node) : 0), main.getBoundingClientRect().width)
+  // One beside the view has narrowed it already, but for what it has still to slide open.
+  const taken = (node) => (main.contains(node) ? 0 : node.getBoundingClientRect().width)
+  return shown().reduce((room, { node }) => room - Math.max(0, wide(node) - taken(node)), main.getBoundingClientRect().width)
 }
 
 /**

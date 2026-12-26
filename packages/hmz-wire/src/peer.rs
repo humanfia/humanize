@@ -215,7 +215,8 @@ pub struct Peer(Arc<Inner>);
 
 struct Inner {
     config: PeerConfig,
-    serve: Arc<dyn Serve>,
+    /// Let go of once the session has closed: what serves it may hold this end itself.
+    serve: Mutex<Option<Arc<dyn Serve>>>,
     ids: AtomicI64,
     state: Mutex<State>,
     /// Something is waiting to be written, or nothing more will be.
@@ -247,6 +248,12 @@ impl Inner {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// What serves this end, until all of it is done.
+    fn serve(&self) -> Option<Arc<dyn Serve>> {
+        let serve = self.serve.lock().unwrap_or_else(PoisonError::into_inner);
+        serve.clone()
+    }
 }
 
 impl Peer {
@@ -258,7 +265,7 @@ impl Peer {
     {
         let peer = Self(Arc::new(Inner {
             config,
-            serve,
+            serve: Mutex::new(Some(serve)),
             ids: AtomicI64::new(1),
             state: Mutex::default(),
             writes: Notify::new(),
@@ -376,7 +383,14 @@ impl Peer {
             cancelled.cancel();
         }
         if !self.0.ended.swap(true, Ordering::AcqRel) {
-            self.0.serve.closed();
+            if let Some(serve) = self.0.serve() {
+                serve.closed();
+            }
+            // Dropped once the lock is let go of, as it may hold what holds this end.
+            let mut held = self.0.serve.lock().unwrap_or_else(PoisonError::into_inner);
+            let done = held.take();
+            drop(held);
+            drop(done);
         }
     }
 
@@ -450,7 +464,11 @@ impl Peer {
         if let Some(dropped) = dropped {
             let peer = self.clone();
             // Off this caller, which may hold what ending a subscription waits on.
-            tokio::spawn(async move { peer.0.serve.behind(&peer, dropped) });
+            tokio::spawn(async move {
+                if let Some(serve) = peer.0.serve() {
+                    serve.behind(&peer, dropped);
+                }
+            });
         }
     }
 
@@ -611,7 +629,10 @@ impl Peer {
             }
             state.serving.insert(id.to_string(), cancelled.clone());
         }
-        self.0.serve.serve(Call {
+        let Some(serve) = self.0.serve() else {
+            return;
+        };
+        serve.serve(Call {
             peer: self.clone(),
             method,
             params,

@@ -15,6 +15,8 @@ use crate::aichan::reach::Reach;
 use crate::api::DaemonApp;
 use crate::session::{Carried, Sessions};
 
+mod attaching;
+
 struct Daemon {
     root: tempfile::TempDir,
     app: Arc<DaemonApp>,
@@ -1439,6 +1441,36 @@ async fn req_daemon_034_a_runner_not_heard_of_may_be_working() {
     assert_eq!(rewinding.unwrap().working.as_array().unwrap().len(), 1);
 }
 
+/// REQ-DAEMON-019: a client that went, and a host that did, are let go of whole; and what a host
+/// still says to a client that went reaches no other, though its session took the place of that one.
+#[tokio::test]
+async fn req_daemon_019_who_went_is_let_go_of_and_is_mistaken_for_nobody() {
+    let daemon = Daemon::new();
+    let (runner, mut asked) = daemon.dials("", "9999.0");
+    let hosted = Arc::downgrade(&daemon.hosts().get("/work", "").unwrap());
+    let mut tags = HashSet::new();
+    for _ in 0..50 {
+        let (session, client) = {
+            let (session, client, _told) = daemon.session(None);
+            (Arc::downgrade(&session), client)
+        };
+        let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+        client.call("session.hello", hello).await.unwrap();
+        let at = json!({"workspace": "/work", "slot": ""});
+        client.call("epic.attach", at).await.unwrap();
+        client.close();
+        waits(|| session.strong_count() == 0).await;
+        while let Ok((method, said)) = asked.try_recv() {
+            if method == "attach" {
+                assert!(tags.insert(said["tag"].to_string()), "{said} names two");
+            }
+        }
+    }
+    assert_eq!(tags.len(), 50);
+    runner.close();
+    waits(|| hosted.strong_count() == 0).await;
+}
+
 /// REQ-DAEMON-026: the sockets of a runner that has ended are taken away, but not while another
 /// runs that names its own alike: the names say only a part of whose they are.
 #[tokio::test]
@@ -1447,7 +1479,7 @@ async fn sockets_that_may_be_a_living_runners_stay() {
     let (record, _lock) = daemon.record("", &left("ended", json!(0)));
     let said = whose(&record);
     let machine = &daemon.app.places.machine;
-    let [socket, longer, others] = ["0a1f", "0a1f0", "0A1F"]
+    let [socket, longer, others] = ["0a1f", "0a1f0", "0B1F"]
         .map(|own| machine.join(format!("flow-{said}{own}.sock")))
         .map(|at| {
             drop(std::os::unix::net::UnixListener::bind(&at).unwrap());
@@ -1460,7 +1492,9 @@ async fn sockets_that_may_be_a_living_runners_stay() {
     assert!(daemon.hosts().settles(&record).await.unwrap());
     assert!(!record.exists() && socket.exists());
 
-    drop(lives);
+    // Let go of for a program another test is starting too, which has it until it runs.
+    // SAFETY: the descriptor is this file's, open for as long as the call.
+    assert_eq!(unsafe { libc::flock(lives.as_raw_fd(), libc::LOCK_UN) }, 0);
     // Its record has gone already, as where somebody else settled it.
     assert!(daemon.hosts().settles(&record).await.unwrap());
     assert!(!socket.exists() && longer.exists() && others.exists());

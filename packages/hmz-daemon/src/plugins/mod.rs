@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use driven::{Unusable, Wanted};
+pub use driven::{Unusable, Wanted, is_unprepared};
 pub use process::Process;
 pub use programs::{WORKS, started};
 pub use python::{NAMED, Python, find as python};
@@ -47,7 +47,7 @@ impl Kind {
     }
 
     /// The directory packages of it are kept in, of the data directory and of a flowverse.
-    fn dir(self) -> &'static str {
+    pub fn dir(self) -> &'static str {
         match self {
             Self::Flow => "flows",
             Self::Env => "envdrivers",

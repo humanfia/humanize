@@ -249,9 +249,14 @@ task_pkg_daemon() {
   # The golden records were made where bubblewrap works: without it a permission that Landlock
   # alone cannot hold is refused, as Python's daemon refuses it too.
   ensure_linux_userns_open
+  # They run the `coganchor` beside the daemon, whichever build of it is there.
+  [[ -x target/debug/coganchor ]] || cargo build --locked -p coganchor
   cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon
   if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
     searches_without_rg
+  fi
+  if [[ "${GITHUB_ACTIONS:-}" == true && "$(uname -s)" == Linux ]]; then
+    installs_on_a_full_disk
   fi
 }
 
@@ -266,6 +271,21 @@ searches_without_rg() {
   echo "$said"
   if ((status != 0)) || [[ "$(grep -c '^same ' <<<"$said")" != 2 ]]; then
     echo "::error::the searches without ripgrep are not both the same as Python's" >&2
+    return 1
+  fi
+}
+
+# What is installed on a disk that fills is recorded too, and skipped where the homes are on no small
+# disk of their own: on a runner one is mounted where they are, which keeps their paths as long.
+installs_on_a_full_disk() {
+  local homes="$HOME/.cache/hd" said status=0
+  mkdir -p "$homes"
+  sudo mount -t tmpfs -o "size=200m,mode=700,uid=$(id -u),gid=$(id -g)" tmpfs "$homes"
+  said="$(python3 packages/hmz-daemon/tests/differential --left golden broken-full)" || status=$?
+  sudo umount "$homes" || sudo umount --lazy "$homes"
+  echo "$said"
+  if ((status != 0)) || ! grep -q '^same  *broken-full$' <<<"$said"; then
+    echo "::error::what is installed on a full disk is not the same as Python's" >&2
     return 1
   fi
 }

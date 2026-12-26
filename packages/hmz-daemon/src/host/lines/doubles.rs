@@ -33,6 +33,8 @@ pub struct Flow {
     told: watch::Sender<Option<Arc<dyn Told>>>,
     over: CancellationToken,
     stopped: CancellationToken,
+    /// What looks at how things stand as it is told to stop.
+    pub at_stop: Mutex<Option<Box<dyn FnMut() + Send>>>,
     pub outworlder: Arc<dyn Outworlder>,
     pub board: Option<Arc<Board>>,
     copies: Option<Copies>,
@@ -156,6 +158,9 @@ impl Running for Flow {
         Ok(ended)
     }
     fn stop(&self) {
+        if let Some(looks) = lock(&self.at_stop).as_mut() {
+            looks();
+        }
         self.stopped.cancel();
     }
     fn force(&self) {
@@ -189,6 +194,7 @@ impl Runs for Flows {
             told: watch::Sender::new(None),
             over: CancellationToken::new(),
             stopped: CancellationToken::new(),
+            at_stop: Mutex::default(),
             outworlder,
             board: self.board.clone(),
             copies: self.copies.clone(),

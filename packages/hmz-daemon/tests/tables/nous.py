@@ -1,7 +1,8 @@
 """Writes `nous.json`: what the Python daemon's own nous come to, over books made at random.
 
 Run on a checkout of the Python daemon, with a home of its own, by the Python that has it
-installed: `python nous.py [cases] > nous.json`. `src/nous/tests.rs` holds the Rust one to it.
+installed: `python nous.py [cases] > nous.json`. `src/nous/tests.rs` holds the Rust one to it, and
+to what `python nous.py day > nous_day.json` writes of a day of turns.
 
 Books, walks, routes, efforts and waits are the Python daemon's own functions. Only the
 loop of a turn's tries at one concrete nous, which there is part of an open session, is written
@@ -404,7 +405,77 @@ def efforts(made: Made) -> dict[str, Any]:
     return {"was": was, "now": now, "pin": pin, "role": role, "level": level}
 
 
+#: The hours in which each account of a day answers that it is out of its limit.
+LIMITED = {
+    "claude@a/m": [[2, 7], [12.5, 17.5]],
+    "claude@b/m": [[5, 10], [23, 25]],
+    "claude@c/n": [[6, 6.5]],
+}
+
+
+def day(how: str, seed: int) -> dict[str, Any]:
+    """A day and an hour of turns that `how` picks an account for, each limited for hours of it."""
+    made = random.Random(seed)  # noqa: S311
+    among = dict(zip(LIMITED, (3, 2, 1), strict=True))
+    rows = {"day": {"graph": {"nodes": {"a": {"balance": how, "among": among}}}}}
+    nous.settings = Settings({"nous": rows})
+    ruled = nous.book()
+    nous._SEEN = type(nous._SEEN)()  # noqa: SLF001
+    clock, nous.random = Clock(), Draws(seed)
+    nous.time, clock.now = clock, 0.0
+    memos: list[dict[str, str]] = [{}, {}, {}]
+    turns: list[list[Any]] = []
+    while clock.now < 25 * 3600:
+        idle = made.choice([0, 0, 5, 29, 61, 400, 1800])
+        clock.now += idle
+        whose, anew = made.randrange(len(memos)), made.random() < 0.3
+        # A new conversation, which has landed nowhere.
+        if anew:
+            memos[whose].clear()
+        walk = nous.Walk(
+            "day",
+            memo=memos[whose],
+            rules=ruled,
+            prices=Prices(),
+            clock=clock.monotonic,
+        )
+        goes: list[list[Any]] = []
+        step = walk.next()
+        while step is not None:
+            names = (*walk.picks(), step.nous)
+            nous.started(names)
+            since, spent = clock.now, 0
+            for attempt in (1, 2):
+                if attempt > 1:
+                    # Drawn, as a turn draws it, though the wait is the answer's own.
+                    waits = nous.waits(step.rule.policy, attempt)
+                    clock.now += max(waits, nous.answers("throttled").least)
+                hour = clock.now / 3600
+                limited = any(a <= hour < b for a, b in LIMITED[step.nous])
+                lasting, tokens = (
+                    (1, 0) if limited else (made.choice([2, 20, 90]), 1000)
+                )
+                clock.now += lasting
+                spent += tokens
+                goes.append([step.nous, lasting, tokens, not limited])
+                if not limited:
+                    break
+            fault = "throttled" if limited else None
+            nous.finished(names, clock.now - since, spent, fault)
+            if fault is None:
+                walk.landed()
+                break
+            step = walk.next(fault)
+        turns.append([idle, whose, anew, goes])
+    return {"how": how, "seed": seed, "rows": rows, "turns": turns}
+
+
 def main() -> None:
+    if sys.argv[1:] == ["day"]:
+        days = [day(how, seed) for seed, how in enumerate(STRATEGIES)]
+        json.dump(days, sys.stdout, separators=(",", ":"))
+        sys.stdout.write("\n")
+        return
     cases = int(sys.argv[1]) if len(sys.argv) > 1 else 40
     made = Made(SEED)
     # Of several names nobody wrote down, the Python daemon says whichever its set holds first.

@@ -7,10 +7,13 @@ What its prompts say beside what the double's do:
 - `where` answers the directory it works in.
 - `tool <name> <argument>...` calls a tool of its PATH, and answers what it printed.
 - `told <name>` answers a variable of its environment.
+- `die <name>` ends its process in the middle of the turn, and leaves a file `~/.talker/<name>`.
 - `leave` takes no word, is answered once there is no file `~/.talker/busy`, and then its process
   ends, whose pid is in `~/.talker/pid`.
-- `lost <why>` fails as a conversation that cannot go on, where it is the first turn of one carried
-  on.
+- `fails <kind> <why>` waits to be told a word, and fails before its conversation is named, as one
+  that no agent was given.
+- `lost <why>` fails as a conversation that cannot go on, before it is named, where it is the first
+  turn of one carried on.
 - `title ...` or a prompt for a title is answered with a title, or with what a file
   `~/.talker/title` holds, once there is no file `~/.talker/titling`.
 
@@ -26,9 +29,13 @@ program is `talker`, or whose package is, where there is one `~/.talker/packaged
 `~/.talker/missing` has something it needs be missing. While there is one `~/.talker/plain` it lists
 neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it cannot say what
 sessions it had. While there is one `~/.talker/down` every turn fails before its conversation is
-named, and while there is one `~/.talker/deaf` no turn that begins takes a word.
+named, and while there is one `~/.talker/deaf` no turn that begins takes a word. While there is one
+`~/.talker/early` it puts no word into a turn, and refuses each with what that file holds.
 
 A copy of it under another id keeps its home and what it is told by that id.
+
+While there is one `~/.talker/stale` a conversation carried on takes no first turn. What
+`~/.talker/named` says is a skill of its own as well.
 """
 
 import json
@@ -57,7 +64,7 @@ def keeps(session: dict[str, Any], prompts: list[str]) -> None:
     """Writes prompts down, where the session is one to be kept."""
     if session["sessions"] is None:
         return
-    log = Path(session["sessions"], NAME, "logs", f"{session['named']}.jsonl")
+    log = Path(session["sessions"], NAME, "logs", f"{session['conversation']}.jsonl")
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("a") as kept:
         kept.writelines(f"{json.dumps({'prompt': one})}\n" for one in prompts)
@@ -67,9 +74,12 @@ def natives() -> dict[str, Any]:
     def entry(sigil: str, name: str, how: str) -> dict[str, str]:
         return {"sigil": sigil, "name": name, "about": f"It is to {how}.", "how": how}
 
+    named = HOME / "named"
+    both = [entry("$", named.read_text(), "pass")] if named.exists() else []
     sets = [] if (HOME / "plain").exists() else ["model", "effort"]
     return {
         "commands": [
+            *both,
             entry("/", "echo", "pass"),
             *(entry("/", name, "call") for name in sets),
             entry("/", "login", "refuse"),
@@ -148,12 +158,9 @@ def unheld(params: dict[str, Any]) -> str:
 
 
 def carried_on(params: dict[str, Any]) -> None:
-    """Refuses to carry a conversation on where none is."""
-    if params.get("carry_on") is None or not (HOME / "sole").exists():
-        return
-    if params.get("regain"):
+    """Refuses to go on with a conversation of a process that is gone where none is."""
+    if params.get("regain") and (HOME / "sole").exists():
         raise base.RefusedError("SessionError", "nothing of it is kept")
-    raise base.RefusedError("UnsupportedOperation", "talker cannot fork a session")
 
 
 def opened(params: dict[str, Any]) -> dict[str, Any]:
@@ -169,7 +176,7 @@ def opened(params: dict[str, Any]) -> dict[str, Any]:
         "turns": 0,
         "sessions": params["sessions"],
         "placement": params["placement"],
-        "named": f"conversation-{params['session_id'][:8]}",
+        "conversation": f"conversation-{params['session_id'][:8]}",
         "said": [],
         "carries": params.get("carry_on") is not None,
     }
@@ -180,7 +187,7 @@ def opened(params: dict[str, Any]) -> dict[str, Any]:
         lines = [json.loads(one) for one in log.read_text().splitlines()]
         session["said"] = [one["prompt"] for one in lines if "prompt" in one]
         if params.get("regain"):
-            session["named"] = kept["id"]
+            session["conversation"] = kept["id"]
     base.sessions[params["session_id"]] = session
     return {}
 
@@ -209,11 +216,19 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
             session = base.sessions[params["session_id"]]
             if params["placement"]["workdir"].endswith("refused"):
                 raise base.RefusedError("UnsupportedOperation", "It works not there.")
-            session["placement"] = params["placement"]
-            return {"renamed": False}
+            was, session["placement"] = session["placement"], params["placement"]
+            moved = ("workdir", "anchor")
+            renamed = any(was[one] != session["placement"][one] for one in moved)
+            if renamed:
+                # Its next turn is the first of a copy, which what was said comes along in.
+                session |= {"conversation": f"{session['conversation']}-on", "turns": 0}
+            return {"renamed": renamed}
         case "session.natives":
             waits("mute")
             return natives()
+        case "turn.steer" if (HOME / "early").exists():
+            why = (HOME / "early").read_text()
+            raise base.RefusedError("SessionError", "Not yet.", refusal=why)
         case "session.fence":
             return {"fence": None}
     return served(number, method, params)
@@ -230,10 +245,15 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
             raise base.RefusedError("HarnessRefused", "It keeps its model.")
         if rest == "slow":
             base.turned(*whose, "wait", base.going[whose])
-        session["agent"][does[1:]] = rest
-        return f"now {rest}"
+        if rest:
+            session["agent"][does[1:]] = rest
+        return f"now {session['agent'][does[1:]]}"
     if does == "recall":
         return "\n".join(session["said"])
+    if does == "die" and rest:
+        HOME.mkdir(exist_ok=True)
+        (HOME / rest).touch()
+        os._exit(3)
     if does == "leave":
         base.deaf.add(whose)
         HOME.mkdir(exist_ok=True)
@@ -251,8 +271,6 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         ids = {"session_id": whose[0], "turn_id": whose[1]}
         said = base.ask("tool.invoke", **ids, call=call)
         return f"{said['code']} {said['out']}{said['err']}"
-    if does == "lost" and session["turns"] == 1 and session["said"]:
-        raise base.RefusedError("SessionError", rest)
     if prompt.startswith("Title this conversation"):
         waits("titling")
         title = HOME / "title"
@@ -269,16 +287,28 @@ def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
     if (HOME / "deaf").exists():
         base.deaf.add(whose)
     try:
+        if session["carries"] and (HOME / "elsewhere").exists():
+            raise base.RefusedError("SessionError", "It is already in use.")
         if session["carries"] and (HOME / "missing").exists():
             why = "nothing of it is kept"
             raise base.RefusedError("SessionError", why, lost=True)
+        if session["carries"] and not session["turns"] and (HOME / "stale").exists():
+            raise base.RefusedError("SessionError", "It is stale.")
         if (HOME / "down").exists():
             raise base.RefusedError("HarnessRefused", "It is down.")
+        does, _, rest = params["prompt"].partition(" ")
+        if does == "lost" and not session["turns"] and session["said"]:
+            raise base.RefusedError("SessionError", rest)
+        if does == "fails":
+            if base.going[whose].get() is None:
+                raise base.RefusedError("Cancelled", "The turn was interrupted.")
+            kind, _, why = rest.partition(" ")
+            raise base.RefusedError(kind, why)
         session["turns"] += 1
         if session["turns"] == 1:
             keeps(session, session["said"])
             holder = {"kind": "none", "limitations": []}
-            named = {"conversation": session["named"], "holder": holder}
+            named = {"conversation": session["conversation"], "holder": holder}
             base.ask("session.record", session_id=whose[0], **named)
         text = turned(session, whose, params["prompt"])
         session["said"].append(params["prompt"])
@@ -295,7 +325,8 @@ def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
 
 
 served, base.serve, base.start = base.serve, serve, start
-base.CODES |= {"UnsupportedOperation": 409}
+base.host.forks = lambda: not (HOME / "sole").exists()
+base.host.counting = "exact"
 
 if __name__ == "__main__":
     base.main()

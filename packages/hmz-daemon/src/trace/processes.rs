@@ -178,8 +178,9 @@ mod linux {
     }
 }
 
-/// As any system says it, to the second. It says nothing of threads: macOS lets another program's
-/// be read only through a port that a hardened system can leave waiting for good.
+/// As any system says it, to the second but where macOS is asked for more. It says nothing of
+/// threads: macOS lets another program's be read only through a port that a hardened system can
+/// leave waiting for good.
 #[cfg(any(test, not(target_os = "linux")))]
 mod portable {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, UpdateKind};
@@ -192,13 +193,28 @@ mod portable {
     /// What one is that is there no more but to who waits for it, which macOS tells apart.
     #[cfg(target_vendor = "apple")]
     fn ended(one: &Running) -> Option<About> {
-        let (name, started) = crate::lifecycle::unreaped(one.pid)?;
-        (started == one.started).then(|| About {
+        let name = crate::lifecycle::unreaped(one.pid)?;
+        let began = crate::lifecycle::began(one.pid)?;
+        (began as u64 == one.started).then(|| About {
             name,
-            began: started as f64,
+            began,
             ended: true,
             ..About::default()
         })
+    }
+
+    /// When one started. By the second alone, one just started would seem to have been there
+    /// before what started it.
+    #[cfg(target_vendor = "apple")]
+    fn began(one: &Running) -> f64 {
+        let began = crate::lifecycle::began(one.pid);
+        let began = began.filter(|began| *began as u64 == one.started);
+        began.unwrap_or(one.started as f64)
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    fn began(one: &Running) -> f64 {
+        one.started as f64
     }
 
     #[cfg(not(target_vendor = "apple"))]
@@ -250,7 +266,7 @@ mod portable {
             Some(About {
                 name: text(held.name()),
                 argv: held.cmd().iter().map(|one| text(one)).collect(),
-                began: one.started as f64,
+                began: began(one),
                 threads: Vec::new(),
                 ended: matches!(held.status(), ProcessStatus::Zombie | ProcessStatus::Dead),
             })
@@ -343,6 +359,30 @@ mod tests {
                 table.running();
             }
         }
+    }
+
+    /// A program is laid in a profile after what started it.
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn a_process_began_no_earlier_than_it_was_started() {
+        let now = || SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        // Late in a second, where one taken for its start is the furthest from it.
+        while now().unwrap().subsec_millis() < 500 {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let before = now().unwrap().as_secs_f64();
+        let mut child = sleeping();
+        let mut table = Machine::default();
+        let (one, about) = found(&mut table, &child);
+        assert!(about.began >= before, "{} and {before}", about.began);
+        child.0.kill().unwrap();
+        // Nothing is said of it for the instant in which it is ending.
+        let until = Instant::now() + Duration::from_secs(10);
+        while !table.about(&one).is_some_and(|about| about.ended) {
+            assert!(Instant::now() < until, "it is never said to have ended");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(table.about(&one).unwrap().began, about.began);
     }
 
     #[test]

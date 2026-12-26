@@ -87,6 +87,7 @@ VARIABLE = re.compile(
 
 #: The names only a test module inside a source file spells, and why none is a variable hmz reads.
 TESTS_ONLY = {
+    "HMZ_DAEMON": "a name no worker of a flow elsewhere may be started with, as its test sees",
     "HUMANIZE_X": "a variable a `coganchor` test hands a session, to see it passed through",
 }
 

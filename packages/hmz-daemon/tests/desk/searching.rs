@@ -691,7 +691,13 @@ async fn a_search_ends_once_it_has_enough() {
             false,
             "",
         ),
-        ("find", "-exec", "a.txt:1:needle\\n".to_owned(), false, ""),
+        (
+            "find",
+            "-exec",
+            "a.txt\\0001:needle\\n".to_owned(),
+            false,
+            "",
+        ),
     ] {
         let case = format!("{tool} {is_git} {glob}");
         let root = tempfile::tempdir().unwrap();

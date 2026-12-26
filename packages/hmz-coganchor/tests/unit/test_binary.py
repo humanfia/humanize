@@ -45,9 +45,24 @@ def test_the_variable_naming_nothing_chooses_nothing(
 ) -> None:
     setting(binary.VARIABLE, value=str(tmp_path / "absent"))
     assert binary.chosen() is None
+    setting(binary.VARIABLE, value="~nosuchuser/coganchor")
+    assert binary.chosen() is None
     setting(binary.VARIABLE, value="  ")
     assert binary.chosen() is None
     setting(binary.VARIABLE, value="")
+    assert binary.chosen() is None
+
+
+def test_the_variable_naming_what_nobody_may_look_for_chooses_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Python 3.13's `Path` raises there, where later ones say that nothing is."""
+
+    def refuses(at: Path) -> bool:
+        raise PermissionError(13, "Permission denied", str(at))
+
+    setting(binary.VARIABLE, value=str(tmp_path / "shut" / "coganchor"))
+    monkeypatch.setattr(Path, "is_file", refuses)
     assert binary.chosen() is None
 
 

@@ -79,7 +79,7 @@ async fn req_hrndrv_032_the_process_of_a_turn_is_the_runs_until_it_is_answered()
     }
 }
 
-fn stop(reason: &str) -> Verdict {
+pub(super) fn stop(reason: &str) -> Verdict {
     Verdict::Stop {
         block: true,
         reason: reason.into(),
@@ -347,6 +347,28 @@ async fn req_hrndrv_015_a_word_that_does_not_go_in_is_not_lost() {
     assert_eq!(lock(&stopped.asked).len(), 1);
 }
 
+/// A word said once the agent has answered, while its stop is still asked about, has the turn go
+/// on: it is neither lost nor left for whichever turn is next.
+#[tokio::test]
+async fn req_hrndrv_015_a_word_said_as_a_turn_stops_is_answered_in_it() {
+    let bench = Bench::new();
+    let stops = bench.holds(HookKind::Stop, |_| Ok(stop("")));
+    let session = bench.session().await;
+    for (asked, queued) in [(1, true), (3, false)] {
+        let taken = bench.takes(&session, asks("echo one"), "text").await;
+        stops.asked_of(asked).await;
+        session.steer("echo two", queued).await.unwrap();
+        for _ in 0..2 {
+            stops.opens();
+        }
+        assert_eq!(taken.await.unwrap(), text("two"));
+        let refused = session.steer("echo late", queued).await.unwrap_err();
+        assert_eq!(refused.fields["refusal"], "no-turn");
+    }
+    let each = ["echo one", "echo two"];
+    assert_eq!(bench.prompts("double"), [each, each].concat());
+}
+
 /// REQ-HRNDRV-021: a harness that serves no steering is asked for none.
 #[tokio::test]
 async fn req_hrndrv_021_what_a_harness_cannot_do_is_refused() {
@@ -591,6 +613,86 @@ async fn req_daemon_030_what_no_agent_was_given_is_left() {
     assert_eq!((given(&bench), left(&bench)), (0, vec!["a line".into()]));
 }
 
+/// A turn, with a line to go with it, that its driver has and its CLI was not asked yet.
+async fn readied(
+    bench: &Bench,
+    session: &Arc<dyn AgentSession>,
+) -> tokio::task::JoinHandle<Result<Answer, Failure>> {
+    let readies = bench.package("double").join("readies");
+    std::fs::write(&readies, "").unwrap();
+    lock(&bench.heard.lines).push("a line".into());
+    let taken = bench.takes(session, asks("echo on"), "begins").await;
+    waited("turn readied", || !readies.exists()).await;
+    taken
+}
+
+/// REQ-DAEMON-030: no sign that an agent has a turn is what its driver says of one its CLI was asked
+/// nothing of: that its spending is not known, that its CLI is not installed, or nothing at all
+/// where it is cut off first; nor what an earlier turn is still charged.
+#[tokio::test]
+async fn req_daemon_030_a_turn_its_cli_was_not_asked_leaves_its_line() {
+    let given = |bench: &Bench| bench.heard.given.load(std::sync::atomic::Ordering::SeqCst);
+    let left = |bench: &Bench| lock(&bench.heard.lines).clone();
+    let bench = Bench::new();
+    let session = bench.session().await;
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    std::fs::write(bench.package("double").join("uncounted"), "").unwrap();
+    lock(&bench.heard.lines).push("a line".into());
+    for kind in ["SessionError", "HarnessNotInstalled"] {
+        let failed = bench.turn(&session, &format!("fail {kind} no")).await;
+        let failed = failed.unwrap_err();
+        assert_eq!((&*failed.kind, failed.asked), (kind, false));
+        assert_eq!((given(&bench), left(&bench)), (1, vec!["a line".into()]));
+    }
+    // Its CLI may have gone without a word once it had the prompt.
+    let failed = bench.turn(&session, "fail HarnessUnrecoverable no").await;
+    assert!(failed.unwrap_err().asked);
+    assert_eq!((given(&bench), left(&bench)), (2, Vec::new()));
+    std::fs::remove_file(bench.package("double").join("uncounted")).unwrap();
+
+    let taken = readied(&bench, &session).await;
+    session.interrupt();
+    assert!(taken.await.unwrap().is_err());
+    assert_eq!((given(&bench), left(&bench)), (2, vec!["a line".into()]));
+    // Cut off for words, it goes on with all it was to be asked.
+    lock(&bench.heard.lines).clear();
+    let taken = readied(&bench, &session).await;
+    session.steer("and this", false).await.unwrap();
+    assert_eq!(taken.await.unwrap(), text("on\n\nand this\n\na line"));
+    assert_eq!((given(&bench), left(&bench)), (3, Vec::new()));
+
+    // One its CLI had is not given again, whether anything was heard of it or not.
+    lock(&bench.heard.lines).push("a line".into());
+    let had = bench.asked("double", "turn.start").len();
+    let waits = does(json!([{"wait": 1}]));
+    let taken = bench.takes(&session, asks(&waits), "begins").await;
+    waited("turn asked", || {
+        bench.asked("double", "turn.start").len() > had
+    })
+    .await;
+    session.interrupt();
+    assert!(taken.await.unwrap().is_err());
+    assert_eq!((given(&bench), left(&bench)), (4, Vec::new()));
+}
+
+/// REQ-HRNDRV-012, REQ-DAEMON-030: what an earlier turn is charged late says nothing of the one
+/// going, which its driver sent nobody.
+#[tokio::test]
+async fn req_hrndrv_012_a_late_charge_gives_no_turn() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let first = does(json!([{"say": "one"}]));
+    assert_eq!(bench.turn(&session, &first).await, text("one"));
+    lock(&bench.heard.lines).push("a line".into());
+    let late = json!([
+        {"late": {"m": {"output": 2}}},
+        {"fail": "SessionError", "why": "It is already in use."},
+    ]);
+    let failed = bench.turn(&session, &does(late)).await.unwrap_err();
+    assert!(!failed.asked);
+    assert_eq!(*lock(&bench.heard.lines), ["a line"]);
+}
+
 /// Two turns of one session are one after the other.
 #[tokio::test]
 async fn a_session_takes_one_turn_at_a_time() {
@@ -667,19 +769,20 @@ async fn req_hrndrv_019_a_native_line_changes_what_runs() {
     assert_eq!(session.natives().await[0].name, "echo");
 }
 
-/// An answer to a schema is the value it says, and otherwise its words.
+/// openrpc.json, `agent.run`: a turn answers the agent's last message, a schema asked for or not,
+/// and it is the flow that reads a value out of it.
 #[tokio::test]
-async fn an_answer_to_a_schema_is_a_value() {
+async fn an_answer_to_a_schema_is_what_the_agent_said() {
     let bench = Bench::new();
     let session = bench.session().await;
     let asked = |prompt: &str| TurnRequest {
         output_schema: Some(json!({"type": "object"})),
         ..asks(prompt)
     };
-    let answer = session.turn(asked("echo {\"a\": 1}"), bench.spent.clone());
-    assert_eq!(answer.await, Ok(Answer::Value(json!({"a": 1}))));
-    let answer = session.turn(asked("echo not so"), bench.spent.clone());
-    assert_eq!(answer.await, text("not so"));
+    for said in ["{\"a\": 1, \"b\":123456789012345678901234567890}", "not so"] {
+        let answer = session.turn(asked(&format!("echo {said}")), bench.spent.clone());
+        assert_eq!(answer.await, text(said));
+    }
     let told = &bench.asked("double", "turn.start")[0]["output_schema"];
     assert_eq!(*told, json!({"type": "object"}));
 }
@@ -720,6 +823,20 @@ async fn a_turn_its_driver_says_was_cut_off_is_told_of_once() {
     let cut = does(json!([{"answer": "so far", "cut": "too long"}]));
     bench.turn(&session, &cut).await.unwrap();
     assert_eq!(bench.said("notice"), [said; 2]);
+}
+
+/// What a driver tells of a turn in no kind the contract has is dropped, and the turn goes on: how it
+/// ends is for its answer to say.
+#[tokio::test]
+async fn an_event_of_no_known_kind_is_dropped() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let turn = does(json!([{"event": "failed", "text": "no more"}, {"say": "all the same"}]));
+    assert_eq!(bench.turn(&session, &turn).await, text("all the same"));
+    assert!(bench.said("failed").is_empty());
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    // By the process there was.
+    assert_eq!(bench.asked("double", "driver.hello").len(), 1);
 }
 
 /// A turn steered before any agent had its prompt goes on with both.

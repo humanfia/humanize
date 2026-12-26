@@ -7,6 +7,7 @@ import io
 import sys
 import tarfile
 import zipfile
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -21,11 +22,11 @@ from hmz.flows import (
     load,
 )
 from hmz.flows._internal import link
+from hmz.flows._internal.refs import parse
 from tests.support.core.doubles_callback import package
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
 
 class Kept:
@@ -105,6 +106,9 @@ def test_what_is_loaded_holds_its_ref_and_nothing_is_looked_for(kept: Kept) -> N
         ("~/goal", "{home}/goal"),
         ("/flows/goal", "/flows/goal"),
         ("./of:two/", "{project}/of:two/"),
+        ("./spaced /", "{project}/spaced /"),
+        ("./c#/goal", "{project}/c#/goal"),
+        ("./a b/@x/git+y", "{project}/a b/@x/git+y"),
     ],
 )
 def test_a_path_is_made_whole_where_it_is_loaded(
@@ -115,6 +119,22 @@ def test_a_path_is_made_whole_where_it_is_loaded(
     monkeypatch.chdir(tmp_path)
     home = tmp_path / "home"
     assert loaded.asked_as == held.format(project=kept.project, home=home)
+
+
+@pytest.mark.parametrize("above", ["c#", "of:two", "@at", "git+x", "spaced "])
+@pytest.mark.parametrize("name", ["goal", "goal#1", "goal:1", "goal@v1", "goal "])
+def test_a_path_that_was_made_whole_names_the_same_flow(
+    kept: Kept, monkeypatch: pytest.MonkeyPatch, above: str, name: str
+) -> None:
+    """REQ-FLOW-035, REQ-FLOW-036: whatever the directories are called."""
+    at = kept_at(kept.project / above / "made", said="that one")
+    at = at.rename(at.with_name(name))
+    monkeypatch.chdir(at.parent)
+    held: Any = load(f"./{name}/")
+    monkeypatch.chdir(kept.project)
+    read = parse(held.asked_as)
+    assert (read.url, Path(read.where), read.sub) == (None, at, "")
+    assert held.expected_params().at == "that one"
 
 
 def test_a_ref_that_is_none_is_refused_at_once(kept: Kept) -> None:

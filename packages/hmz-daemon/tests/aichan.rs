@@ -1,8 +1,9 @@
 //! Black-box tests of Ai-chan's conversations: made, listed, carried on and forgotten, and held
 //! to what each may reach over its scoped link.
 //!
-//! She runs on Linux alone, under bubblewrap: on a Mac her making is refused, and what is refused
-//! before that is held to.
+//! She runs on Linux alone, under bubblewrap. What holds elsewhere too is in `aichan_anywhere.rs`.
+
+#![cfg(target_os = "linux")]
 
 mod chatting;
 mod common;
@@ -12,70 +13,12 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+use chatting::aichan::{hello, hers, link, listed, made, no};
 use chatting::{Chat, Home, eventually, refused};
 use common::RpcClient;
 
-/// A conversation made, by what `aichan.create` answered, and its host followed.
-struct Made {
-    id: i64,
-    chat: Chat,
-}
-
-fn made(home: &Home, more: Value) -> Made {
-    let mut given = json!({"scope": "daemon", "nous": "talker/m:high", "task": "hello"});
-    for (name, one) in more.as_object().unwrap() {
-        given[name] = one.clone();
-    }
-    let said = home.client().does("aichan.create", given);
-    let text = |name: &str| said[name].as_str().unwrap().to_owned();
-    let mut chat = Chat::follows(home, &text("workspace"), &text("slot"));
-    chat.between();
-    let id = said["id"].as_i64().unwrap();
-    Made { id, chat }
-}
-
-fn link(home: &Home, slot: &str) -> PathBuf {
-    let name = slot.strip_prefix("ai:").unwrap();
-    home.env.runtime().join(format!("hmz/ai-{name}.sock"))
-}
-
-fn hello(client: &mut RpcClient, kind: &str) -> Value {
-    let client_of = json!({"name": "", "kind": kind});
-    client.call(
-        "session.hello",
-        json!({"protocol": "4.16.0", "client": client_of}),
-    )
-}
-
-/// A session over her scoped link, as her tools open one.
-fn hers(home: &Home, slot: &str) -> RpcClient {
-    let mut client = RpcClient::connect(&link(home, slot));
-    assert!(hello(&mut client, "ai-chan").get("result").is_some());
-    client
-}
-
-fn listed(home: &Home) -> Vec<Value> {
-    let said = home.client().does("aichan.list", json!({}));
-    said["conversations"].as_array().unwrap().clone()
-}
-
-/// What a call of hers is refused 403 with, which the contract states once for every method.
-fn no(ai: &mut RpcClient, method: &str, params: Value) -> String {
-    let asked = json!({"jsonrpc": "2.0", "id": 0, "method": method, "params": params});
-    ai.send_raw(&asked.to_string());
-    let mut said = ai.read_json();
-    // What a host she is attached to tells comes between.
-    while said.get("method").is_some() {
-        said = ai.read_json();
-    }
-    let (code, why) = refused(&said);
-    assert_eq!(code, 403, "{method}: {why}");
-    why
-}
-
 /// REQ-DAEMON-001: a conversation is a chat on a host of its own, and none of its workspace's.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_a_conversation_is_made_listed_renamed_and_forgotten() {
     let home = Home::new();
     let mut one = made(&home, json!({"task": "hello  there\nand more"}));
@@ -213,82 +156,9 @@ fn req_daemon_001_a_conversation_is_made_listed_renamed_and_forgotten() {
     }
 }
 
-/// REQ-DAEMON-001: a conversation is made only as it can be, and nothing is kept of one refused.
-#[test]
-fn req_daemon_001_a_conversation_said_wrongly_is_refused() {
-    let home = Home::new();
-    let of = home.workspace();
-    let asks = |more: Value| {
-        let mut given = json!({"scope": "daemon", "task": "hi"});
-        for (name, one) in more.as_object().unwrap() {
-            given[name] = one.clone();
-        }
-        refused(&home.client().call("aichan.create", given))
-    };
-    let nous = "talker/m";
-    for (given, why) in [
-        (
-            json!({"scope": "room"}),
-            "An Ai-chan's scope is daemon, workspace or epic.",
-        ),
-        (
-            json!({"scope": "workspace"}),
-            "A workspace scope names its workspace.",
-        ),
-        (
-            json!({"scope": "epic"}),
-            "A epic scope names its workspace.",
-        ),
-        (
-            json!({"workspace": of}),
-            "A daemon scope names no workspace and no epic.",
-        ),
-        (
-            json!({"scope": "workspace", "workspace": of, "epic": "e"}),
-            "A workspace scope names no epic.",
-        ),
-        (
-            json!({"scope": "epic", "workspace": of}),
-            "An epic scope names its epic.",
-        ),
-        (
-            json!({"preset": "workspace-write"}),
-            "An Ai-chan's preset is read-only or danger-full-access.",
-        ),
-        (
-            json!({}),
-            "Name Ai-chan's nous: the ai_chan setting names none.",
-        ),
-        (
-            json!({"nous": "nothing"}),
-            "nothing is not a nous or an agent spec.",
-        ),
-        (
-            json!({"nous": nous, "task": " \n"}),
-            "Tell Ai-chan something to start with.",
-        ),
-    ] {
-        assert_eq!(asks(given), (400, why.to_owned()));
-    }
-    let gone = json!({"scope": "epic", "workspace": of, "epic": "none", "nous": nous});
-    assert_eq!(asks(gone), (404, format!("There is no epic none in {of}.")));
-    assert!(listed(&home).is_empty());
-    let settings = std::fs::read_to_string(home.env.settings_toml()).unwrap();
-    assert!(!settings.contains("ai_chan"));
-
-    // Attached to by hand, a slot of no conversation is none.
-    let slot = json!({"workspace": of, "slot": "ai:0a"});
-    let said = home.client().call("epic.attach", slot);
-    assert_eq!(
-        refused(&said),
-        (404, "There is no Ai-chan conversation ai:0a.".to_owned())
-    );
-}
-
 /// REQ-DAEMON-001: a conversation is titled with the first line of what began it, whichever
 /// character ends that line.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_a_conversation_is_titled_with_its_first_line() {
     let home = Home::new();
     for task in ["one\rtwo", "\u{2028} one \u{2028}two", "one\u{85}two"] {
@@ -300,7 +170,6 @@ fn req_daemon_001_a_conversation_is_titled_with_its_first_line() {
 /// REQ-DAEMON-001: what cannot be written down is a failure of the daemon's own, and is not
 /// answered as though it were done.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_a_conversation_that_cannot_be_written_down_is_a_failure() {
     let home = Home::new();
     let one = made(&home, json!({"task": "hello"}));
@@ -325,7 +194,6 @@ fn req_daemon_001_a_conversation_that_cannot_be_written_down_is_a_failure() {
 /// REQ-DAEMON-001: nothing but bubblewrap keeps her harness from the daemon's own socket, so a
 /// machine set to Landlock refuses her.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_landlock_cannot_hold_her() {
     let was = "ai_chan = \"talker/slow\"\n[sandbox]\nbackend = \"landlock\"\n";
     let home = Home::set(was);
@@ -345,7 +213,6 @@ fn req_daemon_001_landlock_cannot_hold_her() {
 /// REQ-DAEMON-001 REQ-DAEMON-021: what comes over her link is held to her reach, by the first
 /// rule that holds, and the lists she is answered are cut to it.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
     let home = Home::new();
     let mine = home.workspace();
@@ -466,7 +333,6 @@ fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
 
 /// REQ-DAEMON-001: one of an epic reaches that epic alone, wherever it is.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_a_conversation_of_an_epic_reaches_it_alone() {
     let home = Home::new();
     let mine = home.workspace();
@@ -538,7 +404,6 @@ fn req_daemon_001_a_conversation_of_an_epic_reaches_it_alone() {
 /// REQ-DAEMON-001: whatever her scope, no conversation of hers is reached, nor is an aside whose
 /// agent or directory the call chooses, which its host would confine by no reach.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_the_widest_reach_has_its_ends() {
     let home = Home::new();
     let mut ours = Chat::start(&home, "echo one");
@@ -586,7 +451,6 @@ fn req_daemon_001_the_widest_reach_has_its_ends() {
 /// her host says whose it is; and epics that cannot be listed are said to be so to her as well,
 /// and never as none.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_epics_are_listed_without_hers_and_never_to_her_as_none() {
     let home = Home::new();
     let mine = home.workspace();
@@ -647,7 +511,6 @@ fn req_daemon_001_epics_are_listed_without_hers_and_never_to_her_as_none() {
 /// REQ-DAEMON-032: a conversation whose chat an earlier release kept as an epic is refused until
 /// that is moved: begun anew, it would lose the record it has. Nor is that record hers to read.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_032_a_conversation_kept_as_an_epic_is_not_begun_anew() {
     let home = Home::new();
     let mine = home.workspace();
@@ -694,7 +557,6 @@ fn req_daemon_032_a_conversation_kept_as_an_epic_is_not_begun_anew() {
 /// REQ-DAEMON-001: her tools are the daemon's methods, over her link, and a call she is refused
 /// fails alone.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_001_her_program_calls_the_daemon_over_her_link() {
     let home = Home::new();
     let mut one = made(&home, json!({}));
@@ -812,7 +674,6 @@ fn req_daemon_001_a_tool_that_names_no_workspace_is_of_her_scope() {
 
 /// REQ-DAEMON-032: her conversation is spoken to as a chat is, but keeps what it was made with.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_032_a_conversation_is_said_to_as_a_chat_is() {
     let home = Home::new();
     let mut one = made(&home, json!({}));
@@ -861,7 +722,6 @@ fn req_daemon_032_a_conversation_is_said_to_as_a_chat_is() {
 /// REQ-DAEMON-032: a conversation whose host went is carried on by attaching to its slot, on a
 /// host of it that waits for what is said next.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_032_a_conversation_is_carried_on_by_attaching_to_it() {
     let home = Home::new();
     let mut one = made(&home, json!({"task": "echo first"}));
@@ -947,7 +807,6 @@ fn req_daemon_032_a_conversation_begun_anew_is_briefed_again() {
 /// REQ-DAEMON-032: a conversation kept without what was last said in it says what she last said,
 /// read out of its record once and written down, or its task where she said nothing.
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "nothing holds her there")]
 fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
     let home = Home::new();
     let logged = json!({"source": common::double("traces")});
@@ -1018,6 +877,10 @@ fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
     (lost["id"], lost["slot"]) = (json!(9), json!("ai:0123456789ab"));
     lost["record"] = json!("20200101T000000.000000Z-abcdef");
     older.push(lost);
+    // One that never came to a chat.
+    let mut silent = older[0].clone();
+    (silent["id"], silent["slot"]) = (json!(10), json!("ai:ba9876543210"));
+    silent["record"] = json!("");
     std::fs::write(&kept, json!(older).to_string()).unwrap();
 
     // Nor is anything written down of one whose harness cannot say just then, whether or not
@@ -1045,55 +908,19 @@ fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
         std::fs::write(log, said).unwrap();
     }
 
+    older.push(silent);
+    std::fs::write(&kept, json!(older).to_string()).unwrap();
     let rows = listed(&home);
     let latest: Vec<&Value> = rows.iter().rev().map(|one| &one["latest"]).collect();
-    assert_eq!(latest, ["Her last words", "echo other", ""]);
+    assert_eq!(latest, ["Her last words", "echo other", "", ""]);
     assert!(rows.iter().all(|one| one["updated"] == one["created"]));
     let now = read();
     let latest: Vec<_> = now.iter().map(|one| one.get("latest")).collect();
     // One whose record cannot be read is read the next time.
     let words = [json!("Her last words"), json!("echo other")];
-    assert_eq!(latest, [Some(&words[0]), Some(&words[1]), None]);
-}
-
-/// REQ-DAEMON-024: a conversation and a chat that are to be remembered in a settings file that
-/// cannot be read are refused, naming it, before anything of them is there; a chat that is not is
-/// started.
-#[test]
-fn req_daemon_024_nothing_is_started_that_cannot_be_remembered() {
-    let home = Home::new();
-    let at = home.env.settings_toml();
-    let broken = std::fs::read_to_string(&at).unwrap() + "details = [\n";
-    std::fs::write(&at, &broken).unwrap();
-    let why = format!(
-        "Something went wrong here: {} cannot be read: correct or remove it",
-        at.display()
+    let none = json!("");
+    assert_eq!(
+        latest,
+        [Some(&words[0]), Some(&words[1]), None, Some(&none)]
     );
-    let agent = "talker/m:high";
-    let chat = json!({"workspace": home.workspace(), "agent": agent, "task": "echo one"});
-    let mut remembered = chat.clone();
-    remembered["remember"] = json!(true);
-    let hers = json!({"scope": "daemon", "nous": agent, "task": "echo one"});
-    let mut client = home.client();
-    for (method, given) in [("aichan.create", hers), ("chat.start", remembered)] {
-        assert_eq!(refused(&client.call(method, given)), (-32603, why.clone()));
-    }
-    assert_eq!(client.does("hosts.list", json!({}))["held"], json!([]));
-    assert_eq!(listed(&home), Vec::<Value>::new());
-    assert_eq!(client.does("chat.list", json!({}))["total"], json!(0));
-
-    client.does("chat.start", chat);
-    assert_eq!(std::fs::read_to_string(&at).unwrap(), broken);
-}
-
-/// REQ-DAEMON-001: no conversation is made where nothing can hold her harness.
-#[cfg(target_os = "macos")]
-#[test]
-fn req_daemon_001_a_mac_cannot_hold_her() {
-    let home = Home::new();
-    let given = json!({"scope": "daemon", "nous": "talker/m", "task": "hi"});
-    let refusal = refused(&home.client().call("aichan.create", given));
-    let why = "Ai-chan runs on Linux, under bubblewrap, and not yet on macOS";
-    assert_eq!(refusal, (409, why.to_owned()));
-    assert!(listed(&home).is_empty());
 }

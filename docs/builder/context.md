@@ -19,11 +19,12 @@ Read `ctx` to inspect the current `FlowContext`. Each flow call gets its own con
 | --- | --- | --- |
 | `ctx.budget` | `Budget` | The limits for this call, taking the tighter of its own limits and its caller's: `duration`, `cost`, `output_tokens`, and `graceful`. Unset limits are `None`; with no budget at all, `cost` is `inf`. |
 | `ctx.usage` | `Usage` | Total usage for this call and its child calls so far: `duration` (a `timedelta`, the time agents spent in turns), `cost` (USD), `output_tokens`, and `cost_complete` (whether `cost` is everything spent, see [Budgets in a flow](budgets.md)). |
-| `ctx.flow` | `Flow` | Metadata for the running flow: `description`, `resumable`, `expected_agents`, `expected_envs`, and `expected_params`. |
+| `ctx.flow` | `Flow` | Metadata for the running flow: `description`, `resumable`, `expected_agents`, `expected_envs`, `expected_params`, `expected_pools`, and `expected_flow_env`. |
 | `ctx.resumed` | `bool` | `True` if this call resumes an earlier run. |
 | `ctx.attempt` | `str` | What the start of this epic is called, the same in every call of it: the starter's `Run.attempt`, or one Humanize made. A resumed epic has an attempt of its own. |
 | `ctx.state` | `FlowState` or `None` | State kept across runs for a resumable flow, or `None` if the flow is not resumable. |
 | `ctx.progress` | method | A method to report how far along this call is, shown beside it while it runs: `done` of `total`, in units the flow picks. |
+| `ctx.artifacts` | `Artifacts` | `ctx.artifacts.add(name, data)` keeps a file with the epic: at most 256 files of 64 MiB each, where the same contents added twice count twice, and 256 MiB of different contents in all. Raises `FlowRuntimeError` for one it cannot keep. |
 
 `ctx.budget` holds the total limits, not the remaining budget. Subtract `ctx.usage` to find the cost or tokens that remain:
 
@@ -175,6 +176,7 @@ FlowException
 │   │   ├── DurationExceeded (TimeoutError)
 │   │   ├── CostExceeded
 │   │   └── OutputTokensExceeded
+│   ├── CostUnknown
 │   ├── FlowCancelled
 │   ├── StateNotSerializable (TypeError)
 │   └── OutworlderAway
@@ -196,6 +198,7 @@ FlowException
     ├── EnvUnavailable
     ├── EnvConnectionError (ConnectionError)
     ├── EnvCommandTimeout (TimeoutError)
+    ├── EnvCommandFailed
     ├── EnvFileNotFound (FileNotFoundError)
     ├── EnvPermissionDenied (PermissionError)
     ├── WorktreeError

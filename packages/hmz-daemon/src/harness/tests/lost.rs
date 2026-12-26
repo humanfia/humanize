@@ -20,6 +20,14 @@ fn loses(bench: &Bench, found: &str) {
     std::fs::write(bench.package("plain").join(found), "").unwrap();
 }
 
+/// Ends the process a harness is driven in.
+async fn kills(bench: &Bench, id: &str) {
+    let pid = std::fs::read_to_string(bench.package(id).join("pid")).unwrap();
+    let pid = Pid::from_raw(pid.parse().unwrap());
+    kill(pid, Signal::SIGKILL).unwrap();
+    waited("end of the driver", || kill(pid, None).is_err()).await;
+}
+
 /// A bench whose harness `plain` finds no conversation again, for an agent walked along these steps.
 fn bench(root: &'static str, steps: &[Step], found: &str) -> Bench {
     let mut roots = HashMap::new();
@@ -67,6 +75,8 @@ async fn req_hrndrv_028_a_conversation_its_cli_does_not_have_is_lost() {
     let bench = Bench::new();
     bench.installs("plain", |said| said);
     loses(&bench, "missing");
+    // Which its driver says before its CLI is asked anything.
+    loses(&bench, "uncounted");
     let agent = bench.agent("plain/m").await;
     let session = agent.open(bench.opening()).await.unwrap();
     // Of one that carries none on, it is no more than the failure it is.
@@ -107,6 +117,48 @@ async fn req_daemon_043_a_turn_lost_with_its_process_says_that_it_was() {
         assert_eq!(lost.went.unwrap().message, failed.message);
         assert_eq!(bench.asked("plain", "session.open").len(), 2);
     }
+}
+
+/// REQ-DAEMON-043: a turn an agent had fails with what that failed with where its conversation is
+/// then found open elsewhere, which is not lost; and it is told apart from one that nobody had.
+#[tokio::test]
+async fn req_daemon_043_a_turn_says_whether_an_agent_had_it() {
+    for (attempts, prompt, kind, asked) in [
+        (2, "die", "HarnessDropped", true),
+        (1, "echo b", "SessionError", false),
+    ] {
+        let bench = bench(PLAIN, &vec![take(PLAIN); attempts], "elsewhere");
+        loses(&bench, "uncounted");
+        let agent = bench.agent(PLAIN).await;
+        let session = agent.open(bench.opening()).await.unwrap();
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+        if attempts == 1 {
+            assert!(bench.turn(&session, "die").await.is_err());
+        }
+        let failed = bench.turn(&session, prompt).await.unwrap_err();
+        assert_eq!((&*failed.kind, failed.asked), (kind, asked));
+        assert_eq!(failed.lost, None);
+    }
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let fails = json!({"fail": "SessionError", "why": "It is odd."});
+    bench.turn(&session, "echo a").await.unwrap();
+    let failed = bench.turn(&session, &does(json!([fails]))).await;
+    assert!(!failed.unwrap_err().asked);
+    let failed = does(json!([{"say": "one"}, fails]));
+    let failed = bench.turn(&session, &failed).await;
+    assert!(failed.unwrap_err().asked);
+    // Had in the round before.
+    bench.hangs(HookKind::Stop, |moment| {
+        let again = matches!(moment, Moment::Stop { again: 0, .. });
+        Ok(turns::stop(if again {
+            "fail SessionError It is odd."
+        } else {
+            ""
+        }))
+    });
+    let failed = bench.turn(&session, "echo on").await.unwrap_err();
+    assert_eq!((&*failed.message, failed.asked), ("It is odd.", true));
 }
 
 /// REQ-HRNDRV-027: every call a process leaves unanswered as it ends fails, whoever made it.
@@ -182,6 +234,49 @@ async fn req_daemon_043_a_turn_goes_on_where_its_conversation_is_lost() {
     }
 }
 
+/// REQ-DAEMON-043: a route that begins anew within a turn is the one the turn is at already, which
+/// is said to go on there once, as it comes to it.
+#[tokio::test]
+async fn req_daemon_043_a_route_begun_anew_is_come_to_once() {
+    let steps = [take("double/m:high"), take(PLAIN), wait(0), take(PLAIN)];
+    let bench = bench("double/m:high", &steps, "missing");
+    let agent = bench.agent("double/m:high").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let onward = "double was refused the credentials (that account needs signing in again); \
+                  carrying on as plain/m:high";
+    let mut said = 0;
+    let mut told = || {
+        let all = bench.said("notice").split_off(said);
+        said += all.len();
+        all
+    };
+    let goes = async |plain| {
+        let prompt = does(json!({"double": [failing("refused")], "plain": plain}));
+        assert_eq!(bench.turn(&session, &prompt).await, text("done"));
+    };
+
+    // Lost as it is tried again there.
+    goes(json!([[{"die": 1}], [{"say": "done"}]])).await;
+    let [come, waits, anew] = &told()[..] else {
+        panic!("{:?}", bench.said("notice"));
+    };
+    assert_eq!(come, onward);
+    assert!(waits.contains("; trying again in 0s"), "{waits}");
+    assert!(anew.ends_with("; beginning anew there"), "{anew}");
+
+    // And as it is first tried in a turn, of a session that was had elsewhere since.
+    let there = does(json!({"double": [{"say": "there"}]}));
+    assert_eq!(bench.turn(&session, &there).await, text("there"));
+    assert_eq!(told(), Vec::<String>::new());
+    kills(&bench, "plain").await;
+    goes(json!([{"say": "done"}])).await;
+    let [come, anew] = &told()[..] else {
+        panic!("{:?}", bench.said("notice"));
+    };
+    assert_eq!(come, onward);
+    assert!(anew.ends_with("; beginning anew there"), "{anew}");
+}
+
 /// REQ-DAEMON-043, REQ-DAEMON-032: one lost between turns fails the next, wherever it was had, and
 /// no other route answers it with nothing of what was said.
 #[tokio::test]
@@ -201,10 +296,7 @@ async fn req_daemon_043_a_turn_with_nothing_tried_fails_where_its_conversation_i
             "plain"
         };
         std::fs::write(bench.package(at).join("sole"), "").unwrap();
-        let pid = std::fs::read_to_string(bench.package(at).join("pid")).unwrap();
-        let pid = Pid::from_raw(pid.parse().unwrap());
-        kill(pid, Signal::SIGKILL).unwrap();
-        waited("end of the driver", || kill(pid, None).is_err()).await;
+        kills(&bench, at).await;
         let asked = || ["plain", "other"].map(|id| bench.prompts(id).len());
         let before = asked();
         // Which its owner knows once it can be asked nothing.
@@ -226,13 +318,9 @@ async fn req_hrndrv_017_a_fork_of_a_lost_conversation_fails() {
     let session = agent.open(bench.opening()).await.unwrap();
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
     let pid = std::fs::read_to_string(bench.package("plain").join("pid")).unwrap();
-    // SAFETY: a plain system call, of a process of this test.
-    assert_eq!(
-        unsafe { libc::kill(pid.parse().unwrap(), libc::SIGKILL) },
-        0
-    );
-    let process = Path::new("/proc").join(pid);
-    waited("end of the driver", || !process.exists()).await;
+    let pid = Pid::from_raw(pid.parse().unwrap());
+    kill(pid, Signal::SIGKILL).unwrap();
+    waited("end of the driver", || kill(pid, None).is_err()).await;
     let forks = Opening {
         fork_of: Some(session.clone()),
         ..bench.opening()

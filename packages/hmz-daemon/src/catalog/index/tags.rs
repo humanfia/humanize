@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog::git;
 use crate::catalog::placing::Turn;
+use crate::places::atomic_write;
 
 /// What one repository was found to be.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -143,14 +144,8 @@ pub fn renews(at: &Path) {
 
 fn writes(at: &Path, kept: &Kept) {
     let text = serde_json::to_vec_pretty(kept).expect("text and lists of it");
-    let aside = at.with_extension(uuid::Uuid::new_v4().simple().to_string());
-    // One of a directory of somebody's own has none here until something is kept.
-    let put = fs::create_dir_all(at.parent().unwrap_or(at))
-        .and_then(|()| fs::write(&aside, &text))
-        .and_then(|()| fs::rename(&aside, at));
-    if put.is_err() {
-        let _ = fs::remove_file(&aside);
-    }
+    // Its user's alone: the URL of a repository may say how to sign in.
+    let _ = atomic_write(at, &text, 0o600);
 }
 
 fn read(at: &Path) -> Kept {

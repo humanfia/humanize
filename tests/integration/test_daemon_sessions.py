@@ -22,20 +22,23 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.sdk._internal import where
+from hmz.sdk._internal.places import data
 from hmz.sdk._internal.reach import SocketPipe, dial
 from hmz.sdk._internal.reach.local import running, start
 from hmz.sdk._internal.rpc import PROTOCOL, Closed, Code, Peer, RpcError, hello
 from hmz.sdk._internal.trust import psk
-from hmz.sdk._internal.trust.secrets import Secret, Secrets
+from hmz.sdk._internal.trust.secrets import Secret
 from tests.support import doubles_ssh
 from tests.support.doubles_daemon import (
     WAITS,
     hosting,
     login_shell,
     project,
+    secret,
     until,
     written,
 )
+from tests.support.homes import ON_CI
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
@@ -248,6 +251,34 @@ def test_a_session_says_hello_first_and_is_local_on_the_socket(
     peer.close()
 
 
+@pytest.mark.skipif(not ON_CI, reason="only a runner lends its root to a test")
+def test_a_connection_from_another_user_is_closed_unanswered(workspace: Path) -> None:
+    del workspace
+    start()
+    at = str(where.at() / where.SOCKET)
+    # Neither says a word: this user's is waited on for its hello, and the other's is closed.
+    connects = (
+        "import socket, sys\n"
+        "one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
+        "one.settimeout(float(sys.argv[2]))\n"
+        "one.connect(sys.argv[1])\n"
+        "try:\n"
+        "    print(one.recv(1))\n"
+        "except TimeoutError:\n"
+        "    print('waited on')\n"
+    )
+    said = [
+        subprocess.run(
+            [*by, sys.executable, "-I", "-c", connects, at, patience],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for by, patience in (([], "1"), (["sudo", "-n"], "20"))
+    ]
+    assert said == ["waited on\n", "b''\n"]
+
+
 def test_a_newer_client_is_refused_with_the_daemons_protocol(workspace: Path) -> None:
     start()
     peer = Peer(dial("unix:"))
@@ -351,22 +382,22 @@ def test_standalone_tcp_connector_survives_daemon_restart(
     workspace: Path,
 ) -> None:
     port = free()
-    made = Secrets().generate("laptop")
+    made = secret(data())
     with tcp_connector(port) as conn:
         assert until(lambda: opens(port))
         # First daemon comes up and serves a client over the connector.
         with served(workspace.parent):
-            first = secured(port, made.text)
+            first = secured(port, made)
             assert first.call("rpc.discover")["info"]["version"] == PROTOCOL
             first.peer.close()
         # While no daemon runs, connector stays alive and closes incoming clients cleanly.
         assert conn.poll() is None
         with pytest.raises(Closed):
-            secured(port, made.text)
+            secured(port, made)
         assert conn.poll() is None
         # Second daemon comes up: connector forwards to it without restarting.
         with served(workspace.parent):
-            second = secured(port, made.text)
+            second = secured(port, made)
             assert second.call("rpc.discover")["info"]["version"] == PROTOCOL
             second.peer.close()
 
@@ -470,7 +501,7 @@ def test_a_daemon_started_on_demand_listens_on_no_network(workspace: Path) -> No
     del workspace
     port = free()
     listens(f"tcp://127.0.0.1:{port}")
-    Secrets().generate("laptop")
+    secret(data())
     start()
     local().call("secrets.generate", name="phone")
     assert not until(lambda: opens(port), seconds=3)

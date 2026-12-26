@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 
-use super::bench::{Bench, Wire, agent};
+use super::bench::{Bench, Wire, agent, runs_out};
 use super::calls::begins;
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::session::lock;
@@ -64,7 +64,7 @@ async fn a_graceful_deadline_is_told_after_the_answer_it_waited_for() {
             while agents.asked().len() <= round {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
-            clock.passes(Duration::from_secs(61));
+            runs_out(&clock, 60).await;
             let word = json!({
                 "agent": agent, "session": session, "prompt": "enough", "queued": false,
             });
@@ -151,7 +151,7 @@ async fn a_long_answer_is_read_before_its_deadline_cancels_the_call() {
                 while agents.asked().len() <= round {
                     tokio::time::sleep(Duration::from_millis(1)).await;
                 }
-                clock.passes(Duration::from_secs(61));
+                runs_out(&clock, 60).await;
                 wire.call("agent.steer", word).await.unwrap();
             };
             let read = tokio::select! {
@@ -165,6 +165,35 @@ async fn a_long_answer_is_read_before_its_deadline_cancels_the_call() {
             expired.notified().await;
             wire.ends(&sub, false).await?;
         }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
+/// REQ-FLOW-029: a duration is of the time that has passed, whatever the time of day is set to:
+/// over a machine that slept, a clock put right, and the end of summer time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_duration_passes_by_no_time_of_day() {
+    let bench = Bench::new(json!({}));
+    let spec = bench.launch.spec.clone();
+    let clock = bench.clock.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let within = json!({"budget": {"duration": 7200.0}});
+        let sub = wire
+            .call("call.begin", begins(&top, json!({}), within))
+            .await?;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        for wall in [365 * 86400, 0, 3600] {
+            clock.sets(std::time::UNIX_EPOCH + Duration::from_secs(wall));
+            clock.passes(Duration::from_secs(2000));
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert!(wire.taken("call.expire").is_empty(), "{wall}");
+        }
+        clock.passes(Duration::from_secs(1200));
+        let said = wire.takes("call.expire").await;
+        assert_eq!(said["call"], sub["call"]);
+        wire.ends(&sub, false).await?;
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();

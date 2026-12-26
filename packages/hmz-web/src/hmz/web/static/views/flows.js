@@ -18,7 +18,7 @@ import { stays } from '../app.js'
 import { confirming } from '../confirm.js'
 import { acting, empty, fill, h, icon, iconButton, permitted, problem } from '../dom.js'
 import { t } from '../i18n.js'
-import { entryOf, flowOf, harnessName, verseName, versionName } from '../names.js'
+import { entryOf, flowOf, harnessName, naming, verseName, versionName } from '../names.js'
 import { bar, picks, tabbed } from '../shell.js'
 import { copy, menuOn, toast } from '../ui.js'
 
@@ -274,7 +274,7 @@ export function mount(root, { query }) {
         h('dt', {}, t('resumable')),
         h('dd', {}, flow.resumable ? t('yes') : t('no')),
         h('dt', {}, t('agents')),
-        h('dd', {}, flow.agents.length ? flow.agents.map((role) => h('div', {}, h('b', {}, role.name), role.auto ? h('span', { class: 'dim' }, t(' (a person, answering here)')) : null, role.harness ? [' ', h('span', { class: 'chip', title: role.harness }, harnessName(role.harness))] : null, role.auto ? null : h('div', { class: 'dim' }, permitted(role.permission)))) : '—'),
+        h('dd', {}, flow.agents.length ? flow.agents.map((role) => h('div', {}, h('b', {}, role.name), role.auto ? h('span', { class: 'dim' }, t(' (a person, answering here)')) : null, role.harness ? [' ', naming(h('span', { class: 'chip', title: role.harness }), (el) => fill(el, harnessName(role.harness)))] : null, role.auto ? null : h('div', { class: 'dim' }, permitted(role.permission)))) : '—'),
         h('dt', {}, t('environments')),
         h('dd', {}, flow.envs.length ? flow.envs.map((role) => h('div', {}, h('b', {}, role.name), role.auto ? h('span', { class: 'dim' }, t(' (the folder the epic runs in)')) : null, !role.auto && role.driver ? [' ', h('span', { class: 'chip', title: role.driver }, role.driver)] : null)) : '—'),
         h('dt', {}, t('params')),

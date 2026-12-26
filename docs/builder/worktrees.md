@@ -204,4 +204,4 @@ Put what the flow does with the directories in a function that takes the environ
 - Worktrees are not cleaned up automatically, so deriving one per round leaves one per round on disk. Pass a fixed `dir` and remove it yourself, or use a temporary clone.
 - In a container that Humanize starts for the environment, derived directories live inside the container and are removed with it.
 - Type code that only snapshots and rewinds against `RewindableEnvMixin`, the interface `GitEnvMixin` implements, while still declaring `GitEnvMixin` on the role.
-- To use a plain subdirectory under the workdir without a mixin, call `derive_subdir` as shown in [Environment roles](environments.md).
+- To use a plain subdirectory under the workdir, with `SubdirEnvMixin` alone, call `derive_subdir` as shown in [Environment roles](environments.md).

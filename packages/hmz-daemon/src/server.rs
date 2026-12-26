@@ -150,8 +150,9 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     Ok(status)
 }
 
-/// Takes the one daemon of this machine, refused at once where another serves. One that is there
-/// and does not is waited for, as whoever had this one started has nobody else to ask. The lock of
+/// Takes the one daemon of this machine, refused at once where another serves and its record says
+/// so. One that is there and does not yet, or no longer, is waited for, as whoever had this one
+/// started has nobody else to ask, and finds that one by its record. The lock of
 /// one that has gone is held by what it was starting, until that is exec'd: waited for a while
 /// from when somebody last said it was theirs.
 async fn alone(places: &Places) -> anyhow::Result<FileLock> {
@@ -169,9 +170,10 @@ async fn alone(places: &Places) -> anyhow::Result<FileLock> {
             false => recorded(places).filter(|pid| is_there(*pid)),
         };
         let is_over = match pid {
-            Some(_) => {
+            Some(one) => {
                 owned = Instant::now();
-                since.elapsed() > GOING || is_served(places).await
+                let serves = recorded(places) == Some(one) && is_served(places).await;
+                serves || since.elapsed() > GOING
             }
             None => owned.elapsed() > LEFT,
         };

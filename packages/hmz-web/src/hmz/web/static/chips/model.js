@@ -14,7 +14,7 @@ import { hash } from '../api.js'
 import { chipNamed } from '../desk.js'
 import { fill, h, icon } from '../dom.js'
 import { t } from '../i18n.js'
-import { effortName, harnessName, modelName } from '../names.js'
+import { effortName, harnessName, modelName, naming } from '../names.js'
 import { agentChoice, anyCli, harnessed, offeredTo, readFor, virtualNous } from '../pickers.js'
 import { choice, menu, section } from '../shell.js'
 import { agentLabel, modelsNamed, nousSaid, parted, spelled } from './agent.js'
@@ -106,10 +106,13 @@ function found(rows, hmz) {
  */
 export function nousSaidChip(spec, why) {
   const made = chip('nous-said')
-  say(made, spec, spec)
   made.button.disabled = true
-  made.button.removeAttribute('title')
   made.button.dataset.tip = why
+  naming(made.button, () => {
+    say(made, spec, spec)
+    // Pointed at, it says why instead of how the nous is spelled.
+    made.button.removeAttribute('title')
+  })
   return { node: h('span', { class: 'model-pick' }, made.button) }
 }
 
@@ -420,6 +423,7 @@ export function modelFact({ of, fresh, set = null, failed = () => {}, sure = () 
     },
     { align: 'end', up: true, label: t('Nous') },
   )
+  naming(button, () => say(made, now()))
   again()
   return { node, again }
 }

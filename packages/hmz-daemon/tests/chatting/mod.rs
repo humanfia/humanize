@@ -1,6 +1,8 @@
 //! A home whose harness keeps its conversations, and chats followed over the daemon's socket.
 #![allow(dead_code)]
 
+pub mod aichan;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -32,6 +34,7 @@ impl Home {
         std::fs::create_dir(&package).unwrap();
         for (from, to) in [
             (double("harness").join("harness_driver.py"), "base.py"),
+            (double("harness").join("host.py"), "host.py"),
             (
                 double("talker").join("harness_driver.py"),
                 "harness_driver.py",
@@ -51,7 +54,7 @@ impl Home {
     pub fn installs(&self, id: &str, changed: impl Fn(String) -> String) {
         let package = self.env.tmp.path().join(id);
         std::fs::create_dir(&package).unwrap();
-        for one in ["base.py", "harness_driver.py"] {
+        for one in ["base.py", "harness_driver.py", "host.py"] {
             let from = self.env.tmp.path().join("talker").join(one);
             std::fs::copy(from, package.join(one)).unwrap();
         }

@@ -4,7 +4,7 @@
 //! that would otherwise go, and what is new since the last look is a notice. What stood at the
 //! first look is where it starts from.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use crate::api::{DaemonApp, Part};
-use crate::hosts::Key;
+use crate::hosts::{Key, exists};
 use crate::lifecycle::logs;
 use crate::seam::reach::{Clock, SystemClock};
 use crate::session::lock;
@@ -45,7 +45,8 @@ struct State {
     kept: VecDeque<Value>,
     /// The id of the newest ever kept, by this daemon or one before it, or 0 for none.
     last: i64,
-    /// How each host last stood, where it said. None before the first look.
+    /// How each host last stood, where it said, as far as [`noticed`] asks: one that has gone is
+    /// forgotten, or this would grow with every chat there ever was. None before the first look.
     stood: Option<HashMap<Key, Value>>,
 }
 
@@ -93,6 +94,7 @@ impl Notices {
         let began = self.began;
         let mut stood = state.stood.take().unwrap_or_default();
         let mut made = Vec::new();
+        let here: HashSet<Key> = statuses.iter().map(|one| one.0.clone()).collect();
         for (key, status) in statuses {
             // One that would not answer has no state: it is unknown, rather than idle.
             let said = ["pending", "ended"]
@@ -116,8 +118,10 @@ impl Notices {
                 None => &Value::Null,
             };
             noticed(&key, was, &status, (began, now.as_secs_f64()), &mut made);
-            stood.insert(key, status);
+            stood.insert(key, kept(&status));
         }
+        // One whose link is down dials again for as long as it runs, and is no news then.
+        stood.retain(|key, one| here.contains(key) || is_there(one));
         state.stood = Some(stood);
         for one in &mut made {
             state.last = (state.last + 1).max(now.as_millis() as i64);
@@ -191,6 +195,19 @@ fn reaches(at: &Path, id: i64) -> io::Result<()> {
     file.write_all(said.as_bytes())?;
     file.set_len(said.len() as u64)?;
     file.sync_data()
+}
+
+/// What of how a host stood the next look at it is held against.
+fn kept(status: &Value) -> Value {
+    let asked = ["pid", "started", "pending", "turn", "usage", "ended"];
+    let said = asked.map(|one| (one.to_owned(), status[one].clone()));
+    Value::Object(said.into_iter().collect())
+}
+
+/// Whether the process of a host runs, by how it stood.
+fn is_there(stood: &Value) -> bool {
+    let pid = stood["pid"].as_i64().and_then(|pid| pid.try_into().ok());
+    pid.is_some_and(|pid: i32| pid > 0 && exists(pid))
 }
 
 /// How a host left running stood before the watching began, by how it stands: its

@@ -344,17 +344,27 @@ See [Migrating from an earlier release](files.md#moving-from-hmz).
 
 ## hmz update
 
-Update this installation to the newest PyPI release using its original installer (`uv tool`, `pipx`, or `pip`). Takes no arguments.
+Update this installation to the newest PyPI release using its original installer (`uv tool`, `pipx`, or `pip`).
 
 ```text
-hmz update
+hmz update [--json]
 ```
 
 | Result | Output | Exit |
 | --- | --- | --- |
 | Already current | `hmz <version> is the newest release` | `0` |
 | Updated | `Updated hmz to <new>` | `0` |
-| Run from source, installed from a URL, installer missing or failed, daemon not reached | A line starting `hmz update: ` on stderr. | `1` |
+| Run from source, installed from a URL, installer missing or failed, files missing afterwards | A line starting `hmz update: ` on stderr. | `1` |
+| Daemon not reached | A line starting `hmz update: ` on stderr. | `3` |
+
+With `--json`, an update and an install already current are each one object:
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `previous` | string | The release that ran the command. |
+| `current` | string | The release installed now: `previous` where nothing changed. |
+| `updated` | boolean | Whether a newer release was installed. |
+| `installer` | string | What installs `hmz` here: `uv tool`, `pipx`, `pip` or `uv pip`. |
 
 The newest release is the one this machine's daemon has learned, which it starts where none runs: the daemon asks PyPI, or the URL or file the setting [`releases`](settings.md) names, at most once a day, and before it answers where it never learned one. If that setting is `false` or empty, the daemon knows of no newer release and the command changes nothing.
 
@@ -5152,7 +5162,7 @@ One line; with `--force`, how many sessions were closed.
 
 ### hmz run quit
 
-Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz run stop` stops the epic and keeps the host.
+Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz run stop` stops the epic, and the host stays only while a frontend is attached to it.
 
 ```text
 hmz run quit [options]
@@ -6369,7 +6379,7 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--report` | `fence` | `FD` | With `--relay`, a pipe the relay writes why it starts nothing to, for the wrapper outside to say, closed before the program starts. Not with `--policy`. |
 | `--inward` | `fence` | `FD` | With `--relay`, a socket the wrapper outside hands the relay each connection to a port the program listens on over, naming the port; the relay passes it on to that port inside the network namespace. Kept from the program. Not with `--policy`. |
 | `--ready` | `fence` | `FD` | With `--relay`, a pipe the relay writes one byte to once it is set up inside the fence, just before it starts the program: for the wrapper outside, the fence is up. Closed before the program starts. Not with `--policy`. |
-| `--seat` | `fence` | `FD` | With `--relay`, a pipe the wrapper outside hands the program's environment and working directory over on, `bwrap` itself starting from `/` with no environment; the relay starts the program with them, in that directory as bubblewrap would have gone to it. Kept from the program. Not with `--policy`. |
+| `--seat` | `fence` | `FD` | A pipe the program's environment and working directory are handed over on. With `--relay`, by the wrapper outside, `bwrap` itself starting from `/` with no environment; the relay starts the program with them, in that directory as bubblewrap would have gone to it. With `--policy`, by the node that starts a flow's worker: what puts the fence up takes only the `PATH` for itself, and finds what the fence keeps out by its own environment and the worker's. Kept from the program. |
 | `--fenced-fd` | `fence` | `FD` | With `--policy`, a descriptor to say what put the fence up on, as one line, once the fence is up: `landlock`, `bwrap` or `seatbelt` (on a Mac, once `sandbox-exec` has started), or `open` where the fence holds nothing; nothing where no fence could be put up. Closed then, and never the program's. Not with `--relay`. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |

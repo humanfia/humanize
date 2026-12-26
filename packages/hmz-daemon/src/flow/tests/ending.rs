@@ -281,7 +281,7 @@ async fn one_stopped_while_its_worker_starts_is_recorded_as_stopped() {
                 .any(|one| one["event"] == "ended")
         };
         assert!(!is_over(), "its worker is still there");
-        bench.passes(21).await;
+        bench.runs_out(20).await;
         let ran = tokio::time::timeout(Duration::from_secs(20), ran).await;
         assert_eq!(ran.unwrap().unwrap().unwrap(), Outcome::Stopped);
         assert_eq!(said(&kept, "ended")["how"], "stopped");
@@ -316,6 +316,7 @@ async fn a_worker_that_does_not_go_is_killed() {
     let take = json!({"protocol": "1", "wait": 1});
     line.asks("1", "worker.take", take).await.unwrap();
     running.force();
+    bench.is_waited(20).await;
     for _ in 0..19 {
         bench.passes(1).await;
     }
@@ -419,6 +420,7 @@ async fn an_environment_that_does_not_close_is_not_waited_for_without_end() {
     let up = || bench.envs.log().contains(&"opened stuck-0".to_owned());
     until("it is up", up).await;
     running.stop();
+    bench.is_waited(30).await;
     bench.passes(29).await;
     assert!(!ran.is_finished());
     bench.passes(2).await;

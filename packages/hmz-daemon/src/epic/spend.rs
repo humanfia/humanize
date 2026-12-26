@@ -197,22 +197,33 @@ impl Tally {
     }
 }
 
-/// The day a moment written in ISO 8601 is of, where it is said.
+/// The UTC day a moment written in ISO 8601 is of, where it is said: one that names no offset is
+/// UTC's.
 fn day(said: &str) -> Option<Date> {
     static WRITTEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         let written = concat!(
             r"^(\d{4})-(\d\d)-(\d\d)",
-            r"(?:.([01]\d|2[0-3])(?::[0-5]\d(?::[0-5]\d(?:[.,]\d+)?)?)?",
-            r"(?:Z|[+-]([01]\d|2[0-3])(?::?[0-5]\d(?::?[0-5]\d(?:\.\d+)?)?)?)?)?$",
+            r"(?:.([01]\d|2[0-3])(?::([0-5]\d)(?::([0-5]\d)(?:[.,]\d+)?)?)?",
+            r"(?:Z|([+-])([01]\d|2[0-3])(?::?([0-5]\d)(?::?([0-5]\d)(?:\.\d+)?)?)?)?)?$",
         );
         regex::Regex::new(written).expect("a pattern")
     });
     let found = WRITTEN.captures(said)?;
     let month = Month::try_from(found[2].parse::<u8>().ok()?).ok()?;
     let (year, day) = (found[1].parse().ok()?, found[3].parse().ok()?);
-    Date::from_calendar_date(year, month, day)
-        .ok()
-        .filter(|_| year > 0)
+    let there = Date::from_calendar_date(year, month, day).ok();
+    let there = there.filter(|_| year > 0)?;
+    let part = |at: usize| -> i64 {
+        let one = found.get(at);
+        one.map_or(0, |one| one.as_str().parse().unwrap_or(0))
+    };
+    let seconds = |from: usize| part(from) * 3600 + part(from + 1) * 60 + part(from + 2);
+    let ahead = match found.get(7).map(|one| one.as_str()) {
+        Some("-") => -seconds(8),
+        _ => seconds(8),
+    };
+    let days = (seconds(4) - ahead).div_euclid(86_400);
+    there.checked_add(Duration::days(days))
 }
 
 /// What the runs of the last few `days` spent, today among them: `days`, the oldest first,
@@ -272,4 +283,72 @@ fn tally<K: PartialEq>(all: &mut Vec<(K, Tally)>, key: K) -> &mut Tally {
 /// Whether a member of a record says something.
 pub(super) fn says(said: &Map<String, Value>, name: &str) -> bool {
     said.get(name).is_some_and(truthy)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::format_description::well_known::Rfc3339;
+
+    fn ran(began: &str, flow: &str, spent: &Value) -> Had {
+        Had {
+            at: "/nowhere/epic".into(),
+            began: began.to_owned(),
+            flow: flow.to_owned(),
+            how: "done".into(),
+            spent: spent.as_object().cloned(),
+            ..Had::default()
+        }
+    }
+
+    fn at(said: &str) -> OffsetDateTime {
+        OffsetDateTime::parse(said, &Rfc3339).unwrap()
+    }
+
+    /// Each run on the day it was begun on, over midnights that end a month, a year and a leap
+    /// day, as the Python daemon says it, from its own `tests/tables/usage.py`.
+    #[test]
+    fn what_was_spent_is_said_of_its_day() {
+        let table: Value =
+            serde_json::from_str(include_str!("../../tests/tables/usage.json")).unwrap();
+        for row in table.as_array().unwrap() {
+            let text = |one: &Value| one.as_str().unwrap().to_owned();
+            let runs = row["runs"].as_array().unwrap().iter();
+            let runs =
+                runs.map(|one| ran(&text(&one["began"]), &text(&one["flow"]), &one["spent"]));
+            let runs: Vec<_> = runs.collect();
+            let days = row["days"].as_u64().unwrap() as u32;
+
+            let said = spending(&runs, days, at(&text(&row["now"])));
+
+            let of = format!("{} back from {}", row["days"], row["now"]);
+            let days = said["days"].as_array().unwrap();
+            assert_eq!(days[0]["day"], row["first"], "{of}");
+            assert_eq!(json!(days.len()), row["count"], "{of}");
+            let spent_on = days.iter().filter(|one| one["runs"] != 0);
+            assert_eq!(json!(spent_on.collect::<Vec<_>>()), row["spent_on"], "{of}");
+            assert_eq!(said["whole"], row["whole"], "{of}");
+            assert_eq!(said["ended"], row["ended"], "{of}");
+        }
+    }
+
+    /// `runs.usage` says it per UTC day: one begun elsewhere by the time there, as a record of
+    /// another program may say it, is of the day it then was in UTC.
+    #[test]
+    fn a_run_is_of_the_utc_day_it_was_begun_on() {
+        for (began, day) in [
+            ("2027-12-31T23:30:00-05:00", "2028-01-01"),
+            ("2028-01-02T05:00:00+09:30", "2028-01-01"),
+            ("2028-01-01T00:00:00+00:00", "2028-01-01"),
+            ("2028-03-01T00:59:59.999+01:00", "2028-02-29"),
+            ("2028-02-28T19:00-0500", "2028-02-29"),
+            ("2028-02-29", "2028-02-29"),
+        ] {
+            let runs = [ran(began, "f", &json!({"cost": 1.0}))];
+            let said = spending(&runs, 1, at(&format!("{day}T12:00:00Z")));
+            assert_eq!(said["days"][0]["day"], day, "{began}");
+            assert_eq!(said["whole"]["runs"], 1, "{began}");
+            assert_eq!(said["days"].as_array().unwrap().len(), 1, "{began}");
+        }
+    }
 }

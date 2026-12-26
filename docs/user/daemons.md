@@ -20,7 +20,7 @@ Every machine running Humanize has its own [daemon](daemon.md). Add another mach
 
 Over SSH and WSL, Humanize starts the remote daemon itself and needs no secret: whoever can log in there can already run `hmz`. TCP and P2P carry TLS 1.3 keyed by a secret you make on the other machine and type into this one.
 
-Over SSH, if the remote machine has no `hmz`, a dialog asks `hmz is not installed on <name>. Install it?`: click **Install** to install it, or **Not now** to leave the machine `failed` until you click **Connect** again. After you click **Install** for a machine, Humanize does not ask about it again until you reload the page or change the machine's routes. If the remote `hmz` is a different version, Humanize replaces it without asking, but never while its daemon has running epics. It never asks for a password.
+Over SSH, if the remote machine has no `hmz`, a dialog asks `hmz is not installed on <name>. Install it?`: click **Install** to install it, or **Not now** to leave the machine `failed` until you click **Connect** again. After you click **Install** for a machine, Humanize does not ask about it again until you reload the page or change the machine's routes. If the remote `hmz` is a different version, Humanize replaces it without asking, but never while its daemon has running epics. `hmz doctor -t NAME` replaces nothing, and says which version is there. Humanize never asks for a password.
 
 ## Make a secret
 
@@ -147,7 +147,7 @@ Run `/settings daemons`.
 
 | Action | What it does |
 | --- | --- |
-| `New daemon` | Opens a form with a `Name` and a `Mode`: `SSH config` (a host from your ssh config), `Custom` (host, user, port, identity file, proxy jump, options), or `Routes` (comma-separated routes in order, and a `Secret` for a `tcp` or `p2p` route, shown as bullets). |
+| `New daemon` | Opens a form with a `Name` and a `Mode`: `SSH Config` (a host from your ssh config), `Custom` (host, user, port, identity file, proxy jump, options), or `Routes` (comma-separated routes in order, and a `Secret` for a `tcp` or `p2p` route, shown as bullets). |
 | `Import…` | Adds hosts from your ssh config, with one toggle per host. |
 | `Batch apply…` | Copies this machine's `general`, `nous`, `runtimes`, and `backup` settings to the selected machines. |
 

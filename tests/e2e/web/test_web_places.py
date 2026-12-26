@@ -134,6 +134,9 @@ def test_the_sidebar_is_a_folder_of_epics_per_workspace(
                 [re.compile("second task")]
             )
             second.get_by_role("button", name="New chat or epic in other").click()
+            page.get_by_role("menu", name="New").get_by_role(
+                "menuitem", name="New chat"
+            ).click()
             expect(page.locator(_FOLDER["/new/chat"]).locator("b")).to_have_text(
                 "other"
             )
@@ -255,6 +258,9 @@ def test_a_folder_that_is_gone_is_never_opened_on_and_says_so_where_it_is_named(
             go(page, f"/new/chat?workspace={other}")
             chip = page.locator(_FOLDER["/new/chat"])
             expect(chip.locator("b")).to_have_text("other")
+            expect(
+                page.locator("[data-role=assistant] [data-hmz=pick-model]")
+            ).to_have_attribute("data-value", "claude-haiku-4-5")
             page.locator("[data-hmz=composer-text]").fill("anything")
             shutil.rmtree(other)
             page.locator("[data-hmz=composer-text]").press("Enter")

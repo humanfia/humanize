@@ -5,6 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,17 +14,21 @@ use std::time::{Duration, SystemTime};
 use walkdir::WalkDir;
 
 use super::digest::blake2b;
-use super::manifest::reason;
-use super::names::{plain, quoted};
-use super::placing::{Holding, Turn, put};
-use super::program::{run, told};
+use super::names::plain;
+use super::placing::{Holding, Turn, keeps_private, put, unmoved};
+use super::program::{run, told, wanted};
 use super::source::{host_of, protects_skills, unprotected};
 use crate::epic::whole;
+use crate::lifecycle::apart;
 
 /// How long one command is given. A repository of text files takes seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
 /// How long one is given that has a checkout made, for which a repository is cloned with all it was.
 const CHECKING_OUT: Duration = Duration::from_secs(120);
+
+/// How old a lock is that is left over, whatever says that a git is at work: each that is started
+/// here is ended long before, and one of its user's own holds none for as long.
+const OVER: Duration = Duration::from_secs(3600);
 
 /// What a repository is fetched over, also where its host sends git on to elsewhere.
 const ROADS: &str = "https:ssh:file";
@@ -31,8 +36,10 @@ const ROADS: &str = "https:ssh:file";
 /// What a git at work in a repository that was fetched is told first. Where the user's settings have
 /// it look for hooks among a repository's own files, whoever may push there would run what they
 /// like here; and it leaves none to watch the files. It keeps the log that [`is_untouched`] reads,
-/// also where the user's settings have git keep none.
-const OWN: [&str; 6] = [
+/// also where the user's settings have git keep none. And one that only asks, as each listing does,
+/// takes no lock that a fetch meanwhile would fail on.
+const OWN: [&str; 7] = [
+    "--no-optional-locks",
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -105,6 +112,7 @@ enum By<'a> {
 impl By<'_> {
     fn git(self) -> Command {
         let mut command = Command::new("git");
+        apart(&mut command);
         let mut names = TOLD.to_vec();
         match self {
             Self::User => names.extend(GITHUB.iter().chain(&ANSWERS)),
@@ -187,7 +195,7 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
         .env("GIT_ALLOW_PROTOCOL", ROADS);
     let ran = run(command, patience).map_err(|why| match why.kind() {
         ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
-        _ => format!("git could not be run: {}", reason(&why)),
+        _ => whole(&why, Path::new("git")),
     })?;
     match ran.well {
         None => Err(format!(
@@ -214,6 +222,12 @@ fn sent_on(said: &str) -> Option<String> {
 /// Whether what went wrong stays so until the user's git is configured otherwise.
 pub fn is_sent_on(why: &str) -> bool {
     why.contains(SENT_ON)
+}
+
+/// Whether what went wrong is for the user to see to: that, a file of theirs in the way, or a lock
+/// that a git holds or left.
+pub fn is_theirs(why: &str) -> bool {
+    is_sent_on(why) || why.starts_with(IN_THE_WAY) || why.contains(".lock': File exists")
 }
 
 /// Why a repository cannot be fetched as the user's git is configured, before it is tried.
@@ -269,10 +283,10 @@ pub fn is_edited(clone: &Path) -> bool {
 /// How the log of a clone says that [`refresh`] took it to what was fetched.
 const TAKEN: &str = "reset: moving to FETCH_HEAD";
 
-/// Whether a clone is known to be as it was fetched: with nothing written into it, and at the
-/// commit it was last taken to, by whatever way it came back there.
+/// Whether a clone is known to be as it was fetched: with nothing written into it or added there,
+/// but for what its repository ignores or a reset that was cut short, and at the commit it was last
+/// taken to, by whatever way it came back there.
 pub fn is_untouched(clone: &Path) -> bool {
-    let said = ["status", "--porcelain", "--untracked-files=no"];
     // Not with what gpg says of each, which the user's settings may ask for.
     let log = ["log", "--walk-reflogs", "--no-show-signature"];
     let log = [&log[..], &["--format=%H %gs"]].concat();
@@ -286,8 +300,93 @@ pub fn is_untouched(clone: &Path) -> bool {
             .is_some_and(|(commit, _)| commit == stands)
     };
     is_clone(clone)
-        && git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty())
         && git(&at(clone, &log)).is_ok_and(stands_so)
+        && (is_clean(clone) || is_cut_short(clone))
+}
+
+/// Whether taking a clone to what was fetched was cut short, and nobody wrote into it since: git
+/// writes the files first, then its index, and then where the clone stands. Each file is as it was
+/// or as it was fetched, and what is neither is taken for somebody's.
+fn is_cut_short(clone: &Path) -> bool {
+    cut_short(clone).is_ok_and(|is_so| is_so)
+}
+
+fn cut_short(clone: &Path) -> Result<bool, String> {
+    let asks = |all: &[&str]| git(&at(clone, all));
+    let is_index_of =
+        |of: &str| asks(&["diff", "--cached", "--name-only", of]).map(|said| said.is_empty());
+    if !is_index_of("HEAD")? && !is_index_of("FETCH_HEAD")? {
+        return Ok(false);
+    }
+    let said = asks(&["ls-tree", "-r", "-z", "FETCH_HEAD"])?;
+    let entries = said
+        .split_terminator('\0')
+        .filter_map(|line| line.split_once('\t'));
+    let theirs: BTreeMap<&str, &str> = entries.map(|(what, name)| (name, what)).collect();
+    let how = [
+        "status",
+        "--porcelain",
+        "-z",
+        "--no-renames",
+        "--ignored",
+        "--untracked-files=all",
+    ];
+    let said = asks(&how)?;
+    let (mut written, mut is_so) = (Vec::new(), false);
+    for line in said.split_terminator('\0') {
+        let (Some(how), Some(name)) = (line.get(1..2), line.get(3..)) else {
+            return Ok(false);
+        };
+        is_so |= how != "!";
+        match how {
+            " " => {}
+            "D" if !theirs.contains_key(name) => {}
+            "!" if !meets(&theirs, name) => {}
+            "M" | "T" | "?" | "!" if theirs.contains_key(name) => written.push(name),
+            _ => return Ok(false),
+        }
+    }
+    if !is_so || written.is_empty() {
+        return Ok(is_so);
+    }
+    let is_file = |name: &&str| {
+        let found = clone.join(name).symlink_metadata();
+        found
+            .ok()
+            .filter(fs::Metadata::is_file)
+            .map(|found| found.permissions().mode() & 0o100 != 0)
+    };
+    let asked = [&["hash-object", "--"], &written[..]].concat();
+    let said = asks(&asked)?;
+    let is_theirs = |(name, held): (&&str, &str)| {
+        let mode = match is_file(name) {
+            Some(true) => "100755",
+            Some(false) => "100644",
+            None => return false,
+        };
+        theirs[name] == format!("{mode} blob {held}")
+    };
+    Ok(said.lines().count() == written.len() && written.iter().zip(said.lines()).all(is_theirs))
+}
+
+/// Whether a file would be written over, or something put in its place or above it, by one of these.
+fn meets<T>(theirs: &BTreeMap<&str, T>, name: &str) -> bool {
+    let name = name.trim_end_matches('/');
+    let above = name.match_indices('/').map(|(end, _)| &name[..end]);
+    let within = format!("{name}/");
+    let first = theirs.range(within.as_str()..).next();
+    theirs.contains_key(name)
+        || above.into_iter().any(|above| theirs.contains_key(above))
+        || first.is_some_and(|(first, _)| first.starts_with(&within))
+}
+
+/// Makes an end of taking a clone to what was fetched, where that was cut short: once another is
+/// fetched, nothing tells it from an edit.
+fn finishes(clone: &Path) -> Result<(), String> {
+    match is_cut_short(clone) {
+        true => takes(By::User, clone),
+        false => Ok(()),
+    }
 }
 
 /// Whether a clone without a log of where it stood, as an earlier release left one where the user's
@@ -326,13 +425,72 @@ fn is_at_fetched(clone: &Path) -> bool {
 
 /// Takes what a repository says now into a clone of it, whatever is in that.
 pub fn refresh(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    unlocks(clone, OVER);
+    finishes(clone)?;
     refreshed(By::User, clone, url, to)
 }
 
+/// Why a clone is not taken on where nobody asked for it: something may have been added, changed or
+/// committed there.
+pub const EDITED: &str = "somebody may have been at work in it";
+
+/// As [`refresh`], where nobody asked for it: nothing that somebody has there is written over, nor
+/// what they write or commit while it is fetched. Where git cannot tell, somebody has.
+pub fn refresh_unasked(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    let stays = |is_so: bool| match is_so {
+        true => Ok(()),
+        // What git was not let say, as nobody wants it any more, is no edit.
+        false => wanted().and(Err(EDITED.to_owned())),
+    };
+    stays(is_untouched(clone))?;
+    unlocks(clone, OVER);
+    finishes(clone)?;
+    let stands = standing(clone);
+    fetches(By::User, clone, url, to)?;
+    let in_the_way = in_the_way(clone);
+    stays(is_clean(clone) && !stands.is_empty() && standing(clone) == stands)?;
+    if let Some(one) = in_the_way? {
+        return Err(format!("{IN_THE_WAY}{}", clone.join(one).display()));
+    }
+    takes(By::User, clone)
+}
+
+/// Whether nothing in a clone is other than what is committed there, or added to it.
+fn is_clean(clone: &Path) -> bool {
+    let said = ["status", "--porcelain", "--untracked-files=all"];
+    git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty())
+}
+
+/// How it is said that somebody's own file is where one that was fetched goes.
+const IN_THE_WAY: &str = "there is a file of your own at ";
+
+/// The first file in a clone that is none of its repository's, and that what was fetched would
+/// write over or take the place of.
+fn in_the_way(clone: &Path) -> Result<Option<String>, String> {
+    let said = ["ls-tree", "-r", "-z", "--name-only", "FETCH_HEAD"];
+    let theirs = git(&at(clone, &said))?;
+    let theirs = theirs.split_terminator('\0').map(|name| (name, ()));
+    let theirs = theirs.collect();
+    // Also those that are ignored, which git writes over without a word.
+    let own = git(&at(clone, &["ls-files", "--others", "-z"]))?;
+    let mut own = own.split_terminator('\0');
+    Ok(own.find(|one| meets(&theirs, one)).map(str::to_owned))
+}
+
 fn refreshed(by: By<'_>, clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    fetches(by, clone, url, to)?;
+    takes(by, clone)
+}
+
+fn fetches(by: By<'_>, clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    // One that an earlier release made is as the umask had it.
+    keeps_private(clone)?;
     let to = to.unwrap_or("HEAD");
     let fetches = ["fetch", "--depth", "1", "--", url, to];
-    said(by, PATIENCE, &at(clone, &fetches))?;
+    said(by, PATIENCE, &at(clone, &fetches)).map(|_| ())
+}
+
+fn takes(by: By<'_>, clone: &Path) -> Result<(), String> {
     said(by, PATIENCE, &at(clone, &["reset", "--hard", "FETCH_HEAD"])).map(|_| ())
 }
 
@@ -356,21 +514,26 @@ pub fn skills(url: &str, to: &Path) -> Result<Option<String>, String> {
 }
 
 /// Says that a git is at work in a clone, to every process here, for as long as what is answered is
-/// held. Where none is, what one that was killed left locked is let go of first: one that is not
-/// old may be of a git that does not say so.
+/// held. What one that was killed left locked is let go of first. One that is not old may be of a
+/// git that does not say so; and that one is at work may be said by what an earlier one left
+/// running, as git does what keeps a password for it.
 fn at_work(clone: &Path) -> Option<fs::File> {
     let git = clone.join(".git");
     let works = fs::File::open(&git).ok()?;
-    if works.try_lock().is_ok() {
-        let since = SystemTime::now().checked_sub(PATIENCE * 2);
-        for one in locks(&git) {
-            let made = one.metadata().and_then(|of| of.modified());
-            if made.is_ok_and(|made| since.is_some_and(|since| made < since)) {
-                let _ = fs::remove_file(one);
-            }
+    let is_free = works.try_lock().is_ok();
+    unlocks(clone, if is_free { PATIENCE * 2 } else { OVER });
+    works.lock_shared().ok().map(|()| works)
+}
+
+/// Takes away every lock in a clone that is so old.
+fn unlocks(clone: &Path, old: Duration) {
+    let since = SystemTime::now().checked_sub(old);
+    for one in locks(&clone.join(".git")) {
+        let made = one.metadata().and_then(|of| of.modified());
+        if made.is_ok_and(|made| since.is_some_and(|since| made < since)) {
+            let _ = fs::remove_file(one);
         }
     }
-    works.lock_shared().ok().map(|()| works)
 }
 
 /// Every lock there is in the directory git keeps a repository in.
@@ -395,6 +558,7 @@ fn cloned(by: By<'_>, url: &str, to: &Path, of: Option<&str>) -> Result<(), Stri
     let mut asked = words(&asked);
     asked.push(made.as_os_str());
     said(by, PATIENCE, &asked)?;
+    keeps_private(&made)?;
     if direct.is_some() {
         refreshed(by, &made, url, direct)?;
     }
@@ -422,6 +586,14 @@ pub fn tags(url: &str) -> Result<Vec<(String, String)>, String> {
         };
     }
     Ok(found.into_iter().collect())
+}
+
+/// A directory of a checkout, "" for all of it.
+pub fn inside(checkout: &Path, within: &str) -> PathBuf {
+    match within {
+        "" => checkout.to_owned(),
+        within => checkout.join(within),
+    }
 }
 
 /// Where the checkouts of a repository are kept, one to a commit.
@@ -469,16 +641,14 @@ fn checkout(patience: Duration, kept: &Path, url: &str, of: &str) -> Result<Path
     let mut said = words(&said);
     said.push(made.as_os_str());
     within(patience, &said)?;
+    keeps_private(&made)?;
     let said = ["checkout", "--quiet", "--detach", of, "--"];
     within(patience, &at(&made, &said))?;
     let commit = within(patience, &at(&made, &["rev-parse", "HEAD"]))?;
     let at = kept.join(commit.trim());
     match fs::rename(&made, &at) {
         // Another process made the same meanwhile.
-        Err(why) if !is_clone(&at) => {
-            let to = quoted(&at.to_string_lossy());
-            Err(format!("{} -> {to}", whole(&why, &made)))
-        }
+        Err(why) if !is_clone(&at) => Err(unmoved(&why, &made, &at)),
         _ => Ok(at),
     }
 }
@@ -637,31 +807,191 @@ pub mod tests {
         assert!(is_untouched(&to), "taken to what is fetched");
     }
 
+    /// REQ-DAEMON-045: what a listing asks of a clone locks nothing there, which a fetch of a start
+    /// that comes to it meanwhile would fail on.
+    #[test]
+    fn what_is_asked_of_a_clone_writes_nothing_there() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        theirs.write("a", "1");
+        theirs.commit();
+        let to = root.path().join("clone");
+        clone(&theirs.url(), &to, None).unwrap();
+        // Written again with what it held, so that git has something new to keep of it.
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        let file = fs::File::options().append(true).open(to.join("a")).unwrap();
+        file.set_modified(old).unwrap();
+        let index = to.join(".git/index");
+        fs::File::open(&index).unwrap().set_modified(old).unwrap();
+        assert!(!is_edited(&to) && is_untouched(&to));
+        assert_eq!(index.metadata().unwrap().modified().unwrap(), old);
+        Repository(to.clone()).git(&["status"]);
+        assert_ne!(index.metadata().unwrap().modified().unwrap(), old);
+    }
+
+    /// Files, each with what is written there, or "" for one that is taken away.
+    type Written<'a> = &'a [(&'a str, &'a str)];
+
+    /// REQ-DAEMON-045: what a reset that was cut short leaves is nobody's edit, however far it came,
+    /// and what somebody wrote besides is theirs. It is known also after a fetch that fails.
+    #[test]
+    fn a_reset_cut_short_is_told_from_an_edit() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        for (name, text) in [
+            (".gitignore", "*.own"),
+            ("a", "1"),
+            ("gone", "1"),
+            ("same", "1"),
+        ] {
+            theirs.write(name, text);
+        }
+        theirs.commit();
+        let old = root.path().join("old");
+        clone(&theirs.url(), &old, None).unwrap();
+        for (name, text) in [("a", "2"), ("in/new", "2"), ("x.own", "2")] {
+            theirs.write(name, text);
+        }
+        fs::remove_file(theirs.0.join("gone")).unwrap();
+        theirs.git(&["add", "--force", "x.own"]);
+        let second = theirs.commit();
+        let fetches = ["fetch", "--depth", "1", "--", &theirs.url(), "HEAD"];
+        Repository(old.clone()).git(&fetches);
+
+        // What is written, whether the index is too, and whether that is nobody's edit.
+        let half = [("a", "2"), ("gone", ""), ("x.own", "2")];
+        let whole = [&half[..], &[("in/new", "2")]].concat();
+        let cases: [(&str, Written, bool, bool); 14] = [
+            ("nothing yet", &[], false, true),
+            ("a file", &half[..1], false, true),
+            ("some files", &half, false, true),
+            ("every file", &whole, false, true),
+            ("the index", &whole, true, true),
+            (
+                "one ignored beside",
+                &[("a", "2"), ("y.own", "mine")],
+                false,
+                true,
+            ),
+            (
+                "another text",
+                &[("a", "2"), ("in/new", "mine")],
+                false,
+                false,
+            ),
+            (
+                "another where it is ignored",
+                &[("a", "2"), ("x.own", "mine")],
+                false,
+                false,
+            ),
+            (
+                "another in the place of it",
+                &[("a", "2"), ("x.own/y", "mine")],
+                false,
+                false,
+            ),
+            (
+                "one that is the same",
+                &[("a", "2"), ("same", "mine")],
+                false,
+                false,
+            ),
+            ("one of none", &[("a", "2"), ("own", "mine")], false, false),
+            (
+                "one that is there taken away",
+                &[("a", "2"), ("same", "")],
+                false,
+                false,
+            ),
+            ("the index and one since", &[("a", "mine")], true, false),
+            ("the index and one taken back", &[("a", "1")], true, false),
+        ];
+        for (what, written, is_index, is_nobodys) in cases {
+            let to = root.path().join(what);
+            let mine = Repository(to.clone());
+            let copies = Command::new("cp").arg("-a").args([&old, &to]).status();
+            assert!(copies.unwrap().success());
+            if is_index {
+                // Its index says when each file was made, and these are copies.
+                mine.git(&["update-index", "--refresh"]);
+                mine.git(&["read-tree", "-m", "-u", "HEAD", "FETCH_HEAD"]);
+            }
+            for (name, text) in written {
+                match text.is_empty() {
+                    true => drop(fs::remove_file(to.join(name))),
+                    false => mine.write(name, text),
+                }
+            }
+            assert_eq!(is_untouched(&to), is_nobodys, "{what}");
+            if is_nobodys && !written.is_empty() {
+                refresh_unasked(&to, "file:///nowhere/at-all", None).unwrap_err();
+                assert_eq!(standing(&to), second, "{what}");
+                assert!(is_untouched(&to), "{what}: after a fetch that failed");
+                assert_eq!(to.join("y.own").exists(), what.contains("beside"));
+            }
+        }
+        // One that may be run is not one that may not.
+        let to = root.path().join("a file");
+        let mine = Repository(to.clone());
+        mine.git(&["reset", "--quiet", "--hard", "HEAD@{1}"]);
+        mine.git(&fetches);
+        mine.write("a", "2");
+        assert!(is_cut_short(&to));
+        fs::set_permissions(to.join("a"), PermissionsExt::from_mode(0o755)).unwrap();
+        assert!(!is_cut_short(&to));
+    }
+
+    /// REQ-DAEMON-045: a file somebody has in a clone, which its repository ignores, is not written
+    /// over by a fetch nobody asked for, nor what a directory of it holds, and keeps no other away.
+    #[test]
+    fn a_file_that_is_ignored_is_in_the_way_of_its_like_alone() {
+        let root = tempfile::tempdir().unwrap();
+        for (own, theirs, is_met) in [
+            ("own/a", "own/a", true),
+            ("own/a/b", "own/a", true),
+            ("own/a", "own/a/b", true),
+            ("own/a", "own/b", false),
+            ("own/a", "own/a.b", false),
+            ("own/a.b", "own/a", false),
+        ] {
+            let name = format!("{own} {theirs}").replace('/', "-");
+            let one = Repository::new(&root.path().join("theirs").join(&name));
+            one.write(".gitignore", "own\n");
+            one.commit();
+            let to = root.path().join(&name);
+            clone(&one.url(), &to, None).unwrap();
+            let mine = Repository(to.clone());
+            mine.write(own, "mine");
+            assert!(is_untouched(&to), "{name}");
+            one.write(theirs, "theirs");
+            one.git(&["add", "--force", theirs]);
+            let commit = one.commit();
+            let done = refresh_unasked(&to, &one.url(), None);
+            assert_eq!(done.is_err(), is_met, "{name}: {done:?}");
+            assert_eq!(standing(&to) == commit, !is_met, "{name}");
+            assert_eq!(fs::read(to.join(own)).unwrap(), b"mine", "{name}");
+        }
+    }
+
     /// The same of a clone that an earlier release made without a log, whose last fetch reached
     /// nothing, or was cut short before the clone was taken to it.
     #[test]
     fn a_clone_without_a_log_is_known_after_a_fetch_that_went_wrong() {
         let root = tempfile::tempdir().unwrap();
         let theirs = Repository::new(&root.path().join("theirs"));
-        let oldest = theirs.commit();
-        // At the very first commit, which is known by what was fetched last alone.
-        theirs.git(&["tag", "-a", "v0", "-m", "x"]);
-        let to = root.path().join("first");
-        clone(&theirs.url(), &to, Some("v0")).unwrap();
-        refresh(&to, &theirs.url(), Some("v0")).unwrap();
-        fs::remove_dir_all(to.join(".git/logs")).unwrap();
-        assert!(is_untouched(&to));
         let writes = |text: &str| {
             theirs.write("a", text);
-            theirs.commit()
+            let commit = theirs.commit();
+            theirs.git(&["tag", "--force", "-a", "v1", "-m", "x"]);
+            theirs.git(&["branch", "--force", "other"]);
+            commit
         };
         let first = writes("1");
-        theirs.git(&["tag", "-a", "v1", "-m", "x"]);
-        theirs.git(&["branch", "other"]);
         let mut second = writes("2");
         for (at, of, moves) in [
             ("default", None, true),
-            ("tag", Some("v1"), false),
+            ("tag", Some("v1"), true),
             ("branch", Some("other"), true),
             ("ref", Some("refs/heads/main"), true),
             ("commit", Some(first.as_str()), false),
@@ -672,7 +1002,6 @@ pub mod tests {
                 clone(&theirs.url(), &to, of).unwrap();
                 let cloned = standing(&to);
                 second = writes(&second);
-                theirs.git(&["branch", "--force", "other"]);
                 refresh(&to, &theirs.url(), of).unwrap();
                 assert_eq!(standing(&to) != cloned, moves, "{at}");
                 let mine = Repository(to.clone());
@@ -688,7 +1017,6 @@ pub mod tests {
                 }
                 if is_cut_short {
                     second = writes(&second);
-                    theirs.git(&["branch", "--force", "other"]);
                     let of = of.unwrap_or("HEAD");
                     mine.git(&["fetch", "--depth", "1", "--", &theirs.url(), of]);
                 } else {
@@ -712,15 +1040,18 @@ pub mod tests {
                 assert!(is_untouched(&to), "{at}: not taken on again");
             }
         }
-        // That one too is known by the log alone once a fetch went wrong, whatever is set there.
-        let to = root.path().join("oldest");
-        clone(&theirs.url(), &to, Some(&oldest)).unwrap();
-        Repository(to.clone()).git(&["config", "core.logAllRefUpdates", "false"]);
+        // Who goes back once a fetch went wrong is known by the log alone, whatever is set there.
+        let to = root.path().join("back");
+        clone(&theirs.url(), &to, None).unwrap();
+        let (mine, cloned) = (Repository(to.clone()), standing(&to));
+        mine.git(&["config", "core.logAllRefUpdates", "false"]);
         fs::remove_dir_all(to.join(".git/logs")).unwrap();
-        refresh(&to, &theirs.url(), Some(&oldest)).unwrap();
-        refresh(&to, "file:///nowhere/at-all", Some(&oldest)).unwrap_err();
-        assert_eq!(standing(&to), oldest);
+        writes(&second);
+        refresh(&to, &theirs.url(), None).unwrap();
+        refresh(&to, "file:///nowhere/at-all", None).unwrap_err();
         assert!(is_untouched(&to));
+        mine.git(&["reset", "--hard", &cloned]);
+        assert!(!is_untouched(&to));
     }
 
     /// A repository of skills, and the clone of it that a flow which names it works by.
@@ -740,15 +1071,16 @@ pub mod tests {
         let root = tempfile::tempdir().unwrap();
         let (theirs, to) = of_skills(root.path());
         // More than a pipe holds, of which nothing can be packed.
-        let much: String = (0..60_000_u32)
+        let much: String = (0..240_000_u32)
             .map(|one| blake2b(&one.to_le_bytes(), 8))
             .collect();
         theirs.write("much", &much);
         let commit = theirs.commit();
-        // What git asks says the beginning, and then nothing more.
+        // What git asks says the beginning, and then nothing more: a part of that is as little as
+        // git writes at once, of which there are some twenty before anything is locked.
         let slow = root.path().join("slow");
         let says =
-            "#!/bin/sh\ngit-upload-pack \"$@\" | { dd bs=4096 count=20 2>/dev/null; sleep 60; }\n";
+            "#!/bin/sh\ngit-upload-pack \"$@\" | { dd bs=4096 count=200 2>/dev/null; sleep 60; }\n";
         fs::write(&slow, says).unwrap();
         let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
         fs::set_permissions(&slow, runs).unwrap();
@@ -760,6 +1092,7 @@ pub mod tests {
         let locked = to.join(".git/shallow.lock");
         let until = std::time::Instant::now() + Duration::from_secs(30);
         while !locked.exists() {
+            assert!(!fetches.is_finished(), "{:?}", fetches.join());
             assert!(std::time::Instant::now() < until, "nothing is locked");
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -781,9 +1114,12 @@ pub mod tests {
             skills(&theirs.url(), &to).unwrap();
             standing(&to)
         };
-        for name in ["shallow.lock", "index.lock", "refs/heads/main.lock"] {
+        let locks = ["shallow.lock", "index.lock", "refs/heads/main.lock"];
+        // Something may be left running that holds what says a git is at work, as git leaves what
+        // keeps a password for it.
+        for (name, is_said) in locks.map(|one| [(one, false), (one, true)]).concat() {
             let before = standing(&to);
-            theirs.write("a", name);
+            theirs.write("a", &format!("{name} {is_said}"));
             let after = theirs.commit();
             let at = to.join(".git").join(name);
             let lock = fs::File::create(&at).unwrap();
@@ -798,7 +1134,12 @@ pub mod tests {
             assert!(at.exists(), "{name}: of one at work");
 
             // What is started here has all that is open here until it runs, whoever starts it.
-            drop(works);
+            if is_said {
+                let old = std::time::SystemTime::now() - Duration::from_secs(2 * 3600);
+                lock.set_modified(old).unwrap();
+            } else {
+                works.unlock().unwrap();
+            }
             let until = std::time::Instant::now() + Duration::from_secs(20);
             while brings() != after {
                 let is_late = std::time::Instant::now() > until;
@@ -953,6 +1294,8 @@ pub mod tests {
         let at = pinned(&under, &theirs.url(), None).unwrap();
         assert!(at.ends_with(&first));
         assert_eq!(kept(&under, &theirs.url(), &first), Some(at.clone()));
+        let mode = std::os::unix::fs::PermissionsExt::mode(&at.metadata().unwrap().permissions());
+        assert_eq!(mode & 0o777, 0o700, "its URL is kept there whole");
         fs::write(at.join("mark"), "").unwrap();
         theirs.write("a", "2");
         let second = theirs.commit();

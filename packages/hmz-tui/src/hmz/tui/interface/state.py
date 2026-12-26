@@ -183,7 +183,7 @@ def _old_chat(flow: str) -> bool:
 
 def _by_path(flow: str) -> bool:
     """Whether a flow is named by its path, which no daemon offers to set up (`flows.setup`)."""
-    return "/" in flow and Path(flow).expanduser().exists()
+    return "/" in flow and os.path.exists(Path(flow).expanduser())  # noqa: PTH110 -- `Path` raises on 3.13
 
 
 def _remembered_of(said: Declaration | str) -> dict[str, Any]:

@@ -21,7 +21,9 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use super::files::{synced, whole};
-use super::reading::{Agent, Event, Kept, events, historical, is, read_chat_some, where_kept};
+use super::reading::{
+    Agent, Event, Kept, events, historical, is, read_chat_some, record as recorded, where_kept,
+};
 use super::{
     CHATTED, LOCAL, MANIFEST, SESSIONS, called, event, journal, name_of, named_now, under,
 };
@@ -361,7 +363,7 @@ fn of_here(epic: &Path) -> bool {
     }
     if file(&record) {
         let imported = |one: &Event| is(one, "imported");
-        return !events(&record).iter().any(imported);
+        return !recorded(&record).is_ok_and(|read| read.events.iter().any(imported));
     }
     record.symlink_metadata().is_err()
 }

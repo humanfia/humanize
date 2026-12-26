@@ -30,22 +30,18 @@ if TYPE_CHECKING:
 _REQUIRES = [
     "pyyaml>=6",
     "hmz-daemon",
+    "hmz-drivers",
     "hmz-tui ; extra == 'tui'",
-    "hmz-daemon[dsh] ; extra == 'dsh'",
-    "hmz-daemon[kimi] ; extra == 'kimi'",
-    "hmz-daemon[litellm] ; extra == 'litellm'",
+    "hmz-drivers[dsh] ; extra == 'dsh'",
+    "hmz-drivers[kimi] ; extra == 'kimi'",
+    "hmz-drivers[litellm] ; extra == 'litellm'",
     "hmz[tui,dsh,kimi,litellm] ; extra == 'all'",
 ]
 
-#: And what `hmz-daemon` and `hmz-drivers` do, which hand the extras on to what uses them.
+#: And what `hmz-drivers` does, which has what each harness needs.
 _THEIRS = {
-    "hmz-daemon": [
-        "hmz-drivers",
-        "hmz-drivers[dsh] ; extra == 'dsh'",
-        "hmz-drivers[kimi] ; extra == 'kimi'",
-        "hmz-drivers[litellm] ; extra == 'litellm'",
-    ],
     "hmz-drivers": [
+        "hmz-daemon",
         "pyyaml>=6",
         "python-dotenv>=1 ; extra == 'dsh'",
         "websockets>=15 ; extra == 'kimi'",
@@ -101,6 +97,7 @@ class _World:
         self.installed: _Installed | None = _Installed()
         self.there = {"hmz", "hmz-daemon", "hmz-drivers", "pyyaml", "websockets"}
         self.after = "0.3.0"
+        self.mends = ""
         self.exits = 0
         self.daemon: dict[str, Any] = {}
         self.listening = True
@@ -144,7 +141,9 @@ class _World:
 
     def _run(self, line: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         if line[0] == sys.executable and line[1] == "-Pc":
-            return subprocess.CompletedProcess(line, 0, f"{self.after}\n", "")
+            return subprocess.CompletedProcess(
+                line, 0, f"{self.after}\n{self.mends}", ""
+            )
         self.ran.append(line)
         return subprocess.CompletedProcess(line, self.exits)
 
@@ -337,6 +336,16 @@ def test_an_install_left_behind_is_said(
     assert "left hmz at 0.2.0, not 0.3.0" in capsys.readouterr().err
 
 
+def test_an_install_with_files_lost_is_said_with_what_mends_it(
+    world: _World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.mends = "python -m pip install --force-reinstall --no-deps hmz-cli==0.3.0\n"
+    assert main(["update"]) == 1
+    said = capsys.readouterr()
+    assert "Updated" not in said.out
+    assert f"put them back with: {world.mends}" in said.err
+
+
 def test_the_daemon_running_the_old_release_is_said(
     world: _World, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -356,7 +365,90 @@ def test_a_daemon_that_left_its_note_behind_is_not_said_to_run(
     world.daemon = {"pid": 4242}
     world.listening = False
     assert main(["update"]) == 0
-    assert "Epics held" not in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert "Updated hmz to 0.3.0" in said
+    assert "4242" not in said
+
+
+@pytest.mark.parametrize("newer", ["0.3.0", ""], ids=["updated", "current"])
+@pytest.mark.parametrize(
+    ("left", "pip", "installer"),
+    [
+        ("uv-receipt.toml", True, "uv tool"),
+        ("pipx_metadata.json", True, "pipx"),
+        (None, True, "pip"),
+        (None, False, "uv pip"),
+    ],
+)
+def test_json_is_what_the_manual_lists(
+    left: str | None,
+    pip: bool,
+    installer: str,
+    newer: str,
+    world: _World,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """hmz-update(1): one object with `previous`, `current`, `updated` and `installer`."""
+    import importlib.util
+
+    if left:
+        (tmp_path / left).touch()
+    monkeypatch.setattr(importlib.util, "find_spec", _pip if pip else _nowhere)
+    world.newer = newer
+    world.daemon = {"pid": 4242}
+    assert main(["update", "--json"]) == 0
+    said = capsys.readouterr()
+    assert json.loads(said.out) == {
+        "previous": "0.2.0",
+        "current": newer or "0.2.0",
+        "updated": bool(newer),
+        "installer": installer,
+    }
+    assert said.err == ""
+
+
+@pytest.mark.parametrize("fault", ["source", "exits", "after", "mends"])
+def test_a_refusal_of_its_own_has_the_code_0(
+    fault: str, world: _World, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """hmz(1): 400 is a line found wrong, and 0 what the command itself refuses."""
+    (tmp_path / "uv-receipt.toml").touch()
+    if fault == "source":
+        world.installed = _Installed({"url": "file:///src/humanize"})
+    elif fault == "exits":
+        world.exits = 2
+    elif fault == "after":
+        world.after = "0.2.0"
+    else:
+        world.mends = "pipx reinstall hmz\n"
+    assert main(["update", "--json"]) == 1
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["code"] == 0
+    assert error["message"]
+
+
+def test_a_daemon_unreachable_has_the_code_503(
+    world: _World, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "uv-receipt.toml").touch()
+    world.newer = ConnectionRefusedError("no daemon")
+    assert main(["update", "--json"]) == 3
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == 503
+
+
+def test_an_interrupt_of_the_installer_ends_it_with_130(
+    world: _World,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "uv-receipt.toml").touch()
+    monkeypatch.setattr(subprocess, "run", mock.Mock(side_effect=KeyboardInterrupt))
+    assert main(["update", "--json"]) == 130
+    said = capsys.readouterr()
+    assert (said.out, said.err) == ("", "")
 
 
 def test_help_takes_nothing_else(capsys: pytest.CaptureFixture[str]) -> None:

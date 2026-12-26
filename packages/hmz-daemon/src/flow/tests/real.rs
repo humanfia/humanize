@@ -288,7 +288,7 @@ async fn a_deadline_reaches_the_flow_after_the_answer() {
             let running = bench.loads().await.unwrap();
             let ran = tokio::spawn(running.run(bench.told.clone()));
             until("a turn is asked", || !bench.agent.asked().is_empty()).await;
-            bench.passes(61).await;
+            bench.runs_out(60).await;
             std::fs::write(word.with_extension("part"), &said).unwrap();
             std::fs::rename(word.with_extension("part"), &word).unwrap();
             let up = json!([
@@ -322,7 +322,10 @@ async fn a_flow_goes_on_after_its_own_deadline_alone() {
             let running = bench.loads().await.unwrap();
             let ran = tokio::spawn(running.run(bench.told.clone()));
             until("a turn is asked", || !bench.agent.asked().is_empty()).await;
-            bench.passes(61).await;
+            // The turn that fails by itself leaves no deadline to wait for.
+            if task != "own" {
+                bench.runs_out(60).await;
+            }
             assert_eq!(ran.await.unwrap().unwrap(), Outcome::Done(says), "{task}");
             let printed = printed(&bench);
             assert_eq!(printed.contains(&"its own".to_owned()), task == "own");
@@ -346,7 +349,7 @@ async fn a_flow_that_raises_is_stopped_or_blocks_ends_as_it_did() {
                 running.force();
             }
             // What is given a while to go by itself is ended after it.
-            for _ in 0..6 {
+            while !ran.is_finished() {
                 bench.passes(5).await;
             }
         }

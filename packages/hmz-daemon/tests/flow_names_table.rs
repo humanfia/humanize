@@ -166,9 +166,26 @@ fn holds_to(
     );
 }
 
+/// What a ref is to be read as: Python took any `#` for a repository's and refused a path that has
+/// one, which `load` of `hmz.flows` says is the directory there.
+fn placed(row: &[Value], said: &Value) -> Value {
+    let asked = row[0].as_str().unwrap().trim();
+    if naming::is_path(asked) && asked.contains('#') {
+        let whole = asked
+            .rsplit_once(':')
+            .is_none_or(|(_, key)| key.contains('/'));
+        assert!(
+            whole,
+            "{asked} names an entry point, which this does not read"
+        );
+        return json!({ "is": [null, null, asked, ""] });
+    }
+    protected(row, said)
+}
+
 #[test]
 fn refs_are_read_alike() {
-    holds_to("refs", protected, |row| {
+    holds_to("refs", placed, |row| {
         let read = refs::Ref::read(row[0].as_str().unwrap());
         vec![answered(
             read.map(|one| json!([one.url, one.rev, one.place, one.key])),
@@ -279,6 +296,25 @@ fn kept_agents_are_read_alike() {
         let said = row[0].as_str().unwrap();
         vec![json!(given::kept_agent(&machine, said))]
     });
+}
+
+/// How settings keep an agent whose model holds a colon, a slash or a space, or says no effort.
+#[test]
+fn an_agent_is_kept_with_its_whole_model() {
+    let machine = Machine::new();
+    for (said, kept) in [
+        ("claude/a:b-", Some("claude/a:b-:auto")),
+        (
+            "claude/provider/model:7",
+            Some("claude/provider/model:7:auto"),
+        ),
+        ("claude/m: ", Some("claude/m:auto")),
+        ("claude/m:high", Some("claude/m:high")),
+        ("", None),
+        ("2fast", None),
+    ] {
+        assert_eq!(given::kept_agent(&machine, said).as_deref(), kept, "{said}");
+    }
 }
 
 #[test]

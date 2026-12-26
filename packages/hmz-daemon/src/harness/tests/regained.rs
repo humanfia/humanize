@@ -6,14 +6,15 @@ use nix::unistd::Pid;
 use super::*;
 use crate::seam::env::Placement;
 
-/// A directory of another machine, whose harness runs where its driver sees fit.
+/// A directory of another machine, whose harness runs where its driver sees fit. Whatever the
+/// directory, it is one environment there.
 fn afar(workdir: &str) -> Placement {
     let mut placed = placed(workdir);
     placed.wire.driver = "ssh".into();
     placed.wire.provider = "box".into();
     placed.wire.anchor = Some(Anchor {
         target: "ssh://box".into(),
-        workspace: Some(workdir.into()),
+        workspace: Some("/work".into()),
         ..Anchor::default()
     });
     placed
@@ -110,11 +111,10 @@ async fn req_hrndrv_027_the_next_attempt_goes_on_in_the_conversation_there_is() 
 async fn req_hrndrv_017_one_that_was_kept_is_no_session_s_own() {
     let bench = Bench::new();
     let agent = bench.agent("double/m").await;
-    let kept = hmz_wire::harness::Kept {
-        harness: "double".into(),
-        id: "kept".into(),
-        at: "/kept/double".into(),
-    };
+    let first = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&first, "echo a").await, text("a"));
+    let kept = first.keep(Path::new(&bench.at("kept"))).await.unwrap();
+    let named = Some(kept.id.clone());
     let opening = Opening {
         carry_on: Some(kept),
         ..bench.opening()
@@ -130,9 +130,9 @@ async fn req_hrndrv_017_one_that_was_kept_is_no_session_s_own() {
         }
     };
     assert_eq!(landed.await, text("a"));
-    let copied = (bench.at("work"), Some("kept".to_owned()), false);
-    assert_eq!(opened(&bench, "double"), [copied.clone(), copied]);
-    assert_ne!(session.id(), Some("kept".into()));
+    let copied = (bench.at("work"), named.clone(), false);
+    assert_eq!(opened(&bench, "double")[1..], [copied.clone(), copied]);
+    assert_ne!(session.id(), named);
 }
 
 /// REQ-HRNDRV-028: one whose harness ran on another machine goes on there, and is forked and moved
@@ -398,23 +398,39 @@ async fn req_hrndrv_025_a_lost_conversation_leaves_a_directory_that_is_gone() {
     }
 }
 
-/// REQ-HRNDRV-025: one of a harness that makes no copies stays where it was, and goes on there once
-/// its directory is back.
+/// REQ-HRNDRV-025: one of a harness that makes no copies, or none that goes on in another directory
+/// or on another machine, stays where it was, and goes on there once its directory is back.
 #[tokio::test]
 async fn req_hrndrv_025_a_lost_conversation_that_cannot_leave_stays() {
-    let bench = Bench::new();
-    bench.serving("plain", "[]");
-    let agent = bench.agent("plain/m").await;
-    let tree = bench.at("tree");
-    let (session, had) = left(&bench, &agent, &tree).await;
-    let refused = session.relocate(placed(&bench.at("work"))).await;
-    assert_eq!(refused.unwrap_err().kind, "UnsupportedOperation");
-    assert_eq!(session.id(), had);
-    std::fs::create_dir(&tree).unwrap();
-    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
-    assert_eq!(session.id(), had);
-    let last = opened(&bench, "plain").pop().unwrap();
-    assert_eq!(last, (tree, had, true));
+    for (serves, to, why) in [
+        (
+            r#"["fork-in-place"]"#,
+            None,
+            "plain cannot move a session into another workdir",
+        ),
+        (
+            r#"["fork"]"#,
+            Some(afar("/work")),
+            "plain cannot move a session onto another machine",
+        ),
+        ("[]", None, "plain cannot move a session"),
+    ] {
+        let bench = Bench::new();
+        bench.serving("plain", serves);
+        let agent = bench.agent("plain/m").await;
+        let tree = bench.at("tree");
+        let (session, had) = left(&bench, &agent, &tree).await;
+        let to = to.unwrap_or_else(|| placed(&bench.at("work")));
+        let refused = session.relocate(to).await.unwrap_err();
+        assert_eq!(refused.kind, "UnsupportedOperation");
+        assert_eq!(refused.message, why);
+        assert_eq!((session.id(), refused.lost), (had.clone(), None));
+        std::fs::create_dir(&tree).unwrap();
+        assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+        assert_eq!(session.id(), had);
+        let last = opened(&bench, "plain").pop().unwrap();
+        assert_eq!(last, (tree, had, true));
+    }
 }
 
 /// A session of an agent that has had a turn in a directory, its process and that directory gone, and
@@ -467,4 +483,26 @@ async fn req_hrndrv_031_a_harness_that_starts_no_program_ran_here() {
     let ran: Vec<_> = written.map(|one| (one.backend, one.harness)).collect();
     let ran_at = |id: &str, at: &str| (id.to_owned(), at.to_owned());
     assert_eq!(ran, [ran_at("double", "env"), ran_at("called", "local")]);
+}
+
+/// REQ-HRNDRV-017, REQ-HRNDRV-028: a conversation no run keeps is where its harness keeps its own,
+/// and is gone on with there.
+#[tokio::test]
+async fn req_hrndrv_028_a_conversation_no_run_keeps_is_in_its_harness_s_home() {
+    let bench = Bench::new();
+    let agent = bench.agent("double/m").await;
+    let opening = || Opening {
+        sessions: PathBuf::new(),
+        ..bench.opening()
+    };
+    let session = agent.open(opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let had = session.id();
+    assert!(bench.turn(&session, "die").await.is_err());
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    assert_eq!(session.id(), had);
+    let asked = bench.asked("double", "session.open").pop().unwrap();
+    assert_eq!(asked["sessions"], json!(null));
+    let home = std::env::home_dir().unwrap().join(".double");
+    assert_eq!(asked["carry_on"]["at"], json!(said(&home)));
 }

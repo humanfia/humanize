@@ -407,6 +407,34 @@ fn req_daemon_003_a_repeat_waits_for_the_first_and_can_be_given_up() {
     assert_eq!(&held["phone"]["secret"], secret);
 }
 
+/// REQ-DAEMON-003: a write whose client left before it was answered ends all the same, and is what
+/// that client is answered with as it comes back and repeats it.
+#[test]
+fn req_daemon_003_a_write_goes_on_without_its_client() {
+    let env = IsolatedEnv::new();
+    let at = env.data.join("hmz").join("secrets.json");
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    nix::unistd::mkfifo(&at, nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let _daemon = env.spawn_foreground();
+    let mut first = local(&env);
+    let mut again = local(&env);
+    let made = json!({"name": "phone", "idem": "once"});
+    first.send_raw(&request("made", "secrets.generate", made.clone()));
+    let mut secrets = read_by_now(&at);
+    drop(first);
+    // Long enough for it to be seen to have left.
+    std::thread::sleep(Duration::from_millis(300));
+    again.send_raw(&request("again", "secrets.generate", made));
+    secrets.write_all(b"{}").unwrap();
+    drop(secrets);
+    let again = again.read_json();
+    let secret = &again["result"]["secret"];
+    assert!(secret.is_string(), "{again}");
+    let held = std::fs::read_to_string(&at).unwrap();
+    let held: Value = serde_json::from_str(&held).unwrap();
+    assert_eq!(&held["phone"]["secret"], secret);
+}
+
 /// asyncapi.yaml, `session`: a machine directory the daemon can no longer be named by is an
 /// unforeseen failure to whatever asks, -32603 with the whole of why.
 #[test]

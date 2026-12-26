@@ -138,7 +138,7 @@ The navigator lists every chat, epic and harness session of this machine's daemo
 
 `Host status`, `Let clients go` and `Stop host` act on every host the daemon holds for that folder: `Host status` shows each host's slot, process id, start time, attached clients and what it runs; `Let clients go` disconnects every web page, terminal and command following them and leaves their epics and chats running; `Stop host` closes them, stopping what they run, as `hmz run quit` closes one. With no host in the folder, each says `No host runs in this folder.`
 
-`Delete`, `Forget` and `Stop host` ask first. `Resume`, `Export`, `Exomyth` and `Copy path` of an epic are on the sheet that `Open` goes to. A chat of another folder is listed but not opened: run `hmz` in that folder.
+`Delete`, `Forget` and `Stop host` ask first. `Resume`, `Export`, `Exomyth` and `Copy path` of an epic are on the sheet that `Open` goes to. A chat of another folder is listed but not opened: run `hmz tui` in that folder.
 
 | Mark | Meaning |
 | --- | --- |

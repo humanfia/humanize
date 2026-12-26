@@ -14,7 +14,8 @@
 //! before it (`spent_before`), and why not all it opened could be read (`unread`). Whether it
 //! still goes is no part of its record: [`super::liveness`] says that.
 
-use std::io::{self, ErrorKind};
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -22,7 +23,7 @@ use serde_json::{Map, Value, json};
 use super::files::strerror;
 use super::json::text;
 use super::lineage::before;
-use super::replay::framed;
+use super::replay::{Lined, framed, lines};
 use super::sessions::calls;
 use super::spend::{figures, says, tallied};
 use super::{CHATTED, LOCAL, MIGRATED, journal};
@@ -163,24 +164,75 @@ pub(super) fn is(one: &Event, event: &str) -> bool {
     one.get("event").and_then(Value::as_str) == Some(event)
 }
 
-/// The events of a record read whole, `began` the first: none for one nothing was written to.
-pub fn recorded(data: &[u8]) -> Result<Vec<Event>, String> {
-    if data.iter().all(|one| *one == b'\n') {
-        return Ok(Vec::new());
-    }
-    let (events, whole) = framed(data);
-    if !whole {
-        return Err("it is not whole".to_owned());
-    }
-    match events.split_first() {
-        Some((first, rest)) if is(first, "began") => {
-            if rest.iter().any(|one| is(one, "began")) {
-                return Err("it says it began more than once".to_owned());
+/// What a record tells its readers, read off it line by line.
+#[derive(Debug, Default)]
+pub(super) struct Record {
+    /// Its events but for those no reader goes by. Of what an opening spent, which a run writes
+    /// down for as long as it goes, the one alone that says it: the last `usage`, else the last
+    /// `spending`, after the others of that opening.
+    pub events: Vec<Event>,
+    /// When its last line was written, or "".
+    pub updated: String,
+    pub lined: Lined,
+}
+
+impl Record {
+    fn of(from: impl BufRead) -> io::Result<Self> {
+        let mut read = Self::default();
+        let mut spent: Option<(bool, Event)> = None;
+        read.lined = lines(from, |one, _| {
+            read.updated = text(one.get("at"));
+            let event = one.get("event").and_then(Value::as_str).unwrap_or("");
+            match event {
+                // Whatever it is: what a record begins with says whether it is one.
+                _ if read.events.is_empty() => {}
+                "usage" => return spent = Some((true, one)),
+                "spending" => {
+                    if spent.as_ref().is_none_or(|one| !one.0) {
+                        spent = Some((false, one));
+                    }
+                    return;
+                }
+                "reopened" => read.events.extend(spent.take().map(|one| one.1)),
+                "began" | "set" | "opened" | "called" | "returned" | "ended" | "backed"
+                | "imported" | MIGRATED => {}
+                _ => return,
             }
-            Ok(events)
-        }
-        _ => Err("it does not say it began".to_owned()),
+            read.events.push(one);
+        })?;
+        read.events.extend(spent.map(|one| one.1));
+        Ok(read)
     }
+
+    /// The same, `began` its first, with no event for one nothing was written to. An error says
+    /// why it is no record that can be read whole.
+    pub fn whole(self) -> Result<Self, String> {
+        if !self.lined.whole {
+            return Err("it is not whole".to_owned());
+        }
+        match self.events.split_first() {
+            None if !self.lined.half => Ok(self),
+            Some((first, rest)) if is(first, "began") => {
+                if rest.iter().any(|one| is(one, "began")) {
+                    return Err("it says it began more than once".to_owned());
+                }
+                Ok(self)
+            }
+            _ => Err("it does not say it began".to_owned()),
+        }
+    }
+}
+
+/// Reads the record a file is.
+pub(super) fn record(at: &Path) -> io::Result<Record> {
+    Record::of(BufReader::new(File::open(at)?))
+}
+
+/// The events of a record that its readers go by, read whole, `began` the first: none for one
+/// nothing was written to.
+pub fn recorded(data: &[u8]) -> Result<Vec<Event>, String> {
+    let read = Record::of(data).map_err(|why| strerror(&why))?;
+    Ok(read.whole()?.events)
 }
 
 /// Every line a record holds, as far as each can be read.
@@ -207,29 +259,26 @@ pub fn read_chat(at: &Path) -> io::Result<Option<Had>> {
 
 /// As [`read_chat`], as far as the record can be read.
 pub fn read_chat_some(at: &Path) -> Option<Had> {
-    told_by(at, &events(&at.join(CHATTED)), &str::to_owned)
+    told_by(at, &record(&at.join(CHATTED)).ok()?, &str::to_owned)
 }
 
 /// As [`read`], as far as the record can be read: None where it does not even say it began.
 pub fn read_some(places: &Places, at: &Path) -> Option<Had> {
-    let events = events(&journal(at));
-    told_by(at, &events, &|spec| respelled(places, spec))
+    told_by(at, &record(&journal(at)).ok()?, &|spec| {
+        respelled(places, spec)
+    })
 }
 
-fn strictly(
-    at: &Path,
-    record: PathBuf,
-    spelled: &dyn Fn(&str) -> String,
-) -> io::Result<Option<Had>> {
-    let data = match std::fs::read(record) {
+fn strictly(at: &Path, from: PathBuf, spelled: &dyn Fn(&str) -> String) -> io::Result<Option<Had>> {
+    let read = match record(&from) {
         Err(why) if matches!(why.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
             return Ok(None);
         }
         Err(why) => return Err(told(&why)),
-        Ok(data) => data,
+        Ok(read) => read.whole(),
     };
-    let events = recorded(&data).map_err(|why| io::Error::new(ErrorKind::InvalidData, why))?;
-    Ok(told_by(at, &events, spelled))
+    let read = read.map_err(|why| io::Error::new(ErrorKind::InvalidData, why))?;
+    Ok(told_by(at, &read, spelled))
 }
 
 /// Whether an epic's `began` is a chat's: one that says no kind was written when a chat was the
@@ -259,7 +308,8 @@ pub fn first_line(said: &str) -> &str {
         .trim_end_matches(space)
 }
 
-fn told_by(at: &Path, events: &[Event], spelled: &dyn Fn(&str) -> String) -> Option<Had> {
+fn told_by(at: &Path, read: &Record, spelled: &dyn Fn(&str) -> String) -> Option<Had> {
+    let events = &read.events[..];
     let began = events.iter().find(|one| is(one, "began"))?;
     let (sessions, unread) = sessions(at);
     // One opened again has ended only once it has since.
@@ -348,7 +398,7 @@ fn told_by(at: &Path, events: &[Event], spelled: &dyn Fn(&str) -> String) -> Opt
             })
             .collect(),
         reopened: last.map_or(String::new(), |at| text(events[at].get("at"))),
-        updated: text(events.last().and_then(|one| one.get("at"))),
+        updated: read.updated.clone(),
         title,
         archived: set("archived") == Some(&Value::Bool(true)),
         prefer: of_chat("prefer"),
@@ -406,5 +456,61 @@ fn respelled(places: &Places, spec: &str) -> String {
 
 /// Whether migration copied this run as history, which is never gone on from.
 pub fn historical(at: &Path) -> bool {
-    events(&journal(at)).iter().any(|one| is(one, MIGRATED))
+    record(&journal(at)).is_ok_and(|read| read.events.iter().any(|one| is(one, MIGRATED)))
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::super::spend::owed;
+    use super::*;
+
+    fn line() -> impl Strategy<Value = Value> {
+        let kinds = [
+            "began", "set", "opened", "called", "returned", "ended", "backed", "imported",
+            "reopened", "usage", "usage", "spending", "spending", "spending", "held", "unsaid",
+        ];
+        (prop::sample::select(kinds.to_vec()), 0..4_u32, 0..60_u32).prop_map(|(kind, k, at)| {
+            let mut one = json!({
+                "event": kind, "at": format!("2026-01-01T00:00:{at:02}Z"), "epic": "epic.g_1.jsonl",
+                "title": format!("t{k}"), "to": format!("r{k}"), "how": "done", "seconds": k,
+            });
+            match k {
+                0 => {}
+                1 => one["accounted_cost"] = json!(1.5),
+                _ => one["cost"] = json!(k),
+            }
+            one
+        })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(400))]
+
+        /// What a record is read to say, as it is gone over, is what every line of it says.
+        #[test]
+        fn a_record_gone_over_says_what_all_its_lines_do(
+            all in prop::collection::vec(line(), 0..24), begins in any::<bool>(), half in any::<bool>(),
+        ) {
+            let began = json!({"event": "began", "at": "2026-01-01T00:00:00Z", "flow": "f"});
+            let all = begins.then_some(began).into_iter().chain(all);
+            let mut data: String = all.map(|one| format!("{one}\n")).collect();
+            if half {
+                data += "{\"event\": \"ended\"";
+            }
+            let every = framed(data.as_bytes()).0;
+            let read = Record::of(data.as_bytes()).unwrap();
+            prop_assert_eq!(read.lined, Lined { whole: true, half });
+            prop_assert_eq!(read.events.first(), every.first());
+            prop_assert_eq!(owed(&read.events), owed(&every));
+            let updated = text(every.last().and_then(|one| one.get("at")));
+            let every = Record { events: every, updated, lined: read.lined };
+            let at = Path::new("/nowhere/20260101T000000.000Z-abcdef");
+            let told = |read: &Record| told_by(at, read, &str::to_owned);
+            prop_assert_eq!(told(&read), told(&every));
+            let whole = |read: Record| read.whole().map(|_| ());
+            prop_assert_eq!(whole(read), whole(every));
+        }
+    }
 }

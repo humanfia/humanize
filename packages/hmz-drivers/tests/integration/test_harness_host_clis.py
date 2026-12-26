@@ -209,9 +209,17 @@ def test_a_new_turn_claude_has_worked_on_is_not_said_again(
 
 @pytest.mark.parametrize("preset", ["danger-full-access", "workspace-write"])
 def test_the_process_of_a_cli_the_controller_started_is_told(
-    owner: Owner, work: Path, tmp_path: Path, preset: str
+    owner: Owner,
+    work: Path,
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+    preset: str,
 ) -> None:
     """REQ-HRNDRV-032: of each turn, before its answer, of a CLI held open over them too."""
+    if preset == "danger-full-access":
+        # Held to nothing, it is started by the controller only to be supervised, which keeps its
+        # sessions in the run: where nothing can supervise it, it is the driver's own.
+        request.getfixturevalue("supervised")
     sessions = tmp_path / "sessions"
     sessions.mkdir()
     grant = {"preset": preset, "network": True}
@@ -468,3 +476,30 @@ out({"session": session, "answer": said.strip(), "tokens": 3})
         steer = {"session_id": "s1", "turn_id": "s1-t2", "text": "x"}
         assert owner.refused("turn.steer", **steer).kind == "UnsupportedOperation"
         assert held.said("echo-cli") == ["one", "two"]
+
+
+@pytest.mark.parametrize("harness", ["dsh", "litellm"])
+def test_a_request_its_model_refuses_is_told_of_by_the_answer_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str
+) -> None:
+    """REQ-HRNDRV-020: its engine shows the failure as an event too, which is no kind of one."""
+    work = homed(tmp_path, monkeypatch)
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh"))
+    monkeypatch.setenv("DSH_AGENTS_HOME", str(tmp_path / "agents"))
+    model = "openai/stand-in" if harness == "litellm" else "deepseek-stand-in"
+    effort = "" if harness == "litellm" else "high"
+    for endpoint in doubles_agents.serving():
+        monkeypatch.setenv("OPENAI_BASE_URL", endpoint.url)
+        monkeypatch.setenv("OPENAI_API_BASE", endpoint.url)
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-stand-in")
+        monkeypatch.setenv("DEEPSEEK_BASE_URL", endpoint.url)
+        monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-stand-in")
+        with Owner(BUILTIN / harness) as owner:
+            asked = agent(harness=harness, model=model, effort=effort)
+            talk = Talk(owner, work, agent=asked)
+            why = talk.start(prompt="unfinished").refused()
+            assert "it could not finish" in why.message
+            # All of them are held to the document as they come.
+            assert "failed" not in {kind for kind, _ in owner.events("s1-t1")}
+            assert talk.turn(prompt="hello")["text"] == "hello"
+            assert ("text", "hello") in owner.events("s1-t2")
