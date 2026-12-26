@@ -160,6 +160,39 @@ async fn flows_of_the_same_files_are_told_apart_by_name() {
     assert_eq!(put[0], put[2]);
 }
 
+/// REQ-DAEMON-017: a flow is put on a machine whichever option its `base64` decodes by: BusyBox's
+/// knows `-d` alone, an older Mac's not that one, which may be another there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_flow_is_put_on_a_machine_however_it_decodes() {
+    let mut bench = Bench::new(json!({}));
+    let there = afar(&mut bench);
+    let at = bench.home.path().join("one");
+    std::fs::create_dir(&at).unwrap();
+    std::fs::write(at.join("hmz.toml"), "[flows]\n").unwrap();
+    let base64 = there.join("bin/base64");
+    for (nth, knows, else_) in [
+        (0, "-d", "echo \"unrecognized option '$1'\" >&2; exit 1"),
+        (1, "--decode", "echo \"invalid option $1\" >&2; exit 64"),
+        (2, "--decode", "exec /usr/bin/base64"),
+    ] {
+        let decodes = format!(
+            "#!/bin/sh\n[ \"$1\" = {knows} ] || {{ {else_}; }}\nexec /usr/bin/base64 --decode\n"
+        );
+        std::fs::write(&base64, decodes).unwrap();
+        let runs = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(&base64, runs).unwrap();
+        // Never what the one before it put there.
+        std::fs::write(at.join("held"), nth.to_string().repeat(100_000)).unwrap();
+        let env = bench.envs.open("base").await.unwrap();
+        let put = Far::new(env, CancellationToken::new()).puts(&at).await;
+        let put = PathBuf::from(put.unwrap_or_else(|why| panic!("{knows}: {why}")));
+        for name in ["hmz.toml", "held"] {
+            let [is, was] = [&put, &at].map(|one| std::fs::read(one.join(name)).unwrap());
+            assert!(is == was, "{knows}: {name}");
+        }
+    }
+}
+
 /// REQ-DAEMON-014, REQ-DAEMON-017: a stop does not wait for what takes minutes there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_cuts_short_what_is_put_there() {

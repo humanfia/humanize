@@ -49,6 +49,12 @@ find "$root" -mindepth 1 -maxdepth 1 -type d -name '.*.*' -mtime +0 -exec rm -rf
 find "$root/flows" -mindepth 1 -maxdepth 1 -type d -name '*.*' -mtime +0 -exec rm -rf {} + 2>/dev/null || :
 "#;
 
+/// Finds the option `base64` decodes by there: BusyBox's knows `-d` alone, and an older Mac's does
+/// not, which may be another there. So it is told by what comes of it.
+const DECODES: &str = r#"
+if [ "$(printf aA== | base64 -d 2>/dev/null)" = h ]; then decodes=-d; else decodes=--decode; fi
+"#;
+
 /// Makes the environment of a worker beside where it is to be, and puts it there whole: another
 /// doing the same meanwhile finds one of the two, never half of one.
 const PROVISIONS: &str = r#"
@@ -264,7 +270,7 @@ impl Far {
         let (made, named) = (quoted(&staging), quoted(name));
         let copies = async {
             for piece in &packed.pieces {
-                let enters = format!("mkdir -p {made}/{named}\ncd {made}/{named}\n");
+                let enters = format!("mkdir -p {made}/{named}\ncd {made}/{named}\n{DECODES}");
                 self.does(enters + piece, &[], COPYING).await?;
             }
             // Renamed onto one that is there it would fail, or go inside it: either way what is
@@ -334,10 +340,9 @@ impl Packed {
                 let runs = one.metadata()?.permissions().mode() & 0o111 != 0;
                 said(if runs { "program" } else { "file" }, &held);
                 adds(format!(": > {at}\n"));
-                // In full: `-d` is none of an older Mac's.
                 for some in held.chunks(PIECE) {
                     let some = STANDARD.encode(some);
-                    adds(format!("printf %s {some} | base64 --decode >> {at}\n"));
+                    adds(format!("printf %s {some} | base64 $decodes >> {at}\n"));
                 }
                 if runs {
                     adds(format!("chmod +x {at}\n"));
