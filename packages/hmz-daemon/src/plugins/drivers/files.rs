@@ -23,7 +23,7 @@ pub(super) type Files = HashMap<PathBuf, FileStamp>;
 type FileStamp = (u64, u64, (i64, i64));
 
 /// How a file stands, or what a link leads to; None where nothing is there.
-fn stamp(at: &Path) -> Option<FileStamp> {
+pub(super) fn stamp(at: &Path) -> Option<FileStamp> {
     let said = at.metadata().ok()?;
     Some(if said.is_dir() {
         (said.ino(), 0, (0, 0))
@@ -40,12 +40,6 @@ pub(super) fn written(was: &Files, now: &Files) -> HashSet<PathBuf> {
         .filter(differs)
         .cloned()
         .collect()
-}
-
-/// Whether nothing of what a package was asked as was edited since. A file that was not there then
-/// is its driver's own, or one an edited file brought.
-fn are_so(files: &Files) -> bool {
-    files.iter().all(|(at, was)| stamp(at) == Some(*was))
 }
 
 /// The files of the package in a directory, but for what Python makes of it as it runs, and for its
@@ -65,7 +59,7 @@ pub(super) fn files(root: &Path) -> Files {
 impl Drivers {
     fn is_as_asked(&self, root: &Path) -> bool {
         let told = lock(&self.0.told);
-        told.get(root).is_some_and(|one| one.is_as_asked(are_so))
+        told.get(root).is_some_and(|one| one.is_as_asked())
     }
 
     /// What the driver of a package says it is as the files of the package are now, `said` being
@@ -82,7 +76,7 @@ impl Drivers {
         }
         let mut edited = self.0.edited.lock().await;
         if let Some(answer) = edited.get(root)
-            && are_so(&answer.of)
+            && answer.holds()
             && !answer.is_over()
         {
             return answer.said.clone();
