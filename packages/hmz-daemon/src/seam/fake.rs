@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
+use hmz_wire::flow::Moment;
 use hmz_wire::harness::{self, Kept, NativeCommand};
 use serde_json::{Map, Value};
 use tokio::sync::Notify;
@@ -50,6 +51,8 @@ pub enum Takes {
     /// Answers a value.
     Values(Value),
     Fails(Failure),
+    /// Reaches a moment, and fails with what the hook hung there does.
+    Fires(Moment),
     /// Works until it is steered, whose word it answers, or interrupted.
     Waits,
 }
@@ -277,6 +280,13 @@ impl AgentSession for FakeSession {
             }
             Takes::Values(value) => Ok(Answer::Value(value)),
             Takes::Fails(why) => Err(why),
+            Takes::Fires(moment) => match self.opening.hooks.get(moment.hook()) {
+                Some(hook) => {
+                    let fired = hook.fire(me, moment).await;
+                    fired.map(|_| Answer::Text(String::new()))
+                }
+                None => Ok(Answer::Text(String::new())),
+            },
             Takes::Waits => self.waits().await,
         };
         match &answered {

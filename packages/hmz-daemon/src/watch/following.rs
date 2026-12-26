@@ -9,8 +9,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::bill::{Bill, Kinds, Pricing};
 use super::graph::Graph;
-use super::said::{lasting, money, tallied, tenths};
+use super::said::{lasting, tallied, tenths};
 use super::tally::{Seen, Tally};
+use crate::seam::money::spelled;
 use crate::seam::run::mono;
 use crate::session::lock;
 use crate::trace::drivers::Logs;
@@ -223,7 +224,7 @@ impl Following {
         let spent = spending.iter().map(|one| {
             json!({
                 "model": one.model, "tokens": one.tokens, "rate": tenths(one.rate),
-                "dollars": one.dollars.map(finite), "money": one.dollars.map_or(String::new(), money),
+                "dollars": one.dollars.map(finite), "money": one.dollars.map_or(String::new(), |one| spelled(one, true)),
                 "kinds": one.kinds,
             })
         });

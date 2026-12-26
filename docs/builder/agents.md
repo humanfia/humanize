@@ -116,7 +116,7 @@ hmz run -f @local/chase -a lead=claude/claude-opus-4-1 \
 ```
 
 - Bare `list`/`tuple`, fixed-length or heterogeneous tuples (`tuple[Agent, Agent]`), and `list[Outworlder]` are rejected with `FlowDefinitionError`.
-- In tests, `run_fake` populates an unassigned required sequence role with a 1-element sequence of scripted fake agents, and accepts explicit lists/tuples of `FakeAgentDriver`s.
+- From Python, give the role a list of specs: `Hmz().run(..., agents={"chasers": ["claude/claude-sonnet-4-5", "codex/gpt-5"]})`.
 
 ## Ask for a capability
 
@@ -265,4 +265,3 @@ Pass one `-a ROLE=CLI/MODEL:EFFORT` flag per role. Omitting a required role refu
 - A role type cannot inherit from two harnesses, and `Outworlder` accepts no harness, mixin or tool. Violating either raises `FlowDefinitionError` when Humanize loads the flow. So does a class variable of the wrong type, a tool named twice, an environment's mixin on an agent role, a tool whose mode the role's harness type does not take (such as `cli` mode on `LiteLLMAgent`), or `clis`, `_clis` or `_tools`, names no longer read.
 - A `grok` agent on a role with `mcp`-mode tools raises `HarnessUnrecoverable` on the first turn of a fork, when `network=False`, and when it is set up with web search off or another setting only `grok -p` takes. Turns with `output_schema` or a read-only permission run with the tools.
 - An agent is refused for a role with a tool whose mode its harness does not take: `litellm` takes none.
-- In tests, `run_fake` fills any unassigned required role with a scripted agent matching the requested harness, defaulting to Claude Code. Unassigned optional roles remain omitted. See [Test a flow](testing.md).

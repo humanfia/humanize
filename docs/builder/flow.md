@@ -146,7 +146,7 @@ A flow can declare any number of entry points, in any of its modules. Append `:<
 
 ## Reference a flow by name
 
-Use `@local/<id>` or a path for flows under `.hmz/flows/`. After upgrading, update commands, SDK calls, `run_fake` tests and CI scripts that used the bare id. A bare name skips the project even if it contains the only match. A project flow can still call a sibling by bare name with `load`.
+Use `@local/<id>` or a path for flows under `.hmz/flows/`. After upgrading, update commands, SDK calls, tests and CI scripts that used the bare id. A bare name skips the project even if it contains the only match. A project flow can still call a sibling by bare name with `load`.
 
 ![A bare name searches user flows, official installs and other installs. A project flow needs @local/ or a path.](/diagrams/builder-flow-2.svg)
 
@@ -198,22 +198,21 @@ Pass `-a` for each agent role, `-e` for each environment role, and `-p` for para
 
 ### From Python
 
-Test your flow against scripted responses without running a real agent or spending tokens. Run the test from the project folder:
+Start the flow from a program with `hmz.sdk`. Run it from the project folder:
 
 ```python
-from hmz.sdk import fakes
+from hmz.sdk import Hmz
 
-
-async def test_tidy_reads_it_over() -> None:
-    coder = fakes.FakeAgentDriver(reply=["did it", "fixed one thing"])
-    said = await fakes.run_fake(
-        "./.hmz/flows/tidy:main", "add a coupon", agents={"coder": coder}
-    )
-    assert said == "fixed one thing"
-    assert len(coder.prompts) == 2
+run = Hmz().run(
+    "@local/tidy:main",
+    "Add a discount code to checkout",
+    agents={"coder": "claude/claude-haiku-4-5"},
+    budget={"duration": 600},
+)
+print(run.run())
 ```
 
-See [Test a flow](testing.md) for testing details, or [The Python SDK](sdk.md) to start real runs from Python.
+`run.run()` returns what the flow returned. See [The Python SDK](sdk.md) for the rest, and [Test a flow](testing.md) to test one from pytest.
 
 ## Write a flow in another language
 

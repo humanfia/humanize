@@ -241,7 +241,7 @@ The flow runs the tests in the workspace and writes the output to `reports`:
 
 ### From Python
 
-Pass the same role strings to `Hmz().run(...)`: `envs={"reports": "local/~/reports"}`. See [The Python SDK](sdk.md). In tests, pass a `FakeEnvDriver` per role to `run_fake` in `envs=`, and the one for a `LocalEnv` role as `local=`. See [Test a flow](testing.md).
+Pass the same role strings to `Hmz().run(...)`: `envs={"reports": "local/~/reports"}`. See [The Python SDK](sdk.md). To test what a flow does with an environment, put it in a function of its own, and call it with a small stand-in. See [Test a flow](testing.md).
 
 ## Pre-run checks
 

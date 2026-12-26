@@ -68,8 +68,15 @@ async def sign_off(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """An agent does the task, and you approve what it did."""
-    coder, reviewer = agents["coder"], agents["reviewer"]
-    workspace = envs["workspace"]
+    return await signed_off(
+        task, agents["coder"], agents["reviewer"], envs["workspace"]
+    )
+
+
+async def signed_off(
+    task: str, coder: Agent, reviewer: Outworlder, workspace: Workspace
+) -> str:
+    """Has the agent work until you approve what it did."""
     working = await coder.spawn()
     asking = await reviewer.spawn()
     said = await coder.run(task, session=working)
@@ -98,7 +105,7 @@ name = "Sign off"
 function = "__init__:sign_off"
 ```
 
-Three parts define the question:
+The flow hands its roles to `signed_off`, a function of its own, which step 5 tests. Three parts define the question:
 
 - `reviewer: Outworlder` declares your role. Humanize binds it automatically; you never pass it with `-a`.
 - `output_schema=Review` turns `Review` into a form. `verdict` has no default, so it is required. `notes` has a default, so it is optional.
@@ -202,35 +209,75 @@ Start a new epic as in step 2.
 
 Click **Plain form** on the card to switch back to the standard form. The terminal always uses the standard form.
 
-## 5. Test it with a scripted person
+## 5. Test it with a stand-in for you
 
-Use `FakeOutworlder` and `run_fake` to test the flow with scripted answers and fake agents, without running a real coding agent or spending tokens. Create `tests/test_sign_off.py`:
+`signed_off` calls a few methods of each role, so any object with those methods can take the role's place. Write one for the agent, one for you and one for the project. Nothing starts, and no token is spent. Create `tests/test_sign_off.py`:
 
 ```python
 import asyncio
 
-from hmz.sdk import fakes
+from sign_off import Review, signed_off
+
+
+class Coder:
+    """Stands in for the agent, and keeps every prompt."""
+
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    async def spawn(self) -> object:
+        return object()
+
+    async def run(self, prompt: str, *, session: object) -> str:
+        self.prompts.append(prompt)
+        return "done"
+
+
+class You:
+    """Stands in for you, and gives the next answer to each question."""
+
+    away = False
+
+    def __init__(self, *answers: Review) -> None:
+        self.answers = list(answers)
+        self.asked: list[str] = []
+
+    async def spawn(self, face: object = None) -> object:
+        return object()
+
+    async def run(self, prompt: str, **_: object) -> Review:
+        self.asked.append(prompt)
+        return self.answers.pop(0)
+
+
+class Workspace:
+    """Stands in for the project: every command prints nothing."""
+
+    async def exec(self, argv: list[str]) -> tuple[int, str, str]:
+        return 0, "", ""
 
 
 def test_changes_then_approve() -> None:
-    you = fakes.FakeOutworlder(
-        reply=[
-            {"verdict": "request changes", "notes": "add a test"},
-            {"verdict": "approve"},
-        ]
+    you = You(
+        Review(verdict="request changes", notes="add a test"), Review(verdict="approve")
     )
-    coder = fakes.FakeAgentDriver(reply=["done", "added a test"])
-    result = asyncio.run(
-        fakes.run_fake(
-            "@local/sign_off", "add a discount code", agents={"coder": coder}, outworlder=you
-        )
-    )
+    coder = Coder()
+
+    result = asyncio.run(signed_off("add a discount code", coder, you, Workspace()))
+
     assert result == "approved"
     assert you.asked == ["Sign off this change?", "Sign off this change?"]
     assert coder.prompts == ["add a discount code", "add a test"]
 ```
 
-Each scripted reply matches the schema, and `you.asked` records every prompt. Run the test from the project root:
+Have pytest find your flows by name, in `pyproject.toml`:
+
+```toml
+[tool.pytest.ini_options]
+pythonpath = [".hmz/flows"]
+```
+
+Run the test from the project root:
 
 ```sh
 pytest -q tests/test_sign_off.py
@@ -270,7 +317,7 @@ Alternatively, give every field in the schema a default so unattended runs use t
 - Declared an `Outworlder` role and asked a question with a schema and context blocks.
 - Answered the question in the desktop app and in the terminal.
 - Built a custom HTML face in `review.html`.
-- Tested the flow using `FakeOutworlder` and `run_fake`.
+- Tested what the flow decides with stand-ins for you, the agent and the project.
 - Handled unattended runs when nobody is present.
 
 ## Next

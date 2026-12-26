@@ -184,7 +184,7 @@ A path without an anchor, with `..`, or with a glob (`*`, `?`, `[`) raises `Valu
 Inspect a `Permission` object to check what it grants:
 
 ```python
-held = Coder._permission
+held = Coder.permission
 held.rules                         # the preset's rules, then granular
 held.access("./vendor/pay.py")     # Access.READ
 held.covers(Permission(preset="read-only", network=False))  # False: it could read ~/.ssh
@@ -224,31 +224,25 @@ A derived agent shares the original's sessions, hooks, tools and command lines. 
 
 ## Test role permissions and skills
 
-A scripted agent records the permission and skills of each session it opened.
+What a role grants is on its class, so test it without running anything.
 
 ```python
 # tests/test_guarded.py
+from guarded import Coder, Reviewer
+
 from hmz.flows import Access, Permission
-from hmz.sdk import fakes
 
 
-async def test_each_role_is_held_to_its_own() -> None:
-    coder, reviewer = fakes.FakeAgentDriver(), fakes.FakeAgentDriver()
-
-    await fakes.run_fake(
-        "@local/guarded", "add a coupon", agents={"coder": coder, "reviewer": reviewer}
-    )
-
-    held = coder.sessions[0].permission
+def test_each_role_is_held_to_its_own() -> None:
+    held = Coder.permission
     assert held.network is False
     assert held.access("./vendor/pay.py") is Access.READ
     assert held.access("./shop/cart.py") is Access.WRITE
-    assert reviewer.sessions[0].permission == Permission(preset="read-only")
-    assert [skill.name for skill in reviewer.sessions[0].skills] == ["house-style"]
-    assert coder.sessions[0].skills == ()
+    assert Reviewer.permission == Permission(preset="read-only")
+    assert Reviewer.skills == ("house-style",)
 ```
 
-Fakes record the permission without enforcing it. See [Test a flow](testing.md).
+This tests what the role declares, not that an agent is held to it. Run the flow to see the fence at work. See [Test a flow](testing.md).
 
 ## Good to know
 

@@ -1,6 +1,7 @@
 //! How a run's figures are said: tokens, time and money.
 
 use super::bill::{Counted, Spend};
+use crate::seam::money::spelled;
 
 /// What separates the parts of a line of figures.
 const DOT: &str = " · ";
@@ -24,29 +25,6 @@ pub fn lasting(seconds: f64) -> String {
     }
 }
 
-/// Dollars, to four places under a cent and none from a hundred; `$?` for a bill nobody can read.
-pub fn money(dollars: f64) -> String {
-    if !dollars.is_finite() {
-        return "$?".to_owned();
-    }
-    match dollars {
-        _ if dollars >= 100.0 => {
-            let whole = format!("{dollars:.0}");
-            let mut said = String::new();
-            for (at, digit) in whole.chars().enumerate() {
-                if at > 0 && (whole.len() - at).is_multiple_of(3) {
-                    said.push(',');
-                }
-                said.push(digit);
-            }
-            format!("${said}")
-        }
-        _ if dollars >= 0.01 => format!("${dollars:.2}"),
-        _ if dollars > 0.0 => format!("${dollars:.4}"),
-        _ => "$0.00".to_owned(),
-    }
-}
-
 /// A figure to a tenth, as the figures of a run carry one.
 pub fn tenths(of: f64) -> f64 {
     format!("{of:.1}").parse().unwrap_or(of)
@@ -65,7 +43,7 @@ pub fn tallied(spending: &[Spend], reckoning: &[Counted]) -> Vec<String> {
         String::new()
     } else {
         let whole = billed.len() == spending.len();
-        let sum = money(billed.iter().sum());
+        let sum = spelled(billed.iter().sum(), true);
         format!("{sum}{}{DOT}", floored(whole))
     };
     let kinds: Vec<String> = reckoning
@@ -106,8 +84,8 @@ mod tests {
             "$100",
             "$1,234,568",
         ];
-        assert_eq!(bills.map(money), said);
-        assert_eq!(money(f64::INFINITY), "$?");
+        assert_eq!(bills.map(|one| spelled(one, true)), said);
+        assert_eq!(spelled(f64::INFINITY, true), "$?");
         assert_eq!([0.05, 0.25, 0.35, 12.34].map(tenths), [0.1, 0.2, 0.3, 12.3]);
     }
 }
