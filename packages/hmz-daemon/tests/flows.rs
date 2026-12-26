@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -2083,7 +2084,7 @@ fn a_call_starts_one_worker() {
     assert_eq!(kept(&at, "workers").len(), 4);
 }
 
-/// REQ-DAEMON-012: a CLI somebody added is given to a role under its own name, and is what the
+/// REQ-DAEMON-011, REQ-DAEMON-013: a CLI somebody added is given to a role under its own name, and is what the
 /// protocol it speaks is to a role that asks for that.
 #[test]
 fn a_check_takes_a_cli_somebody_added() {
@@ -2109,7 +2110,12 @@ fn a_check_takes_a_cli_somebody_added() {
     };
     checks("mine/m").unwrap();
     let asked = acp.asked("agent.check");
-    assert!(!asked.is_empty());
+    // What is refused of one is said of its role.
+    let names = asked.iter().map(|one| one["agent"]["name"].as_str());
+    assert_eq!(
+        names.collect::<BTreeSet<_>>(),
+        [Some("coder"), Some("typed")].into()
+    );
     for one in asked {
         let agent = &one["agent"];
         let command = json!(["mine", "--acp"]);

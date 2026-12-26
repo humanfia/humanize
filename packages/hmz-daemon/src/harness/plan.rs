@@ -136,7 +136,9 @@ impl Who {
     /// opened at.
     pub fn begins(&self, nous: &dyn Nous) -> Option<String> {
         let mut entry = self.written.then(|| nous.entry(&self.root).ok())??;
-        entry.harness = self.called(&entry.harness)?;
+        if let Some(harness) = self.called(&entry.harness) {
+            entry.harness = harness;
+        }
         self.runs(&entry).then_some(entry.effort)
     }
 
@@ -179,6 +181,10 @@ impl Who {
     /// The route made out: this agent's own, another, or None where nothing here can take a turn
     /// there.
     pub async fn plan(&self, route: &Route, begins: Option<&str>) -> Option<Arc<Plan>> {
+        // As it was opened, whatever has become since of a CLI somebody added.
+        if self.owns(route, begins) {
+            return Some(self.own.clone());
+        }
         let harness = self.called(&route.harness)?;
         let route = Route {
             harness,

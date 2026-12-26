@@ -240,6 +240,7 @@ mod tests {
         let agents = parse_agents(&["a=fast".to_owned()], &Own, &book).unwrap();
         let bench = Arc::new(Bench::default());
         let check = Check {
+            role: "a".to_owned(),
             at: book.entry("fast").unwrap(),
             strictness: Strictness::Exact,
             permission: Permission {
