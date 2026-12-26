@@ -13,7 +13,9 @@ if TYPE_CHECKING:
 __all__ = [
     "AGENT_CAPABILITIES",
     "ENV_CAPABILITIES",
+    "MACHINE_MIXINS",
     "capabilities_of",
+    "machine_mixins_of",
     "mixins_named",
     "names_of",
 ]
@@ -50,6 +52,17 @@ ENV_CAPABILITIES: frozenset[type] = frozenset(
     }
 )
 
+#: The mixins that ask something of an environment's machine. They are told of a role, whose
+#: machine is held to them, and grant nothing.
+MACHINE_MIXINS: frozenset[type] = frozenset(
+    {
+        envs.CPUEnvMixin,
+        envs.GPUEnvMixin,
+        envs.ImageEnvMixin,
+        envs.MemoryEnvMixin,
+    }
+)
+
 _CAPABILITIES = AGENT_CAPABILITIES | ENV_CAPABILITIES
 
 
@@ -69,6 +82,11 @@ _NAMED: Mapping[str, type] = {
 def capabilities_of(declared: type) -> frozenset[type]:
     """Every agent or environment capability among a declared type's bases."""
     return frozenset(one for one in declared.__mro__ if one in _CAPABILITIES)
+
+
+def machine_mixins_of(declared: type) -> frozenset[type]:
+    """Every mixin among a declared type's bases that asks something of its machine."""
+    return frozenset(one for one in declared.__mro__ if one in MACHINE_MIXINS)
 
 
 def names_of(capabilities: Iterable[type]) -> list[str]:

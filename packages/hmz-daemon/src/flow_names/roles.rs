@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 use super::given::kept_agent;
 use super::known::{Here, Known};
 use crate::placement::{Nous, holds_agent};
+use crate::plugins::is_of_a_machine;
 use crate::rpc::RpcError;
 
 /// The agent of each role as it is kept, once every role that needs one has it.
@@ -77,7 +78,9 @@ pub fn agent_role(role: &AgentRole, clis: &[(String, Nous)]) -> Value {
 /// An environment's place, and the least it is to have.
 pub fn env_role(role: &EnvRole) -> Value {
     let least = role.amounts.clone().unwrap_or_default();
-    let mut capabilities = role.capabilities.clone();
+    // What it asks of the machine is said apart.
+    let does = role.capabilities.iter().filter(|one| !is_of_a_machine(one));
+    let mut capabilities: Vec<&String> = does.collect();
     capabilities.sort();
     json!({
         "name": role.name,

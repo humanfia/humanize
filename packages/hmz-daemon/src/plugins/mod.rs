@@ -10,9 +10,10 @@ mod python;
 mod shipped;
 pub mod site;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use hmz_wire::flow::FlowSpec;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -78,6 +79,15 @@ pub fn is_of_a_machine(mixin: &str) -> bool {
     MACHINE_MIXINS.iter().any(|one| one.1 == mixin)
 }
 
+/// The machine mixins of the `LocalEnv` roles of a flow that nobody gives an environment, by the
+/// names of their classes: where the flow itself is put has to serve them.
+pub fn left_to_the_flow(spec: &FlowSpec, is_given: impl Fn(&str) -> bool) -> BTreeSet<String> {
+    let left = spec.envs.iter();
+    let left = left.filter(|one| one.local && !is_given(&one.name));
+    let all = left.flat_map(|one| &one.capabilities);
+    all.filter(|one| is_of_a_machine(one)).cloned().collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginManifest {
     /// `0` for a Python driver, or `1` for a program that speaks the driver's contract.
@@ -118,10 +128,13 @@ impl PluginManifest {
     }
 
     /// The machine mixins a role on it may be declared with, by the names of their classes, where
-    /// this is an env driver's.
+    /// this is an env driver's. One that lists none at all is not known to lack any, and so is
+    /// held to nothing before it is asked for a machine.
     pub fn machine_mixins(&self) -> Vec<String> {
-        let words = self.words("env-mixins").unwrap_or_default();
-        let known = MACHINE_MIXINS.iter().filter(|one| words.contains(&one.0));
+        let words = self.words("env-mixins");
+        let known = MACHINE_MIXINS
+            .iter()
+            .filter(|one| words.as_ref().is_none_or(|all| all.contains(&one.0)));
         known.map(|one| one.1.to_owned()).collect()
     }
 

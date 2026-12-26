@@ -252,7 +252,7 @@ Pass the same role strings to `Hmz().run(...)`: `envs={"reports": "local/~/repor
 
 Humanize connects to every environment and verifies it before calling the flow function. The first failed check stops the run.
 
-1. Every required `Env` role is filled, every role typed as one driver's own is given that driver, and no role is given a driver that does not list its [machine mixins](env-drivers.md).
+1. Every required `Env` role is filled, every role typed as one driver's own is given that driver, and no role is given a driver whose list of [machine mixins](env-drivers.md) leaves out one of its own.
 2. Each machine is reachable and its workdir exists. Otherwise, Humanize raises `EnvConnectionError` or `EnvUnavailable`.
 3. Each machine supports every mixin its role declares, a `LocalEnv` role's too, wherever it was put. `BashEnvMixin` requires `bash` on the machine's PATH. `GitEnvMixin` and `GitWorktreeEnvMixin` require `git`. The other mixins on this page are always supported; hardware mixins are checked against the machine too, see [Machines and moving sessions](machines.md).
 
