@@ -339,7 +339,7 @@ mod tests {
         std::fs::set_permissions(at, runs).unwrap();
     }
 
-    /// REQ-DAEMON-037: what a filter of the user's keeps elsewhere, as Git LFS does, is sent by
+    /// REQ-DAEMON-037, REQ-DAEMON-048: what a filter of the user's keeps elsewhere, as Git LFS does, is sent by
     /// the hook that filter puts in the clone.
     #[test]
     fn what_a_filter_keeps_elsewhere_is_sent() {
@@ -382,7 +382,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(sent).unwrap(), "all of it");
     }
 
-    /// REQ-DAEMON-037: nothing a backup repository holds is run here, though the user's git
+    /// REQ-DAEMON-037, REQ-DAEMON-048: nothing a backup repository holds is run here, though the user's git
     /// looks for hooks in the repository it is in.
     #[test]
     fn nothing_a_repository_holds_is_run() {

@@ -12,7 +12,7 @@ use hmz_wire::harness::{
     BlobCloseParams, BlobCreateParams, BlobCreateResult, BlobReadParams, BlobReadResult,
     BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, ErrorData, ErrorKind, Event,
     HookInvokeParams, Owner, Protocol, SessionRecordParams, ToolInvokeParams, ToolInvokeResult,
-    Verdict, method,
+    TurnProcess, Verdict, method,
 };
 use hmz_wire::line::{self, longest};
 use hmz_wire::peer::{CallError, Pending};
@@ -40,6 +40,7 @@ const HELLO: Duration = Duration::from_secs(60);
 pub trait Route: Send + Sync {
     fn said(&self, event: Event);
     fn charged(&self, charge: Charge);
+    fn hosted(&self, process: TurnProcess);
     fn recorded(&self, record: SessionRecordParams) -> Result<(), Fault>;
     async fn hook(&self, asked: HookInvokeParams) -> Result<Verdict, Fault>;
     async fn tool(&self, asked: ToolInvokeParams) -> Result<ToolInvokeResult, Fault>;
@@ -129,6 +130,7 @@ impl Owning {
             match call.method.as_str() {
                 method::TURN_EVENT => route.said(fitting(params)?),
                 method::TURN_USAGE => route.charged(fitting(params)?),
+                method::TURN_PROCESS => route.hosted(fitting(params)?),
                 _ => return Err(ErrorKind::MethodNotFound.fault("There is no such notification.")),
             }
             Ok(())

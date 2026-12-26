@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import json
 import platform
@@ -10,6 +9,8 @@ import shutil
 import subprocess
 from importlib.metadata import PackageNotFoundError, distributions
 from importlib.metadata import version as pkg_version
+
+from .parsing import Parser
 
 __all__ = ["installed_packages", "version"]
 
@@ -64,7 +65,7 @@ def _coganchor_version() -> str | None:
 
 def version(argv: list[str]) -> int:
     """Runs ``hmz version``."""
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz version",
         allow_abbrev=False,
         description="Print version and build information for hmz and installed plugins.",

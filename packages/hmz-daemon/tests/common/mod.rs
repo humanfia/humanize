@@ -4,6 +4,7 @@
 pub mod contract;
 pub mod drivers;
 pub mod flows;
+pub mod partial;
 pub mod played;
 pub mod pythons;
 

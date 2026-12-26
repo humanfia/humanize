@@ -124,7 +124,7 @@ NOT_CONNECTED = {
 
 #: The hosts an item of a manifest lists by what they are rather than by name: the providers a
 #: litellm account may be of, each connected to only for a turn under an account of it.
-LISTED_AS = dict.fromkeys(
+LISTED_AS: dict[str, str] = dict.fromkeys(
     (
         "aiplatform.googleapis.com",
         "api.anthropic.com",
@@ -265,7 +265,7 @@ def test_every_host_the_code_connects_to_is_listed() -> None:
         if not host.endswith(".test")
         and host not in NOT_CONNECTED
         and host not in listed[_program(path)]
-        and LISTED_AS.get(host, host) not in listed[_program(path)]
+        and str(LISTED_AS.get(host, host)) not in listed[_program(path)]
     }
 
     assert not missing, (
