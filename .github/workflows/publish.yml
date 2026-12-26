@@ -817,8 +817,9 @@ jobs:
             exit 1
           fi
           (cd dist && sha256sum --check --strict ../assembled/dist.sha256)
+          packages="$(.github/scripts/release-line.sh packages)"
           held="$(
-            for pkg in hmz hmz-flowrt hmz-coganchor hmz-drivers hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web; do
+            for pkg in $packages; do
               .github/scripts/release-line.sh pypi "$VERSION" "$pkg"
             done | sed '/^$/d' | sort
           )"

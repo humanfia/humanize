@@ -7,6 +7,7 @@ added is one released, and the step that checks the files is run on files made u
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -91,11 +92,6 @@ def _uploads() -> list[dict[str, str]]:
     return cast(
         "list[dict[str, str]]", _jobs()["publish"]["strategy"]["matrix"]["include"]
     )
-
-
-def test_every_package_is_looked_for_on_pypi() -> None:
-    script = _script("publish", "The branch still, and what PyPI holds already")
-    assert _named(script) == PACKAGES
 
 
 def test_every_package_is_uploaded_once_and_after_what_it_depends_on() -> None:
@@ -184,14 +180,22 @@ class TestTheFilesOfARelease:
 )
 class TestAnUpload:
     def _run(
-        self, tmp_path: Path, step: str, upload: dict[str, str], held: set[str]
+        self,
+        tmp_path: Path,
+        step: str,
+        upload: dict[str, str],
+        held: set[str],
+        foreign: str = "",
     ) -> subprocess.CompletedProcess[str]:
-        """A step of an upload, run where PyPI holds these files."""
+        """A step of an upload, run where PyPI holds these files, and one of another run."""
         for name in ("dist", "assembled", "pypi", ".github/scripts"):
             (tmp_path / name).mkdir(parents=True, exist_ok=True)
         for name in DISTRIBUTIONS:
             (tmp_path / "dist" / name).write_text(name)
-        listed = {name: f"{'0' * 64}  {name}\n" for name in DISTRIBUTIONS}
+        listed = {
+            name: f"{hashlib.sha256(name.encode()).hexdigest()}  {name}\n"
+            for name in DISTRIBUTIONS
+        }
         (tmp_path / "assembled/dist.sha256").write_text(
             "".join(listed[name] for name in sorted(DISTRIBUTIONS))
         )
@@ -199,9 +203,18 @@ class TestAnUpload:
             stem = package.replace("-", "_") + "-"
             (tmp_path / "pypi" / package).write_text(
                 "".join(listed[name] for name in sorted(held) if name.startswith(stem))
+                + (f"{'0' * 64}  {stem}{PEP440}.tar.gz\n" * (package == foreign))
             )
         asked = tmp_path / ".github/scripts/release-line.sh"
-        asked.write_text('#!/bin/sh\ncat "pypi/$3"\n')
+        asked.write_text(
+            "#!/bin/sh\n"
+            'case "$1" in\n'
+            'branch) echo "$BRANCH";;\n'
+            f"packages) echo {' '.join(sorted(PACKAGES))};;\n"
+            'pypi) cat "pypi/$3";;\n'
+            "*) exit 2;;\n"
+            "esac\n"
+        )
         asked.chmod(0o755)
         sleep = tmp_path / "bin/sleep"
         sleep.parent.mkdir(exist_ok=True)
@@ -214,6 +227,7 @@ class TestAnUpload:
                 **os.environ,
                 "PATH": f"{sleep.parent}:{os.environ['PATH']}",
                 "VERSION": VERSION,
+                "BRANCH": "release/1.2",
                 "PACKAGES": upload["packages"],
                 "AFTER": upload["after"],
             },
@@ -236,6 +250,17 @@ class TestAnUpload:
         assert done.returncode == 0, done.stdout + done.stderr
         sent = {one.name for one in (tmp_path / "upload").iterdir()}
         assert sent == self._files(upload["packages"])
+
+    def test_none_starts_where_pypi_holds_a_file_of_another_run(
+        self, tmp_path: Path
+    ) -> None:
+        step, upload = "The branch still, and what PyPI holds already", _uploads()[0]
+        done = self._run(tmp_path, step, upload, DISTRIBUTIONS)
+        assert done.returncode == 0, done.stdout + done.stderr
+        for package in sorted(PACKAGES):
+            done = self._run(tmp_path, step, upload, set(), foreign=package)
+            assert done.returncode == 1, package
+            assert "that this run did not build" in done.stdout
 
     @pytest.mark.parametrize("upload", _uploads(), ids=lambda one: one["packages"])
     def test_it_starts_only_where_pypi_holds_all_that_goes_before(

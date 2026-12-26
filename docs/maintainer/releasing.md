@@ -37,7 +37,7 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
 **`publish.yml`**, dispatched on `release/X.Y` with the version:
 
 1. **plan** (`release-line.sh plan`): the version is `X.Y.0-beta.N` or `X.Y.Z`; the run is on
-   `release/X.Y`; and neither the tag nor PyPI has the version yet. What it refuses it names, and
+   `release/X.Y`; and neither the tag nor PyPI has the version yet, of any of the packages. What it refuses it names, and
    nothing is built.
 2. **suite**: every check of `full-check.yml` (`dispatch` → 4-runtime `run` → `analyze`, with
    `post_issue: false`) on every system, on that commit. One release runs at a time, queued in its
