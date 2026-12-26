@@ -38,6 +38,18 @@ fn flows_are_named_as_they_were() {
     }
 }
 
+/// Where Python took any `#` for a repository's.
+#[test]
+fn a_path_is_one_whatever_its_directories_are_called() {
+    for said in ["/c#/goal", "./goal#1:main", "~/git+x#/goal", "/a b/@x/goal"] {
+        assert_eq!(refs::check(said), Ok(()), "{said}");
+        assert!(refs::placed(said), "{said}");
+    }
+    for said in ["goal#1", "https://example.com/r#goal", "/c#/goal:"] {
+        assert!(refs::check(said).is_err(), "{said}");
+    }
+}
+
 #[test]
 fn agents_are_read_back_as_they_were() {
     for case in golden("agents") {
