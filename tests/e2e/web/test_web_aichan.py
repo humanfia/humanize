@@ -457,7 +457,7 @@ def test_a_row_swiped_left_by_a_finger_shows_what_its_menu_offers(
         drawer = _drawer(page)
         rows = drawer.locator("[data-hmz=aichan-conversation]")
         expect(rows).to_have_count(4)
-        assert _box(rows.nth(0))["width"] == 390
+        assert _box(rows.nth(0))["width"] == pytest.approx(390)
         tray = rows.nth(1).locator("[data-hmz=aichan-swipe]")
         expect(tray).to_be_hidden()
         # A short drag is no swipe: the row slides back.
@@ -700,7 +700,7 @@ def test_a_conversation_is_made_with_the_nous_picked_and_drawn_in_bubbles(
             expect(fixed.nth(at)).to_be_disabled()
         log = chat.locator("[data-hmz=aichan-log]")
         mine = log.locator(".said.you .body").first
-        expect(mine).to_have_text(re.compile(r"hello there\s+and more of it$"))
+        expect(mine).to_have_text(re.compile(r"hello there\s+and more of it\s*$"))
         hers = log.locator(".said.text").first
         expect(hers).to_be_visible()
         whole = _box(log)

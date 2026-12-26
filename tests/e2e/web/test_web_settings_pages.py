@@ -30,8 +30,8 @@ pytestmark = [
     pytest.mark.usefixtures("daemon"),
 ]
 
-#: A daemon kept, pinned, that nothing answers where it is reached.
-_BOX = {"name": "box", "id": "a" * 52, "routes": ["tcp://127.0.0.1:9"]}
+#: A daemon kept, that nothing answers where it is reached.
+_BOX = {"name": "box", "routes": ["tcp://127.0.0.1:9"]}
 
 
 @pytest.fixture
@@ -76,7 +76,7 @@ def test_a_daemon_is_added_a_part_at_a_time(project: Path, engine: str) -> None:
         assert saved["name"] == "lab"
         assert saved["routes"] == [
             (
-                "stdio:ssh://ann@lab.example:2222?identity=~%2F.ssh%2Flab&jump=me%40jump"
+                "ssh://ann@lab.example:2222?identity=~%2F.ssh%2Flab&jump=me%40jump"
                 "&option=ServerAliveInterval%3D30"
             )
         ]
@@ -140,7 +140,7 @@ def test_a_refused_connection_is_said_where_it_happened(
         row.get_by_role("button", name="Connect").click()
         state = row.locator("[data-hmz=daemon-state]")
         expect(state).to_contain_text("failed")
-        expect(state.locator(".daemon-detail")).to_contain_text("refused")
+        expect(state.locator(".daemon-detail").last).to_contain_text("refused")
 
 
 #: The browser's notifications, as a page that was never asked sees them, granting when asked.

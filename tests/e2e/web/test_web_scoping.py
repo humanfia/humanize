@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 pytestmark = [
     pytest.mark.parametrize("engine", ENGINES),
-    pytest.mark.usefixtures("daemon"),
+    pytest.mark.usefixtures("daemon", "loops"),
 ]
 
 #: A daemon named `other`, which is Local reached under another name, over `/rpc` too.

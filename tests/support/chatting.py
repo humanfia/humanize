@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from hmz.sdk import Refused
 from hmz.sdk._internal import where
 from hmz.sdk._internal.reach import local
 from tests.support.doubles_core import AGENT
@@ -68,7 +69,13 @@ def had(
                 break
             if turn == 1 and between is not None:
                 between(link)
-            link.chat_say(line)
+            try:
+                link.chat_say(line)
+            except Refused:
+                # A chat standing by goes on doing so where a line of it is refused.
+                link.chat_say("")
+                assert until(lambda: heard.of("ended"), _TURN)
+                raise
         assert until(lambda: heard.of("ended"), _TURN)
     ended = heard.of("ended")[-1]
     (at,) = [one for one in {*before, *chats(workspace)} if one.name == name]

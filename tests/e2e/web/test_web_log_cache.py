@@ -144,7 +144,7 @@ _SHOWN = """(mark) => {
   if (mark) lines.forEach((one, at) => (one.__was = at))
   const scroller = document.querySelector('.thread-scroll')
   return {
-    lines: lines.map((one) => one.querySelector('.body').textContent),
+    lines: lines.map((one) => one.querySelector('.body').textContent.replace(/\\n$/, '')),
     was,
     notes: window.__notes,
     blank: window.__blank,
@@ -598,7 +598,8 @@ def test_a_conversation_of_ai_chans_opened_again_is_drawn_at_once_and_added_to(
             """() => {
               const lines = [...document.querySelectorAll('[data-hmz=aichan-log] .said')]
               lines.forEach((one, at) => (one.__was = at))
-              const said = lines.map((one) => one.querySelector('.body').textContent)
+              const said = lines.map(
+                (one) => one.querySelector('.body').textContent.replace(/\\n$/, ''))
               return { lines: said, notes: window.__notes }
             }"""
         )

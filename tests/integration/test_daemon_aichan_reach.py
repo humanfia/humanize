@@ -7,8 +7,10 @@ and is refused 403, in its order, and answered lists cut to the scope.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
+import threading
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -23,7 +25,7 @@ from tests.support.integration import official
 from tests.support.records import every
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator, Iterator
     from pathlib import Path
 
 pytestmark = [
@@ -61,6 +63,27 @@ def _workspaces(peer: Peer) -> dict[str, int]:
     return {one["path"]: one["epics"] for one in listed}
 
 
+@contextlib.contextmanager
+def _watched(shown: tuple[set[str], dict[str, int]]) -> Generator[None]:
+    """Reads the epics and the workspaces over and over for a block: each time as `shown`."""
+    looking, over = dialed(), threading.Event()
+    seen: list[tuple[set[str], dict[str, int]]] = []
+
+    def looks() -> None:
+        while not over.is_set():
+            seen.append((_epics(looking), _workspaces(looking)))
+
+    thread = threading.Thread(target=looks, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        over.set()
+        thread.join(30)
+    assert seen
+    assert [one for one in seen if one != shown] == []
+
+
 @pytest.mark.usefixtures("bubblewrap")
 def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
     workspace: tuple[Path, Path], tmp_path: Path
@@ -74,18 +97,20 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
         ours.start("./waits", "ours", budget={"cost": 1})
         theirs.start("./waits", "theirs", budget={"cost": 1})
         user = dialed()
+        shown = _epics(user), _workspaces(user)
         mine, elsewhere = where.workspace(project), where.workspace(other)
 
-        made = user.call(
-            "aichan.create",
-            {
-                "scope": "workspace",
-                "workspace": str(project),
-                "nous": AGENT,
-                "task": "hi",
-            },
-            timeout=60,
-        )
+        with _watched(shown):
+            made = user.call(
+                "aichan.create",
+                {
+                    "scope": "workspace",
+                    "workspace": str(project),
+                    "nous": AGENT,
+                    "task": "hi",
+                },
+                timeout=60,
+            )
         assert (made["id"], made["workspace"]) == (1, mine)
         slot = made["slot"]
         assert slot.startswith("ai:")

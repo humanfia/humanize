@@ -133,7 +133,7 @@ def test_the_sidebar_is_a_folder_of_epics_per_workspace(
             expect(second.locator("[data-hmz=epic]")).to_have_text(
                 [re.compile("second task")]
             )
-            second.get_by_role("button", name="New chat in other").click()
+            second.get_by_role("button", name="New chat or epic in other").click()
             expect(page.locator(_FOLDER["/new/chat"]).locator("b")).to_have_text(
                 "other"
             )
@@ -463,7 +463,7 @@ def test_a_long_name_stays_inside_what_shows_it(
     at = tmp_path / "a-workspace-whose-name-runs-on-and-on-with-nowhere-to-break"
     write_flow(at / ".hmz" / "flows", long, _OWN)
     # The same under the user's own flows, which the flows list whatever the workspace.
-    write_flow(tmp_path / "home" / ".hmz" / "flows", long, _OWN)
+    write_flow(_hmz_places.data() / "flows", long, _OWN)
     with served() as site, opened(site, engine=engine, width=390, height=844) as page:
         go(page, f"/flows?flow=@user/{long}")
         expect(page.locator(".flow-detail h2")).to_have_text(f"@user/{long}")

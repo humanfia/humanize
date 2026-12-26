@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shutil
 import signal
 import threading
 from pathlib import Path
@@ -61,8 +62,22 @@ def path(*directories: Path | str) -> str:
     A test that names a whole `PATH` makes it with this: one without it finds the Rust daemon
     whatever the suite was told.
     """
-    ahead = (str(_PYTHON_AT),) if _chosen == PYTHON else ()
-    return os.pathsep.join((*ahead, *map(str, directories)))
+    named = os.pathsep.join(map(str, directories))
+    if _chosen == PYTHON:
+        return f"{_PYTHON_AT}{os.pathsep}{named}"
+    if shutil.which("hmz-daemon", path=named) and (built := _built()):
+        # One installed on this machine is some release's, and not what is under test.
+        return f"{built}{os.pathsep}{named}"
+    return named
+
+
+def _built() -> Path | None:
+    """Where this checkout's Rust daemon is built, looked for as its clients do."""
+    for profile in ("release", "debug"):
+        at = Path(__file__).parents[2] / "target" / profile
+        if (at / "hmz-daemon").is_file():
+            return at
+    return None
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -150,12 +165,17 @@ def _daemons_end_with_their_test(
 ) -> Iterator[None]:
     """Ends every process a test left in its own runtime directory: a daemon, its runners.
 
-    Read out of `/proc`, and so on Linux alone; elsewhere a test ends what it starts.
+    Read out of `/proc`; where there is none, those its machine directory names.
     """
     runtime = os.environ["XDG_RUNTIME_DIR"]
     yield
     if not {"integration", "e2e"} & set(request.path.parts):
         return
+    if not Path("/proc/self/environ").exists():
+        from tests.support.doubles_daemon import hosting
+
+        with hosting():
+            return
     left = of_this_test(runtime)
     for pid, _ in left:
         with contextlib.suppress(OSError):

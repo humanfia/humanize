@@ -558,8 +558,8 @@ def homed(under: Path) -> Generator[Path]:
 
 def as_them(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give an end-to-end test the caller's home and executable search path."""
-    for name, value in THEIRS.items():
-        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("HOME", THEIRS["HOME"])
+    monkeypatch.setenv("PATH", daemons.path(*THEIRS["PATH"].split(os.pathsep)))
 
 
 def hide_agents(temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -393,7 +393,7 @@ def test_the_sidebar_is_laid_out_as_a_desktop_chat_apps(engine: str) -> None:
         assert _box(head.locator(".side-toggle")) == (8, 202, 206, 32)
         assert _box(sort) == (214, 206, 24, 24)
         assert _box(add) == (238, 206, 24, 24)
-        expect(add).to_have_attribute("aria-label", "New chat in w")
+        expect(add).to_have_attribute("aria-label", "New chat or epic in w")
 
         # A chat says how it stands in a quiet word straight after its title, and no more:
         # no glyph, no flow, nothing that opens it out. One that waits on its person says

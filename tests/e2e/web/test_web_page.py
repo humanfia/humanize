@@ -32,6 +32,7 @@ from tests.e2e.web.doubles_browser import (
 )
 from tests.support.doubles_core import AGENT, hmz_run, install, write_flow
 from tests.support.doubles_web import served
+from tests.support.records import JOURNAL, chats, every, lines
 
 if TYPE_CHECKING:
     from playwright.sync_api import FloatRect, Locator, Page
@@ -939,7 +940,7 @@ def test_a_chat_is_its_conversation_alone_answered_and_read(
         say.press("Enter")
         expect(thread).to_contain_text("did: and again")
         expect(thread.locator(".said.you .body")).to_have_text(
-            ["hello there", re.compile(r"said\s*and again$")]
+            ["hello there", "and again"]
         )
         expect(page.locator("[data-hmz=waiting]")).to_have_count(0)
 
@@ -1047,8 +1048,8 @@ def test_a_chat_is_started_with_a_permission_and_set_to_another(
         page.wait_for_url(re.compile(r".*#/chats/[^/?]+$"))
         thread = page.locator("[data-hmz=thread]")
         expect(thread).to_contain_text("did: hello there")
-        (record,) = project.parent.glob("xdg/data/humanize/chats/*/*/chat.jsonl")
-        began = json.loads(record.read_text().splitlines()[0])
+        (chat,) = chats(project)
+        began = lines(chat)[0]
         assert began["permission"] == "danger-full-access"
 
         # The chat's own chip says what its host does, and sets it there.
@@ -1063,11 +1064,7 @@ def test_a_chat_is_started_with_a_permission_and_set_to_another(
         say.fill("and again")
         say.press("Enter")
         expect(thread).to_contain_text("did: and again")
-        sets = [
-            json.loads(line)
-            for line in record.read_text().splitlines()
-            if '"event": "set"' in line
-        ]
+        sets = [one for one in lines(chat) if one["event"] == "set"]
         assert [one["permission"] for one in sets] == ["read-only"]
         # Held to it from that turn: what it was told then, it could not write down.
         assert (project / "landed.txt").read_text() == "hello there\n"
@@ -1095,9 +1092,8 @@ def test_a_chat_is_listed_renamed_stopped_and_carried_on_by_its_id(
         # A chat is no epic: it is at its own address, by its id, and its record is its own.
         page.wait_for_url(re.compile(r".*#/chats/[^/?]+$"))
         name = urllib.parse.unquote(page.url.split("#/chats/")[1])
-        (record,) = project.parent.glob("xdg/data/humanize/chats/*/*/chat.jsonl")
-        assert record.parent.name == name
-        assert not list(project.parent.glob("xdg/data/humanize/epics/*/*"))
+        assert [one.name for one in chats(project)] == [name]
+        assert every() == []
         thread = page.locator("[data-hmz=thread]")
         expect(thread).to_contain_text("did: hello there")
 
@@ -1180,8 +1176,8 @@ def test_an_epic_given_a_year_or_more_is_resumed_on_its_budget(
     chasers = ["-a", f"first_chaser={AGENT}", "-a", f"second_chaser={AGENT}"]
     ran = hmz_run("-f", "flame_chase", *chasers, "-p", "budget.duration=2s", "work")
     assert ran.returncode == 0, ran.stderr
-    (record,) = project.parent.glob("xdg/data/humanize/epics/*/*/epic.jsonl")
-    origin = record.parent.name
+    (at,) = every()
+    origin, record = at.name, at / JOURNAL
     # As an earlier Humanize wrote a year down: in ISO 8601, in years.
     began, *rest = record.read_text().splitlines()
     year = {"duration": "P1Y", "cost": None, "output_tokens": None, "graceful": True}
@@ -2039,9 +2035,11 @@ def test_in_the_windows_app_the_top_row_keeps_clear_of_the_caption_buttons(
         )
         # The shortcuts as Windows writes them: a key apiece, in the row's own face, in no box,
         # each row's ending where the other's does.
-        expect(page.locator(".side-keys")).to_have_text(["Ctrl+Shift+O", "Ctrl+K"])
+        expect(page.locator(".side-keys")).to_have_text(
+            ["Ctrl+Shift+O", "Ctrl+Shift+E", "Ctrl+K"]
+        )
         expect(page.locator(".side-keys kbd")).to_have_text(
-            ["Ctrl", "Shift", "O", "Ctrl", "K"]
+            ["Ctrl", "Shift", "O", "Ctrl", "Shift", "E", "Ctrl", "K"]
         )
         assert page.evaluate(
             "(() => { const keys = [...document.querySelectorAll('.side-keys')], style ="

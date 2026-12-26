@@ -26,8 +26,13 @@ directory. The directory decides when a test runs; there is no marker to write.
   the `unit/` and `integration/` Python subdirectories because they contain no `main.rs`.
 - JavaScript tests live in `packages/hmz-web/tests/` (`node --test 'packages/hmz-web/tests/*.test.mjs'`)
   and `packages/hmz-sdk-javascript/tests/` (`node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'`).
-- Shared Python test infrastructure (`homes.py`, `standing.py`, `held.py`, `fakes.py`, `unit.py`,
+- Shared Python test infrastructure (`daemons.py`, `homes.py`, `standing.py`, `held.py`, `unit.py`,
   `integration.py`, `flows/`, doubles) lives in `tests/support/`.
+- The tests of `tests/` reach the daemon through its clients, its socket and its files, and run
+  this checkout's Rust one. Pass `--daemon=python` to run the Python one of `target/oracle`,
+  which says what the Rust one is to do. `tests/support/due.tsv` names the tests the Rust daemon
+  does not pass yet, each expected to fail: one that passes fails the run until its row is taken
+  out, which `--settle` does.
 - A new package unit directory under `packages/<pkg>/tests/unit/` needs a `unit-<pkg>` filter in
   the `dispatch` job of `.github/workflows/pr-check.yml` and an entry in `full-check.yml`'s
   `RUNTIMES` map. A new package integration directory under `packages/<pkg>/tests/integration/`

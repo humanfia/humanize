@@ -23,6 +23,7 @@ from tests.e2e.web.doubles_browser import ENGINES, go, opened
 from tests.support.doubles_core import AGENT, install, write_flow
 from tests.support.doubles_tui import TALK
 from tests.support.doubles_web import Browser, served
+from tests.support.homes import home_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -113,7 +114,7 @@ def _lengthened(site: Site, tmp_path: Path, name: str, calls: int) -> None:
     browser.signs_in()
     with browser.session() as page:
         (session,) = page.call("runs.get", name=name)["sessions"]
-    logs = list(tmp_path.rglob(f"{session['ident']}.jsonl"))
+    logs = list(home_of(tmp_path).rglob(f"{session['ident']}.jsonl"))
     assert logs
     at = datetime.datetime.now(datetime.UTC)
     lines: list[str] = []

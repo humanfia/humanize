@@ -13,6 +13,8 @@ import signal
 import sys
 from typing import TYPE_CHECKING
 
+import pytest
+
 from hmz.sdk._internal.reach import daemon
 from tests.support.daemons import of_this_test
 from tests.support.doubles_daemon import hosting
@@ -66,6 +68,8 @@ def cannot_fence(at: Path) -> None:
     Args:
       at: Where the program that starts it so is written.
     """
+    if sys.platform != "linux":
+        pytest.skip("only Linux can be told to refuse a process its fences")
     program = at / "unfenced-daemon"
     program.write_text(
         _FILTERED.replace("{python}", sys.executable).replace(

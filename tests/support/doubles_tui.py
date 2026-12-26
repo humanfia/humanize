@@ -655,7 +655,14 @@ async def wrapped(pilot: Pilot[None], *texts: str) -> None:
 
 
 async def opened(pilot: Pilot[None], runs: str = RUNS) -> None:
-    """Waits until the interface has asked the stand-in what it runs, and is set up on it."""
+    """Waits until the interface has asked the stand-in what it runs, and is set up on it.
+
+    It never asks whether crash reports may be sent: a test's settings say so already. Where it
+    does, the daemon has not read them, and nothing after is worth waiting for.
+    """
+    app, asks = _app(pilot), "Send error reports"
+    await until(pilot, lambda: any(one in screen(app) for one in (runs, asks)), runs)
+    assert asks not in screen(app), "the daemon has not read this home's settings"
     await shows(pilot, runs)
 
 

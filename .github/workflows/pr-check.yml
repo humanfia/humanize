@@ -86,8 +86,11 @@ jobs:
             blackbox: &blackbox
               - *shared
               - *kernel
-              - packages/hmz-wire/**
+              - packages/hmz-coganchor/**
               - packages/hmz-connector/**
+              - packages/hmz-daemon/**
+              - packages/hmz-wire/**
+              - protocol/*/openrpc.json
               - Cargo.toml
               - Cargo.lock
               - tests/support/chatting.py
@@ -236,7 +239,6 @@ jobs:
             integration-anchor:
               - *blackbox
               - packages/hmz*/src/hmz/**
-              - packages/hmz-coganchor/**
               - tests/integration/*_anchor*.py
               - protocol/daemon/openrpc.json
               - tests/support/doubles_anchor.py
