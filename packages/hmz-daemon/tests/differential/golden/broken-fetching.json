@@ -469,6 +469,10 @@
     "url": "git+file://<root>/srv/theirs"
    },
    "session": "test"
+  },
+  {
+   "case": "left beside",
+   "found": []
   }
  ],
  "files": {
