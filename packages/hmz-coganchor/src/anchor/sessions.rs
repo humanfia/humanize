@@ -502,13 +502,7 @@ fn compose_env<'a>(
 
 /// This user's home directory, where a command outside every export runs.
 fn home() -> PathBuf {
-    if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
-        return home.into();
-    }
-    nix::unistd::User::from_uid(nix::unistd::getuid())
-        .ok()
-        .flatten()
-        .map_or_else(|| PathBuf::from("/"), |user| user.dir)
+    crate::fence::wrap::home_of(std::env::var_os("HOME")).into()
 }
 
 /// Starts `argv` (or `program`, given as `argv[0]`) in a session of its own, falling back to
@@ -1114,6 +1108,34 @@ mod tests {
         sink.shutdown();
         let frames = out.closed(WAIT);
         assert_eq!(output(&frames, Stream::Stdout), b"early\n");
+    }
+
+    #[test]
+    #[ignore = "run by the test below"]
+    fn says_where_a_command_outside_every_export_runs() {
+        let mut meta = sh("pwd -P");
+        meta.insert("cwd".into(), Value::from("/outside/the/exports"));
+        let (sink, out) = run(meta);
+        sink.unwrap();
+        let frames = out.closed(WAIT);
+        let said = output(&frames, Stream::Stdout);
+        std::fs::write(std::env::var_os("SAID").unwrap(), said).unwrap();
+    }
+
+    /// Where `HOME` is nothing it runs in `/`, which `~` is on this machine then.
+    #[test]
+    fn a_command_outside_every_export_runs_in_the_root_where_home_is_nothing() {
+        let held = tempfile::tempdir().unwrap();
+        let said = held.path().join("said");
+        let this = "anchor::sessions::tests::says_where_a_command_outside_every_export_runs";
+        let ran = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", this])
+            .env("HOME", "")
+            .env("SAID", &said)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{ran:?}");
+        assert_eq!(std::fs::read_to_string(&said).unwrap(), "/\n");
     }
 
     #[test]

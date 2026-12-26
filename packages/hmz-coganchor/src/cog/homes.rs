@@ -238,14 +238,7 @@ fn user_home(environ: &HashMap<String, String>) -> String {
     if let Some(home) = environ.get("HOME").filter(|one| !one.is_empty()) {
         return home.clone();
     }
-    let own = crate::fence::seat::var_os("HOME").and_then(|one| one.into_string().ok());
-    let home = own.or_else(|| {
-        let user = nix::unistd::User::from_uid(nix::unistd::getuid());
-        Some(user.ok()??.dir.to_string_lossy().into_owned())
-    });
-    // One set or kept as nothing is `/`, as `Path.home()` has it and the daemon.
-    home.filter(|one| !one.is_empty())
-        .unwrap_or_else(|| "/".to_owned())
+    crate::fence::wrap::home()
 }
 
 /// A place in it. `/` is the home of some: what is in it has one slash before it.
