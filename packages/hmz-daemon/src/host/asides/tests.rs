@@ -11,7 +11,7 @@ use crate::host::lines::doubles::{Client, Flows, Held, settles};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Opened, Opening};
-use crate::seam::fake::{FakeAgent, FakeClock, FakeRecords, Takes};
+use crate::seam::fake::{FakeAgent, FakeClock, FakeRecords, Takes, placed};
 use crate::seam::reach::{Agents, Driving, Parts};
 use crate::session::lock;
 
@@ -231,6 +231,23 @@ async fn a_side_conversation_is_a_fork_that_writes_nothing() {
     assert_eq!(making.agent(0).sessions().1.len(), 1);
     assert_eq!(scratches(&held), Vec::<PathBuf>::new());
     assert_eq!(alice.asks("aside", asked).await, refused);
+}
+
+/// `epic.aside`: a session its flow moved is asked where it works now, open or closed.
+#[tokio::test(start_paused = true)]
+async fn a_side_conversation_works_where_its_session_was_moved_to() {
+    let (making, held) = Making::default().held();
+    let alice = held.client("alice");
+    let flow = held.started(&alice).await;
+    let seat = flow.opened("NeiKos496", worked()).await;
+    seat.relocate(placed("/moved")).await.unwrap();
+    let about = json!({"key": "NeiKos496/1", "fork": true});
+    open(&alice, about.clone(), true).await;
+    flow.closes(&seat).await;
+    open(&alice, about, true).await;
+    let at = |one: &Opening| one.placement.wire.workdir.clone();
+    let opened: Vec<_> = making.openings().iter().map(at).collect();
+    assert_eq!(opened, ["/moved", "/moved"]);
 }
 
 /// `epic.aside`: where the harness cannot fork, a fork is refused, or none is asked for, a new

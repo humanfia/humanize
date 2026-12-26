@@ -10,6 +10,7 @@ import os
 import pty
 import random
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -22,6 +23,7 @@ from referencing import Registry, Resource
 
 from hmz.cli import main
 from hmz.cli._internal.reach import daemon as daemon_bin
+from hmz.cli._internal.rpc import PROTOCOL
 from hmz.sdk.client import Client
 from tests.support.core.machine import PATIENCE, Machine, until
 
@@ -351,6 +353,58 @@ def test_a_terminal_interface_whose_controller_is_not_reached_ends_with_3(
         assert said.out == ""
     # A line that cannot be read is another matter.
     assert runs("tui", "--unknown-flag").status == 2
+
+
+def _controls(at: Path, answers: Callable[[str], dict[str, Any]]) -> socket.socket:
+    """A controller at a socket, which answers each call as `answers` says."""
+    listening = socket.socket(socket.AF_UNIX)
+    listening.bind(str(at))
+    listening.listen()
+
+    def speaks(client: socket.socket) -> None:
+        with contextlib.suppress(OSError), client, client.makefile("rwb") as lines:
+            for line in lines:
+                call = json.loads(line)
+                if "id" not in call:
+                    continue
+                said = {"jsonrpc": "2.0", "id": call["id"], **answers(call["method"])}
+                lines.write(json.dumps(said).encode() + b"\n")
+                lines.flush()
+
+    def takes() -> None:
+        with contextlib.suppress(OSError):
+            while True:
+                client, _ = listening.accept()
+                threading.Thread(target=speaks, args=(client,), daemon=True).start()
+
+    threading.Thread(target=takes, daemon=True).start()
+    return listening
+
+
+@pytest.mark.parametrize(
+    ("method", "code", "message", "status"),
+    [
+        ("session.hello", 426, "This daemon speaks protocol 9.9.9.", 1),
+        ("epic.attach", 404, "There is no directory /nosuch.", 1),
+        ("epic.attach", 503, "The host could not be started.", 3),
+    ],
+    ids=["another protocol", "refused", "not reached"],
+)
+def test_a_terminal_interface_tells_a_refusal_from_a_controller_not_reached(
+    tmp_path: Path, runs: Runs, method: str, code: int, message: str, status: int
+) -> None:
+    """hmz-tui(1), EXIT STATUS: 1 for a refusal, and for another protocol's controller."""
+
+    def answers(called: str) -> dict[str, Any]:
+        if called == method:
+            return {"error": {"code": code, "message": message}}
+        return {"result": {"protocol": PROTOCOL, "version": "0.0.0", "id": "d"}}
+
+    with _controls(tmp_path / "gone.sock", answers):
+        said = runs("tui", "-t", "gone", "-w", "/nosuch")
+    reached = "" if status == 1 else "the controller cannot be reached: "
+    assert (said.status, said.err) == (status, f"hmz tui: {reached}{message}\n")
+    assert said.out == ""
 
 
 @pytest.fixture

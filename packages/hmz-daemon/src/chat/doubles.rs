@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -72,12 +73,13 @@ impl AgentSession for Fenced {
     async fn close(&self) {}
 }
 
-/// An environment of a driver, which remembers every script it ran.
+/// An environment of a driver, which remembers every script it ran, and how often it was closed.
 pub struct Here {
     driver: &'static str,
     /// What reaches the machine it is on, where that is another.
     target: Option<&'static str>,
     ran: Mutex<Vec<String>>,
+    closed: AtomicUsize,
 }
 
 impl Here {
@@ -92,7 +94,12 @@ impl Here {
             driver,
             target,
             ran,
+            closed: AtomicUsize::new(0),
         })
+    }
+
+    pub fn closed(&self) -> usize {
+        self.closed.load(Ordering::SeqCst)
     }
 
     pub fn ran(&self) -> Vec<String> {
@@ -203,5 +210,7 @@ impl EnvDriver for Here {
         unserved()
     }
     async fn released(&self) {}
-    async fn close(&self) {}
+    async fn close(&self) {
+        self.closed.fetch_add(1, Ordering::SeqCst);
+    }
 }

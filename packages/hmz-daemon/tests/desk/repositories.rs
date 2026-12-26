@@ -558,3 +558,33 @@ async fn req_daemon_034_a_turn_begins_once_the_rewind_is_done() {
     // From then on it is one working there, before it has said a word.
     assert_eq!(rewinds(&client, json!([])).await, works_here("builder"));
 }
+
+/// REQ-DAEMON-034: a rewind that outlasts what it is given is killed, and what it writes till it is
+/// dead is written over nobody's work: no turn begins, and whoever asked is not answered, before.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_034_a_turn_begins_once_a_rewind_given_up_is_dead() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let session = doing.opens("builder", &Machine::at(root.path()));
+    let waits: Arc<(Notify, Notify)> = Arc::default();
+    *doing.machine(0).rewinds.lock().unwrap() = Some(waits.clone());
+    let answered = std::cell::Cell::new(false);
+    let rewound = async {
+        let said = rewinds(&client, json!([])).await;
+        answered.set(true);
+        said
+    };
+    let begins = async {
+        waits.0.notified().await;
+        let mut begins = std::pin::pin!(doing.may_begin(&session));
+        let early = tokio::time::timeout(Duration::from_secs(130), &mut begins).await;
+        assert!(early.is_err(), "it began as the rewind wrote still");
+        assert!(*doing.machine(0).dies.borrow(), "it was not given up");
+        assert!(!answered.get(), "it was answered as the rewind wrote still");
+        doing.machine(0).dies.send_replace(false);
+        begins.await;
+    };
+    let (rewound, ()) = tokio::join!(rewound, begins);
+    let why = "repo: the environment did not answer in time";
+    assert_eq!(rewound, Err(why.to_owned()));
+}

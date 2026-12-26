@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
@@ -23,7 +23,7 @@ use super::failure::Failure;
 use super::money::{Usage, UsageSink};
 use super::reach::{Agents, Clock, Driving};
 use super::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
-use super::run::{Ask, Checks, Face, Outworlder, Person, Told};
+use super::run::{Ask, Checks, Face, Outworlder, Person, Running, Told};
 use crate::session::lock;
 
 /// A directory of this machine, as an agent is placed in it.
@@ -603,6 +603,9 @@ pub struct Heard {
     pub panics: Mutex<Option<&'static str>>,
     /// The kinds of token the CLI of each session opened counts.
     pub counts: Mutex<Vec<Vec<String>>>,
+    /// The run whose environments are looked at as it says that it changed: their roles are its
+    /// words then.
+    pub looks: Mutex<Option<Weak<dyn Running>>>,
 }
 
 impl Heard {
@@ -647,7 +650,10 @@ impl Told for Heard {
         self.hears("printed", text);
     }
     fn changed(&self) {
-        self.hears("changed", "");
+        let run = lock(&self.looks).as_ref().and_then(Weak::upgrade);
+        let envs = run.map(|run| run.envs()).unwrap_or_default();
+        let roles: Vec<_> = envs.into_iter().map(|one| one.role).collect();
+        self.hears("changed", &roles.join(" "));
     }
 }
 
