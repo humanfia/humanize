@@ -95,7 +95,9 @@ async fn detach(ask: Ask) -> RpcResult {
 
 async fn stop(ask: Ask) -> RpcResult {
     let held = held(&ask)?;
-    held.closes();
+    if !ask.app.hosts.closes(&held) {
+        return Err(RpcError::conflict("the daemon is going"));
+    }
     tokio::spawn(async move {
         ask.answered.cancelled().await;
         held.stop();
