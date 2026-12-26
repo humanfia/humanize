@@ -134,7 +134,7 @@ class CanReadTraces(Protocol):
         Args:
           home: The CLI's home, :meth:`Profile.directory` or a copy laid out as it, its own
             links followed. An agent's fence may write there, so a file under it is read on a
-            descriptor opened through no link (:func:`hmz.runtime.tracing.session.records`,
+            descriptor opened through no link (:func:`hmz.drivers.tracing.session.records`,
             :func:`hmz.coganchor.beneath.opened`), and a database opened by its name is
             checked first (:func:`hmz.coganchor.beneath.reached`).
           workspace: The workspace whose sessions are wanted, absolute, or None for every one.
@@ -142,7 +142,7 @@ class CanReadTraces(Protocol):
           window: The epoch seconds a record must fall within, both ends included.
 
         Returns:
-          One :class:`hmz.runtime.tracing.session.Session` per session log.
+          One :class:`hmz.drivers.tracing.session.Session` per session log.
         """
         ...
 
@@ -160,8 +160,8 @@ class Adoption:
       placed: Where a session worked, for a log that does not say, as
         `placed(home, ident, log)`, "" where unknown; None for a log that always says.
       stored: For a harness keeping every session as a row of one database, that database
-        under its home and what reads every row of it as `stored[1](harness, database)` into
-        :class:`hmz.runtime.doing.adopting.Found`; None for one keeping logs.
+        under its home and what reads every row of it, as `stored[1](harness, database)`;
+        None for one keeping logs.
       carried: Whether a session of it can be carried on in a chat.
       package: The module that says the harness is installed, for one that is a package of
         this Python and no program; "" for a program.

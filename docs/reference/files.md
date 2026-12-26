@@ -426,6 +426,7 @@ Humanize creates only the following files on remote machines running an environm
 | --- | --- | --- |
 | `${XDG_STATE_HOME:-$HOME/.local/state}/hmz/envs/` | As [Environment state](#environment-state), for environments on that machine. A relative `XDG_STATE_HOME` is ignored. | As there |
 | `${XDG_CACHE_HOME:-$HOME/.cache}/hmz/coganchor-<digest16>` | The `coganchor` binary for that machine. Mode `0700`, written first to `coganchor-<digest16>.hmz-<random>` beside it. `/tmp/hmz/coganchor-<digest16>` in a container, `/tmp/hmz-<user>/coganchor-<digest16>` in a Docker container run as a named user; there Humanize makes a new directory with mode `0700`, installs only into one that the user it runs as owns and nobody else may write, and refuses any other. Replace a cache another user could write at some time with an empty directory owned by the user Humanize runs as, mode `0700`, before other users get access. | By a later install, once unused for 14 days |
+| `~/.cache/hmz/flow-workers/<digest>/` | The Python environment a Python flow runs in, when its flow environment is that machine: one for each release of Humanize and version of Python there. | Never |
 | `${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors/<sha16>/` | A CLI's mirror of the workspace, when the CLI runs on another machine than the environment. `/tmp/hmz-mirrors/<sha16>/` in a container, `/tmp/hmz-mirrors-<user>/<sha16>/` in a Docker container run as a named user. | Never |
 | `/tmp/hmz-slurm-<job id>.out` | Output of a Slurm job reached over TCP, on its node. | Never |
 | `${TMPDIR:-/tmp}/hmz.<random>/` | An account's credential files for one turn of a CLI running there. Mode `0700`, files `0600`. | When the turn ends |
@@ -448,4 +449,4 @@ Humanize never prunes these paths; delete them manually when you no longer need 
 
 Humanize reads `~/.ssh/config` and its included files, and never writes to them.
 
-`hmz daemon install` writes one file outside these places: `~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist` on macOS, or `$XDG_CONFIG_HOME/systemd/user/hmz-daemon.service` on Linux, with the `XDG_CONFIG_HOME` of your systemd user manager (`~/.config/systemd/user/hmz-daemon.service` when it is unset or relative). `hmz daemon uninstall` removes it. See [Daemon and wire](daemon.md).
+`hmz service install` writes one file outside these places: `~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist` on macOS, or `$XDG_CONFIG_HOME/systemd/user/hmz-daemon.service` on Linux, with the `XDG_CONFIG_HOME` of your systemd user manager (`~/.config/systemd/user/hmz-daemon.service` when it is unset or relative). `hmz service uninstall` removes it. See [Daemon and wire](daemon.md).

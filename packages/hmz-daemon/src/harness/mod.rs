@@ -2,6 +2,7 @@
 
 mod added;
 mod answers;
+mod check;
 mod driver;
 mod hooks;
 mod meter;
@@ -34,8 +35,9 @@ use crate::seam::reach::{
 };
 use crate::session::lock;
 
+pub use check::Asking;
 use driver::Driver;
-use names::codename;
+pub use names::codename;
 use plan::{Plan, Who};
 use process::Driving;
 use spec::Spec;
@@ -144,9 +146,7 @@ impl Harnesses {
             && !named.contains('/')
             && !known(&self.places, cli).map_err(bad)?
         {
-            let first = nous.routes(named)?.into_iter().next();
-            let first = first.ok_or_else(|| answers::nowhere(named))?;
-            return Ok((first, true));
+            return Ok((nous.entry(named)?, true));
         }
         let read = Spec::read(spec, &|name| known(&self.places, name)).map_err(bad)?;
         let route = Route {

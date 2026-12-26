@@ -1,0 +1,168 @@
+//! Black-box tests of what `epic.start` is refused with before any flow is looked for, and of
+//! `epic.stop` and `epic.force` with nothing running.
+
+mod common;
+
+use std::time::Instant;
+
+use serde_json::{Value, json};
+
+use common::{DaemonGuard, IsolatedEnv, RpcClient};
+
+/// The manifest of an env driver of the user's own, which nothing here starts.
+fn env_driver(id: &str, here: bool) -> String {
+    format!(
+        "format = \"1\"\ntype = \"env-driver\"\nid = \"{id}\"\nname = \"{id}\"\n\
+         description = \"For tests.\"\n[exec]\ncommand = [\"false\"]\n[driver]\n\
+         here-default = {here}\n"
+    )
+}
+
+struct Home {
+    client: RpcClient,
+    _daemon: DaemonGuard,
+    env: IsolatedEnv,
+}
+
+impl Home {
+    fn new(settings: &str) -> Self {
+        let env = IsolatedEnv::new();
+        std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
+        std::fs::write(env.settings_toml(), settings).unwrap();
+        for (id, here) in [("ssh", false), ("near", true)] {
+            let at = env.data.join("hmz/envdrivers").join(id);
+            std::fs::create_dir_all(&at).unwrap();
+            std::fs::write(at.join("hmz.toml"), env_driver(id, here)).unwrap();
+        }
+        let _daemon = env.spawn_foreground();
+        let mut client = RpcClient::connect(&env.sock());
+        assert!(client.hello().get("result").is_some());
+        Self {
+            client,
+            _daemon,
+            env,
+        }
+    }
+
+    fn attach(&mut self, slot: &str) -> Value {
+        let workspace = self.env.workspace.to_string_lossy().into_owned();
+        let given = json!({"workspace": workspace, "slot": slot});
+        self.client.does("epic.attach", given)["sub"].clone()
+    }
+
+    /// The code and message a call is refused with.
+    fn refused(&mut self, method: &str, given: Value) -> (i64, String) {
+        let said = self.client.call(method, given);
+        let error = &said["error"];
+        assert!(error.is_object(), "{method}: {said}");
+        let message = error["message"].as_str().unwrap().to_owned();
+        (error["code"].as_i64().unwrap(), message)
+    }
+
+    fn stops(&mut self, slot: &str) {
+        let workspace = self.env.workspace.to_string_lossy().into_owned();
+        let given = json!({"workspace": workspace, "slot": slot});
+        self.client.does("hosts.stop", given);
+        let began = Instant::now();
+        // The runner goes with its workspace's host, and nothing is left of the test.
+        while std::fs::read_dir(self.env.runtime().join("hmz/hosts"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|one| one.path().extension().is_some_and(|kind| kind == "json"))
+        {
+            assert!(began.elapsed().as_secs() < 30, "its host did not go");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+}
+
+/// REQ-DAEMON-010: a `flow_env` that is no env spec is refused with 400, and starts nothing.
+#[test]
+fn a_malformed_flow_env_is_refused() {
+    let mut home =
+        Home::new("[machines.ssh.gpu-box]\nhost = \"gpu.example\"\nworkdir = \"/srv\"\n");
+    let sub = home.attach("");
+    let flow = "a-flow";
+    for given in ["://invalid", "nope/x", "ssh@nobody-saved-this/x"] {
+        // Asked past the check of what `openrpc.json` states, which lists no 400 of `epic.start`.
+        home.client.send_raw(
+            &json!({
+                "jsonrpc": "2.0", "id": 99, "method": "epic.start",
+                "params": {"sub": sub, "flow": flow, "flow_env": given},
+            })
+            .to_string(),
+        );
+        let said = loop {
+            let said = home.client.read_json();
+            if said["id"] == 99 {
+                break said;
+            }
+        };
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        let why = said["error"]["message"].as_str().unwrap();
+        assert!(why.contains("flow_env="), "{why}");
+    }
+    // One that is, of a machine that is saved, stands in the way of nothing: a start that names
+    // no flow is refused for that.
+    for given in ["ssh@gpu-box/srv/work", "ssh@gpu-box", "near/tmp", ""] {
+        let given = json!({"sub": sub, "flow_env": given});
+        let said = home.refused("epic.start", given);
+        assert_eq!(said, (409, "a flow to start is named".to_owned()));
+    }
+    let said = home.client.does("epic.status", json!({"sub": sub}));
+    assert_eq!((&said["state"], &said["run"]), (&json!("idle"), &json!(0)));
+    home.stops("");
+}
+
+/// REQ-DAEMON-024: a settings file nobody can read refuses only what would write it, and what is
+/// wrong with a start is said as ever.
+#[test]
+fn a_settings_file_left_half_edited_hides_nothing() {
+    let mut home = Home::new("");
+    let sub = home.attach("");
+    let at = home.env.settings_toml();
+    let broken = "[look]\nno line of TOML\n";
+    std::fs::write(&at, broken).unwrap();
+    for given in ["", "near/tmp"] {
+        let said = home.refused("epic.start", json!({"sub": sub, "flow_env": given}));
+        assert_eq!(said, (409, "a flow to start is named".to_owned()));
+    }
+    let given = json!({"sub": sub, "flow": "x"});
+    let (_, why) = home.refused("epic.start", given);
+    assert!(!why.contains("settings.toml"), "{why}");
+    assert_eq!(std::fs::read_to_string(&at).unwrap(), broken);
+    home.stops("");
+}
+
+/// REQ-DAEMON-005: what is no start of this host's is refused 409, or 410 where nothing is
+/// attached.
+#[test]
+fn a_start_that_is_none_is_refused() {
+    let mut home = Home::new("");
+    let (code, _) = home.refused("epic.start", json!({"sub": "s9", "flow": "x"}));
+    assert_eq!(code, 410);
+    let sub = home.attach("chat:abc");
+    // Whatever flow it names, there or not, and whatever else is wrong with it.
+    for more in [json!({}), json!({"flow": "x"}), json!({"flow_env": "://"})] {
+        let mut given = json!({"sub": sub});
+        let all = given.as_object_mut().unwrap();
+        all.extend(more.as_object().unwrap().clone());
+        let said = home.refused("epic.start", given);
+        assert_eq!(said, (409, "a chat is started with chat.start".to_owned()));
+    }
+    home.stops("chat:abc");
+}
+
+/// REQ-DAEMON-028: with nothing running there is nothing to stop.
+#[test]
+fn nothing_running_is_not_stopped() {
+    let mut home = Home::new("");
+    let sub = home.attach("");
+    for method in ["epic.stop", "epic.force"] {
+        let said = home.refused(method, json!({"sub": sub}));
+        let why = "no flow is running, so there is nothing to stop";
+        assert_eq!(said, (409, why.to_owned()));
+    }
+    home.stops("");
+}

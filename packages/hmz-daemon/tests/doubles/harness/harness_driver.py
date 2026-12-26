@@ -258,10 +258,6 @@ def serve(number: object, method: str, params: dict) -> dict:
     match method:
         case "driver.info":
             return described()
-        case "agent.check":
-            checked(params["agent"])
-            sure = {"uncounted": "", "unheld": "", "prediction": None}
-            return {"counting": "exact", **sure}
         case "session.keep":
             session = params["session_id"]
             if not sessions[session]["turns"]:
@@ -280,6 +276,17 @@ def serve(number: object, method: str, params: dict) -> dict:
             return {"protocol": "1"}
         case "driver.prepare":
             return {}
+        case "agent.check":
+            checked(params["agent"])
+            if params["agent"]["model"] == "gone":
+                raise RefusedError("HarnessUnrecoverable", "There is no model gone.")
+            unheld = "" if params["probe"] else "It was not asked."
+            held = {"holder": "native", "why": params["permission"]["preset"]}
+            counted = {
+                "counting": "accounted",
+                "uncounted": params["agent"]["strictness"],
+            }
+            return {**counted, "unheld": unheld, "prediction": held}
         case "session.open":
             opened(params)
             return {}

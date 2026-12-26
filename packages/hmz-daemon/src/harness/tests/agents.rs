@@ -109,6 +109,24 @@ async fn an_added_harness_is_driven_by_its_protocol() {
     assert_eq!(told["command"], json!(["my-agent", "--acp"]));
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
     assert_eq!(bench.record.sessions()[0].backend, "mine");
+
+    // Asked of before any agent is opened, it is the same.
+    let asked = Asking {
+        harness: "mine".into(),
+        model: "m".into(),
+        effort: String::new(),
+        account: None,
+        strictness: hmz_wire::harness::Strictness::Off,
+        permission: bench.opening().permission,
+        dirs: Vec::new(),
+        elsewhere: false,
+        fenceless: false,
+        probe: false,
+    };
+    bench.harnesses().check(asked).await.unwrap();
+    let checked = &bench.asked("acp", "agent.check").pop().unwrap()["agent"];
+    assert_eq!(checked["harness"], "mine");
+    assert_eq!(checked["command"], json!(["my-agent", "--acp"]));
 }
 
 /// REQ-HRNDRV-026: a harness is told the models its account was last offered, which a refusal of
