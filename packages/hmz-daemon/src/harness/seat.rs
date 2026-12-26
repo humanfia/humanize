@@ -7,9 +7,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use hmz_wire::Fault;
 use hmz_wire::harness::{
-    Charge, ErrorKind, Event, GivenSkill, HookInvokeParams, Kept, Nothing, SessionCloseParams,
-    SessionMoveParams, SessionMoveResult, SessionOpenParams, SessionRecordParams, ToolInvokeParams,
-    ToolInvokeResult, TurnResult, TurnStartParams, Verdict, method,
+    self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, HookInvokeParams, Kept, Nothing,
+    SessionCloseParams, SessionMoveParams, SessionMoveResult, SessionOpenParams,
+    SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnResult, TurnStartParams, Verdict,
+    method,
 };
 use serde_json::{Map, Value, json};
 
@@ -216,6 +217,17 @@ impl Seat {
         }
     }
 
+    /// Where its session works. A harness that starts no program is asked to run it nowhere: an
+    /// agent whose own does was, whose turn it takes.
+    fn placed(&self, mut at: harness::Placement) -> harness::Placement {
+        if !self.plan.needs_environment()
+            && let Some(harness) = &mut at.harness
+        {
+            (harness.kind, harness.on) = (HarnessAt::Auto, None);
+        }
+        at
+    }
+
     /// The session it is had in, opened where none is: in a new process, where the last is gone.
     pub async fn opens(&self) -> Result<Live, Failure> {
         let _opening = self.opening.lock().await;
@@ -244,7 +256,7 @@ impl Seat {
         let asked = SessionOpenParams {
             session_id: id.clone(),
             agent: who.agent(&self.plan, &model, &effort, opening.memory.as_deref())?,
-            placement,
+            placement: self.placed(placement),
             permission: opening.permission.clone(),
             skills: skills.collect(),
             hooks: hooks::hung(&opening.hooks, &self.plan.capabilities()),
@@ -369,7 +381,7 @@ impl Seat {
         let live = self.opens().await?;
         let asked = SessionMoveParams {
             session_id: live.id,
-            placement: placement.wire.clone(),
+            placement: self.placed(placement.wire.clone()),
         };
         let moved = live.driving.call(method::SESSION_MOVE, &asked);
         let moved: SessionMoveResult = moved.await?;

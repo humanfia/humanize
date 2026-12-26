@@ -429,6 +429,13 @@ async fn no_worker_is_left_of_a_run_that_was_dropped() {
     bench.passes(2).await;
     until("the worker is gone", || !bench.is_up()).await;
     until("no socket is left", || is_none_left(&bench)).await;
+    // Written down once the worker, and its socket with it, is gone.
+    let ended = || {
+        lock(&bench.kept.made)
+            .iter()
+            .all(|one| one.ended().is_some())
+    };
+    until("its end is written down", ended).await;
     let ended: Vec<_> = lock(&bench.kept.made)
         .iter()
         .map(|one| one.ended())

@@ -191,6 +191,23 @@ def test_a_grant_nothing_here_could_hold(work: Path) -> None:
         assert owner.call("agent.check", **unasked)["unheld"] == ""
 
 
+def test_an_agent_is_held_as_it_is_placed_whatever_takes_its_turn(work: Path) -> None:
+    """REQ-HRNDRV-020: its owner says whether its turns may land on another machine."""
+    del work
+    model = agent(harness="litellm", model="openai/gpt-5", effort="")
+    grant = {"preset": "workspace-write", "network": False}
+    asked = checking(agent=model, permission=grant)
+    with Owner(BUILTIN / "litellm") as owner:
+
+        def holder(**over: bool) -> str:
+            said = owner.call("agent.check", **{**asked, **over})
+            return said["prediction"]["holder"]
+
+        assert holder() == "native"
+        assert holder(elsewhere=True) == "placement"
+        assert holder(elsewhere=True, fenceless=True) == "native"
+
+
 def test_an_account_is_never_said_back(work: Path) -> None:
     """REQ-HRNDRV-008."""
     del work

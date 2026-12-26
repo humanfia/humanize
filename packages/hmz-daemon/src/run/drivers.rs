@@ -29,6 +29,8 @@ pub struct Harness {
     pub capabilities: BTreeSet<String>,
     /// The modes of reflective tool it takes: `cli`, `mcp`.
     pub reflective: BTreeSet<String>,
+    /// Whether its turns work in no environment.
+    pub nowhere: bool,
 }
 
 impl Harness {
@@ -46,6 +48,7 @@ impl Harness {
             cli: said.id.clone(),
             capabilities,
             reflective: reflective.into_iter().map(str::to_owned).collect(),
+            nowhere: !said.environment(),
         }
     }
 }

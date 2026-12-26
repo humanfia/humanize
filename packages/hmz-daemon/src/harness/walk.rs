@@ -57,7 +57,8 @@ pub(super) async fn admits(
         agent: who.agent(at, model, effort, None)?,
         permission: asked.permission.clone(),
         dirs: asked.dirs.iter().map(|one| super::said(one)).collect(),
-        elsewhere: asked.elsewhere,
+        // Whatever takes a turn of an agent works where its own harness does.
+        elsewhere: asked.elsewhere && who.own.needs_environment(),
         fenceless: asked.fenceless,
         probe: asked.probe,
     };

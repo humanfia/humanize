@@ -265,6 +265,10 @@ impl Drivers {
         let process = match usable {
             Some((_, process)) => process.clone(),
             None => {
+                // Never beside one that is still ending, whose sessions go on in the new one.
+                if let Some((_, ending)) = held.as_ref().filter(|(_, one)| one.is_closed()) {
+                    ending.ends().await;
+                }
                 // Whoever is in the middle of something there goes on with it.
                 drop(held.take());
                 let process = Arc::new(Driving::start(plugin, &self.0.owner).await?);

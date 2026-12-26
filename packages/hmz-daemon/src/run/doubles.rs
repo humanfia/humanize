@@ -59,6 +59,7 @@ impl Drivers for Own {
                 .iter()
                 .map(|one| (*one).to_owned())
                 .collect::<BTreeSet<_>>(),
+            nowhere: name == "litellm",
         }))
     }
 
