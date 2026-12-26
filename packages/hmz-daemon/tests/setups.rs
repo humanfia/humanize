@@ -143,7 +143,7 @@ fn req_daemon_022_a_setup_ends_with_its_connection() {
     until("the daemon stayed", || !going.env.daemon_json().exists());
 }
 
-/// REQ-DAEMON-003, REQ-DAEMON-022: an install its lost connection gave up made no change, so that
+/// REQ-DAEMON-003, REQ-DAEMON-022, REQ-DAEMON-046: an install its lost connection gave up made no change, so that
 /// asking for it again under the same key carries it out, and once.
 #[test]
 fn req_daemon_003_an_install_cut_off_is_asked_for_again() {
@@ -191,8 +191,8 @@ fn req_daemon_022_a_setup_ends_with_the_daemon() {
     }
 }
 
-/// What a command of a package's is told of the daemon's own environment: where things are, and
-/// no secret.
+/// REQ-DAEMON-046 (What it is told): a setup has of the daemon's own environment where things are,
+/// and no secret.
 #[test]
 fn a_setup_is_told_where_things_are_and_no_secret() {
     let env = IsolatedEnv::new();
@@ -228,7 +228,7 @@ fn a_setup_is_told_where_things_are_and_no_secret() {
     }
 }
 
-/// REQ-DAEMON-042: what a setup leaves is moved to its place. Where it wrote where it was, the
+/// REQ-DAEMON-042, REQ-DAEMON-046: what a setup leaves is moved to its place. Where it wrote where it was, the
 /// install fails and names the file, and what was there before stays.
 #[test]
 fn req_daemon_042_a_setup_that_cannot_be_moved_is_no_install() {

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
@@ -14,6 +13,7 @@ from pathlib import Path
 from hmz.cli._internal.reach import daemon as daemon_bin
 
 from .ctl import missing_daemon
+from .parsing import Parser
 from .tree import DONE, REFUSED, UNREAD
 
 __all__ = ["LABEL", "service"]
@@ -267,7 +267,7 @@ def _status(*, as_json: bool) -> int:
 
 def service(argv: list[str]) -> int:
     """Runs ``hmz service {install,uninstall,status}``."""
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz service",
         allow_abbrev=False,
         description="Install, uninstall, or inspect the OS login service running `hmz serve`.",

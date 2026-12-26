@@ -1490,6 +1490,23 @@ fn req_daemon_016_a_machine_that_cannot_fence_holds_no_permission() {
     let mut chat = Chat::with(&home, given("danger-full-access"));
     assert_eq!(chat.between(), "one");
     assert!(opened());
+
+    // REQ-ENVDRV-007: the process that opened it was told that the runner of the chat owns it.
+    let heard = std::fs::read_to_string(&heard).unwrap();
+    let heard: Vec<Value> = heard
+        .lines()
+        .map(|one| serde_json::from_str(one).unwrap())
+        .collect();
+    let open = heard.iter().find(|one| one["method"] == "env.open");
+    let driver = &open.unwrap()["pid"];
+    let hello = |one: &&Value| one["method"] == "driver.hello" && one["pid"] == *driver;
+    let owner = &heard.iter().find(hello).unwrap()["params"]["owner"];
+    let held = home.client().does("hosts.list", json!({}));
+    let held = held["held"].as_array().unwrap();
+    let runner = held.iter().find(|one| one["pid"] == owner["pid"]);
+    let runner = runner.unwrap_or_else(|| panic!("{owner} is no runner of {held:?}"));
+    assert_eq!(runner["slot"], json!(chat.slot), "{owner}");
+    assert_eq!(runner["started"], owner["started"], "{owner}");
 }
 
 /// REQ-DAEMON-001: an account nobody saved is no account to carry a chat on as.

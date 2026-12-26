@@ -11,7 +11,6 @@ use crate::backup::Backups;
 use crate::chat::Chat;
 use crate::envs::Environments;
 use crate::epic::Making;
-use crate::host::FOLD;
 use crate::host::lines::doubles::Client;
 use crate::places::Places;
 use crate::plugins::drivers::Drivers;
@@ -207,8 +206,8 @@ async fn a_chat_nobody_looks_at_folds_away_after_a_minute() {
     while host.status()["turn"] != "done" {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    assert!(!looks(host, FOLD - Duration::from_secs(5)));
-    assert!(looks(host, FOLD));
+    assert!(!looks(host, Duration::from_secs(55)));
+    assert!(looks(host, Duration::from_secs(60)));
     let no = asks(json!({"do": "say", "by": "test", "text": "more"})).await;
     let no = no.map(|_| ()).unwrap_err();
     assert_eq!((no.code, no.why.as_str()), (Some(409), FOLDED));

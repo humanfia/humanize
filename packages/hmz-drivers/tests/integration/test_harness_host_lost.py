@@ -34,6 +34,9 @@ for line in sys.stdin:
     note(said)
     if said == "hang":
         time.sleep(600)
+    if said == "stop":  # why is in its journal alone
+        (kept.parent / "cli.log").write_text("HTTP 429 Too Many Requests\n")
+        sys.exit("Agent execution terminated due to error")
     with (kept / (talk + ".db")).open("a+") as log:
         log.write(said + "\n")
         log.seek(0)
@@ -136,6 +139,18 @@ def test_a_harness_that_makes_no_copy_goes_on_only_in_the_lost_conversation_itse
         assert "is open in another session" in why.message
         asked = opening(work, "s3", **over, regain=True)
         assert another.refused("session.open", **asked).kind == "InvalidParams"
+
+
+@pytest.mark.usefixtures("held")
+def test_what_a_cli_says_in_its_journal_alone_tells_the_fault(tmp_path: Path) -> None:
+    """REQ-HRNDRV-010."""
+    of = agent(harness="agy", model="gemini-stand-in")
+    sessions = str(tmp_path / "run")
+    with Owner(BUILTIN / "agy") as owner:
+        talk = Talk(owner, tmp_path / "project", agent=of, sessions=sessions)
+        why = talk.start(prompt="stop").refused()
+    assert (why.kind, why.data["fault"]) == ("HarnessThrottled", "throttled")
+    assert why.data["returncode"] == 1
 
 
 def test_a_harness_that_makes_copies_makes_none_of_the_lost_conversation_it_regains(

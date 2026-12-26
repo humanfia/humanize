@@ -39,6 +39,9 @@ fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
 
     // REQ-DAEMON-001: rpc.discover returns canonical OpenRPC doc
     let disc = client.call("rpc.discover", json!({}));
+    let stated = include_str!("../../../protocol/daemon/openrpc.json");
+    let stated: Value = serde_json::from_str(stated).unwrap();
+    assert!(disc["result"] == stated, "it answers another document");
     assert_eq!(disc["result"]["info"]["version"].as_str(), Some("4.16.0"));
     assert_eq!(
         disc["result"]["methods"].as_array().map(Vec::len),
@@ -49,13 +52,25 @@ fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
     let unk = client.call("no.such.method", json!({}));
     assert_eq!(unk["error"]["code"].as_i64(), Some(-32601));
 
-    // REQ-DAEMON-002: missing required param -> -32602
-    let missing = client.call("machines.remove", json!({ "driver": "ssh" }));
-    assert_eq!(missing["error"]["code"].as_i64(), Some(-32602));
-
-    // REQ-DAEMON-002: unknown param -> -32602
-    let extra = client.call("machines.list", json!({ "unexpected": 1 }));
-    assert_eq!(extra["error"]["code"].as_i64(), Some(-32602));
+    // REQ-DAEMON-002: a missing, an unknown and a mistyped param -> -32602, naming it
+    for (method, params, name) in [
+        ("machines.remove", json!({"driver": "ssh"}), "name"),
+        ("machines.list", json!({"unexpected": 1}), "unexpected"),
+        (
+            "machines.remove",
+            json!({"driver": "ssh", "name": 7}),
+            "name",
+        ),
+    ] {
+        let said = client.call(method, params);
+        assert_eq!(said["error"]["code"].as_i64(), Some(-32602), "{said}");
+        let why = said["error"]["message"].as_str().unwrap();
+        let mut words = why.split(|one: char| !one.is_ascii_alphanumeric());
+        assert!(
+            words.any(|one| one == name),
+            "{method} does not name {name}: {why}"
+        );
+    }
 }
 
 /// REQ-DAEMON-003, INV-DAEMON-003:

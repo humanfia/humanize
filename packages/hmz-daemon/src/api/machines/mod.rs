@@ -14,7 +14,7 @@ use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 use self::asking::Asking;
 use super::workspace;
 use super::{Ask, DaemonApp};
-use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, lacks};
+use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, lacks, missing_envs};
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::machines::{self, Machine, is_own};
 use crate::store::settings;
@@ -98,9 +98,33 @@ fn found(app: &DaemonApp) -> BTreeMap<String, DiscoveredPlugin> {
 
 pub async fn drivers(ask: Ask) -> RpcResult {
     within(&ask)?;
-    let found = found(&ask.app).into_values();
-    let said = futures_util::future::join_all(found.map(described)).await;
+    let found = found(&ask.app);
+    let (names, why) = missing_envs().unwrap_or_default();
+    let missing = names
+        .iter()
+        .filter(|id| **id != "local" && !found.contains_key(**id));
+    let mut said: Vec<Value> = missing.map(|id| unread(id, &why)).collect();
+    said.extend(futures_util::future::join_all(found.into_values().map(described)).await);
+    said.sort_by(|one, other| one["id"].as_str().cmp(&other["id"].as_str()));
     Ok(json!({ "env_drivers": said }))
+}
+
+/// One of Humanize's own drivers where there is no Python with its `hmz.toml`: that it is, and
+/// why nothing more is known of it.
+fn unread(id: &str, why: &str) -> Value {
+    json!({
+        "id": id,
+        "name": id,
+        "description": "",
+        "source": "builtin",
+        "env_mixins": [],
+        "pool": "none",
+        "here_default": false,
+        "schema": null,
+        "discovers": false,
+        "addresses": false,
+        "error": why,
+    })
 }
 
 /// One driver: what its `hmz.toml` says, and what it says of its settings, or why it did not.

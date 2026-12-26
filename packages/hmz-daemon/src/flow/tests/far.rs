@@ -43,10 +43,11 @@ pub fn afar(bench: &mut Bench) -> PathBuf {
     there
 }
 
-/// REQ-DAEMON-017, INV-DAEMON-006.
+/// REQ-DAEMON-017, INV-DAEMON-006, REQ-FLOW-009.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_on_another_machine_runs_as_one_here_does() {
-    let mut bench = Bench::new(json!({}));
+    let mine = env("mine", &["ShellEnvMixin"], json!({"local": true}));
+    let mut bench = Bench::new(json!({"envs": [mine]}));
     let there = afar(&mut bench);
     bench.launch.flow.format = "0".into();
     bench.launch.flow.exec = None;
@@ -65,6 +66,8 @@ async fn a_worker_on_another_machine_runs_as_one_here_does() {
         let reaches = Reaches::of(&bench, None);
         bench.controller = Some(Arc::new(Opens(reaches.clone())));
         let (spec, from) = (spec.clone(), there.clone());
+        let here = bench.home.path().join("m");
+        let sockets = move || std::fs::read_dir(&here).into_iter().flatten();
         let ran = bench.runs(|wire: Wire| async move {
             let run = wire.run();
             let at = PathBuf::from(run["at"].as_str().unwrap());
@@ -86,13 +89,15 @@ async fn a_worker_on_another_machine_runs_as_one_here_does() {
                 .permissions()
                 .mode();
             assert_eq!(mode & 0o111, 0o111);
-            let call = wire.begins(&spec).await?;
             assert!(
-                call["default_env"]["workdir"]
-                    .as_str()
-                    .unwrap()
-                    .contains("/there/base-")
+                sockets().next().is_none(),
+                "it calls back through the controller alone"
             );
+            let call = wire.begins(&spec).await?;
+            let works = &call["default_env"]["workdir"];
+            assert!(works.as_str().unwrap().contains("/there/base-"), "{works}");
+            // The machine of the flow is the one it runs on, wherever the daemon is.
+            assert_eq!(&call["envs"]["mine"]["workdir"], works);
             Ok(json!({"value": 7}))
         });
         ran.await.unwrap();
@@ -114,13 +119,6 @@ async fn a_worker_on_another_machine_runs_as_one_here_does() {
         );
         assert_eq!(reaches.called("closed").len(), 1);
         assert!(reaches.called("flows.stop").is_empty());
-        let mut sockets = std::fs::read_dir(bench.home.path().join("m"))
-            .into_iter()
-            .flatten();
-        assert!(
-            sockets.next().is_none(),
-            "it calls back through the controller alone"
-        );
     }
     let printed: Vec<_> = bench
         .told
@@ -208,6 +206,44 @@ async fn a_worker_whose_machine_hangs_is_given_up() {
     let how = how.unwrap().unwrap().unwrap();
     assert_eq!(how, crate::seam::run::Outcome::Stopped);
     assert_eq!(reaches.called("closed").len(), 1);
+}
+
+/// Stands for the Python of a machine that has no uv, and for the one it makes.
+const PYTHON: &str = r#"#!/bin/sh
+echo "$(basename "$0") $*" >> "$HOME/python.log"
+case "$2" in
+venv) mkdir -p "$3/bin" && cp "$0" "$3/bin/python" ;;
+pip) ;;
+*) exec /usr/bin/python3 "$@" ;;
+esac
+"#;
+
+/// REQ-DAEMON-017.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_without_uv_makes_it_with_its_python() {
+    let mut bench = Bench::new(json!({}));
+    let there = afar(&mut bench);
+    std::fs::rename(there.join("bin/uv"), there.join("bin/python3")).unwrap();
+    std::fs::write(there.join("bin/python3"), PYTHON).unwrap();
+    std::fs::write(there.join(".profile"), "PATH=\"$HOME/bin:/usr/bin:/bin\"\n").unwrap();
+    let env = bench.envs.open("base").await.unwrap();
+    let mut made = Vec::new();
+    for _ in 0..2 {
+        let far = Far::new(env.clone(), CancellationToken::new());
+        made.push(far.python().await.unwrap());
+    }
+    assert_eq!(made[0], made[1]);
+    assert!(std::path::Path::new(&made[0]).is_file());
+    let asked = std::fs::read_to_string(there.join("python.log")).unwrap();
+    let made = |one: &&str| one.contains("-m venv ") || one.contains("-m pip ");
+    let asked: Vec<&str> = asked.lines().filter(made).collect();
+    let [venv, pip] = asked[..] else {
+        panic!("made once, by two calls: {asked:?}")
+    };
+    assert!(venv.starts_with("python3 -m venv "), "{venv}");
+    assert!(pip.starts_with("python -m pip install "), "{pip}");
+    let package = format!(" hmz-flowrt=={}", env!("CARGO_PKG_VERSION"));
+    assert!(pip.ends_with(&package), "{pip}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

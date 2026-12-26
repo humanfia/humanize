@@ -189,9 +189,14 @@ fn req_daemon_024_a_broken_secrets_file_is_kept_and_admits_nobody() {
         format!("[{good}]"),
         deep,
         String::new(),
-    ] {
-        put(&env, &broken);
-        let shown: String = broken.chars().take(80).collect();
+    ]
+    .map(String::into_bytes)
+    .into_iter()
+    // One that cannot even be read as text.
+    .chain([[good.as_bytes(), b"\xff"].concat()])
+    {
+        std::fs::write(file(&env), &broken).unwrap();
+        let shown: String = String::from_utf8_lossy(&broken).chars().take(80).collect();
         for (method, name) in [
             ("secrets.generate", "tablet"),
             ("secrets.rotate", "phone"),
@@ -201,11 +206,28 @@ fn req_daemon_024_a_broken_secrets_file_is_kept_and_admits_nobody() {
             let why = said["error"]["message"].as_str().unwrap_or_default();
             assert!(why.contains("could not be written"), "{method}: {said}");
             assert!(why.contains("secrets.json"), "{method}: {said}");
-            assert_eq!(std::fs::read_to_string(file(&env)).unwrap(), broken);
+            assert!(std::fs::read(file(&env)).unwrap() == broken, "{shown}");
         }
         assert_eq!(client.does("secrets.list", json!({})), json!([]), "{shown}");
         assert!(closed(&mut device(&env, "phone")), "admitted by {shown}");
     }
+
+    // Nor is one that may not be read taken for one that is not there.
+    std::fs::write(file(&env), &good).unwrap();
+    let may = |mode| {
+        std::fs::set_permissions(file(&env), std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    may(0o000);
+    if std::fs::read(file(&env)).is_ok() {
+        eprintln!("not asked: whoever runs this may read anything");
+        return;
+    }
+    let said = client.call("secrets.generate", json!({"name": "tablet"}));
+    let admitted = !closed(&mut device(&env, "phone"));
+    may(0o600);
+    assert!(said.get("error").is_some(), "{said}");
+    assert!(!admitted);
+    assert_eq!(std::fs::read_to_string(file(&env)).unwrap(), good);
 }
 
 /// INV-DAEMON-002, REQ-DAEMON-023: an entry that is no secret admits nobody and is listed
@@ -350,6 +372,23 @@ fn req_daemon_023_a_secret_changed_closes_its_sessions() {
         tablet.does("hosts.list", json!({}));
     }
     assert!(closed(&mut device(&env, "phone")));
+}
+
+/// REQ-DAEMON-023: by the time a secret's revoking is answered, nothing its device asks is.
+#[test]
+fn req_daemon_023_a_device_revoked_is_served_no_more_once_that_is_answered() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    let call = json!({"jsonrpc": "2.0", "id": 7, "method": "hosts.list"}).to_string();
+    for round in 0..50 {
+        client.does("secrets.generate", json!({"name": "phone"}));
+        let mut phone = device(&env, "phone");
+        phone.hello();
+        client.does("secrets.revoke", json!({"name": "phone"}));
+        phone.send_unless_closed(&call);
+        assert!(closed(&mut phone), "it was answered in round {round}");
+    }
 }
 
 /// How long a secret's revoking is answered in, whose device has had an answer begun that it

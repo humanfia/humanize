@@ -121,6 +121,17 @@ impl Channel {
         )
     }
 
+    /// Runs `script` in `scope`, once its pid is written to `pid` in `real`, served as `/w`.
+    fn runs(&mut self, scope: &str, real: &Path, script: &str) -> Value {
+        let _ = std::fs::remove_file(real.join("pid"));
+        let said = format!("echo $$ > pid.new; mv pid.new pid; {script}");
+        self.ok(
+            "exec.start",
+            json!({"scope": scope, "argv": ["sh", "-c", said], "cwd": "/w", "env": {},
+                "tty": false}),
+        )
+    }
+
     /// Ends the channel and waits for `attach` to go.
     fn close(mut self) {
         drop(self.stdin.take());
@@ -147,6 +158,26 @@ fn gone_within(pid: i64, limit: Duration) -> bool {
     true
 }
 
+/// What `path` holds, once something wrote it.
+fn written(path: &Path) -> String {
+    let began = Instant::now();
+    loop {
+        if let Ok(said) = std::fs::read_to_string(path)
+            && said.ends_with('\n')
+        {
+            return said;
+        }
+        assert!(began.elapsed() < Duration::from_secs(20), "{path:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The pid `Channel::runs` had written in `real`.
+fn pid_in(real: &Path) -> i64 {
+    written(&real.join("pid")).trim().parse().unwrap()
+}
+
+/// REQ-COGANCHOR-003.
 #[test]
 fn channels_share_one_anchor_each_with_exports_of_its_own() {
     let machine = Machine::new();
@@ -191,11 +222,16 @@ fn channels_share_one_anchor_each_with_exports_of_its_own() {
         b.ok("fs.stat", json!({"scope": "t", "path": "/w/f"}))["size"],
         1
     );
-    let exec = b.ok(
-        "exec.start",
-        json!({"scope": "t", "argv": ["sleep", "30"], "cwd": "/w", "env": {}, "tty": false}),
+    let exec = b.runs("t", a_dir.path(), "sleep 30");
+    let theirs = pid_in(a_dir.path());
+    b.runs(
+        "s",
+        b_dir.path(),
+        "while [ ! -e go ]; do sleep 0.05; done; echo went > went; exec sleep 30",
     );
+    let ours = pid_in(b_dir.path());
     b.ok("scope.close", json!({"scope": "t"}));
+    assert!(gone_within(theirs, Duration::from_secs(20)));
     let closed = b.call("fs.stat", json!({"scope": "t", "path": "/w/f"}));
     assert_eq!(closed["error"]["code"], 404, "{closed}");
     let ended = b.call("exec.signal", json!({"exec": exec["exec"], "sig": 15}));
@@ -204,6 +240,11 @@ fn channels_share_one_anchor_each_with_exports_of_its_own() {
         b.ok("fs.stat", json!({"scope": "s", "path": "/w/g"}))["size"],
         2
     );
+    std::fs::write(b_dir.path().join("go"), b"").unwrap();
+    written(&b_dir.path().join("went"));
+    assert!(alive(ours));
+    b.runs("s", b_dir.path(), "exit 0");
+    pid_in(b_dir.path());
 
     // A channel ending ends its own work, not the anchor nor another channel.
     a.close();
@@ -234,6 +275,7 @@ fn an_idle_anchor_ends() {
     assert!(!machine.hmz().join("anchor.sock").exists());
 }
 
+/// REQ-COGANCHOR-002.
 #[test]
 fn an_anchor_of_another_build_is_drained_and_replaced() {
     let machine = Machine::new();

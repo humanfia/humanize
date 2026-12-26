@@ -4,6 +4,7 @@
 mod common;
 
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -59,6 +60,28 @@ impl Home {
             .map(|one| one.path())
             .filter(|one| one.extension().is_some_and(|kind| kind == "json"))
             .collect()
+    }
+
+    /// The state each record says, every one as runner-record.schema.json has it.
+    fn stated(&self) -> Vec<Value> {
+        let schema = include_str!("../../../protocol/daemon/schemas/runner-record.schema.json");
+        let schema: Value = serde_json::from_str(schema).unwrap();
+        let schema = jsonschema::validator_for(&schema).unwrap();
+        let mut stated: Vec<Value> = self
+            .records()
+            .iter()
+            .map(|at| {
+                let text = std::fs::read_to_string(at).unwrap();
+                let said: Value = serde_json::from_str(&text).unwrap();
+                assert!(schema.is_valid(&said), "{text}");
+                let mode = std::fs::metadata(at).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o600);
+                assert_eq!(said["workspace"], json!(self.workspace()));
+                json!([said["slot"], said["pid"], said["state"], said["status"]])
+            })
+            .collect();
+        stated.sort_by_key(ToString::to_string);
+        stated
     }
 
     fn restarts(&mut self) {
@@ -479,6 +502,20 @@ fn req_daemon_019_the_order_of_attaching() {
         )
     };
     let (epoch, records, live) = arrives(json!({}));
+    // The answer comes before anything of the subscription it names.
+    for _ in 0..5 {
+        let mut raw = home.client();
+        let asked = json!({
+            "jsonrpc": "2.0", "id": "first", "method": "epic.attach", "params": at(json!({})),
+        });
+        raw.send_raw(&asked.to_string());
+        let said = raw.read_json();
+        assert_eq!(said["id"], "first", "{said}");
+        let sub = said["result"]["sub"].clone();
+        let said = raw.read_json();
+        assert_eq!(said["params"]["sub"], sub, "{said}");
+        assert_eq!(said["params"]["message"]["type"], "welcome", "{said}");
+    }
     let numbered = seqs(&records);
     assert_eq!(
         numbered,
@@ -536,13 +573,19 @@ fn req_daemon_020_a_client_that_stops_reading() {
     )
     .unwrap();
     let at = json!({"workspace": home.workspace()});
-    let (mut reads, mut idles) = (home.client(), home.client());
-    let slow = idles.does("epic.attach", at.clone())["sub"].clone();
-    let sub = reads.does("epic.attach", at.clone())["sub"].clone();
+    let (mut reads, mut idles, mut late) = (home.client(), home.client(), home.client());
+    let attaches = |by: &mut RpcClient| by.does("epic.attach", at.clone())["sub"].clone();
+    let behind = attaches(&mut late);
+    let slow = [attaches(&mut idles), attaches(&mut idles)];
+    let sub = attaches(&mut reads);
     let tags = tag.lock().unwrap().clone();
+    // Answered all the same, however much of the rest is let go of.
+    let kept = json!({"jsonrpc": "2.0", "id": "kept", "method": "rpc.discover"});
+    idles.send_raw(&kept.to_string());
     let text = "x".repeat(1 << 20);
     for seq in 1..=80 {
-        for tag in &tags {
+        // What waits for `late` stays under the limit.
+        for tag in &tags[usize::from(seq > 60)..] {
             let said = json!({"type": "printed", "seq": seq, "text": text});
             _runner.tells(tag, said);
         }
@@ -550,17 +593,33 @@ fn req_daemon_020_a_client_that_stops_reading() {
         let said = until(&mut reads, &sub, is("printed"));
         assert_eq!(said.last().unwrap()["seq"], json!(seq));
     }
-    let said = until(&mut idles, &slow, is("gone"));
-    let gone = said.last().unwrap();
-    assert_eq!(gone["why"], json!("too far behind; attach again"));
-    assert!(said.len() < 80, "{}", said.len());
-    // Its answers still arrive, and it attaches again.
-    idles.does("epic.attach", at);
-    refused(
-        &idles.call("epic.status", json!({"sub": slow})),
-        410,
-        &format!("There is no subscription {}.", slow.as_str().unwrap()),
-    );
+    let said = until(&mut late, &behind, |one| {
+        one["type"] == "gone" || one["seq"] == 60
+    });
+    let printed = said.iter().filter(|one| one["type"] == "printed");
+    assert_eq!(printed.count(), 60, "it was let go of before its time");
+    let (mut gone, mut answered, mut heard) = (Vec::new(), false, 0);
+    while gone.len() < slow.len() || !answered {
+        let mut said = idles.read_json();
+        answered |= said["id"] == "kept";
+        heard += 1;
+        let said = said["params"].take();
+        if said["message"]["type"] == "gone" {
+            assert_eq!(said["message"]["why"], "too far behind; attach again");
+            gone.push(said["sub"].clone());
+        }
+    }
+    assert!(slow.iter().all(|one| gone.contains(one)), "{gone:?}");
+    assert!(heard < 80, "{heard}");
+    // It attaches again.
+    attaches(&mut idles);
+    for one in &slow {
+        refused(
+            &idles.call("epic.status", json!({"sub": one})),
+            410,
+            &format!("There is no subscription {}.", one.as_str().unwrap()),
+        );
+    }
 }
 
 /// REQ-DAEMON-025: a second runner is refused, and the first keeps its host.
@@ -761,21 +820,24 @@ fn req_daemon_026_a_runner_is_killed() {
     assert_ne!(again["pid"], json!(pid));
 }
 
-/// REQ-DAEMON-026: what a runner left while no daemon ran is found by the next.
+/// REQ-DAEMON-026, INV-DAEMON-002: what a runner left while no daemon ran is found by the next.
 #[test]
 fn req_daemon_026_a_runner_ends_while_no_daemon_runs() {
     let mut home = Home::new();
     let mut client = home.client();
     let workspace = home.workspace();
-    let slots = [json!(""), json!("exec:")].map(|slot| {
+    let slots = [json!(""), json!("exec:0a1b")].map(|slot| {
         let at = json!({"workspace": workspace, "slot": slot});
         client.does("hosts.open", at)["pid"].as_i64().unwrap()
     });
+    let runs = |at: usize, slot: &str| json!([slot, slots[at], "running", null]);
+    assert_eq!(home.stated(), [runs(0, ""), runs(1, "exec:0a1b")]);
     home.daemon.take();
     let ended = nix::unistd::Pid::from_raw(slots[0] as i32);
     nix::sys::signal::kill(ended, nix::sys::signal::Signal::SIGTERM).unwrap();
     waits("its end", || nix::sys::signal::kill(ended, None).is_err());
-    assert_eq!(home.records().len(), 2);
+    let left = json!(["", slots[0], "ended", 0]);
+    assert_eq!(home.stated(), [left, runs(1, "exec:0a1b")]);
     home.restarts();
     let mut client = home.client();
     waits("the other's dialling", || {

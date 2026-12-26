@@ -97,6 +97,7 @@ async fn a_call_is_told_by_its_number_in_the_journal() {
     ran.await.unwrap();
 }
 
+/// REQ-FLOW-021.
 #[tokio::test(flavor = "multi_thread")]
 async fn flows_called_too_deep_are_refused() {
     let bench = Bench::new(json!({}));
@@ -122,7 +123,7 @@ async fn flows_called_too_deep_are_refused() {
     ran.await.unwrap();
 }
 
-/// What a caller was granted is the most a callee may be handed.
+/// REQ-FLOW-021: what a caller was granted is the most a callee may be handed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_callee_is_handed_no_more_than_its_caller_holds() {
     let bench = Bench::with(
@@ -319,11 +320,15 @@ async fn the_end_of_a_call_waits_for_what_it_made_thirty_seconds_at_most() {
         scratch(&sub, "slow").await;
         scratch(&top, "slower").await;
         let holds = envs.holds();
-        let (ended, ()) = tokio::join!(wire.ends(&sub, true), async {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            clock.passes(Duration::from_secs(31));
-        });
-        ended?;
+        let ends = wire.ends(&sub, true);
+        tokio::pin!(ends);
+        let early = tokio::time::timeout(Duration::from_millis(100), &mut ends);
+        assert!(early.await.is_err(), "it waits for what is let go of");
+        clock.passes(Duration::from_secs(29));
+        let early = tokio::time::timeout(Duration::from_millis(100), &mut ends);
+        assert!(early.await.is_err(), "for thirty seconds");
+        clock.passes(Duration::from_secs(2));
+        ends.await?;
         assert!(!envs.log().contains(&"destroyed scratch slow".to_owned()));
         // Given up, it is answered, and what it lets go of goes all the same.
         let end = json!({"call": top["call"], "ok": true});

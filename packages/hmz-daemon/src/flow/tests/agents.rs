@@ -240,7 +240,7 @@ async fn a_memory_is_of_the_role_that_asks_for_it() {
     assert_eq!(first.parent(), second.parent());
 }
 
-/// A turn as it is asked for: its env, its harness's, its effort, its commands.
+/// REQ-FLOW-006: a turn as it is asked for: its env, its harness's, its effort, its commands.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_works_where_and_how_it_is_asked_to() {
     let bench = Bench::with(

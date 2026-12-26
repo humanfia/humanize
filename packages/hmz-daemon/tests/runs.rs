@@ -23,7 +23,7 @@ const FIVE: &str = "20260106T000000.000Z-eeeeee";
 /// Shaped as no known credential is, so that only an account's values say it is one.
 const SECRET: &str = "correct horse battery";
 
-/// INV-DAEMON-002: the epics of a workspace, newest first, filtered, counted and paged.
+/// The epics of a workspace, newest first, filtered, counted and paged.
 #[test]
 fn epics_are_listed_filtered_and_paged() {
     let home = Home::new();
@@ -94,7 +94,7 @@ fn names(said: &Value) -> Vec<&str> {
     runs.map(|one| one["name"].as_str().unwrap()).collect()
 }
 
-/// INV-DAEMON-002: a record that cannot be read is said to be there, and never read as none.
+/// A record that cannot be read is said to be there, and never read as none.
 #[test]
 fn an_epic_that_cannot_be_read_is_said() {
     let home = Home::new();
@@ -122,7 +122,7 @@ fn an_epic_that_cannot_be_read_is_said() {
     }
 }
 
-/// INV-DAEMON-002: epics that cannot be listed are said to be so, and never read as none.
+/// Epics that cannot be listed are said to be so, and never read as none.
 #[test]
 fn epics_that_cannot_be_listed_are_said() {
     let home = Home::new();
@@ -154,7 +154,7 @@ fn epics_that_cannot_be_listed_are_said() {
     assert_eq!(refused["error"]["data"], json!({"unreadable": true}));
 }
 
-/// INV-DAEMON-002: one epic whole: what it was given, opened, called and kept.
+/// One epic whole: what it was given, opened, called and kept.
 #[test]
 fn an_epic_is_shown_whole() {
     let home = Home::new();
@@ -341,6 +341,42 @@ fn a_bundle_holds_no_credential() {
     let held = unpacked(&bytes);
     let (_, said) = held.iter().find(|(name, _)| *name == blob).unwrap();
     assert_eq!(said, SECRET.as_bytes());
+}
+
+/// REQ-DAEMON-036: what a run is read by stays as it is, though an account holds the same words.
+#[test]
+fn a_bundle_says_what_ran_whatever_an_account_holds() {
+    let home = Home::new();
+    let names = [
+        "tidy-and-sweep",
+        "one/model-of-many",
+        "highest-there-is",
+        "work-of-mine",
+    ];
+    let [flow, model, effort, account] = names;
+    let held = json!({"A": flow, "B": model, "C": effort, "D": account, "E": SECRET});
+    home.account("logger", account, held);
+    let agent = json!({
+        "agent": "builder", "name": "NeiKos496", "backend": "logger",
+        "model": model, "effort": effort, "provider": account,
+    });
+    home.epic_of(
+        ONE,
+        json!({"flow": flow, "task": SECRET, "agents": [agent]}),
+    );
+    let home = home.started();
+
+    let (_, bytes) = bundled(&mut home.client(), ONE, false);
+    let held = unpacked(&bytes);
+    let (_, said) = held
+        .iter()
+        .find(|(name, _)| name.ends_with("/epic.jsonl"))
+        .unwrap();
+    let began: Value =
+        serde_json::from_slice(said.split(|one| *one == b'\n').next().unwrap()).unwrap();
+    assert_eq!(began["flow"], flow);
+    assert_eq!(began["agents"], json!([agent]));
+    assert_eq!(began["task"], "[redacted]");
 }
 
 /// REQ-DAEMON-036: where a harness logs is what its driver says as it is now, however it came to
@@ -921,7 +957,7 @@ fn usage_sums_what_epics_spent() {
     assert_eq!(whole["whole"]["runs"], 1, "of a workspace since removed");
 }
 
-/// INV-DAEMON-002: a start is found by what its starter called it, or said to be nowhere.
+/// A start is found by what its starter called it, or said to be nowhere.
 #[test]
 fn a_start_is_found_by_its_name() {
     let home = Home::new();

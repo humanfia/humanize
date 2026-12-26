@@ -1032,6 +1032,57 @@ async fn req_daemon_026_nobody_attaches_to_a_host_told_to_stop() {
     }
 }
 
+/// Whether a child has ended, having had the time to.
+fn ended(one: &mut std::process::Child) -> bool {
+    for _ in 0..50 {
+        if one.try_wait().unwrap().is_some() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
+
+/// REQ-DAEMON-026: a runner that hears no `close` is ended with all it started, its group sent
+/// SIGTERM after twenty seconds, and SIGKILL after twenty more.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_026_a_runner_that_goes_on_is_ended_with_its_group() {
+    let daemon = Daemon::new();
+    let mut runner = std::process::Command::new("sh")
+        .args(["-c", "trap '' TERM; echo; while :; do sleep 0.05; done"])
+        .stdout(std::process::Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let mut heeds = std::process::Command::new("sleep")
+        .arg("600")
+        .process_group(runner.id() as i32)
+        .spawn()
+        .unwrap();
+    // It heeds no SIGTERM by now.
+    std::io::Read::read_exact(runner.stdout.as_mut().unwrap(), &mut [0]).unwrap();
+    let (session, _far, _asked) = daemon.session(None);
+    let mut said = left("running", Value::Null);
+    said["pid"] = json!(runner.id());
+    said["protocol"] = json!("4.16.0");
+    said["version"] = json!("9999.0");
+    let (_record, lock) = daemon.record("", &said);
+    runs(&lock);
+    daemon.hosts().hello(&session, &said).unwrap();
+    let (_caller, client, _told) = daemon.session(None);
+    let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+    client.call("session.hello", hello).await.unwrap();
+    let at = json!({"workspace": "/work", "slot": ""});
+    client.call("hosts.stop", at).await.unwrap();
+
+    tokio::time::sleep(Duration::from_secs(19)).await;
+    assert!(!ended(&mut heeds) && !ended(&mut runner));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(ended(&mut heeds) && !ended(&mut runner));
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    assert!(ended(&mut runner));
+}
+
 /// REQ-DAEMON-026: `hosts.stop` answers first, and then the host closes: once for one `idem`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn req_daemon_026_a_stop_is_answered_before_the_host_closes() {

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import signal
@@ -13,6 +12,7 @@ from typing import Any
 
 from hmz.cli._internal.reach import daemon as daemon_bin
 
+from .parsing import Parser
 from .tree import DONE, MISSING, REFUSED, UNREACHED, table
 
 __all__ = ["ctl", "missing_daemon"]
@@ -35,7 +35,7 @@ def missing_daemon(command: str, *, as_json: bool = False) -> int:
 
 
 def _run(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz ctl run",
         allow_abbrev=False,
         description="Run the local Unix-socket controller in the foreground.",
@@ -84,7 +84,7 @@ def _probe_local() -> dict[str, Any]:
 
 
 def _status(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz ctl status",
         allow_abbrev=False,
         description="Inspect the local Unix-socket controller status.",
@@ -108,7 +108,7 @@ def _status(argv: list[str]) -> int:
 
 
 def _stop(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz ctl stop",
         allow_abbrev=False,
         description="Stop the local Unix-socket controller.",
@@ -170,7 +170,7 @@ def _stop(argv: list[str]) -> int:
 
 
 def _runners(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz ctl runners",
         allow_abbrev=False,
         description="List detached flow runners managed by the controller.",

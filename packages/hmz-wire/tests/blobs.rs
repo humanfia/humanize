@@ -132,6 +132,27 @@ fn a_value_that_looks_like_a_name_goes_as_a_blob() {
     assert_eq!(sent, whole);
 }
 
+/// Whatever is too long, a line has a few names, and none in what another names.
+#[test]
+fn many_small_parts_go_together() {
+    let shape = Contract::harness().result("traces.collect");
+    let action = |at: usize| json!({"name": format!("{at}"), "args": {"text": "y".repeat(400)}});
+    let mut actions: Vec<Value> = (0..3000).map(action).collect();
+    actions[7]["args"] = json!({"$blob": "mine"});
+    actions[9]["args"]["text"] = json!("z".repeat(400_000));
+    let whole = json!({"sessions": [{"ident": "s", "actions": actions}]});
+    let blobs = Blobs::new(1 << 30);
+    let mut sent = whole.clone();
+    let began = std::time::Instant::now();
+    let made = blobs.fit(&mut sent, shape, 65536, text);
+    // One at a time they take minutes, the whole measured again for each.
+    assert!(began.elapsed() < std::time::Duration::from_secs(30));
+    assert_eq!(made.len(), 1, "{sent}");
+    assert!(line::size(&sent) <= 65536);
+    blobs.restore(&mut sent, shape).unwrap();
+    assert!(sent == whole);
+}
+
 #[test]
 fn a_blob_holds_what_the_contract_says_stands_there() {
     let flow = Contract::flow();

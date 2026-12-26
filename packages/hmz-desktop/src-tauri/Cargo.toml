@@ -61,4 +61,5 @@ tauri-winrt-notification = "0.8"
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+tauri = { version = "2", default-features = false, features = ["test"] }
 tempfile = "3"

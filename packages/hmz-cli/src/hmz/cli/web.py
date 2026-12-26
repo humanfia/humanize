@@ -174,11 +174,10 @@ def web(argv: list[str]) -> int:
     Returns:
       Zero once it has been stopped; four if `hmz-web` is not installed; one on runtime error.
     """
-    import argparse
-
+    from .parsing import Parser
     from .tree import missing_plugin
 
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz web",
         allow_abbrev=False,
         description="Serve the web interface on loopback until interrupted.",

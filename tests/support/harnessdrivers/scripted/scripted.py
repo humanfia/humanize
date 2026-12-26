@@ -3,7 +3,8 @@
 Each step is a list, its name first:
 
 - `["say", text]`, `["think", text]`, `["tool", line]`, `["child", line]`, `["childs-end", line]`
-- `["spend", model, {kind: tokens}]`, `["accounted"]`, `["subscribed"]`, `["inexact"]`
+- `["spend", model, {kind: tokens}]`, with `{"hour": .., "tiered": ..}` after it or not
+- `["accounted"]`, `["subscribed"]`, `["inexact"]`
 - `["state", {model: {kind: tokens}}]` says what the turn came to, in place of what was spent
 - `["late", seconds, model, {kind: tokens}]` spends once the turn may be over
 - `["gate", tool, input]` and `["permit", tool, input]` ask before a tool, and say what became
@@ -195,9 +196,11 @@ class Conversation(SessionBase):
                 yield Event(kind="subagent", text=line, whose="child-1")
             case ["childs-end", line]:
                 yield Event(kind="subagent-ends", text=line, whose="child-1")
-            case ["spend", model, kinds]:
-                trying.spends(Usage(kinds), model)
-                self.charged[model] = self.charged.get(model, Usage()) + Usage(kinds)
+            case ["spend", model, kinds, *dear]:
+                also: dict[str, Any] = dear[0] if dear else {}
+                spent = Usage(kinds, **also)
+                trying.spends(spent, model)
+                self.charged[model] = self.charged.get(model, Usage()) + spent
             case ["state", models]:
                 self.charged = {name: Usage(one) for name, one in models.items()}
                 trying.states(self.charged, Usage(), whole=True)

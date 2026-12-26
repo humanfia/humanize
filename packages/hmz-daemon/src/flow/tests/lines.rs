@@ -139,6 +139,24 @@ async fn a_second_take_is_refused_while_one_waits() {
     );
 }
 
+/// REQ-FLOW-015: with nothing to do it is answered so once its time is up, and not before.
+#[tokio::test]
+async fn a_take_with_nothing_to_take_is_answered_as_its_time_is_up() {
+    let talk = crate::flow::talk::Talk::new();
+    let speaker = crate::flow::talk::Speaker::default();
+    let line = json!({
+        "jsonrpc": "2.0", "id": "1", "method": "worker.take",
+        "params": {"protocol": "1", "wait": 1},
+    })
+    .to_string();
+    let began = std::time::Instant::now();
+    let said = talk.answer(line.as_bytes(), &speaker, &Nobody);
+    let said = tokio::time::timeout(Duration::from_secs(20), said).await;
+    let said: Value = serde_json::from_slice(&said.unwrap().unwrap()).unwrap();
+    assert_eq!(said["result"], json!({"calls": [], "stop": false}));
+    assert!(began.elapsed() >= Duration::from_millis(990));
+}
+
 /// REQ-FLOW-018, INV-FLOW-006, INV-FLOW-009.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_too_long_closes_its_connection_and_a_blob_carries_what_no_line_does() {
@@ -180,6 +198,49 @@ async fn a_line_too_long_closes_its_connection_and_a_blob_carries_what_no_line_d
         let why = wire.call("blob.read", json!({"blob": blob, "offset": 0, "length": 1}));
         assert_eq!(why.await.unwrap_err().kind(), "NotFound");
         Ok(json!({"value": "y".repeat(100)}))
+    });
+    ran.await.unwrap();
+}
+
+/// REQ-FLOW-018: a blob not written to its end, or not the bytes it was said to be, is taken by no
+/// call: what names it is refused, and does nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blob_that_is_not_whole_is_taken_by_no_call() {
+    use base64::Engine as _;
+    let bench = Bench::with(
+        json!({"agents": [agent("worker", json!(null))]}),
+        FakeAgent::new("Fake1", []),
+    );
+    let spec = bench.launch.spec.clone();
+    let agents = bench.agent.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let worker = &call["agents"]["worker"]["agent"];
+        let session = wire.opens(worker).await?;
+        let whole = "x".repeat(100_000);
+        let sha256 = hex::encode(Sha256::digest(&whole));
+        // The second is as long as it says, and another text.
+        for (of, written) in [("x", 45_056), ("y", whole.len())] {
+            let made = json!({"size": whole.len(), "sha256": sha256});
+            let blob = wire.call("blob.create", made).await?["id"].clone();
+            let mut at = 0;
+            while at < written {
+                let some = (written - at).min(32_768);
+                let data = base64::engine::general_purpose::STANDARD.encode(of.repeat(some));
+                let piece = json!({"blob": blob, "offset": at, "data": data});
+                wire.call("blob.write", piece).await?;
+                at += some;
+            }
+            let prompt = json!({"$blob": {"id": blob, "size": whole.len(), "sha256": sha256}});
+            let turn = json!({
+                "agent": worker, "session": session, "prompt": prompt,
+                "default_env": call["default_env"]["env"],
+            });
+            let why = wire.call("agent.run", turn).await.unwrap_err();
+            assert_eq!((why.code, why.kind()), (409, "Conflict"), "{of}");
+            assert!(agents.asked().is_empty(), "{of}");
+        }
+        Ok(json!({"value": null}))
     });
     ran.await.unwrap();
 }
@@ -278,10 +339,20 @@ async fn redeems(
     speaker: &crate::flow::talk::Speaker,
     said: &Value,
 ) -> String {
+    match said.get("$blob") {
+        // Of a place the contract states no shape of, it is the JSON of what was there.
+        Some(blob) => serde_json::from_slice(&holds(talk, speaker, blob).await).unwrap(),
+        None => said.as_str().unwrap().to_owned(),
+    }
+}
+
+/// The bytes a blob holds, piece by piece.
+async fn holds(
+    talk: &crate::flow::talk::Talk,
+    speaker: &crate::flow::talk::Speaker,
+    blob: &Value,
+) -> Vec<u8> {
     use base64::Engine as _;
-    let Some(blob) = said.get("$blob") else {
-        return said.as_str().unwrap().to_owned();
-    };
     let size = blob["size"].as_u64().unwrap();
     let mut whole = Vec::new();
     while (whole.len() as u64) < size {
@@ -298,8 +369,7 @@ async fn redeems(
                 .unwrap(),
         );
     }
-    // Of a place the contract states no shape of, it is the JSON of what was there.
-    serde_json::from_slice(&whole).unwrap()
+    whole
 }
 
 proptest! {
@@ -333,5 +403,109 @@ proptest! {
             let junk = talk.answer(format!("{method}{text}").as_bytes(), &speaker, &Nobody).await;
             assert!(junk.is_none_or(|one| one.len() <= 65536));
         });
+    }
+
+    /// INV-FLOW-006: nor is one that hands out calls, however much they carry, which come whole and
+    /// in order.
+    #[test]
+    fn no_line_handed_out_is_longer_than_one_may_be(
+        entries in proptest::collection::vec(("(?s).{1,300}", 1usize..700), 1..6),
+    ) {
+        use hmz_wire::flow::{FlowDescribeParams, WorkerCall};
+        let entries: Vec<String> = entries.iter().map(|(one, times)| one.repeat(*times)).collect();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let came = runtime.block_on(async {
+            let talk = crate::flow::talk::Talk::new();
+            let speaker = crate::flow::talk::Speaker::default();
+            let waiting: Vec<_> = entries
+                .iter()
+                .map(|entry| {
+                    let (at, entry) = ("/flow".into(), entry.clone());
+                    talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry }))
+                })
+                .collect();
+            let take = json!({
+                "jsonrpc": "2.0", "id": "t", "method": "worker.take",
+                "params": {"protocol": "1", "wait": 0},
+            });
+            let mut came = Vec::new();
+            while came.len() < waiting.len() {
+                let said = talk.answer(take.to_string().as_bytes(), &speaker, &Nobody).await;
+                let said = said.unwrap();
+                assert!(said.len() <= 65536, "{}", said.len());
+                let said: Value = serde_json::from_slice(&said).unwrap();
+                let calls = said["result"]["calls"].as_array().expect("calls").clone();
+                assert!(!calls.is_empty(), "a call is left out");
+                for call in calls {
+                    assert_eq!(call["id"], json!(waiting[came.len()].id));
+                    let mut params = call["params"].clone();
+                    if let Some(blob) = params.get("$blob") {
+                        let held = holds(&talk, &speaker, blob).await;
+                        params = serde_json::from_slice(&held).unwrap();
+                    }
+                    let entry = &params["entry"];
+                    came.push(match entry.get("$blob") {
+                        Some(blob) => {
+                            String::from_utf8(holds(&talk, &speaker, blob).await).unwrap()
+                        }
+                        None => entry.as_str().unwrap_or_else(|| panic!("{call}")).to_owned(),
+                    });
+                }
+            }
+            came
+        });
+        prop_assert!(came == entries);
+    }
+
+    /// INV-FLOW-009: a blob stands for its bytes only where their number and their SHA-256 are
+    /// those it was made with and named by, and a call that names another does nothing.
+    #[test]
+    fn a_blob_is_used_only_as_the_bytes_it_is_named_for(
+        // Of a place the contract states no shape of, one that is JSON of a list would be the list.
+        text in "(?s)a.{0,300}",
+        wrong in 0usize..8,
+        at in any::<proptest::sample::Index>(),
+        bit in 0u32..8,
+    ) {
+        use base64::Engine as _;
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let said = runtime.block_on(async {
+            let talk = crate::flow::talk::Talk::new();
+            let speaker = crate::flow::talk::Speaker::default();
+            let asks = async |method: &str, params: Value| {
+                let line = json!({"jsonrpc": "2.0", "id": "b", "method": method, "params": params});
+                let said = talk.answer(line.to_string().as_bytes(), &speaker, &Nobody).await;
+                serde_json::from_slice::<Value>(&said.unwrap()).unwrap()
+            };
+            let whole = text.clone().into_bytes();
+            let (size, sha256) = (whole.len(), hex::encode(Sha256::digest(&whole)));
+            let other = hex::encode(Sha256::digest(b"other"));
+            let mut written = whole.clone();
+            let mut made = json!({"size": size, "sha256": sha256});
+            let mut named = made.clone();
+            match wrong {
+                0 => written[at.index(size)] ^= 1 << bit,
+                1 => written.truncate(at.index(size)),
+                2 => named["size"] = json!(size + 1 + at.index(9)),
+                3 => named["sha256"] = json!(other),
+                4 => {
+                    made["sha256"] = json!(other);
+                    named["sha256"] = json!(other);
+                }
+                _ => (),
+            }
+            let blob = asks("blob.create", made).await["result"]["id"].clone();
+            let data = base64::engine::general_purpose::STANDARD.encode(&written);
+            let piece = json!({"blob": blob, "offset": 0, "data": data});
+            asks("blob.write", piece).await;
+            named["id"] = blob;
+            asks("echo", json!({"text": {"$blob": named}})).await
+        });
+        if wrong < 5 {
+            prop_assert_eq!(&said["error"]["code"], &json!(409), "{}: {}", wrong, said);
+            prop_assert_eq!(&said["error"]["data"]["kind"], &json!("Conflict"));
+        } else {
+            prop_assert_eq!(&said["result"]["text"], &json!(text));
+        }
     }
 }

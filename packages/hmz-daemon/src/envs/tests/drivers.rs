@@ -121,6 +121,24 @@ async fn one_that_is_long_in_closing_its_machines_is_let_finish() {
     }
 }
 
+/// REQ-ENVDRV-020, REQ-DAEMON-026: one is in a session of its own, so that what is sent to the
+/// process group of whoever started it, at its terminal or by a daemon, does not reach it.
+#[tokio::test]
+async fn one_is_in_a_session_of_its_own() {
+    let held = TempDir::new().unwrap();
+    let host = double(&held);
+    let fences = config("a", &json!({"unfenced": true}));
+    assert_eq!(host.unfenced(&fences).await, Some(true));
+    let heard = std::fs::read_to_string(held.path().join("heard.jsonl")).unwrap();
+    let said: serde_json::Value = serde_json::from_str(heard.lines().next().unwrap()).unwrap();
+    let pid = i32::try_from(said["pid"].as_i64().unwrap()).unwrap();
+    // SAFETY: plain queries.
+    let (session, own) = unsafe { (libc::getsid(pid), libc::getsid(0)) };
+    assert_eq!(session, pid);
+    assert_ne!(session, own);
+    host.drivers.close().await;
+}
+
 /// REQ-ENVDRV-020: one that was only starting as the drivers were closed is ended once it has.
 #[tokio::test]
 async fn one_still_starting_as_they_are_closed_is_ended() {

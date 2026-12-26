@@ -426,6 +426,8 @@ def test_a_response_completed_without_its_usage_leaves_the_turn_not_known(
 def test_a_word_put_into_an_accounted_turn_is_refused_where_a_strict_cap_holds_it(
     spawner: Spawner, server: _Accounted, tmp_path: Path, capped: bool
 ) -> None:
+    """REQ-HRNDRV-015."""
+
     def working(proc: Process, thread: str, turn: str) -> None:
         proc.say(
             {

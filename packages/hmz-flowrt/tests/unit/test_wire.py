@@ -120,6 +120,22 @@ def test_the_largest_goes_first() -> None:
     assert said["text"] == "a" * 500
 
 
+def test_many_small_parts_go_together_and_none_within_another() -> None:
+    long = "é" * 40_000
+    small: list[dict[str, Any]] = [{"name": "b" * 600} for _ in range(4000)]
+    value = {
+        "listed": [{"name": long}, *small, {"free": {"$blob": "mine"}}],
+        "text": "t" * 900,
+    }
+    before = copy.deepcopy(value)
+
+    said, moved = fit(value, SHAPE, 65536)
+
+    assert (len(moved), said["text"]) == (1, "t" * 900)
+    assert there_and_back(value, SHAPE, 65536)[0] == before
+    assert value == before
+
+
 def test_what_a_contract_decides_by_is_never_moved() -> None:
     said, moved = fit({"kind": "k" * 900}, FLOW.error(), 100)
 

@@ -93,7 +93,12 @@ class Line(NamedTuple):
     flow_env: str | None = None
 
 
-def read(argv: list[str], workspace: str | os.PathLike[str] | None) -> Line:
+def read(
+    argv: list[str],
+    workspace: str | os.PathLike[str] | None,
+    *,
+    colour: bool = True,
+) -> Line:
     """Reads an `hmz run` line.
 
     Only the line: which roles the flow has, and whether it needs a budget, are asked of the
@@ -103,6 +108,7 @@ def read(argv: list[str], workspace: str | os.PathLike[str] | None) -> Line:
       argv: What followed the command name.
       workspace: The workspace the line runs in, or None for wherever this is run: what `-a`
         and `-e` are read for, and only looked at where the line has either.
+      colour: False to write its help and its errors without escapes, whatever reads them.
 
     Returns:
       The line.
@@ -122,6 +128,9 @@ def read(argv: list[str], workspace: str | os.PathLike[str] | None) -> Line:
         description="Run an agent flow in this directory.",
         allow_abbrev=False,
     )
+    if not colour:
+        # Read by the versions of argparse that colour what they write, and by no other.
+        vars(parser)["color"] = False
     parser.add_argument(
         "-f",
         "--flow",

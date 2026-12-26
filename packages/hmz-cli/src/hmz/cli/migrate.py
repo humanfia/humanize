@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import argparse
 import os
 import sys
+
+from .parsing import Parser
 
 INTERRUPTED = 130
 
@@ -14,7 +15,7 @@ _BUSY = "Another Humanize migration is running."
 
 def migrate(argv: list[str]) -> int:
     """Report migration status and offer to migrate when run in a terminal."""
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz migrate",
         allow_abbrev=False,
         description="Show migration status, copy earlier Humanize data, and offer cleanup.",

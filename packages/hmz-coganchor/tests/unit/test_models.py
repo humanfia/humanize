@@ -493,6 +493,7 @@ def test_an_account_naming_an_endpoint_is_answered_by_it(
     endpoint: Endpoint,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """REQ-HRNDRV-026."""
     ran = backend()
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gw.example/")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
@@ -577,6 +578,7 @@ def test_an_endpoint_that_will_not_say_asks_the_cli_for_a_new_account(
     endpoint: Endpoint,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """REQ-HRNDRV-026."""
     backend("- grok-shipped\n")
     monkeypatch.setenv("GROK_XAI_API_BASE_URL", "https://gw.example")
     endpoint.answer = urllib.error.URLError("down")

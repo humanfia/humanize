@@ -2540,6 +2540,7 @@ def test_a_process_its_strictness_cannot_hold_is_refused_before_anything_is_sent
     strictness: Strictness,
     refused: bool,
 ) -> None:
+    """REQ-HRNDRV-013."""
     claude.auth["subscriptionType"] = "enterprise"
     agent = _agent()
     agent.strictness = strictness

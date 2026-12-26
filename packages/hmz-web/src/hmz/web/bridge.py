@@ -36,7 +36,7 @@ from websockets.server import ServerProtocol
 from hmz.web._internal.rpc.lines import LONGEST
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator, Mapping
+    from collections.abc import Callable, Generator, Iterator
     from http.server import BaseHTTPRequestHandler
 
     from hmz.web._internal.reach.daemons import Dialing
@@ -94,14 +94,11 @@ class WebSocket:
         self._lock = threading.Lock()
 
     @classmethod
-    def accepted(
-        cls, handler: BaseHTTPRequestHandler, headers: Mapping[str, str]
-    ) -> Self | None:
+    def accepted(cls, handler: BaseHTTPRequestHandler) -> Self | None:
         """Upgrades a request to a WebSocket, or gives None where it is no opening of one.
 
         Args:
           handler: The request, its headers read.
-          headers: What every answer carries beside its own.
         """
         # The request is read already: one protocol answers it, and one past it carries frames.
         handshake = ServerProtocol(logger=_UNLOGGED)
@@ -109,8 +106,6 @@ class WebSocket:
         response = handshake.accept(request)
         if response.status_code != 101:  # noqa: PLR2004 -- Switching Protocols
             return None
-        for name, value in headers.items():
-            response.headers[name] = value
         handshake.send_response(response)
         for data in handshake.data_to_send():
             handler.connection.sendall(data)

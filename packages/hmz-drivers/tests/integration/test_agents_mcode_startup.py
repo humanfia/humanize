@@ -22,9 +22,14 @@ if TYPE_CHECKING:
     from tests.support.doubles_agents import Standins
 
 
+#: What each process put up under a fence may write.
+FENCED: list[tuple[str, ...]] = []
+
+
 @pytest.fixture
 def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     """Observe the rules passed to the OS without requiring Seatbelt on the test host."""
+    FENCED.clear()
     held = standins(tmp_path, monkeypatch, "MINIMAX_DATA_DIR")
     monkeypatch.delenv("MINIMAX_DATA_DIR", raising=False)
     monkeypatch.setattr("sys.platform", "darwin")
@@ -37,6 +42,7 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
 
     def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
         del sandbox
+        FENCED.append(tuple(fence.write))
         prefix = Path.home() / ".minimax-code"
         if prefix.exists():
             for path in ("bin/mcode", "lib/node_modules", "install.json"):
@@ -98,11 +104,14 @@ record.unlink()
 
 
 def test_managed_registration(
-    agent: MiniMaxCodeAgent, managed: Path, tmp_path: Path
+    agent: MiniMaxCodeAgent, cli: Standins, managed: Path, tmp_path: Path
 ) -> None:
     """REQ-HRNDRV-003: the first fenced process can register and clean up."""
     assert not managed.exists()
     assert agent.new(tmp_path / "work")("hello") == "hello"
+    # Every process there was is one that was put up under a fence.
+    assert len(FENCED) == len(cli.calls()) == 1
+    assert {str(managed), str(tmp_path / "work")} <= set(FENCED[0])
     assert not list(managed.iterdir())
     assert managed.stat().st_mode & 0o077 == 0
 

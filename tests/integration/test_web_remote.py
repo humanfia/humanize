@@ -223,6 +223,30 @@ def test_other_text_before_it_is_up_closes_the_dial(host: Host, text: str) -> No
         assert not host.installed()
 
 
+def test_a_p2p_route_is_not_up_before_its_daemon_is_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """INV-WEB-001: `/dial` closes with 1011 and the reason where it could not open."""
+    programs = tmp_path / "programs"
+    programs.mkdir()
+    connector = programs / "hmz-connector"
+    connector.write_text(
+        "#!/bin/sh\nread -r secret\necho 'nobody answered' >&2\nexit 1\n"
+    )
+    connector.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
+    with served() as site:
+        browser = Browser(site)
+        browser.signs_in()
+        socket_ = browser.opens(_dial("p2p"))
+        socket_.send(json.dumps({"secret": _secret()}))
+        assert states(socket_) == [
+            {"state": "connecting", "detail": ""},
+            {"state": "failed", "detail": "nobody answered"},
+        ]
+        assert _closed(socket_) == (1011, "nobody answered")
+
+
 def test_a_daemon_that_cannot_be_reached_says_why(host: Host) -> None:
     del host
     with served() as site:

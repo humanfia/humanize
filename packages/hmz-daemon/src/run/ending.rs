@@ -150,7 +150,7 @@ mod tests {
         (said.how, said.why, said.error, Value::Object(said.fields))
     }
 
-    /// REQ-DAEMON-044: each way a run ends is told apart from the others.
+    /// REQ-DAEMON-028: each way a run ends is told apart from the others.
     #[test]
     fn every_end_is_one_of_the_ways_there_are() {
         let done = ending(Ok(Outcome::Done(json!({"a": 1}))));
@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(end(turned).0, "refused");
     }
 
-    /// REQ-DAEMON-044: what a flow raises to stop or to refuse its run is no crash, however it is
+    /// REQ-DAEMON-028: what a flow raises to stop or to refuse its run is no crash, however it is
     /// told from the class.
     #[test]
     fn a_run_is_stopped_or_refused_by_what_its_flow_raises() {

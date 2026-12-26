@@ -645,6 +645,7 @@ fn open_request() {
     );
 }
 
+/// REQ-ENVDRV-004.
 #[test]
 fn sandbox_as_it_was() {
     let schema = schema("Sandbox");

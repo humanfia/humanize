@@ -4,6 +4,7 @@ mod common;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -137,11 +138,31 @@ fn an_account_is_kept_for_every_later_daemon() {
     assert_eq!(home.written("one", "work"), whole);
 
     home.restarts();
-    let again = home.client().does("accounts.list", json!({}));
+    let mut client = home.client();
+    let again = client.does("accounts.list", json!({}));
     assert_eq!(
         account(&again, "one", "work"),
         account(&listed, "one", "work")
     );
+
+    // And a turn is had as it.
+    let workspace = json!({"workspace": home.env.workspace});
+    let mut given = workspace.clone();
+    (given["agent"], given["task"]) = (json!("one@work/m"), json!("go"));
+    client.does("chat.start", given);
+    let until = Instant::now() + Duration::from_secs(30);
+    let opened = loop {
+        if let Some(one) = home.one.asked("session.open").first() {
+            break one.clone();
+        }
+        assert!(Instant::now() < until, "no session was opened");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    client.call("hosts.stop", workspace);
+    let as_whom = &opened["agent"]["account"];
+    assert_eq!(as_whom["name"], "work", "{opened}");
+    assert_eq!(as_whom["env"]["OPENAI_API_KEY"], KEY);
+    assert_eq!(as_whom["directory"], json!(at));
 }
 
 /// `accounts.list`: the machine's own last of each CLI that has others, and how each is made.

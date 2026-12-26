@@ -184,3 +184,56 @@ fn req_daemon_018_what_is_made_for_a_harness_says_so_too() {
         assert!(!why.contains("tried"), "{why}");
     }
 }
+
+/// REQ-DAEMON-018 (No usable interpreter): a client is served, and told of each driver Humanize
+/// brings and of each of format 0 that it cannot say what it is, and which interpreters were tried.
+#[test]
+fn req_daemon_018_the_drivers_that_need_a_python_are_listed_with_which_were_tried() {
+    let mut home = Home::new("");
+    let kept = home.env.data.join("hmz/envdrivers");
+    for (id, rest) in [
+        ("old", "[driver]\nobject = \"old:Old\"\n"),
+        // One that is nearer than Humanize's own stands in its place.
+        ("swarm", "[driver]\nobject = \"swarm:Swarm\"\n"),
+    ] {
+        std::fs::create_dir_all(kept.join(id)).unwrap();
+        let manifest = format!(
+            "format = \"0\"\ntype = \"env-driver\"\nid = \"{id}\"\nname = \"Mine {id}\"\n{rest}"
+        );
+        std::fs::write(kept.join(id).join("hmz.toml"), manifest).unwrap();
+    }
+    let tried = format!("tried {} (it has no hmz-flowrt)", home.python.display());
+    for method in ["machines.drivers", "runtimes.drivers"] {
+        let said = home.client.does(method, json!({}));
+        let all = said["env_drivers"].as_array().unwrap();
+        let row = |one: &Value| {
+            (
+                one["id"].clone(),
+                one["source"].clone(),
+                one["name"].clone(),
+            )
+        };
+        let rows: Vec<_> = all.iter().map(row).collect();
+        let wanted = [
+            ("apple-container", "builtin", "apple-container"),
+            ("docker", "builtin", "docker"),
+            ("old", "user", "Mine old"),
+            ("slurm", "builtin", "slurm"),
+            ("ssh", "builtin", "ssh"),
+            ("swarm", "user", "Mine swarm"),
+        ];
+        assert_eq!(
+            rows,
+            wanted.map(|(id, from, name)| (json!(id), json!(from), json!(name)))
+        );
+        for one in all {
+            assert_eq!(one["schema"], Value::Null, "{one}");
+            assert!(one["error"].as_str().unwrap().contains(&tried), "{one}");
+        }
+    }
+    for driver in ["ssh", "docker", "old"] {
+        let (code, why) = home.refused("machines.discover", &json!({ "driver": driver }));
+        assert_eq!(code, 503, "{why}");
+        assert!(why.contains(&tried), "{why}");
+    }
+}

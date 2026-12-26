@@ -7,6 +7,7 @@ import socket
 import sys
 import threading
 import time
+from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -503,14 +504,16 @@ def test_an_untrusted_route_is_opened_in_tls_keyed_by_the_daemon_s_secret(
     held: dict[str, Any],
     reached: list[str],
     trust: SimpleNamespace,
+    tmp_path: Path,
 ) -> None:
     import io
     import json
     import subprocess
-    from pathlib import Path
 
     from hmz.sdk._internal.reach import connector as connector_bin
 
+    said = tmp_path / "said"
+    said.write_bytes(b'{"hmz":"stdio/1"}\n')
     spawned: list[list[str]] = []
     sent: list[bytes] = []
 
@@ -524,7 +527,7 @@ def test_an_untrusted_route_is_opened_in_tls_keyed_by_the_daemon_s_secret(
         def __init__(self, argv: list[str], **_kw: Any) -> None:
             spawned.append(argv)
             self.stdin = _RecordingWriter()
-            self.stdout = io.BytesIO(b'{"hmz":"stdio/1"}\n')
+            self.stdout = said.open("rb")
             self.stderr = io.BytesIO(b"")
 
         def poll(self) -> int | None:

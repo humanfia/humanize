@@ -462,8 +462,39 @@ fn a_daemon_whose_name_cannot_be_written_says_to_what() {
     assert!(why.ends_with(".new: File too large (os error 27)"), "{why}");
 }
 
-/// REQ-DAEMON-003: a refusal is replayed as an answer is, another device's key is its own, and a
-/// key the contract does not allow is refused with nothing carried out.
+/// REQ-DAEMON-003: a key is one device's: another that says the same has its own write carried
+/// out, and is answered for that one.
+#[test]
+fn req_daemon_003_a_key_is_one_devices() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    let mut devices: Vec<RpcClient> = ["phone", "tablet"]
+        .into_iter()
+        .map(|name| {
+            client.does("secrets.generate", json!({"name": name}));
+            let mut device = RpcClient::connect(&env.ingress_sock());
+            device.send_unless_closed(&json!({"trusted": false, "device": name}).to_string());
+            assert_eq!(device.hello()["result"]["device"], name);
+            device
+        })
+        .collect();
+    devices.push(client);
+    for (at, device) in devices.iter_mut().enumerate() {
+        let one = env.tmp.path().join(format!("one-{at}"));
+        std::fs::create_dir(&one).unwrap();
+        let one = one.canonicalize().unwrap();
+        let said = json!({"workspace": one, "idem": "the-same"});
+        let first = device.does("workspaces.add", said.clone());
+        assert_eq!(first["kept"], json!(one));
+        // Were it carried out again, it would be refused now.
+        std::fs::remove_dir(&one).unwrap();
+        assert_eq!(device.does("workspaces.add", said), first);
+    }
+}
+
+/// REQ-DAEMON-003: a refusal is replayed as an answer is, one key is every session's of a
+/// device, and a key the contract does not allow is refused with nothing carried out.
 #[test]
 fn req_daemon_003_what_a_key_is_kept_with() {
     let env = IsolatedEnv::new();

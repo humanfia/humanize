@@ -70,6 +70,36 @@ async fn req_daemon_043_a_turn_lost_with_its_process_says_that_it_was() {
     assert_eq!(bench.asked("plain", "session.open").len(), 2);
 }
 
+/// REQ-HRNDRV-027: every call a process leaves unanswered as it ends fails, whoever made it.
+#[tokio::test]
+async fn req_hrndrv_027_every_turn_of_a_process_that_ends_fails() {
+    let bench = Bench::new();
+    bench.serving("plain", "[]");
+    let agent = bench.agent("plain/m").await;
+    let mut held = Vec::new();
+    for _ in 0..3 {
+        let session = agent.open(bench.opening()).await.unwrap();
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+        held.push(session);
+    }
+    assert_eq!(bench.asked("plain", "driver.hello").len(), 1);
+    let [one, two, dies] = &held[..] else {
+        panic!("three")
+    };
+    let dying = async {
+        while bench.prompts("plain").len() < 5 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        bench.turn(dies, "die").await
+    };
+    let all = async { tokio::join!(bench.turn(one, "wait"), bench.turn(two, "wait"), dying) };
+    let all = tokio::time::timeout(Duration::from_secs(60), all).await;
+    let (one, two, dies) = all.expect("no turn waits for an answer that cannot come");
+    for failed in [one, two, dies] {
+        assert_eq!(failed.unwrap_err().kind, "HarnessDropped");
+    }
+}
+
 /// REQ-DAEMON-043: a turn whose conversation is lost goes on at the next route, and the next turn
 /// begins anew where its nous does, which is said.
 #[tokio::test]

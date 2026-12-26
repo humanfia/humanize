@@ -734,6 +734,45 @@ mod tests {
         (data, closed)
     }
 
+    /// REQ-DESKTOP-002.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ends_the_process_of_a_pipe_the_page_closes() {
+        // Says each line back until it is ended, whatever becomes of its input.
+        let (dir, context) = local(
+            "connector stdio",
+            "echo $$ > \"$HOME/pid\"\necho '{\"hmz\":\"stdio/1\"}'\n\
+             while read -r line; do echo \"$line\"; done\nexec sleep 600\n",
+        );
+        let (tell, heard) = page();
+        let pipe = open("unix:", None, context, tell).unwrap();
+        let _connecting = next(&heard);
+        assert!(matches!(next(&heard), Event::State { state: "up", .. }));
+        for frame in ["{\"id\":1}\n", "{\"id\":2}\n"] {
+            send(&pipe, &BASE64.encode(frame)).unwrap();
+            let mut back = Vec::new();
+            while back.len() < frame.len() {
+                match next(&heard) {
+                    Event::Data { data, .. } => back.extend(BASE64.decode(data).unwrap()),
+                    other => panic!("{other:?}"),
+                }
+            }
+            assert_eq!(back, frame.as_bytes());
+        }
+
+        let pid = std::fs::read_to_string(dir.path().join("pid")).unwrap();
+        let runs = || unsafe { libc::kill(pid.trim().parse().unwrap(), 0) } == 0;
+        assert!(runs());
+        close(&pipe);
+        let began = std::time::Instant::now();
+        while runs() {
+            assert!(began.elapsed() < Duration::from_secs(20), "it goes on");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(send(&pipe, "").is_err());
+    }
+
+    /// REQ-DESKTOP-002.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn carries_a_unix_pipe_until_its_process_ends() {

@@ -305,7 +305,7 @@ fn runs(does: impl Future<Output = ()>) {
         .block_on(does);
 }
 
-/// One test, since the variables are the whole program's.
+/// REQ-CON-008. One test, since the variables are the whole program's.
 #[test]
 fn the_media_go_by_the_proxy_the_environment_names() {
     let (authority, unknown) = (signed("a test", None), signed("nobody", None));

@@ -120,7 +120,7 @@ def test_what_either_end_says_is_held_no_longer_than_it_is_carried_and_never_log
     # Every logger enabled down to DEBUG, as a program may set it.
     caplog.set_level(logging.DEBUG)
     request = _Request()
-    socket_ = WebSocket.accepted(request, {})  # pyright: ignore[reportArgumentType]
+    socket_ = WebSocket.accepted(request)  # pyright: ignore[reportArgumentType]
     assert socket_ is not None
     carrying = threading.Thread(target=rpc, args=(socket_,), daemon=True)
     carrying.start()
@@ -163,7 +163,7 @@ def test_what_the_page_said_is_let_go_of_once_the_carrying_stops_short_of_it(
 
     monkeypatch.setattr(_hmz_reach, "dial", dialled)
     request = _Request()
-    socket_ = WebSocket.accepted(request, {})  # pyright: ignore[reportArgumentType]
+    socket_ = WebSocket.accepted(request)  # pyright: ignore[reportArgumentType]
     assert socket_ is not None
     carrying = threading.Thread(target=rpc, args=(socket_,), daemon=True)
     carrying.start()

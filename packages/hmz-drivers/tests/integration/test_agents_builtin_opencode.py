@@ -362,6 +362,7 @@ def test_what_the_agent_may_do_is_a_table_in_the_environment(
 def test_each_turn_is_written_down_as_held_by_what_held_its_own_process(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """REQ-HRNDRV-006."""
     monkeypatch.setattr(fence, "enforceable", fenceable)
     spawned = spawning(monkeypatch, opening=_TURN)
     standing_in = controller.shared()

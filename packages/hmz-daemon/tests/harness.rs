@@ -217,6 +217,7 @@ fn inv_daemon_007_no_driver_runs_in_the_daemon() {
     let runner = held["held"][0]["pid"].as_u64().unwrap();
     let owner = &chat.heard("driver.hello")[0]["owner"];
     assert_eq!(owner["pid"].as_u64(), Some(runner), "{owner}");
+    assert_eq!(owner["started"], held["held"][0]["started"], "{owner}");
     let daemon = chat.daemon.0.id().into();
     assert_ne!(runner, daemon);
     for pid in [runner, daemon] {

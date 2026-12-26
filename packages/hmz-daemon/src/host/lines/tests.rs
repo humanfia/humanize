@@ -82,6 +82,7 @@ async fn a_line_refused_is_first_again_and_why_is_said() {
 async fn a_line_taken_back_goes_nowhere_and_one_taken_stays() {
     let held = Held::new(Flows::default());
     let alice = held.client("alice");
+    let bob = held.client("bob");
     assert_eq!(
         alice.asks("unsay", json!({"id": "l1"})).await,
         json!({"ok": false, "why": "no flow is running"})
@@ -91,13 +92,19 @@ async fn a_line_taken_back_goes_nowhere_and_one_taken_stays() {
     said(&alice, "one", "A").await;
     said(&alice, "two", "A").await;
     let ids = alice.last("waiting")["queued"].clone();
+    // "Nobody is working": whoever looks sees them, until a turn takes them.
+    let waits = || texts(&bob.last("waiting")["queued"]);
+    assert_eq!(waits(), ["one", "two"]);
     let (one, two) = (&ids[0]["id"], &ids[1]["id"]);
     assert_eq!(
         alice.asks("unsay", json!({ "id": one })).await,
         json!({"ok": true, "id": one, "text": "one", "to": "A"})
     );
     assert_eq!(alice.last("unsaid")["by"], "alice");
+    assert_eq!(waits(), ["two"]);
     assert_eq!(run.begins(&seat).await, ["two"]);
+    settles().await;
+    assert!(waits().is_empty());
     let why = "that line has already been claimed by a turn";
     assert_eq!(
         alice.asks("unsay", json!({ "id": two })).await,

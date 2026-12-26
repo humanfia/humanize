@@ -400,7 +400,7 @@ def test_a_harness_that_starts_no_program(
 def test_a_driver_written_for_format_0(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008."""
+    """REQ-HRNDRV-008, REQ-HRNDRV-015, REQ-HRNDRV-024."""
     held = doubles_agents.standins(tmp_path, monkeypatch)
     held.install(
         "echo-cli",

@@ -65,6 +65,7 @@ fn as_said(one: &Manifest) -> Json {
     }
 }
 
+/// REQ-FLOW-002, REQ-FLOW-012.
 #[test]
 fn manifests_read_as_they_did() {
     let all = table(include_str!("../../../tests/tables/manifests.json"));
@@ -223,8 +224,8 @@ const DRIVER: &[(&str, &str)] = &[
 proptest! {
     #![proptest_config(ProptestConfig { cases: 2000, ..ProptestConfig::default() })]
 
-    /// REQ-ENVDRV-002, REQ-HRNDRV-002: a manifest is read as its schema says it is written,
-    /// whatever of it is missing or of another type.
+    /// REQ-ENVDRV-002, REQ-HRNDRV-002, REQ-FLOW-012: a manifest is read as its schema says it is
+    /// written, whatever of it is missing or of another type.
     #[test]
     fn a_manifest_is_taken_as_its_schema_takes_it(
         kind in prop::sample::select(vec!["flow", "env-driver", "harness-driver"]),

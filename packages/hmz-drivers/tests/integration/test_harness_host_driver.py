@@ -18,6 +18,7 @@ import pytest
 
 from hmz.coganchor.agents import KINDS
 from hmz.drivers.manifest import HarnessDriver, read
+from tests.support import doubles_core
 from tests.support.harness_owner import BUILTIN, ROOT, SCRIPTED, Owner
 from tests.support.harness_talk import Talk, agent, allowed, homed
 
@@ -98,7 +99,8 @@ def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> N
     with Owner(BUILTIN / name) as owner:
         owner.call("driver.prepare")
         said = owner.call("driver.info")
-        assert set(said["profile"]["aliases"]) <= set(manifest.names)
+        assert said["profile"]["name"] == manifest.id
+        assert set(said["profile"]["aliases"]) == set(manifest.names)
         # What it says it lacks is refused, and what it has answers.
         window = {"home": str(work), "workspace": None, "sessions": None}
         asked: dict[str, tuple[Any, dict[str, Any]]] = {
@@ -112,6 +114,12 @@ def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> N
                 {"home": str(work), "workspace": str(work)},
             ),
         }
+        # Asked only where there is none: what there is reaches for its CLI.
+        if not said["accounts"]:
+            account: dict[str, Any] = {"cli": manifest.id, "name": "mine", "env": {}}
+            asked["account.check"] = (None, {"account": account})
+        if not said["models"]:
+            asked["models.list"] = (None, {"account": None})
         for method, (has, params) in asked.items():
             call = owner.start(method, **params)
             if has:
@@ -239,6 +247,19 @@ def test_an_agent_is_checked_with_no_session_and_no_prompt(work: Path) -> None:
             assert why.kind == "HarnessUnrecoverable"
             assert why.message.startswith(f"worker={spelled}: ")
         assert not owner.of("turn.event")
+
+
+def test_an_agent_is_checked_with_no_cli_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-020."""
+    doubles_core.install(tmp_path, monkeypatch)
+    (tmp_path / "home").mkdir()
+    one = agent(harness="claude", model=doubles_core.MODEL, effort="low")
+    with Owner(BUILTIN / "claude") as owner:
+        said = owner.call("agent.check", **checking(agent=one, probe=True))
+        assert said["counting"] == "exact"
+    assert doubles_core.started(tmp_path) == []
 
 
 def test_a_grant_nothing_here_could_hold(work: Path) -> None:
@@ -387,6 +408,31 @@ def test_what_claude_code_logged_is_read_back(work: Path) -> None:
         assert (entry["model"], entry["tokens"]) == ("claude-haiku-4-5", 7)
         # A row is the CLI's own, and any of it may be missing.
         assert len(owner.call("tally.parse", rows=[{}, rows[0]])["entries"]) == 2
+
+
+def test_a_trace_longer_than_a_line_goes_as_a_blob(work: Path) -> None:
+    """REQ-HRNDRV-023: what is no string goes so too, as the JSON of what was there."""
+    home = work.parent / "claude"
+    log = _logged(home, work)
+    asked, answered = log.read_text().splitlines()
+    said = "mended " * 500
+    rows = [
+        answered.replace('"m1"', f'"m{at}"').replace('"mended"', f'"{at} {said}"')
+        for at in range(6000)
+    ]
+    log.write_text("\n".join([asked, *rows, ""]))
+    of = {"home": str(home), "workspace": str(work)}
+    with Owner(BUILTIN / "claude") as owner:
+        told = owner.raw(
+            "traces.collect", {**of, "sessions": None, "window": [0, 4_000_000_000]}
+        ).result()
+        assert set(told["sessions"]) == {"$blob"}
+        assert told["sessions"]["$blob"]["size"] > 16_777_216
+        (trace,) = owner.whole(told["sessions"])
+    assert trace["ident"] == "0b1c"
+    texts = [one["args"].get("text", "") for one in trace["actions"]]
+    began = [one.split()[0] for one in texts if "mended" in one]
+    assert began == [str(at) for at in range(6000)]
 
 
 def test_the_skills_of_a_workspace(work: Path) -> None:

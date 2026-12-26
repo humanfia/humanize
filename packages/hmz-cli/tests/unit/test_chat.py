@@ -16,7 +16,7 @@ import hmz.sdk
 from hmz.cli import main, tree
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 ID = "20261117T100000.000Z-ab12cd"
 
@@ -178,8 +178,11 @@ def test_a_chat_of_no_folder_names_no_workspace_and_takes_no_worktree(
 
 
 def test_json_is_one_document_and_nothing_is_drawn(
-    chats: mock.Mock, capsys: pytest.CaptureFixture[str]
+    chats: mock.Mock,
+    capsys: pytest.CaptureFixture[str],
+    conforms: Callable[[Any, str], None],
 ) -> None:
+    """REQ-CLI-003."""
     chats.follow.return_value = Turn(
         _event("result", "it parses"), answer="it parses", notes=["a new one"]
     )
@@ -187,6 +190,7 @@ def test_json_is_one_document_and_nothing_is_drawn(
     assert main(["chat", "start", "--json", "-a", "claude/m", "what?"]) == 0
 
     said = capsys.readouterr()
+    conforms(json.loads(said.out), "chat-turn")
     assert json.loads(said.out) == {
         "chat": ID,
         "workspace": "/w",
@@ -245,9 +249,11 @@ def test_detached_the_id_is_printed_and_nothing_is_followed(
 def test_a_turn_that_failed_exits_one_with_what_was_said(
     chats: mock.Mock,
     capsys: pytest.CaptureFixture[str],
+    conforms: Callable[[Any, str], None],
     came: dict[str, Any],
     message: str,
 ) -> None:
+    """REQ-CLI-003."""
     chats.follow.return_value = Turn(**came)
 
     assert main(["chat", "start", "-a", "claude/m", "go"]) == 1
@@ -255,6 +261,7 @@ def test_a_turn_that_failed_exits_one_with_what_was_said(
 
     assert main(["chat", "start", "--json", "-a", "claude/m", "go"]) == 1
     said = capsys.readouterr()
+    conforms(json.loads(said.out), "chat-turn")
     assert json.loads(said.out) == {
         "error": {"code": 0, "message": message},
         "chat": ID,

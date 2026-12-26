@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import os
 import signal
@@ -18,6 +17,7 @@ from hmz.cli._internal.reach import daemon as daemon_bin
 
 from .connector import missing_connector
 from .ctl import missing_daemon
+from .parsing import Parser
 from .tree import DONE, REFUSED
 
 __all__ = ["serve"]
@@ -203,7 +203,7 @@ def _forward_announced(proc: subprocess.Popen[bytes]) -> None:
 
 def serve(argv: list[str]) -> int:
     """Runs ``hmz serve [--listen SPEC...]``."""
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz serve",
         allow_abbrev=False,
         description=(

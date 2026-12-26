@@ -240,7 +240,8 @@ impl Blobs {
     }
 
     /// Makes a value of a shape fit `room` bytes of a line, its largest parts moved into blobs
-    /// first, and has one of the flow's own that looks like a blob's name go as one.
+    /// first, and has one of the flow's own that looks like a blob's name go as one. Many small
+    /// parts go together, as the list or object that holds them.
     ///
     /// The value itself is never moved, being no string or JSON value within a message but a
     /// part of it. Answers the ids it made, for whoever lets go of them later.
@@ -253,20 +254,35 @@ impl Blobs {
     ) -> Vec<String> {
         let mut made = Vec::new();
         self.guard(value, shape, true, dumps, &mut made);
-        while line::size(value) > room {
-            let Some((path, stands)) = largest(value, shape) else {
+        loop {
+            let over = line::size(value).saturating_sub(room);
+            if over == 0 {
+                return made;
+            }
+            let Some((path, stands)) = largest(value, shape, over) else {
                 return made;
             };
-            let mut at = &mut *value;
+            let (mut at, mut within) = (&mut *value, shape);
             for step in &path {
-                at = match at {
-                    Value::Array(items) => &mut items[step.parse::<usize>().expect("an index")],
-                    other => &mut other[step.as_str()],
+                (at, within) = match at {
+                    Value::Array(items) => {
+                        let at = step.parse::<usize>().expect("an index");
+                        (&mut items[at], within.item())
+                    }
+                    other => (&mut other[step.as_str()], within.member(step)),
                 };
+            }
+            // Nobody searches what a blob holds for others.
+            let moved = names(at);
+            if !moved.is_empty() {
+                if self.restores(at, within, false).is_err() {
+                    return made;
+                }
+                made.retain(|id| !moved.contains(id));
+                moved.iter().for_each(|id| self.close(id));
             }
             self.moves(at, stands, dumps, &mut made);
         }
-        made
     }
 
     fn moves(&self, value: &mut Value, stands: Stands, dumps: Dumps, made: &mut Vec<String>) {
@@ -345,14 +361,18 @@ fn whole(id: &str, one: &Held) -> Result<(), Fault> {
 /// What a name in a blob's place takes up in a line, about: moving less than it gains nothing.
 const NAME: usize = 160;
 
+/// How many of the largest parts, about, may be moved one by one to make a value fit.
+const APART: usize = 16;
+
 type Found = Option<(usize, Vec<String>, Stands)>;
 
-/// The part worth moving first: the largest string or value of no stated shape or, where none is
-/// larger than a name, the largest list or object.
-fn largest(value: &Value, shape: Shape<'_>) -> Option<(Vec<String>, Stands)> {
-    let (mut leaves, mut others) = (None, None);
+/// The part worth moving first of a value `over` bytes too large: the largest string or value of
+/// no stated shape or, where that is a small part of what has to go, the largest list or object.
+fn largest(value: &Value, shape: Shape<'_>, over: usize) -> Option<(Vec<String>, Stands)> {
+    let (mut leaves, mut others): (Found, Found) = (None, None);
     measure(value, shape, &mut Vec::new(), &mut leaves, &mut others);
-    let (_, path, stands) = leaves.or(others)?;
+    let small = leaves.as_ref().is_none_or(|one| one.0 * APART < over);
+    let (_, path, stands) = if small { others.or(leaves) } else { leaves }?;
     Some((path, stands))
 }
 

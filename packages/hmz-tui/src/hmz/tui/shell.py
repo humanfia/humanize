@@ -144,6 +144,9 @@ class Zone(Vertical):
     async def shows(self, view: View, made: Widget, *, keys: bool = True) -> None:
         """Opens a view here, in place of whatever was, and gives it the keys unless told not to."""
         await self.empties()
+        if not self.is_attached:
+            # The interface closed meanwhile, and takes nothing more in.
+            return
         self.view = view
         self.query_one(".zone-title", Static).update(t(view.title).upper())
         await self.mount(made)
