@@ -134,7 +134,7 @@ def again(on: Side) -> None:
     client.until(gone)
 
 
-@case(drives=True, due="the Python host of the built-in drivers")
+@case(drives=True, due="which tokens a chat counts, and `spent` told in floats")
 def taken_over(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()

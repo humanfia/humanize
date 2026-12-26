@@ -796,6 +796,32 @@ def test_a_kept_conversation_is_refused_to_a_cli_on_another_machine(
     assert "onto another machine its CLI runs on" in said
 
 
+def test_a_conversation_had_here_goes_on_here_once_its_session_works_elsewhere(
+    host: _Host, asking: _Asking, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-017: its run's own, which nothing says was had where the work is now."""
+    at = tmp_path / "run" / "scripted"
+    at.mkdir(parents=True)
+    (at / "told").write_text(json.dumps(["papaya"]))
+    own = {"harness": "scripted", "id": "told", "at": str(at)}
+
+    def goes_on(harness: dict[str, Any], **over: Any) -> Session:
+        kept = {**own, **over}
+        return host.opens(SHADOW, harness, sessions=str(at.parent), carry_on=kept)
+
+    session = goes_on(AUTO)
+
+    assert runs(session) == IN_MIRROR
+    assert not asking.asked
+    assert host.turn(session, "recall")["text"] == "papaya"
+    assert json.loads((at / "told").read_text()) == ["papaya"]
+    gone = refusal(lambda: goes_on(AUTO, id="untold"), "SessionError")
+    assert "no conversation untold" in gone
+    # On a machine it was not had on, its CLI would not find it.
+    for asked in (ENV, GPU):
+        refusal(lambda where=asked: goes_on(where), "UnsupportedOperation")
+
+
 def test_a_kept_conversation_that_is_another_s_or_gone_is_refused(
     host: _Host, kept: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
