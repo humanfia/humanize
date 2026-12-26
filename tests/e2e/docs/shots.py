@@ -192,6 +192,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from tests.e2e.docs import disguise
+from tests.e2e.web.doubles_browser import CHROMIUM
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -1305,7 +1306,9 @@ class _Studio:
 
             self._close = contextlib.ExitStack()
             driving = self._close.enter_context(sync_playwright())
-            self._browser = driving.chromium.launch(env={**os.environ, "HOME": _HOME})
+            self._browser = driving.chromium.launch(
+                args=CHROMIUM, env={**os.environ, "HOME": _HOME}
+            )
             self._close.callback(self._browser.close)
         return self._browser
 
