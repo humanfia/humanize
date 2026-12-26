@@ -190,7 +190,7 @@ def test_the_run_is_read_exported_and_backed_up(world: World, tmp_path: Path) ->
     )
     shots.cli(["python", "ci/export.py"], f"{_PAGE}-export")
     shots.cli(
-        ["hmz", "backup", "list", "--target", "nightly"],
+        ["hmz", "backup", "list", "--from", "nightly"],
         f"{_PAGE}-backup",
         columns=120,
     )

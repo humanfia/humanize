@@ -310,8 +310,8 @@ def test_backing_up_and_downloading_from_the_command_line(world: World) -> None:
     reel = shots.Reel(f"{_PAGE}-cli")
     for argv in (
         ["hmz", "backup", "run", here],
-        ["hmz", "backup", "list", "--target", _LAB],
-        ["hmz", "backup", "pull", there, "--target", _LAB],
+        ["hmz", "backup", "list", "--from", _LAB],
+        ["hmz", "backup", "pull", there, "--from", _LAB],
     ):
         reel.cli(argv, columns=116, rows=8, hold=4.0)
     reel.save()
