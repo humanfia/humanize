@@ -166,10 +166,6 @@ def beside_a_chat(on: Side) -> None:
             "one agent went on with codex, where Python names a stand-in nothing else knows",
             r'(?s).*"opened", "at": "<time>", "agent": "<agent 1>", "backend": "codex".*',
         ),
-        r"/told/0/records/[89]/model": (
-            "what a turn came to names the model that answered it, as its tokens do",
-            "gpt",
-        ),
     },
 )
 def of_a_moved_session(on: Side) -> None:

@@ -61,6 +61,8 @@ channels:
         $ref: '#/components/messages/TurnEvent'
       turnUsage:
         $ref: '#/components/messages/TurnUsage'
+      turnProcess:
+        $ref: '#/components/messages/TurnProcess'
 
 operations:
   serveCall:
@@ -106,6 +108,7 @@ operations:
     messages:
       - $ref: '#/channels/rpc/messages/turnEvent'
       - $ref: '#/channels/rpc/messages/turnUsage'
+      - $ref: '#/channels/rpc/messages/turnProcess'
 
 components:
   messages:
@@ -182,3 +185,21 @@ components:
           method: { const: turn.usage }
           params:
             $ref: './openrpc.json#/components/schemas/Charge'
+    TurnProcess:
+      name: turn.process
+      summary: The process of this machine that a turn's CLI runs in, where another program started it.
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: turn.process }
+          params:
+            type: object
+            required: [session_id, turn_id, pid]
+            additionalProperties: false
+            properties:
+              session_id: { $ref: './openrpc.json#/components/schemas/Id' }
+              turn_id: { $ref: './openrpc.json#/components/schemas/Id' }
+              pid: { type: integer, minimum: 1 }

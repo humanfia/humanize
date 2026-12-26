@@ -86,6 +86,8 @@ impl Flowing {
                 let said: FlowRunResult = reads(method::FLOW_RUN, said)?;
                 Ok(Outcome::Done(said.value))
             }
+            // What its flow makes of its calls being refused is no failure of its own.
+            Err(_) if self.forced.is_cancelled() => Ok(Outcome::Stopped),
             Err(why) => {
                 let why = answered(why);
                 if why.is_cancelled() {

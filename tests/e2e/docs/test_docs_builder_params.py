@@ -177,12 +177,14 @@ def test_the_params_steer_a_run_from_the_command_line(world: World) -> None:
 
 def test_a_value_out_of_bounds_is_refused_before_anything_runs(world: World) -> None:
     _written(world)
-    shots.cli(_exec("rounds=9"), f"{_PAGE}-refused", columns=96)
+    shots.cli(_exec("rounds=9"), f"{_PAGE}-refused", columns=96, status=2)
 
 
 def test_a_combination_is_refused_in_the_validators_words(world: World) -> None:
     _written(world)
-    shots.cli(_exec("message=Add discount codes"), f"{_PAGE}-validator", columns=96)
+    shots.cli(
+        _exec("message=Add discount codes"), f"{_PAGE}-validator", columns=96, status=2
+    )
 
 
 def test_the_app_asks_each_param_as_a_field_of_its_type(world: World) -> None:

@@ -165,7 +165,7 @@ A stand-in checks nothing that Humanize does: not the roles, permissions, hooks,
 `Hmz().run(...)` runs the flow as `hmz run` does: this machine's daemon holds the epic, with the agents, accounts and settings you have. Give it a cheap model and a tight budget, and pass an `outworlder` of your own to answer the person's questions.
 
 ```python
-# tests/test_fix_runs.py
+# .hmz/tests/test_fix_runs.py
 import pytest
 
 from hmz.sdk import Ask, Hmz, Refused
@@ -209,7 +209,13 @@ def test_wrong_params_are_refused_before_anything_runs() -> None:
         Hmz().run("@local/fix", "x", agents=CODER, budget=BUDGET, params={"rounds": "many"})
 ```
 
-Run these from the workspace root, in a copy of the project you can throw away: the agents edit files and run commands in it. Each run is an epic like any other, kept in [the history](../user/history.md).
+```sh
+pytest .hmz/tests/test_fix_runs.py
+```
+
+Keep them under `.hmz/tests/` and run them by their path. The flow runs `pytest -q` itself, which would find them in `tests/` and start the flow again inside its own epic. A bare `pytest` does not look in directories whose name starts with a dot.
+
+Run them from the workspace root, in a copy of the project you can throw away: the agents edit files and run commands in it. Each run is an epic like any other, kept in [the history](../user/history.md).
 
 When upgrading, change project flow names in tests to `@local/<id>` or a path. This also applies to tests under `.hmz/tests/`. A bare `fix` now searches user and installed flows, even when `.hmz/flows/fix/` exists.
 

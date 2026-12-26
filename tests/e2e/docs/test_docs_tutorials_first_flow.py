@@ -175,7 +175,7 @@ def test_the_loop_takes_its_rounds(world: World) -> None:
 
 def test_a_param_the_flow_has_not_is_refused(world: World) -> None:
     _written(world, _ROUNDS)
-    shots.cli(_exec("round=3"), f"{_PAGE}-refused")
+    shots.cli(_exec("round=3"), f"{_PAGE}-refused", status=2)
 
 
 def test_the_flow_is_started_from_the_app(world: World) -> None:

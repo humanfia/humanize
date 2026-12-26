@@ -88,6 +88,24 @@ fn is_entry(entry: &Value) -> bool {
         && (entry.get("used") == Some(&Value::Null) || said("used").is_some_and(moment))
 }
 
+/// The secrets of a file that admit somebody, by name: all but the entries that are not as the
+/// schema has them and those of a secret two entries hold, since which of the two a device came
+/// in under could not be told.
+fn admitting(raw: &[u8]) -> BTreeMap<String, Secret> {
+    let Ok(Once(Value::Object(held))) = serde_json::from_slice(raw) else {
+        return BTreeMap::new();
+    };
+    let mut holding: HashMap<[u8; 20], usize> = HashMap::new();
+    for secret in held.values().filter_map(held_by) {
+        *holding.entry(*secret.raw()).or_default() += 1;
+    }
+    let entries = held.into_iter().filter_map(|(name, entry)| {
+        let secret = held_by(&entry).filter(|_| is_name(&name) && is_entry(&entry))?;
+        (holding[secret.raw()] == 1).then_some((name, secret))
+    });
+    entries.collect()
+}
+
 #[derive(Clone, Debug)]
 pub struct SecretsStore {
     path: PathBuf,
@@ -108,29 +126,19 @@ impl SecretsStore {
         &self.path
     }
 
-    /// Reads the secrets that admit somebody afresh, by name: none where the file cannot be read,
-    /// and otherwise all but the entries that are not as the schema has them and those of a secret
-    /// two entries hold, since which of the two a device came in under could not be told.
+    /// Reads the secrets that admit somebody afresh, by name: none where the file cannot be read.
     pub fn all(&self) -> BTreeMap<String, Secret> {
-        let read = std::fs::read(&self.path).ok();
-        let Some(Once(Value::Object(held))) =
-            read.and_then(|raw| serde_json::from_slice(&raw).ok())
-        else {
-            return BTreeMap::new();
-        };
-        let mut holding: HashMap<[u8; 20], usize> = HashMap::new();
-        for secret in held.values().filter_map(held_by) {
-            *holding.entry(*secret.raw()).or_default() += 1;
-        }
-        let entries = held.into_iter().filter_map(|(name, entry)| {
-            let secret = held_by(&entry).filter(|_| is_name(&name) && is_entry(&entry))?;
-            (holding[secret.raw()] == 1).then_some((name, secret))
-        });
-        entries.collect()
+        std::fs::read(&self.path).map_or_else(|_| BTreeMap::new(), |raw| admitting(&raw))
     }
 
+    /// Whether there is a secret that admits somebody, as far as can be told: with no descriptor
+    /// left to read by, which any peer may bring about, none is taken for gone.
     pub fn has_any(&self) -> bool {
-        !self.all().is_empty()
+        use nix::libc::{EMFILE, ENFILE};
+        match std::fs::read(&self.path) {
+            Ok(raw) => !admitting(&raw).is_empty(),
+            Err(why) => matches!(why.raw_os_error(), Some(EMFILE | ENFILE)),
+        }
     }
 
     /// Looks up a secret by its offered TLS-PSK identity in constant time.

@@ -26,7 +26,6 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import expect
 
-from hmz.sdk._internal.rpc.errors import RpcError
 from tests.e2e.docs import shots
 from tests.e2e.docs.conftest import AGENT, MODEL
 from tests.e2e.web.doubles_browser import go
@@ -137,22 +136,6 @@ def _earlier(world: World, name: str, days: int) -> None:
     at.rename(at.with_name(f"{day:%Y%m%d}T{stamp[2]}"))
 
 
-def _epic(world: World, flow: str, task: str, **budget: float) -> str:
-    """Runs an epic to its end, once the one before it has let go of the project's slot.
-
-    An epic its budget ended is said to have ended a moment before its host is free again,
-    and one started in that moment is refused.
-    """
-    deadline = time.monotonic() + 60
-    while True:
-        try:
-            return world.epic(flow, task, budget=budget or None)
-        except RpcError as refused:
-            if "already running" not in str(refused) or time.monotonic() > deadline:
-                raise
-            time.sleep(0.5)
-
-
 def _week(world: World) -> str:
     """A week of work in the project: chats and epics of three flows, today's chat last.
 
@@ -193,24 +176,23 @@ def _week(world: World) -> str:
         }
     )
     then = [
-        (_epic(world, "ralph_loop", _TASK, output_tokens=700), 5),
+        (world.epic("ralph_loop", _TASK, budget={"output_tokens": 700}), 5),
         (world.chat("What does an empty cart come to?"), 4),
-        (_epic(world, "goal", "Show prices with a currency symbol"), 3),
+        (world.epic("goal", "Show prices with a currency symbol"), 3),
         (
-            _epic(
-                world,
+            world.epic(
                 "ralph_loop",
                 "Test the discount code at its edges",
-                output_tokens=400,
+                budget={"output_tokens": 400},
             ),
             2,
         ),
-        (_epic(world, "rlar", "Refuse a discount code past its date"), 1),
-        (_epic(world, "goal", "Keep prices in whole cents"), 1),
+        (world.epic("rlar", "Refuse a discount code past its date"), 1),
+        (world.epic("goal", "Keep prices in whole cents"), 1),
     ]
     for name, days in then:
         _earlier(world, name, days)
-    _epic(world, "rlar", "Take a discount code whatever its case")
+    world.epic("rlar", "Take a discount code whatever its case")
     return world.chat("How does checkout work?", "Where would a discount code go?")
 
 
