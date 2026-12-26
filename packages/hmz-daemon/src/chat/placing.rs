@@ -43,7 +43,7 @@ impl Place {
             return None;
         }
         let within = within.trim_start_matches('/');
-        Some(std::env::home_dir().unwrap_or_default().join(within))
+        Some(crate::places::home().unwrap_or_default().join(within))
     }
 
     /// Whether it may be `/` where it is: said so, or known only once it is opened.

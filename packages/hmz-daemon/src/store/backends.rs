@@ -80,7 +80,7 @@ impl Harnesses for Backends {
 
 fn logging(profile: Profile) -> Harness {
     let moved = std::env::var_os(&profile.home_var).filter(|said| !said.is_empty());
-    let home = std::env::home_dir().unwrap_or_default();
+    let home = crate::places::home().unwrap_or_default();
     Harness {
         home: homed(&profile, moved.as_deref().map(Path::new), &home),
         profile,

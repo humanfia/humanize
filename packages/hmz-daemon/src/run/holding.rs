@@ -50,7 +50,7 @@ fn lexical(at: &Path) -> PathBuf {
 
 /// A directory of this machine, absolute, `~` and `..` taken out by name alone.
 pub fn expanded(said: &str) -> PathBuf {
-    let home = std::env::home_dir().unwrap_or_default();
+    let home = crate::places::home().unwrap_or_default();
     let at = match said.strip_prefix('~') {
         Some("") => home,
         Some(rest) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
