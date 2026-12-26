@@ -53,6 +53,7 @@ exec /bin/sh -l
 ///   each other inside it stay so. The ones outside it are the original's, and dropped.
 /// - A `.git` file is a linked worktree whose repository is elsewhere. It is replaced with a clone
 ///   of that one which shares its objects, checked out where the original is, with its index.
+///   Where that one is a partial clone, so is the clone, of the same server: it lacks the same.
 ///   Paths are made absolute by `cd` and `pwd -P`, since git before 2.31 has no `--path-format`.
 /// - Any `.git` file below that still names a repository outside the copy is removed, which leaves
 ///   its directory part of the copy's own repository. A submodule's names one inside, and is kept.
@@ -118,6 +119,15 @@ elif [ -f "$part/.git" ]; then
     $git --git-dir="$part/.git" update-ref --no-deref HEAD "$sha"
   fi
   [ ! -f "$gitdir/index" ] || cp -- "$gitdir/index" "$part/.git/index"
+  if $git -C "$src" config --local --get-regexp \
+    '^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$' >/dev/null
+  then
+    $git --git-dir="$part/.git" config --remove-section remote.origin 2>/dev/null || :
+    $git -C "$src" config --local --get-regexp '^(remote\..*|extensions\.partialclone)$' |
+      while read -r name value; do
+        $git --git-dir="$part/.git" config --add "$name" "$value"
+      done
+  fi
 fi
 find "$part" -mindepth 2 -name .git -type f 2>/dev/null | while IFS= read -r file; do
   at=$(sed -n 's/^gitdir: //p' "$file")

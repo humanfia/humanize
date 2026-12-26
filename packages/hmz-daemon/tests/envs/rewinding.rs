@@ -11,6 +11,7 @@ use std::process::Command;
 use hmz_daemon::seam::reach::Envs;
 use proptest::prelude::*;
 
+use crate::common::partial::Partial;
 use crate::home::Home;
 
 /// A repository, and the home of the environments opened in it.
@@ -368,6 +369,37 @@ async fn req_daemon_034_a_rewind_that_fails_half_way_loses_nothing_untracked() {
     tree.rewinds("", "HEAD~1", false).await.unwrap();
     assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
     assert_eq!(tree.reads("loose"), None);
+}
+
+/// A copy made of a linked worktree lacks what its repository does, and gets it where that would.
+#[tokio::test]
+async fn a_copy_of_a_worktree_of_a_partial_clone_is_one_too() {
+    let home = Home::new("");
+    let work = home.work();
+    fs::remove_dir(&work).unwrap();
+    let clone = Partial::new(&work, &work.with_file_name("beside"));
+    let linked = work.with_file_name("linked");
+    clone.git(&["worktree", "add", "-q", linked.to_str().unwrap()]);
+    let env = home.envs.local(&linked).await.unwrap();
+    let copy = env.temp_clone("copy", "me").await.unwrap();
+    let at = PathBuf::from(copy.placement().wire.workdir);
+    fs::write(at.join("a"), "mine\n").unwrap();
+    fs::write(at.join("new"), "mine\n").unwrap();
+
+    let why = copy.rewind(&clone.first, false).await.unwrap_err();
+    assert!(
+        why.to_string().contains("is without what a, b were"),
+        "{why}"
+    );
+    assert_eq!(fs::read_to_string(at.join("a")).unwrap(), "mine\n");
+    assert_eq!(fs::read_to_string(at.join("new")).unwrap(), "mine\n");
+    assert!(at.join("c").exists() && !clone.is_asked());
+
+    copy.rewind(&clone.first, true).await.unwrap();
+    let held = fs::read_to_string(at.join("a")).unwrap();
+    assert_eq!(held.lines().count(), 100);
+    assert!(clone.is_asked() && at.join("b").exists() && !at.join("new").exists());
+    env.close().await;
 }
 
 /// A file changed as the index was written, to one as long, is seen to be.
