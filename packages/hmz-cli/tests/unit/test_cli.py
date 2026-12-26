@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import io
 import os
 import sys
 import types
@@ -346,8 +347,9 @@ def test_an_address_nobody_reads_is_no_controller_that_cannot_be_reached(
 
     page = mock.Mock(serve=serve)
     monkeypatch.setattr("hmz.cli.web._page", lambda: page)
+    unread = io.StringIO()
     broken = BrokenPipeError(errno.EPIPE, "Broken pipe")
-    unread = mock.Mock(write=mock.Mock(side_effect=broken))
+    monkeypatch.setattr(unread, "write", mock.Mock(side_effect=broken))
     monkeypatch.setattr(sys, "stdout", unread)
 
     assert main(["web", "--no-open"]) == 1
