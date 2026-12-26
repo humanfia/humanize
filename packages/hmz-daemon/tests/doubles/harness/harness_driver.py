@@ -37,7 +37,8 @@ Its efforts are those a file `efforts.json` beside this one lists, or four of it
 reports the kinds of token `counts.json` lists, or those it says nothing of.
 
 An agent at the model `refused` cannot be configured, and one at the effort `odd` neither. One at
-the model `unfenced` can be, but not held to its permission as a session is opened.
+the model `unfenced` can be, but not held to its permission as a session is opened, nor any where a
+session is moved to a directory `unfenced`.
 
 Any other prompt is answered with itself. Every message heard is kept in `heard.jsonl` beside this
 file.
@@ -320,6 +321,12 @@ def regained(params: dict) -> str:
     return kept["id"]
 
 
+def unfenced(agent: dict) -> RefusedError:
+    route = f"{agent['harness']}/{agent['model']}:{agent['effort'] or 'auto'}"
+    why = f"{agent['name']}={route}: cannot put the fence up here"
+    return RefusedError("HarnessSandboxed", why)
+
+
 def has_had(session: dict) -> bool:
     """Whether there is a conversation of it: a turn, or the one it goes on with in its place."""
     return bool(session.get("turns") or session.get("conversation"))
@@ -331,10 +338,7 @@ def opened(params: dict) -> None:
     agent = params["agent"]
     checked(agent)
     if agent["model"] == "unfenced":
-        whole = (
-            f"{agent['name']}={agent['harness']}/unfenced:{agent['effort'] or 'auto'}"
-        )
-        raise RefusedError("HarnessSandboxed", f"{whole}: cannot put the fence up here")
+        raise unfenced(agent)
     of, carried = params.get("fork_of"), params.get("carry_on")
     named = {"turns": 0}
     if params.get("regain"):
@@ -381,6 +385,8 @@ def serve(number: object, method: str, params: dict) -> dict:
             session, at = sessions[params["session_id"]], placed(params)
             if at.endswith("/nowhere"):
                 raise RefusedError("UnsupportedOperation", "It cannot be moved there.")
+            if at.endswith("/unfenced"):
+                raise unfenced(session["agent"])
             renamed = has_had(session) and at != session["at"]
             if renamed and not forks():
                 why = f"{session['agent']['harness']} cannot move a session"
