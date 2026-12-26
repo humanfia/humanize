@@ -8,7 +8,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, bail};
 use serde_json::Value;
@@ -17,14 +17,18 @@ use tokio::net::unix::pipe::Receiver;
 use tokio::sync::oneshot;
 
 use super::{Hosted, Hosts, REDIALLING};
+use crate::epic::under;
 use crate::places::ensure_private_dir;
 use crate::plugins;
+use crate::rpc::RpcError;
 use crate::session::lock;
 
 /// How long a host is given to come up, and how long one that went may still hold its record
 /// while it backs its epics up.
 const PATIENCE: Duration = Duration::from_secs(10);
 const BACKING: Duration = Duration::from_secs(15);
+/// How long a runner that let its record go is given to be gone itself.
+const EXITING: Duration = Duration::from_secs(1);
 /// How long a runner whose link closed is given to end, after which it is let be.
 const ENDING: Duration = Duration::from_secs(60);
 
@@ -107,8 +111,13 @@ impl Hosts {
     /// Starts the runner of a host apart from this daemon, and waits for it to dial in.
     ///
     /// One already running there dials by itself, and is waited for as it is; one still on its
-    /// way out is waited out, and another started after it.
-    pub(super) async fn starts(&self, workspace: &str, slot: &str) -> anyhow::Result<Arc<Hosted>> {
+    /// way out is waited out, and another started after it, with `env` beside this one's own.
+    pub(super) async fn starts(
+        &self,
+        workspace: &str,
+        slot: &str,
+        env: Vec<(String, String)>,
+    ) -> anyhow::Result<Arc<Hosted>> {
         let record = self.places.host_record(workspace, slot);
         let (sends, mut waiting) = oneshot::channel();
         lock(&self.state).waiting.insert(record.clone(), sends);
@@ -121,13 +130,18 @@ impl Hosts {
                 Ok(Err(_)) => break Err(anyhow::anyhow!("another start took its place")),
                 Err(_) => {}
             }
+            if let Err(why) = foreign(&record) {
+                break Err(why.into());
+            }
             if !running(&record) {
                 if started {
                     break Err(anyhow::anyhow!(
                         "the runner ended before it came up; daemon.log says why"
                     ));
                 }
-                match self.detaches(workspace, slot).await {
+                // What the last one left, which the next writes its own record over.
+                self.settles(&record).await;
+                match self.detaches(workspace, slot, &env).await {
                     Ok(took) => started = took,
                     Err(why) => break Err(why),
                 }
@@ -143,7 +157,12 @@ impl Hosts {
     }
 
     /// Starts one runner, and answers whether it took its record: another may hold it.
-    async fn detaches(&self, workspace: &str, slot: &str) -> anyhow::Result<bool> {
+    async fn detaches(
+        &self,
+        workspace: &str,
+        slot: &str,
+        env: &[(String, String)],
+    ) -> anyhow::Result<bool> {
         ensure_private_dir(&self.places.machine.join("hosts"))?;
         let log = OpenOptions::new()
             .create(true)
@@ -160,6 +179,7 @@ impl Hosts {
             command.env("HMZ_PYTHON", python.program);
         }
         command
+            .envs(env.iter().map(|(name, value)| (name, value)))
             .args(["runner", "--workspace", workspace, "--slot", slot])
             .args(["--ready-fd", &fd.to_string()])
             .stdin(Stdio::null())
@@ -199,9 +219,15 @@ impl Hosts {
             .map(|one| one.path())
             .filter(|one| one.extension().is_some_and(|kind| kind == "json"))
             .partition(|one| running(one));
-        for record in ended {
-            settle(&record);
-        }
+        let hosts = self.clone();
+        tokio::spawn(async move {
+            for record in ended {
+                hosts.settles(&record).await;
+            }
+        });
+        // One an earlier build's process holds never dials here.
+        let ours = |record: &PathBuf| recorded(record).get("workspace").is_some();
+        let expected: Vec<PathBuf> = expected.into_iter().filter(ours).collect();
         let until = Instant::now() + REDIALLING;
         while Instant::now() < until {
             let held = self.listed();
@@ -224,30 +250,164 @@ impl Hosts {
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        settle(&hosted.record);
+        self.settles(&hosted.record).await;
+        self.sweeps(&hosted.workspace);
+    }
+
+    /// Removes the record of a runner that has ended, settling its runs first where it did not
+    /// end well: locked meanwhile, so that no runner starts on it. Where nothing settles them,
+    /// the record stays, and says still what is to be settled.
+    pub(super) async fn settles(&self, record: &Path) {
+        let held = match File::open(beside(record)) {
+            Ok(held) => held,
+            Err(why) => {
+                if why.kind() == ErrorKind::NotFound {
+                    let _ = fs::remove_file(record);
+                }
+                return;
+            }
+        };
+        if !matches!(locks(&held, libc::LOCK_EX), Ok(true)) || !record.exists() {
+            return;
+        }
+        let said = recorded(record);
+        let (workspace, slot) = (said["workspace"].as_str(), said["slot"].as_str());
+        let status = said["status"].as_i64();
+        let well = said["state"] == "ended" && status == Some(0);
+        if let (Some(workspace), Some(slot), false) = (workspace, slot, well) {
+            let pid = said["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
+            if let Some(pid) = pid.filter(|pid| *pid > 1 && !before_boot(&said["started"])) {
+                kills_left(pid).await;
+            }
+            let Some(settling) = self.settling.get() else {
+                return eprintln!("hmz-daemon: the runner of {workspace} {slot} died");
+            };
+            if let Err(why) = settling.settles(workspace, slot, status).await {
+                eprintln!(
+                    "hmz-daemon: the runs of the runner of {workspace} could not be settled: \
+                     {why:#}"
+                );
+            }
+        }
+        let _ = fs::remove_file(record);
+    }
+
+    /// Removes a folderless workspace once nothing is left of it: no epic nor chat recorded, and
+    /// no host in it. A workspace that is somebody's folder is never touched.
+    pub(super) fn sweeps(&self, workspace: &str) {
+        let at = Path::new(workspace);
+        let holding = self.places.state.join("nofolder");
+        let owned = holding
+            .canonicalize()
+            .is_ok_and(|one| Some(&*one) == at.parent());
+        let recorded = [self.places.epics_dir(), self.places.chats_dir()];
+        let recorded = || recorded.iter().any(|kept| holds_any(&under(kept, at)));
+        let held = {
+            let state = lock(&self.state);
+            state.held.iter().any(|one| one.workspace == workspace)
+                || state.starting.keys().any(|one| one.0 == workspace)
+        };
+        if owned && !holding.is_symlink() && !held && !recorded() {
+            let _ = fs::remove_dir_all(at);
+        }
     }
 }
 
-/// Removes the record of a runner that ended well. One that died keeps its record until its
-/// runs are settled, which the epics' own part does.
-fn settle(record: &Path) {
-    let Ok(held) = File::open(beside(record)) else {
-        return;
+/// Whether a runner started before this machine did, or does not say when: nothing it started is
+/// left, and its number is anybody's.
+fn before_boot(started: &Value) -> bool {
+    // Both count while the machine sleeps too.
+    #[cfg(target_os = "linux")]
+    const UP: libc::clockid_t = libc::CLOCK_BOOTTIME;
+    #[cfg(not(target_os = "linux"))]
+    const UP: libc::clockid_t = libc::CLOCK_MONOTONIC;
+    let mut up = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
     };
-    if !matches!(locks(&held, libc::LOCK_EX), Ok(true)) {
-        return;
+    // SAFETY: `up` is a timespec for the length of the call.
+    if unsafe { libc::clock_gettime(UP, &mut up) } != 0 {
+        return true;
     }
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let booted = now.map_or(0.0, |one| one.as_secs_f64()) - up.tv_sec as f64;
+    started.as_f64().is_none_or(|started| started < booted)
+}
+
+/// Kills what a dead runner started, which outlives it in its process group and keeps its number
+/// from being given again. A process of that very number says that nothing of the group was left,
+/// and that the number is another's by now, unless it is the runner on its way out.
+async fn kills_left(pid: i32) {
+    let until = Instant::now() + EXITING;
+    while exists(pid) {
+        if Instant::now() > until {
+            return eprintln!("hmz-daemon: the pid {pid} of a dead runner is another's by now");
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // SAFETY: plain system calls on numbers; a group of nobody's is refused.
+    unsafe {
+        if pid != libc::getpgid(0) {
+            libc::killpg(pid, libc::SIGKILL);
+        }
+    }
+}
+
+/// Whether a process of a number runs. One that ended and that nobody has reaped does not.
+fn exists(pid: i32) -> bool {
+    // SAFETY: a plain system call that sends nothing.
+    let there = unsafe { libc::kill(pid, 0) } == 0
+        || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
+    there && !unreaped(pid)
+}
+
+/// Whether a process there is has ended, and waits to be reaped by whoever that falls to. Where
+/// that cannot be told it has not: nothing is killed on a guess.
+#[cfg(target_os = "linux")]
+fn unreaped(pid: i32) -> bool {
+    // SAFETY: plain system calls; the descriptor is owned here from its making, and `polled`
+    // lives as long as the call.
+    unsafe {
+        let held = libc::syscall(libc::SYS_pidfd_open, pid, 0);
+        if held < 0 {
+            return false;
+        }
+        let held = OwnedFd::from_raw_fd(held as i32);
+        let mut polled = libc::pollfd {
+            fd: held.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // Readable once it has ended.
+        libc::poll(&mut polled, 1, 0) == 1
+    }
+}
+
+/// Whether a process there is has ended and was left to this process to reap, which it does.
+#[cfg(not(target_os = "linux"))]
+fn unreaped(pid: i32) -> bool {
+    // SAFETY: a plain system call that asks for no status.
+    unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) == pid }
+}
+
+/// Whether a directory has anything in it, or cannot be told to have nothing.
+fn holds_any(at: &Path) -> bool {
+    match fs::read_dir(at) {
+        Ok(mut there) => there.next().is_some(),
+        Err(why) => why.kind() != ErrorKind::NotFound,
+    }
+}
+
+/// Refuses a slot whose record an earlier build's process holds, which never dials here.
+fn foreign(record: &Path) -> Result<(), RpcError> {
     let said = recorded(record);
-    if said["state"] == "ended" && said["status"] == 0 {
-        let _ = fs::remove_file(record);
-        return;
+    if !said.is_object() || said.get("workspace").is_some() || !running(record) {
+        return Ok(());
     }
-    // What it started outlives it in its process group, which keeps its number taken.
-    if let Some(pid) = said["pid"].as_i64().filter(|pid| *pid > 1) {
-        // SAFETY: a plain system call; a group of nobody's is refused.
-        unsafe { libc::killpg(pid as i32, libc::SIGKILL) };
-    }
-    eprintln!("hmz-daemon: the runner of {} died", said["workspace"]);
+    let pid = said.get("pid").map_or("?".to_owned(), Value::to_string);
+    Err(RpcError::conflict(format!(
+        "these runs are held by an earlier Humanize (pid {pid}); stop it with that version"
+    )))
 }
 
 /// A pipe that no program started is handed, but by its number.

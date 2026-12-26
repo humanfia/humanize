@@ -205,8 +205,8 @@ async fn a_held_command_is_let_go_of_for_whoever_waits_for_its_end() {
     let (_session, anchor) = opened(&far).await;
     let running = anchor.start(Start::new(["cat"], "/")).await.unwrap();
     let held = || {
-        let calls = far.calls().into_iter().filter(|one| one.0 == "exec.hold");
-        calls.last().map(|one| one.1["held"] == true)
+        let mut calls = far.calls().into_iter().filter(|one| one.0 == "exec.hold");
+        calls.next_back().map(|one| one.1["held"] == true)
     };
     let waits = async |lasting: Duration| {
         let waited = tokio::time::timeout(lasting, running.wait()).await;
