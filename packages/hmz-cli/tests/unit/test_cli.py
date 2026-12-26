@@ -59,7 +59,7 @@ def test_the_commands_are_these() -> None:
 
 def test_version_is_the_installed_one(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--version"]) == 0
-    assert capsys.readouterr().out.startswith(f"hmz {version('hmz')} ")
+    assert capsys.readouterr().out == f"hmz {version('hmz')}\n"
 
 
 def test_help_names_every_command(capsys: pytest.CaptureFixture[str]) -> None:
