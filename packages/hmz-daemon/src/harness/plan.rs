@@ -153,8 +153,9 @@ impl Who {
 
     /// The route made out: this agent's own, another, or None where nothing here can take a turn
     /// there.
-    pub fn plan(&self, route: &Route) -> Option<Arc<Plan>> {
-        let (plugin, command, harness) = self.harnesses.finds(&route.harness).ok()??;
+    pub async fn plan(&self, route: &Route) -> Option<Arc<Plan>> {
+        let found = self.harnesses.finds(&route.harness).await;
+        let (plugin, command, harness) = found.ok()??;
         let route = Route {
             harness,
             ..route.clone()
@@ -194,8 +195,8 @@ impl Who {
     }
 
     pub async fn profile(&self, of: &Plan) -> Option<Profile> {
-        let driving = self.harnesses.driving(&of.plugin).await.ok()?;
-        Some(driving.info().await.ok()?.profile.clone())
+        let info = self.harnesses.info(&of.plugin).await?;
+        Some(info.profile.clone())
     }
 
     /// The agent as a harness driver is told of it, at a route, a model and a rung.

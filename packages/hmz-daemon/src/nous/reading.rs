@@ -76,11 +76,6 @@ impl Reader {
         }
     }
 
-    /// Has the drivers asked what they are in the processes that take turns here.
-    pub fn asks(&self, harnesses: &Arc<harness::Harnesses>) {
-        self.accounts.drivers.lent(harnesses);
-    }
-
     /// The settings, read again only where they were written since: nothing for ones that cannot
     /// be read.
     fn settings(&self) -> Arc<Value> {

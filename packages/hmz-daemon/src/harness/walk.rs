@@ -220,7 +220,7 @@ impl Talk {
     /// there.
     async fn stands(&self, route: &Route, ask: &Ask) -> Option<At> {
         let who = &self.who;
-        let plan = who.plan(route)?;
+        let plan = who.plan(route).await?;
         let asked = ask.effort.as_deref();
         let effort = match asked {
             Some(asked) => Some(who.rung(&plan, Some(asked)).await),

@@ -76,7 +76,7 @@ impl Driver {
         };
         let goal = objective(who, &asked.prompt).is_some();
         for route in routes {
-            let Some(plan) = who.plan(&route) else {
+            let Some(plan) = who.plan(&route).await else {
                 continue;
             };
             let own = Arc::ptr_eq(&plan, &who.own);

@@ -10,9 +10,10 @@ use std::time::Duration;
 
 use super::digest::blake2b;
 use super::manifest::reason;
-use super::names::plain;
+use super::names::{plain, quoted};
 use super::placing::{Holding, Turn, put};
 use super::program::{run, told};
+use crate::epic::whole;
 
 /// How long one command is given. A repository of text files takes seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -204,7 +205,10 @@ fn checkout(patience: Duration, kept: &Path, url: &str, of: &str) -> Result<Path
     let at = kept.join(commit.trim());
     match fs::rename(&made, &at) {
         // Another process made the same meanwhile.
-        Err(why) if !is_clone(&at) => Err(reason(&why)),
+        Err(why) if !is_clone(&at) => {
+            let to = quoted(&at.to_string_lossy());
+            Err(format!("{} -> {to}", whole(&why, &made)))
+        }
         _ => Ok(at),
     }
 }
