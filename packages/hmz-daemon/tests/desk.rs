@@ -296,6 +296,15 @@ fn req_daemon_033_a_paired_device_opens_no_terminal() {
             );
         }
     }
+    // A file nobody can read turns nothing on, and is not told of.
+    put(
+        &env.config,
+        "hmz/settings.toml",
+        "[envs\npaired_terminals = true\n",
+    );
+    for (method, said) in [("env.term.open", &opens), ("env.term.input", &types)] {
+        assert_eq!(paired.call(method, said.clone())["error"], off, "{method}");
+    }
     let no = paired.call("env.term.list", json!({"sub": sub["sub"], "env": "1:x"}));
     assert_eq!(no["error"]["message"], "There is no environment 1:x.");
     put(

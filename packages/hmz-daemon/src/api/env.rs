@@ -41,8 +41,9 @@ methods! {
 async fn types(ask: Ask) -> RpcResult {
     ask.session.subscription(ask.text("sub"))?;
     if !ask.session.trusted() {
-        let settings = read_settings_json(&ask.app.places.settings_toml())?;
-        if settings["envs"]["paired_terminals"] != true {
+        // A file that cannot be read turns nothing on, and its path is not a device's to know.
+        let settings = read_settings_json(&ask.app.places.settings_toml());
+        if !settings.is_ok_and(|held| held["envs"]["paired_terminals"] == true) {
             return Err(RpcError::conflict(NO_TERMINALS));
         }
     }
