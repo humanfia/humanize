@@ -1097,3 +1097,119 @@ fn req_daemon_022_a_prepare_given_up_leaves_nothing() {
     assert!(!half.exists(), "it was cut short");
     assert_eq!(home.data("envdrivers").read_dir().unwrap().count(), 0);
 }
+
+/// The id of the driver below: `paths.list` asks an env driver of this name alone.
+fn slow(kind: &str) -> &'static str {
+    if kind == "env" { "ssh" } else { "slow" }
+}
+
+/// A driver of the user's whose process, once its input ended, goes on for `lasting` and then
+/// leaves the file `ended`; `says` is what it does when it is asked something.
+fn lingers(home: &Home, kind: &str, says: &Value, lasting: &str) -> PathBuf {
+    put(
+        &home.env.settings_toml(),
+        "prices = \"\"\nreleases = \"\"\n[machines.ssh.box]\n",
+    );
+    let at = home.data(&format!("{kind}drivers/{}", slow(kind)));
+    let program = double("driver").join("driver.py");
+    let script = format!(
+        "trap '' TERM; echo $$ > {0}/pid; python3 {1}; {lasting}; touch {0}/ended",
+        at.display(),
+        program.display()
+    );
+    let command = json!(["sh", "-c", script]);
+    let rest = format!("[exec]\ncommand = {command}");
+    package(&at, kind, slow(kind), "1", &rest);
+    put(&at.join("says.json"), &says.to_string());
+    at
+}
+
+/// Has something asked of that driver, and waits until it is where `there` says.
+fn asks(home: &Home, client: &mut RpcClient, kind: &str, there: &Path) {
+    let (method, params) = match kind {
+        "env" => ("paths.list", json!({ "env": "ssh@box", "at": "/x" })),
+        _ => ("harnessdrivers.get", json!({ "id": "slow" })),
+    };
+    let asked = json!({ "jsonrpc": "2.0", "id": 77, "method": method, "params": params });
+    client.send_raw(&asked.to_string());
+    let until = Instant::now() + Duration::from_secs(20);
+    while !there.exists() {
+        assert!(
+            Instant::now() < until,
+            "it was never asked: {:?}",
+            home.heard()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Has the daemon stop, and says how long that took.
+fn stops(home: &mut Home) -> Duration {
+    let daemon = home.daemon.as_mut().unwrap();
+    let since = Instant::now();
+    // SAFETY: a plain system call, on the daemon this test started.
+    unsafe { libc::kill(daemon.0.id() as i32, libc::SIGTERM) };
+    assert_eq!(daemon.ends().code(), Some(0));
+    since.elapsed()
+}
+
+/// REQ-DAEMON-016: a driver the daemon asked something is waited for as the daemon stops, whether
+/// or not it was answering still.
+#[test]
+fn req_daemon_016_a_driver_is_waited_for_as_the_daemon_stops() {
+    let mut left = Vec::new();
+    for (kind, method) in [("harness", "driver.info"), ("env", "env.open")] {
+        let mut home = Home::new();
+        let half = home.at("half");
+        let at = lingers(
+            &home,
+            kind,
+            &json!({ method: { "half": half, "yields": true } }),
+            "sleep 1",
+        );
+        asks(&home, &mut home.client(), kind, &half);
+        stops(&mut home);
+        if !at.join("ended").exists() {
+            left.push(kind);
+        }
+    }
+    let mut home = Home::new();
+    let at = lingers(&home, "harness", &json!({}), "sleep 1");
+    home.client()
+        .does("harnessdrivers.get", json!({ "id": "slow" }));
+    stops(&mut home);
+    if !at.join("ended").exists() {
+        left.push("one nobody asks anything");
+    }
+    assert_eq!(left, [""; 0], "not waited for");
+}
+
+/// REQ-ENVDRV-020: one that takes longer does not keep the daemon there for ever, and an env
+/// driver goes on taking down what it opened.
+#[test]
+fn req_envdrv_020_a_driver_that_takes_longer_keeps_no_daemon() {
+    for (kind, method) in [("harness", "driver.info"), ("env", "env.open")] {
+        let mut home = Home::new();
+        let half = home.at("half");
+        let at = lingers(
+            &home,
+            kind,
+            &json!({ method: { "half": half, "yields": true } }),
+            "sleep 12",
+        );
+        asks(&home, &mut home.client(), kind, &half);
+        let took = stops(&mut home);
+        assert!(took < Duration::from_secs(10), "{kind}: {took:?}");
+        let pid = std::fs::read_to_string(at.join("pid")).unwrap();
+        let pid: i32 = pid.trim().parse().unwrap();
+        if kind == "env" {
+            let until = Instant::now() + Duration::from_secs(30);
+            while !at.join("ended").exists() {
+                assert!(Instant::now() < until, "it was ended");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        // SAFETY: a plain system call, on the group of what this test had started.
+        unsafe { libc::killpg(pid, libc::SIGKILL) };
+    }
+}

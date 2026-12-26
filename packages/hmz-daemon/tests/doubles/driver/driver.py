@@ -3,10 +3,11 @@
 `says.json` in the package holds what it does when it is asked something, by method: an `answer` in
 place of the plain one, a `refuse` of a kind and why, the status it is to `die` with, `hang` for
 no answer at all, `once` for the plain one as soon as there is a file of that name, or `half` for
-none and a file of that name, which it takes a while to take away once its input ends. One that is
-to die only the `first` time leaves a file of that name for it. Every process adds a line, the
-directory of the package and the method, to what `HMZ_TEST_HEARD` names, or to `heard` in the
-package, for each message it hears.
+none and a file of that name, which it takes a while to take away once its input ends; where it
+`yields` too, it says that the call was given up once it is told so. One that is to die only the
+`first` time leaves a file of that name for it. Every process adds a line, the directory of the
+package and the method, to what `HMZ_TEST_HEARD` names, or to `heard` in the package, for each
+message it hears.
 """
 
 import hashlib
@@ -18,6 +19,7 @@ import tomllib
 from pathlib import Path
 
 HALF: list[Path] = []
+YIELDS: set[int] = set()
 CODES = {"MethodNotFound": -32601, "EnvUnavailable": 503, "HarnessUnrecoverable": 500}
 
 
@@ -63,7 +65,7 @@ def prepare(manifest: dict) -> dict:
     return {}
 
 
-def answer(method: str, root: Path) -> dict | None:
+def answer(method: str, root: Path, call: int) -> dict | None:
     manifest = tomllib.loads((root / "hmz.toml").read_text())
     said = root / "says.json"
     does = json.loads(said.read_text()).get(method, {}) if said.exists() else {}
@@ -80,6 +82,8 @@ def answer(method: str, root: Path) -> dict | None:
     if "half" in does:
         HALF.append(Path(does["half"]))
         HALF[-1].touch()
+        if "yields" in does:
+            YIELDS.add(call)
         return None
     if "refuse" in does:
         raise RefusedError(*does["refuse"])
@@ -95,6 +99,11 @@ def answer(method: str, root: Path) -> dict | None:
     raise RefusedError("MethodNotFound", f"There is no method {method}.")
 
 
+def says(message: dict) -> None:
+    sys.stdout.buffer.write(json.dumps(message).encode() + b"\n")
+    sys.stdout.buffer.flush()
+
+
 def main() -> None:
     root = Path()
     for line in sys.stdin.buffer:
@@ -103,11 +112,16 @@ def main() -> None:
             root = Path(message["params"]["plugin"]["root"])
         with Path(os.environ.get("HMZ_TEST_HEARD", root / "heard")).open("a") as heard:
             heard.write(f"{root.name} {message['method']}\n")
+        if message["method"] == "rpc.cancel" and message["params"]["id"] in YIELDS:
+            said = {"jsonrpc": "2.0", "id": message["params"]["id"]}
+            why = {"kind": "Cancelled"}
+            said["error"] = {"code": -32800, "message": "It was given up.", "data": why}
+            says(said)
         if "id" not in message:
             continue
         said = {"jsonrpc": "2.0", "id": message["id"]}
         try:
-            result = answer(message["method"], root)
+            result = answer(message["method"], root, message["id"])
             if result is None:
                 continue
             said["result"] = result
@@ -118,8 +132,7 @@ def main() -> None:
                 "message": str(why),
                 "data": {"kind": why.kind},
             }
-        sys.stdout.buffer.write(json.dumps(said).encode() + b"\n")
-        sys.stdout.buffer.flush()
+        says(said)
     for half in HALF:
         time.sleep(0.3)
         half.unlink()

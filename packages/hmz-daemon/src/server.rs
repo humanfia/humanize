@@ -19,14 +19,17 @@ use crate::hosts;
 use crate::ingress;
 use crate::lifecycle::{self, Idle, Log, signals};
 use crate::places::{FileLock, Places, atomic_write, reached};
+use crate::plugins::drivers::Drivers;
 use crate::rpc::PROTOCOL_VERSION;
+use crate::run::asked;
 use crate::session::{Carried, Sessions};
 use crate::store::secrets;
 
 /// How long a socket that gives no connection, as for want of descriptors, is let be.
 pub const TICK: Duration = Duration::from_millis(100);
 
-/// How long the calls still being carried out as the daemon stops are given to be given up.
+/// How long the calls still being carried out as the daemon stops are given to be given up, and the
+/// drivers it asked to end. One that takes longer goes on with that for nobody.
 const STOPPING: Duration = Duration::from_secs(5);
 
 /// How long the lock of a daemon that has gone may stay held, and how often it is tried.
@@ -119,7 +122,9 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     // given longer, which nothing would end once this is gone.
     let (workers, going) = (app.part::<Workers>(), app.part::<Going>());
     going.stops();
-    let _ = tokio::join!(workers.end(), tokio::time::timeout(STOPPING, going.ended()));
+    let harnesses = app.part::<Drivers>();
+    let gone = async { tokio::join!(going.ended(), harnesses.close(), asked::closes(&app)) };
+    let _ = tokio::join!(workers.end(), tokio::time::timeout(STOPPING, gone));
     let _ = tokio::task::spawn_blocking(move || app.part::<Log>().closes()).await;
     Ok(status)
 }

@@ -1,10 +1,8 @@
 //! What epics are checked against and run with, put together out of the parts that do it: the one
 //! place they are.
 
-use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::path::Path;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use hmz_wire::harness::AgentCheckResult;
@@ -12,12 +10,12 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use super::admission::{Check, Checks, Grounds, Listings};
+use super::asked::Checking;
 use super::drivers::Installed;
 use super::epic::Epics;
 use crate::accounts::Accounts;
 use crate::api::{DaemonApp, Part};
 use crate::catalogue::PriceList;
-use crate::envs::Environments;
 use crate::flow::{self, Declaring, Workers};
 use crate::flow_names::finding::Finding;
 use crate::flow_names::serving::{Loads, Serving};
@@ -25,12 +23,9 @@ use crate::harness::{Asking, Harnesses, Means};
 use crate::nous::reading::Reader;
 use crate::places::Places;
 use crate::plugins::drivers::Drivers;
-use crate::plugins::{Kind, discover_plugins};
 use crate::seam::Failure;
 use crate::seam::flow::Flows;
 use crate::seam::reach::{self, Controller, Envs, Parts, Prices, SystemClock};
-use crate::session::lock;
-use crate::store::secrets::utc_stamp;
 
 /// What a process keeps for every epic it checks or runs: the flows, accounts, nous and prices.
 #[derive(Clone)]
@@ -161,56 +156,6 @@ pub fn epics(
     }
 }
 
-/// The env drivers the daemon asks, which bring nothing up here, and which packages they are of.
-struct Checking(Mutex<(Vec<Package>, Arc<Environments>)>);
-
-/// A package, by where it is, and which directory is there: one installed again is another.
-type Package = (PathBuf, Option<(u64, i64)>);
-
-fn packages(places: &Places) -> Vec<Package> {
-    let all = discover_plugins(places, Kind::Env).into_values();
-    let which = |at: &Path| {
-        let held = std::fs::metadata(at).ok()?;
-        Some((held.ino(), held.ctime()))
-    };
-    all.map(|one| (one.root.clone(), which(&one.root)))
-        .collect()
-}
-
-fn environments(places: &Places) -> Arc<Environments> {
-    let owner = hmz_wire::env::Owner {
-        pid: std::process::id().into(),
-        started: utc_stamp(),
-        run: None,
-    };
-    Arc::new(Environments::new(places.clone(), owner, None))
-}
-
-impl Part for Checking {
-    fn new(app: &DaemonApp) -> Self {
-        let places = &app.places;
-        Self(Mutex::new((packages(places), environments(places))))
-    }
-}
-
-impl Checking {
-    /// The env drivers as they are installed now. Those there were end once nothing asks them.
-    fn envs(&self, places: &Places) -> Arc<Environments> {
-        let now = packages(places);
-        let mut held = lock(&self.0);
-        if held.0 != now {
-            let was = std::mem::replace(&mut *held, (now, environments(places))).1;
-            tokio::spawn(async move {
-                while Arc::strong_count(&was) > 1 {
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                }
-                was.close().await;
-            });
-        }
-        held.1.clone()
-    }
-}
-
 /// What the daemon checks an epic of a workspace against.
 pub fn checking(app: &DaemonApp, workspace: &Path) -> Grounds {
     let shelf = app.part::<Shelf>();
@@ -263,11 +208,14 @@ impl Checks for Asked {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use hmz_wire::harness::{Counting, Permission, Predicted, Preset, Strictness};
 
     use serde_json::json;
 
     use super::*;
+    use crate::run::asked::environments;
     use crate::run::drivers::{Drivers as _, Machines};
     use crate::run::holding::{Reach, reach};
     use crate::run::specs::EnvSpec;
