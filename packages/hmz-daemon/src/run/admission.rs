@@ -170,9 +170,10 @@ impl Admission {
             accounts: &*grounds.accounts,
             machines: &machines,
         };
-        let (flow_env, mut others) = binding.flow_env(said.get("flow_env"))?;
+        let given = object(said.get("envs"));
+        let (flow_env, mut others) = binding.flow_env(said.get("flow_env"), &given)?;
         let agents = binding.agents(&object(said.get("agents"))).await?;
-        let (envs, more) = binding.envs(&object(said.get("envs")))?;
+        let (envs, more) = binding.envs(&given)?;
         others.extend(more);
         let ready = ready.filter(|_| flow_env.is_none());
         let params = params.map_err(turned_down)?;

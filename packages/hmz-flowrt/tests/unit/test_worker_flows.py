@@ -206,6 +206,35 @@ async def main(task, *, {NOTHING.replace("AgentCollection", "Agents")}): ...
     assert {"type": "harness", "id": "echo-cli"} in asked
 
 
+def test_every_mixin_an_environment_is_declared_with_is_told(tmp_path: Path) -> None:
+    """REQ-FLOW-026: those of its machine too, of a role, of a pool's and of the flow's own."""
+    at = package(
+        tmp_path / "demo",
+        f"""
+class Box(Env, ShellEnvMixin, AcceleratedEnvMixin, ImageEnvMixin): ...
+class Work(LocalEnv, ImageEnvMixin): ...
+class Envs(EnvCollection):
+    box: Box
+class Pools(EnvPoolCollection):
+    boxes: EnvPool[Box]
+@flow(env=Work)
+async def main(task, *, {NOTHING.replace("envs: EnvCollection", "envs: Envs")}, pools: Pools): ...
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        said = daemon.call("flow.describe", at=str(at), entry="main").result()
+    box = [
+        "CPUEnvMixin",
+        "GPUEnvMixin",
+        "ImageEnvMixin",
+        "MemoryEnvMixin",
+        "ShellEnvMixin",
+    ]
+    assert said["envs"][0]["capabilities"] == box
+    assert said["pools"][0]["env"]["capabilities"] == box
+    assert "ImageEnvMixin" in said["flow_env"]["capabilities"]
+
+
 def test_the_manifest_says_what_a_flow_is_shown_as(tmp_path: Path) -> None:
     """REQ-FLOW-013."""
     at = package(tmp_path / "demo", f"@flow\nasync def main(task, *, {NOTHING}): ...")

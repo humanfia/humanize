@@ -317,4 +317,4 @@ Set these class attributes on the role class to request hardware or images.
 | `apple-container` | Sets the VM size. Refuses roles that declare `GPUEnvMixin`. |
 | `slurm` | Passed as job requests (`--cpus-per-task`, `--mem`, `--gpus`). |
 
-If a runtime cannot meet these requirements, it moves the role to its `fallback` or fails with `ResourceUnmet`.
+If a runtime cannot meet these amounts, it moves the role to its `fallback` or fails with `ResourceUnmet`. A role that declares a mixin its driver's `env-mixins` leaves out is refused before the run starts, and moves to no `fallback`; a `LocalEnv` role nobody gives an environment is held to `--flow-env` the same way. A driver whose package has no `env-mixins` at all is not refused for one.

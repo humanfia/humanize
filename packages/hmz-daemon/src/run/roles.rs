@@ -11,7 +11,7 @@ use super::drivers::{Drivers, EnvKind, Harness, Machines, roles, shell_quoted};
 use super::specs::{AgentSpec, EnvSpec, parse_agents, parse_envs};
 use crate::flow_names::known::HERE;
 use crate::placement::place_env;
-use crate::plugins::is_of_a_machine;
+use crate::plugins::{is_of_a_machine, left_to_the_flow};
 use crate::seam::Failure;
 use crate::seam::reach::{Accounts, Nous};
 
@@ -121,10 +121,11 @@ impl Binding<'_> {
 
     /// The environment the flow itself is to run in, None for this machine, and any it may be in
     /// instead: one given, or where nobody gave one, one opted in that will do for a flow that
-    /// says what it runs in.
+    /// says what it runs in. Every `LocalEnv` role that `envs` gives none is there too.
     pub fn flow_env(
         &self,
         given: Option<&Value>,
+        envs: &Map<String, Value>,
     ) -> Result<(Option<EnvSpec>, Vec<EnvSpec>), Failure> {
         let said = match given {
             None | Some(Value::Null) => "",
@@ -132,8 +133,12 @@ impl Binding<'_> {
             Some(_) => return Err(refused("flow_env must be a string.")),
         };
         if said.is_empty() {
-            let role = self.spec.flow_env.as_ref();
-            let all = role.map(|role| self.falls_to("flow_env", role));
+            let all = self.spec.flow_env.as_ref().map(|role| {
+                let mut role = role.clone();
+                let left = left_to_the_flow(self.spec, |name| envs.contains_key(name));
+                role.capabilities.extend(left);
+                self.falls_to("flow_env", &role)
+            });
             let mut all = all.and_then(Result::ok).unwrap_or_default().into_iter();
             let Some(first) = all.next() else {
                 return Ok((None, Vec::new()));
@@ -161,6 +166,11 @@ impl Binding<'_> {
         }
         if let Some(role) = &self.spec.flow_env {
             self.serves("flow_env", role, &spec)?;
+        }
+        for role in self.spec.envs.iter().filter(|one| one.local) {
+            if !envs.contains_key(&role.name) {
+                self.serves(&quoted(&role.name), role, &spec)?;
+            }
         }
         Ok((Some(spec), Vec::new()))
     }

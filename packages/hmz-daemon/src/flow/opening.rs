@@ -10,6 +10,7 @@ use hmz_wire::pyjson::quoted;
 use super::epic::Epic;
 use super::held::Place;
 use super::roles::{meets, serves};
+use crate::plugins::left_to_the_flow;
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
 use crate::session::lock;
@@ -84,8 +85,10 @@ impl Epic {
                     image: None,
                     default_env: None,
                 };
-                let role = role.as_ref().unwrap_or(&any);
-                let up = self.first_opened("flow_env", given, role).await?;
+                let mut role = role.clone().unwrap_or(any);
+                let is_given = |name: &str| launch.envs.iter().any(|one| one.0 == name);
+                role.capabilities.extend(left_to_the_flow(spec, is_given));
+                let up = self.first_opened("flow_env", given, &role).await?;
                 // Its worker runs there: in one that lacks what it needs, none is started.
                 if let Some(why) = up.lacks {
                     return Err(why);
