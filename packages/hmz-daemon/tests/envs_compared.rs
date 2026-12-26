@@ -210,7 +210,13 @@ async fn does(base: &Path, case: &Value) -> (Vec<Value>, Vec<Value>) {
         started: "0".to_owned(),
         run: None,
     };
-    let envs = Environments::new(Places::resolve(), owner, None);
+    // The machine's directory is none of this user's own, which another program may look at.
+    let own = tempfile::tempdir().unwrap();
+    let places = Places {
+        machine: own.path().to_owned(),
+        ..Places::resolve()
+    };
+    let envs = Environments::new(places, owner, None);
     let mut doing = Doing {
         base: settles.base.clone(),
         envs: vec![envs.local(&base.join("w")).await.unwrap()],

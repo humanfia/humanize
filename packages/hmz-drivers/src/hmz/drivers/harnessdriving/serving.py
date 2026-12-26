@@ -14,6 +14,7 @@ import dataclasses
 import os
 import shutil
 import threading
+from importlib import import_module
 from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -412,6 +413,7 @@ class Harness:
 
     def _checks(self, call: Call) -> None:
         def does(asked: params.AgentCheck) -> dict[str, Any]:
+            _whole()
             from .checking import checked
 
             return checked(self._served, asked, call.cancelled)
@@ -444,6 +446,17 @@ class Harness:
             with self._idle:
                 self._closing.discard(held)
                 self._idle.notify_all()
+
+
+def _whole() -> None:
+    """Imports what sessions are driven with, in a process that is about to have some.
+
+    It is one release from here on: an update may put another in this one's place before the
+    first of its sessions opens.
+    """
+    import_module("hmz.drivers.harnessdriving.asking")
+    import_module("hmz.drivers.harnessdriving.opening")
+    import_module("hmz.drivers.harnessdriving.turn")
 
 
 def _kills() -> None:
