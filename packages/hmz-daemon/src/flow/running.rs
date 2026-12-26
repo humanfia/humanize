@@ -251,17 +251,20 @@ impl Flowing {
             Err(why) => return Err(why),
         };
         // Made to its end, a stop come meanwhile or not: one let go of halfway is nobody's to end.
-        let at = match ready {
-            Some(Ok((params, at))) => self.records(params).await.map(|()| Some(at))?,
-            Some(Err(why)) => return Err(why),
+        let made = match ready {
+            Some(Ok((params, at))) => self.records(params).await.map(|()| Some(at)),
+            Some(Err(why)) => Err(why),
             // Stopped before its worker was ready, it is there as one that was stopped.
             None => {
                 let params = epic.launch.admitted.params.clone();
-                self.records(params).await.map(|()| None)?
+                self.records(params).await.map(|()| None)
             }
         };
-        let record = epic.record.get().expect("begun");
-        told.began(record.path());
+        // Of one whose journal could not be made too: it is there, and ends as any other.
+        if let Some(record) = epic.record.get() {
+            told.began(record.path());
+        }
+        let at = made?;
         match (at, &epic.up().lacks) {
             (None, _) => Ok(Outcome::Stopped),
             (Some(_), Some(why)) => Err(why.clone()),

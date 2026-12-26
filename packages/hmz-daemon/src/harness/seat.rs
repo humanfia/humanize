@@ -14,10 +14,11 @@ use hmz_wire::harness::{
 use serde_json::{Map, Value, json};
 
 use super::plan::Plan;
-use super::process::{Driving, Route};
+use super::process::Route;
 use super::session::Talk;
 use super::turn::{Flight, Running};
 use super::{hooks, said, tools};
+use crate::plugins::drivers::Using;
 use crate::seam::Failure;
 use crate::seam::env::Placement;
 use crate::seam::record::SessionLine;
@@ -48,7 +49,7 @@ impl From {
 #[derive(Clone)]
 pub(super) struct Live {
     pub id: String,
-    pub driving: Arc<Driving>,
+    pub driving: Using,
 }
 
 impl Live {
@@ -169,12 +170,12 @@ impl Seat {
 
     /// What a new session of a process goes on from: the conversation it had, however its process
     /// went, or what it was to begin with.
-    fn goes_on(&self, driving: &Arc<Driving>) -> Result<(Option<String>, Option<Kept>), Failure> {
+    fn goes_on(&self, driving: &Using) -> Result<(Option<String>, Option<Kept>), Failure> {
         if self.is_outrun() {
             return Err(session_error(format!(
                 "{}: the conversation this one was forked from has taken a turn since; fork it \
                  again to branch from where it is now",
-                self.plan.harness
+                self.plan.id()
             )));
         }
         let state = lock(&self.state);
@@ -197,7 +198,7 @@ impl Seat {
                     let of = lock(&of.state);
                     (of.live.clone(), of.named)
                 };
-                let live = live.filter(|one| named && Arc::ptr_eq(&one.driving, driving));
+                let live = live.filter(|one| named && one.driving.is(driving));
                 if let Some(live) = live {
                     return Ok((Some(live.id), None));
                 }
@@ -295,12 +296,20 @@ impl Seat {
         talk.meter.opens(turn_id);
         flight.attempts(turn_id);
         let driving = &live.driving;
-        let mut asked = driving.ask(method::TURN_START, &asked).await?;
-        lock(&self.state).sent += 1;
+        // Before it is asked for: what an agent says at once may be answered with words for it.
         flight.runs(Some(Running {
             live: live.clone(),
             turn_id: turn_id.to_owned(),
         }));
+        let mut asked = match driving.ask(method::TURN_START, &asked).await {
+            Ok(asked) => asked,
+            Err(why) => {
+                flight.runs(None);
+                return Err(why);
+            }
+        };
+        flight.gives();
+        lock(&self.state).sent += 1;
         let answered = tokio::select! {
             answered = driving.answer(&mut asked) => Some(answered),
             () = cut.cancelled() => None,

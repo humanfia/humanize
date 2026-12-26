@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
-use hmz_wire::harness::{DriverInfo, ErrorKind, Nothing, method};
+use hmz_wire::harness::ErrorKind;
 
 use super::plan::Who;
 use super::seat::{Seat, absent, session_error};
@@ -67,10 +67,10 @@ impl Driver {
         }
         // It is a copy its own harness makes, which may be another than the agent's by now.
         let seat = of.current();
-        let harness = &seat.plan.harness;
+        let harness = seat.plan.id();
         for one in [&self.who.own, &seat.plan] {
             if !one.forks() {
-                let why = format!("{} cannot fork a session", one.harness);
+                let why = format!("{} cannot fork a session", one.id());
                 return Err(unserved(why));
             }
         }
@@ -99,6 +99,10 @@ impl AgentDriver for Driver {
     }
 
     fn harness(&self) -> &str {
+        self.who.own.id()
+    }
+
+    fn cli(&self) -> &str {
         &self.who.own.harness
     }
 
@@ -127,16 +131,19 @@ impl AgentDriver for Driver {
     }
 
     async fn efforts(&self) -> Result<Vec<String>, Failure> {
-        let harnesses = &self.who.harnesses;
-        let info = harnesses.asks(self.harness(), method::DRIVER_INFO, &Nothing {});
-        let info: DriverInfo = info.await?;
-        Ok(info.profile.efforts)
+        let own = &self.who.own;
+        let info = self.who.harnesses.drivers.info(&own.plugin).await?;
+        let not_yet = || {
+            let why = format!("The driver {} is still getting ready.", own.harness);
+            Failure::new(ErrorKind::HarnessDropped.as_str(), why)
+        };
+        Ok(info.ok_or_else(not_yet)?.profile.efforts.clone())
     }
 
     async fn check(&self, asked: &Admission) -> Result<Vec<Admitted>, Failure> {
         let mut said = Vec::new();
         for route in self.who.routes().await? {
-            let answer = match self.who.plan(&route) {
+            let answer = match self.who.plan(&route).await {
                 Some(plan) => {
                     let effort = self.who.rung(&plan, None).await;
                     admits(&self.who, &plan, (&plan.model, &effort), asked).await
@@ -155,9 +162,9 @@ impl AgentDriver for Driver {
         Ok(said)
     }
 
-    async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
+    async fn open(&self, mut opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
         let own = &self.who.own;
-        let harness = own.harness.clone();
+        let harness = own.id();
         let closed = || session_error("the agent's driver is closed");
         if lock(&self.open).is_none() {
             return Err(closed());
@@ -170,9 +177,9 @@ impl AgentDriver for Driver {
             Some(of) => Some(self.forked(of, &opening.placement)?),
             None => None,
         };
-        if let Some(kept) = &opening.carry_on {
+        if let Some(kept) = &mut opening.carry_on {
             let other = &kept.harness;
-            if *other != harness {
+            if *other != harness && *other != own.harness {
                 let why = format!("{harness} cannot carry on a conversation {other} kept");
                 return Err(unserved(why));
             }
@@ -180,6 +187,8 @@ impl AgentDriver for Driver {
             if !own.forks() {
                 return Err(unserved(format!("{harness} cannot fork a session")));
             }
+            // As its driver is told of the agent itself.
+            kept.harness.clone_from(&own.harness);
         }
         if let Some(why) = absent(&opening.placement) {
             return Err(why);
@@ -187,14 +196,14 @@ impl AgentDriver for Driver {
         let about = Opened {
             role: opening.role.clone(),
             agent: self.who.name.clone(),
-            cli: harness.clone(),
+            cli: own.harness.clone(),
             model: own.model.clone(),
             provider: own.provider.clone(),
             // The contract has no driver say which kinds of token its CLI counts.
             counts: Vec::new(),
             forks: own.forks(),
             kept: super::kept(&opening.sessions)
-                .map_or(String::new(), |one| super::said(&one.join(&harness))),
+                .map_or(String::new(), |one| super::said(&one.join(&own.harness))),
             placement: Some(opening.placement.clone()),
             harness: String::new(),
             permission: Some(opening.permission.clone()),

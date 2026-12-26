@@ -1,17 +1,17 @@
 //! The logs a CLI keeps of its sessions, found and read on from where they were left.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::os::fd::OwnedFd;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmz_wire::harness::Profile;
-use nix::fcntl::{OFlag, open, openat};
-use nix::sys::stat::Mode;
 use regex::Regex;
 use serde_json::{Map, Value};
+
+use crate::epic::loads;
+use crate::store::beneath::opened;
 
 /// Where the logs of one session are under a home, by the globs its CLI's profile gives, which
 /// take `{ident}`. None for a session whose name is no plain file name.
@@ -97,63 +97,50 @@ fn named_like(part: &str, ident: &str) -> Option<Regex> {
     Regex::new(&like).ok()
 }
 
-/// The regular file at a path, reached from `/` through no link: what lies where an agent may
-/// write is read as itself, never as what a link there leads to.
-fn opened(at: &Path) -> io::Result<File> {
-    let through = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
-    let mut parts = at.components();
-    if parts.next() != Some(Component::RootDir) {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    let mut held: OwnedFd = open("/", through | OFlag::O_DIRECTORY, Mode::empty())?;
-    let mut parts = parts.peekable();
-    while let Some(part) = parts.next() {
-        let Component::Normal(name) = part else {
-            return Err(io::ErrorKind::InvalidInput.into());
-        };
-        let how = match parts.peek() {
-            Some(_) => OFlag::O_DIRECTORY,
-            // A pipe put there would otherwise be waited on.
-            None => OFlag::O_NONBLOCK,
-        };
-        held = openat(&held, name, through | how, Mode::empty())?;
-    }
-    let held = File::from(held);
-    if held.metadata()?.is_file() {
-        Ok(held)
-    } else {
-        Err(io::ErrorKind::InvalidInput.into())
-    }
-}
-
 /// What one reading of a log came to.
 pub struct Appended {
     /// The rows that are objects.
     pub rows: Vec<Map<String, Value>>,
-    /// How far it has been read: to the end of its last full line.
+    /// How far it has been read: to the end of a full line.
     pub at: u64,
+    /// Whether there was more to read than this.
+    pub more: bool,
 }
 
-/// Reads what was appended to a log since.
-pub fn since(path: &Path, at: u64) -> io::Result<Appended> {
+/// Reads what was appended to a log since: about `most` of it, and one row at least, however
+/// long. It is read as itself, and never as what a link where an agent may write leads to.
+pub fn since(path: &Path, at: u64, most: usize) -> io::Result<Appended> {
     let mut from = opened(path)?;
     from.seek(SeekFrom::Start(at))?;
     let mut said = Vec::new();
-    from.read_to_end(&mut said)?;
-    // A row being written is one to read the next time.
-    let whole = said.iter().rposition(|one| *one == b'\n');
-    let said = &said[..whole.map_or(0, |one| one + 1)];
-    let rows = said.split(|one| *one == b'\n');
-    let rows = rows.filter_map(|one| serde_json::from_slice(one).ok());
+    let (mut whole, mut more) = (0, true);
+    while whole == 0 && more {
+        let before = said.len();
+        from.by_ref().take(most as u64).read_to_end(&mut said)?;
+        more = said.len() - before == most;
+        // A row being written is one to read the next time.
+        let end = said[before..].iter().rposition(|one| *one == b'\n');
+        whole = end.map_or(0, |one| before + one + 1);
+    }
+    let said = &said[..whole];
+    let rows = said
+        .split(|one| *one == b'\n')
+        .filter_map(|one| match loads(one) {
+            Some(Value::Object(row)) => Some(row),
+            _ => None,
+        });
     Ok(Appended {
         rows: rows.collect(),
-        at: at + said.len() as u64,
+        at: at + whole as u64,
+        more,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const MOST: usize = 1 << 20;
 
     fn profile(logs: &[&str]) -> Profile {
         Profile {
@@ -236,11 +223,40 @@ mod tests {
             names(&root, &profile(&["*/{ident}.jsonl"]), "s1"),
             ["real/s1.jsonl"]
         );
-        assert!(since(&root.join("real/s1.jsonl"), 0).is_ok());
-        assert!(since(&root.join("s1.jsonl"), 0).is_err());
-        assert!(since(&root.join("linked/s1.jsonl"), 0).is_err());
-        assert!(since(&root.join("real"), 0).is_err());
-        assert!(since(Path::new("real/s1.jsonl"), 0).is_err());
+        assert!(since(&root.join("real/s1.jsonl"), 0, MOST).is_ok());
+        assert!(since(&root.join("s1.jsonl"), 0, MOST).is_err());
+        assert!(since(&root.join("linked/s1.jsonl"), 0, MOST).is_err());
+        assert!(since(&root.join("real"), 0, MOST).is_err());
+        assert!(since(Path::new("real/s1.jsonl"), 0, MOST).is_err());
+    }
+
+    /// A log is read below a directory that may be searched and not listed, as the homes of a
+    /// machine many share are.
+    #[test]
+    fn a_directory_above_need_not_be_listed() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        written(&root, &["above/below/s1.jsonl"]);
+        let above = root.join("above");
+        fs::set_permissions(&above, fs::Permissions::from_mode(0o311)).unwrap();
+        let read = since(&above.join("below/s1.jsonl"), 0, MOST);
+        fs::set_permissions(&above, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(read.unwrap().rows.len(), 1);
+    }
+
+    /// Text cut within a character, as a CLI written in JavaScript cuts it, loses no row.
+    #[test]
+    fn a_row_with_half_a_character_is_read() {
+        let home = tempfile::tempdir().unwrap();
+        let log = home.path().canonicalize().unwrap().join("log");
+        fs::write(&log, "{\"text\": \"cut \\ud83d\", \"spent\": 7}\n").unwrap();
+        let read = since(&log, 0, MOST).unwrap().rows;
+        assert_eq!(read.len(), 1);
+        assert_eq!(
+            (&read[0]["spent"], &read[0]["text"]),
+            (&7.into(), &"cut \u{fffd}".into())
+        );
     }
 
     /// REQ-DAEMON-039: a row spent what it says, however much else it holds.
@@ -250,7 +266,7 @@ mod tests {
         let log = home.path().canonicalize().unwrap().join("log");
         let image = "x".repeat(9 << 20);
         fs::write(&log, format!("{{\"spent\": 7, \"image\": \"{image}\"}}\n")).unwrap();
-        assert_eq!(since(&log, 0).unwrap().rows[0]["spent"], 7);
+        assert_eq!(since(&log, 0, MOST).unwrap().rows[0]["spent"], 7);
     }
 
     #[test]
@@ -258,11 +274,37 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let log = home.path().canonicalize().unwrap().join("log");
         fs::write(&log, "{\"a\": 1}\nnot json\n[1]\n{\"b\"").unwrap();
-        let first = since(&log, 0).unwrap();
+        let first = since(&log, 0, MOST).unwrap();
         assert_eq!(first.rows.len(), 1);
         fs::write(&log, "{\"a\": 1}\nnot json\n[1]\n{\"b\": 2}\n").unwrap();
-        let next = since(&log, first.at).unwrap();
+        let next = since(&log, first.at, MOST).unwrap();
         assert_eq!(next.rows, [serde_json::from_str("{\"b\": 2}").unwrap()]);
-        assert!(since(&log, next.at).unwrap().rows.is_empty());
+        assert!(since(&log, next.at, MOST).unwrap().rows.is_empty());
+    }
+
+    /// Read a part at a time, a log says each row once, one longer than a part among them.
+    #[test]
+    fn a_log_is_read_a_part_at_a_time() {
+        let home = tempfile::tempdir().unwrap();
+        let log = home.path().canonicalize().unwrap().join("log");
+        let long = "x".repeat(100);
+        let rows = [
+            "{\"n\": 1}\n",
+            "{\"n\": 2}\n",
+            &format!("{{\"n\": 3, \"long\": \"{long}\"}}\n"),
+            "{\"n\": 4}\n",
+            "{\"n\"",
+        ];
+        fs::write(&log, rows.concat()).unwrap();
+        for most in 1..200 {
+            let (mut at, mut read, mut more) = (0, Vec::new(), true);
+            while more {
+                let part = since(&log, at, most).unwrap();
+                read.extend(part.rows.into_iter().map(|one| one["n"].clone()));
+                (at, more) = (part.at, part.more);
+            }
+            assert_eq!(read, [1, 2, 3, 4], "{most} at once");
+            assert_eq!(at as usize, rows[..4].concat().len());
+        }
     }
 }

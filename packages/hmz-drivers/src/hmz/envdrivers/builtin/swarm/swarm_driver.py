@@ -60,7 +60,7 @@ from hmz.envdrivers import (
     Sandbox,
     hints,
 )
-from hmz.envdrivers._leaving import LeftUpError
+from hmz.envdrivers._leaving import LeftUpError, taken_down
 from hmz.envdrivers._owner import owner
 from hmz.envdrivers._threads import over, to_its_end
 from hmz.envdrivers.sharing import (
@@ -468,10 +468,9 @@ class SwarmDriver:
                     raise LeftUpError(failed.box, str(failed), error) from None
                 if failed is None:
                     late, _ = made.result()
-                    why = await asyncio.to_thread(late.stop)
-                    if why is not None:
-                        box = _left(endpoint, name, workdir)
-                        raise LeftUpError(box, why, error) from None
+                    await taken_down(
+                        late.stop, lambda: _left(endpoint, name, workdir), error
+                    )
                 raise
         progress(f"waiting for a node of {where} to take {name}")
         started = asyncio.ensure_future(
@@ -483,10 +482,7 @@ class SwarmDriver:
             # Its service gone, what waits for its task ends by itself, unheard.
             given_up.set()
             started.add_done_callback(lambda one: one.cancelled() or one.exception())
-            why = await asyncio.to_thread(swarm.stop)
-            if why is not None:
-                box = _left(endpoint, name, workdir)
-                raise LeftUpError(box, why, error) from error
+            await taken_down(swarm.stop, lambda: _left(endpoint, name, workdir), error)
             raise
         placed = swarm.placed
         if placed is None:  # pragma: no cover -- `start` returned, so it landed

@@ -67,6 +67,53 @@
    "session": "test"
   },
   {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "",
+     "epic": "<stamp 1>",
+     "error": "",
+     "fields": {},
+     "flow": "./works:works",
+     "how": "stopped",
+     "kind": "flow",
+     "run": 1,
+     "task": "it",
+     "why": ""
+    },
+    "epic": "<stamp 1>",
+    "epic_kind": "flow",
+    "flow": "./works:works",
+    "flows": [],
+    "pending": [],
+    "run": 1,
+    "slot": "",
+    "starting": [],
+    "state": "idle",
+    "task": "it",
+    "usage": null
+   },
+   "session": "test"
+  },
+  {
    "method": "runs.list",
    "params": {
     "workspace": "<root>/project"
@@ -224,18 +271,7 @@
      "type": "board"
     },
     "calls": {
-     "calls": [
-      {
-       "depth": 1,
-       "done": null,
-       "id": 0,
-       "name": "works",
-       "parent": null,
-       "ref": "works:works",
-       "since": "<float>",
-       "total": null
-      }
-     ],
+     "calls": [],
      "type": "calls"
     },
     "claims": {
@@ -255,7 +291,7 @@
     "envs": {
      "envs": [
       {
-       "available": true,
+       "available": false,
        "caps": [
         "files",
         "shell",
@@ -281,7 +317,7 @@
         "memory": "<int>"
        },
        "id": "1:local@<root>/project",
-       "open": true,
+       "open": false,
        "parent": null,
        "provider": "",
        "role": "workspace",
@@ -337,8 +373,8 @@
      ],
      "run": 1,
      "slot": "",
-     "state": "stopping",
-     "stopping": 1,
+     "state": "idle",
+     "stopping": null,
      "task": "it",
      "type": "run"
     },

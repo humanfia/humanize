@@ -5,11 +5,11 @@ pub mod drivers;
 pub mod finding;
 pub mod installing;
 mod process;
+mod programs;
 mod python;
 pub mod site;
 
 use std::collections::BTreeMap;
-use std::env;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -17,13 +17,14 @@ use serde_json::Value;
 
 pub use driven::Unusable;
 pub use process::Process;
+pub use programs::{WORKS, started};
 pub use python::{NAMED, Python, find as python};
 
 use crate::catalog::manifest::{self, Manifest, ORDERLESS};
 use crate::catalog::scan::children;
 use crate::catalog::verses::{INSTALLED, directories};
 use crate::places::Places;
-use crate::rpc::{RpcError, RpcResult};
+use crate::rpc::RpcError;
 
 /// What a package is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,6 +198,11 @@ pub fn load_manifest(dir: &Path, kind: Kind) -> Result<PluginManifest, RpcError>
     }
 }
 
+/// Every driver of a kind there is, and the Python they run on, or why there is none.
+pub fn found(places: &Places, kind: Kind) -> (finding::Found, Result<Python, String>) {
+    waited(|| (finding::drivers(places, kind), python()))
+}
+
 /// Every package of a kind installed, by id: the nearest of the user's, a flowverse's and Humanize's own.
 ///
 /// Read off manifests alone. Where no Python has Humanize's own, they are not among them.
@@ -261,25 +267,10 @@ pub fn launch(plugin: &DiscoveredPlugin) -> Result<Launch, String> {
             cwd: None,
         });
     };
-    let (program, args) = exec.command.split_first().expect("checked as it was read");
-    let own = plugin.root.join(program);
-    let beside = env::current_exe().ok();
-    let beside = beside.and_then(|one| Some(one.parent()?.join(program)));
-    // One of the package itself, one installed beside this daemon, or else one on PATH.
-    let mut found = [Some(own), beside].into_iter().flatten();
-    let program = found.find(|one| one.is_file());
+    let (program, args) = started(&plugin.root, &exec.command)?;
     Ok(Launch {
-        program: program.unwrap_or_else(|| PathBuf::from(&exec.command[0])),
-        args: args.to_owned(),
+        program,
+        args,
         cwd: Some(plugin.root.clone()),
     })
-}
-
-/// Asks one thing of a driver in a process of its own, ended once it is answered.
-pub async fn invoke_stdio_plugin(
-    plugin: &DiscoveredPlugin,
-    method: &str,
-    params: Value,
-) -> RpcResult {
-    Ok(drivers::once(plugin, method, params).await?)
 }

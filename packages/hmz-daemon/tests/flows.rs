@@ -327,8 +327,8 @@ fn a_fork_that_fails_leaves_nothing() {
     assert_eq!(left, ["goal", "many"]);
 }
 
-/// REQ-DAEMON-001: a link within a flow is copied as what it leads to, and one out of it is
-/// refused, whatever it is a link to: the files of a flow are all a fork may read.
+/// REQ-DAEMON-001: a link within a flow is copied as what it leads to, and one out of the flow and
+/// of the workspace is refused, whatever it is a link to: a fork reads what is in those two alone.
 #[test]
 fn a_fork_reads_nothing_out_of_the_flow() {
     use std::os::unix::fs::symlink;
@@ -374,6 +374,45 @@ fn a_fork_reads_nothing_out_of_the_flow() {
         );
         assert!(!home.own.join(name).exists());
     }
+}
+
+/// effects.yaml, `{workspace}/**`: a link of any flow into the workspace is copied as what it leads
+/// to, so that the copy shares nothing with it. A workspace that may be entered and not listed is
+/// one all the same, and of no matter to a flow that has no such link.
+#[test]
+fn a_fork_copies_what_a_flow_links_to_in_the_workspace() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let home = Home::new();
+    let _daemon = home.env.spawn_foreground();
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let workspace = &home.env.workspace;
+    writes(&workspace.join("docs/note.md"), "theirs");
+    let modes = |mode| fs::set_permissions(workspace, fs::Permissions::from_mode(mode));
+    for (name, mode) in [("open", 0o700), ("closed", 0o300)] {
+        for links in [false, true] {
+            let name = format!("{name}-{links}");
+            let at = home.data.join("flowverses/theirs/installed").join(&name);
+            flow(&at, &name, &[("main", "")]);
+            if links {
+                symlink(workspace.join("docs/note.md"), at.join("note.md")).unwrap();
+                symlink(workspace.join("docs"), at.join("docs")).unwrap();
+            }
+            let asked = json!({"workspace": home.workspace(), "flow": format!("@theirs/{name}")});
+            modes(mode).unwrap();
+            let forked = called(&mut client, "flows.fork", asked);
+            modes(0o700).unwrap();
+            forked.unwrap();
+            for copied in ["note.md", "docs/note.md"].iter().filter(|_| links) {
+                let copied = home.own.join(&name).join(copied);
+                assert_eq!(fs::read_to_string(&copied).unwrap(), "theirs");
+                fs::write(&copied, "mine").unwrap();
+            }
+            assert!(!home.own.join(&name).join("docs").is_symlink());
+        }
+    }
+    let theirs = fs::read_to_string(workspace.join("docs/note.md")).unwrap();
+    assert_eq!(theirs, "theirs");
 }
 
 /// REQ-DAEMON-001: the links a virtual environment has to its interpreter are kept as they are,
@@ -971,10 +1010,22 @@ fn a_check_is_refused_for_what_it_is_given() {
     let named = "git+https://x.example/y#z";
     let why = format!("{named} is fetched from another machine; check it once fetched.");
     assert_eq!(check(json!({"flow": named})), Err((400, why)));
-    let (code, why) = check(json!({"flow": "nope"})).unwrap_err();
-    assert_eq!(code, 400);
     let hint = "the official flowverse has not been fetched yet -- fetch it from /flow";
-    assert_eq!(why, format!("nope: no flow is called 'nope' -- {hint}"));
+    let none = format!("nope: no flow is called 'nope' -- {hint}");
+    assert_eq!(check(json!({"flow": "nope"})), Err((400, none.clone())));
+    // A workspace that is not there is made only where it is one of no folder, which whoever
+    // cleans this machine may take.
+    let folderless = home.env.state.join("hmz/nofolder/gone");
+    for gone in [home.env.tmp.path().join("gone"), folderless.join("in")] {
+        let why = format!("There is no directory {}.", gone.display());
+        let said = check(json!({"workspace": gone, "flow": "nope"}));
+        assert_eq!(said, Err((404, why)));
+        assert!(!gone.exists());
+    }
+    let said = check(json!({"workspace": folderless, "flow": "nope"}));
+    assert_eq!(said, Err((400, none)));
+    let made = fs::metadata(&folderless).unwrap();
+    assert_eq!(made.permissions().mode() & 0o7777, 0o700);
 }
 
 /// Flows that declare what the test says, by where they are.
@@ -1264,10 +1315,49 @@ async fn a_flow_is_answered_as_it_declares_itself() {
         json!({"agents": {}, "envs": {}, "params": {}, "budget": {}, "profile_flow": false,
             "profile_environment": false, "backup": null})
     );
+    // One whose hmz.toml says nothing about it is described as its function is.
+    writes(
+        &served.home.own.join("terse/hmz.toml"),
+        "format = \"0\"\ntype = \"flow\"\nid = \"terse\"\nname = \"terse\"\n\
+         [entries.main]\nfunction = \"__init__:main\"\n",
+    );
+    let terse = served.serving.got(served.whose(), "@local/terse").await;
+    let said = answers("flows.get", terse).unwrap();
+    assert_eq!(said["description"], "says the function");
     flow(&served.home.own.join("bad"), "bad", &[("breaks", "")]);
     let broken = served.serving.got(served.whose(), "@local/bad").await;
     let said = "@local/bad cannot be set up: it will not import".to_owned();
     assert_eq!(why(answers("flows.get", broken)), (404, said));
+}
+
+/// REQ-DAEMON-001: one of several entry points is named by its key, and the only one there is may
+/// be, whoever the flow is from and whether or not its name says so.
+#[tokio::test]
+async fn an_entry_point_is_named_where_there_are_several() {
+    let served = Served::new();
+    let two = [("x", ""), ("y", "")];
+    let data = &served.home.data;
+    flow(&data.join("flows/mine"), "mine", &two);
+    flow(&data.join("flowverses/theirs/installed/both"), "both", &two);
+    for (name, entry) in [
+        ("mine:x", "x"),
+        ("@user/mine:y", "y"),
+        ("both:y", "y"),
+        ("@theirs/both:x", "x"),
+        ("goal:main", "main"),
+        ("review:main", "main"),
+        ("@theirs/review:main", "main"),
+    ] {
+        let said = served.serving.got(served.whose(), name).await;
+        answers("flows.get", said).unwrap();
+        let asked = served.declared.asked.lock().unwrap().pop().unwrap();
+        assert_eq!(asked.entry, entry, "{name}");
+    }
+    for name in ["mine", "@user/mine", "both", "@theirs/both"] {
+        let said = served.serving.got(served.whose(), name).await;
+        let refused = format!("{name} has 2 entry points, x, y; name one as {name}:<key>.");
+        assert_eq!(why(answers("flows.get", said)), (404, refused));
+    }
 }
 
 /// REQ-DAEMON-014: params are read by the flow's own class, the first one refused said.
@@ -1713,13 +1803,14 @@ fn coding_agents_are_told_of_with_their_accounts() {
     let home = Home::new();
     drivers::settings(
         &home.env,
-        "[clis]\nmine = [\"sh\", \"-c\", \"true\"]\nlost = [\"/nonexistent/lost\"]\n",
+        "[clis]\nmine = [\"sh\", \"-c\", \"true\"]\nlost = [\"/nonexistent/lost\"]\n\
+         empty = []\nbare = { command = [] }\n",
     );
     let install = |id: &str, order, also| Driver::install(&home.env, id, order, &[], also);
     let ways = json!([{"name": "key", "about": "a key",
         "asks": [{"env": "WHOLE_KEY", "about": "the key", "secret": true}]}]);
     let whole = json!({"profile": {"swarms": true, "ways": ways}, "models": {"advisory": ["big"]}});
-    install("whole", 1, whole);
+    let whole = install("whole", 1, whole);
     let half = json!({"models": {"advisory": ["some"]}});
     fs::write(install("half", 2, half).0.join("missing"), "").unwrap();
     let gone = json!({"install": {"programless": false}, "profile": {"swarms": true}});
@@ -1762,6 +1853,10 @@ fn coding_agents_are_told_of_with_their_accounts() {
     // With no Python of Humanize's there is none to install a package into.
     assert_eq!(said["adding"], Value::Object(Map::from_iter(adding)));
     assert_eq!(said["swarms"], json!(["whole"]));
+    // Whether one may be chosen by nobody is asked of the very workspace.
+    let at = home.env.workspace.canonicalize().unwrap();
+    let asked = whole.asked("install.check").pop();
+    assert_eq!(asked, Some(json!({"workspace": at})));
 }
 
 /// REQ-DAEMON-014: a flow is loaded by a worker of its own, whichever language it is written in,
@@ -1929,6 +2024,32 @@ fn a_question_is_answered_before_its_worker_goes() {
     }
 }
 
+/// A daemon that goes on by itself, ended where a test is over before it.
+struct Detached<'a>(&'a IsolatedEnv);
+
+impl Detached<'_> {
+    fn pid(&self) -> Option<i32> {
+        let record = fs::read_to_string(self.0.daemon_json()).ok()?;
+        let record: Value = serde_json::from_str(&record).ok()?;
+        record["pid"].as_i64()?.try_into().ok()
+    }
+}
+
+impl Drop for Detached<'_> {
+    fn drop(&mut self) {
+        // One that still starts is there in a moment.
+        let mut waits = if std::thread::panicking() { 100 } else { 0 };
+        while self.pid().is_none() && waits > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            waits -= 1;
+        }
+        if let Some(pid) = self.pid().filter(|pid| *pid > 1) {
+            // SAFETY: a daemon that is gone took its record away, and this test started it.
+            unsafe { libc::kill(pid, libc::SIGTERM) };
+        }
+    }
+}
+
 /// REQ-DAEMON-027: a worker slow to go keeps the daemon there, which serves whoever comes
 /// meanwhile, and goes once the worker did.
 #[test]
@@ -1940,10 +2061,11 @@ fn a_worker_slow_to_go_keeps_the_daemon_serving() {
     command
         .arg("daemon")
         .env("HMZ_PYTHON", "/nonexistent/python3");
+    let detached = Detached(&home.env);
     assert!(command.status().unwrap().success());
     // One that goes on by itself is there a while after what started it is gone.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !home.env.daemon_json().exists() {
+    while detached.pid().is_none() {
         assert!(std::time::Instant::now() < until, "no daemon came");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
@@ -1952,17 +2074,13 @@ fn a_worker_slow_to_go_keeps_the_daemon_serving() {
         client.hello();
         client
     };
-    let pid = || {
-        let record = fs::read_to_string(home.env.daemon_json()).unwrap();
-        serde_json::from_str::<Value>(&record).unwrap()["pid"].clone()
-    };
-    let first = pid();
+    let first = detached.pid();
     let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
     called(&mut client(), "flows.get", asked).unwrap();
     // The client left, longer ago than a daemon stays for nobody.
     std::thread::sleep(std::time::Duration::from_secs(5));
     called(&mut client(), "hosts.list", json!({})).unwrap();
-    assert_eq!(pid(), first);
+    assert_eq!(detached.pid(), first);
     all_go(&at, "workers", 1);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while home.env.daemon_json().exists() {
@@ -1996,6 +2114,55 @@ fn a_call_starts_one_worker() {
     let refused = called(&mut client, "flows.check", there).unwrap_err();
     assert_eq!(refused, (400, "The params are refused.".to_owned()));
     assert_eq!(kept(&at, "workers").len(), 4);
+}
+
+/// REQ-DAEMON-012: a CLI somebody added is given to a role under its own name, and is what the
+/// protocol it speaks is to a role that asks for that.
+#[test]
+fn a_check_takes_a_cli_somebody_added() {
+    let home = Home::new();
+    let at = worked(&home, &[]);
+    drivers::settings(&home.env, "[clis]\nmine = [\"mine\", \"--acp\"]\n");
+    let acp = Driver::install(&home.env, "acp", 2, &[], json!({}));
+    let spec = fs::read_to_string(at.join("spec.json")).unwrap();
+    let mut spec: Value = serde_json::from_str(&spec).unwrap();
+    let mut typed = spec["agents"][0].clone();
+    typed["name"] = json!("typed");
+    typed["harness"] = json!("acp");
+    spec["agents"].as_array_mut().unwrap().push(typed);
+    writes(&at.join("spec.json"), &spec.to_string());
+    let _daemon = drivers::daemon(&home.env);
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let mut checks = |typed: &str| {
+        let agents = json!({"coder": "mine/m", "typed": typed});
+        let asked = json!({"workspace": home.workspace(), "flow": "@local/worked",
+            "agents": agents, "budget": {"duration": 60}, "params": {}});
+        called(&mut client, "flows.check", asked)
+    };
+    checks("mine/m").unwrap();
+    let asked = acp.asked("agent.check");
+    assert!(!asked.is_empty());
+    for one in asked {
+        let agent = &one["agent"];
+        let command = json!(["mine", "--acp"]);
+        assert_eq!(
+            (&agent["harness"], &agent["command"]),
+            (&json!("mine"), &command)
+        );
+    }
+    let (code, why) = checks("one/m").unwrap_err();
+    assert!(
+        code == 400 && why.contains("'typed' requires acp, but got one"),
+        "{why}"
+    );
+    let (code, why) = checks("nope/m").unwrap_err();
+    assert!(code == 400 && why.contains("unknown CLI 'nope'"), "{why}");
+    let (code, why) = checks("mine@work/m").unwrap_err();
+    assert!(
+        code == 400 && why.contains("'typed' names no mine account called 'work'"),
+        "{why}"
+    );
 }
 
 /// Runs git in a repository of the test's own.
@@ -2147,6 +2314,30 @@ async fn a_ref_comes_to_a_flow() {
             (kind.to_owned(), message)
         );
     }
+    // One in an archive is named by where that is, and what is no archive holds none.
+    let packed = served.home.env.workspace.join("packed.tar.gz");
+    let into = flate2::write::GzEncoder::new(
+        fs::File::create(&packed).unwrap(),
+        flate2::Compression::fast(),
+    );
+    let mut into = tar::Builder::new(into);
+    into.append_dir_all("top", served.home.own.join("many"))
+        .unwrap();
+    into.into_inner().unwrap().finish().unwrap();
+    let found = served.finds("./packed.tar.gz:do", None).await.unwrap();
+    let text = |at: &Path| fs::read_to_string(at.join("hmz.toml")).unwrap();
+    assert_eq!(
+        (found.entry.as_str(), text(&found.at)),
+        ("do", text(&served.home.own.join("many")))
+    );
+    writes(&served.home.env.workspace.join("junk.tar.gz"), "no archive");
+    assert_eq!(
+        served.finds("./junk.tar.gz", None).await.unwrap_err(),
+        (
+            "FlowNotFound".to_owned(),
+            "./junk.tar.gz: there is no flow at ./junk.tar.gz".to_owned()
+        )
+    );
     let offered = served
         .serving
         .flows
@@ -2360,13 +2551,38 @@ async fn what_is_in_the_way_of_a_checkout_is_not_taken_for_one() {
     fs::remove_dir_all(at.join(".git")).unwrap();
     let (kind, message) = served.finds(&named, None).await.unwrap_err();
     assert!(
-        kind == "FlowNotFound" && message.contains(" could not be fetched: "),
+        kind == "FlowNotFound" && message.contains(" could not be fetched: [Errno "),
+        "{message}"
+    );
+    let to: PathBuf = at.components().collect();
+    assert!(
+        message.ends_with(&format!(" -> '{}'", to.display())),
         "{message}"
     );
     let kept = fs::read_dir(at.parent().unwrap()).unwrap().flatten();
     let kept: Vec<PathBuf> = kept.map(|one| one.path()).collect();
     assert_eq!(kept, std::slice::from_ref(&at));
     assert!(at.join("hmz.toml").exists());
+}
+
+/// REQ-DAEMON-014: a checkout there is nowhere to keep says what the system said of it.
+#[tokio::test]
+async fn a_checkout_there_is_nowhere_to_keep_says_why() {
+    let served = Served::new();
+    let machine = served.home.env.runtime().join("hmz");
+    fs::remove_dir_all(&machine).ok();
+    std::os::unix::fs::symlink("/nowhere/at/all", &machine).unwrap();
+    let (_, message) = served
+        .finds("git+file:///nowhere/x", None)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        message,
+        format!(
+            "file:///nowhere/x could not be fetched: [Errno 17] File exists: '{}'",
+            machine.display()
+        )
+    );
 }
 
 /// REQ-DAEMON-014: a checkout is taken from no directory another user could have written.

@@ -54,25 +54,28 @@ if command -v rg >/dev/null 2>&1; then
         ls-files -z -oi --exclude-standard --directory |
         tr '\n\000' '\001\n'
     }
+    # What a repository within, $1, ignores, by its names from here. It has the next asked too,
+    # up to $2 of them, and their names said before its own, which wait in its pipe: were two to
+    # say theirs at once, a line longer than a pipe takes whole would have another's inside.
+    within() {
+      case $1 in
+      *"$mark"*) leaves "$(printf '%s' "$1" | tr '\001' '\n')" ;;
+      *) leaves "$1" ;;
+      esac </dev/null | {
+        [ "$2" -eq 0 ] || ! IFS= read -r at <&3 || within "$at" $(($2 - 1))
+        while IFS= read -r name; do printf '%s\n' "${1#./}/$name"; done
+      }
+    }
     ignored=$(
       {
         leaves .
         # Git says nothing of what is in the repositories within: they are asked themselves, eight
-        # at a time. A line is written whole, so theirs may come in any order.
+        # at a time.
         rg --no-config --files --null --hidden --no-ignore-dot --glob '**/.git' \
-          --glob '**/.git/HEAD' --glob '!**/.git/*/' -- . | tr '\n\000' '\001\n' | {
-          asked=0
-          while IFS= read -r at; do
-            at=${at%/HEAD}
-            at=${at%/.git}
-            [ "$at" != . ] || continue
-            leaves "$(printf '%s' "$at" | tr '\001' '\n')" </dev/null |
-              while IFS= read -r name; do printf '%s\n' "${at#./}/$name"; done &
-            asked=$((asked + 1))
-            [ $((asked % 8)) -ne 0 ] || wait
-          done
-          wait
-        }
+          --glob '**/.git/HEAD' --glob '!**/.git/*/' -- . | tr '\n\000' '\001\n' |
+          sed 's|/HEAD$||; s|/\.git$||; /^\.$/d' | {
+          while IFS= read -r at <&3; do within "$at" 7; done
+        } 3<&0
       } | sed -e 's/[][\\*?{} ]/\\&/g; s/\\ $/[ ]/' -e "s/$mark/$broken/g" \
         -e 's/[[:cntrl:]]$/?/' -e "s/$high$high*\$/{&}/" -e 's|^|--glob=!/|'
     )

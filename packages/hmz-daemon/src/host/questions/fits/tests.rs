@@ -128,11 +128,26 @@ fn a_form_read_over_and_over_takes_no_more_room() {
     assert_eq!(ways(wrong, texts).len(), MOST);
 }
 
+/// How long this thread has run, whatever else the machine is busy with.
+fn worked() -> std::time::Duration {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: a plain system call that writes the time where it is told to.
+    let done = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut time) };
+    assert_eq!(done, 0);
+    std::time::Duration::new(
+        time.tv_sec.try_into().unwrap(),
+        time.tv_nsec.try_into().unwrap(),
+    )
+}
+
 /// An answer or a form as large as a frontend or a flow can make one is read in the time it is
 /// long, and what is said of it stays short.
 #[test]
 fn a_large_answer_is_read_in_the_room_it_takes() {
-    let began = std::time::Instant::now();
+    let began = worked();
     let said = |value: &Value, schema: &Value| json!(misfits(value, schema)).to_string().len();
 
     // Every item is in a place of a long name.
@@ -163,7 +178,7 @@ fn a_large_answer_is_read_in_the_room_it_takes() {
     defs.insert("F60".into(), json!({"type": "string"}));
     let schema = json!({"$defs": defs, "$ref": "#/$defs/F0"});
     assert!(said(&json!(1.5), &schema) < 1 << 13);
-    assert!(began.elapsed() < std::time::Duration::from_secs(30));
+    assert!(worked() - began < std::time::Duration::from_secs(30));
 }
 
 #[test]
