@@ -13,14 +13,14 @@ use crate::seam::run::{
 };
 
 /// A flow that goes until it is told to end, however it is stopped.
-struct Flow {
+pub(super) struct Flow {
     calls: Mutex<Vec<LiveCall>>,
     at: Mutex<Option<PathBuf>>,
     budget: Mutex<Value>,
     attempt: String,
     /// Whether stopping it ends it.
     heeds: bool,
-    ends: Notify,
+    pub(super) ends: Notify,
     told: Mutex<Option<Arc<dyn Told>>>,
 }
 
@@ -88,7 +88,7 @@ impl Runs for Flows {
     }
 }
 
-fn flow(attempt: &str, heeds: bool) -> Arc<Flow> {
+pub(super) fn flow(attempt: &str, heeds: bool) -> Arc<Flow> {
     Arc::new(Flow {
         calls: Mutex::default(),
         at: Mutex::default(),
@@ -111,7 +111,7 @@ pub(crate) fn idle() -> Held {
     held("", [])
 }
 
-fn held(slot: &str, flows: impl IntoIterator<Item = Arc<Flow>>) -> Held {
+pub(super) fn held(slot: &str, flows: impl IntoIterator<Item = Arc<Flow>>) -> Held {
     let root = tempfile::tempdir().unwrap();
     let flows = Flows(Mutex::new(flows.into_iter().collect()), Notify::new());
     let flows = Arc::new(flows);
@@ -123,10 +123,10 @@ fn held(slot: &str, flows: impl IntoIterator<Item = Arc<Flow>>) -> Held {
     }
 }
 
-type Told_ = Arc<Mutex<Vec<Value>>>;
+pub(super) type Told_ = Arc<Mutex<Vec<Value>>>;
 
 impl Held {
-    fn attach(&self, since: Option<Since>) -> (String, Told_) {
+    pub(super) fn attach(&self, since: Option<Since>) -> (String, Told_) {
         let told: Told_ = Arc::default();
         let hears = told.clone();
         let heard: Heard = Arc::new(move |message| lock(&hears).push(message));
@@ -138,7 +138,7 @@ impl Held {
         self.host.asked(client, members(said)).await
     }
 
-    async fn starts(&self, client: &str, attempt: &str) -> u64 {
+    pub(super) async fn starts(&self, client: &str, attempt: &str) -> u64 {
         self.flows.1.notify_one();
         let said = json!({"do": "start", "flow": "a-flow", "attempt": attempt});
         let run = self.asks(client, said).await.unwrap()["run"].clone();
@@ -228,19 +228,25 @@ async fn req_daemon_019_a_start_is_said_until_it_is_settled() {
 /// naming the one it is of by its place among them all.
 #[tokio::test(start_paused = true)]
 async fn req_daemon_019_every_call_going_is_said() {
-    let call = |id: &str, parent: Option<&str>, since: f64| LiveCall {
-        id: id.to_owned(),
-        parent: parent.map(ToOwned::to_owned),
-        canonical: format!("local/{id}"),
-        name: id.to_owned(),
+    // Of a run that keeps no journal, every call is told as 0.
+    let call = |number: u64, id: u64, parent: Option<u64>, since: f64| LiveCall {
+        number,
+        id,
+        parent,
+        canonical: format!("local/{number}"),
+        name: number.to_string(),
         depth: u32::from(parent.is_some()),
         since,
         ..LiveCall::default()
     };
     let (one, two) = (flow("attempt-1", false), flow("attempt-2", false));
     let now = mono();
-    *lock(&one.calls) = vec![call("a", None, now), call("b", Some("a"), now)];
-    *lock(&two.calls) = vec![call("c", None, now), call("d", Some("c"), now)];
+    *lock(&one.calls) = vec![call(1, 0, None, now), call(2, 0, Some(1), now)];
+    *lock(&two.calls) = vec![
+        call(1, 4, None, now),
+        call(2, 5, Some(1), now),
+        call(3, 6, Some(2), now),
+    ];
     let held = held("", [one.clone(), two.clone()]);
     let (client, told) = held.attach(None);
     held.starts(&client, "attempt-1").await;
@@ -258,20 +264,19 @@ async fn req_daemon_019_every_call_going_is_said() {
     held.starts(&client, "attempt-2").await;
 
     let status = held.host.status();
-    let parents: Vec<&Value> = status["calls"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|one| &one["parent"])
-        .collect();
-    assert_eq!(parents, [&Value::Null, &json!(0), &Value::Null, &json!(2)]);
+    let each = |name: &str| {
+        let calls = status["calls"].as_array().unwrap().iter();
+        calls.map(|one| one[name].clone()).collect::<Value>()
+    };
+    assert_eq!(each("parent"), json!([null, 0, null, 2, 3]));
+    assert_eq!(each("id"), json!([0, 0, 4, 5, 6]));
     assert_eq!(
         status["flows"],
-        json!(["local/a", "local/b", "local/c", "local/d"])
+        json!(["local/1", "local/2", "local/1", "local/2", "local/3"])
     );
     tokio::time::sleep(TICK * 2).await;
     let calls = of(&told, "calls").pop().unwrap();
-    assert_eq!(calls["calls"].as_array().unwrap().len(), 4);
+    assert_eq!(calls["calls"].as_array().unwrap().len(), 5);
     assert_eq!(calls["calls"][0]["since"], json!(now));
 
     one.ends.notify_one();

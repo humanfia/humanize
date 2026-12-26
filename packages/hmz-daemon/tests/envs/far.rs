@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::env::{Command, EntryKind, EnvDriver};
@@ -364,8 +364,14 @@ async fn closing_kills_what_runs_there_and_lets_go_of_every_anchor() {
         "{why}"
     );
     ends(pid).await;
+    // The one of what was killed is let go of beside what is waited for here.
     let opened = there.double.asked("anchors.open").len();
-    assert_eq!(there.double.asked("anchors.close").len(), opened);
+    let closed = || there.double.asked("anchors.close").len();
+    let until = Instant::now() + Duration::from_secs(10);
+    while closed() < opened && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(closed(), opened);
     assert!(there.env.read("file").await.is_err());
     assert!(!there.env.available());
 }

@@ -1,0 +1,276 @@
+//! The worker a flow was asked in, kept for the epic that starts.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Map, Value, json};
+
+use super::bench::{Bench, Wire, env, spec};
+use super::declares::{declaring, gone};
+use super::ending::{none_is_left, until};
+use crate::flow::{Declaring, Ready};
+use crate::seam::flow::Declares;
+use crate::seam::record::Ending;
+use crate::seam::run::Outcome;
+use crate::session::lock;
+
+fn answers() -> Wire {
+    let said = || serde_json::to_value(spec(json!({"description": "It is."}))).unwrap();
+    Wire::default().answers("flow.describe", move |_| Ok(said()))
+}
+
+/// Has the flow say what it declares, as an epic of it starts.
+async fn asked(bench: &Bench) -> Arc<Ready> {
+    let declaring = Declaring {
+        clock: bench.clock.clone(),
+        ..declaring(bench)
+    };
+    let ((said, params), ready) = declaring
+        .stays(&bench.launch.flow, Map::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        (said.description.as_str(), params.is_ok()),
+        ("It is.", true)
+    );
+    ready.expect("the worker stays")
+}
+
+/// REQ-DAEMON-014: the epic runs in the worker that answered, and is told what it printed.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_epic_runs_in_the_worker_its_flow_was_asked_in() {
+    let mut bench = Bench::new(json!({}));
+    let (flow, spec) = (bench.launch.flow.at.clone(), bench.launch.spec.clone());
+    let works = tokio::spawn(async move {
+        let runs = |wire: Wire| async move {
+            wire.begins(&spec).await?;
+            Ok(json!({"value": "it"}))
+        };
+        answers().works(flow, runs).await;
+    });
+    bench.launch.admitted.ready = Some(asked(&bench).await);
+    let worker = bench.worker();
+    let running = bench.loads().await.unwrap();
+    let ran = running.run(bench.told.clone()).await.unwrap();
+    assert_eq!(ran, Outcome::Done(json!("it")));
+    works.await.unwrap();
+    assert_eq!(bench.worker(), worker, "no other is started");
+    assert!(!bench.is_up());
+    let printed = bench
+        .told
+        .all()
+        .into_iter()
+        .filter(|one| one.0 == "printed");
+    assert_eq!(printed.map(|one| one.1).collect::<Vec<_>>(), ["worker up"]);
+}
+
+/// Let go of by whoever refuses the start, it ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_no_epic_takes_is_ended() {
+    let bench = Bench::new(json!({}));
+    let flow = bench.launch.flow.at.clone();
+    let serves = tokio::spawn(async move { answers().serves(&flow).await });
+    let ready = asked(&bench).await;
+    assert!(bench.is_up() && bench.workers.gone().is_none());
+    drop(ready);
+    gone(&bench).await;
+    serves.await.unwrap();
+    until("it is not counted", || bench.workers.gone().is_some()).await;
+}
+
+/// Kept or running, it is told to stop as this process goes, and killed 20 s after.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_is_kept_ends_with_its_process() {
+    let mut bench = Bench::new(json!({}));
+    let ready = asks_one_that_stays(&mut bench).await;
+    let workers = bench.workers.clone();
+    let ends = tokio::spawn(async move { workers.end().await });
+    bench.passes(19).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(bench.is_up() && !ends.is_finished());
+    bench.passes(2).await;
+    let ends = tokio::time::timeout(Duration::from_secs(20), ends).await;
+    ends.expect("none is left").unwrap();
+    assert!(!bench.is_up() && ready.taken().await.is_none());
+}
+
+/// Has the flow asked in a worker that does not go once it is told to.
+async fn asks_one_that_stays(bench: &mut Bench) -> Arc<Ready> {
+    let flow = &mut bench.launch.flow;
+    let exec = flow.exec.as_mut().unwrap();
+    exec[2] = format!("{}\n", exec[2]).replace("test ! -e gone", "true");
+    let at = flow.at.clone();
+    tokio::spawn(async move { answers().serves(&at).await });
+    asked(bench).await
+}
+
+/// An epic stopped before its flow runs does not wait for the worker it never used.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_epic_that_is_stopped_waits_for_no_worker_it_never_used() {
+    let mut bench = Bench::new(json!({"envs": [env("one", &[], json!({}))]}));
+    let ready = asks_one_that_stays(&mut bench).await;
+    bench.launch.admitted.ready = Some(ready);
+    let running = bench.loads().await.unwrap();
+    running.stop();
+    let ran = running.run(bench.told.clone());
+    let ran = tokio::time::timeout(Duration::from_secs(10), ran).await;
+    assert_eq!(ran.expect("it ends").unwrap(), Outcome::Stopped);
+    assert!(bench.is_up() && bench.workers.gone().is_none());
+    bench.passes(21).await;
+    gone(&bench).await;
+}
+
+/// REQ-DAEMON-014: nor does the worker of one that panics before it took it stay, and what had
+/// come up for it is closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_epic_that_panics_keeps_no_worker() {
+    let mut bench = Bench::new(json!({
+        "envs": [env("one", &[], json!({})), env("panics", &[], json!({}))],
+    }));
+    let flow = bench.launch.flow.at.clone();
+    let serves = tokio::spawn(async move { answers().serves(&flow).await });
+    bench.launch.admitted.ready = Some(asked(&bench).await);
+    // Held on to, as a host holds the run it shows.
+    let running = bench.loads().await.unwrap();
+    let why = running.clone().run(bench.told.clone()).await.unwrap_err();
+    assert_eq!(why.kind.as_str(), "InternalError");
+    assert!(why.message.contains("its driver is broken"), "{why}");
+    let mut closed = bench.envs.log();
+    closed.retain(|one| one.starts_with("closed"));
+    assert_eq!(closed, ["closed one-0", "closed work"]);
+    gone(&bench).await;
+    serves.await.unwrap();
+    until("it is not counted", || bench.workers.gone().is_some()).await;
+}
+
+/// REQ-DAEMON-014, REQ-DAEMON-028: an epic that panics once its worker runs, before its flow does
+/// or after, ends as one that crashed: its worker is ended, what it made is closed and its record
+/// says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_epic_that_panics_ends_its_worker_and_its_record() {
+    for at in ["began", "changed"] {
+        let bench = Bench::new(json!({
+            "envs": [env("one", &["TemporaryClonedDirEnvMixin"], json!({}))],
+        }));
+        let (spec, told) = (bench.launch.spec.clone(), bench.told.clone());
+        *lock(&told.panics) = Some("began").filter(|one| *one == at);
+        let ran = bench.runs(|wire: Wire| async move {
+            let call = wire.begins(&spec).await?;
+            let one = &call["envs"]["one"]["env"];
+            let clone = json!({"env": one, "how": {"kind": "temp_clone", "id": "copy"}});
+            wire.call("env.derive", clone).await?;
+            wire.ends(&call, true).await?;
+            *lock(&told.panics) = Some(at);
+            Ok(json!({"value": null}))
+        });
+        let why = ran.await.unwrap_err();
+        assert_eq!(why.kind, "InternalError", "{why}");
+        assert!(why.message.contains("is not to be heard"), "{why}");
+        assert!(!bench.is_up() && bench.workers.gone().is_some(), "{at}");
+        let failed = Ending::Failed(String::new());
+        assert_eq!(bench.record().ended(), Some(failed), "{at}");
+        let mut log = bench.envs.log();
+        log.retain(|one| one.starts_with("closed"));
+        let made = (at == "changed").then_some("closed .temp_clone-copy");
+        let all = made.into_iter().chain(["closed one-0", "closed work"]);
+        assert_eq!(log, all.collect::<Vec<_>>());
+        none_is_left(&bench);
+    }
+}
+
+/// All it printed as its flow was loaded is told, in order, and what it prints after.
+#[tokio::test(flavor = "multi_thread")]
+async fn all_that_is_printed_as_a_flow_is_loaded_is_told() {
+    let mut bench = Bench::new(json!({}));
+    let exec = bench.launch.flow.exec.as_mut().unwrap();
+    exec[2] = format!("seq 1500\n{}", exec[2]).replace("exit \"$(cat", "echo last; exit \"$(cat");
+    let (flow, spec) = (bench.launch.flow.at.clone(), bench.launch.spec.clone());
+    let works = tokio::spawn(async move {
+        let runs = |wire: Wire| async move {
+            wire.begins(&spec).await?;
+            Ok(json!({"value": null}))
+        };
+        answers().works(flow, runs).await;
+    });
+    bench.launch.admitted.ready = Some(asked(&bench).await);
+    let running = bench.loads().await.unwrap();
+    running.run(bench.told.clone()).await.unwrap();
+    works.await.unwrap();
+    let printed = bench.told.all().into_iter();
+    let printed = printed.filter(|one| one.0 == "printed").map(|one| one.1);
+    let mut all: Vec<String> = (1..=1500).map(|one| one.to_string()).collect();
+    all.extend(["worker up", "last"].map(str::to_owned));
+    assert_eq!(printed.collect::<Vec<_>>(), all);
+}
+
+/// A program its flow left behind, which has the output of the worker open, keeps nothing of the
+/// epic.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_left_behind_keeps_no_epic() {
+    let mut bench = Bench::new(json!({}));
+    let exec = bench.launch.flow.exec.as_mut().unwrap();
+    exec[2] = format!("sleep 600 & echo $! > child\n{}", exec[2]);
+    let (flow, spec) = (bench.launch.flow.at.clone(), bench.launch.spec.clone());
+    let works = tokio::spawn(async move {
+        let runs = |wire: Wire| async move {
+            wire.begins(&spec).await?;
+            Ok(json!({"value": null}))
+        };
+        answers().works(flow, runs).await;
+    });
+    bench.launch.admitted.ready = Some(asked(&bench).await);
+    let running = bench.loads().await.unwrap();
+    assert!(Arc::strong_count(&bench.person) > 1, "it holds the epic's");
+    running.run(bench.told.clone()).await.unwrap();
+    works.await.unwrap();
+    let let_go = || Arc::strong_count(&bench.person) == 1;
+    let kept = tokio::time::timeout(Duration::from_secs(10), async {
+        while !let_go() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    let kept = kept.await;
+    let child = std::fs::read_to_string(bench.launch.flow.at.join("child")).unwrap();
+    // SAFETY: a plain system call; the process is one this test started.
+    unsafe { libc::kill(child.trim().parse().unwrap(), libc::SIGKILL) };
+    assert!(kept.is_ok(), "the epic is kept");
+}
+
+/// One that went meanwhile, however late, and one that is not where the flow is to run, are not
+/// run in.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_epic_whose_worker_cannot_be_kept_starts_another() {
+    for case in ["lost", "lost once it is loaded", "elsewhere"] {
+        let mut bench = Bench::new(json!({}));
+        let (flow, spec) = (bench.launch.flow.at.clone(), bench.launch.spec.clone());
+        let first = {
+            let flow = flow.clone();
+            tokio::spawn(async move { answers().serves(&flow).await })
+        };
+        bench.launch.admitted.ready = Some(asked(&bench).await);
+        let worker = bench.worker();
+        let mut running = None;
+        match case {
+            "elsewhere" => bench.launch.flow_env = Some("base".into()),
+            "lost" => {}
+            _ => running = Some(bench.loads().await.unwrap()),
+        }
+        if case != "elsewhere" {
+            // SAFETY: a plain system call; the process is one this test started.
+            unsafe { libc::kill(worker, libc::SIGKILL) };
+            until("it is lost", || bench.workers.gone().is_some()).await;
+            first.abort();
+        }
+        let running = match running {
+            Some(running) => running,
+            None => bench.loads().await.unwrap(),
+        };
+        let ran = bench.drives(running, Wire::default(), |wire: Wire| async move {
+            wire.begins(&spec).await?;
+            Ok(json!({"value": Value::Null}))
+        });
+        assert_eq!(ran.await.unwrap(), Outcome::Done(Value::Null), "{case}");
+        assert_ne!(bench.worker(), worker, "{case}");
+        until("the first is ended", || !super::bench::runs(worker)).await;
+    }
+}

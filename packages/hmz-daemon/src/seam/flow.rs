@@ -11,6 +11,7 @@ use super::failure::Failure;
 use super::money::{Budget, Cap};
 use super::reach::{Nous, Prices};
 use super::run::{Outworlder, Running};
+use crate::flow::Ready;
 
 /// The flow a name means in a workspace, its files on this machine.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -52,7 +53,23 @@ pub trait Declares: Send + Sync {
         flow: &Found,
         given: Map<String, Value>,
     ) -> Result<Map<String, Value>, Failure>;
+    /// Both at once, the code of the flow run but once for them.
+    async fn both(&self, flow: &Found, given: Map<String, Value>) -> Result<Both, Failure> {
+        let spec = self.describe(flow).await?;
+        Ok((spec, self.params(flow, given).await))
+    }
+    /// The same, for an epic that starts: the worker that answered may be kept to run it.
+    async fn stays(
+        &self,
+        flow: &Found,
+        given: Map<String, Value>,
+    ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
+        Ok((self.both(flow, given).await?, None))
+    }
 }
+
+/// What a flow declares, and the params of a call or why they are refused.
+pub type Both = (FlowSpec, Result<Map<String, Value>, Failure>);
 
 /// What an epic was admitted with, beside what it was given.
 #[derive(Clone, Default)]
@@ -80,6 +97,9 @@ pub struct Admitted {
     pub nous: Option<Arc<dyn Nous>>,
     /// The price list it is priced by until it ends, set before it is run.
     pub prices: Arc<OnceLock<Arc<dyn Prices>>>,
+    /// The worker that answered what its flow declares, for it to run in where its flow runs in
+    /// the workspace.
+    pub ready: Option<Arc<Ready>>,
 }
 
 impl std::fmt::Debug for Admitted {
