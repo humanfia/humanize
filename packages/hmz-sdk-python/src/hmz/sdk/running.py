@@ -308,6 +308,9 @@ def _params(params: Mapping[str, Any] | Any | None) -> Any:
 def located(flow: object) -> str:
     """The ref a flow is sent to a daemon as: a ref as it is, a `Flow` or module where it is.
 
+    A path that is no string is sent as a path is written, a relative one with `./` before it:
+    `x` alone is the name of a flow on offer.
+
     A module is sent as the directory of the flow it is in, and a `Flow` as that directory and
     the key of the entry point its `hmz.toml` declares it as.
 
@@ -315,8 +318,11 @@ def located(flow: object) -> str:
       Refused: For a `Flow` or module a daemon cannot load from a flow's directory, and for
         anything else that is not a flow.
     """
-    if isinstance(flow, (str, os.PathLike)):
-        return os.fspath(flow)
+    if isinstance(flow, str):
+        return flow
+    if isinstance(flow, os.PathLike):
+        at = os.fspath(cast("os.PathLike[str]", flow))
+        return at if at.startswith((".", "/", "~")) else f"./{at}"
     if isinstance(flow, ModuleType):
         from hmz.sdk._internal.places import imported_from
 
@@ -509,7 +515,7 @@ def checked(
     """
     from hmz.sdk._internal import where
 
-    named = os.fspath(flow)
+    named = located(flow)
     started: dict[str, Any] = {
         "flow": named,
         "agents": _spoken(agents, "agent", named),

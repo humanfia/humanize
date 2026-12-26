@@ -159,7 +159,7 @@ impl Admission {
             machines: &machines,
         };
         let (flow_env, mut others) = binding.flow_env(said.get("flow_env"))?;
-        let agents = binding.agents(&object(said.get("agents")))?;
+        let agents = binding.agents(&object(said.get("agents"))).await?;
         let (envs, more) = binding.envs(&object(said.get("envs")))?;
         others.extend(more);
         let ready = ready.filter(|_| flow_env.is_none());
@@ -205,6 +205,7 @@ impl Admission {
         let mut own = Vec::new();
         for (_, role, agent) in labelled(&agents, &spec) {
             let check = Check {
+                role: agent.role.clone(),
                 at: turn(agent),
                 strictness: strict.level,
                 permission: permission(&role.permission),
@@ -256,6 +257,7 @@ impl Admission {
             let own = self.own.iter();
             for ((label, role, agent), own) in labelled(&self.agents, &self.spec).zip(own) {
                 let check = Check {
+                    role: agent.role.clone(),
                     at: Turn::default(),
                     strictness: self.strict.level,
                     permission: permission(&role.permission),
@@ -308,6 +310,7 @@ impl Admission {
         let mut said = Vec::new();
         for (label, role, agent) in labelled(&self.agents, &self.spec) {
             let check = Check {
+                role: agent.role.clone(),
                 at: turn(agent),
                 strictness: self.strict.level,
                 permission: permission(&role.permission),
@@ -489,12 +492,12 @@ impl Admission {
 fn turn(agent: &super::specs::AgentSpec) -> Turn {
     Turn {
         nous: super::specs::nous(
-            &agent.harness.id,
+            &agent.harness.cli,
             &agent.provider,
             &agent.model,
             &agent.effort,
         ),
-        harness: agent.harness.id.clone(),
+        harness: agent.harness.cli.clone(),
         provider: agent.provider.clone(),
         model: agent.model.clone(),
         effort: agent.effort.clone(),

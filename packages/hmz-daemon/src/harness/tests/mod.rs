@@ -27,6 +27,7 @@ use crate::seam::agent::{
 use crate::seam::fake::{FakeClock, FakeRecord, Heard, Spent, placed};
 use crate::seam::money::{Counting, Usage};
 use crate::seam::reach::{Again, Offered, Quote, Step, Walk};
+use crate::session::lock;
 
 /// A nous written ahead: where each root is walked, and what is done of each fault.
 #[derive(Default)]
@@ -213,6 +214,7 @@ struct Bench {
     record: Arc<FakeRecord>,
     hooks: Arc<HookTable>,
     spent: Arc<Spent>,
+    drivers: Drivers,
     held: Mutex<Option<Arc<Harnesses>>>,
 }
 
@@ -220,6 +222,11 @@ impl Bench {
     /// One with the harness `double`, whose waits are over at once.
     fn new() -> Self {
         let clock = FakeClock::new(true);
+        let owner = Owner {
+            pid: std::process::id().into(),
+            started: "20260101000000000000".into(),
+            run: None,
+        };
         let bench = Self {
             home: tempfile::tempdir().unwrap(),
             means: Means {
@@ -232,6 +239,7 @@ impl Bench {
             record: FakeRecord::at("/run"),
             hooks: Arc::default(),
             spent: Arc::default(),
+            drivers: Drivers::of(owner, None),
             held: Mutex::default(),
         };
         std::fs::create_dir(bench.home.path().join("work")).unwrap();
@@ -279,12 +287,7 @@ impl Bench {
     fn harnesses(&self) -> Arc<Harnesses> {
         let made = || {
             let places = Places::under(self.home.path());
-            let owner = Owner {
-                pid: std::process::id().into(),
-                started: "20260101000000000000".into(),
-                run: None,
-            };
-            Harnesses::new(places, owner, self.means.clone())
+            Harnesses::new(places, self.drivers.clone(), self.means.clone())
         };
         lock(&self.held).get_or_insert_with(made).clone()
     }

@@ -5,6 +5,7 @@ mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+use common::flows::{hears, leaves, tasked, waits};
 use common::{IsolatedEnv, RpcClient};
 use serde_json::{Value, json};
 
@@ -93,6 +94,46 @@ fn workspaces_are_listed_with_what_was_had_in_them() {
         missing["error"],
         json!({ "code": 404, "message": "There is no directory /no/such." })
     );
+}
+
+/// openrpc.json `Workspaces`: one something goes in comes after the client's own, as running,
+/// and before those something was had in.
+#[test]
+fn a_workspace_an_epic_runs_in_is_listed_second() {
+    let env = IsolatedEnv::new();
+    let root = env.tmp.path().canonicalize().unwrap();
+    std::fs::create_dir(root.join("here")).unwrap();
+    let line = json!({
+        "event": "began", "at": "2999-01-01T00:00:00.000Z", "task": "hi",
+        "workspace": root.join("had"),
+        "agent": { "role": "assistant", "backend": "claude", "model": "m" },
+    });
+    put(
+        &env,
+        "data/hmz/chats/-had/had1/chat.jsonl",
+        &format!("{line}\n"),
+    );
+    let _daemon = env.spawn_foreground();
+    let mut client = client(&env);
+    let sub = client.does("epic.attach", json!({ "workspace": env.workspace }))["sub"].clone();
+    client.does("epic.start", tasked(&env, &sub, "wait"));
+    waits(&env);
+    let mut listed = || {
+        let said = client.does("workspaces.list", json!({ "here": root.join("here") }));
+        let all = said["workspaces"].as_array().unwrap().iter();
+        let all = all.map(|one| (one["name"].clone(), one["running"].clone()));
+        all.collect::<Vec<_>>()
+    };
+    let one = |name: &str, running: bool| (json!(name), json!(running));
+    let going = [
+        one("here", false),
+        one("workspace", true),
+        one("had", false),
+    ];
+    assert_eq!(listed(), going);
+    client.does("epic.stop", json!({ "sub": sub }));
+    hears(&mut client, "ended");
+    leaves(&env, &mut client);
 }
 
 /// openrpc.json `paths.complete`: the directories a path could become, spelled as it was typed.

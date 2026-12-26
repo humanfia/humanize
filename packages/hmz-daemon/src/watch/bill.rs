@@ -346,3 +346,90 @@ impl Bill {
         each.collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::session::lock;
+
+    fn kinds(of: &[(&str, f64)]) -> Kinds {
+        of.iter().map(|one| (one.0.to_owned(), one.1)).collect()
+    }
+
+    fn said(tokens: u64, of: &[(&str, f64)]) -> Total {
+        Total {
+            tokens,
+            kinds: Some(kinds(of)),
+            ..Total::default()
+        }
+    }
+
+    #[test]
+    fn no_tokens_and_what_a_division_leaves_over_are_no_spending() {
+        let mut bill = Bill::new(0.0);
+        bill.told("m", 0, Some(&kinds(&[("input", 3.0)])), 1.0);
+        assert!(bill.spending(1.0, &Unpriced).is_empty());
+
+        bill.reports("ada", ["input".to_owned(), "output".to_owned()].into());
+        bill.told(
+            "m",
+            10,
+            Some(&kinds(&[("input", 4.6), ("output", 4.6)])),
+            2.0,
+        );
+        let spending = bill.spending(2.0, &Unpriced);
+        assert_eq!((spending.len(), spending[0].tokens), (1, 10));
+        assert!(!spending[0].kinds.contains_key(""));
+        // None of it a floor: a token of no kind would make every one so.
+        assert!(bill.reckoning(&spending).iter().all(|one| one.whole));
+        bill.told("m", 10, Some(&kinds(&[("input", 9.0)])), 3.0);
+        let spending = bill.spending(3.0, &Unpriced);
+        assert_eq!(spending[0].kinds[""], 1.0);
+        assert!(!bill.reckoning(&spending).iter().any(|one| one.whole));
+    }
+
+    #[test]
+    fn a_log_that_got_shorter_takes_nothing_back() {
+        let mut bill = Bill::new(0.0);
+        bill.counts(Source::Read, "m", said(100, &[("output", 100.0)]), 1.0);
+        bill.counts(Source::Read, "m", said(40, &[("output", 40.0)]), 2.0);
+        assert_eq!(bill.spending(2.0, &Unpriced)[0].tokens, 100);
+    }
+
+    /// What it was asked the price of.
+    #[derive(Clone, Default)]
+    struct Asked(Arc<Mutex<Vec<Usage>>>);
+
+    impl Pricing for Asked {
+        fn now(&self) -> Arc<dyn Priced> {
+            Arc::new(self.clone())
+        }
+    }
+
+    impl Priced for Asked {
+        fn tiered(&self, _request: &Kinds, _model: &str, _hour: f64, _tier: &str) -> Kinds {
+            Kinds::new()
+        }
+        fn cost(&self, _model: &str, tokens: &Usage) -> Option<f64> {
+            lock(&self.0).push(tokens.clone());
+            None
+        }
+    }
+
+    #[test]
+    fn no_more_is_priced_apart_than_was_spent() {
+        let mut bill = Bill::new(0.0);
+        let mut total = said(15, &[("input", 5.0), ("cache_write", 10.0)]);
+        total.hour = 25.0;
+        total.tiered = kinds(&[("input>fast", 9.0), ("cache_write_1h>272000", 30.0)]);
+        bill.counts(Source::Read, "m", total, 1.0);
+        let asked = Asked::default();
+        bill.spending(1.0, &asked);
+        let asked = lock(&asked.0);
+        assert_eq!(asked[0].hour, Some(10.0));
+        let marks = kinds(&[("input>fast", 5.0), ("cache_write_1h>272000", 10.0)]);
+        assert_eq!(asked[0].tiered, Some(marks));
+    }
+}

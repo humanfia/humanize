@@ -1,14 +1,13 @@
 //! What epics are checked against and run with, put together out of the parts that do it: the one
 //! place they are.
 
-use std::collections::BTreeMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use hmz_wire::harness::{AgentCheckResult, Owner};
+use hmz_wire::harness::AgentCheckResult;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -25,6 +24,7 @@ use crate::flow_names::serving::{Loads, Serving};
 use crate::harness::{Asking, Harnesses, Means};
 use crate::nous::reading::Reader;
 use crate::places::Places;
+use crate::plugins::drivers::Drivers;
 use crate::plugins::{Kind, discover_plugins};
 use crate::seam::Failure;
 use crate::seam::flow::Flows;
@@ -45,8 +45,9 @@ pub struct Shelf {
 }
 
 impl Shelf {
-    pub fn new(places: &Places) -> Self {
-        let accounts = Arc::new(Accounts::over(places.clone()));
+    /// One whose harnesses are asked in the processes of `drivers`.
+    pub fn new(places: &Places, drivers: Drivers) -> Self {
+        let accounts = Arc::new(Accounts::over(places.clone(), drivers));
         let flows: Arc<dyn Flows> = Arc::new(Finding::new(places));
         let workers = Arc::<Workers>::default();
         let asked = (places.clone(), flows.clone(), workers.clone());
@@ -126,6 +127,7 @@ pub fn grounds(
         drivers: Arc::new(Installed {
             places: shelf.places.clone(),
             workspace: workspace.to_owned(),
+            harnesses: harnesses.clone(),
         }),
         books: shelf.nous.clone(),
         listings: Arc::new(shelf.clone()),
@@ -159,21 +161,14 @@ pub fn epics(
     }
 }
 
-/// The drivers the daemon asks, which take no turn and bring nothing up here, and which packages
-/// they are of.
-struct Checking(Arc<Shelf>, Mutex<(Vec<Package>, Arc<Drives>)>);
-
-struct Drives {
-    harnesses: Arc<Harnesses>,
-    envs: Arc<Environments>,
-}
+/// The env drivers the daemon asks, which bring nothing up here, and which packages they are of.
+struct Checking(Mutex<(Vec<Package>, Arc<Environments>)>);
 
 /// A package, by where it is, and which directory is there: one installed again is another.
 type Package = (PathBuf, Option<(u64, i64)>);
 
 fn packages(places: &Places) -> Vec<Package> {
-    let all = [Kind::Harness, Kind::Env].map(|kind| discover_plugins(places, kind));
-    let all = all.into_iter().flat_map(BTreeMap::into_values);
+    let all = discover_plugins(places, Kind::Env).into_values();
     let which = |at: &Path| {
         let held = std::fs::metadata(at).ok()?;
         Some((held.ino(), held.ctime()))
@@ -182,51 +177,34 @@ fn packages(places: &Places) -> Vec<Package> {
         .collect()
 }
 
-fn asked(places: &Places, means: Means) -> Arc<Harnesses> {
-    let owner = Owner {
-        pid: std::process::id().into(),
-        started: utc_stamp(),
-        run: None,
-    };
-    Harnesses::new(places.clone(), owner, means)
-}
-
-fn drives(places: &Places, means: Means) -> Arc<Drives> {
+fn environments(places: &Places) -> Arc<Environments> {
     let owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: utc_stamp(),
         run: None,
     };
-    Arc::new(Drives {
-        harnesses: asked(places, means),
-        envs: Arc::new(Environments::new(places.clone(), owner, None)),
-    })
+    Arc::new(Environments::new(places.clone(), owner, None))
 }
 
 impl Part for Checking {
     fn new(app: &DaemonApp) -> Self {
-        let shelf = app.part::<Shelf>();
-        let asks = drives(&app.places, shelf.means());
-        Self(shelf, Mutex::new((packages(&app.places), asks)))
+        let places = &app.places;
+        Self(Mutex::new((packages(places), environments(places))))
     }
 }
 
 impl Checking {
-    /// The drivers as they are installed now. Those there were end once nothing asks them.
-    fn drives(&self, places: &Places) -> Arc<Drives> {
+    /// The env drivers as they are installed now. Those there were end once nothing asks them.
+    fn envs(&self, places: &Places) -> Arc<Environments> {
         let now = packages(places);
-        let mut held = lock(&self.1);
+        let mut held = lock(&self.0);
         if held.0 != now {
-            let was = std::mem::replace(&mut *held, (now, drives(places, self.0.means()))).1;
+            let was = std::mem::replace(&mut *held, (now, environments(places))).1;
             tokio::spawn(async move {
-                while Arc::strong_count(&was) > 1
-                    || Arc::strong_count(&was.harnesses) > 1
-                    || Arc::strong_count(&was.envs) > 1
-                {
+                while Arc::strong_count(&was) > 1 {
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
-                was.harnesses.close().await;
-                was.envs.close().await;
+                was.close().await;
             });
         }
         held.1.clone()
@@ -235,14 +213,11 @@ impl Checking {
 
 /// What the daemon checks an epic of a workspace against.
 pub fn checking(app: &DaemonApp, workspace: &Path) -> Grounds {
-    let checking = app.part::<Checking>();
-    let drives = checking.drives(&app.places);
-    grounds(
-        &checking.0,
-        workspace,
-        &drives.harnesses,
-        drives.envs.clone(),
-    )
+    let shelf = app.part::<Shelf>();
+    let drivers = (*app.part::<Drivers>()).clone();
+    let harnesses = Harnesses::new(app.places.clone(), drivers, shelf.means());
+    let envs = app.part::<Checking>().envs(&app.places);
+    grounds(&shelf, workspace, &harnesses, envs)
 }
 
 /// Asks the drivers of the harnesses and of the environments.
@@ -266,6 +241,7 @@ impl Checks for Asked {
             }
         };
         let asking = Asking {
+            name: check.role,
             harness: check.at.harness,
             model: check.at.model,
             effort: check.at.effort,
@@ -292,7 +268,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::run::drivers::Machines;
+    use crate::run::drivers::{Drivers as _, Machines};
     use crate::run::holding::{Reach, reach};
     use crate::run::specs::EnvSpec;
     use crate::seam::reach::Route;
@@ -306,18 +282,29 @@ mod tests {
         }
     }
 
-    /// An agent is checked by the process of its harness driver.
-    #[tokio::test]
-    async fn an_agent_is_checked_by_its_driver() {
-        let root = tempfile::tempdir().unwrap();
-        let places = Places::under(root.path());
-        installs(&places, "double");
-        let checks = Asked {
-            harnesses: asked(&places, Means::default()),
-            accounts: Arc::new(Accounts::over(places.clone())),
-            envs: drives(&places, Means::default()).envs.clone(),
-        };
-        let check = |model: &str, probe| Check {
+    /// Puts the double of an env driver in the data directory, and says where.
+    fn brings(places: &Places, name: &str) -> PathBuf {
+        let at = places.data.join("envdrivers").join(name);
+        std::fs::create_dir_all(&at).unwrap();
+        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/env");
+        for one in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+            std::fs::copy(one.path(), at.join(one.file_name())).unwrap();
+        }
+        at
+    }
+
+    fn asked(places: &Places) -> Asked {
+        let drivers = Drivers::own();
+        Asked {
+            envs: environments(places),
+            harnesses: Harnesses::new(places.clone(), drivers.clone(), Means::default()),
+            accounts: Arc::new(Accounts::over(places.clone(), drivers)),
+        }
+    }
+
+    fn check(model: &str, probe: bool) -> Check {
+        Check {
+            role: "coder".to_owned(),
             at: Route {
                 harness: "double".to_owned(),
                 model: model.to_owned(),
@@ -331,7 +318,16 @@ mod tests {
             },
             reach: Reach::default(),
             probe,
-        };
+        }
+    }
+
+    /// An agent is checked by the process of its harness driver.
+    #[tokio::test]
+    async fn an_agent_is_checked_by_its_driver() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        installs(&places, "double");
+        let checks = asked(&places);
         let said = checks.agent(check("m", false)).await.unwrap();
         assert_eq!(
             (said.counting, &*said.uncounted),
@@ -347,22 +343,106 @@ mod tests {
         checks.harnesses.close().await;
     }
 
+    /// REQ-DAEMON-016: the daemon asks a driver about its accounts, and checks an agent of it, in
+    /// one process.
+    #[tokio::test]
+    async fn accounts_and_checks_ask_one_process() {
+        let root = tempfile::tempdir().unwrap();
+        let app = DaemonApp::new(Places::under(root.path()));
+        installs(&app.places, "double");
+        let accounts = app.part::<Accounts>();
+        let known = accounts.known();
+        let double = known.named("double").unwrap();
+        let told = accounts.drivers.tell(double).await.unwrap();
+        assert!(told.info.is_some());
+        let grounds = checking(&app, root.path());
+        grounds.checks.agent(check("m", false)).await.unwrap();
+        let at = app.places.data.join("harnessdrivers/double/heard.jsonl");
+        let heard = std::fs::read_to_string(at).unwrap();
+        for method in ["driver.hello", "driver.info", "agent.check"] {
+            let count = heard.matches(&format!("\"{method}\"")).count();
+            assert_eq!(count, 1, "{method}");
+        }
+    }
+
     /// A driver installed again is asked again, and not the one it took the place of.
     #[tokio::test]
     async fn a_driver_installed_again_takes_the_place_of_the_one_asked() {
         let root = tempfile::tempdir().unwrap();
-        let app = DaemonApp::new(Places::under(root.path()));
-        let of = app.places.data.join("harnessdrivers");
-        installs(&app.places, "double");
-        let checking = app.part::<Checking>();
-        let first = checking.drives(&app.places);
-        assert!(Arc::ptr_eq(&first, &checking.drives(&app.places)));
-        installs(&app.places, "next");
+        let places = Places::under(root.path());
+        let of = places.data.join("harnessdrivers");
+        installs(&places, "double");
+        let checks = asked(&places);
+        for _ in 0..2 {
+            checks.agent(check("m", false)).await.unwrap();
+        }
+        installs(&places, "next");
         std::fs::rename(of.join("double"), root.path().join("was")).unwrap();
         std::fs::rename(of.join("next"), of.join("double")).unwrap();
-        let next = checking.drives(&app.places);
+        checks.agent(check("m", false)).await.unwrap();
+        let count = |at: &Path, method: &str| {
+            let heard = std::fs::read_to_string(at.join("heard.jsonl")).unwrap();
+            heard.matches(&format!("\"{method}\"")).count()
+        };
+        let was = root.path().join("was");
+        assert_eq!(count(&was, "driver.hello"), 1);
+        assert_eq!(count(&was, "agent.check"), 2);
+        assert_eq!(count(&of.join("double"), "agent.check"), 1);
+        checks.harnesses.close().await;
+    }
+
+    /// REQ-DAEMON-016: an agent whose driver of the user's will not load is checked, and bound to a
+    /// role, by the next of its id.
+    #[tokio::test]
+    async fn a_driver_that_will_not_load_is_passed_over() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        installs(&places, "double");
+        let mine = places.data.join("harnessdrivers/double");
+        let theirs = places.data.join("flowverses/theirs");
+        std::fs::create_dir_all(theirs.join("harnessdrivers")).unwrap();
+        std::fs::write(
+            theirs.join("hmz.toml"),
+            "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nflows = \".\"\n",
+        )
+        .unwrap();
+        std::fs::rename(&mine, theirs.join("harnessdrivers/double")).unwrap();
+        installs(&places, "double");
+        std::fs::write(mine.join("harness_driver.py"), "raise SystemExit(3)\n").unwrap();
+        let manifest = std::fs::read_to_string(mine.join("hmz.toml")).unwrap();
+        let less = manifest.replace("\"steering\", ", "");
+        assert_ne!(less, manifest);
+        std::fs::write(mine.join("hmz.toml"), less).unwrap();
+        let checks = asked(&places);
+        checks.agent(check("m", false)).await.unwrap();
+        let known = Installed {
+            places,
+            workspace: root.path().to_owned(),
+            harnesses: checks.harnesses.clone(),
+        };
+        let nearest = known.harness("dbl").unwrap().unwrap();
+        assert!(!nearest.capabilities.contains("SteeringAgentMixin"));
+        let driven = known.driven(nearest).await;
+        assert!(driven.capabilities.contains("SteeringAgentMixin"));
+        checks.harnesses.close().await;
+    }
+
+    /// An env driver installed again is asked again, and not the one it took the place of.
+    #[tokio::test]
+    async fn an_env_driver_installed_again_takes_the_place_of_the_one_asked() {
+        let root = tempfile::tempdir().unwrap();
+        let app = DaemonApp::new(Places::under(root.path()));
+        let of = app.places.data.join("envdrivers");
+        brings(&app.places, "double");
+        let checking = app.part::<Checking>();
+        let first = checking.envs(&app.places);
+        assert!(Arc::ptr_eq(&first, &checking.envs(&app.places)));
+        brings(&app.places, "next");
+        std::fs::rename(of.join("double"), root.path().join("was")).unwrap();
+        std::fs::rename(of.join("next"), of.join("double")).unwrap();
+        let next = checking.envs(&app.places);
         assert!(!Arc::ptr_eq(&first, &next));
-        assert!(Arc::ptr_eq(&next, &checking.drives(&app.places)));
+        assert!(Arc::ptr_eq(&next, &checking.envs(&app.places)));
     }
 
     /// Whether what an environment is put on can fence is asked of its driver before anything is
@@ -371,12 +451,7 @@ mod tests {
     async fn an_env_driver_is_asked_whether_its_machines_can_fence() {
         let root = tempfile::tempdir().unwrap();
         let places = Places::under(root.path());
-        let double = places.data.join("envdrivers/double");
-        std::fs::create_dir_all(&double).unwrap();
-        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/env");
-        for one in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
-            std::fs::copy(one.path(), double.join(one.file_name())).unwrap();
-        }
+        let double = brings(&places, "double");
         let machines = Machines::of(&json!({"runtimes": {"double": {
             "none": {"unfenced": true}, "all": {"unfenced": false}, "silent": {},
         }}}));
@@ -388,13 +463,9 @@ mod tests {
         let spec = serde_json::from_value(spec).unwrap();
         let app = DaemonApp::new(places.clone());
         let work = root.path();
-        let drives = drives(&places, Means::default());
-        let runs = grounds(
-            &Shelf::new(&places),
-            work,
-            &drives.harnesses,
-            drives.envs.clone(),
-        );
+        let (shelf, envs) = (Shelf::new(&places, Drivers::own()), environments(&places));
+        let harnesses = Harnesses::new(places.clone(), Drivers::own(), shelf.means());
+        let runs = grounds(&shelf, work, &harnesses, envs.clone());
         for of in [checking(&app, work), runs] {
             for (name, fenceless, anywhere) in [
                 ("none", true, false),
@@ -419,6 +490,6 @@ mod tests {
             heard.contains("env.unfenced") && !heard.contains("env.open"),
             "{heard}"
         );
-        drives.envs.close().await;
+        envs.close().await;
     }
 }

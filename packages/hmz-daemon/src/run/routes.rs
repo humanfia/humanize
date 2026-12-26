@@ -99,7 +99,7 @@ impl Routes {
     ) -> Result<(), Failure> {
         let given = agent.root();
         let first = nous(
-            &agent.harness.id,
+            &agent.harness.cli,
             &agent.provider,
             &agent.model,
             &agent.effort,
