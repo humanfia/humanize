@@ -411,36 +411,40 @@ def test_every_package_and_topic_belongs_to_pr_inventory() -> None:
     assert sorted(topics) == sorted(TOPICS)
 
 
-def test_only_the_checks_that_run_the_debug_binaries_wait_for_them() -> None:
+def test_only_the_checks_that_need_the_debug_binaries_first_wait_for_them() -> None:
     jobs = yaml.safe_load(PR_CHECK.read_text())["jobs"]
     assert list(jobs) == ["dispatch", "debug-bins", "run", "run-built", "merge-ready"]
     assert jobs["run"]["needs"] == "dispatch"
     assert jobs["debug-bins"]["needs"] == "dispatch"
     assert jobs["run-built"]["needs"] == ["dispatch", "debug-bins"]
 
-    def matrix(job: str) -> str:
-        return jobs[job]["strategy"]["matrix"]["include"]
-
     # Every other key of the two is one: no check is told apart by which of them it is in.
-    apart = {"needs", "strategy"}
+    apart = {"needs", "if", "strategy"}
     run, built = (
         {key: value for key, value in jobs[job].items() if key not in apart}
         for job in ("run", "run-built")
     )
     assert run == built
     assert run["name"] == "${{ matrix.id }}"
-    assert matrix("run") == "${{ fromJSON(needs.dispatch.outputs.matrix) }}"
-    assert matrix("run-built") == "${{ fromJSON(needs.dispatch.outputs.built_matrix) }}"
+    for job, matrix in (("run", "matrix"), ("run-built", "built_matrix")):
+        included = jobs[job]["strategy"]["matrix"]["include"]
+        assert included == f"${{{{ fromJSON(needs.dispatch.outputs.{matrix}) }}}}"
 
     plan = next(s for s in jobs["dispatch"]["steps"] if s.get("id") == "plan")["run"]
-    whole = r'"matrix=\($matrix | map(select(.needs_debug_bins | not)) | tojson)"'
-    assert whole in plan
-    assert (
-        r'"built_matrix=\($matrix | map(select(.needs_debug_bins)) | tojson)"' in plan
-    )
+    assert "def waits: .needs_debug_bins and (.builds_first | not);" in plan
+    assert r'"matrix=\($matrix | map(select(waits | not)) | tojson)"' in plan
+    assert r'"built_matrix=\($matrix | map(select(waits)) | tojson)"' in plan
     # A change to any of them runs every check.
     for job in ('.jobs["debug-bins"]', ".jobs.run", '.jobs["run-built"]'):
         assert f"same '{job}'" in plan
+
+
+def test_what_builds_first_takes_the_debug_binaries_after() -> None:
+    steps = yaml.safe_load(PR_CHECK.read_text())["jobs"]["run"]["steps"]
+    built = [step.get("if") for step in steps].index("${{ matrix.builds_first }}")
+    taken = [step.get("id") for step in steps].index("coganchor-built")
+    assert steps[built]["run"] == '.github/scripts/ci-run-task.sh build "$TASK"'
+    assert built < taken
 
 
 def test_no_check_is_merged_without() -> None:
@@ -448,14 +452,14 @@ def test_no_check_is_merged_without() -> None:
     gate = jobs["merge-ready"]
     assert gate["if"] == "always()"
     assert set(gate["needs"]) == set(jobs) - {"merge-ready"}
-    skips = gate["steps"][0]["with"]["allowed-skips"]
-    # One skipped as what it waits for failed is no check that passed.
-    assert skips == (
-        "${{ needs.dispatch.outputs.debug_bins == 'false'"
-        " && 'debug-bins, run-built' || '' }}"
-    )
-    assert jobs["debug-bins"]["if"] == (
-        "${{ needs.dispatch.outputs.debug_bins == 'true' }}"
+    # Each may be skipped just where it is not asked for anything: one skipped as what it waits
+    # for failed is no check that passed.
+    asked = "needs.dispatch.outputs."
+    assert jobs["debug-bins"]["if"] == f"${{{{ {asked}debug_bins == 'true' }}}}"
+    assert jobs["run-built"]["if"] == f"${{{{ {asked}built_matrix != '[]' }}}}"
+    assert gate["steps"][0]["with"]["allowed-skips"] == (
+        f"${{{{ {asked}debug_bins == 'false' && 'debug-bins' || '' }}}},"
+        f" ${{{{ {asked}built_matrix == '[]' && 'run-built' || '' }}}}"
     )
 
 

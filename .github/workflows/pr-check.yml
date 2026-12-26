@@ -7,7 +7,8 @@
 #   2. `run` and `run-built`: each matched check 1-to-1 (`static`, `docs`, `hmz-*`, `integration/*`)
 #      on `ubuntu-latest` via `.github/scripts/ci-run-task.sh run`, with one definition of the steps.
 #      `run` starts at once; `run-built` waits for `debug-bins`, which warms the cache of the
-#      binaries once on a miss, and is skipped with it where no check needs them.
+#      binaries once on a miss. Either is skipped where no check needs it. `hmz-daemon` starts at
+#      once too, and takes the binaries from the cache after it has built what it tests.
 #   3. `merge-ready`: single required branch-protection gate (`re-actors/alls-green`).
 #
 # macOS, Windows, and multi-kernel QEMU Landlock verification run in `full-check.yml`.
@@ -417,6 +418,7 @@ jobs:
                 rust_cache_key: "",
                 needs_static_caches: false,
                 needs_debug_bins: false,
+                builds_first: false,
                 needs_bwrap: false,
                 run_unit: true,
                 run_int: true,
@@ -475,7 +477,8 @@ jobs:
               + (if hit("rust-hmz-daemon") then
                    [item("hmz-daemon"; "hmz-daemon"; {
                      timeout: 30, needs_uv: true, needs_rust: true,
-                     rust_cache_key: "daemon-native", needs_bwrap: true
+                     rust_cache_key: "daemon-native",
+                     needs_debug_bins: true, builds_first: true, needs_bwrap: true
                    })]
                  else [] end)
               + ( (hit("unit-hmz-drivers")) as $u
@@ -494,8 +497,9 @@ jobs:
                     })
                 ]
             | . as $matrix
-            | "matrix=\($matrix | map(select(.needs_debug_bins | not)) | tojson)",
-              "built_matrix=\($matrix | map(select(.needs_debug_bins)) | tojson)",
+            | def waits: .needs_debug_bins and (.builds_first | not);
+              "matrix=\($matrix | map(select(waits | not)) | tojson)",
+              "built_matrix=\($matrix | map(select(waits)) | tojson)",
               "debug_bins=\(($matrix | any(.needs_debug_bins)) | tostring)"' \
             | tee -a "$GITHUB_OUTPUT"
 
@@ -534,7 +538,7 @@ jobs:
         if: ${{ steps.coganchor-built.outputs.cache-hit != 'true' }}
         run: .github/scripts/build-coganchor-debug.sh
 
-  # The checks that run none of them.
+  # The checks that need not wait for them.
   run:
     name: ${{ matrix.id }}
     needs: dispatch
@@ -600,6 +604,13 @@ jobs:
         with:
           shared-key: ${{ matrix.rust_cache_key }}
 
+      # Longer than `debug-bins` takes, so that the binaries are there next.
+      - name: Build what is tested
+        if: ${{ matrix.builds_first }}
+        env:
+          TASK: ${{ matrix.task }}
+        run: .github/scripts/ci-run-task.sh build "$TASK"
+
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: coganchor-built
         if: ${{ matrix.needs_debug_bins }}
@@ -610,12 +621,13 @@ jobs:
             target/debug/hmz-daemon
           key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'packages/hmz-wire/Cargo.toml', 'packages/hmz-wire/src/**', 'protocol/*/openrpc.json') }}
 
+      # What builds first needs one of them, of any build, and makes that itself for less.
       - name: Build static musl debug binaries (fallback)
-        if: ${{ matrix.needs_debug_bins && steps.coganchor-built.outputs.cache-hit != 'true' }}
+        if: ${{ matrix.needs_debug_bins && !matrix.builds_first && steps.coganchor-built.outputs.cache-hit != 'true' }}
         run: .github/scripts/build-coganchor-debug.sh
 
       - name: Stash static musl debug binaries
-        if: ${{ matrix.needs_debug_bins }}
+        if: ${{ matrix.needs_debug_bins && (!matrix.builds_first || steps.coganchor-built.outputs.cache-hit == 'true') }}
         run: |
           mkdir -p "$RUNNER_TEMP/musl-debug-bins"
           cp target/debug/coganchor "$RUNNER_TEMP/musl-debug-bins/coganchor"
@@ -646,10 +658,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/ci-run-task.sh run "$TASK"
 
-  # The checks that do.
+  # The checks that do wait.
   run-built:
     name: ${{ matrix.id }}
     needs: [dispatch, debug-bins]
+    if: ${{ needs.dispatch.outputs.built_matrix != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.timeout }}
     permissions:
@@ -670,5 +683,7 @@ jobs:
       - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
-          # No check needs the binaries then. Skipped for any other reason, they fail this.
-          allowed-skips: ${{ needs.dispatch.outputs.debug_bins == 'false' && 'debug-bins, run-built' || '' }}
+          # Nothing is asked of them then. Skipped for any other reason, they fail this.
+          allowed-skips: >-
+            ${{ needs.dispatch.outputs.debug_bins == 'false' && 'debug-bins' || '' }},
+            ${{ needs.dispatch.outputs.built_matrix == '[]' && 'run-built' || '' }}

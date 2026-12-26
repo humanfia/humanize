@@ -37,9 +37,11 @@ Those that run the static musl debug `coganchor`, `hmz-connector` and `hmz-daemo
 `run-built`, which waits for the job `debug-bins`: Python/JS/docs PRs hit `main`'s cache in seconds,
 while Rust-touching PRs build the binaries there once, and the checks restore them without compiling
 Rust in parallel. Every other check is in the matrix of `run` and starts as soon as `dispatch` has
-ended, `hmz-daemon` among them: its tests run a `coganchor` it builds itself. Both jobs are one
-definition of steps. Where no check needs the binaries, `debug-bins` and `run-built` are skipped, and
-`merge-ready` passes; it fails where they are skipped for any other reason.
+ended. So does `hmz-daemon`, whose tests run that `coganchor`: it builds what it tests first
+(`ci-run-task.sh build hmz-daemon`), and by then `debug-bins` has ended; where it has not,
+`hmz-daemon` builds a `coganchor` itself. `run` and `run-built` are one definition of steps. `debug-bins`
+and `run-built` are skipped where no check needs them, and `merge-ready` passes; it fails where they
+are skipped for any other reason.
 
 `pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`, `tests/support/homes.py`,
 `tests/support/integration.py`, or root `conftest.py` run every package and topic. A change to

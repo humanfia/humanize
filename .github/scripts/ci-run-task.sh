@@ -3,9 +3,11 @@
 #
 # Usage:
 #   .github/scripts/ci-run-task.sh run <task>
+#   .github/scripts/ci-run-task.sh build <task>
 #   .github/scripts/ci-run-task.sh report --runtime <id> --os <os> --out <json> <task>...
 #
 # In `run` mode, executes one atomic task and exits with its exit code.
+# In `build` mode, does what of a task needs no static musl debug binary, for `run` to find done.
 # In `report` mode, executes every task in order WITHOUT stopping on failure (`set +e`),
 # emits a structured JSON report at `--out`, and exits non-zero only after every task finishes
 # if at least one task failed.
@@ -242,17 +244,22 @@ task_pkg_coganchor_py() {
   task_pkg_python hmz-coganchor
 }
 
-task_pkg_daemon() {
-  trap restore_musl_debug_bins RETURN
+# All of the task that needs no other program of the workspace.
+build_pkg_daemon() {
   cargo fmt --check -p hmz-wire -p hmz-daemon
   cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
+  cargo test --locked --no-run -p hmz-wire -p hmz-daemon
+}
+
+task_pkg_daemon() {
+  trap restore_musl_debug_bins RETURN
+  build_pkg_daemon
+  # Its tests run the `coganchor` beside the daemon, whichever build of it is there.
+  [[ -x target/debug/coganchor ]] || cargo build --locked -p coganchor
   # The golden records were made where bubblewrap works: without it a permission that Landlock
   # alone cannot hold is refused, as Python's daemon refuses it too.
   ensure_linux_userns_open
-  # They run the `coganchor` beside the daemon, whichever build of it is there.
-  [[ -x target/debug/coganchor ]] || cargo build --locked -p coganchor
   # The golden records mostly wait, so they are gone through beside every other test.
-  cargo test --locked --no-run -p hmz-wire -p hmz-daemon
   local golden status=0 goldens=0 homes left
   # Every home of these tests, and nobody else's, of a path short enough for the sockets in it.
   homes="$(mktemp -d /tmp/hmz.XXXXXX)"
@@ -602,11 +609,18 @@ main() {
       fi
       dispatch_task "$1"
       ;;
+    build)
+      if [[ $# != 1 || "$1" != hmz-daemon ]]; then
+        echo "Usage: $0 build hmz-daemon" >&2
+        exit 2
+      fi
+      build_pkg_daemon
+      ;;
     report)
       cmd_report "$@"
       ;;
     *)
-      echo "Usage: $0 <run|report> ..." >&2
+      echo "Usage: $0 <run|build|report> ..." >&2
       exit 2
       ;;
   esac
