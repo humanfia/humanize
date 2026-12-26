@@ -1202,7 +1202,7 @@ fn req_coganchor_012_a_flow_ends_with_a_channel_that_closed_as_it_started() {
     kept.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
 }
 
-// REQ-COGANCHOR-010: a client that is slow to read is not one that does not: what a command writes
+// `exec.output`: a client that is slow to read is not one that does not: what a command writes
 // meanwhile waits in the command, and none of it is lost, nor the session closed over it.
 #[test]
 fn a_command_that_writes_faster_than_its_client_reads_waits() {
