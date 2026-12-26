@@ -438,7 +438,7 @@
   },
   "data/hmz/chats/<root>-data-hmz-ai-<hex 3>/<stamp 5>/chat.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"hello\\nthere\", \"workspace\": \"<root>/data/hmz/ai/<hex 3>\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"scripted\", \"model\": \"small\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"<agent 1>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"scripted\", \"provider\": \"local\", \"session\": \"talk-<uuid 1>\", \"name\": \"<agent 1>-scripted@local-talk-<uuid 1>\", \"where\": \"sessions/scripted\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"hello\\nthere\", \"workspace\": \"<root>/data/hmz/ai/<hex 3>\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"scripted\", \"model\": \"small\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"<agent 1>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"scripted\", \"provider\": \"local\", \"session\": \"talk-<uuid 1>\", \"name\": \"<agent 1>-scripted@local-talk-<uuid 1>\", \"where\": \"<root>/home/.scripted\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
   },
   "data/hmz/chats/<root>-other/<stamp 4>/.held": {
    "mode": "0o600",
@@ -446,7 +446,7 @@
   },
   "data/hmz/chats/<root>-other/<stamp 4>/chat.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"hi\", \"workspace\": \"<root>/other\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"scripted\", \"model\": \"small\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"<agent 2>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 2>\", \"backend\": \"scripted\", \"provider\": \"local\", \"session\": \"talk-<uuid 2>\", \"name\": \"<agent 2>-scripted@local-talk-<uuid 2>\", \"where\": \"sessions/scripted\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"hi\", \"workspace\": \"<root>/other\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"scripted\", \"model\": \"small\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"<agent 2>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 2>\", \"backend\": \"scripted\", \"provider\": \"local\", \"session\": \"talk-<uuid 2>\", \"name\": \"<agent 2>-scripted@local-talk-<uuid 2>\", \"where\": \"<root>/home/.scripted\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
   },
   "data/hmz/chats/<root>-project/<stamp 3>/chat.jsonl": {
    "mode": "0o644",
@@ -524,7 +524,7 @@
      },
      "forks": true,
      "harness": "",
-     "kept": "<root>/data/hmz/chats/<root>-data-hmz-ai-<hex 3>/<stamp 5>/sessions/scripted",
+     "kept": "<root>/home/.scripted",
      "key": "<agent 1>/1",
      "model": "small",
      "mono": "<float>",
@@ -3508,7 +3508,7 @@
      },
      "forks": true,
      "harness": "",
-     "kept": "<root>/data/hmz/chats/<root>-other/<stamp 4>/sessions/scripted",
+     "kept": "<root>/home/.scripted",
      "key": "<agent 2>/1",
      "model": "small",
      "mono": "<float>",
