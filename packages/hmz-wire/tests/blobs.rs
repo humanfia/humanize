@@ -143,7 +143,10 @@ fn many_small_parts_go_together() {
     let whole = json!({"sessions": [{"ident": "s", "actions": actions}]});
     let blobs = Blobs::new(1 << 30);
     let mut sent = whole.clone();
+    let began = std::time::Instant::now();
     let made = blobs.fit(&mut sent, shape, 65536, text);
+    // One at a time they take minutes, the whole measured again for each.
+    assert!(began.elapsed() < std::time::Duration::from_secs(30));
     assert_eq!(made.len(), 1, "{sent}");
     assert!(line::size(&sent) <= 65536);
     blobs.restore(&mut sent, shape).unwrap();
