@@ -8,6 +8,8 @@ client keeps a copy of its own of how it is found, and all of them say the same.
 from __future__ import annotations
 
 import importlib
+import importlib.metadata
+import importlib.util
 import sys
 import sysconfig
 from pathlib import Path
@@ -92,13 +94,61 @@ def test_one_that_cannot_be_run_is_passed_over(
     assert finding.found() == on_path
 
 
-def test_none_at_all_is_said_with_what_installs_it(
-    finding: Any, installed: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    del installed
+@pytest.fixture
+def none(finding: Any, installed: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """The interpreter of a client that finds no daemon, in a directory with a space."""
+    python = installed.parent / "a b" / "python3"
+    monkeypatch.setattr(sys, "executable", str(python))
     monkeypatch.setattr(finding, "_target", lambda: None)
     assert finding.found() is None
-    with pytest.raises(FileNotFoundError, match="with the extras it had"):
+    return f"'{python}'"
+
+
+def _released(monkeypatch: pytest.MonkeyPatch, version: str, *, pip: bool) -> None:
+    """Has every client be of this release, in an environment with pip or without."""
+
+    def of(package: str) -> str:
+        assert package in {"hmz-cli", "hmz-sdk", "hmz-tui", "hmz-web"}
+        return version
+
+    def spec(name: str, *_: object) -> object:
+        assert name == "pip"
+        return object() if pip else None
+
+    monkeypatch.setattr(importlib.metadata, "version", of)
+    monkeypatch.setattr(importlib.util, "find_spec", spec)
+
+
+@pytest.mark.parametrize("version", ["0.6.0b1", "0.6.0"])
+@pytest.mark.parametrize("pip", [True, False])
+def test_none_at_all_is_said_with_what_installs_it(
+    finding: Any, none: str, monkeypatch: pytest.MonkeyPatch, version: str, pip: bool
+) -> None:
+    """hmz-ctl(1): the hint is one that can be followed.
+
+    It is into the environment the client looks in, and of the client's own release: any other
+    speaks another protocol, and the newest there is may be an earlier one.
+    """
+    _released(monkeypatch, version, pip=pip)
+    with pytest.raises(FileNotFoundError) as refused:
+        finding.here()
+    installs = (
+        f"{none} -m pip install --force-reinstall"
+        if pip
+        else f"uv pip install --python {none} --reinstall"
+    )
+    assert str(refused.value) == (
+        f"hmz-daemon is not installed; install it with: {installs} hmz-daemon=={version}"
+    )
+
+
+def test_none_at_all_is_said_with_what_builds_it_in_a_checkout(
+    finding: Any, none: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del none
+    # What `packages/` says it is of, and no release is.
+    _released(monkeypatch, "0.0.0", pip=False)
+    with pytest.raises(FileNotFoundError, match=r"cargo build --locked -p hmz-daemon$"):
         finding.here()
 
 

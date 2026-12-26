@@ -11,21 +11,40 @@ there. The first there is, of:
 
 from __future__ import annotations
 
+import importlib.metadata
+import importlib.util
 import os
+import shlex
 import shutil
 import sys
 import sysconfig
 from pathlib import Path
 
-__all__ = ["BINARY", "HINT", "found", "here", "installed"]
+__all__ = ["BINARY", "found", "here", "hint", "installed"]
 
 #: The program's name.
 BINARY = "hmz-daemon"
 
-#: What to do where there is none.
-HINT = (
-    "install hmz again, with the extras it had: uv tool install --reinstall 'hmz[all]'"
-)
+#: The version a checkout's packages say.
+_UNRELEASED = "0.0.0"
+
+
+def hint() -> str:
+    """What puts one where this client looks: its own release, into the environment it runs in."""
+    try:
+        version = importlib.metadata.version(f"hmz-{__name__.split('.')[1]}")
+    except importlib.metadata.PackageNotFoundError:
+        version = _UNRELEASED
+    if version == _UNRELEASED:
+        return f"build it in the checkout: cargo build --locked -p {BINARY}"
+    # The program can be gone and its package still be there, which only a reinstall mends.
+    python = shlex.quote(sys.executable or "python3")
+    installs = (
+        f"{python} -m pip install --force-reinstall"
+        if importlib.util.find_spec("pip") is not None
+        else f"uv pip install --python {python} --reinstall"
+    )
+    return f"install it with: {installs} {BINARY}=={version}"
 
 
 def installed() -> Path | None:
@@ -74,5 +93,5 @@ def here() -> Path:
     """
     path = found()
     if path is None:
-        raise FileNotFoundError(f"{BINARY} is not installed; {HINT}")
+        raise FileNotFoundError(f"{BINARY} is not installed; {hint()}")
     return path
