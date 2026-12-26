@@ -361,6 +361,19 @@ def set_up(on: Side) -> None:
     client.call("workspaces.list")
 
 
+#: Why a role that is the workspace by default is not refused an environment.
+ITS_ENV = (
+    "REQ-DAEMON-013: a `LocalEnv` role may be given an environment, whose spec is held to "
+    "what any other is"
+)
+
+
+def refused(why: str) -> Callable[[Any], object]:
+    """What is said where Python refuses any environment for the workspace's own role."""
+    no = "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
+    return lambda said: why if said == no else None
+
+
 def checked_out(worker: str) -> Callable[[Any], object]:
     """What a check of `one` with nothing but an agent, a limit and where it works answers."""
     declared = {
@@ -423,9 +436,30 @@ def checked_out(worker: str) -> Callable[[Any], object]:
 @case(
     drives=True,
     differs={
-        r"/calls/\d+/error/message": (
+        r"/calls/4/error/message": (
             "REQ-FLOW-027: params refused are told by path and message, without the values",
             NO_VALUES,
+        ),
+        r"/calls/1[36]/error": (ITS_ENV, lambda _: ABSENT),
+        r"/calls/13/result": (ITS_ENV, checked_out("<agent 7>")),
+        r"/calls/16/result": (ITS_ENV, checked_out("<agent 8>")),
+        r"/calls/14/error/message": (
+            ITS_ENV,
+            refused(
+                "-e 'repo=local': expected <role>=<driver>[@<provider>][/<workdir>]; "
+                "/<workdir> may be left off only for a runtime saved with one"
+            ),
+        ),
+        r"/calls/15/error/message": (
+            ITS_ENV,
+            refused("there is no directory <root>/gone on this machine"),
+        ),
+        r"/calls/17/error/message": (
+            ITS_ENV,
+            refused(
+                "-e 'repo=ssh@nowhere/srv': no ssh runtime is saved as 'nowhere'; "
+                "write repo=ssh@[nowhere]/srv for one not saved"
+            ),
         ),
     },
 )

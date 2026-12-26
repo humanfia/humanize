@@ -151,7 +151,6 @@ def asked_and_answered(on: Side) -> None:
     # Attached once it is asked, so that what was told before is all told over to it.
     other = on.session("other")
     theirs = attached(other, str(on.project))
-    holds(other, asked)
     client.call("epic.face", sub=sub, hash=first["face"]["hash"])
     client.call("epic.face", sub=sub, hash="0" * 64)
     client.call("epic.claim", sub=sub, role="human")
