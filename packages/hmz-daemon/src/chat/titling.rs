@@ -306,7 +306,7 @@ mod tests {
     fn titles_are_wanted_unless_turned_off() {
         let root = tempfile::tempdir().unwrap();
         let places = Places::under(root.path());
-        places.ensure_dirs().unwrap();
+        std::fs::create_dir_all(&places.config).unwrap();
         for (said, titles) in [
             ("", true),
             ("chat.titles = false\n", false),
