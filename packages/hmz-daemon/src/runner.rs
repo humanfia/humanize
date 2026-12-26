@@ -194,13 +194,13 @@ async fn carries(
     let backups = Backups::of(places);
     let runs = Runner {
         places: places.clone(),
-        epics: epics(
+        epics: telemetry::watched(epics(
             &shelf,
             workspace,
             &harnesses,
             parts.clone(),
             controller.clone(),
-        ),
+        )),
         parts,
         prices: shelf.prices,
         backups: backups.clone(),

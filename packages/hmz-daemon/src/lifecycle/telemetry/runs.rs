@@ -1,0 +1,307 @@
+//! What is reported of the epics a process holds: one that stands still, and what they are.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+
+use async_trait::async_trait;
+use serde_json::{Map, Value, json};
+
+use super::{REPORTS, Reports, Still};
+use crate::host::Board;
+use crate::nous::names::parts;
+use crate::run::epic::Epics;
+use crate::seam::Failure;
+use crate::seam::agent::{AgentSession, Opened, Said, Watch};
+use crate::seam::flow::{Engine, Launch};
+use crate::seam::money::Usage;
+use crate::seam::run::{
+    Ask, Checks, Derived, Face, HeldEnv, LiveCall, Outcome, Outworlder, Running, Told, mono,
+};
+use crate::session::lock;
+
+/// How many of the calls going a report lists.
+const LISTED: usize = 64;
+
+/// The same epics, each watched for as long as it runs, where this process reports.
+pub fn watched(epics: Epics) -> Epics {
+    let Some(reports) = REPORTS.get() else {
+        return epics;
+    };
+    let engine = reports.watches(epics.engine);
+    Epics { engine, ..epics }
+}
+
+impl Reports {
+    /// Has every report say as `flow` what the engine runs.
+    pub(super) fn watches(self: &Arc<Self>, engine: Arc<dyn Engine>) -> Arc<dyn Engine> {
+        let runs = Arc::new(Runs::default());
+        let said = runs.clone();
+        self.about("flow", move || Some(said.said()));
+        Arc::new(Watched {
+            engine,
+            reports: self.clone(),
+            runs,
+        })
+    }
+}
+
+/// The epics going, and those that ended since the last one began: what a crash is reported with
+/// is said once it has ended its epic.
+#[derive(Default)]
+struct Runs(Mutex<Vec<Arc<Run>>>);
+
+/// What a report says of an epic: names and settings, never a task or a path.
+struct Run {
+    flow: String,
+    agents: Vec<Value>,
+    running: Mutex<Option<Weak<dyn Running>>>,
+    /// Held by the run alone, so that nothing that outlives it has it stand still.
+    still: Mutex<Weak<Still>>,
+    is_over: AtomicBool,
+}
+
+impl Runs {
+    fn begins(&self, run: &Arc<Run>) {
+        let mut all = lock(&self.0);
+        all.retain(|one| !one.is_over.load(Ordering::SeqCst));
+        all.push(run.clone());
+    }
+
+    fn said(&self) -> Value {
+        let all = lock(&self.0).clone();
+        let calls: Vec<Vec<LiveCall>> = all.iter().map(|one| one.calls()).collect();
+        let now = mono();
+        let running = calls.iter().flat_map(|calls| {
+            calls.iter().map(move |one| {
+                let above = calls
+                    .iter()
+                    .find(|other| one.parent.as_ref() == Some(&other.id));
+                json!({
+                    "flow": one.canonical, "deep": one.depth,
+                    "under": above.map_or("", |above| &above.canonical),
+                    "for": (now - one.since).round() as i64,
+                })
+            })
+        });
+        let agents = all.iter().flat_map(|one| one.agents.clone());
+        json!({
+            "flow": all.last().map_or("", |one| &one.flow),
+            "calls": calls.iter().map(Vec::len).sum::<usize>(),
+            "running": running.take(LISTED).collect::<Vec<_>>(),
+            "agents": agents.collect::<Vec<_>>(),
+        })
+    }
+}
+
+impl Run {
+    fn new(launch: &Launch) -> Self {
+        let flow = launch.spec.r#ref.clone();
+        let mut agents = Vec::new();
+        for (role, spelled) in &launch.admitted.concrete {
+            let Some(declared) = launch.spec.agents.iter().find(|one| one.name == *role) else {
+                continue;
+            };
+            let may = &declared.permission;
+            // The preset, the network and how many rules narrow or widen it: the rules
+            // themselves name somebody's files.
+            let preset = serde_json::to_value(may.preset).unwrap_or_default();
+            let rules = may.granular.len();
+            let may = format!(
+                "preset={} network={} rules={rules}",
+                preset.as_str().unwrap_or(""),
+                may.network
+            );
+            for (at, spelled) in spelled.iter().enumerate() {
+                let of = parts(spelled);
+                agents.push(json!({
+                    "flow": flow,
+                    "called": if declared.multiple { format!("{role}[{at}]") } else { role.clone() },
+                    "cli": of.harness, "model": of.model, "effort": of.effort,
+                    "account": match of.account {
+                        "" => "as this machine is signed in",
+                        name => name,
+                    },
+                    "may": may, "skills": declared.skills,
+                }));
+            }
+        }
+        Self {
+            flow,
+            agents,
+            running: Mutex::default(),
+            still: Mutex::default(),
+            is_over: AtomicBool::new(false),
+        }
+    }
+
+    fn calls(&self) -> Vec<LiveCall> {
+        let running = lock(&self.running).as_ref().and_then(Weak::upgrade);
+        running.map_or_else(Vec::new, |one| one.calls())
+    }
+
+    fn still(&self) -> Option<Arc<Still>> {
+        lock(&self.still).upgrade()
+    }
+}
+
+/// An engine whose runs are watched.
+struct Watched {
+    engine: Arc<dyn Engine>,
+    reports: Arc<Reports>,
+    runs: Arc<Runs>,
+}
+
+#[async_trait]
+impl Engine for Watched {
+    async fn load(
+        &self,
+        launch: Launch,
+        outworlder: Arc<dyn Outworlder>,
+    ) -> Result<Arc<dyn Running>, Failure> {
+        let run = Arc::new(Run::new(&launch));
+        let asked = Arc::new(Asked(outworlder, run.clone()));
+        let running = self.engine.load(launch, asked).await?;
+        *lock(&run.running) = Some(Arc::downgrade(&running));
+        Ok(Arc::new(Reported {
+            running,
+            run,
+            reports: self.reports.clone(),
+            runs: self.runs.clone(),
+        }))
+    }
+}
+
+/// Whoever is outside an epic, whose every answer holds its clock until it is there.
+struct Asked(Arc<dyn Outworlder>, Arc<Run>);
+
+#[async_trait]
+impl Outworlder for Asked {
+    fn away_for(&self, role: &str) -> bool {
+        self.0.away_for(role)
+    }
+    async fn run(&self, ask: Ask, role: &str) -> Result<Value, Failure> {
+        let _away = self.1.still().map(|one| one.away());
+        self.0.run(ask, role).await
+    }
+    async fn checked(
+        &self,
+        ask: Ask,
+        role: &str,
+        checks: Arc<dyn Checks>,
+    ) -> Result<Value, Failure> {
+        let _away = self.1.still().map(|one| one.away());
+        self.0.checked(ask, role, checks).await
+    }
+    fn show(&self, context: Vec<Value>, session: &str, role: &str) {
+        self.0.show(context, session, role);
+    }
+    fn mount(&self, face: Face) {
+        self.0.mount(face);
+    }
+}
+
+/// Whoever is told what an epic does, each word of an agent's moving its clock.
+struct Heard(Arc<dyn Told>, Arc<Run>);
+
+#[async_trait]
+impl Watch for Heard {
+    fn opened(&self, session: &Arc<dyn AgentSession>, about: &Opened) {
+        self.0.opened(session, about);
+    }
+    fn said(&self, session: &Arc<dyn AgentSession>, said: &Said) {
+        if let Some(still) = self.1.still() {
+            still.stirred();
+        }
+        self.0.said(session, said);
+    }
+    fn closed(&self, session: &Arc<dyn AgentSession>) {
+        self.0.closed(session);
+    }
+    async fn waiting(&self, session: &Arc<dyn AgentSession>) -> Vec<String> {
+        self.0.waiting(session).await
+    }
+}
+
+impl Told for Heard {
+    fn began(&self, at: &Path) {
+        self.0.began(at);
+    }
+    fn noticed(&self, text: &str) {
+        self.0.noticed(text);
+    }
+    fn printed(&self, text: &str) {
+        self.0.printed(text);
+    }
+    fn changed(&self) {
+        self.0.changed();
+    }
+}
+
+/// An epic, watched while it runs, which it hands on every question of: those a [`Running`] need
+/// not answer too.
+struct Reported {
+    running: Arc<dyn Running>,
+    run: Arc<Run>,
+    reports: Arc<Reports>,
+    runs: Arc<Runs>,
+}
+
+/// Says that an epic is over, however its run ends.
+struct Over(Arc<Run>);
+
+impl Drop for Over {
+    fn drop(&mut self) {
+        self.0.is_over.store(true, Ordering::SeqCst);
+    }
+}
+
+#[async_trait]
+impl Running for Reported {
+    fn kind(&self) -> &'static str {
+        self.running.kind()
+    }
+    fn flow(&self) -> &str {
+        self.running.flow()
+    }
+    fn about(&self) -> Map<String, Value> {
+        self.running.about()
+    }
+    fn budget(&self) -> Option<Value> {
+        self.running.budget()
+    }
+    fn usage(&self) -> Usage {
+        self.running.usage()
+    }
+    fn at(&self) -> Option<PathBuf> {
+        self.running.at()
+    }
+    fn envs(&self) -> Vec<HeldEnv> {
+        self.running.envs()
+    }
+    fn derived(&self, held: &HeldEnv) -> Derived {
+        self.running.derived(held)
+    }
+    fn calls(&self) -> Vec<LiveCall> {
+        self.running.calls()
+    }
+    fn board(&self) -> Option<Arc<Board>> {
+        self.running.board()
+    }
+
+    async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
+        let still = Arc::new(self.reports.still("a flow"));
+        *lock(&self.run.still) = Arc::downgrade(&still);
+        self.runs.begins(&self.run);
+        let _over = Over(self.run.clone());
+        let heard = Arc::new(Heard(told, self.run.clone()));
+        self.running.clone().run(heard).await
+    }
+
+    fn stop(&self) {
+        self.running.stop();
+    }
+    fn force(&self) {
+        self.running.force();
+    }
+}

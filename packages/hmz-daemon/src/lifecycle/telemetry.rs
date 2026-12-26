@@ -5,6 +5,7 @@
 //! run was made of by name: never a task, an answer, a file or a credential.
 
 mod crashes;
+mod runs;
 mod scrub;
 
 use std::collections::HashSet;
@@ -27,6 +28,7 @@ use crate::session::lock;
 use crate::store::settings::read_settings_json;
 
 pub use crashes::Crash;
+pub use runs::watched;
 pub use scrub::scrubbed;
 use scrub::{plainer, plainly};
 

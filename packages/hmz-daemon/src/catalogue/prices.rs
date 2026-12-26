@@ -294,6 +294,11 @@ impl Prices for PriceList {
     fn sheet(&self) -> Value {
         self.read().unwrap_or_default().sheet()
     }
+
+    fn pinned(&self) -> Option<Arc<dyn Prices>> {
+        // The method of the list itself.
+        Self::pinned(self)
+    }
 }
 
 impl From<PriceError> for Failure {

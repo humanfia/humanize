@@ -11,6 +11,7 @@ use tokio::time::Instant;
 
 use super::questions::Outside;
 use super::{By, Done, FOLD, Host, No, State, members};
+use crate::lifecycle::telemetry::{self, Crash};
 use crate::run::ending::{End, ending};
 use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Opened, Said, Watch};
@@ -308,6 +309,8 @@ impl Host {
         });
         // On a task of its own, so that one that panics has ended too.
         let said = tokio::spawn(run.clone().run(telling)).await;
+        // The hook of a panic has reported it already.
+        let panicked = said.is_err();
         let said = said.unwrap_or_else(|why| Err(Failure::new("InternalError", why.to_string())));
         let failed = said.as_ref().err().cloned();
         let End {
@@ -317,6 +320,10 @@ impl Host {
             fields,
             result,
         } = ending(said);
+        if let Some(why) = failed.as_ref().filter(|_| how == "crashed" && !panicked) {
+            let doing = format!("a {}", run.kind());
+            telemetry::crash(&Crash::from(why), &[("doing", &doing)]);
+        }
         let (usage, budget) = (run.usage(), run.budget().unwrap_or(Value::Null));
         let mut state = lock(&self.state);
         let is_exec = state.slot.starts_with("exec:");

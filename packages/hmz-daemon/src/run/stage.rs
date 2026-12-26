@@ -12,6 +12,7 @@ use super::bench::{Bench, flow};
 use super::doubles::Book;
 use super::epic::Epics;
 use crate::host::{Done, Host};
+use crate::lifecycle::telemetry;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::flow::{Engine, Launch};
@@ -25,7 +26,7 @@ use crate::session::lock;
 /// One run: loaded, and ending as the test has it end.
 pub struct Acting {
     pub launch: Launch,
-    /// How it ends, once a test has said.
+    /// How it ends, once a test has said: a failure of the kind `Panicked` is a panic.
     ends: watch::Sender<Option<Result<Outcome, Failure>>>,
     /// Whether it unwinds of itself as it is stopped.
     pub unwinds: bool,
@@ -95,7 +96,10 @@ impl Running for Acting {
         *lock(&self.told) = Some(told);
         let mut ends = self.ends.subscribe();
         let said = ends.wait_for(Option::is_some).await.unwrap();
-        said.clone().unwrap()
+        let said = said.clone().unwrap();
+        let panics = said.as_ref().is_err_and(|why| why.kind == "Panicked");
+        assert!(!panics, "the run panicked");
+        said
     }
     fn stop(&self) {
         self.stops("stop");
@@ -234,10 +238,10 @@ impl House {
             unwinds,
             refuses: Mutex::default(),
         });
-        let runs = Made(Epics {
+        let runs = Made(telemetry::watched(Epics {
             grounds: bench.grounds(&places),
             engine: stage.clone(),
-        });
+        }));
         let workspace = root.path().canonicalize().unwrap();
         let workspace = workspace.to_string_lossy();
         let host = Host::new(places, &workspace, slot, Arc::new(runs));

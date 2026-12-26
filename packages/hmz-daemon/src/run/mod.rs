@@ -33,13 +33,15 @@ mod hosted;
 #[cfg(test)]
 mod placed;
 #[cfg(test)]
+mod priced;
+#[cfg(test)]
 mod remembered;
 #[cfg(test)]
 mod resumed;
 #[cfg(test)]
 mod spelled;
 #[cfg(test)]
-mod stage;
+pub(crate) mod stage;
 #[cfg(test)]
 mod stopping;
 #[cfg(test)]
