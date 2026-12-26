@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import fcntl
 import importlib.metadata
 import importlib.util
 import json
@@ -29,7 +30,7 @@ from hmz.cli._internal.rpc.pipe import SocketPipe
 from hmz.sdk import Refused
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 
 def test_version_is_what_its_page_says(
@@ -1298,6 +1299,144 @@ def test_a_login_service_not_seen_to_start_anew_is_started_by_the_next_install(
     asked.reset_mock()
     unit()
     assert "restart" not in [one.args[0][2] for one in asked.call_args_list]
+
+
+class _Manager:
+    """A systemd that holds one unit: the text it loaded, and the one the service runs by."""
+
+    def __init__(self, at: Path) -> None:
+        self.at = at
+        self.loaded = b""
+        self.runs = b""
+        #: What is done as the service is told to start anew, before it is.
+        self.meanwhile: Callable[[], object] | None = None
+
+    def __call__(
+        self, argv: list[str], **_: object
+    ) -> subprocess.CompletedProcess[str]:
+        doing = argv[2]
+        if doing == "restart" and (meanwhile := self.meanwhile):
+            self.meanwhile = None
+            meanwhile()
+        if doing == "daemon-reload":
+            self.loaded = self.at.read_bytes() if self.at.exists() else b""
+        elif doing == "restart" or not self.runs:
+            self.runs = self.loaded
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    @property
+    def goes_by(self) -> list[bytes]:
+        """The directives the service runs by."""
+        return [line for line in self.runs.splitlines() if not line.startswith(b"#")]
+
+
+@pytest.mark.parametrize("locks", [True, False])
+@pytest.mark.parametrize(
+    "path", ["/s", "/a/much/longer/way/to/the/programs" * 9], ids=["shorter", "longer"]
+)
+def test_two_installs_of_the_login_service_at_once_leave_one_of_them_whole(
+    unit: Any,
+    locks: bool,
+    path: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """hmz-service(1): what is said to be installed is what is written, and what runs.
+
+    The second comes in as the first starts the service anew, where the file system lets it.
+    """
+    from hmz.cli import service
+
+    at = tmp_path / "hmz-daemon.service"
+    monkeypatch.setenv("PATH", path)
+    unit()
+    second = at.read_bytes()
+    monkeypatch.setenv("PATH", "/of/the/first/one")
+    unit()
+    first = at.read_bytes()
+    assert len(first) != len(second)
+    at.write_bytes(first.replace(b"KillMode=process\n", b""))
+
+    manager = _Manager(at)
+    manager.runs = b"[Service]\n"
+    monkeypatch.setattr(service.subprocess, "run", manager)
+    if not locks:
+        refuses = mock.Mock(side_effect=OSError(errno.ENOLCK, "no locks here"))
+        monkeypatch.setattr(fcntl, "flock", refuses)
+    said: list[int] = []
+
+    def comes_in() -> None:
+        monkeypatch.setenv("PATH", path)
+        other.start()
+        other.join(2)
+        # Where it can, the second waits for the first.
+        assert other.is_alive() == locks
+
+    other = threading.Thread(target=lambda: said.append(main(["service", "install"])))
+    manager.meanwhile = comes_in
+    unit()
+    other.join(20)
+    assert said == [0]
+    assert at.read_bytes() == second
+    assert manager.goes_by == second.splitlines()
+
+
+def test_a_login_service_installed_as_it_is_removed_is_there_afterwards(
+    unit: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hmz-service(1): each does what it says, one after the other."""
+    from hmz.cli import service
+
+    at = tmp_path / "hmz-daemon.service"
+    unit()
+    written = at.read_bytes()
+    manager = _Manager(at)
+    said: list[int] = []
+    other = threading.Thread(target=lambda: said.append(main(["service", "install"])))
+
+    def runs(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        if argv[2] == "disable":
+            other.start()
+            other.join(1)
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        return manager(argv)
+
+    monkeypatch.setattr(service.subprocess, "run", runs)
+    assert main(["service", "uninstall"]) == 0
+    other.join(20)
+    assert said == [0]
+    assert at.read_bytes() == written
+    assert manager.goes_by == written.splitlines()
+
+
+@pytest.mark.parametrize("before", ["written", "locked"])
+def test_a_login_service_installed_twice_at_first_runs_as_the_last_one_wrote_it(
+    unit: Any, before: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hmz-service(1): also where one began before the other had written the service."""
+    from hmz.cli import service
+
+    at = tmp_path / "hmz-daemon.service"
+    manager = _Manager(at)
+    monkeypatch.setattr(service.subprocess, "run", manager)
+    where, name = (service, "_unit") if before == "written" else (fcntl, "flock")
+    real = getattr(where, name)
+    first: list[int] = []
+
+    def meanwhile(*given: Any) -> Any:
+        """The other install, whole, just before this one gets as far."""
+        monkeypatch.setattr(where, name, real)
+        monkeypatch.setenv("PATH", "/of/the/first/one")
+        first.append(main(["service", "install"]))
+        return real(*given)
+
+    monkeypatch.setattr(where, name, meanwhile)
+    monkeypatch.setenv("PATH", "/of/the/second/one")
+    unit()
+    assert first == [0]
+    written = at.read_bytes()
+    assert b"/of/the/second/one" in written
+    assert manager.goes_by == written.splitlines()
 
 
 @pytest.mark.usefixtures("unit", "controller")
