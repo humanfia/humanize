@@ -131,6 +131,33 @@ async fn a_hard_limit_holds_around_a_tighter_graceful_one() {
     }
 }
 
+/// REQ-DAEMON-044: a turn is never sent where another reached a hard limit since it was looked at.
+#[test]
+fn a_turn_that_begins_as_a_limit_is_reached_is_stopped_first() {
+    let own = Budget {
+        cost: limit(1.0, false),
+        ..Budget::default()
+    };
+    let top = call(0, None, own);
+    let mut going = Turns::default();
+    let begins = || {
+        let limits = top.limits(None, Instant::now(), Counting::Unknown);
+        let limits = limits.unwrap().limits;
+        Bound::new(&top, None, "a", limits, Counting::Unknown)
+    };
+    let (first, late) = (begins(), begins());
+    going.holds(&first, Counting::Unknown);
+    let more = Usage {
+        cost: 1.0,
+        ..Usage::default()
+    };
+    assert!(going.spends(&first, more, Counting::Unknown).is_none());
+    assert!(first.failure().is_none(), "its own driver stops it");
+    assert!(late.failure().is_none());
+    going.holds(&late, Counting::Unknown);
+    assert_eq!(late.failure().unwrap().kind, "CostExceeded");
+}
+
 struct Turn {
     /// The calls around it, by their places.
     around: Vec<usize>,
