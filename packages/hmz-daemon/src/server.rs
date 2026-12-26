@@ -93,10 +93,10 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
             std::process::exit(0);
         });
     }
+    // The sessions first: a client is to lose its connection, and come back to what it was
+    // attached to, not to hear that its host has gone.
+    app.sessions.closes();
     app.hosts.release_all();
-    for session in app.sessions.listed() {
-        session.close();
-    }
     let _ = tokio::task::spawn_blocking(move || app.part::<Log>().closes()).await;
     Ok(status)
 }

@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::io::Read;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -260,6 +261,35 @@ fn req_daemon_032_a_turn_is_steered_and_stopped() {
     chat.between();
     chat.say("echo still here");
     assert_eq!(chat.hears("result")["text"], json!("still here"));
+}
+
+/// REQ-DAEMON-025: whoever is attached as the daemon stops loses the connection, and is not told
+/// that the host has gone, which goes on.
+#[test]
+fn req_daemon_025_a_daemon_that_stops_ends_no_subscription() {
+    let mut home = Home::new();
+    let mut chat = Chat::start(&home, "wait");
+    chat.hears("text");
+    let mut clients: Vec<_> = (0..8).map(|_| home.client()).collect();
+    for client in &mut clients {
+        for nth in 0..8 {
+            let call = json!({"jsonrpc": "2.0", "id": format!("a{nth}"), "method": "epic.attach", "params": chat.slot()});
+            client.send_raw(&call.to_string());
+        }
+        let mut attached = 0;
+        while attached < 8 {
+            attached += u32::from(client.read_json().get("result").is_some());
+        }
+    }
+    let mut daemon = home.daemon.take().unwrap();
+    let pid = nix::unistd::Pid::from_raw(i32::try_from(daemon.0.id()).unwrap());
+    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+    for client in &mut clients {
+        let mut said = String::new();
+        client.reader.read_to_string(&mut said).unwrap();
+        assert!(!said.contains("\"gone\""), "{said}");
+    }
+    assert!(daemon.0.wait().unwrap().success());
 }
 
 /// REQ-DAEMON-025: a chat goes on while no daemon runs, and the next takes it over.

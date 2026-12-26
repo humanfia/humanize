@@ -5,6 +5,8 @@
 //! one `sub`, which go one after another in the order sent. A write that carries `idem` is
 //! carried out once per device.
 
+#[cfg(test)]
+mod closing;
 mod greeting;
 mod idems;
 mod lanes;
@@ -75,6 +77,8 @@ pub struct Session {
     pub reach: Option<Reach>,
     app: Weak<DaemonApp>,
     peer: OnceLock<Peer>,
+    /// Whether it was closed from here, which may be before it has a pipe.
+    closed: Mutex<bool>,
     greeting: Greeting,
     /// The client's name and kind, as `session.hello` said them.
     client: OnceLock<(String, String)>,
@@ -130,7 +134,9 @@ impl Session {
         }
     }
 
+    /// Closes it, from when on it is served no call: one still being admitted too.
     pub fn close(&self) {
+        *lock(&self.closed) = true;
         if let Some(peer) = self.peer.get() {
             peer.close();
         }
@@ -298,6 +304,9 @@ struct Served(Arc<Session>);
 impl Serve for Served {
     fn serve(&self, call: Call) {
         let session = &self.0;
+        if *lock(&session.closed) {
+            return call.fail(RpcError::cancelled().into());
+        }
         if let Some(runner) = session.runner.get() {
             return runner.told(call);
         }
@@ -362,7 +371,8 @@ impl Serve for Served {
 
 /// Every session this daemon serves, and the writes its devices made.
 pub struct Sessions {
-    held: Mutex<Vec<Arc<Session>>>,
+    /// None once the daemon stops, when no other is taken on.
+    held: Mutex<Option<Vec<Arc<Session>>>>,
     /// Since when nothing has changed, and whether any session was ever served.
     since: Mutex<(Instant, bool)>,
     pub idems: Idems,
@@ -371,7 +381,7 @@ pub struct Sessions {
 impl Default for Sessions {
     fn default() -> Self {
         Self {
-            held: Mutex::default(),
+            held: Mutex::new(Some(Vec::new())),
             since: Mutex::new((Instant::now(), false)),
             idems: Idems::default(),
         }
@@ -380,7 +390,7 @@ impl Default for Sessions {
 
 impl Sessions {
     /// Takes a session on over a pipe, where `admitted` still says so once it is held: so that
-    /// a secret revoked meanwhile closes it too.
+    /// a secret revoked meanwhile closes it too. None where it was closed as it came.
     pub fn admit<R, W>(
         app: &Arc<DaemonApp>,
         (from, to): (R, W),
@@ -397,6 +407,7 @@ impl Sessions {
             reach: carried.reach,
             app: Arc::downgrade(app),
             peer: OnceLock::new(),
+            closed: Mutex::default(),
             greeting: Greeting::default(),
             client: OnceLock::new(),
             subs: Mutex::default(),
@@ -405,8 +416,10 @@ impl Sessions {
             count: AtomicU64::new(0),
             lanes: Lanes::default(),
         });
-        app.sessions.keep(session.clone());
-        if !admitted() {
+        if !app.sessions.keep(session.clone()) {
+            return None;
+        }
+        if !admitted() || *lock(&session.closed) {
             app.sessions.forget(&session);
             return None;
         }
@@ -416,41 +429,53 @@ impl Sessions {
         };
         let peer = Peer::new(from, to, config, Arc::new(Served(session.clone())));
         let _ = session.peer.set(peer.clone());
-        // Let go of between being held and having a pipe to close.
-        if !app.sessions.holds(&session) && session.runner.get().is_none() {
+        // Closed before it had a pipe to close.
+        if *lock(&session.closed) {
             peer.close();
+            return None;
         }
         Some(session)
     }
 
-    fn keep(&self, session: Arc<Session>) {
-        lock(&self.held).push(session);
+    fn keep(&self, session: Arc<Session>) -> bool {
+        let mut held = lock(&self.held);
+        let Some(held) = &mut *held else {
+            return false;
+        };
+        held.push(session);
         *lock(&self.since) = (Instant::now(), true);
+        true
     }
 
-    fn holds(&self, session: &Arc<Session>) -> bool {
-        lock(&self.held).iter().any(|one| Arc::ptr_eq(one, session))
+    /// Closes every session, and takes on no other.
+    pub fn closes(&self) {
+        let gone = lock(&self.held).take();
+        for one in gone.into_iter().flatten() {
+            one.close();
+        }
     }
 
     /// Holds a session no longer: closed, or a runner's link from now on.
     pub fn forget(&self, session: &Arc<Session>) {
-        lock(&self.held).retain(|one| !Arc::ptr_eq(one, session));
+        if let Some(held) = &mut *lock(&self.held) {
+            held.retain(|one| !Arc::ptr_eq(one, session));
+        }
         lock(&self.since).0 = Instant::now();
     }
 
     pub fn listed(&self) -> Vec<Arc<Session>> {
-        lock(&self.held).clone()
+        lock(&self.held).clone().unwrap_or_default()
     }
 
     /// Closes every session of a secret's value rotated or revoked, by that value's identity.
     pub fn rekeyed(&self, identity: &str) {
         let gone = {
             let mut held = lock(&self.held);
-            let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut *held)
-                .into_iter()
-                .partition(|one| one.identity == identity);
-            *held = kept;
-            gone
+            let Some(held) = &mut *held else {
+                return;
+            };
+            let gone = held.extract_if(.., |one| one.identity == identity);
+            gone.collect::<Vec<_>>()
         };
         for one in gone {
             one.close();
@@ -460,7 +485,8 @@ impl Sessions {
     /// For how long nobody has been served, or None while somebody is; and whether anybody was.
     pub fn alone(&self) -> (Option<Duration>, bool) {
         let (since, ever) = *lock(&self.since);
-        let alone = lock(&self.held).is_empty().then(|| since.elapsed());
+        let held = lock(&self.held).as_ref().is_some_and(|one| !one.is_empty());
+        let alone = (!held).then(|| since.elapsed());
         (alone, ever)
     }
 }
