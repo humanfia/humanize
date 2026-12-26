@@ -195,16 +195,34 @@ impl Drop for Bound {
     }
 }
 
-/// Whether a connection is of this user's own process. The first that is not is logged: whoever
-/// goes on connecting does not fill the log.
+/// Whose process is at the other end of a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Whose {
+    Ours,
+    Others,
+    /// Nobody can tell any more: macOS does not say it of one that has closed its end.
+    Gone,
+}
+
+/// Whose a connection is, as the system says it.
+pub fn whose(stream: &UnixStream) -> Whose {
+    let uid = nix::unistd::getuid().as_raw();
+    match stream.peer_cred() {
+        Ok(one) if one.uid() == uid => Whose::Ours,
+        Err(why) if why.raw_os_error() == Some(libc::ENOTCONN) => Whose::Gone,
+        _ => Whose::Others,
+    }
+}
+
+/// Whether a connection is of this user's own process. The first that is another's is logged:
+/// whoever goes on connecting does not fill the log.
 pub fn is_ours(stream: &UnixStream, log: &Log) -> bool {
     static TOLD: AtomicBool = AtomicBool::new(false);
-    let uid = nix::unistd::getuid().as_raw();
-    let ours = stream.peer_cred().is_ok_and(|one| one.uid() == uid);
-    if !ours && !TOLD.swap(true, Ordering::Relaxed) {
+    let whose = whose(stream);
+    if whose == Whose::Others && !TOLD.swap(true, Ordering::Relaxed) {
         log.says("closed a connection from another user");
     }
-    ours
+    whose == Whose::Ours
 }
 
 /// Takes the clients of this machine, until the daemon has nothing left to stay for.
