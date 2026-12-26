@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use hmz_wire::harness::{Account, Model, Strictness, Usage as Tokens};
 use serde_json::Value;
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use super::agent::AgentDriver;
 use super::env::EnvDriver;
@@ -150,8 +151,35 @@ pub trait Controller: Send + Sync {
 pub trait ControllerSession: Send + Sync {
     async fn call(&self, method: &str, params: Value) -> Result<Value, Failure>;
     /// The notifications for one id of this session: a turn, an exec, a tunnel, a worker.
+    ///
+    /// From its first to its last; `closed` instead of the rest where the session goes first, or
+    /// a worker is stopped.
     fn follow(&self, id: &str) -> mpsc::UnboundedReceiver<(String, Value)>;
+    /// Opens a callbacks handle, whose every line is answered by this until the handle is
+    /// closed by `callbacks.close`, or the session is.
+    async fn answers(&self, _answering: Arc<dyn Answers>) -> Result<String, Failure> {
+        Err(Failure::refused(501, "This session serves no callbacks."))
+    }
     fn close(&self);
+}
+
+/// A line a turn's command, or a flow's worker, sent back.
+#[derive(Debug, Clone)]
+pub struct Asked {
+    /// The turn or the worker, by its handle.
+    pub of: String,
+    /// `flow` for a worker's; `tools`, `cli`, `hook` or `said` for a turn's.
+    pub kind: String,
+    pub line: String,
+    /// Set once nobody waits for the answer.
+    pub cancelled: CancellationToken,
+}
+
+/// Answers what is sent back to a callbacks handle.
+#[async_trait]
+pub trait Answers: Send + Sync {
+    /// The line to answer, or None for none. A failure closes the connection it came on.
+    async fn answer(&self, asked: Asked) -> Result<Option<String>, Failure>;
 }
 
 /// The clock limits and waits go by, which a test sets.
