@@ -641,6 +641,56 @@ async fn req_daemon_034_a_rewind_killed_anywhere_is_whole_the_second_time() {
     }
 }
 
+/// An index in two parts, of which git forgets the shared one in time, is still whole after both.
+#[tokio::test]
+async fn a_split_index_is_whole_after_a_snapshot_and_a_rewind() {
+    for expires in ["2.weeks.ago", "now"] {
+        let tree = Tree::new();
+        for n in 0..50 {
+            tree.puts(&format!("f{n}"), "one\n");
+        }
+        tree.commits();
+        tree.git(&["update-index", "--split-index"]);
+        tree.git(&["config", "core.splitIndex", "true"]);
+        tree.git(&["config", "splitIndex.sharedIndexExpire", expires]);
+        let ages = || {
+            let then = std::time::SystemTime::now() - std::time::Duration::from_hours(3 * 7 * 24);
+            let mut shared = 0;
+            for one in fs::read_dir(tree.at.join(".git")).unwrap() {
+                let one = one.unwrap();
+                if one
+                    .file_name()
+                    .to_str()
+                    .unwrap()
+                    .starts_with("sharedindex.")
+                {
+                    let file = fs::File::options().write(true).open(one.path());
+                    file.unwrap().set_modified(then).unwrap();
+                    shared += 1;
+                }
+            }
+            shared
+        };
+        tree.puts("f1", "two\n");
+        assert_eq!(ages(), 1);
+        let env = tree.home.envs.local(&tree.at).await.unwrap();
+        let kept = env.snapshot(Some("kept")).await.unwrap();
+        assert_eq!(tree.git(&["show", &format!("{kept}:f1")]), "two\n");
+        for to in [&*kept, &kept, "HEAD", &kept] {
+            ages();
+            env.rewind(to, false).await.unwrap();
+            ages();
+            let staged = tree.git(&["ls-files"]);
+            assert_eq!(staged.lines().count(), 50, "{expires}");
+            let f1 = if to == "HEAD" { "one\n" } else { "two\n" };
+            assert_eq!(tree.reads("f1").as_deref(), Some(f1));
+        }
+        tree.git(&["add", "f1"]);
+        assert_eq!(tree.git(&["diff", "--cached", "--name-only"]), "f1\n");
+        env.close().await;
+    }
+}
+
 /// No git, nor another rewind, comes in between, however long one takes; and one whose files are
 /// taken from it all the same removes nothing any more.
 #[tokio::test]
@@ -692,14 +742,18 @@ async fn req_daemon_034_a_rewind_under_way_has_the_repository_to_itself() {
 async fn a_lock_is_taken_away_where_a_rewind_that_is_gone_left_it() {
     let node = nix::unistd::gethostname().unwrap().into_string().unwrap();
     let pids = fs::read_link("/proc/self/ns/pid").unwrap();
-    let here = format!("{node} {}", pids.display());
+    let here = format!("aBcDeF {node} {}", pids.display());
     let mine = std::process::id();
     for (said, is_old, is_gone) in [
         // Of a pid no process has, and of one that is no rewind.
         (format!("hmz-rewind 4194999 {here}\n"), false, true),
         (format!("hmz-rewind {mine} {here}\n"), false, true),
-        ("hmz-rewind 1 elsewhere pid:[1]\n".to_owned(), false, false),
-        ("hmz-rewind 1 elsewhere pid:[1]\n".to_owned(), true, true),
+        (
+            "hmz-rewind 1 aBcDeF elsewhere pid:[1]\n".into(),
+            false,
+            false,
+        ),
+        ("hmz-rewind 1 aBcDeF elsewhere pid:[1]\n".into(), true, true),
         (String::new(), true, false),
         ("DIRC\0\0\0\u{2}".to_owned(), true, false),
     ] {
@@ -708,7 +762,9 @@ async fn a_lock_is_taken_away_where_a_rewind_that_is_gone_left_it() {
         tree.commits();
         tree.puts("a", "two\n");
         tree.puts(".git/index.lock", &said);
-        tree.puts(&format!(".git/index.hmz-rewind.{mine}.raw"), "");
+        for name in ["aBcDeF", "aBcDeF.raw"] {
+            tree.puts(&format!(".git/index.hmz-rewind.{name}"), "");
+        }
         if is_old {
             tree.ages();
         }
@@ -720,6 +776,137 @@ async fn a_lock_is_taken_away_where_a_rewind_that_is_gone_left_it() {
         if !is_gone {
             assert_eq!(tree.reads(".git/index.lock"), Some(said));
         }
+    }
+}
+
+/// Where a file system has no hard links, the lock still says whose it is.
+#[tokio::test]
+async fn a_lock_says_whose_it_is_without_hard_links() {
+    let soft = "case \" $* \" in *\" -s \"*) exec '$0' \"$@\" ;; esac\nexit 1";
+    for links in [soft, "exit 1"] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        tree.puts("a", "one\n");
+        tree.commits();
+        tree.puts("a", "two\n");
+        afar.has("ln", links);
+        afar.has(
+            "git",
+            "case \" $* \" in *\" -u \"*) cut -d' ' -f5 /proc/$$/stat >.git/pid
+            exec sleep 60 ;; esac\nexec '$0' \"$@\"",
+        );
+        let kills = async {
+            let pid = tree.home.pid(".git/pid").await;
+            let lock = tree.at.join(".git/index.lock");
+            let said = fs::read_link(&lock);
+            // From the first, being made with it.
+            assert_eq!(said.is_ok(), links == soft);
+            let said = said.map(|one| one.to_str().unwrap().to_owned());
+            let said = said.unwrap_or_else(|_| fs::read_to_string(&lock).unwrap());
+            assert!(said.starts_with(&format!("hmz-rewind {pid} ")), "{said}");
+            let mut adds = Command::new("git");
+            let adds = adds.args(["add", "a"]).current_dir(&tree.at);
+            assert!(!adds.output().unwrap().status.success());
+            killpg(Pid::from_raw(pid), Signal::SIGKILL).unwrap();
+        };
+        let (said, ()) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), kills) }).await;
+        said.unwrap_err();
+        afar.has("git", "exec '$0' \"$@\"");
+        fs::remove_file(tree.at.join(".git/pid")).unwrap();
+        afar.env.rewind("HEAD", false).await.unwrap();
+        assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+        assert!(tree.is_tidy());
+        afar.env.close().await;
+    }
+}
+
+/// An index that is a link is locked and replaced where it leads, as git does.
+#[tokio::test]
+async fn an_index_that_is_a_link_stays_one() {
+    let afar = Afar::new().await;
+    let tree = &afar.tree;
+    tree.puts("a", "one\n");
+    tree.commits();
+    let (index, real) = (tree.at.join(".git/index"), tree.at.join(".git/real"));
+    fs::rename(&index, &real).unwrap();
+    std::os::unix::fs::symlink("real", &index).unwrap();
+    tree.puts("a", "two\n");
+    tree.puts("p", "two\n");
+    let adds = "case \" $* \" in *\" -u \"*) '$0' add p 2>.git/said && : >.git/added ;; esac
+        exec '$0' \"$@\"";
+    afar.has("git", adds);
+    for _ in 0..2 {
+        afar.env.rewind("HEAD", false).await.unwrap();
+        let said = tree.reads(".git/said").unwrap();
+        assert!(said.contains("real.lock"), "{said}");
+        assert!(!tree.at.join(".git/added").exists());
+        assert!(fs::symlink_metadata(&index).unwrap().is_symlink());
+        assert_eq!(tree.git(&["status", "--porcelain"]), "");
+    }
+    let mut left = fs::read_dir(tree.at.join(".git")).unwrap();
+    assert!(!left.any(|one| {
+        one.unwrap()
+            .file_name()
+            .to_str()
+            .unwrap()
+            .starts_with("real.")
+    }));
+    afar.env.close().await;
+}
+
+/// The repository of a workspace may be anywhere, whatever the bytes of its path.
+#[tokio::test]
+async fn a_repository_at_a_path_of_any_bytes_is_rewound() {
+    let home = Home::new("");
+    let at = home.work();
+    let main = at.with_file_name(std::ffi::OsString::from_vec(b"x\xff".to_vec()));
+    fs::create_dir(&main).unwrap();
+    asks(&main, &["init", "-q"]);
+    puts(&main, "a", "one\n");
+    asks(&main, &["add", "a"]);
+    asks(&main, &["commit", "-qm", "one"]);
+    asks(&main, &["worktree", "add", "-q", at.to_str().unwrap()]);
+    let tree = Tree { home, at };
+    tree.puts("a", "two\n");
+    tree.rewinds("", "HEAD", false).await.unwrap();
+    assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
+}
+
+/// Of two that find the lock of one that is gone, one takes it away, and the other never takes
+/// what a git has put there since.
+#[tokio::test]
+async fn a_lock_taken_since_is_left_to_whom_it_is() {
+    let node = nix::unistd::gethostname().unwrap().into_string().unwrap();
+    let pids = fs::read_link("/proc/self/ns/pid").unwrap();
+    let stale = format!("hmz-rewind 4194999 aBcDeF {node} {}\n", pids.display());
+    for links in ["exec '$0' \"$@\"", "exit 1"] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        tree.puts("a", "one\n");
+        tree.commits();
+        tree.puts("a", "two\n");
+        tree.puts(".git/index.lock", &stale);
+        tree.puts(".git/index.hmz-rewind.aBcDeF", &stale);
+        afar.has("ln", links);
+        let waits = "[ -e .git/was ] || { cut -d' ' -f5 /proc/$$/stat >.git/pid; : >.git/was; }
+            while [ -e .git/pid ]; do sleep 0.1; done\nexec '$0' \"$@\"";
+        afar.has("mv", waits);
+        let other = async {
+            tree.home.pid(".git/pid").await;
+            tree.rewinds("", "HEAD", false).await.unwrap();
+            tree.puts("a", "mine\n");
+            // Git's own is empty as it begins.
+            tree.puts(".git/index.lock", "");
+            fs::remove_file(tree.at.join(".git/pid")).unwrap();
+        };
+        let (said, ()) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
+        let why = said.unwrap_err().to_string();
+        assert!(why.contains("another git is at work"), "{why}");
+        assert_eq!(tree.reads(".git/index.lock").as_deref(), Some(""));
+        assert_eq!(tree.reads("a").as_deref(), Some("mine\n"));
+        fs::remove_file(tree.at.join(".git/index.lock")).unwrap();
+        assert!(tree.is_tidy());
+        afar.env.close().await;
     }
 }
 
