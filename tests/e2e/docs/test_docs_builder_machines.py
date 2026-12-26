@@ -171,6 +171,7 @@ def test_a_machine_without_what_the_role_needs_is_refused(world: World) -> None:
             "Train the ranking model",
         ],
         "builder-machines-refused",
+        status=2,
     )
 
 

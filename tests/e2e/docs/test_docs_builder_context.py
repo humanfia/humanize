@@ -108,7 +108,7 @@ def test_an_error_the_flow_catches_is_a_second_try(world: World) -> None:
 def test_an_error_the_flow_does_not_catch_fails_the_epic(world: World) -> None:
     _own(world, "second_try", _SECOND_TRY)
     world.says({"coupon": _FAIL})
-    shots.cli(_EXEC, "builder-context-failed")
+    shots.cli(_EXEC, "builder-context-failed", status=1)
 
 
 def test_each_way_a_flow_ends_is_a_state_in_the_app(world: World) -> None:

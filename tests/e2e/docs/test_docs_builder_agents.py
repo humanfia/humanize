@@ -132,12 +132,12 @@ def test_both_roles_take_their_turns(world: World) -> None:
 
 def test_a_harness_that_cannot_fill_a_role_is_refused(world: World) -> None:
     _own(world)
-    shots.cli(_exec("coder=cursor-agent/auto"), f"{_PAGE}-refused")
+    shots.cli(_exec("coder=cursor-agent/auto"), f"{_PAGE}-refused", status=2)
 
 
 def test_what_a_role_did_not_declare_is_not_granted(world: World) -> None:
     _own(world, _HASTY)
-    shots.cli(_exec(f"coder={AGENT}"), f"{_PAGE}-not-granted")
+    shots.cli(_exec(f"coder={AGENT}"), f"{_PAGE}-not-granted", status=1)
 
 
 def test_the_app_asks_for_an_agent_per_role(world: World) -> None:

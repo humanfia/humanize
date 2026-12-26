@@ -247,9 +247,9 @@ def test_the_app_says_what_each_role_is_held_to(world: World) -> None:
 
 def test_a_skill_the_flow_has_not_got_is_refused(world: World) -> None:
     _own(world, skill=False)
-    shots.cli(_exec(), f"{_PAGE}-missing")
+    shots.cli(_exec(), f"{_PAGE}-missing", status=2)
 
 
 def test_a_wider_permission_is_not_granted(world: World) -> None:
     _own(world, _WIDENED)
-    shots.cli(_exec(), f"{_PAGE}-widened")
+    shots.cli(_exec(), f"{_PAGE}-widened", status=1)

@@ -177,7 +177,7 @@ def _running(world: World) -> str:
 
 def test_a_role_nobody_filled_is_refused_before_anything_runs(world: World) -> None:
     _own(world)
-    shots.cli(_exec(), f"{_PAGE}-refused", columns=104)
+    shots.cli(_exec(), f"{_PAGE}-refused", columns=104, status=2)
 
 
 def test_the_flow_runs_with_its_role_filled_on_the_command_line(world: World) -> None:
@@ -205,7 +205,9 @@ def test_a_machine_without_bash_is_refused_for_the_mixin(
     ]
     monkeypatch.setenv("PATH", os.pathsep.join([*kept, str(tools)]))
     world.anew()
-    said = shots.cli(_exec(f"reports={_REPORTS}"), f"{_PAGE}-missing", columns=104)
+    said = shots.cli(
+        _exec(f"reports={_REPORTS}"), f"{_PAGE}-missing", columns=104, status=2
+    )
     assert "needs bash on the machine's PATH" in " ".join(said.split()), said
 
 

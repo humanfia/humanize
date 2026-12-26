@@ -409,7 +409,7 @@ def test_the_flow_is_tested_with_a_stand_in_for_the_person(world: World) -> None
     shots.cli(["pytest", "-q", "tests/test_sign_off.py"], f"{_PAGE}-test", columns=72)
 
 
-def _exec(name: str) -> None:
+def _exec(name: str, status: int = 0) -> None:
     shots.cli(
         [
             "hmz",
@@ -424,13 +424,14 @@ def _exec(name: str) -> None:
         ],
         name,
         columns=100,
+        status=status,
     )
 
 
 def test_nobody_is_there_from_the_command_line(world: World) -> None:
     _own(world, _FLOW)
     world.says(_WORK)
-    _exec(f"{_PAGE}-exec-away")
+    _exec(f"{_PAGE}-exec-away", status=1)
 
 
 def test_a_flow_that_checks_first_ends_without_asking(world: World) -> None:

@@ -57,7 +57,7 @@ def test_the_commands(world: World) -> None:
 def test_a_second_daemon_is_refused(world: World) -> None:
     # Somebody talks to the first for as long: one nobody does ends by itself.
     with world.session():
-        shots.cli(["hmz", "ctl", "run"], f"{_PAGE}-already")
+        shots.cli(["hmz", "ctl", "run"], f"{_PAGE}-already", status=1)
 
 
 def _interrupts(after: float) -> threading.Thread:

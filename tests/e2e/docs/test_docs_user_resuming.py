@@ -224,5 +224,6 @@ def test_a_flow_that_cannot_be_resumed_is_refused(world: World) -> None:
             _TASK,
         ],
         f"{_PAGE}-refused",
+        status=2,
         columns=100,
     )

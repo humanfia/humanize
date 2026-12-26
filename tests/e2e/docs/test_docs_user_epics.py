@@ -346,7 +346,7 @@ async def test_an_epic_is_set_up_in_the_terminal(world: World) -> None:
 
 def test_an_epic_is_started_from_the_command_line(world: World) -> None:
     _staged(world)
-    shots.cli(_exec(), f"{_PAGE}-refused", columns=100)
+    shots.cli(_exec(), f"{_PAGE}-refused", columns=100, status=2)
     shots.cli(
         _exec("-p", "rounds=2", "-p", "budget.output_tokens=20000"),
         f"{_PAGE}-exec",

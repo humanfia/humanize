@@ -129,7 +129,7 @@ def test_the_flow_runs_by_its_name(world: World) -> None:
 
 def test_a_flow_written_wrong_is_refused_saying_why(world: World) -> None:
     _written(world, _WRONG)
-    shots.cli(_exec("@local/tidy:main"), f"{_PAGE}-wrong")
+    shots.cli(_exec("@local/tidy:main"), f"{_PAGE}-wrong", status=2)
 
 
 def test_the_app_offers_both_flows_and_asks_what_one_declares(world: World) -> None:

@@ -1926,14 +1926,19 @@ class _Ran:
 
 
 def _run(
-    argv: Sequence[str], cwd: Path | None, columns: int, rows: int, patience: float
+    argv: Sequence[str],
+    cwd: Path | None,
+    columns: int,
+    rows: int,
+    patience: float,
+    status: int,
 ) -> _Ran:
     """Runs a command in a terminal of its own, under the environment as it is staged.
 
     `hmz` is this checkout's, run by this Python, whatever `PATH` holds.
 
     Raises:
-      AssertionError: If it has not ended within `patience` seconds.
+      AssertionError: If it has not ended within `patience` seconds, or not with `status`.
     """
     run = [sys.executable, "-m", "hmz", *argv[1:]] if argv[0] == "hmz" else list(argv)
     ours, theirs = pty.openpty()
@@ -1975,7 +1980,10 @@ def _run(
             if running.poll() is None:
                 running.kill()
             os.close(ours)
-        return _Ran(said, columns, rows, running.wait())
+        ran = _Ran(said, columns, rows, running.wait())
+    wrote = b"".join(written for _, written in said).decode(errors="replace")
+    assert ran.status == status, f"{shlex.join(argv)} ended with {ran.status}:\n{wrote}"
+    return ran
 
 
 def _prompt(typed: str, columns: int, *, caret: bool = False) -> list[Text]:
@@ -2173,6 +2181,7 @@ def cli(
     columns: int = 88,
     title: str = "Terminal",
     patience: float = 120,
+    status: int = 0,
     most: int = STILL,
 ) -> str:
     """Runs a command in a real terminal and writes a still of what it printed.
@@ -2190,12 +2199,16 @@ def cli(
       columns: How wide the terminal is.
       title: What the terminal's window is titled.
       patience: How many seconds it may run.
+      status: What it is to end with: a picture of a refusal says which.
       most: The most bytes it may be.
 
     Returns:
       What the terminal showed as the command ended.
+
+    Raises:
+      AssertionError: If it ended with another, and shows something else than is meant.
     """
-    ran = _run(argv, cwd, columns, 200, patience)
+    ran = _run(argv, cwd, columns, 200, patience, status)
     screens = [lines for _, lines in ran.screens()]
     lines = _prompt(shlex.join(argv), columns) if typed else []
     shown = screens[-1] if screens else []
@@ -2463,6 +2476,7 @@ class Reel:
         hold: float = 3.0,
         frames: int = 12,
         patience: float = 120,
+        status: int = 0,
     ) -> str:
         """Runs a command in a real terminal and takes frames of it as it went.
 
@@ -2481,14 +2495,17 @@ class Reel:
           hold: How many seconds the last frame, with all it printed, is shown.
           frames: The most frames taken of it running: the screens between are left out.
           patience: How many seconds it may run.
+          status: What it is to end with: a picture of a refusal says which.
 
         Returns:
           What the terminal showed as the command ended.
+
+        Raises:
+          AssertionError: If it ended with another, and shows something else than is meant.
         """
         said = shlex.join(argv)
-        ran = _run(
-            argv, cwd, columns, rows - len(_prompt(said, columns)) * typed, patience
-        )
+        room = rows - len(_prompt(said, columns)) * typed
+        ran = _run(argv, cwd, columns, room, patience, status)
         steps: list[tuple[list[Text], float]] = []
         if typed:
             steps.append((_prompt("", columns, caret=True), 0.7))
