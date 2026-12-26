@@ -87,12 +87,12 @@ def settled(on: Side) -> None:
         text = record.read_text()
         for line in map(json.loads, text.splitlines()):
             if line["event"] == "opened" and line["where"] == own:
-                kept[line["session"]] = record.parent / "sessions/scripted"
+                kept[line["agent"]] = record.parent / "sessions/scripted"
         record.write_text(text.replace(json.dumps(own), '"sessions/scripted"'))
     for one in on.kept:
         told = one.get("told", {})
         if told.get("kept") == own:
-            told["kept"] = str(kept[told["session"]])
+            told["kept"] = str(kept[told["agent"]])
 
 
 def _failure(why: str) -> str:
@@ -225,15 +225,12 @@ def attached(on: Side) -> None:
     at = {"workspace": made["workspace"], "slot": made["slot"]}
     client.call("epic.attach", **at)
     client.until(listens)
-    client.call("chat.say", **at, text="")
+    client.call("hosts.stop", **at)
     client.until(ended)
 
     def folded() -> bool:
         return client.call("aichan.list")["conversations"][0]["state"] == "folded"
 
-    # Whoever is attached keeps its host.
-    client.close()
-    client = on.session()
     waits(on, folded)
     client.call("aichan.rename", id=made["id"], title=" Of\ta \n name ")
     client.call("aichan.list")
