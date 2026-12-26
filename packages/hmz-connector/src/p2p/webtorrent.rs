@@ -16,8 +16,8 @@ use crate::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
 pub const TRACKERS: &[&str] = &[
     "wss://tracker.openwebtorrent.com",
     "wss://tracker.webtorrent.dev",
-    "wss://tracker.btorrent.xyz",
-    "wss://tracker.files.fm:7073/announce",
+    "wss://tracker.novage.com.ua",
+    "wss://tracker.peerweb.site",
 ];
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);

@@ -19,12 +19,12 @@ pub const RELAYS: &[&str] = &[
     "wss://relay.damus.io",
     "wss://nos.lol",
     "wss://relay.primal.net",
-    "wss://relay.nostr.band",
     "wss://nostr.mom",
     "wss://relay.snort.social",
-    "wss://nostr.bitcoiner.social",
-    "wss://purplepag.es",
     "wss://offchain.pub",
+    "wss://relay.nostr.net",
+    "wss://relay.nos.social",
+    "wss://relay.coinos.io",
 ];
 
 pub const KIND: u64 = 29333;
