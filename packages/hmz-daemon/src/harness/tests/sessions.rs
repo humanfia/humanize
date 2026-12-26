@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+use std::os::unix::fs::symlink;
+
 use super::*;
 #[cfg(target_os = "linux")]
 use crate::coganchor::fake::{Does, FakeController};
@@ -758,9 +760,31 @@ async fn a_machine_that_traces_nothing_leaves_a_conversation_where_its_cli_has_i
 #[tokio::test]
 async fn a_copy_is_made_of_a_conversation_where_its_harness_keeps_it() {
     let bench = Bench::new();
-    let own = bench.at("own");
+    let (own, dots) = (bench.at("own"), bench.home.path().join("dots"));
     says_of_itself(&bench, "homely", json!({"sessions": [], "home_dir": own}));
-    for (harness, home) in [("homely", own), ("double", bench.at("sessions/double"))] {
+    // A home this user made a link of is where that leads. One in what the session works in, or
+    // in what its run keeps, an agent may have made: it stays a link, for the driver to refuse.
+    std::fs::create_dir_all(&dots).unwrap();
+    let dots = dots.canonicalize().unwrap();
+    symlink(&dots, bench.at("linked")).unwrap();
+    let linked = json!({"sessions": [], "home_dir": bench.at("linked")});
+    says_of_itself(&bench, "linked", linked);
+    let worked = bench.at("work/home");
+    symlink(&dots, &worked).unwrap();
+    says_of_itself(
+        &bench,
+        "worked",
+        json!({"sessions": [], "home_dir": worked}),
+    );
+    std::fs::create_dir_all(bench.at("sessions")).unwrap();
+    symlink(&dots, bench.at("sessions/double")).unwrap();
+    let double = bench.at("sessions/double");
+    for (harness, home, had_away) in [
+        ("homely", own.clone(), own),
+        ("linked", said(&dots), said(&dots)),
+        ("worked", worked, said(&dots)),
+        ("double", double.clone(), double),
+    ] {
         let agent = bench.agent(&format!("{harness}/m:high")).await;
         let had = agent.open(bench.opening()).await.unwrap();
         assert_eq!(bench.turn(&had, "echo a").await, text("a"));
@@ -789,7 +813,7 @@ async fn a_copy_is_made_of_a_conversation_where_its_harness_keeps_it() {
         let copies = all.iter().filter(|one| one["carry_on"]["id"] == json!(was));
         let copies: Vec<_> = copies.filter(|one| one.get("regain").is_none()).collect();
         assert_eq!(copies.len(), 1, "{harness}");
-        assert_eq!(copies[0]["carry_on"]["at"], json!(home), "{harness}");
+        assert_eq!(copies[0]["carry_on"]["at"], json!(had_away), "{harness}");
     }
 }
 
