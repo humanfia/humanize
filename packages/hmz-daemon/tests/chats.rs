@@ -265,6 +265,10 @@ fn req_daemon_037_a_chat_with_no_target_is_not_backed_up() {
     let said = home.client().call("chat.backup", json!({"chat": chat}));
     let why = "There is no backup target: add one in Settings.";
     assert_eq!(refused(&said), (409, why.to_owned()));
+    let to = json!({"chat": chat, "to": ["there", "nope", "there"]});
+    let none = "No backup target is named there, nope.";
+    let said = home.client().call("chat.backup", to);
+    assert_eq!(refused(&said), (400, none.to_owned()));
 }
 
 /// REQ-DAEMON-001: a record that cannot be read is said so, and is no chat that is not there.

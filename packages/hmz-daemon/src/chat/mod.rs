@@ -238,20 +238,37 @@ pub fn preferred(places: &Places) -> String {
     if flow { "flow" } else { "native" }.to_owned()
 }
 
+/// The names of the backup targets the settings hold.
+fn targets(held: &Value) -> Vec<&str> {
+    let targets = held["backup"]["targets"].as_array();
+    let there = targets.into_iter().flatten().filter(|one| {
+        let url = one["url"].as_str();
+        url.is_some_and(|url| !url.trim().is_empty())
+    });
+    there.filter_map(|one| one["name"].as_str()).collect()
+}
+
+/// Refuses names no backup target has.
+pub fn targeted(places: &Places, names: &[String]) -> Result<(), String> {
+    let held = read_settings_json(&places.settings_toml()).unwrap_or(Value::Null);
+    let there = targets(&held);
+    let mut missing: Vec<&str> = Vec::new();
+    for one in names.iter().map(String::as_str) {
+        if !there.contains(&one) && !missing.contains(&one) {
+            missing.push(one);
+        }
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(format!("no backup target is named {}", missing.join(", ")))
+}
+
 /// The git repositories a new chat is backed up to, by name: the defaults of the settings, each of
 /// a target there is.
 pub fn backed_up(places: &Places) -> Vec<String> {
     let held = read_settings_json(&places.settings_toml()).unwrap_or(Value::Null);
-    let targets = held["backup"]["targets"].as_array();
-    let targets = targets.into_iter().flatten();
-    let there: Vec<&str> = targets
-        .filter(|one| {
-            one["url"]
-                .as_str()
-                .is_some_and(|url| !url.trim().is_empty())
-        })
-        .filter_map(|one| one["name"].as_str())
-        .collect();
+    let there = targets(&held);
     let mut named = Vec::<String>::new();
     let defaults = held["backup"]["defaults"].as_array();
     for one in defaults.into_iter().flatten().filter_map(Value::as_str) {

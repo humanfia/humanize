@@ -230,6 +230,10 @@ pub async fn backup(ask: Ask) -> RpcResult {
         let why = "There is no backup target: add one in Settings.";
         return Err(RpcError::conflict(why));
     }
+    if ask.params.get("to").is_some_and(Value::is_array) {
+        let named = crate::chat::targeted(&ask.app.places, &to);
+        named.map_err(|why| RpcError::bad_request(reason(&why)))?;
+    }
     Err(RpcError::unfinished("chat.backup"))
 }
 

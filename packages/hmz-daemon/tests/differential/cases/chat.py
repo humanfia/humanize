@@ -74,7 +74,7 @@ def written(on: Side, name: str, task: str, *more: dict[str, Any]) -> None:
 FIRST, SECOND, THIRD = (f"20260102T03040{n}.000Z" for n in (5, 6, 7))
 
 
-@case()
+@case(due="the record store of epics, whose note leaves no lock behind")
 def kept(on: Side) -> None:
     client = on.start()
     where = str(on.project)
@@ -165,6 +165,7 @@ def adopted(on: Side) -> None:
     client = on.start()
     client.call("chat.harness.get", workspace=where, harness="claude", session=ident)
     named = {"workspace": where, "harness": "claude", "session": ident}
+    client.call("chat.harness.adopt", **{**named, "session": "x"})
     client.call("chat.harness.adopt", **named, agent="nope/x")
     client.call("chat.harness.adopt", **named, agent=AGENT)
     client.call("chat.harness.adopt", **named, agent=AGENT)
@@ -181,4 +182,3 @@ def harness(on: Side) -> None:
     client.call("chat.harness.get", workspace=where, harness="nope", session="x")
     client.call("chat.harness.get", workspace=where, harness="claude", session="x")
     client.call("chat.harness.adopt", workspace=where, harness="nope", session="x")
-    client.call("chat.harness.adopt", workspace=where, harness="claude", session="x")
