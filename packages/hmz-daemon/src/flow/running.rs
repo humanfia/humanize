@@ -245,6 +245,10 @@ impl Flowing {
                 self.records(params).await.map(|()| None)
             }
         };
+        // Of one whose journal could not be made too: it is there, and ends as any other.
+        if let Some(record) = epic.record.get() {
+            told.began(record.path());
+        }
         let at = match ready {
             Ok(at) => at,
             Err(why) => {
@@ -258,7 +262,6 @@ impl Flowing {
             }
         };
         let record = epic.record.get().expect("begun");
-        told.began(record.path());
         let ran = match (at, &epic.up().lacks) {
             (None, _) => Ok(Outcome::Stopped),
             (Some(_), Some(why)) => Err(why.clone()),

@@ -1,7 +1,7 @@
 //! An epic backed up as it runs.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 
@@ -10,7 +10,6 @@ use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Opened, Said, Watch};
 use crate::seam::reach::Clock;
 use crate::seam::run::{Outcome, Running, Told};
-use crate::session::lock;
 
 impl Backups {
     /// Drives a run to its end, as [`Running::run`] does, and backs it up meanwhile to those of
@@ -28,11 +27,10 @@ impl Backups {
             names,
             backups: self.clone(),
             clock: clock.clone(),
-            keeping: Mutex::default(),
+            keeping: OnceLock::new(),
         });
         let ran = run.run(following.clone()).await;
-        let keeping = lock(&following.keeping).take();
-        if let Some(keeping) = keeping {
+        if let Some(keeping) = following.keeping.get() {
             keeping.ended();
         }
         ran
@@ -45,8 +43,8 @@ struct Following {
     names: Vec<String>,
     backups: Arc<Backups>,
     clock: Arc<dyn Clock>,
-    /// From when its record is in place until it has ended.
-    keeping: Mutex<Option<Keeping>>,
+    /// From when its record is in place.
+    keeping: OnceLock<Keeping>,
 }
 
 #[async_trait]
@@ -59,7 +57,7 @@ impl Watch for Following {
     }
     fn closed(&self, session: &Arc<dyn AgentSession>) {
         self.told.closed(session);
-        if let Some(keeping) = &*lock(&self.keeping) {
+        if let Some(keeping) = self.keeping.get() {
             keeping.closed();
         }
     }
@@ -71,7 +69,7 @@ impl Watch for Following {
 impl Told for Following {
     fn began(&self, at: &Path) {
         let keeping = Keeping::new(&self.backups, at, &self.names, &self.clock);
-        *lock(&self.keeping) = Some(keeping);
+        let _ = self.keeping.set(keeping);
         self.told.began(at);
     }
     fn noticed(&self, text: &str) {

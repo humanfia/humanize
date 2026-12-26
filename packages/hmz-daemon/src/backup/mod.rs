@@ -9,6 +9,7 @@ mod targets;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -34,14 +35,27 @@ use git::Clone;
 pub struct Backups {
     places: Places,
     harnesses: Arc<dyn Harnesses>,
-    queued: Mutex<HashMap<String, Vec<Waiting>>>,
+    queued: Mutex<HashMap<String, Queue>>,
     done: Condvar,
+    /// Set once nobody waits any longer, which ends the git that is running.
+    left: Arc<AtomicBool>,
 }
 
+/// What one target is still to be given.
+#[derive(Default)]
+struct Queue {
+    going: Option<Waiting>,
+    waiting: Vec<Waiting>,
+}
+
+#[derive(Clone)]
 struct Waiting {
     epic: PathBuf,
     why: String,
 }
+
+/// How long a git told to end may take to.
+const ENDING: Duration = Duration::from_secs(2);
 
 /// The one a daemon keeps, of the epics backed up as it is asked.
 pub struct Kept(pub Arc<Backups>);
@@ -66,6 +80,7 @@ impl Backups {
             harnesses,
             queued: Mutex::default(),
             done: Condvar::new(),
+            left: Arc::default(),
         })
     }
 
@@ -107,8 +122,12 @@ impl Backups {
                 epic: epic.clone(),
                 why: why.to_owned(),
             };
-            let Some(waiting) = queued.get_mut(name) else {
-                queued.insert(name.clone(), vec![waits]);
+            let Some(queue) = queued.get_mut(name) else {
+                let queue = Queue {
+                    waiting: vec![waits],
+                    ..Queue::default()
+                };
+                queued.insert(name.clone(), queue);
                 let (this, target) = (self.clone(), name.clone());
                 let works = std::thread::Builder::new().name("hmz-backup".into());
                 if let Err(why) = works.spawn(move || this.works(&target)) {
@@ -118,9 +137,9 @@ impl Backups {
                 continue;
             };
             // One waiting carries whatever has happened since, said as the later reason.
-            match waiting.iter_mut().find(|one| one.epic == epic) {
+            match queue.waiting.iter_mut().find(|one| one.epic == epic) {
                 Some(one) => *one = waits,
-                None => waiting.push(waits),
+                None => queue.waiting.push(waits),
             }
         }
         drop(queued);
@@ -143,18 +162,38 @@ impl Backups {
         waited.is_ok_and(|(_, timed)| !timed.timed_out())
     }
 
+    /// Waits for every backup queued, for so long at most, and then for none: each left is said to
+    /// have failed, and its git is ended.
+    pub fn leaves(&self, most: Duration) {
+        if self.wait(most) {
+            return;
+        }
+        let mut left = Vec::new();
+        for (name, queue) in lock(&self.queued).iter_mut() {
+            let queue = std::mem::take(queue);
+            let all = queue.going.into_iter().chain(queue.waiting);
+            left.extend(all.map(|one| (name.clone(), one)));
+        }
+        self.left.store(true, Ordering::Relaxed);
+        for (name, one) in left {
+            let why = "its runner went before it was done";
+            went(&one.epic, &name, why, &one.why);
+        }
+        self.wait(ENDING);
+    }
+
     /// Works through one target's queue, and goes once it is empty.
     fn works(&self, name: &str) {
         loop {
             let next = {
                 let mut queued = lock(&self.queued);
-                let waiting = queued.get_mut(name).filter(|one| !one.is_empty());
-                let Some(waiting) = waiting else {
+                let queue = queued.get_mut(name).filter(|one| !one.waiting.is_empty());
+                let Some(queue) = queue else {
                     queued.remove(name);
                     self.done.notify_all();
                     return;
                 };
-                waiting.remove(0)
+                queue.going.insert(queue.waiting.remove(0)).clone()
             };
             let backs_up = || self.backs_up(name, &next);
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(backs_up));
@@ -163,7 +202,13 @@ impl Backups {
                 Ok(Err(why)) => strerror(&why),
                 Err(_) => "it failed unexpectedly".to_owned(),
             };
-            went(&next.epic, name, &error, &next.why);
+            // Said already where nobody waited for it.
+            let going = lock(&self.queued)
+                .get_mut(name)
+                .and_then(|one| one.going.take());
+            if going.is_some() {
+                went(&next.epic, name, &error, &next.why);
+            }
         }
     }
 
@@ -174,7 +219,7 @@ impl Backups {
         let target =
             target.ok_or_else(|| io::Error::other(format!("no backup target is named {name}")))?;
         let epic = &waiting.epic;
-        let clone = Clone::of(&self.places, &target)?;
+        let clone = Clone::until(&self.places, &target, &self.left)?;
         let into = stored::goes(epic);
         let message = format!("Back up epic {} ({})", name_of(epic), waiting.why);
         let with = Laying {

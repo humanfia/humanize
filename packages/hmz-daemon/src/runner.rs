@@ -46,7 +46,7 @@ const GRACE: Duration = Duration::from_secs(60);
 const RETOUCH: Duration = Duration::from_secs(3600);
 /// How long what it says last may take to go out.
 const LEAVING: Duration = Duration::from_secs(5);
-/// How long a backup still going is let finish, which nothing else waits on.
+/// How long a backup still going is let finish, which nothing else waits on, before it is given up.
 const BACKING: Duration = Duration::from_secs(15);
 
 /// What a process holding a run wrote while it did, kept beside the run's record.
@@ -265,7 +265,7 @@ async fn carries(
         peer.flush_then_close();
         let _ = tokio::time::timeout(LEAVING, peer.closed()).await;
     }
-    let _ = tokio::task::spawn_blocking(move || backups.wait(BACKING)).await;
+    let _ = tokio::task::spawn_blocking(move || backups.leaves(BACKING)).await;
     Ok(())
 }
 

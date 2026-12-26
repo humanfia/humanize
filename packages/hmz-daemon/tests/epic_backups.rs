@@ -118,9 +118,10 @@ impl Backed {
             self.at(&format!("{name}-go")),
         );
         let said = format!(
-            "#!/bin/sh\ntouch {}\nwhile [ ! -e {} ]; do sleep 0.05; done\n",
-            asked.display(),
-            go.display()
+            "#!/bin/sh\ntouch {asked}\n\
+             while [ -e {asked} ] && [ ! -e {go} ]; do sleep 0.05; done\n",
+            asked = asked.display(),
+            go = go.display()
         );
         std::fs::write(&hook, said).unwrap();
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -325,4 +326,53 @@ fn an_epic_stopped_while_a_backup_is_queued_is_backed_up() {
 #[test]
 fn an_epic_forced_while_a_backup_is_queued_is_backed_up() {
     ends_while_one_is_queued("epic.force");
+}
+
+/// Whether a git still works in the clone of a target.
+fn is_worked_in(on: &Backed, target: &str) -> bool {
+    let clone = format!("hmz/backup/{target}");
+    let home = on.home.env.tmp.path().to_string_lossy().into_owned();
+    let said = Command::new("ps").args(["-eo", "args"]).output().unwrap();
+    let said = String::from_utf8_lossy(&said.stdout).into_owned();
+    let mut said = said.lines().filter(|one| one.starts_with("git "));
+    said.any(|one| one.contains(&home) && one.contains(&clone))
+}
+
+/// REQ-DAEMON-037: a backup its runner cannot wait for any longer is said to have failed, as is
+/// the one behind it, and no git of it is left at work.
+#[test]
+fn a_backup_that_never_ends_is_said_to_have_failed() {
+    let mut on = Backed::new(&[("slow", "\"session\", \"end\"")]);
+    on.holds_up("slow");
+    let go = on.at("go");
+    let record = on.starts(&json!(["session", {"wait": go}]), &["slow"]);
+    waits("a push", 60, || on.at("slow-asked").exists().then_some(()));
+    on.goes("go");
+    assert_eq!(ended(&record)["how"], "done");
+    on.stops();
+    assert_eq!(
+        backed(&record),
+        [went("slow", "session", false), went("slow", "end", false)]
+    );
+    let said = lines(&record);
+    let mut said = said.iter().filter(|one| one["event"] == "backed");
+    assert!(said.all(|one| !one["error"].as_str().unwrap().is_empty()));
+    assert!(!is_worked_in(&on, "slow"), "its git is left at work");
+}
+
+/// REQ-DAEMON-026: a runner killed as it backs an epic up leaves no git at work in a clone that
+/// nobody holds any longer.
+#[test]
+fn a_runner_killed_leaves_no_git_at_work() {
+    let mut on = Backed::new(&[("slow", "\"session\"")]);
+    on.holds_up("slow");
+    let never = on.at("never");
+    on.starts(&json!(["session", {"wait": never}]), &["slow"]);
+    waits("a push", 60, || on.at("slow-asked").exists().then_some(()));
+    assert!(is_worked_in(&on, "slow"));
+    let pid = nix::unistd::Pid::from_raw(on.runner()["pid"].as_i64().unwrap() as i32);
+    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL).unwrap();
+    waits("its git to go", 30, || {
+        (!is_worked_in(&on, "slow")).then_some(())
+    });
 }
