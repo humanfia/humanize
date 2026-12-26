@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use serde_json::Value;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::lifecycle::logs;
@@ -38,6 +38,7 @@ use hosted::ANSWERING;
 pub use attempts::{Handing, checked};
 pub use following::{Conversations, Left, Records, Settling};
 pub use hosted::{CLOSED, Hosted};
+use starting::Owed;
 pub use starting::{holding, recorded, running};
 pub use subscription::Subscription;
 
@@ -67,10 +68,10 @@ struct State {
     attempts: HashMap<Key, (Arc<Subscription>, bool)>,
     /// Every runner whose record could be neither removed nor emptied, by that and what it says of
     /// it: killed and settled already, though it reads as neither.
-    settled: HashSet<(PathBuf, Option<i64>, u64)>,
-    /// What dead runners left that is still to be settled, by workspace, and how often each was
-    /// tried again: one task sees to those of each.
-    unsettled: HashMap<String, Vec<(Left, u32)>>,
+    settled: HashSet<(PathBuf, Option<i64>, String)>,
+    /// What dead runners left that is still to be settled, by workspace: one task sees to those
+    /// of each, and is told of another that joins them.
+    unsettled: HashMap<String, (Vec<Owed>, Arc<Notify>)>,
     ever: bool,
     /// Whether this daemon is going, and leaves every runner to the next one.
     releasing: bool,

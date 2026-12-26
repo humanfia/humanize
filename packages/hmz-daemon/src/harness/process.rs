@@ -61,6 +61,17 @@ fn read<T: DeserializeOwned>(params: Map<String, Value>) -> Result<T, Fault> {
     read.map_err(|why| ErrorKind::InvalidParams.fault(why.to_string()))
 }
 
+/// As [`read`], for what goes into the log where it does not fit: that says where, and nothing of
+/// what is there, which may be a person's own words or an agent's.
+fn fitting<T: DeserializeOwned>(params: Map<String, Value>) -> Result<T, Fault> {
+    let params = Value::Object(params);
+    T::deserialize(&params).map_err(|_| {
+        let again = serde_json::from_str::<T>(&params.to_string());
+        let column = again.err().map_or(0, |why| why.column());
+        ErrorKind::InvalidParams.fault(format!("it does not fit its shape at column {column}"))
+    })
+}
+
 impl Owning {
     fn route(&self, params: &Map<String, Value>) -> Result<Arc<dyn Route>, Fault> {
         let id = params.get("session_id").and_then(Value::as_str);
@@ -115,8 +126,8 @@ impl Owning {
             let route = self.route(&call.params)?;
             let params = std::mem::take(&mut call.params);
             match call.method.as_str() {
-                method::TURN_EVENT => route.said(read(params)?),
-                method::TURN_USAGE => route.charged(read(params)?),
+                method::TURN_EVENT => route.said(fitting(params)?),
+                method::TURN_USAGE => route.charged(fitting(params)?),
                 _ => return Err(ErrorKind::MethodNotFound.fault("There is no such notification.")),
             }
             Ok(())
@@ -377,4 +388,24 @@ impl Asked {
 fn broken(of: &str, why: &dyn std::fmt::Display) -> Failure {
     let why = format!("The driver's {of} is not as its contract states: {why}.");
     Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a driver tells is a person's own words and an agent's: where it does not fit, what
+    /// is wrong with it is said by its place, and none of it.
+    #[test]
+    fn what_does_not_fit_is_not_said() {
+        let said = json!({"session_id": "s", "seq": "the secret prompt"});
+        let Value::Object(said) = said else {
+            unreachable!()
+        };
+        let Err(why) = fitting::<Charge>(said) else {
+            panic!("it fits");
+        };
+        let why = why.to_string();
+        assert!(!why.contains("secret") && why.contains("column"), "{why}");
+    }
 }

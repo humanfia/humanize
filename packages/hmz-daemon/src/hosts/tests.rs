@@ -89,6 +89,13 @@ fn left(state: &str, status: Value) -> Value {
     })
 }
 
+/// What each record of a runner in a directory says.
+fn kept(hosts: &Path) -> Vec<Value> {
+    let records = fs::read_dir(hosts).unwrap().flatten().map(|one| one.path());
+    let records = records.filter(|one| one.extension().is_some_and(|kind| kind == "json"));
+    records.map(|one| recorded(&one)).collect()
+}
+
 /// Keeps what it is asked to settle, `held` being what must have gone by then.
 #[derive(Default)]
 struct Settled {
@@ -96,8 +103,10 @@ struct Settled {
     /// How many more times it fails.
     fails: Mutex<usize>,
     held: Mutex<Option<std::process::Child>>,
-    /// The record there must still be as it is first asked.
-    record: Mutex<Option<PathBuf>>,
+    /// Whether what it fails for lasts.
+    lasts: Mutex<bool>,
+    /// Where there must still be a record of the runner as it is first asked.
+    records: Mutex<Option<PathBuf>>,
     /// How often it was asked, how many times at once now, and at most.
     asked: Mutex<(usize, usize, usize)>,
 }
@@ -105,8 +114,16 @@ struct Settled {
 #[async_trait]
 impl Settling for Settled {
     async fn settles(&self, left: &Left) -> anyhow::Result<()> {
-        if let Some(record) = lock(&self.record).take() {
-            assert!(record.exists(), "its record went before it was settled");
+        if let Some(records) = lock(&self.records).take() {
+            let pids: Vec<_> = kept(&records)
+                .iter()
+                .map(|one| one["pid"].as_u64())
+                .collect();
+            assert_eq!(
+                pids,
+                [left.pid.map(u64::from)],
+                "no record says what is settled"
+            );
         }
         {
             let mut asked = lock(&self.asked);
@@ -117,7 +134,10 @@ impl Settling for Settled {
         lock(&self.asked).1 -= 1;
         if *lock(&self.fails) > 0 {
             *lock(&self.fails) -= 1;
-            anyhow::bail!("not now");
+            if *lock(&self.lasts) {
+                return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
+            }
+            return Err(std::io::Error::from_raw_os_error(libc::EIO).into());
         }
         let held = lock(&self.held).take();
         if let Some(mut held) = held {
@@ -147,10 +167,12 @@ async fn req_daemon_026_what_a_runner_left_is_settled() {
     let mut said = left("running", Value::Null);
     said["pid"] = json!(999_999_999);
     let (record, _) = daemon.record("", &said);
-    *lock(&settled.record) = Some(record.clone());
+    let records = record.parent().unwrap().to_owned();
+    *lock(&settled.records) = Some(records.clone());
     assert!(hosts.settles(&record).await.unwrap());
     assert!(!record.exists());
-    assert_eq!(*lock(&settled.record), None);
+    assert_eq!(*lock(&settled.records), None);
+    assert!(kept(&records).is_empty());
     let theirs = Left {
         workspace: "/work".to_owned(),
         slot: String::new(),
@@ -298,18 +320,20 @@ async fn req_daemon_026_a_record_nobody_can_change_is_settled_once() {
     assert_eq!(lock(&settled.all).len(), 1);
 }
 
-/// REQ-DAEMON-026: what can never be settled is not tried for ever, nor by one task for each
-/// runner that died in the workspace.
+/// REQ-DAEMON-026: what can never be read is not tried for ever, nor by one task for each runner
+/// that died in the workspace; its record stays for a later daemon.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_026_settling_is_given_up() {
+async fn req_daemon_026_what_lasts_is_not_tried_for_ever() {
     const HOUR: Duration = Duration::from_secs(3600);
     let daemon = Daemon::new();
+    let hosts = daemon.app.places.machine.join("hosts");
     let settled = Arc::new(Settled::default());
     daemon.hosts().settled_by(settled.clone());
-    *lock(&settled.fails) = usize::MAX;
+    (*lock(&settled.fails), *lock(&settled.lasts)) = (usize::MAX, true);
     let dies = async || {
         let (record, _) = daemon.record("", &left("running", Value::Null));
         assert!(daemon.hosts().settles(&record).await.unwrap());
+        assert!(!record.exists());
     };
     for _ in 0..3 {
         dies().await;
@@ -320,12 +344,76 @@ async fn req_daemon_026_settling_is_given_up() {
     assert_eq!(most, 1, "tried by more than one at once");
     tokio::time::sleep(HOUR).await;
     assert_eq!(lock(&settled.asked).0, often, "it goes on for ever");
+    assert_eq!(kept(&hosts).len(), 3);
+}
 
-    // Which is said of those alone: another that dies there is tried again as they were.
+/// REQ-DAEMON-026: what fails for a while, as on a full disk, is tried until it is settled,
+/// however long that is; each runner that died is tried again at its own times.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_026_what_passes_is_waited_out() {
+    let daemon = Daemon::new();
+    let hosts = daemon.app.places.machine.join("hosts");
+    let settled = Arc::new(Settled::default());
+    daemon.hosts().settled_by(settled.clone());
+    *lock(&settled.fails) = usize::MAX;
+    let dies = async || {
+        let (record, _) = daemon.record("", &left("running", Value::Null));
+        assert!(daemon.hosts().settles(&record).await.unwrap());
+    };
     dies().await;
-    *lock(&settled.fails) = 1;
-    tokio::time::sleep(HOUR).await;
-    assert_eq!(lock(&settled.all).len(), 1);
+    tokio::time::sleep(Duration::from_secs(24 * 3600)).await;
+    assert_eq!(kept(&hosts).len(), 1);
+    // Another dies there, and is not kept waiting for the turn of the first.
+    dies().await;
+    *lock(&settled.fails) = 0;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!lock(&settled.all).is_empty());
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(lock(&settled.all).len(), 2);
+    assert!(kept(&hosts).is_empty());
+}
+
+/// REQ-DAEMON-026: the next daemon settles what this one could not, whoever has the slot by then,
+/// and kills nobody for it: the group was killed.
+#[tokio::test]
+async fn req_daemon_026_the_next_daemon_settles_and_kills_nobody() {
+    let daemon = Daemon::new();
+    let hosts = daemon.app.places.machine.join("hosts");
+    let settled = Arc::new(Settled::default());
+    daemon.hosts().settled_by(settled.clone());
+    *lock(&settled.fails) = usize::MAX;
+    let (pid, mut first) = leaderless();
+    let mut said = left("ended", json!(3));
+    said["pid"] = json!(pid);
+    let (record, _) = daemon.record("", &said);
+    assert!(daemon.hosts().settles(&record).await.unwrap());
+    daemon.hosts().release_all();
+    let (record, lock_of) = daemon.record("", &left("running", Value::Null));
+    runs(&lock_of);
+    // Another in that group, which the first, dead and not reaped, still keeps.
+    let mut other = std::process::Command::new("sleep")
+        .arg("600")
+        .process_group(pid as i32)
+        .spawn()
+        .unwrap();
+
+    let next = DaemonApp::new(daemon.app.places.clone());
+    let took = Arc::new(Settled::default());
+    next.hosts.settled_by(took.clone());
+    let coming = next.clone();
+    tokio::spawn(async move { coming.hosts.adopted().await });
+    waits(|| !lock(&took.all).is_empty()).await;
+    waits(|| kept(&hosts).len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let spared = other.try_wait().unwrap().is_none();
+    let _ = other.kill();
+    other.wait().unwrap();
+    assert!(!first.wait().unwrap().success());
+    assert!(spared, "its group was killed again");
+    let all = std::mem::take(&mut *lock(&took.all));
+    let all: Vec<_> = all.iter().map(|one| (one.pid, one.status)).collect();
+    assert_eq!(all, [(Some(pid), Some(3))]);
+    assert!(record.exists(), "the one that has the slot is let be");
 }
 
 /// A process group whose leader has ended, and the one program left in it.

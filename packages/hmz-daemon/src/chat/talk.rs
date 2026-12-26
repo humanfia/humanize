@@ -140,18 +140,15 @@ impl Chat {
     }
 
     /// Writes what the chat is set to now, where it goes on.
-    fn sets(&self, state: &State, said: Map<String, Value>) {
+    fn sets(&self, state: &State, said: Map<String, Value>) -> std::io::Result<()> {
         // Not once it has ended, whose record says so last.
         if state.ended || said.is_empty() {
-            return;
+            return Ok(());
         }
-        let written = match (&state.record, &self.spec.resume) {
+        match (&state.record, &self.spec.resume) {
             (Some(record), _) => record.write("set", said),
             (None, Some(at)) => note(at, "set", said),
-            (None, None) => return,
-        };
-        if let Err(why) = written {
-            logs(format_args!("a chat's record cannot be written: {why}"));
+            (None, None) => Ok(()),
         }
     }
 
@@ -423,7 +420,12 @@ impl Chatting for Chat {
             said.insert("prefer".into(), json!(prefer));
             state.prefer = Some(prefer);
         }
-        self.sets(&state, said);
+        let written = self.sets(&state, said);
+        // Before anything is logged: what reads this process's log asks for this chat's state.
+        drop(state);
+        if let Err(why) = written {
+            logs(format_args!("a chat's record cannot be written: {why}"));
+        }
         Ok(())
     }
 

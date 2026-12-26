@@ -66,6 +66,12 @@ impl Home {
         said.filter_map(|one| one["pid"].as_i64()).collect()
     }
 
+    /// The hosts the daemon holds.
+    fn held(&self) -> Vec<Value> {
+        let said = self.client().does("hosts.list", json!({}));
+        said["held"].as_array().unwrap().clone()
+    }
+
     /// An epic a runner has going, its record as that runner writes it. It goes for as long as
     /// what is given back is held.
     fn epic(&self, pid: i64) -> Arc<dyn Record> {
@@ -233,7 +239,7 @@ fn req_daemon_026_what_cannot_be_settled_is_tried_again() {
     may(&record, 0o400);
     kills(pid);
     waits("the other's end", || home.how(&free) == "failed");
-    waits("its record's removal", || home.recorded().is_empty());
+    waits("its host's going", || home.held().is_empty());
     let next = opens();
     assert_ne!(next, pid);
     assert_eq!(home.how(&stuck), "");
@@ -247,7 +253,7 @@ fn req_daemon_026_what_cannot_be_settled_is_tried_again() {
         assert_eq!(log, DIED);
     }
     // The one that has the slot by now is let be.
-    assert_eq!(home.recorded(), [next]);
+    waits("its record's removal", || home.recorded() == [next]);
     assert_eq!(opens(), next);
 }
 
@@ -269,29 +275,61 @@ fn req_daemon_026_a_log_that_cannot_be_written_keeps_nobody_out() {
     let stuck = home.epic(pid).path().to_owned();
     may(&stuck.join(epic::JOURNAL), 0o400);
     kills(pid);
-    waits("its record's removal", || home.recorded().is_empty());
+    waits("its host's going", || home.held().is_empty());
     assert_ne!(opens(), pid);
 }
 
-/// REQ-DAEMON-026: an epic that could not be ended for as long as its daemon ran is not the next
-/// one's to end, which has no word of its runner: it stays as one that was killed where it stood.
+/// REQ-DAEMON-015: a runner that cannot hold its slot says why to whoever started it, though its
+/// log cannot be written.
+#[cfg(target_os = "linux")]
 #[test]
-fn req_daemon_026_what_was_never_settled_is_unfinished() {
+fn req_daemon_015_a_runner_says_why_it_goes_with_no_log() {
+    let home = Home::new();
+    let said = home.client().does("hosts.open", home.at(""));
+    let full = std::fs::OpenOptions::new().write(true).open("/dev/full");
+    // The descriptor it tells is one of its own, above the three every program has.
+    let mut runner = std::process::Command::new("sh");
+    let set = home.env.cmd();
+    runner.envs(set.get_envs().filter_map(|(name, to)| Some((name, to?))));
+    runner.args(["-c", r#"exec "$0" "$@" 3>&1"#, common::daemon_bin()]);
+    runner.args(["runner", "--slot", "", "--ready-fd", "3", "--workspace"]);
+    let ran = runner.arg(home.workspace()).stderr(full.unwrap()).output();
+    let ran = ran.unwrap();
+    let why = String::from_utf8(ran.stdout).unwrap();
+    let held = format!(" is held by pid {}\n", said["pid"]);
+    assert!(why.ends_with(&held), "{why:?}");
+    assert_eq!(ran.status.code(), Some(1));
+}
+
+/// REQ-DAEMON-026: an epic that could not be ended for as long as its daemon ran is ended by the
+/// next, once, though another runner has the slot by then.
+#[test]
+fn req_daemon_026_the_next_daemon_settles_what_this_one_could_not() {
     let mut home = Home::new();
-    let pid = home.client().does("hosts.open", home.at(""))["pid"]
-        .as_i64()
-        .unwrap();
+    let mut client = home.client();
+    let mut opens = || {
+        let said = client.does("hosts.open", home.at(""));
+        said["pid"].as_i64().unwrap()
+    };
+    let pid = opens();
     let stuck = home.epic(pid).path().to_owned();
     let record = stuck.join(epic::JOURNAL);
     may(&record, 0o400);
     kills(pid);
-    waits("its record's removal", || home.recorded().is_empty());
+    waits("its host's going", || home.held().is_empty());
+    let next = opens();
+    drop(client);
     home.daemon.take();
     may(&record, 0o600);
+    assert_eq!(home.how(&stuck), "");
 
-    home.daemon = Some(home.env.spawn_foreground());
-    home.client().does("hosts.open", home.at(""));
-    let had = epic::read(&home.places(), &stuck).unwrap().unwrap();
-    assert_eq!(epic::liveness(&stuck), Liveness::Stopped);
-    assert_eq!(epic::ending(&had, false), epic::UNFINISHED);
+    for _ in 0..2 {
+        home.daemon = Some(home.env.spawn_foreground());
+        waits("its settling", || home.recorded() == [next]);
+        assert_eq!(home.how(&stuck), "failed");
+        assert_eq!(ends(&record), 1);
+        let log = std::fs::read_to_string(stuck.join("host.log")).unwrap();
+        assert_eq!(log, DIED);
+        home.daemon.take();
+    }
 }
