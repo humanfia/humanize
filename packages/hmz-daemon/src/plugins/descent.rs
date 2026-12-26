@@ -193,3 +193,47 @@ pub fn kills_all(leader: i32) {
     }
     std::thread::spawn(move || kills_found(found));
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::process::{Child, Command};
+
+    use super::{Process, asked, listed};
+
+    /// Every way there is to ask says the same of a process, and nothing of one that has ended.
+    #[test]
+    fn a_process_is_said_alike_however_it_is_asked_of() {
+        let starts = |program: &str| -> Child {
+            let mut one = Command::new(program);
+            one.arg("60").env("SAID_OF_IT", "a word of its own");
+            one.spawn().unwrap()
+        };
+        let mut one = starts("sleep");
+        let pid = i32::try_from(one.id()).unwrap();
+        let ways = [listed::processes, asked::processes];
+        let of = |all: Vec<Process>| all.into_iter().find(|one| one.pid == pid);
+        // SAFETY: plain system calls.
+        let (parent, group) = unsafe { (libc::getpid(), libc::getpgid(0)) };
+        for way in ways {
+            assert_eq!(of(way()), Some(Process { pid, parent, group }));
+        }
+        let began = std::time::Instant::now();
+        // It is this program still until it has become the other one.
+        let said = b"SAID_OF_IT=a word of its own";
+        for way in [listed::environ, asked::environ] {
+            while !way(pid).windows(said.len()).any(|one| one == said) {
+                assert!(began.elapsed().as_secs() < 30, "it says its own");
+                std::thread::yield_now();
+            }
+        }
+        one.kill().unwrap();
+        // Until it is waited for, a process that has ended is there still.
+        for way in ways {
+            while of(way()).is_some() {
+                assert!(began.elapsed().as_secs() < 30, "it has ended");
+                std::thread::yield_now();
+            }
+        }
+        one.wait().unwrap();
+    }
+}
