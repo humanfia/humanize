@@ -165,7 +165,7 @@ impl Book {
         if made.says() {
             book.held.push(made);
         }
-        book.stands()?;
+        book.stands(&name)?;
         book.comes_round(&name, true)?;
         Ok(book)
     }
@@ -238,11 +238,13 @@ impl Book {
         }
     }
 
-    /// Refuses nous that name one another round, and virtual ones nobody wrote down.
-    fn stands(&self) -> Result<(), String> {
+    /// Refuses nous that name one another round, and virtual ones nobody wrote down. One whose
+    /// driver is away may be named by what was written before, and not by the nous now `set`.
+    fn stands(&self, set: &str) -> Result<(), String> {
         for one in &self.held {
             for name in one.names() {
-                if !name.contains('/') && !self.is_written(name) {
+                let left = one.name != set && self.is_away(name);
+                if !name.contains('/') && self.get(name).is_none() && !left {
                     let one = &one.name;
                     return Err(format!("{one} names {name}, which is no nous written down"));
                 }
@@ -256,8 +258,11 @@ impl Book {
     /// Refuses a nous that comes round to one on its way, by an entry that is `away` too or not.
     fn comes_round(&self, name: &str, away: bool) -> Result<(), String> {
         let onward = |name: &str| {
-            let away = self.away.iter().find(|one| away && one.name == name);
-            if let Some(one) = away {
+            // As `ruled` has it: what is written against the nous itself, or without its effort.
+            let of = |name: &str| self.away.iter().find(|one| away && one.name == name);
+            let bare = bare(name).filter(|_| self.get(name).is_none());
+            let bare = bare.filter(|bare| self.get(bare).is_none());
+            if let Some(one) = of(name).or_else(|| of(&bare?)) {
                 return one.names().into_iter().collect();
             }
             let one = self.ruled(name);

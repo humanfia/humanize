@@ -9,7 +9,7 @@ use hmz_wire::pyjson::quoted;
 use super::answers::FAULTS;
 use super::book::Book;
 use super::graph::Graph;
-use super::names::{Parts, bare, parts, reads, spec};
+use super::names::{bare, parts, reads, spec};
 use super::walk::DEEPEST;
 use crate::accounts::known::Known;
 use crate::accounts::profile::{SWARM, takes};
@@ -217,18 +217,19 @@ impl Reaching<'_> {
     }
 }
 
-/// Every harness a turn at any of `roots`, or at any nous of the book, may come to.
+/// Every harness a turn at any of `roots` may come to.
 pub fn harnesses(book: &Book, known: &Known, roots: &[&str]) -> BTreeSet<String> {
-    let written = book.iter().flat_map(|one| {
-        let names = one.names().into_iter().map(str::to_owned);
-        names.chain([one.name.clone()]).collect::<Vec<_>>()
-    });
-    let roots = roots.iter().filter_map(|root| reads(known, root));
-    let concrete = written.chain(roots).filter(|name| name.contains('/'));
-    concrete
-        .map(|name| {
-            let Parts { harness, .. } = parts(&name);
-            harness.to_owned()
-        })
-        .collect()
+    let mut left: Vec<String> = roots.iter().filter_map(|root| reads(known, root)).collect();
+    let (mut been, mut found) = (HashSet::new(), BTreeSet::new());
+    while let Some(name) = left.pop() {
+        if !been.insert(name.clone()) {
+            continue;
+        }
+        if name.contains('/') {
+            found.insert(parts(&name).harness.to_owned());
+        }
+        let one = book.ruled(&name);
+        left.extend(one.names().into_iter().map(str::to_owned));
+    }
+    found
 }

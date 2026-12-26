@@ -19,9 +19,10 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::chat::Chat;
 use crate::envs::Environments;
 use crate::epic::Making;
-use crate::harness::{Harnesses, Means};
+use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
+use crate::nous::reading::driven;
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
@@ -153,7 +154,7 @@ async fn carries(
         started: started.clone(),
         run: None,
     };
-    let harnesses = Harnesses::new(places.clone(), owner, Means::default());
+    let harnesses = Harnesses::new(places.clone(), owner, driven(places.clone()));
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),

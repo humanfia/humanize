@@ -141,8 +141,10 @@ async fn a_reading_prices_what_it_balances_by_cost() {
 #[tokio::test]
 async fn a_reading_asks_only_the_drivers_it_needs() {
     let home = Home::new("[nous.v]\ngraph = \"two/n\"\n");
-    let reading = home.reads(&["uno@work/m:high"], None).await;
-    assert!(home.was_asked("one") && home.was_asked("two") && !home.was_asked("three"));
+    home.reads(&["uno@work/m:high"], None).await;
+    assert!(home.was_asked("one") && !home.was_asked("two"));
+    let reading = home.reads(&["v", "uno@work/m:high"], None).await;
+    assert!(home.was_asked("two") && !home.was_asked("three"));
     let routes = reach::Nous::routes(&reading, "uno@work/m:high").unwrap();
     let shown = |one: &reach::Route| {
         let one = [&one.harness, &one.provider, &one.model, &one.effort];

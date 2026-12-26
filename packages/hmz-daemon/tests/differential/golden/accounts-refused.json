@@ -311,7 +311,7 @@
    },
    "result": {
     "argv": [
-     "<python>/.venv/bin/python",
+     "<python>",
      "-Pm",
      "hmz.coganchor.launch",
      "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/a/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/a/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/a/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/a/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
@@ -391,7 +391,7 @@
   },
   "data/hmz/providers/claude/a/provider.json": {
    "mode": "0o600",
-   "text": "{\n  \"cli\": \"claude\",\n  \"name\": \"a\",\n  \"way\": \"login\",\n  \"env\": {},\n  \"args\": [],\n  \"made\": \"<time 1>\"\n}\n"
+   "text": "{\n  \"cli\": \"claude\",\n  \"name\": \"a\",\n  \"way\": \"login\",\n  \"env\": {},\n  \"args\": [],\n  \"made\": \"<time>\"\n}\n"
   }
  },
  "told": []
