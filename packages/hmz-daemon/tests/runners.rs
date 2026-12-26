@@ -1465,8 +1465,8 @@ fn req_daemon_034_every_other_host_is_asked_before_a_rewind() {
         "hold" => Some(json!({ "working": *says.lock().unwrap() })),
         _ => idles(played, method, params),
     });
-    let said = hello(&rewound.home, "exec:01", json!({}));
-    let runner = Played::dials(&rewound.home, "runner", said, answers).unwrap();
+    let said = hello(&rewound.home.env, "exec:01", json!({}));
+    let runner = Played::dials(&rewound.home.env, "runner", said, answers).unwrap();
     assert_eq!(rewound.asks()["result"], json!({}));
     let held = runner.was_asked("hold").unwrap();
     assert_eq!(
@@ -1486,8 +1486,9 @@ fn req_daemon_034_every_other_host_is_asked_before_a_rewind() {
     runner.hangs_up();
 
     // One that does not answer.
-    let said = hello(&rewound.home, "exec:02", json!({}));
-    let runner = Played::dials(&rewound.home, "runner", said, Box::new(|_, _, _| None)).unwrap();
+    let said = hello(&rewound.home.env, "exec:02", json!({}));
+    let runner =
+        Played::dials(&rewound.home.env, "runner", said, Box::new(|_, _, _| None)).unwrap();
     let why = format!(
         "The host of {workspace} (pid {pid}) does not answer, so whether a turn of its is open \
          here is not known, and nothing is rewound."
@@ -1519,7 +1520,7 @@ fn req_daemon_034_an_earlier_host_counts_while_it_runs_something() {
         };
         let client = json!({"protocol": PROTOCOL, "client": {"name": "old", "kind": "runner"}});
         let slot = format!("exec:0{n}");
-        let own = hello(&rewound.home, &slot, json!({"version": "0.0.1"}));
+        let own = hello(&rewound.home.env, &slot, json!({"version": "0.0.1"}));
         for (id, method, params) in [(1, "session.hello", client), (2, "runners.hello", own)] {
             says(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
             let mut line = String::new();
