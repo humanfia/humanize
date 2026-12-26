@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 
 use super::doubles::{Envs, Installed, Kept, Opened, Opens};
+use super::ending::until;
 pub use super::wire::{Said, Wire};
 use crate::flow::{Epics, Workers};
 use crate::places::Places;
@@ -266,7 +267,14 @@ impl Bench {
         ran.expect("the epic ended")
     }
 
-    /// Has the clock move on by a while, once what waits on it does.
+    /// Waits until somebody waits on the clock for just so long, which a clock moved on before
+    /// that would leave waiting.
+    pub async fn is_waited(&self, seconds: u64) {
+        let lasting = Duration::from_secs(seconds);
+        until("the clock is waited on", || self.clock.is_waited(lasting)).await;
+    }
+
+    /// Has the clock move on by a while.
     pub async fn passes(&self, seconds: u64) {
         tokio::time::sleep(Duration::from_millis(100)).await;
         self.clock.passes(Duration::from_secs(seconds));

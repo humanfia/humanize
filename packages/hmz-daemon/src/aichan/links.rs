@@ -249,3 +249,30 @@ impl Keeps for Links {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::server::strangers::{Strangers, is_answered};
+
+    /// A connection of another user to a scoped link is closed, and its greeting not answered,
+    /// where one of this user's is.
+    #[tokio::test]
+    async fn another_user_is_not_answered_on_a_scoped_link() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        places.ensure_dirs().unwrap();
+        let app = DaemonApp::new(places.clone());
+        let links = app.part::<Links>();
+        links.serves(&app);
+        let one = json!({"slot": "ai:one", "scope": "daemon", "preset": "read-only"});
+        links.listens(one.as_object().unwrap()).unwrap();
+        let at = at(&places, "ai:one");
+        let others = Strangers::all();
+        assert!(!is_answered(&at).await);
+        drop(others);
+        assert!(is_answered(&at).await);
+    }
+}

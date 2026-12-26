@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use hmz_wire::env::Owner;
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::Ask;
 use super::workspace::{self, aside};
@@ -13,6 +14,7 @@ use crate::coganchor::CogAnchorClient;
 use crate::envs::Environments;
 use crate::flow_names::given::{parse_envs, place};
 use crate::flow_names::known::{HERE, Here as Known};
+use crate::going::Going;
 use crate::hosts::recorded;
 use crate::places::Places;
 use crate::rpc::{RpcError, RpcResult};
@@ -134,7 +136,10 @@ async fn listed_there(ask: &Ask, env: &str, at: &str) -> Result<Option<Value>, R
         }
         _ => RpcError::not_found(why.message),
     };
-    let looks = tokio::spawn(looks(ask.app.places.clone(), spec));
+    // The daemon stops once the call is over: it is given up then, and its driver ended.
+    let stopping = ask.app.part::<Going>().stopping();
+    let places = ask.app.places.clone();
+    let looks = tokio::spawn(async move { looks(places, spec, &stopping).await });
     let looked = looks
         .await
         .map_err(|why| RpcError::not_found(why.to_string()))?;
@@ -157,7 +162,11 @@ async fn listed_there(ask: &Ask, env: &str, at: &str) -> Result<Option<Value>, R
 
 /// The workdir of an environment opened for nothing else, and what is in it. In a task of its own, so
 /// that the environment and its driver's process are ended whoever asked is gone.
-async fn looks(places: Places, spec: String) -> Result<(String, Vec<Entry>), Failure> {
+async fn looks(
+    places: Places,
+    spec: String,
+    stopping: &CancellationToken,
+) -> Result<(String, Vec<Entry>), Failure> {
     let started = &recorded(&places.daemon_json())["started"];
     let owner = Owner {
         pid: std::process::id().into(),
@@ -166,7 +175,7 @@ async fn looks(places: Places, spec: String) -> Result<(String, Vec<Entry>), Fai
     };
     let controller = Arc::new(CogAnchorClient::new(places.clone()));
     let envs = Environments::new(places, owner, Some(controller));
-    let found = envs.listed(&spec).await;
+    let found = envs.listed(&spec, stopping).await;
     envs.close().await;
     found
 }

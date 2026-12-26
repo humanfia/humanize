@@ -446,6 +446,7 @@ async fn no_worker_is_left_of_a_run_that_was_dropped() {
     until("it started", || bench.launch.flow.at.join("cb").exists()).await;
     ran.abort();
     assert!(ran.await.unwrap_err().is_cancelled());
+    bench.is_waited(20).await;
     bench.passes(19).await;
     assert!(bench.is_up());
     bench.passes(2).await;
@@ -495,6 +496,7 @@ async fn no_worker_is_left_of_a_run_that_was_dropped() {
         bench.envs.log().contains(&gone)
     })
     .await;
+    bench.is_waited(20).await;
     bench.passes(19).await;
     assert!(bench.is_up());
     bench.passes(2).await;

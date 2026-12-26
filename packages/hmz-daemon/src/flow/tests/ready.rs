@@ -88,6 +88,7 @@ async fn a_worker_that_is_kept_ends_with_its_process() {
     let ready = asks_one_that_stays(&mut bench).await;
     let workers = bench.workers.clone();
     let ends = tokio::spawn(async move { workers.end().await });
+    bench.is_waited(20).await;
     bench.passes(19).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(bench.is_up() && !ends.is_finished());
@@ -119,6 +120,7 @@ async fn an_epic_that_is_stopped_waits_for_no_worker_it_never_used() {
     let ran = tokio::time::timeout(Duration::from_secs(10), ran).await;
     assert_eq!(ran.expect("it ends").unwrap(), Outcome::Stopped);
     assert!(bench.is_up() && bench.workers.gone().is_none());
+    bench.is_waited(20).await;
     bench.passes(21).await;
     gone(&bench).await;
 }
