@@ -7,6 +7,8 @@ import re
 import signal
 from typing import TYPE_CHECKING, Any
 
+import macos
+
 from . import case
 from .chat import AGENT, talker, works
 from .epic import attached, rests
@@ -130,7 +132,8 @@ def the_other_way_round(first: int, why: str) -> dict[str, tuple[str, str]]:
 @case(
     drives=True,
     differs=the_other_way_round(
-        13,
+        # On a Mac there is no notice before it of what Landlock cannot do.
+        12 if macos.HERE else 13,
         "REQ-DAEMON-030: what became of a line is recorded once, so not before an agent has it: "
         "one that no agent was given is first in the queue again",
     ),
@@ -181,7 +184,15 @@ def steered(on: Side) -> None:
     client.call("epic.say", sub=sub, text="too late")
 
 
-@case(drives=True)
+@case(
+    drives=True,
+    differs={
+        r"/files/data/hmz/epics/<root>-project/<stamp 1>/host\.log/mode": (
+            "it is its owner's alone, as docs/reference/files.md has it",
+            "0o600",
+        )
+    },
+)
 def host_killed(on: Side) -> None:
     """The process a run is in killed as a turn of it is open, and the run picked up."""
     given = ready(on, "one", "hold", "two")

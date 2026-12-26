@@ -250,6 +250,52 @@ mod tests {
         }
     }
 
+    /// One that goes on at full load whatever it is told, as an old git may amid a fetch, is killed
+    /// a second later with what it started.
+    #[test]
+    fn one_that_heeds_nothing_is_killed_with_what_it_started() {
+        let root = tempfile::tempdir().unwrap();
+        let at = root.path().join("pids");
+        let goes_on = "while :; do :; done";
+        let does = format!(
+            "trap '' TERM; sh -c '{goes_on}' & echo $! $$ >'{0}.new'; mv '{0}.new' '{0}'; {goes_on}",
+            at.display()
+        );
+        let call = CancellationToken::new();
+        let gives_up = call.clone();
+        let both = spawn(move || {
+            let until = Instant::now() + Duration::from_secs(20);
+            let said = loop {
+                if let Ok(said) = std::fs::read_to_string(&at) {
+                    break said;
+                }
+                assert!(Instant::now() < until, "it did not start");
+                sleep(Duration::from_millis(5));
+            };
+            gives_up.cancel();
+            let pids = said.split_whitespace().map(|one| one.parse().unwrap());
+            (Instant::now(), pids.collect::<Vec<i32>>())
+        });
+        let ran = during(call, || {
+            let mut command = Command::new("/bin/sh");
+            run(command.args(["-c", &does]), Duration::from_secs(60))
+        });
+        let ended = Instant::now();
+        assert_eq!(ran.err().unwrap().to_string(), GIVEN_UP);
+        let (since, both) = both.join().unwrap();
+        let took = ended.saturating_duration_since(since);
+        assert!(
+            took >= ENDING / 2 && took < Duration::from_secs(20),
+            "{took:?}"
+        );
+        assert_eq!(both.len(), 2);
+        let until = Instant::now() + Duration::from_secs(20);
+        while both.iter().any(|one| is_running(*one)) {
+            assert!(Instant::now() < until, "{both:?} go on");
+            sleep(Duration::from_millis(5));
+        }
+    }
+
     /// One that will not end as it is told to is ended all the same.
     #[test]
     fn one_whose_call_is_given_up_is_ended() {
