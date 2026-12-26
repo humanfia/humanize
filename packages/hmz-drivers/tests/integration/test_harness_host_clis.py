@@ -468,3 +468,30 @@ out({"session": session, "answer": said.strip(), "tokens": 3})
         steer = {"session_id": "s1", "turn_id": "s1-t2", "text": "x"}
         assert owner.refused("turn.steer", **steer).kind == "UnsupportedOperation"
         assert held.said("echo-cli") == ["one", "two"]
+
+
+@pytest.mark.parametrize("harness", ["dsh", "litellm"])
+def test_a_request_its_model_refuses_is_told_of_by_the_answer_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str
+) -> None:
+    """REQ-HRNDRV-020: its engine shows the failure as an event too, which is no kind of one."""
+    work = homed(tmp_path, monkeypatch)
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh"))
+    monkeypatch.setenv("DSH_AGENTS_HOME", str(tmp_path / "agents"))
+    model = "openai/stand-in" if harness == "litellm" else "deepseek-stand-in"
+    effort = "" if harness == "litellm" else "high"
+    for endpoint in doubles_agents.serving():
+        monkeypatch.setenv("OPENAI_BASE_URL", endpoint.url)
+        monkeypatch.setenv("OPENAI_API_BASE", endpoint.url)
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-stand-in")
+        monkeypatch.setenv("DEEPSEEK_BASE_URL", endpoint.url)
+        monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-stand-in")
+        with Owner(BUILTIN / harness) as owner:
+            asked = agent(harness=harness, model=model, effort=effort)
+            talk = Talk(owner, work, agent=asked)
+            why = talk.start(prompt="unfinished").refused()
+            assert "it could not finish" in why.message
+            # All of them are held to the document as they come.
+            assert "failed" not in {kind for kind, _ in owner.events("s1-t1")}
+            assert talk.turn(prompt="hello")["text"] == "hello"
+            assert ("text", "hello") in owner.events("s1-t2")
