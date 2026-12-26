@@ -631,14 +631,69 @@ def test_a_job_given_up_in_its_queue_is_cancelled(
     until(lambda: jobs() == [], 10)
 
 
+#: Goes before the `container` of :func:`doubles.fakes`, whose containers it keeps as files:
+#: `list` says those that run. While a test holds it, `run --detach` makes none.
+MAC = """#!{python}
+import json, os, pathlib, sys, time
+kept = pathlib.Path(os.environ["FAKE_KEPT"])
+args = sys.argv[1:]
+if args[0] == "list":
+    print(json.dumps([json.loads(one.read_text()) for one in kept.glob("*.json")]))
+    sys.exit(0)
+if args[0] == "delete":
+    (kept / (args[-1].removeprefix("cid-") + ".json")).unlink(missing_ok=True)
+if args[:2] == ["run", "--detach"]:
+    pathlib.Path(os.environ["FAKE_HELD"] + ".seen").touch()
+    while os.path.exists(os.environ["FAKE_HELD"]):
+        time.sleep(0.01)
+    given = list(zip(args, args[1:]))
+    name = dict(given)["--name"]
+    labels = dict(said.split("=", 1) for flag, said in given if flag == "--label")
+    resources = {{"cpus": 2, "memoryInBytes": 1 << 30}}
+    said = {{"configuration": {{"id": name, "labels": labels, "resources": resources}}}}
+    (kept / (name + ".new")).write_text(json.dumps(said))
+    (kept / (name + ".new")).rename(kept / (name + ".json"))
+os.execv({real!r}, ["container", *args])
+"""
+
+
+class Mac:
+    """Apple's container system on a Mac of four CPUs, and the containers it runs."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.fakes = doubles.fakes(tmp_path, monkeypatch)
+        self.hold = tmp_path / "held"
+        self.kept = tmp_path / "mac"
+        first = tmp_path / "mac-bin"
+        for one in (self.kept, first):
+            one.mkdir()
+        (first / "container").write_text(
+            MAC.format(python=sys.executable, real=str(self.fakes.bin / "container"))
+        )
+        (first / "container").chmod(0o755)
+        monkeypatch.setenv("PATH", f"{first}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setenv("FAKE_KEPT", str(self.kept))
+        monkeypatch.setenv("FAKE_HELD", str(self.hold))
+        says = {"status": "running", "host": {"cpus": 4}, "server": {"version": "1.0"}}
+        self.fakes.answer("system status", json.dumps(says))
+
+    def names(self) -> list[str]:
+        return sorted(one.stem for one in self.kept.glob("*.json"))
+
+    def labels(self, name: str) -> dict[str, str]:
+        said = json.loads((self.kept / f"{name}.json").read_text())
+        return said["configuration"]["labels"]
+
+
+@pytest.fixture
+def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
+    return Mac(tmp_path, monkeypatch)
+
+
 def test_an_apple_container_is_its_owners_and_goes_with_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, starts: Starts, living: int
+    tmp_path: Path, mac: Mac, starts: Starts, living: int
 ) -> None:
-    """REQ-ENVDRV-014, REQ-ENVDRV-016, REQ-ENVDRV-020."""
-    fakes = doubles.fakes(tmp_path, monkeypatch)
-    status = {"status": "running", "host": {"cpus": 4}, "server": {"version": "1.0"}}
-    fakes.answer("system status", json.dumps(status))
-    fakes.answer("list", "[]")
+    """REQ-ENVDRV-010, REQ-ENVDRV-014, REQ-ENVDRV-020."""
     machine = {"name": "m"}
     with starts("apple-container", pid=living) as owner:
         assert owner.call("env.check", config=machine)["message"] == "1.0"
@@ -647,19 +702,53 @@ def test_an_apple_container_is_its_owners_and_goes_with_it(
             config=machine,
             request=request(workdir=_work(tmp_path), cpu_count=2),
         )
-        assert box["target"].startswith("apple-container://humanize-m-box-")
-        (ran,) = [one for one in fakes.calls("container") if "--detach" in one]
-        assert f"humanize.pid={living}" in ran
-        # Held against another run while it asks what is left: one after the other.
+        (name,) = mac.names()
+        assert box["target"] == f"apple-container://{name}"
+        assert name.startswith("humanize-m-box-")
+        assert mac.labels(name)["humanize.pid"] == str(living)
+        # No container of Apple's has a GPU, whatever is left.
         short = owner.refused(
             "env.open",
             config=machine,
             request=request("two", workdir=_work(tmp_path), gpu_count=1),
         )
         assert short.kind == "ResourceUnmet"
-        assert not [one for one in fakes.calls("container") if one[0] == "delete"]
-    (deleted,) = [one for one in fakes.calls("container") if one[0] == "delete"]
-    assert deleted[-1] == f"cid-{box['handle']}"
+        assert mac.names() == [name]
+    assert mac.names() == []
+
+
+def test_runs_on_one_mac_wait_for_each_other_and_count_what_is_held(
+    tmp_path: Path, mac: Mac, starts: Starts, living: int
+) -> None:
+    """REQ-ENVDRV-016, REQ-ENVDRV-010."""
+    machine = {"name": "m", "max_containers": 1}
+    first, second = (starts("apple-container", pid=pid) for pid in (living, None))
+    second.call("driver.info")
+    mac.hold.touch()
+    opening = first.asks(
+        "env.open", config=machine, request=request("a", workdir=_work(tmp_path))
+    )
+    until(lambda: Path(f"{mac.hold}.seen").exists())
+    waiting = second.asks(
+        "env.open", config=machine, request=request("b", workdir=_work(tmp_path))
+    )
+    # The first is not marked yet, so what is left is not to be read yet either.
+    assert not waiting.answered.wait(0.5)
+    mac.hold.unlink()
+
+    assert opening.answer()["target"].startswith("apple-container://humanize-m-box-")
+    refused = waiting.refusal()
+    assert (refused.code, refused.kind) == (409, "ResourceUnmet")
+    (name,) = mac.names()
+    assert name in refused.message
+    assert str(living) in refused.message
+
+    first.ended()
+    assert mac.names() == []
+    again = request("b", workdir=_work(tmp_path))
+    assert second.call("env.open", config=machine, request=again)["handle"] != name
+    second.ended()
+    assert mac.names() == []
 
 
 def test_processes_of_one_machine_wait_for_each_other(
