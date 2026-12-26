@@ -231,7 +231,7 @@ impl Talk {
     /// what is lost with it, if it is for that.
     async fn stands(&self, route: &Route, ask: &Ask) -> Result<At, Option<Lost>> {
         let who = &self.who;
-        let plan = who.plan(route).ok_or(None)?;
+        let plan = who.plan(route).await.ok_or(None)?;
         let asked = ask.effort.as_deref();
         let effort = match asked {
             Some(asked) => Some(who.rung(&plan, Some(asked)).await),

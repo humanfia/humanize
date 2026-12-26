@@ -106,8 +106,7 @@ fn asked(program: &Path) -> Result<Python, String> {
         return Err("not an absolute path".to_owned());
     }
     let mut child = Command::new(program)
-        .args(["-Pc", ASKS])
-        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .args(["-BPc", ASKS])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
