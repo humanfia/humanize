@@ -71,7 +71,7 @@ async fn an_answer_the_flow_refuses_leaves_the_question_open() {
             wire.call("outworlder.status", status.clone()).await?["away"],
             false
         );
-        let shown = json!([{"type": "text", "text": "look"}]);
+        let shown = json!([{"type": "text", "kind": "text", "text": "look"}, {"type": "own"}]);
         let show = json!({"outworlder": user, "session": session, "context": shown});
         wire.call("outworlder.show", show.clone()).await?;
         ask("last", json!({})).await?;
@@ -120,5 +120,7 @@ async fn an_answer_the_flow_refuses_leaves_the_question_open() {
         [[json!({"path": ["size"], "message": "not a number"})]]
     );
     assert_eq!(lock(&person.faces)[0].html, "<p>");
-    assert_eq!(lock(&person.shown).len(), 1);
+    // A block is told of by its kind, which the worker says as its type too.
+    let told = [json!([{"kind": "text", "text": "look"}, {"type": "own"}])];
+    assert_eq!(*lock(&person.shown), told);
 }
