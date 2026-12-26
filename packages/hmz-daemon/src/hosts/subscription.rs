@@ -156,7 +156,12 @@ impl Subscription {
         if state.open {
             self.sends(&mut state, message);
         } else {
+            state.gone = message["type"] == "gone";
             state.held.push(message);
+            if state.gone {
+                self.lets_go(state);
+            }
+            return;
         }
         self.settles(state);
     }
