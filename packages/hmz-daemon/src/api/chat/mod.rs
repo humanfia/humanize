@@ -17,6 +17,7 @@ use crate::chat;
 use crate::hosts::Hosted;
 use crate::rpc::{RpcError, RpcResult};
 use crate::session::lock;
+use crate::store::settings::read_settings_json;
 
 /// How long a host a chat ends on is waited for to let go of it.
 const ENDING: Duration = Duration::from_secs(20);
@@ -109,6 +110,11 @@ async fn start(ask: Ask) -> RpcResult {
     }
     let slot = workspace::slot(Some(given), true)?;
     let checked = chat::checked(&ask.app.places, Path::new(&workspace), &ask.but(&["ai"]))?;
+    if ask.flag("remember") {
+        // What cannot be remembered is said before anything is started.
+        let settings = ask.app.places.settings_toml();
+        workspace::aside(move || read_settings_json(&settings)).await??;
+    }
     let resumed = checked.resume.as_ref().and_then(|one| one.file_name());
     let resumed = resumed.map(|one| one.to_string_lossy().into_owned());
     let Some(resumed) = resumed else {

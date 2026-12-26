@@ -51,8 +51,14 @@ impl Chat {
         }
         for (name, to) in &lines {
             let moved = self.turn(session, &format!("/{name} {to}"), true).await;
-            if std::mem::take(&mut lock(&self.state).interrupted) {
-                return true;
+            {
+                let mut state = lock(&self.state);
+                // Also of one whose conversation is lost: what it is had in next is for the turn
+                // after it, which is yet to be there to stop.
+                (state.turning, state.between) = (None, true);
+                if std::mem::take(&mut state.interrupted) {
+                    return true;
+                }
             }
             if moved.is_err() {
                 return false;

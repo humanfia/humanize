@@ -184,6 +184,44 @@ async fn a_line_too_long_closes_its_connection_and_a_blob_carries_what_no_line_d
     ran.await.unwrap();
 }
 
+/// REQ-FLOW-017: a call is given up once, whoever gives it up again: what a flow does to end
+/// would be given up too.
+#[tokio::test]
+async fn a_call_is_given_up_once() {
+    let talk = crate::flow::talk::Talk::new();
+    let speaker = crate::flow::talk::Speaker::default();
+    let takes = async |id: &str| {
+        let line = json!({
+            "jsonrpc": "2.0", "id": id, "method": "worker.take",
+            "params": {"protocol": "1", "wait": 0},
+        });
+        let said = talk
+            .answer(line.to_string().as_bytes(), &speaker, &Nobody)
+            .await;
+        serde_json::from_slice::<Value>(&said.unwrap()).unwrap()["result"]["calls"].clone()
+    };
+    let waiting = talk.starts(hmz_wire::flow::WorkerCall::FlowDescribe(
+        hmz_wire::flow::FlowDescribeParams {
+            at: "/flow".into(),
+            entry: "FLOW".into(),
+        },
+    ));
+    let id = waiting.id.clone();
+    assert_eq!(takes("1").await[0]["id"], json!(id));
+    talk.cancels(&id);
+    let told = takes("2").await;
+    assert_eq!(told[0]["method"], "rpc.cancel");
+    assert_eq!(told[0]["params"], json!({"id": id}));
+    talk.cancels(&id);
+    // Whoever waited for it goes, as one that is not waited for any more has it.
+    tokio::select! {
+        biased;
+        _ = talk.waits(waiting) => panic!("it is not answered"),
+        () = std::future::ready(()) => {}
+    }
+    assert_eq!(takes("3").await, json!([]));
+}
+
 /// REQ-FLOW-016: `stop` waits for whatever was handed out.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_is_told_to_stop_once_it_answered_all_it_was_handed() {
