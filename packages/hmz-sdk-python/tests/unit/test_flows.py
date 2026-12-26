@@ -166,14 +166,15 @@ def test_no_workspace_is_the_current_directory(
     assert one.calls == [("flows.list", {"workspace": str(Path.cwd())})]
 
 
+@pytest.mark.parametrize("resumable", [True, False])
 def test_what_a_flow_declares_is_the_daemons_answer(
-    daemon: Callable[[dict[str, Any]], _Daemon], tmp_path: Path
+    daemon: Callable[[dict[str, Any]], _Daemon], tmp_path: Path, resumable: bool
 ) -> None:
     declared: dict[str, Any] = {
         "name": "goal",
         "ref": "goal:goal",
         "description": "The task as a goal.",
-        "resumable": True,
+        "resumable": resumable,
         "resumes": False,
         "agents": [
             {
@@ -195,7 +196,7 @@ def test_what_a_flow_declares_is_the_daemons_answer(
     flows = Flows(tmp_path)
 
     assert [role.name for role in flows.declared("goal").agents] == ["worker"]
-    assert flows.resumes("goal") is True
+    assert flows.resumes("goal") is resumable
     assert one.calls[0] == ("flows.get", {"name": "goal", "workspace": str(tmp_path)})
 
 

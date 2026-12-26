@@ -1435,7 +1435,7 @@ async fn sockets_that_may_be_a_living_runners_stay() {
     let (record, _lock) = daemon.record("", &left("ended", json!(0)));
     let said = whose(&record);
     let machine = &daemon.app.places.machine;
-    let [socket, longer, others] = ["0a1f", "0a1f0", "0A1F"]
+    let [socket, longer, others] = ["0a1f", "0a1f0", "0B1F"]
         .map(|own| machine.join(format!("flow-{said}{own}.sock")))
         .map(|at| {
             drop(std::os::unix::net::UnixListener::bind(&at).unwrap());

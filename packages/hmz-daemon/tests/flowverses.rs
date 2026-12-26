@@ -768,6 +768,99 @@ fn req_daemon_045_the_fetch_of_a_start_is_waited_for_by_nobody() {
     assert_eq!(lists(&mut client, "edited"), [""; 0]);
 }
 
+/// REQ-DAEMON-045 (A flow has a newer version): a flowverse whose fetch was cut short, once git had
+/// written what was fetched and not yet that it stands there, was edited by nobody: the next daemon
+/// fetches it.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_daemon_045_a_fetch_cut_short_is_no_edit() {
+    let home = Waiting::new("--hard");
+    std::fs::write(&home.goes, "").unwrap();
+    let git = home.env.tmp.path().join("bin/git");
+    let waits = std::fs::read_to_string(&git).unwrap();
+    // As git itself goes about it: the files and its index first, and then where it stands.
+    let writes = "PATH=${PATH#*:} git -C \"$at\" read-tree -m -u HEAD FETCH_HEAD; for i in";
+    let half = waits.replacen("for i in", writes, 1);
+    let half = half.replacen("case", "at=${*#*-C }; at=${at%% reset*}\ncase", 1);
+    let mut daemon = home.starts();
+    let url = json!({ "url": home.url, "name": "theirs" });
+    home.client().does("flowverses.add", url);
+    daemon.kill();
+
+    std::fs::write(&git, half).unwrap();
+    std::fs::remove_file(&home.goes).unwrap();
+    let _ = std::fs::remove_file(&home.asked);
+    let repository = home.env.tmp.path().join("repository");
+    flow(&repository.join("x"), "x");
+    commit(&repository);
+    let mut daemon = home.starts();
+    until("nothing is fetched", || home.asked.exists());
+    daemon.kill();
+
+    std::fs::write(&git, waits).unwrap();
+    std::fs::write(&home.goes, "").unwrap();
+    flow(&repository.join("y"), "y");
+    commit(&repository);
+    let _daemon = home.starts();
+    until("what was cut short is not fetched", || {
+        lists(&mut home.client(), "theirs") == ["x", "y"]
+    });
+}
+
+/// REQ-DAEMON-045 (A flowverse somebody edited): what somebody writes or commits into one while the
+/// daemon that starts fetches it is as they left it, and that is logged. So it is where git cannot
+/// tell whether anybody did.
+#[test]
+fn req_daemon_045_what_is_written_during_the_fetch_of_a_start_stays() {
+    for how in ["edited", "committed", "not to be told"] {
+        let home = Waiting::new("fetch");
+        std::fs::write(&home.goes, "").unwrap();
+        let mut daemon = home.starts();
+        let url = json!({ "url": home.url, "name": "theirs" });
+        home.client().does("flowverses.add", url);
+        daemon.kill();
+
+        std::fs::remove_file(&home.goes).unwrap();
+        let _ = std::fs::remove_file(&home.asked);
+        put(
+            &home.env.tmp.path().join("repository/hmz.toml"),
+            &format!("{VERSE}# theirs\n"),
+        );
+        commit(&home.env.tmp.path().join("repository"));
+        let fails = home.env.tmp.path().join("fails");
+        let git = home.env.tmp.path().join("bin/git");
+        let waits = std::fs::read_to_string(&git).unwrap();
+        let status = format!(
+            "[ -e {} ] && case \"$*\" in *status*) exit 1 ;; esac\ncase",
+            fails.display()
+        );
+        std::fs::write(&git, waits.replacen("case", &status, 1)).unwrap();
+        let log = home.env.tmp.path().join("log");
+        let mut command = home.env.cmd();
+        command.env("PATH", &home.path);
+        let to = std::fs::File::create(&log).unwrap();
+        let _daemon = home.env.spawn_logging(command, to.into());
+        until("nothing is fetched", || home.asked.exists());
+        let at = manifest(&home.env.data.join("hmz/flowverses/theirs"));
+        let mine = format!("{VERSE}# mine\n");
+        std::fs::write(&at, &mine).unwrap();
+        match how {
+            "committed" => commit(at.parent().unwrap()),
+            "not to be told" => std::fs::write(&fails, "").unwrap(),
+            _ => {}
+        }
+        let branch = at.with_file_name(".git/refs/heads/main");
+        let stands = std::fs::read_to_string(&branch).unwrap();
+        std::fs::write(&home.goes, "").unwrap();
+        until(&format!("{how}: nothing is said of it"), || {
+            let said = std::fs::read_to_string(&log).unwrap();
+            said.contains("theirs is not fetched")
+        });
+        assert_eq!(std::fs::read_to_string(&at).unwrap(), mine, "{how}");
+        assert_eq!(std::fs::read_to_string(&branch).unwrap(), stands, "{how}");
+    }
+}
+
 /// REQ-DAEMON-045: a daemon that is killed as it fetches leaves no git that goes on in a clone, where
 /// the one started after it fetches the same.
 #[cfg(target_os = "linux")]

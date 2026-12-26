@@ -181,7 +181,15 @@ def steered(on: Side) -> None:
     client.call("epic.say", sub=sub, text="too late")
 
 
-@case(drives=True)
+@case(
+    drives=True,
+    differs={
+        r"/files/data/hmz/epics/<root>-project/<stamp 1>/host\.log/mode": (
+            "it is its owner's alone, as docs/reference/files.md has it",
+            "0o600",
+        )
+    },
+)
 def host_killed(on: Side) -> None:
     """The process a run is in killed as a turn of it is open, and the run picked up."""
     given = ready(on, "one", "hold", "two")

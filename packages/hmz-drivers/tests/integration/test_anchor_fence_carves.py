@@ -29,6 +29,7 @@ from hmz.coganchor.fence import (
     enforceable,
 )
 from hmz.drivers._internal.places import cache
+from tests.support.homes import ON_CI
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,6 +37,17 @@ if TYPE_CHECKING:
 
 #: Auto can prefer a mask over Landlock when a store lies under a requested write.
 BACKENDS = ["auto", BWRAP, LANDLOCK] if sys.platform == "linux" else ["auto"]
+
+
+def _redirects(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skips a test on a machine that cannot redirect credentials, which no Linux of CI is."""
+    from hmz.coganchor.providers import redirect
+
+    # Asked anew: another test of this process may have asked where nothing can be supervised.
+    monkeypatch.setattr(redirect, "_SUPERVISES", [])
+    if not redirect.supervises():
+        unable = pytest.fail if ON_CI and sys.platform == "linux" else pytest.skip
+        unable("this machine cannot redirect credentials")
 
 
 @pytest.fixture(autouse=True)
@@ -223,15 +235,13 @@ def test_a_fenced_cli_reads_its_sign_in_and_sessions_but_no_other_accounts_or_ru
 ) -> None:
     from hmz.coganchor import fence as fencing
     from hmz.coganchor import launch, providers
-    from hmz.coganchor.providers import redirect
     from hmz.drivers._internal.places import config, data, machine, state
     from hmz.drivers.harnessdriving.fencing import fenced
     from hmz.flows import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
     from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 
-    if not redirect.supervises():
-        pytest.skip("this machine cannot redirect credentials")
+    _redirects(monkeypatch)
     monkeypatch.setattr(fencing, "chosen", lambda: backend)
     home = tmp_path / "home"
     home.mkdir()
@@ -613,14 +623,12 @@ def test_a_staged_credential_is_read_by_its_own_agent_alone(
     from pathlib import Path
 
     from hmz.coganchor import fence as fencing
-    from hmz.coganchor.providers import redirect
     from hmz.drivers.harnessdriving.fencing import fenced
     from hmz.flows import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
     from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 
-    if not redirect.supervises():
-        pytest.skip("this machine cannot redirect credentials")
+    _redirects(monkeypatch)
     monkeypatch.setattr(fencing, "chosen", lambda: backend)
     home, account = _signed_in(tmp_path, monkeypatch)
     work = tmp_path / "work"
@@ -670,15 +678,13 @@ def test_a_credential_staged_for_a_turn_in_no_wall_is_kept_where_no_fence_reache
     from pathlib import Path
 
     from hmz.coganchor import fence as fencing
-    from hmz.coganchor.providers import redirect
     from hmz.drivers._internal.places import machine
     from hmz.drivers.harnessdriving.fencing import fenced
     from hmz.flows import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
     from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 
-    if not redirect.supervises():
-        pytest.skip("this machine cannot redirect credentials")
+    _redirects(monkeypatch)
     monkeypatch.setattr(fencing, "chosen", lambda: backend)
     home, account = _signed_in(tmp_path, monkeypatch)
     work = tmp_path / "work"
@@ -734,14 +740,12 @@ def test_a_fence_naming_no_directory_for_copies_keeps_them_in_its_scratch(
 
     from hmz.coganchor import fence as fencing
     from hmz.coganchor.agents.config import Unfenced
-    from hmz.coganchor.providers import redirect
     from hmz.drivers.harnessdriving.fencing import fenced
     from hmz.flows import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
     from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 
-    if not redirect.supervises():
-        pytest.skip("this machine cannot redirect credentials")
+    _redirects(monkeypatch)
     monkeypatch.setattr(fencing, "chosen", lambda: backend)
     if not runtime:
         # The machine directory then in the temporary directory the fence writes, which a wall

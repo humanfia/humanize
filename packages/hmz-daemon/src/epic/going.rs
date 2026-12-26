@@ -7,7 +7,7 @@
 //! read as ended.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
@@ -18,6 +18,7 @@ use super::lineage::first;
 use super::listing::every_record;
 use super::reading::{Event, is, record};
 use super::{HELD, HOST_LOG, event, journal};
+use crate::lifecycle::adds;
 use crate::places::Places;
 
 /// Whether a run goes, as its lock says it.
@@ -263,12 +264,8 @@ pub fn settles(
                 continue;
             }
         };
-        let log = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(one.join(HOST_LOG));
         let said = format!("the runner running this died{how}\n");
-        let _ = log.and_then(|mut log| log.write_all(said.as_bytes()));
+        adds(&one.join(HOST_LOG), said.as_bytes());
     }
     failed.map_or(Ok(()), Err)
 }

@@ -13,6 +13,8 @@ from hmz.flows import (
     AgentCollection,
     AntigravityAgent,
     AppleContainerEnv,
+    AskUserHookAgentMixin,
+    BashEnvMixin,
     ClaudeCodeAgent,
     CodexAgent,
     CPUEnvMixin,
@@ -29,6 +31,8 @@ from hmz.flows import (
     FilesEnvMixin,
     FlowDefinitionError,
     FlowParams,
+    ForkAgentMixin,
+    ForkInPlaceAgentMixin,
     GitEnvMixin,
     GoalCommandAgentMixin,
     GPUEnvMixin,
@@ -36,6 +40,7 @@ from hmz.flows import (
     GrokBuildAgent,
     HarnessKind,
     ImageEnvMixin,
+    InteractiveAgentMixin,
     KimiCodeAgent,
     LiteLLMAgent,
     LocalEnv,
@@ -55,6 +60,7 @@ from hmz.flows import (
     SlurmEnv,
     SlurmEnvPool,
     SshEnv,
+    SteeringAgentMixin,
 )
 from hmz.flows._internal.roles import (
     AgentRole,
@@ -134,6 +140,34 @@ def test_agent_roles_read_each_key() -> None:
     )
     assert plain.type.declared is Agent
     assert sure.required is True
+
+
+class Talker(Agent, InteractiveAgentMixin, ForkAgentMixin): ...
+
+
+class Talking(AgentCollection):
+    one: Talker
+    plain: Agent
+
+
+class Shelled(Env, BashEnvMixin): ...
+
+
+class Shells(EnvCollection):
+    one: Shelled
+
+
+def test_a_role_has_what_its_mixins_are_made_of() -> None:
+    one, plain = roles_of(Talking)
+    assert one.type.capabilities == {
+        SteeringAgentMixin,
+        AskUserHookAgentMixin,
+        ForkAgentMixin,
+        ForkInPlaceAgentMixin,
+    }
+    assert plain.type.capabilities == frozenset()
+    (shelled,) = envs_of(Shells)
+    assert shelled.type.capabilities == {BashEnvMixin, ShellEnvMixin}
 
 
 def test_roles_declared_inside_a_function_resolve_against_its_locals() -> None:
@@ -328,6 +362,14 @@ class WithLiteLLMClis(AgentCollection):
     one: LiteLLMShelving
 
 
+class LiteLLMOfBoth(LiteLLMAgent):
+    tools = (TOOL, CLI)
+
+
+class WithLiteLLMOfBoth(AgentCollection):
+    one: LiteLLMOfBoth
+
+
 class OutworlderShelving(Outworlder):
     tools = (CLI,)
 
@@ -378,6 +420,10 @@ class WithOlderClis(AgentCollection):
         (WithToolNamedTwiceAcrossModes, "tools names one tool twice"),
         (
             WithLiteLLMClis,
+            "cli-mode tools, which need an agent with a shell, and litellm is a model",
+        ),
+        (
+            WithLiteLLMOfBoth,
             "cli-mode tools, which need an agent with a shell, and litellm is a model",
         ),
         (WithOutworlderClis, "an Outworlder is handed no tools"),

@@ -41,7 +41,7 @@ fn follows(messages: &[Value]) -> Following {
 fn a_run_is_told_as_its_records_say_it() {
     let mut begins = event(1, "A", "begins", 110.0);
     begins["text"] = json!("do it\n\nand this too");
-    let mut thinks = event(1, "A", "thinking", 111.0);
+    let mut thinks = event(1, "A", "reasoning", 111.0);
     thinks["text"] = json!("a secret");
     let kinds = json!({"input": 90, "output": 30});
     let following = follows(&[
