@@ -9,10 +9,12 @@ client is admitted only in time, and only as one of so many at once.
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import json
-import socket
+import os
+import signal
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -20,43 +22,16 @@ from hmz.sdk._internal import where
 from hmz.sdk._internal.rpc import PROTOCOL, Closed, Peer, hello
 from hmz.sdk._internal.rpc.pipe import SocketPipe
 from hmz.sdk.client import Client
-from tests.support.doubles_daemon import until
+from tests.support.doubles_daemon import admitted, knocked, paired, preamble, until
+
+if TYPE_CHECKING:
+    import socket
 
 pytestmark = [pytest.mark.timeout(120), pytest.mark.usefixtures("daemon")]
 
 #: How many clients await admission at once, and for how long, at most.
 _AWAITING = 64
 _ADMITTED_WITHIN = 30.0
-
-
-def preamble(device: str = "laptop") -> bytes:
-    """The downgrade preamble a connector writes first on the ingress socket."""
-    return (
-        json.dumps({"trusted": False, "device": device}, separators=(",", ":")).encode()
-        + b"\n"
-    )
-
-
-def dialed() -> socket.socket:
-    """A connection to the ingress socket, nothing said on it."""
-    ours = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    ours.connect(str(where.at() / where.INGRESS))
-    return ours
-
-
-def admitted(device: str = "laptop") -> SocketPipe:
-    """A downgraded connection whose preamble was sent to the daemon."""
-    ours = dialed()
-    ours.sendall(preamble(device))
-    return SocketPipe(ours, trusted=False)
-
-
-def taken(device: str = "laptop") -> Peer:
-    """A client's end of a downgraded session the daemon took on, hello said."""
-    client = Peer(admitted(device))
-    said = hello(client, "afar", "cli", timeout=10)
-    assert said["device"] == device
-    return client
 
 
 def _closed(ours: socket.socket, seconds: float) -> bool:
@@ -86,12 +61,12 @@ def test_a_secret_made_again_keeps_its_own_sessions_and_closes_the_old_ones() ->
     with Client.local() as near:
         near.secrets.generate("laptop")
         near.secrets.generate("phone")
-        first = taken("laptop")
-        phone = taken("phone")
+        first = paired("laptop")
+        phone = paired("phone")
 
         near.secrets.revoke("laptop")
         near.secrets.generate("laptop")
-        again = taken("laptop")
+        again = paired("laptop")
 
         assert first.wait(10)
         for one in (phone, again):
@@ -106,7 +81,7 @@ def test_a_session_whose_client_reads_nothing_is_closed_all_the_same(
     """REQ-DAEMON-023: closing a session waits on nothing its client does."""
     with Client.local() as near:
         near.secrets.generate("laptop")
-        client = dialed()
+        client = knocked()
         client.sendall(preamble("laptop"))
         said = {
             "jsonrpc": "2.0",
@@ -161,20 +136,48 @@ def _gone(client: socket.socket) -> bool:
 def test_a_client_not_admitted_in_time_is_closed() -> None:
     """REQ-DAEMON-023: one that names no device is waited for a while, and no longer."""
     with Client.local():
-        ours = dialed()
+        ours = knocked()
         began = time.monotonic()
         assert not _closed(ours, _ADMITTED_WITHIN / 2)
         assert _closed(ours, _ADMITTED_WITHIN)
         assert time.monotonic() - began >= _ADMITTED_WITHIN - 2
 
 
+def test_a_client_admitted_too_late_is_not_taken_on() -> None:
+    """REQ-DAEMON-023: its time is up whatever it sent, and however it went on sending."""
+    with Client.local() as near:
+        near.secrets.generate("laptop")
+        ours = knocked()
+        said, began = preamble("laptop"), time.monotonic()
+        with contextlib.suppress(OSError):
+            for at in range(len(said)):
+                ours.sendall(said[at : at + 1])
+                # The last byte goes once there was no more time for it.
+                left = _ADMITTED_WITHIN + 5 - (time.monotonic() - began)
+                time.sleep(max(left, 0) / (len(said) - at))
+        with pytest.raises((Closed, OSError)):
+            hello(Peer(SocketPipe(ours, trusted=False)), "afar", "cli", timeout=10)
+        (laptop,) = near.secrets.list()
+        assert laptop.used is None
+
+
+def test_closing_closes_a_client_awaiting_admission() -> None:
+    """REQ-DAEMON-023: a daemon that ends leaves nobody waiting on it."""
+    with Client.local():
+        ours = knocked()
+        ours.sendall(preamble("laptop")[:-1])
+        assert not _closed(ours, 1)
+        os.kill(int(where.held(where.at())["pid"]), signal.SIGTERM)
+        assert _closed(ours, 10)
+
+
 def test_no_more_clients_await_admission_at_once_than_the_daemon_takes() -> None:
     """REQ-DAEMON-023: one more than it takes is closed at once, and the others are not."""
     with Client.local() as near:
         near.secrets.generate("laptop")
-    waiting = [dialed() for _ in range(_AWAITING)]
+    waiting = [knocked() for _ in range(_AWAITING)]
     # The daemon has them all once the one after is refused, and never before.
-    late = dialed()
+    late = knocked()
     assert _closed(late, 10)
     with concurrent.futures.ThreadPoolExecutor(_AWAITING) as pool:
         closed = [pool.submit(_closed, one, 0.5) for one in waiting]
@@ -189,7 +192,7 @@ def test_no_more_clients_await_admission_at_once_than_the_daemon_takes() -> None
 
 def _admits() -> bool:
     try:
-        taken("laptop").close()
+        paired("laptop").close()
     except (Closed, OSError):
         return False
     return True

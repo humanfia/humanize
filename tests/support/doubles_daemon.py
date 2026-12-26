@@ -8,6 +8,7 @@ so a daemon started here is never one another test reaches. What is started is t
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import signal
 import socket
@@ -19,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from hmz.sdk._internal import where
 from hmz.sdk._internal.reach import local
-from hmz.sdk._internal.rpc import PROTOCOL, Peer
+from hmz.sdk._internal.rpc import PROTOCOL, Peer, hello
 from hmz.sdk._internal.rpc.pipe import SocketPipe
 
 if TYPE_CHECKING:
@@ -216,6 +217,34 @@ def dialed(
     return peer
 
 
+def knocked() -> socket.socket:
+    """A connection to the daemon's ingress socket, nothing said on it."""
+    one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    one.connect(str(where.at() / where.INGRESS))
+    return one
+
+
+def preamble(device: str) -> bytes:
+    """The downgrade preamble a connector writes first on the ingress socket."""
+    said = {"trusted": False, "device": device}
+    return json.dumps(said, separators=(",", ":")).encode() + b"\n"
+
+
+def admitted(device: str) -> SocketPipe:
+    """A connection to the ingress socket which its preamble was sent on."""
+    one = knocked()
+    one.sendall(preamble(device))
+    return SocketPipe(one, trusted=False)
+
+
+def paired(device: str) -> Peer:
+    """A session the daemon took on under a secret, which has said hello."""
+    peer = Peer(admitted(device))
+    said = hello(peer, "afar", "cli", timeout=10)
+    assert said["device"] == device
+    return peer
+
+
 def until(what: Callable[[], object], seconds: float = PATIENCE) -> bool:
     """Whether `what` came true within `seconds`, looked at every few milliseconds."""
     deadline = time.monotonic() + seconds
@@ -293,8 +322,6 @@ def old_chat(workspace: Path, task: str, **began: Any) -> Path:
     Returns:
       The epic's directory, holding its record and the one session it kept.
     """
-    import json
-
     from tests.support.records import JOURNAL, SESSIONS, under
 
     at = under(workspace) / f"20250101T000000.{len(task):03d}Z-0ldc4a"

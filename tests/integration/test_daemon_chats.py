@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -61,6 +62,9 @@ if TYPE_CHECKING:
 pytestmark = [
     pytest.mark.timeout(180),
 ]
+
+#: How long a chat nobody reads is held between turns, in seconds.
+_FOLDS = 60.0
 
 #: What a chat waits with once its turn was stopped.
 STOPPED = "That turn was stopped."
@@ -228,6 +232,29 @@ def test_two_chats_and_a_flow_go_at_once_in_one_workspace(workspace: Path) -> No
             first.close()
             second.close()
             flow.stop()
+
+
+def test_a_chat_nobody_reads_is_held_for_a_minute_and_then_folds_away_by_itself(
+    project: Path, user: Peer
+) -> None:
+    """REQ-DAEMON-032: as its host times it, which every other test here does not wait for."""
+    link, _, slot, _ = _chat(project, "remember teal")
+    link.close()
+    left = time.monotonic()
+
+    while (gone := time.monotonic() - left) < _FOLDS - 5:
+        assert local.running(project, slot=slot) is not None, gone
+        time.sleep(1)
+
+    assert until(lambda: local.running(project, slot=slot) is None, 30)
+    with pytest.raises(RpcError) as folded:
+        user.call(
+            "chat.say",
+            {"workspace": str(project), "slot": slot, "text": "again"},
+            timeout=10,
+        )
+    assert folded.value.code == 409
+    assert "folded away" in folded.value.message
 
 
 def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
