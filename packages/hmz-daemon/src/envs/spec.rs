@@ -1,7 +1,7 @@
 //! Which machine an `-e` puts an environment on, and which it may move to.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use regex::Regex;
 use serde_json::Value;
@@ -9,16 +9,18 @@ use serde_json::Value;
 use super::here::LOCAL;
 use super::trouble::unavailable;
 use super::{drivers, paths, words};
-use crate::placement::{EnvSpec, parse_env_spec};
 use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Kind, find_plugin};
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::store::settings::{effective_machines, read_settings_json};
 
-const HOME: &str = "~";
 /// What an environment is spelled as, as a refusal says it.
 const SPELLING: &str = "<driver>[@<provider>][/<workdir>]";
+static SPELLED: LazyLock<Regex> = LazyLock::new(|| {
+    let spelled = r"^(?<driver>[^@/\[\]]*)(?:@(?<provider>\[[^\]/]*\]|[^/]*))?(?<at>/.*)?$";
+    Regex::new(spelled).expect("a pattern")
+});
 
 /// Which machine of which driver, and the directory there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,44 +47,41 @@ impl Spec {
     /// Reads an `-e`, in the workdir its machine was saved with where it names none, and held to
     /// what its driver takes.
     pub fn read(places: &Places, said: &str) -> Result<Self, Failure> {
-        let read = parse_env_spec(said)?;
-        let is_unsaid = read.path == HOME && said.trim() != HOME;
+        let said = said.trim();
         let refused = |why: String| {
-            let said = words::repr(said.trim());
+            let said = words::repr(said);
             Failure::from(RpcError::bad_request(format!("-e {said}: {why}")))
         };
-        let rest = match is_unsaid {
-            true => "/<workdir>",
-            false => &read.path,
-        };
-        takes(places, &read, rest).map_err(refused)?;
-        let provider = match (read.machine, read.address) {
-            (Some(machine), _) => machine,
-            (None, Some(address)) => format!("[{}]", address.trim()),
-            (None, None) => String::new(),
-        };
-        // A `~` after the slash is the home there, and no directory of that name.
-        let named = match read.path.strip_prefix('/') {
-            Some(path) if paths::under_home(path).is_some() => path.to_owned(),
-            _ => read.path,
-        };
+        let read = SPELLED.captures(said);
+        let read = read.ok_or_else(|| refused(format!("expected {SPELLING}")))?;
+        let part = |name: &str| read.name(name).map(|one| one.as_str());
+        let (driver, at) = (read["driver"].trim(), part("at"));
+        let rest = at.unwrap_or("/<workdir>");
+        let provider = takes(places, driver, part("provider"), rest).map_err(refused)?;
         let mut spec = Self {
-            driver: read.driver,
+            driver: driver.to_owned(),
             provider,
-            workdir: named,
+            workdir: String::new(),
         };
-        if is_unsaid {
-            let saved = spec.saved(places)?;
-            let workdir = saved.as_ref().and_then(|one| one["workdir"].as_str());
-            if let Some(workdir) = workdir.filter(|one| !one.is_empty()) {
-                spec.workdir = workdir.to_owned();
-            } else if spec.names_nobody() || saved.is_some_and(|one| one.is_object()) {
-                return Err(refused(format!(
-                    "expected {SPELLING}; /<workdir> may be left off only for a runtime saved \
-                     with one"
-                )));
-            }
+        if let Some(at) = at {
+            // A `~` after the slash is the home there, and no directory of that name.
+            let home = at
+                .strip_prefix('/')
+                .filter(|one| paths::under_home(one).is_some());
+            spec.workdir = home.unwrap_or(at).to_owned();
+            return Ok(spec);
         }
+        let saved = spec.saved(places)?;
+        let workdir = saved.as_ref().and_then(|one| one["workdir"].as_str());
+        if let Some(workdir) = workdir.filter(|one| !one.is_empty()) {
+            spec.workdir = workdir.to_owned();
+        } else if spec.names_nobody() || saved.is_some_and(|one| one.is_object()) {
+            return Err(refused(format!(
+                "expected {SPELLING}; /<workdir> may be left off only for a runtime saved with one"
+            )));
+        }
+        // One that is not saved, or cannot be read, is refused as it is opened, whatever its
+        // workdir.
         Ok(spec)
     }
 
@@ -208,39 +207,58 @@ fn is_sound(saved: &Value) -> bool {
     saved.is_object() && !onward.any(is_here)
 }
 
-/// Refuses a machine its driver does not take, saying how to write it. `rest` is its workdir as
-/// it was written, or a word standing for one.
-fn takes(places: &Places, read: &EnvSpec, rest: &str) -> Result<(), String> {
-    let driver = &read.driver;
+/// The provider an `-e` names, held to what its driver takes, and refused saying how to write it.
+/// `rest` is its workdir as it was written, or a word standing for one.
+fn takes(
+    places: &Places,
+    driver: &str,
+    written: Option<&str>,
+    rest: &str,
+) -> Result<String, String> {
+    let provider = written.unwrap_or("").trim();
+    let address = provider
+        .strip_prefix('[')
+        .and_then(|one| one.strip_suffix(']'));
+    if address.is_none() && provider.contains(['[', ']']) {
+        return Err(format!("expected {SPELLING}"));
+    }
     if driver == LOCAL {
-        return match (&read.machine, &read.address) {
-            (None, None) => Ok(()),
-            _ => Err(format!("local takes no provider; write local{rest}")),
+        return match written {
+            None => Ok(String::new()),
+            Some(_) => Err(format!("local takes no provider; write local{rest}")),
         };
     }
     // One there is no driver for is refused as it is opened.
-    let Some(plugin) = find_plugin(places, Kind::Env, driver) else {
-        return Ok(());
+    let plugin = find_plugin(places, Kind::Env, driver);
+    let Some(takes) = plugin.map(|one| one.manifest.driver) else {
+        return Ok(provider.to_owned());
     };
-    let takes = &plugin.manifest.driver;
     let pattern = takes["address"].as_str();
     let pattern = pattern.and_then(|one| Regex::new(&format!("^(?:{one})$")).ok());
-    if let Some(address) = read.address.as_deref().map(str::trim) {
-        return match pattern {
-            None => Err(format!(
+    if let Some(address) = address.map(str::trim) {
+        let Some(pattern) = pattern else {
+            return Err(format!(
                 "{driver} takes no machine nobody saved; {driver}@<name> names a {driver} \
                  runtime saved on the runtimes page of /settings"
-            )),
-            Some(one) if !one.is_match(address) => {
-                let address = words::repr(address);
-                Err(format!(
-                    "{address} is not an address {driver} takes in brackets"
-                ))
-            }
-            Some(_) => Ok(()),
+            ));
         };
+        if !pattern.is_match(address) {
+            let address = words::repr(address);
+            return Err(format!(
+                "{address} is not an address {driver} takes in brackets"
+            ));
+        }
+        return Ok(format!("[{address}]"));
     }
-    if read.machine.is_none() && takes["here-default"] != true {
+    if !provider.is_empty() {
+        return Ok(provider.to_owned());
+    }
+    if written.is_some() {
+        return Err(format!(
+            "an @ is written only before a provider; write {driver}{rest}"
+        ));
+    }
+    if takes["here-default"] != true {
         let unsaved = match pattern {
             Some(_) => format!(", or {driver}@[<address>]{rest} for one not saved"),
             None => String::new(),
@@ -250,5 +268,5 @@ fn takes(places: &Places, read: &EnvSpec, rest: &str) -> Result<(), String> {
              {driver}@<name>{rest}{unsaved}"
         ));
     }
-    Ok(())
+    Ok(String::new())
 }

@@ -17,7 +17,6 @@ use serde_json::{Value, json};
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::chat::Chat;
-
 use crate::envs::Environments;
 use crate::epic::Making;
 use crate::harness::Harnesses;

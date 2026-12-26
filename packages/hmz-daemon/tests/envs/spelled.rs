@@ -41,6 +41,14 @@ async fn a_machine_its_driver_does_not_take_is_refused() {
             format!("local@[me@host]{w}"),
             format!("local takes no provider; write local{w}"),
         ),
+        (
+            format!("double@{w}"),
+            format!("an @ is written only before a provider; write double{w}"),
+        ),
+        (
+            format!("double@no[rth{w}"),
+            "expected <driver>[@<provider>][/<workdir>]".to_owned(),
+        ),
         ("local".to_owned(), unnamed.clone()),
         ("double".to_owned(), unnamed.clone()),
         ("double@a".to_owned(), unnamed.clone()),
