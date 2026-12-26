@@ -29,7 +29,6 @@ refusal too.
 
 from __future__ import annotations
 
-import argparse
 import io
 import json
 import sys
@@ -40,7 +39,10 @@ from typing import TYPE_CHECKING, Any, Final, NoReturn, TextIO, cast
 
 from hmz.cli._internal.words import t
 
+from .parsing import Parser
+
 if TYPE_CHECKING:
+    import argparse
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from hmz.sdk.client import Client
@@ -817,7 +819,7 @@ def described(path: Sequence[str], command: Command) -> dict[str, Any]:
     return said
 
 
-class _Parser(argparse.ArgumentParser):
+class _Parser(Parser):
     """A parser that says a command's whole declaration for `--help`, and refuses in one voice."""
 
     said: Callable[[], str] | None = None

@@ -706,6 +706,7 @@ mod tests {
         (home, elsewhere, shell)
     }
 
+    /// REQ-DESKTOP-002: the same command, inside WSL and over SSH.
     #[cfg(unix)]
     #[test]
     fn wsl_and_ssh_put_the_local_bin_before_path() {

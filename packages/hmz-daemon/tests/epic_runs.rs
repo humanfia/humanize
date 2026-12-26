@@ -514,6 +514,36 @@ fn req_daemon_014_a_runner_that_refused_a_start_leaves_no_worker() {
     goes_after(runner, worker);
 }
 
+/// INV-DAEMON-007: a flow runs in its worker, and none of it, nor of what runs it, is in the
+/// memory of the runner or the daemon.
+#[cfg(target_os = "linux")]
+#[test]
+fn inv_daemon_007_no_flow_runs_in_the_daemon() {
+    let env = IsolatedEnv::new();
+    let daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace, "slot": ""});
+    let runner = client.does("hosts.open", at.clone())["pid"]
+        .as_u64()
+        .unwrap();
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    client.does("epic.start", tasked(&env, &sub, "wait"));
+    waits(&env);
+    let workers = std::fs::read_to_string(env.workspace.join("tasked/workers")).unwrap();
+    let worker = workers.lines().last().unwrap().parse::<u64>().unwrap();
+    let maps = |pid: u64| std::fs::read_to_string(format!("/proc/{pid}/maps")).unwrap();
+    assert!(maps(worker).contains("python"));
+    for pid in [runner, u64::from(daemon.0.id())] {
+        assert_ne!(pid, worker);
+        for code in ["python", "tasked", ".py"] {
+            assert!(!maps(pid).contains(code), "{pid} maps {code}");
+        }
+    }
+    client.does("epic.stop", json!({"sub": sub}));
+    hears(&mut client, "ended");
+}
+
 /// REQ-DAEMON-014, REQ-DAEMON-028: a runner told to go waits for the worker of a running epic,
 /// and then for the epic to say in its record how it ended.
 #[test]
@@ -543,7 +573,7 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     );
 }
 
-/// INV-DAEMON-002: a start is nowhere only where every host of the workspace has said so. While
+/// A start is nowhere only where every host of the workspace has said so. While
 /// one does not answer it is not known where the start is, or a client would make it again.
 #[test]
 fn inv_daemon_002_a_start_is_not_absent_while_a_host_is_silent() {

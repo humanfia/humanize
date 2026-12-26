@@ -60,6 +60,8 @@ PROTOCOL_MISMATCH = 426
 _KEY = "$blob"
 #: What a blob's name takes up in a line, about: moving less than that gains nothing.
 _NAME = 256
+#: How many of the largest parts, about, may be moved one by one to make a value fit.
+_APART = 16
 #: What stands for the id of a blob not kept yet, as long as an id may be.
 _UNKEPT = "0" * 128
 
@@ -200,6 +202,8 @@ class Moved:
 
     data: bytes
     place: dict[str, Any]
+    #: What stood there.
+    was: object = None
 
     @property
     def sha256(self) -> str:
@@ -215,6 +219,8 @@ def fit(
 ) -> tuple[dict[str, Any], list[Moved]]:
     """Makes a value fit in so many bytes of a line, its largest parts moved into blobs first.
 
+    Many small parts go together, as the list or object that holds them.
+
     A value of no stated shape that a blob's name could be read in goes as one, whatever its
     size. The value itself is never moved, being no value within a message but a part of it, and
     is not changed: what is answered is a copy, where it has to differ.
@@ -227,20 +233,31 @@ def fit(
     if len(text) <= room and b'"$blob"' not in text:
         return dict(value), []
     said = cast("dict[str, Any]", _sayable(value))
-    moved: list[Moved] = []
+    moved: dict[int, Moved] = {}
     _guard(said, shape, moved, top=True)
-    while len(encode(said)) > room:
-        found = _Largest(said, shape).found()
+    while (over := len(encode(said)) - room) > 0:
+        found = _Largest(said, shape).found(over)
         if found is None:
             break
         within, key, stands = found
+        # Nobody searches what a blob holds for others.
+        _stays(within[key], moved)
         try:
             place = _move(within[key], stands)
         except ValueError:
             break
         within[key] = place.place
-        moved.append(place)
-    return said, moved
+        moved[id(place.place)] = place
+    return said, list(moved.values())
+
+
+def _stays(value: object, moved: dict[int, Moved]) -> None:
+    """Puts back what was moved out of a value."""
+    for within, key, one in _within(value):
+        if (held := moved.pop(id(one), None)) is not None:
+            within[key] = held.was
+        else:
+            _stays(one, moved)
 
 
 def _move(value: object, stands: Shape) -> Moved:
@@ -255,7 +272,7 @@ def _move(value: object, stands: Shape) -> Moved:
         "size": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
     }
-    return Moved(data, {_KEY: name})
+    return Moved(data, {_KEY: name}, value)
 
 
 def _within(value: object) -> Iterator[tuple[Any, Any, object]]:
@@ -284,14 +301,14 @@ def _names(value: object) -> bool:
     return _name(value) is not None or any(_names(one) for *_, one in _within(value))
 
 
-def _guard(value: object, shape: Shape, moved: list[Moved], *, top: bool) -> None:
+def _guard(value: object, shape: Shape, moved: dict[int, Moved], *, top: bool) -> None:
     for within, key, one in _within(value):
         stands = _shape(within, key, shape)
         if stands.holds == "free" and not (top and shape.holds == "free"):
             if _names(one):
                 place = _move(one, stands)
                 within[key] = place.place
-                moved.append(place)
+                moved[id(place.place)] = place
         else:
             _guard(one, stands, moved, top=False)
 
@@ -299,8 +316,8 @@ def _guard(value: object, shape: Shape, moved: list[Moved], *, top: bool) -> Non
 class _Largest:
     """The part of a value worth moving first.
 
-    That is the largest string or value of no stated shape or, where none is larger than a name,
-    the largest list or object.
+    That is the largest string or value of no stated shape or, where that is a small part of what
+    has to go, the largest list or object.
     """
 
     def __init__(self, value: object, shape: Shape) -> None:
@@ -308,8 +325,10 @@ class _Largest:
         self._other: tuple[int, tuple[Any, Any, Shape]] | None = None
         self._measures(value, shape, None)
 
-    def found(self) -> tuple[Any, Any, Shape] | None:
-        found = self._leaf or self._other
+    def found(self, over: int) -> tuple[Any, Any, Shape] | None:
+        """That part of a value so many bytes too large, or None where no part is worth it."""
+        small = self._leaf is None or self._leaf[0] * _APART < over
+        found = (self._other or self._leaf) if small else self._leaf
         return found[1] if found else None
 
     def _measures(

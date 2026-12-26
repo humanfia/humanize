@@ -94,6 +94,8 @@ Refs that `load` takes:
 | `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<key>` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. |
 | `<pip-style-vcs-url>[#<subdir>][:<key>]` | A flow in a repository, at its root or in the directory (or archive) after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr`, RLCR at one of its tags. |
 
+A program that is not a running flow may call `load` too, with any ref but `:<key>`. It gets a `Flow` that holds the ref, to hand to [`Hmz.run`](sdk.md): nothing is looked for until you read what the flow declares, such as `expected_params`. That finds the flow on this machine, with the working directory as the project, and imports it. What a flow of a repository or in an archive declares cannot be read there and raises `RuntimeError`, as only the daemon fetches or unpacks one. Calling the flow raises `FlowRuntimeError`.
+
 A flow is a directory holding an `hmz.toml`, or an archive holding one at its root or in its one top-level directory (every key and rule: [hmz.toml](hmz-toml.md)):
 
 ```toml
