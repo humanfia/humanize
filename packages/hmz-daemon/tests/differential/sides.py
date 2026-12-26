@@ -401,21 +401,27 @@ class Side:
         self.side = "rust" if self.side == "python" else "python"
         return self.start()
 
-    def stop(self) -> None:
-        """Ends the daemon as a service manager does, leaving its runners."""
+    def stop(self) -> int | None:
+        """Ends the daemon as a service manager does, leaving its runners.
+
+        Gives its exit status, that of SIGKILL where it had not ended in time, or None where none
+        was running.
+        """
         for one in self._sessions:
             if self.side == "rust" and not one.closed:
                 one.closes()
             one.close()
         self._sessions.clear()
-        if self._daemon is not None:
-            self._daemon.terminate()
-            try:
-                self._daemon.wait(20)
-            except subprocess.TimeoutExpired:
-                self._daemon.kill()
-                self._daemon.wait()
-            self._daemon = None
+        if self._daemon is None:
+            return None
+        self._daemon.terminate()
+        try:
+            status = self._daemon.wait(20)
+        except subprocess.TimeoutExpired:
+            self._daemon.kill()
+            status = self._daemon.wait()
+        self._daemon = None
+        return status
 
     def session(
         self, name: str = "test", kind: str = "cli", hello: bool = True
