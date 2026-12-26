@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::host::bus::LONGEST;
+use crate::host::lines::doubles::settles;
 
 fn members_of(said: &Value, names: &[&str]) -> Value {
     let of = names.iter().map(|name| (*name).to_owned());
@@ -68,6 +69,70 @@ async fn a_run_that_was_stopped_leaves_its_host_idle() {
     one.ends.notify_one();
     tokio::time::sleep(TICK).await;
     assert!(held.host.is_idle());
+}
+
+/// REQ-DAEMON-025, REQ-DAEMON-028: an end the daemon had no time to pass on before it went is kept
+/// for whoever comes first by the next, who is told of it as of all it missed. If that daemon goes
+/// as soon, it is kept again.
+#[tokio::test(start_paused = true)]
+async fn an_end_the_daemon_took_with_it_is_kept() {
+    let one = flow("attempt-1", true);
+    let held = held("", [one.clone()]);
+    let (client, told) = held.attach(None);
+    held.starts(&client, "attempt-1").await;
+    let epoch = of(&told, "welcome")[0]["epoch"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let seq = lock(&told)
+        .iter()
+        .filter_map(|one| one["seq"].as_u64())
+        .max();
+    one.ends.notify_one();
+    settles().await;
+    assert_eq!(of(&told, "ended").len(), 1);
+    for _ in 0..2 {
+        held.host.loses_all();
+        tokio::time::sleep(TICK * 20).await;
+        assert!(!held.host.is_idle());
+        let (_, told) = held.attach(Some((epoch.clone(), seq.unwrap())));
+        assert_eq!(of(&told, "ended").len(), 1);
+        assert!(of(&told, "started").is_empty());
+    }
+    tokio::time::sleep(TELLING).await;
+    held.host.loses_all();
+    assert!(held.host.is_idle());
+}
+
+/// REQ-DAEMON-019: an end that was told, or that nobody is to be told of, keeps no host for
+/// anybody as its daemon goes.
+#[tokio::test(start_paused = true)]
+async fn an_end_that_was_told_keeps_no_host() {
+    for (slot, how) in [
+        ("", "told"),
+        ("", "left"),
+        ("", "stopped"),
+        ("exec:a", "at once"),
+    ] {
+        let one = flow("attempt-1", true);
+        let held = held(slot, [one.clone()]);
+        let (client, told) = held.attach(None);
+        held.starts(&client, "attempt-1").await;
+        if how == "stopped" {
+            held.asks(&client, json!({"do": "stop"})).await.unwrap();
+        } else {
+            one.ends.notify_one();
+        }
+        settles().await;
+        assert_eq!(of(&told, "ended").len(), 1, "{how}");
+        match how {
+            "told" => tokio::time::sleep(TELLING).await,
+            "left" => held.host.detach(&client),
+            _ => {}
+        }
+        held.host.loses_all();
+        assert!(held.host.is_idle(), "{how}");
+    }
 }
 
 /// REQ-DAEMON-019: a text too long to carry is cut at the limit, and what more there was is counted

@@ -1,9 +1,10 @@
 //! A frontend attached to a host: what it is told first, and from where it goes on.
 
 use serde_json::json;
+use tokio::time::Instant;
 
 use super::bus::{Frontend, Heard, Since};
-use super::{Host, State};
+use super::{Host, State, TELLING};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::session::lock;
 
@@ -47,7 +48,9 @@ impl Host {
             .find(|name| !taken(name))
             .expect("one is free");
         // A finished run kept for one frontend to come and read: this is that one.
-        state.keeps = false;
+        if std::mem::take(&mut state.keeps) {
+            state.told_at = Some(Instant::now());
+        }
         state.alone = None;
         heard(json!({
             "type": "welcome", "client": client, "name": named, "kind": kind,
@@ -104,7 +107,8 @@ impl Host {
         self.lets_all_go(true)
     }
 
-    /// Lets every frontend go whose daemon went, not they: what they had started goes on.
+    /// Lets every frontend go whose daemon went, not they: what they had started goes on, and a
+    /// run whose end it may not have passed on to them is kept as one that ended with nobody there.
     pub fn loses_all(&self) {
         self.lets_all_go(false);
     }
@@ -113,6 +117,10 @@ impl Host {
         let mut state = lock(&self.state);
         let of = |(id, one): (&u64, &Frontend)| (*id, one.client.clone());
         let every: Vec<_> = state.frontends.iter().map(of).collect();
+        let is_unheard = state.told_at.is_some_and(|at| at.elapsed() < TELLING);
+        if !is_asked && !every.is_empty() && is_unheard {
+            state.keeps = true;
+        }
         for (id, client) in &every {
             if is_asked {
                 state.gives_up(Some(client));
