@@ -279,6 +279,50 @@ fn an_account_holds_what_its_way_says() {
     }
 }
 
+/// `accounts.correct` where the driver was updated since: the new one is asked at once, an answer
+/// no way keeps is not written, and what a way no longer offered added stays.
+#[test]
+fn an_account_is_corrected_as_the_driver_now_says() {
+    let home = Home::new();
+    let mut client = home.client();
+    let answers = json!({"OPENAI_API_KEY": KEY});
+    let asked = json!({"cli": "one", "name": "g", "way": "gateway", "answers": answers});
+    client.does("accounts.create", asked);
+
+    let ways = json!([{"name": "once", "about": "a key, and a code asked for each time", "asks": [
+        {"env": "OPENAI_API_KEY", "about": "the key", "secret": true},
+        {"env": "ONE_CODE", "about": "the code", "secret": true, "keep": false}]}]);
+    let info = json!({"profile": {"ways": ways}});
+    let one = Driver::install(&home.env, "one", 10, &["first"], info);
+    let listed = client.does("accounts.list", json!({}));
+    let mut backends = listed["backends"].as_array().unwrap().iter();
+    let shown = backends.find(|shown| shown["cli"] == "one").unwrap();
+    assert_eq!(shown["ways"][0]["name"], "once");
+    let begun = one.asked("driver.hello");
+    assert_eq!(
+        begun.len(),
+        2,
+        "the process of the old package answers no more"
+    );
+
+    let asked = json!({"cli": "one", "name": "g", "answers": {"OPENAI_API_KEY": "sk-new"}});
+    client.does("accounts.correct", asked);
+    let written: Value = serde_json::from_str(&home.written("one", "g")).unwrap();
+    assert_eq!(written["env"]["OPENAI_API_KEY"], "sk-new");
+    assert_eq!(written["args"], json!(["--at", "https://one.example"]));
+
+    let answers = json!({"OPENAI_API_KEY": KEY, "ONE_CODE": "1234"});
+    let asked = json!({"cli": "one", "name": "o", "way": "once", "answers": answers});
+    client.does("accounts.create", asked);
+    let asked = json!({"cli": "one", "name": "o", "answers": {"ONE_CODE": "5678"}});
+    let listed = client.does("accounts.correct", asked);
+    assert_eq!(
+        account(&listed, "one", "o")["sets"],
+        json!(["OPENAI_API_KEY"])
+    );
+    assert!(!home.written("one", "o").contains("5678"));
+}
+
 /// `accounts.login`: the account made, and the command its CLI's own sign-in is.
 #[test]
 fn a_sign_in_is_handed_back_to_run_at_a_terminal() {
@@ -404,6 +448,30 @@ fn an_account_removed_is_gone_whole() {
     let why = "'' is not a valid account name: letters, digits, dot, dash and underscore, \
                starting with a letter or a digit";
     refused(&mut client, "accounts.remove", own, 400, why);
+}
+
+/// One removed while its CLI is asked what it runs leaves nothing for the next of its name.
+#[test]
+fn an_account_removed_while_it_is_asked_stays_gone() {
+    let home = Home::new();
+    let mut client = home.client();
+    makes(&mut client, "work");
+    let models = json!([{"name": "m", "efforts": ["high"]}]);
+    home.one.says("models.json", &json!({"work": models}));
+    let waits = home.one.0.join("work.wait");
+    std::fs::write(&waits, "").unwrap();
+    let ask = json!({"cli": "one", "name": "work"});
+    std::thread::scope(|scope| {
+        let asking = scope.spawn(|| home.client().does("accounts.models", ask.clone()));
+        while home.one.asked("models.list").is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // Not by a call, whose answer would wait for the driver too.
+        std::fs::remove_dir_all(home.kept("one", "work")).unwrap();
+        std::fs::remove_file(&waits).unwrap();
+        assert_eq!(asking.join().unwrap()["accounts"], json!([]));
+    });
+    assert!(!home.env.runtime().join("hmz/models/one/work.json").exists());
 }
 
 /// `accounts.models`: asked of the driver as the account, and kept.

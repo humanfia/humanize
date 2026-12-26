@@ -53,6 +53,13 @@ pub fn is_word(said: &str) -> bool {
     WORD.is_match(said)
 }
 
+/// Whether a text spells a concrete nous of a harness there is none of.
+pub fn is_away(known: &Known, said: &str) -> bool {
+    let harness = parts(said).harness;
+    let harness = harness.split_once('=').map_or(harness, |one| one.1).trim();
+    said.contains('/') && is_word(harness) && known.named(harness).is_none()
+}
+
 /// Whether a text can name a virtual nous: a word that is no harness's name.
 pub fn is_virtual(known: &Known, name: &str) -> bool {
     is_word(name) && known.named(name).is_none()

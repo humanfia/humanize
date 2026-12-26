@@ -166,6 +166,9 @@ fn a_book_changes_as_the_table_says() {
             Ok(Some(book)) => {
                 let mut settings = json!({});
                 book.write(&mut settings);
+                // The Python daemon forgets what names a harness there is none of.
+                let rows = settings["nous"].as_object_mut().unwrap();
+                rows.retain(|_, row| !row.to_string().contains("nobody/m"));
                 settings["nous"].take()
             }
             Ok(None) => Value::Null,

@@ -3,11 +3,11 @@
 use std::collections::HashSet;
 
 use hmz_wire::pyjson::quoted;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::answers::{FAULTS, STRATEGIES, is_policy};
 use super::graph::{ANY, DEFAULT, Graph, Node, Nous, counted};
-use super::names::{bare, is_virtual, is_word, reads};
+use super::names::{bare, is_away, is_virtual, is_word, reads};
 use crate::accounts::known::Known;
 
 /// Where the settings hold them, by name.
@@ -18,14 +18,21 @@ const WAS: &str = "fallbacks";
 
 /// Every nous written down, in the order written.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Book(Vec<Nous>);
+pub struct Book {
+    held: Vec<Nous>,
+    /// The entries that name a harness there is none of now, as they are written: a driver taken
+    /// away for a while, or that cannot be found, is no reason to lose them.
+    away: Vec<(String, Value)>,
+}
 
 impl Book {
     /// The book as the settings hold it, without what cannot be read or comes round.
     pub fn read(settings: &Value, known: &Known) -> Self {
         let mut book = Self::default();
         for (name, row) in settings[HELD].as_object().into_iter().flatten() {
-            book.holds(row.as_object().and_then(|row| one(known, name, row)));
+            if let Some(row) = row.as_object() {
+                book.holds(known, name, row);
+            }
         }
         for row in settings[WAS].as_array().into_iter().flatten() {
             let Some(said) = row.as_object() else {
@@ -36,28 +43,35 @@ impl Book {
             row.insert("then".into(), to.unwrap_or_default());
             row.remove("graph");
             let name = said.get("spec").and_then(Value::as_str).unwrap_or_default();
-            book.holds(one(known, name, &row));
+            row.remove("spec");
+            book.holds(known, name, &row);
         }
         book
     }
 
-    fn holds(&mut self, one: Option<Nous>) {
-        let Some(one) = one.filter(|one| !self.0.iter().any(|held| held.name == one.name)) else {
+    fn holds(&mut self, known: &Known, name: &str, row: &Map<String, Value>) {
+        let Some(one) = one(known, name, row) else {
+            if names_away(known, name, row) {
+                self.away.push((name.to_owned(), json!(row)));
+            }
             return;
         };
+        if self.get(&one.name).is_some() {
+            return;
+        }
         let name = one.name.clone();
-        self.0.push(one);
+        self.held.push(one);
         if self.comes_round(&name).is_err() {
-            self.0.pop();
+            self.held.pop();
         }
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Nous> {
-        self.0.iter()
+        self.held.iter()
     }
 
     fn get(&self, name: &str) -> Option<&Nous> {
-        self.0.iter().find(|one| one.name == name)
+        self.held.iter().find(|one| one.name == name)
     }
 
     /// What is written down about a nous, under its own name, or one that says nothing. What is
@@ -95,15 +109,18 @@ impl Book {
         };
         let mut book = self.without(&name);
         if made.says() {
-            book.0.push(made);
+            book.held.push(made);
         }
         book.stands()?;
         Ok(book)
     }
 
     fn without(&self, name: &str) -> Self {
-        let others = self.0.iter().filter(|one| one.name != name);
-        Self(others.cloned().collect())
+        let others = self.held.iter().filter(|one| one.name != name);
+        Self {
+            held: others.cloned().collect(),
+            away: self.away.clone(),
+        }
     }
 
     /// The book without a nous, or None where nothing is written against it. Refused for a
@@ -114,7 +131,7 @@ impl Book {
             return Ok(None);
         }
         let book = self.without(&name);
-        let naming = book.0.iter().find(|one| one.names().contains(&*name));
+        let naming = book.held.iter().find(|one| one.names().contains(&*name));
         match naming {
             Some(one) if !name.contains('/') => Err(format!("{} still names {name}", one.name)),
             _ => Ok(Some(book)),
@@ -139,7 +156,7 @@ impl Book {
                 to.clone_into(name);
             }
         };
-        for one in &mut book.0 {
+        for one in &mut book.held {
             follows(&mut one.name);
             for node in one
                 .graph
@@ -156,8 +173,14 @@ impl Book {
 
     /// Writes the book into the settings, in place of all they held of it.
     pub fn write(&self, settings: &mut Value) {
-        let rows = self.0.iter().map(|one| (one.name.clone(), one.written()));
-        let rows: Map<_, _> = rows.collect();
+        let rows = self
+            .held
+            .iter()
+            .map(|one| (one.name.clone(), one.written()));
+        let mut rows: Map<_, _> = rows.collect();
+        for (name, row) in &self.away {
+            rows.entry(name).or_insert_with(|| row.clone());
+        }
         if let Some(settings) = settings.as_object_mut() {
             settings.insert(HELD.to_owned(), Value::Object(rows));
             settings.shift_remove(WAS);
@@ -166,7 +189,7 @@ impl Book {
 
     /// Refuses nous that name one another round, and virtual ones nobody wrote down.
     fn stands(&self) -> Result<(), String> {
-        for one in &self.0 {
+        for one in &self.held {
             for name in one.names() {
                 if !name.contains('/') && self.get(name).is_none() {
                     let one = &one.name;
@@ -174,7 +197,7 @@ impl Book {
                 }
             }
         }
-        self.0
+        self.held
             .iter()
             .try_for_each(|one| self.comes_round(&one.name))
     }
@@ -218,6 +241,14 @@ fn round(start: String, onward: impl Fn(&str) -> Vec<String>) -> Option<Vec<Stri
         left.push(onward(&name).into_iter());
     }
     None
+}
+
+/// Whether an entry names, itself or where a turn goes, a harness there is none of.
+fn names_away(known: &Known, name: &str, row: &Map<String, Value>) -> bool {
+    let graphs = ["graph", "then"].map(|of| row.get(of).map(Graph::read));
+    let graphs = graphs.iter().flatten().flatten().flatten();
+    let mut names = graphs.flat_map(|graph| graph.nodes.iter().flat_map(Node::names));
+    is_away(known, name) || names.any(|name| is_away(known, name))
 }
 
 /// One entry as it was written, or None for one that is ignored.

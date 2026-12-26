@@ -333,6 +333,26 @@ fn what_cannot_be_read_is_ignored() {
     assert_eq!(said("strategies"), strategies);
     client.does("nous.set", json!({"name": "a", "graph": "one/m"}));
     assert!(!home.settings().contains("fallbacks"));
+    assert!(!home.settings().contains("round"));
+}
+
+/// What names a harness that is not here is not listed, and is there again with its driver.
+#[test]
+fn what_names_a_harness_that_is_away_is_not_lost() {
+    let home = Home::new(
+        "[nous.\"away/m\"]\ntries = 2\n[nous.both]\ngraph = [\"away@work/m:high\", \"one/m\"]\n",
+    );
+    let mut client = home.client();
+    let listed = client.does("nous.set", json!({"name": "a", "graph": "one/m"}));
+    assert_eq!(names(&listed), ["a"]);
+    client.does("nous.rename", json!({"name": "a", "to": "b"}));
+    client.does("nous.clear", json!({"name": "b"}));
+    let _away = Driver::install(&home.env, "away", 30, &[], json!({}));
+    let listed = client.does("nous.list", json!({}));
+    assert_eq!(names(&listed), ["away/m", "both"]);
+    assert_eq!(named(&listed, "away/m")["tries"], 2);
+    let nodes = &named(&listed, "both")["graph"]["nodes"];
+    assert_eq!(nodes[0]["use"], "away@work/m:high");
 }
 
 /// REQ-DAEMON-024: settings that cannot be read are never written over.

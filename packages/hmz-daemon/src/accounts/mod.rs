@@ -72,13 +72,16 @@ impl Accounts {
     }
 
     /// Asks a harness what it runs as an account, "" for the machine's own, and keeps the answer.
-    /// Why it would not say holds nothing the account does.
+    /// Why it would not say holds nothing the account does. What one gone or corrected meanwhile
+    /// runs is not kept.
     pub async fn ask(&self, one: &Told, account: &Saved) -> Result<Vec<Model>, String> {
         let kept = self.catalogue.kept(one.id(), &account.name);
         let handed = self.store.handed(account);
         let models = self.drivers.models(one, handed, !kept.is_empty()).await;
         let models = models.map_err(|why| hushed(&why.message, &account.env))?;
-        if let Some(models) = models {
+        let _writing = self.writing.lock().await;
+        let same = self.store.find(one.id(), &account.name).as_ref() == Some(account);
+        if let (Some(models), true) = (models, same) {
             self.catalogue.keep(one.id(), &account.name, &models)?;
         }
         Ok(self.catalogue.kept(one.id(), &account.name))

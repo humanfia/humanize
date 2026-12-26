@@ -15,7 +15,7 @@ use hmz_wire::harness::{
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use tokio::sync::{Mutex as Slot, RwLock};
+use tokio::sync::{Mutex as Slot, OwnedRwLockReadGuard, RwLock};
 use tokio::time::Instant;
 
 use super::known::{Harness, Known, Source};
@@ -66,11 +66,32 @@ struct Held {
     installed: Option<(Instant, bool)>,
 }
 
+/// The processes questions are asked of now.
+struct Processes {
+    held: Arc<Harnesses>,
+    /// Read by each question for as long as it takes, so that they do not end under one. Only
+    /// those let go of are waited for to be written, so that one of these is read at once.
+    used: Arc<RwLock<()>>,
+}
+
+impl Processes {
+    fn new(places: &Places, owner: &Owner) -> Self {
+        Self {
+            held: Harnesses::new(places.clone(), owner.clone(), None),
+            used: Arc::default(),
+        }
+    }
+
+    fn uses(&self) -> (Arc<Harnesses>, OwnedRwLockReadGuard<()>) {
+        let used = self.used.clone().try_read_owned();
+        (self.held.clone(), used.expect("none waits to end these"))
+    }
+}
+
 pub struct Drivers {
     places: Places,
     owner: Owner,
-    /// Read by each question for as long as it takes, so that none is let go of under one.
-    processes: RwLock<Arc<Harnesses>>,
+    processes: Mutex<Processes>,
     held: Mutex<HashMap<String, Arc<Slot<Held>>>>,
     asked: Mutex<Instant>,
     /// Whether something waits to let the processes go.
@@ -87,7 +108,7 @@ impl Drivers {
             run: None,
         };
         Arc::new_cyclic(|own| Self {
-            processes: RwLock::new(Harnesses::new(places.clone(), owner.clone(), None)),
+            processes: Mutex::new(Processes::new(&places, &owner)),
             places,
             owner,
             held: Mutex::default(),
@@ -105,13 +126,12 @@ impl Drivers {
         params: &impl Serialize,
         patience: Duration,
     ) -> Result<T, Failure> {
-        let processes = self.processes.read().await;
-        // Under them, so that they are not let go of between this and the question.
+        let (processes, used) = lock(&self.processes).uses();
         self.reaps();
         let asking = processes.ask(plugin, method, params);
         let answer = tokio::time::timeout(patience, asking).await;
         *lock(&self.asked) = Instant::now();
-        drop(processes);
+        drop(used);
         answer.unwrap_or_else(|_| {
             let why = format!("it did not answer in {}s", patience.as_secs());
             Err(Failure::new("HarnessDropped", why))
@@ -128,18 +148,23 @@ impl Drivers {
             loop {
                 tokio::time::sleep(IDLE).await;
                 let Some(this) = own.upgrade() else { return };
-                let Ok(mut processes) = this.processes.try_write() else {
-                    continue;
-                };
-                if lock(&this.asked).elapsed() < IDLE {
-                    continue;
+                let mut processes = lock(&this.processes);
+                let idle = processes.used.try_write().is_ok();
+                if idle && lock(&this.asked).elapsed() >= IDLE {
+                    *lock(&this.reaping) = false;
+                    return this.renews(&mut processes);
                 }
-                let fresh = Harnesses::new(this.places.clone(), this.owner.clone(), None);
-                let old = std::mem::replace(&mut *processes, fresh);
-                *lock(&this.reaping) = false;
-                drop(processes);
-                return old.close().await;
             }
+        });
+    }
+
+    /// Lets go of the processes, each ending once what it was asked is answered.
+    fn renews(&self, processes: &mut Processes) {
+        let fresh = Processes::new(&self.places, &self.owner);
+        let old = std::mem::replace(processes, fresh);
+        tokio::spawn(async move {
+            let _all = old.used.write().await;
+            old.held.close().await;
         });
     }
 
@@ -165,6 +190,11 @@ impl Drivers {
             && (said.is_ok() || at.elapsed() < FAILED)
         {
             return said.clone();
+        }
+        // The process that runs is of the package as it was.
+        if held.said.as_ref().is_some_and(|(was, ..)| *was != stamp) {
+            self.renews(&mut lock(&self.processes));
+            held.installed = None;
         }
         let params = Nothing {};
         let said = self.ask::<DriverInfo>(plugin, method::DRIVER_INFO, &params, ANSWERING);

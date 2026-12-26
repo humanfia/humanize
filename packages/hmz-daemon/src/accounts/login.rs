@@ -29,16 +29,19 @@ fn answered(way: &Way, answers: &Variables) -> Variables {
     fixed.chain(answers.iter()).collect()
 }
 
+/// Whether what a way is answered with under a name is the account's, and not only for the command
+/// of the way.
+pub fn keeps(way: &Way, name: &str) -> bool {
+    let asked = asks(way).iter().find(|one| one.env == name);
+    way.name == ENV || asked.is_some_and(|one| one.keep != Some(false))
+}
+
 /// The variables an account sets, of what its way was answered with: not an answer that is only
 /// for the command of the way, which the CLI keeps in a store of its own.
 pub fn kept(way: &Way, said: &Variables) -> Variables {
-    let keeps = |name: &str| {
-        let asked = asks(way).iter().find(|one| one.env == name);
-        way.name == ENV || asked.is_some_and(|one| one.keep != Some(false))
-    };
     let said = said
         .iter()
-        .filter(|(name, value)| !value.is_empty() && keeps(name));
+        .filter(|(name, value)| !value.is_empty() && keeps(way, name));
     let sets = way.sets.iter().flatten();
     let sets = sets.map(|(name, value)| (name.as_str(), value.as_str()));
     said.chain(sets).collect()

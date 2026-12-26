@@ -3,12 +3,13 @@
 //! An answer names the variables of an account and never what they hold, but for the one of
 //! `accounts.login`, whose command is run with them.
 
+use futures_util::future::join_all;
 use serde_json::{Map, Value, json};
 
 use super::Ask;
 use crate::accounts::drivers::Told;
 use crate::accounts::known::Known;
-use crate::accounts::login::{adds, answer, as_made, kept, made, missing, signing};
+use crate::accounts::login::{adds, answer, as_made, keeps, kept, made, missing, signing};
 use crate::accounts::profile::{ENV, asks, signs_in, ways};
 use crate::accounts::store::{Saved, Variables};
 use crate::accounts::{Accounts, serves, way_of};
@@ -44,11 +45,12 @@ async fn listed(accounts: &Accounts) -> RpcResult {
         let place = |one: &Saved| (one.cli.clone(), one.name.is_empty(), one.name.clone());
         place(one).cmp(&place(other))
     });
-    let mut shown = Vec::new();
-    for one in &held {
+    let shown = held.iter().map(|one| {
         let whose = told.iter().find(|told| told.id() == one.cli);
-        shown.push(account(accounts, one, whose, &told).await);
-    }
+        account(accounts, one, whose, &told)
+    });
+    // All at once, so that a driver that does not answer is waited for only once.
+    let shown = join_all(shown).await;
     let backends: Vec<Value> = told.iter().filter_map(backend).collect();
     Ok(json!({"accounts": shown, "backends": backends}))
 }
@@ -200,15 +202,11 @@ async fn login(ask: Ask) -> RpcResult {
     if !missing.is_empty() {
         return Err(needs(named, &missing));
     }
-    let keeps = |name: &str| {
-        let asked = asks(&way).iter().find(|one| one.env == name);
-        asked.is_some_and(|one| one.keep != Some(false))
-    };
     // Written again for an answer it keeps that changed, and for no other: one that only its
     // command reads is handed over and never written here.
     let same = |held: &Saved| {
         said.iter()
-            .all(|(name, value)| !keeps(name) || held.env.get(name) == Some(value))
+            .all(|(name, value)| !keeps(&way, name) || held.env.get(name) == Some(value))
     };
     let one = match held {
         Some(held) if same(&held) => held,
@@ -255,8 +253,12 @@ async fn correct(ask: Ask) -> RpcResult {
         let _writing = accounts.writing.lock().await;
         // As it is now, another having corrected it or taken it away meanwhile.
         let one = accounts.store.find(harness.id(), name).ok_or_else(gone)?;
-        let env: Variables = one.env.iter().chain(said.iter()).collect();
-        let args = way.map_or_else(Vec::new, |way| adds(&way, &env));
+        let given: Variables = one.env.iter().chain(said.iter()).collect();
+        let keeps = |name: &str| way.as_ref().is_none_or(|way| keeps(way, name));
+        let said = said.iter().filter(|(name, _)| keeps(name));
+        let env = one.env.iter().chain(said).collect();
+        // A way no longer offered says nothing of what it added.
+        let args = way.as_ref().map_or(one.args, |way| adds(way, &given));
         writes(&accounts, &harness, Saved { env, args, ..one })?;
     }
     listed(&accounts).await
