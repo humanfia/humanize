@@ -248,7 +248,6 @@ def test_doctor_finds_the_coganchor_that_agents_are_run_with(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The one the setting names, else the wheel's for this machine; never one on `PATH`."""
-    import importlib.util
     import platform
 
     finds = importlib.util.find_spec

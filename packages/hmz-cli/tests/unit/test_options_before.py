@@ -172,10 +172,13 @@ def test_two_targets_in_one_place_are_refused_where_one_is_taken(
 def test_a_workspace_given_in_both_places_is_the_later_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    named: list[str] = []
-    monkeypatch.setattr(
-        tree, "_attempt", lambda call, _: (named.append(call.workspace) or 0, None)
-    )
+    named: list[str | None] = []
+
+    def attempt(call: Call, _: Command) -> tuple[int, None]:
+        named.append(call.workspace)
+        return 0, None
+
+    monkeypatch.setattr(tree, "_attempt", attempt)
     assert main(["-w", "/a", "greet", "say", "-w", "/b"]) == 0
     assert named == ["/b"]
 
@@ -213,10 +216,13 @@ def test_a_command_that_reads_its_own_line_reads_them_there(
 def test_a_command_under_run_is_given_them(monkeypatch: pytest.MonkeyPatch) -> None:
     under = Command("run", "Open", commands=(Command("list", "Back", run=_asked),))
     monkeypatch.setattr(tree, "commands", lambda: {"run": under})
-    asked: list[str] = []
-    monkeypatch.setattr(
-        tree, "_attempt", lambda call, _: (asked.append(call.target) or 0, None)
-    )
+    asked: list[str | None] = []
+
+    def attempt(call: Call, _: Command) -> tuple[int, None]:
+        asked.append(call.target)
+        return 0, None
+
+    monkeypatch.setattr(tree, "_attempt", attempt)
     assert main(["-t", "a", "run", "list", "-t", "b"]) == 0
     assert asked == ["b"]
 
