@@ -150,9 +150,13 @@ impl Process {
         }
     }
 
+    pub fn has_ended(&self) -> bool {
+        self.ended.borrow().is_some()
+    }
+
     /// Ends it now, with every process it started in its session.
     pub fn kill(&self) {
-        if self.ended.borrow().is_none() {
+        if !self.has_ended() {
             kills(self.pid);
         }
     }

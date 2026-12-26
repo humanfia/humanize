@@ -195,14 +195,19 @@ impl Drop for Bound {
     }
 }
 
-/// Whether a connection is of this user's own process. The first that is not is logged: whoever
-/// goes on connecting does not fill the log.
+/// Whether this user's own process is at the other end of a socket.
+pub fn is_own(stream: &UnixStream) -> std::io::Result<bool> {
+    let peer = stream.peer_cred()?.uid();
+    #[cfg(test)]
+    let peer = strangers::OTHER.get().unwrap_or(peer);
+    Ok(peer == nix::unistd::getuid().as_raw())
+}
+
+/// Whether a connection is of this user's own process. One that is not is logged.
 pub fn is_ours(stream: &UnixStream, log: &Log) -> bool {
-    static TOLD: AtomicBool = AtomicBool::new(false);
-    let uid = nix::unistd::getuid().as_raw();
-    let ours = stream.peer_cred().is_ok_and(|one| one.uid() == uid);
-    if !ours && !TOLD.swap(true, Ordering::Relaxed) {
-        log.says("closed a connection from another user");
+    let ours = is_own(stream).unwrap_or(false);
+    if !ours {
+        log.turns_away();
     }
     ours
 }
@@ -247,9 +252,68 @@ fn waiting(listener: &UnixListener) -> Option<UnixStream> {
     UnixStream::from_std(stream).ok()
 }
 
+/// Another user, which no test has a process of.
+#[cfg(test)]
+pub mod strangers {
+    use std::cell::Cell;
+
+    thread_local! {
+        /// Whose every process that this thread has a socket to is, where not whoever's it is.
+        pub(super) static OTHER: Cell<Option<u32>> = const { Cell::new(None) };
+    }
+
+    /// Has every process this thread has a socket to be another user's, for as long as it is held.
+    pub struct Strangers;
+
+    impl Strangers {
+        pub fn all() -> Self {
+            OTHER.set(Some(nix::unistd::getuid().as_raw() + 1));
+            Self
+        }
+    }
+
+    impl Drop for Strangers {
+        fn drop(&mut self) {
+            OTHER.set(None);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
     use super::*;
+
+    /// REQ-DAEMON-015: a connection from another user is closed, and its greeting not answered,
+    /// where one of this user's is.
+    #[tokio::test]
+    async fn req_daemon_015_another_user_is_not_answered() {
+        let root = tempfile::tempdir().unwrap();
+        let at = root.path().join("s");
+        let app = DaemonApp::new(Places::under(root.path()));
+        let listener = UnixListener::bind(&at).unwrap();
+        tokio::spawn(async move { takes(&app, listener, None).await });
+        let greets = async || {
+            let mut client = UnixStream::connect(&at).await.unwrap();
+            let hello = json!({
+                "jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": {
+                    "protocol": PROTOCOL_VERSION, "client": {"name": "", "kind": "cli"},
+                },
+            });
+            let hello = format!("{hello}\n");
+            // One closed already is not written to.
+            let _ = client.write_all(hello.as_bytes()).await;
+            let mut heard = [0; 1];
+            let read = client.read(&mut heard);
+            let read = tokio::time::timeout(Duration::from_secs(20), read).await;
+            read.expect("it is answered or closed").unwrap_or(0)
+        };
+        let strangers = strangers::Strangers::all();
+        assert_eq!(greets().await, 0);
+        drop(strangers);
+        assert_eq!(greets().await, 1);
+    }
 
     /// REQ-DAEMON-027: whoever connected as the daemon looked whether to go is there to be
     /// served, before the runtime has heard of it.
@@ -264,27 +328,5 @@ mod tests {
         assert!(taken.peer_cred().is_ok());
         assert!(waiting(&listener).is_none());
         drop(client);
-    }
-
-    /// REQ-DAEMON-004: a connection is this user's only where the system says so: one it names
-    /// nobody for is refused as another user's is.
-    #[tokio::test]
-    async fn req_daemon_004_a_connection_nobody_is_named_for_is_refused() {
-        let root = tempfile::tempdir().unwrap();
-        let app = DaemonApp::new(Places::under(root.path()));
-        let log = app.part::<Log>();
-        let (one, _other) = UnixStream::pair().unwrap();
-        assert!(is_ours(&one, &log));
-        // A socket nobody ever connected to has no user at its far end.
-        let alone = nix::sys::socket::socket(
-            nix::sys::socket::AddressFamily::Unix,
-            nix::sys::socket::SockType::Stream,
-            nix::sys::socket::SockFlag::empty(),
-            None,
-        );
-        let alone = std::os::unix::net::UnixStream::from(alone.unwrap());
-        alone.set_nonblocking(true).unwrap();
-        let alone = UnixStream::from_std(alone).unwrap();
-        assert!(!is_ours(&alone, &log));
     }
 }

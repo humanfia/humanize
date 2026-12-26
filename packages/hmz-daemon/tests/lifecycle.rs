@@ -13,6 +13,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
@@ -127,8 +129,9 @@ fn readied(mut command: Command) -> (ExitStatus, String) {
 #[test]
 fn req_daemon_015_daemon_detaches_and_says_it_listens() {
     let env = IsolatedEnv::new();
+    let since = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
     let daemon = Detached::start(&env, |command| {
-        command.current_dir(&env.workspace);
+        command.current_dir(&env.workspace).env("TZ", "AWAY-9");
     });
     assert_eq!(daemon.said, "listening\n");
     // SAFETY: plain queries.
@@ -145,12 +148,12 @@ fn req_daemon_015_daemon_detaches_and_says_it_listens() {
     let schema: Value = serde_json::from_str(schema).unwrap();
     let schema = jsonschema::validator_for(&schema).unwrap();
     assert!(schema.is_valid(&record), "{text}");
+    // In UTC and to the second, wherever the daemon is.
     let started = &record["started"];
-    // UTC, to the second.
-    let format = time::format_description::well_known::Rfc3339;
-    let at = time::OffsetDateTime::parse(started.as_str().unwrap(), &format).unwrap();
-    assert!(at.offset().is_utc() && at.nanosecond() == 0, "{started}");
-    assert!(started.as_str().unwrap().ends_with('Z') && started.as_str().unwrap().len() == 20);
+    let at = started.as_str().unwrap();
+    assert_eq!(at.len(), "2026-01-02T03:04:05Z".len(), "{at}");
+    let at = OffsetDateTime::parse(at, &Rfc3339).unwrap();
+    assert!((since..=OffsetDateTime::now_utc()).contains(&at), "{at}");
     let whole =
         json!({"pid": daemon.pid, "started": started, "kind": "daemon", "protocol": "4.16.0"});
     assert_eq!(text, serde_json::to_string_pretty(&whole).unwrap() + "\n");

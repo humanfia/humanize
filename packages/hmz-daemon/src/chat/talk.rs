@@ -18,6 +18,7 @@ use crate::api::workspace::resolved;
 use crate::backup::{Backups, Keeping};
 use crate::epic::{Agent, Had, Liveness, historical, liveness, read_chat};
 use crate::flow_names::given::place;
+use crate::host::Board;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession};
@@ -25,7 +26,9 @@ use crate::seam::env::EnvDriver;
 use crate::seam::money::{Usage, UsageSink};
 use crate::seam::reach::{Controller, Driving, Parts};
 use crate::seam::record::{Ending, Record};
-use crate::seam::run::{ChatSpec, Chatting, Derived, HeldEnv, Outcome, Person, Running, Told};
+use crate::seam::run::{
+    ChatSpec, Chatting, Derived, HeldEnv, LiveCall, Outcome, Person, Running, Told, rooted,
+};
 use crate::session::lock;
 
 /// How many times over a chat's lock is tried for again, held by somebody only looking at it.
@@ -379,8 +382,16 @@ impl Running for Chat {
         "chat"
     }
 
+    fn flow(&self) -> &str {
+        ""
+    }
+
     fn about(&self) -> Map<String, Value> {
         Map::new()
+    }
+
+    fn budget(&self) -> Option<Value> {
+        None
     }
 
     fn usage(&self) -> Usage {
@@ -404,6 +415,18 @@ impl Running for Chat {
             derived: Derived::default(),
         });
         held.collect()
+    }
+
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        rooted(self.envs())
+    }
+
+    fn calls(&self) -> Vec<LiveCall> {
+        Vec::new()
+    }
+
+    fn board(&self) -> Option<Arc<Board>> {
+        None
     }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
@@ -436,5 +459,9 @@ impl Running for Chat {
 
     fn stop(&self) {
         self.ends.cancel();
+    }
+
+    fn force(&self) {
+        self.stop();
     }
 }

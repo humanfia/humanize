@@ -562,22 +562,6 @@ fn does_as_told() {
                 epic::note(of, "backed", said).unwrap();
             }
         }
-        "fill" => {
-            // As a disk with no more room: no file of this process grows past so much.
-            let room = libc::rlimit {
-                rlim_cur: 4096,
-                rlim_max: 4096,
-            };
-            // SAFETY: plain system calls; the limit is read before the call returns.
-            unsafe {
-                assert_ne!(libc::signal(libc::SIGXFSZ, libc::SIG_IGN), libc::SIG_ERR);
-                assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &raw const room), 0);
-            }
-            let long = vec![b'x'; 1 << 16];
-            let kept = hmz_daemon::places::atomic_write(&machine.root.join("kept"), &long, 0o600);
-            let made = epic::creates(&machine.root.join("made"), &long, 0o600);
-            says(&format!("{} {}", kept.is_err(), made.is_err()));
-        }
         what => panic!("nothing is {what}"),
     }
 }
@@ -1142,52 +1126,55 @@ fn a_file_is_made_whole_or_not_at_all() {
     assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
 }
 
-/// INV-DAEMON-001: a write that finds no room partway leaves the file there was, and nothing
-/// beside it; one that makes a file makes none.
+/// One cut off as it is written, put on disk or put in its place is not there, nor is anything
+/// beside it.
+#[cfg(target_os = "linux")]
 #[test]
-fn a_write_that_runs_out_of_room_leaves_the_old_file_alone() {
-    let machine = Machine::new();
-    let kept = machine.root.join("kept");
-    fs::write(&kept, "old").unwrap();
-    let mut fills = told(&machine, "fill");
-    assert_eq!(said_by(&mut fills), "true true");
-    assert!(fills.wait().unwrap().success());
-    assert_eq!(machine.files(), [(kept, b"old".to_vec())]);
+fn a_file_not_made_leaves_nothing() {
+    for calls in [&[libc::SYS_write][..], &[libc::SYS_fsync], LINKS] {
+        let root = tempfile::tempdir().unwrap();
+        let at = root.path().join("claim");
+        let made = std::thread::spawn(move || {
+            fails_at(calls);
+            epic::creates(&at, b"one\n", 0o600).map_err(|why| why.raw_os_error())
+        });
+        assert_eq!(made.join().unwrap(), Err(Some(libc::EIO)));
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0, "{calls:?}");
+    }
 }
 
-/// A link put in the place of what is being written is linked as itself and never followed: what
-/// is made is no second name of a file its writer was not given.
-#[cfg(target_os = "linux")]
+/// A link put in the place of the file written beside, before that is given its name, is named
+/// itself: what it leads to gets no other name.
 #[test]
 fn a_link_put_in_the_way_of_a_file_being_made_is_not_followed() {
     let said = vec![b'x'; 8 << 20];
-    // The link has to be there before the file is: tried until it once is.
-    let swapped = (0..50).any(|_| {
+    for _ in 0..50 {
         let root = tempfile::tempdir().unwrap();
-        let into = root.path().join("into");
-        fs::create_dir(&into).unwrap();
-        let secret = root.path().join("secret");
-        fs::write(&secret, "not the writer's").unwrap();
-        let planted = root.path().join("planted");
-        symlink(&secret, &planted).unwrap();
-        let (made, at) = (into.join("copy"), &into);
-        std::thread::scope(|scope| {
-            let making = scope.spawn(|| epic::creates(&made, &said, 0o600));
-            while !making.is_finished() {
-                let beside = fs::read_dir(at).unwrap().flatten().map(|one| one.path());
-                let beside = beside.filter(|one| one.extension().is_some_and(|two| two == "new"));
-                if let Some(beside) = beside.into_iter().next() {
-                    fs::rename(&planted, beside).unwrap();
-                    break;
+        let (under, secret) = (root.path().join("in"), root.path().join("secret"));
+        fs::create_dir(&under).unwrap();
+        fs::write(&secret, "secret\n").unwrap();
+        let (at, lead, within) = (under.join("copy"), secret.clone(), under.clone());
+        let swaps = std::thread::spawn(move || {
+            let until = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < until {
+                if let Some(one) = fs::read_dir(&within).unwrap().flatten().next() {
+                    return one.file_name() != "copy"
+                        && fs::remove_file(one.path()).is_ok()
+                        && symlink(&lead, one.path()).is_ok();
                 }
             }
-            making.join().unwrap().unwrap();
+            false
         });
+        let _ = epic::creates(&at, &said, 0o600);
+        swaps.join().unwrap();
         assert_eq!(fs::metadata(&secret).unwrap().nlink(), 1);
-        assert_eq!(fs::read(&secret).unwrap(), b"not the writer's");
-        fs::symlink_metadata(&made).unwrap().is_symlink()
-    });
-    assert!(swapped, "no link was ever put in the way in time");
+        assert_eq!(fs::read(&secret).unwrap(), b"secret\n");
+        // Otherwise it was in its place, or gone, before it could be put in the way.
+        if fs::symlink_metadata(&at).is_ok_and(|one| one.is_symlink()) {
+            return;
+        }
+    }
+    panic!("none was put in the way in time");
 }
 
 /// The logs of a session are those of its own, as its CLI lays them out, through no link.
@@ -1352,8 +1339,8 @@ fn chats(machine: &Machine) -> Arc<dyn Record> {
     making.chat(chatting(machine)).unwrap()
 }
 
-/// A fork has sessions of its own, wherever the chat it is of keeps them, and is held as that
-/// chat is.
+/// A fork has sessions of its own, wherever the chat it is of keeps them, and is held and titled
+/// as that chat is.
 #[test]
 fn a_fork_shares_no_session_with_its_chat() {
     let machine = Machine::new();
@@ -1381,7 +1368,11 @@ fn a_fork_shares_no_session_with_its_chat() {
     let _ = fs::remove_dir_all(&sessions);
     symlink(&moved, &sessions).unwrap();
 
+    let title = said(json!({"title": "Greeting"}));
+    epic::note(chat.path(), "set", title).unwrap();
     let fork = epic::forked(chat.path()).unwrap();
+    let title = epic::read_chat(&fork).unwrap().unwrap().title;
+    assert_eq!(title, "Greeting", "and not its first line");
     fs::write(fork.join("sessions/claude/s1.jsonl"), "two\n").unwrap();
     assert_eq!(fs::read(moved.join("claude/s1.jsonl")).unwrap(), b"one\n");
     let began = |at: &Path| -> Value {

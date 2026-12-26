@@ -15,6 +15,7 @@ use crate::run::ending::ending;
 use crate::run::epic::Epics;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Opened, Said, Watch};
+use crate::seam::env::EnvDriver;
 use crate::seam::flow::{Engine, Launch};
 use crate::seam::money::Usage;
 use crate::seam::run::{
@@ -242,8 +243,7 @@ impl Told for Heard {
     }
 }
 
-/// An epic, watched while it runs, which it hands on every question of: those a [`Running`] need
-/// not answer too.
+/// An epic, watched while it runs, which answers every question of it itself.
 struct Reported {
     running: Arc<dyn Running>,
     run: Arc<Run>,
@@ -283,6 +283,9 @@ impl Running for Reported {
     }
     fn envs(&self) -> Vec<HeldEnv> {
         self.running.envs()
+    }
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        self.running.roots()
     }
     fn calls(&self) -> Vec<LiveCall> {
         self.running.calls()

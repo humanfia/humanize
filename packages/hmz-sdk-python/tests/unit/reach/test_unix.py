@@ -72,7 +72,10 @@ def test_with_no_link_named_no_daemon_is_reached(
 def test_a_socket_of_another_user_or_of_none_known_is_closed_and_refused(
     monkeypatch: pytest.MonkeyPatch, who: int | None
 ) -> None:
-    monkeypatch.setattr(where, "peer", lambda _: who)
+    def peer(_: object) -> int | None:
+        return who
+
+    monkeypatch.setattr(where, "peer", peer)
     ours, theirs = socket.socketpair()
     with theirs:
         with pytest.raises(where.NotOurs, match="is another user's"):
