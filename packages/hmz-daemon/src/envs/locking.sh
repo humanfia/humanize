@@ -23,6 +23,63 @@ is_rewind() {
   if [ -r /proc/self/cmdline ]; then grep -q hmz-rewind "/proc/$1/cmdline" 2>/dev/null
   else ps -ww -p "$1" -o command= 2>/dev/null | grep -q hmz-rewind; fi
 }
+# Whether anything is left of the rewind $1: a git it started writes files however its shell ended.
+# One is the first of its process group, where whoever started it has given it one, and its pid is no
+# other's while that has anybody in it. What was killed takes a moment to be gone, and is where
+# nobody has waited for it.
+is_running() {
+  is_rewind "$1" && return
+  case $1 in "" | $$ | *[!0-9]*) return 1 ;; esac
+  has_group "$1" && sleep 1 && has_group "$1"
+}
+has_group() {
+  if [ -r /proc/self/stat ]; then
+    cat /proc/[0-9]*/stat 2>/dev/null | sed 's/^\([0-9]*\) .*) /\1 /'
+  else ps -ax -o pid= -o stat= -o ppid= -o pgid= 2>/dev/null; fi | awk -v group="$1" '
+    $2 ~ /^[ZX]/ { next }
+    $1 == group { is_other = 1 }
+    $4 == group { has = 1 }
+    END { exit is_other || !has }'
+}
+# Has git move the refs $1, by the rest, with it said in $part.moving which locks are its own
+# meanwhile, as a git that is killed leaves them: those not there yet.
+moves() {
+  refs=$1; shift
+  for one in $refs reftable/tables.list; do
+    one=$($git rev-parse --git-path "$one").lock
+    case $one in /*) ;; *) one=$PWD/$one ;; esac
+    [ -e "$one" ] || printf '%s\0' "$one"
+  done >"$part.moving"
+  how=0; "$@" || how=$?
+  [ "$how" -le 128 ] || unlocks "$part.moving"
+  rm -f -- "$part.moving"
+  return "$how"
+}
+# Takes away the locks $1 names. One that another git has by now is not there for a second.
+unlocks() {
+  xargs -0 sh -c '
+    has() { ls -di -- "$1" 2>/dev/null; }
+    was=
+    for one do was="$was$(has "$one")
+"; done
+    [ -n "$(echo $was)" ] || exit 0
+    sleep 1
+    for one do
+      now=$(has "$one") || continue
+      case $was in *"$now
+"*) rm -f -- "$one" ;; esac
+    done' sh <"$1"
+  rm -f -- "$1"
+}
+# Takes away what a git that was killed as it moved refs for a rewind has left of its locks.
+unmoves() {
+  for one in "$index".hmz-rewind.*.moving; do
+    [ ! -f "$one" ] || unlocks "$one"
+  done
+}
+# Says of the rewind whose files begin as $1 that it ended half way, and by when: what is newer than its
+# list of what to spare is not of its making.
+ended() { [ ! -f "$1.kept" ] || touch -- "$1.kept"; }
 # Takes away the lock of a rewind that is gone, and no other. Of one elsewhere, as in a container
 # that has the repository too, nothing tells but its age.
 frees() {
@@ -34,7 +91,7 @@ frees() {
   case $named in "" | *[!A-Za-z0-9]*) named=none at= ;; esac
   is_old=$(find "$index.lock" -prune -mmin +60 2>/dev/null) || is_old=
   if [ "$at" = "$place" ]; then
-    if is_rewind "$by"; then return 0; fi
+    if is_running "$by"; then return 0; fi
   elif [ -z "$is_old" ]; then return 0; fi
   # Only who has the first of its files does so, and no two can: another git may have the lock as
   # soon as one of them has. One that is gone too leaves it to the next.
@@ -47,6 +104,8 @@ frees() {
     if [ "$one" = "$claimed" ] || mv -- "$one" "$claimed" 2>/dev/null; then break; fi
   done
   [ -f "$claimed" ] || { [ -z "$is_there" ] && [ -n "$is_old" ]; } || return 0
+  ended "$first"
+  unmoves
   if marked && [ "$said" = "$left" ]; then rm -f -- "$index.lock"; fi
   rm -f -- "$claimed" 2>/dev/null || :
 }

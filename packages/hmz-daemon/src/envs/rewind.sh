@@ -6,16 +6,19 @@
 # cleans by an index that names all of it. The index is locked throughout, so that no other git and
 # no other rewind comes in between, and replaced as the last thing of all.
 #
-# One that ends half way may have put back rules that ignore less already. So it leaves the names of
-# what it was to spare, in $part.kept, and the rewinds to come spare it too, until one is whole.
+# One that ends half way may have put back rules that ignore less already, or files that are ignored.
+# So it leaves the tree it was to write and the names of the files it was to spare, in $part.kept, and
+# the rewinds to come spare those too, and nothing that is of that tree alone, until one is whole.
 ref=$1 fetches=$2
 [ -n "$fetches" ] || export $shut
 part= mark=
 ends() {
   [ -n "$part" ] || return 0
+  ended "$part"
   sweeps "$part."
   if is_ours; then rm -f -- "$index.lock"; fi
-  rm -f -- "$part"
+  # Whoever took it for one that is gone may have swept it.
+  rm -f -- "$part" 2>/dev/null || :
 }
 # Removes the files whose names begin as $1, but for what is told to the next.
 sweeps() {
@@ -47,16 +50,18 @@ takes() {
   ln -- "$part" "$index.lock" 2>/dev/null && return
   [ ! -e "$index.lock" ] && [ ! -L "$index.lock" ] || return 1
   ln -s -- "$mark" "$index.lock" 2>/dev/null && return
+  cp -- "$part" "$part.lock" 2>/dev/null || return 1
   trap '' HUP INT TERM
   has=
   if (set -C; : >"$index.lock") 2>/dev/null; then
-    if echo "$mark" >"$index.lock"; then has=1; else rm -f -- "$index.lock"; fi
+    if mv -f -- "$part.lock" "$index.lock"; then has=1; else rm -f -- "$index.lock"; fi
   fi
   trap 'exit 143' HUP INT TERM
   [ -n "$has" ]
 }
 takes || busy
 # Of those that had it before, all are gone.
+unmoves
 sweeps "$index.hmz-rewind."
 # Git takes an index that is not there for one of nothing, and would remove everything by it.
 goes_on() {
@@ -126,11 +131,52 @@ is_own='
     for (n = 1; n <= many; n++) if (index(name "/", own[n] "/") == 1) return 1
     return 0
   }'
-# Adds to $part.again what $1 names of what is there still. Its first line is the commit whose
-# index that rewind was to put in place. If it did, what it names may be in that index, and is as it
-# left it where nobody has staged another since.
+# Runs $1 in a shell that has the names in $2, some at a time.
+each_of() { xargs -0 -n 1000 sh -c "$1" sh <"$2"; }
+# Has both indexes have what the rewind that left $1 wrote of its tree, where git ignores it now: it
+# is nobody's, and may be written half way. It is told by what it holds, which is all the tree has
+# there or the beginning of that, and by being no newer than the end of that rewind. Anything else
+# somebody has put there. Of a tree git has thrown away since nothing is told.
+disowns() {
+  read -r _ wrote <"$1"
+  $git -c core.quotePath=true ls-tree -r "$wrote" >"$part.wrote" 2>/dev/null || return 0
+  GIT_INDEX_FILE=$seen $git -c core.quotePath=true ls-files -o -i --exclude-standard >"$part.loose"
+  keeps "$part.ours" awk '
+    FILENAME == ARGV[1] { loose[$0]; next }
+    { name = $0; sub(/^[^\t]*\t/, "", name); if (name in loose) print }
+  ' "$part.loose" "$part.wrote"
+  [ -s "$part.ours" ] || return 0
+  GIT_INDEX_FILE=$part.whose $git read-tree --empty
+  GIT_INDEX_FILE=$part.whose $git update-index --index-info <"$part.ours"
+  GIT_INDEX_FILE=$part.whose $git update-index -q --refresh >/dev/null 2>&1 || :
+  GIT_INDEX_FILE=$part.whose $git diff-files -z --name-only >"$part.differ"
+  GIT_INDEX_FILE=$part.whose $git ls-files -z >"$part.same"
+  export git wrote
+  keeps "$part.theirs" each_of '
+    for one do
+      if [ -f "$one" ] && [ ! -L "$one" ]; then
+        many=$(($(wc -c <"$one")))
+        ! $git cat-file --filters "$wrote:$one" 2>/dev/null | head -c "$many" | cmp -s - "$one" ||
+          continue
+      fi
+      printf "%s\0" "$one"
+    done' "$part.differ"
+  ended=$1; export ended
+  keeps "$part.newer" each_of '
+    for one do
+      [ ! "./$one" -nt "$ended" ] || printf "%s\0" "$one"
+    done' "$part.same"
+  cat "$part.newer" >>"$part.theirs"
+  GIT_INDEX_FILE=$part.whose $git update-index -z --force-remove --stdin <"$part.theirs"
+  GIT_INDEX_FILE=$part.whose $git -c core.quotePath=true ls-files -s >"$part.ours"
+  GIT_INDEX_FILE=$held $git update-index --index-info <"$part.ours"
+  [ "$seen" = "$held" ] || GIT_INDEX_FILE=$seen $git update-index --index-info <"$part.ours"
+}
+# Adds to $part.again what $1 names of what is there still. Its first line begins with the commit
+# whose index that rewind was to put in place. If it did, what it names may be in that index, and is
+# as it left it where nobody has staged another since.
 adopts() {
-  IFS= read -r put <"$1"
+  read -r put _ <"$1"
   keeps "$part.before" sed 1d "$1"
   if GIT_INDEX_FILE=$held $git -c core.quotePath=true diff-index --cached --name-only \
     --no-renames "$put" >"$part.raw" 2>/dev/null
@@ -170,6 +216,8 @@ if [ -z "$lacks" ]; then
   if [ -s "$part.gone" ]; then
     seen=$part.seen; cp -p -- "$held" "$seen"; drops "$seen" "$part.gone"
   fi
+  for one in "$@"; do disowns "$one"; done
+  [ $# = 0 ] || keeps "$part.now" lists "$held" ls-files
   GIT_INDEX_FILE=$seen $git -c core.quotePath=true -c status.renames=false -c diff.renames=false \
     status --porcelain --ignored=matching -uall --ignore-submodules=all >"$part.status"
   # What is spared, a directory with a slash after it.
@@ -184,7 +232,6 @@ if [ -z "$lacks" ]; then
     cat "$part.again" >>"$part.found"
   fi
   LC_ALL=C sort -ru "$part.found" >"$part.spared"
-  each=$part.spared
 
   # Of the other files to be there, those that would be written over what $1 names, or below it.
   crosses() {
@@ -202,15 +249,12 @@ if [ -z "$lacks" ]; then
       }
     ' "$1" "$part.then"
   }
-  keeps "$part.crossed" crosses "$part.spared"
-  if [ -s "$part.crossed" ]; then
-    # One missing from an ignored directory is written there, so each file in it is asked after.
-    each=$part.each
-    keeps "$each" lists "$seen" ls-files -o -i --exclude-standard
-    cat "$part.there" "$part.again" >>"$each"
-    keeps "$part.crossed" crosses "$each"
-  fi
-  keeps "$part.ignored" sorts '!is_own($0)' "$each"
+  # One missing from an ignored directory is written there, and one made there later is not to be
+  # spared for that, so each file in it is asked after.
+  keeps "$part.each" lists "$seen" ls-files -o -i --exclude-standard
+  cat "$part.there" "$part.again" >>"$part.each"
+  keeps "$part.crossed" crosses "$part.each"
+  keeps "$part.ignored" sorts '!is_own($0)' "$part.each"
   keeps "$part.own" sorts 'is_own($0)' "$part.then"
   cat "$part.own" >>"$part.crossed"
 
@@ -250,8 +294,13 @@ fi
   exit 6
 }
 
-if [ -s "$part.ignored" ]; then
-  { echo "$staged"; cat "$part.ignored"; } >"$part.telling"
+# There is nothing to tell the next where nothing is ignored, nor will be: what is written would be by
+# the rules there are, or by a file of them that comes or goes.
+GIT_INDEX_FILE=$cleans $git ls-files -c -i --exclude-standard >"$part.raw"
+if [ -s "$part.ignored" ] || [ -s "$part.raw" ] ||
+  cat "$part.then" "$part.now" "$part.status" | grep -qiE '(^|[/ "])\.gitignore"?$'
+then
+  { echo "$staged $tree"; cat "$part.ignored"; } >"$part.telling"
   mv -f -- "$part.telling" "$part.kept"
 fi
 goes_on
@@ -262,9 +311,9 @@ goes_on
 [ "$staged" = "$tree" ] || GIT_INDEX_FILE=$held $git read-tree --reset "$staged"
 GIT_INDEX_FILE=$held $git update-index -q --refresh >/dev/null 2>&1 || :
 if [ -n "$head" ]; then
-  $git update-ref -m "hmz: rewind to $ref" HEAD "$head" "$was"
+  moves "HEAD ${branch:-HEAD}" $git update-ref -m "hmz: rewind to $ref" HEAD "$head" "$was"
 elif [ -n "$was" ]; then
-  $git update-ref -d "$branch" "$was"
+  moves "HEAD $branch packed-refs" $git update-ref -d "$branch" "$was"
 fi
 for state in MERGE_HEAD MERGE_MSG MERGE_MODE MERGE_RR AUTO_MERGE SQUASH_MSG \
   CHERRY_PICK_HEAD REVERT_HEAD; do
