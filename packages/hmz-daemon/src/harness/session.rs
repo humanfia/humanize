@@ -61,6 +61,10 @@ pub(super) struct Talk {
 
 /// What a round cut off is said as, before why.
 const CUT_OFF: &str = "turn cut off: ";
+/// What one is said as while it is being cut off.
+const CUTTING: &str = "cutting the turn off: ";
+/// Why it is, as a driver says it that was told to stop and not what for.
+const TOLD_TO: &str = "interrupted";
 
 /// Interrupts a turn whoever asked for it no longer waits for.
 struct Waits(Arc<Flight>);
@@ -264,12 +268,26 @@ impl Talk {
         format!("{}-{}", self.id, state.turns)
     }
 
-    pub fn heard(&self, event: Event) {
+    /// A notice of a driver's, saying why a round was cut off here where that was what it was.
+    fn reasoned(&self, said: &mut String) {
+        for one in [CUTTING, CUT_OFF] {
+            if said.strip_prefix(one) == Some(TOLD_TO)
+                && let Some(why) = self.flight().and_then(|flight| flight.why())
+            {
+                *said = format!("{one}{why}");
+            }
+        }
+        if said.starts_with(CUT_OFF) {
+            lock(&self.state).told_cut = true;
+        }
+    }
+
+    pub fn heard(&self, mut event: Event) {
         if event.kind == EventKind::Text {
             lock(&self.state).sofar.push(event.text.clone());
         }
-        if event.kind == EventKind::Notice && event.text.starts_with(CUT_OFF) {
-            lock(&self.state).told_cut = true;
+        if event.kind == EventKind::Notice {
+            self.reasoned(&mut event.text);
         }
         self.says(&Said {
             kind: event.kind.as_str().to_owned(),

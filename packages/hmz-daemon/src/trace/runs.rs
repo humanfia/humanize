@@ -132,9 +132,14 @@ impl Runs {
 
     /// What each session of an epic, or of a chat, said and did.
     pub async fn transcripts(&self, ran: &Had) -> Result<Arc<Value>, RpcError> {
+        Ok(self.transcribed(ran).await?.0)
+    }
+
+    /// The same, and whether no harness was left out of it.
+    pub async fn transcribed(&self, ran: &Had) -> Result<(Arc<Value>, bool), RpcError> {
         let stamp = record::stamp(&ran.at);
         if let Some(held) = lock(&self.transcripts).of(ran, stamp.as_ref()) {
-            return Ok(held);
+            return Ok((held, true));
         }
         let (trace, whole) = self.gathered(ran, ALWAYS).await?;
         let held = Arc::new(transcribed(&trace));
@@ -143,7 +148,7 @@ impl Runs {
         if whole && !ran.ended.is_empty() {
             lock(&self.transcripts).keep(ran.at.clone(), stamp, held.clone());
         }
-        Ok(held)
+        Ok((held, whole))
     }
 
     /// What a session that nobody opened here said and did, and each subagent of it, by the logs

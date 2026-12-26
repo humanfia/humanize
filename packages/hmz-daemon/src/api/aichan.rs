@@ -10,7 +10,8 @@ use crate::aichan::{self, Entry, Links, PRESETS, ROLE, SCOPES, preview, store, t
 use crate::chat::assistant;
 use crate::chat::rows::cut;
 use crate::chat::shelf::{Shelf, ran_in};
-use crate::epic::first_line;
+use crate::epic::{Kept, first_line};
+use crate::harness::known;
 use crate::hosts::Hosted;
 use crate::lifecycle::logs;
 use crate::places::ensure_private_dir;
@@ -159,7 +160,11 @@ async fn recorded(app: &Arc<DaemonApp>, record: &str) -> Option<String> {
         return Some(String::new());
     }
     let story = app.part::<Shelf>().named(record).ok()?;
-    let sessions = app.part::<Runs>().transcripts(&story).await.ok()?;
+    let (sessions, whole) = app.part::<Runs>().transcribed(&story).await.ok()?;
+    let here = |one: &Kept| known(&app.places, &one.backend).unwrap_or(false);
+    if !whole && story.sessions.iter().all(here) {
+        return None;
+    }
     let actions = |one: &Value| one["actions"].as_array().cloned().unwrap_or_default();
     let all = sessions.as_array().into_iter().flatten().flat_map(actions);
     let last = all

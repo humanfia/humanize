@@ -6,7 +6,8 @@ What its prompts say beside what the double's do:
 - `recall` answers every prompt of the conversation so far.
 - `where` answers the directory it works in.
 - `tool <name> <argument>...` calls a tool of its PATH, and answers what it printed.
-- `leave` is answered, and then its process ends, whose pid is in `~/.talker/pid`.
+- `leave` takes no word, is answered once there is no file `~/.talker/busy`, and then its process
+  ends, whose pid is in `~/.talker/pid`.
 - `title ...` or a prompt for a title is answered with a title.
 
 It takes `/model` and `/effort` itself, unless its model is `fixed`, waiting to be told a word or
@@ -109,14 +110,18 @@ def unheld(params: dict[str, Any]) -> str:
     return "Nothing holds it to read-only." if loose and not held else ""
 
 
+def carried_on(params: dict[str, Any]) -> None:
+    """Refuses to carry a conversation on where none is."""
+    if params.get("carry_on") is not None and (HOME / "sole").exists():
+        raise base.RefusedError("UnsupportedOperation", "talker cannot fork a session")
+
+
 def opened(params: dict[str, Any]) -> dict[str, Any]:
     agent = params["agent"]
     if agent["model"] == "none":
         raise base.RefusedError("HarnessUnrecoverable", "There is no such model.")
     if (HOME / "shut").exists():
         raise base.RefusedError("HarnessUnrecoverable", "It is shut.")
-    if params.get("carry_on") is not None and (HOME / "sole").exists():
-        raise base.RefusedError("UnsupportedOperation", "talker cannot fork a session")
     if why := unheld(params):
         raise base.RefusedError("HarnessUnrecoverable", why)
     session = {
@@ -149,6 +154,7 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
             counted = {"counting": "exact", "uncounted": "", "prediction": None}
             return {**counted, "unheld": unheld(params)}
         case "session.open":
+            carried_on(params)
             waits("slow")
             return opened(params)
         case "session.move":
@@ -179,6 +185,8 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
     if does == "recall":
         return "\n".join(session["said"])
     if does == "leave":
+        base.deaf.add(whose)
+        waits("busy")
         HOME.mkdir(exist_ok=True)
         (HOME / "pid").write_text(str(os.getpid()))
         threading.Timer(0.2, os._exit, (3,)).start()

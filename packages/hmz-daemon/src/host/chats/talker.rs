@@ -37,6 +37,16 @@ impl Person for Talker {
             .await
     }
 
+    fn again(&self) {
+        let Some(host) = self.host.upgrade() else {
+            return;
+        };
+        let mut state = lock(&host.state);
+        if state.current == Some(self.run) {
+            state.handed = true;
+        }
+    }
+
     fn shell(&self, command: &str, out: &str, err: &str, status: i32) {
         let Some(host) = self.host.upgrade() else {
             return;

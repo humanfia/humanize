@@ -15,7 +15,8 @@
   - `hook`, a moment put to the owner, or `tool`, a call of a tool: what it answers is said as text;
   - `after`, a moment put to the owner once the turn is over, or `closing`, one put to it while the
     session is being closed;
-  - `wait`, for a word put into the turn, which it `took`, or `deaf`, for as long, the turn taking
+  - `wait`, for a word put into the turn, which it `took`, with the `notices` it gives where it is
+    cut off instead, or `deaf`, for as long, the turn taking
     none from its beginning;
   - `stuck`, for ever, whatever cuts the turn off;
   - `fail`, a kind, with its `why` and the `data` it is said with;
@@ -25,7 +26,8 @@ No session is opened while there is a file `held` beside this one. It leaves a f
 once its input has ended.
 
 Where its manifest names no mixin that forks, it copies no conversation: none is forked, and one
-carried on is gone on with itself, unless it is had here already.
+carried on is gone on with itself, unless it is had here already. While there is a file `sole`
+beside this one, none is carried on whatever its manifest names.
 
 Its efforts are those a file `efforts.json` beside this one lists, or four of its own.
 
@@ -183,9 +185,11 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
             case {"tool": call}:
                 answer = ask("tool.invoke", **whose, call=call)
                 says("text", json.dumps(answer, sort_keys=True))
-            case {"wait": _} | {"deaf": _}:
+            case {"wait": _, **more} | {"deaf": _, **more}:
                 word = words.get()
                 if word is None:
+                    for one in more.get("notices", []):
+                        says("notice", one)
                     text = "\n".join(said)
                     raise RefusedError(
                         "Cancelled", "The turn was interrupted.", said=text
@@ -275,7 +279,9 @@ def opened(params: dict) -> None:
     checked(params["agent"])
     of, carried = params.get("fork_of"), params.get("carry_on")
     had = {one.get("conversation") for one in sessions.values()}
-    if not forks() and (of is not None or (carried and carried["id"] in had)):
+    sole = carried and Path(__file__).with_name("sole").exists()
+    alone = of is not None or (carried and carried["id"] in had)
+    if sole or (not forks() and alone):
         why = f"{params['agent']['harness']} cannot fork a session"
         raise RefusedError("UnsupportedOperation", why)
     if of is not None and not sessions.get(of, {}).get("turns"):

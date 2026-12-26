@@ -122,10 +122,10 @@ impl Flight {
 
     /// What it fails with where its conversation is lost: whether any attempt of it was asked for
     /// before, and what the last failed with.
-    pub fn loses(&self, mut why: Failure, went: Option<String>) -> Failure {
+    pub fn loses(&self, mut why: Failure, went: Option<Failure>) -> Failure {
         if let Some(lost) = &mut why.lost {
             lost.asked = !lock(&self.attempts).is_empty();
-            lost.went = went;
+            lost.went = went.map(Box::new);
         }
         why
     }

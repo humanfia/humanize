@@ -10,6 +10,7 @@ mod golden;
 mod holding;
 mod keeping;
 mod lines;
+mod losing;
 mod placing;
 pub mod rows;
 pub mod shelf;
