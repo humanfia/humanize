@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::anchor::{Anchor, given};
-use super::running::{Of, Running, Status, Stream};
+use super::running::{Fenced, Of, Running, Status, Stream};
 use super::{carried, failure};
 use crate::seam::Failure;
 use crate::seam::reach::ControllerSession;
@@ -35,6 +35,10 @@ pub struct Worker {
     running: Running,
     /// Which machine it is on, and the user there.
     pub machine: (String, u32),
+    /// Its process there, where that was said.
+    pub pid: Option<i32>,
+    /// What put its fence up: `open` for nothing, or "" where that was not said.
+    pub backend: String,
 }
 
 /// What a worker reaches another machine's environment by.
@@ -71,6 +75,8 @@ impl Worker {
                 machine: machine
                     .zip(uid)
                     .ok_or_else(|| failure::unreadable(METHOD))?,
+                pid: said["pid"].as_i64().and_then(|one| one.try_into().ok()),
+                backend: said["backend"].as_str().unwrap_or_default().to_owned(),
             })
         })
         .await
@@ -92,6 +98,11 @@ impl Worker {
 
     pub fn status(&self) -> Option<Status> {
         self.running.status()
+    }
+
+    /// What its fence was put up with, as its machine has said so far.
+    pub fn fenced(&self) -> Vec<Fenced> {
+        self.running.fenced()
     }
 
     /// Ends it and all it started, and what it was granted.

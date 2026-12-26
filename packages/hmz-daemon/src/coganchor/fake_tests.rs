@@ -7,7 +7,7 @@ use super::anchor::{Anchor, Start};
 use super::failure::{errno, is_gone};
 use super::fake::{Does, FakeController};
 use super::flows::{Starting, Worker};
-use super::running::{Status, Stream};
+use super::running::{Fenced, Status, Stream};
 use super::turns::{Taking, Turn};
 use super::*;
 use crate::seam::env::EntryKind;
@@ -288,6 +288,41 @@ impl Answers for Counts {
         let count = self.0.fetch_add(1, Ordering::Relaxed) + 1;
         Ok(Some(format!("{} {} {count}", asked.of, asked.kind)))
     }
+}
+
+// REQ-COGANCHOR-013
+#[tokio::test]
+async fn a_turn_says_what_calls_back_and_a_worker_what_holds_it() {
+    let far = echoes();
+    let (session, _anchor) = opened(&far).await;
+    let counts = Arc::new(Counts(AtomicUsize::new(0)));
+    let callbacks = session.answers(counts).await.unwrap();
+    let taking = Taking {
+        callbacks: Some(callbacks.clone()),
+        clis: vec!["ask".into()],
+        preload: Some("HOOKS".into()),
+        ..Taking::default()
+    };
+    Turn::start(&session, taking).await.unwrap();
+    Turn::start(&session, Taking::default()).await.unwrap();
+    let turns = far.calls().into_iter().filter(|one| one.0 == "turns.start");
+    let turns: Vec<_> = turns.map(|one| one.1).collect();
+    assert_eq!(turns[0]["clis"], serde_json::json!(["ask"]));
+    assert_eq!(turns[0]["preload"], "HOOKS");
+    // Neither is taken without a callbacks handle.
+    assert_eq!(
+        (turns[1].get("clis"), turns[1].get("preload")),
+        (None, None)
+    );
+
+    let worker = Worker::start(&session, starting(&callbacks)).await.unwrap();
+    assert_eq!((worker.pid, worker.backend.as_str()), (Some(1), "open"));
+    settles().await;
+    let fenced = Fenced {
+        backend: "open".into(),
+        command: false,
+    };
+    assert_eq!(worker.fenced(), [fenced]);
 }
 
 fn starting(callbacks: &str) -> Starting {

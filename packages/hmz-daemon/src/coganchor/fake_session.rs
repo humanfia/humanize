@@ -166,6 +166,10 @@ impl FakeSession {
             tty: params["tty"] == true,
         };
         let mut going = Going::of(params, prefix);
+        let held = prefix == "flows";
+        if held {
+            going.tells("fenced", json!({ "backend": "open" }));
+        }
         match (self.far.script)(&asks) {
             Does::Fails(errno) => {
                 let program = asks.argv.first().map_or("", String::as_str);
@@ -182,6 +186,10 @@ impl FakeSession {
         lock(&self.state).running.insert(name.clone(), going);
         let mut said = json!({ "sub": name, "machine_id": "far", "uid": 1000 });
         said[kind] = name.into();
+        if held {
+            said["pid"] = 1.into();
+            said["backend"] = "open".into();
+        }
         Ok(said)
     }
 

@@ -28,6 +28,10 @@ pub struct Taking {
     pub cred: Option<Value>,
     /// What [`ControllerSession::answers`] answered, which its commands' lines go to.
     pub callbacks: Option<String>,
+    /// With `callbacks`: the names of the commands it is given that send a line back.
+    pub clis: Vec<String>,
+    /// With `callbacks`: the variable that tells a Node program what to load to send one back.
+    pub preload: Option<String>,
 }
 
 /// A turn being taken: what it writes is its log. Dropped before it ended, it is killed.
@@ -54,6 +58,9 @@ impl Turn {
         given(&mut params, "fence", taking.fence);
         given(&mut params, "cred", taking.cred);
         given(&mut params, "callbacks", taking.callbacks.map(Value::from));
+        let clis = Some(taking.clis).filter(|one| !one.is_empty());
+        given(&mut params, "clis", clis.map(Value::from));
+        given(&mut params, "preload", taking.preload.map(Value::from));
         let session = session.clone();
         carried(async move {
             let said = session.call("turns.start", params).await?;
