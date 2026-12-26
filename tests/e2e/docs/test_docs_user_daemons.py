@@ -83,7 +83,7 @@ def _devbox(world: World, port: int = _LISTENS) -> Generator[_Devbox]:
     )
     home = base / _DEVBOX / "alex"
     home.mkdir(parents=True)
-    keeps_quiet(home, base)
+    keeps_quiet(home)
     # Short, as a socket's path under it must be; and its daemon's own, waited for below.
     short = tempfile.mkdtemp(prefix="d", dir=str(base))
     there = dict(

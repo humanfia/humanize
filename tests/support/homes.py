@@ -431,7 +431,8 @@ def _humanize_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     A daemon a test starts fetches every flowverse's index as it starts, in a process this
     one cannot patch: `git` there is told that GitHub is a directory that is not there, so
-    that its clone fails at once, as `_clones_nothing_elsewhere` fails one here.
+    that its clone fails at once, as `_clones_nothing_elsewhere` fails one here. By variables
+    as well as by the home (:func:`quieted`), for one whose settings are not the home's.
     """
     _home_at(monkeypatch, home_of(tmp_path))
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
@@ -441,6 +442,23 @@ def _humanize_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         mod = sys.modules.get(mod_name)
         if mod is not None and hasattr(mod, "again"):
             mod.again()
+
+
+@pytest.fixture(autouse=True)
+def _keeps_git_off_github(_humanize_home: None) -> None:
+    """Fails a test whose home would let a daemon it starts fetch from GitHub.
+
+    Read as that daemon's `git` reads it, from the settings of the home (:func:`off_github`):
+    the variables that say the same are not handed on to it.
+    """
+    at = Path(os.environ["XDG_CONFIG_HOME"]) / "git" / "config"
+    said = at.read_text() if at.is_file() else ""
+    if "insteadOf = https://github.com/" not in said:
+        pytest.fail(
+            f"{at} does not send https://github.com/ elsewhere: begin the home with "
+            "`tests.support.homes.off_github`",
+            pytrace=False,
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -506,12 +524,28 @@ def home_of(tmp_path: Path) -> Path:
 def quieted(under: Path) -> None:
     """Starts the settings file of a home under one directory with :data:`QUIET`.
 
-    Where it has none yet: the home is as :func:`places` lays it out.
+    Where it has none yet: the home is as :func:`places` lays it out. And has its `git` fetch
+    nothing (:func:`off_github`).
     """
     at = under / "config" / "hmz" / "settings.toml"
     if not at.exists():
         at.parent.mkdir(parents=True, exist_ok=True)
         at.write_text(QUIET)
+    off_github(under / "config")
+
+
+def off_github(config: Path) -> None:
+    """Tells `git` that GitHub is a directory that is not there, in what `XDG_CONFIG_HOME` names.
+
+    A daemon fetches every flowverse as it starts. By git's own settings, as it hands `git` few
+    of the variables it was started with.
+    """
+    at = config / "git" / "config"
+    if not at.exists():
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_text(
+            f'[url "{config / "no-github"}/"]\n\tinsteadOf = https://github.com/\n'
+        )
 
 
 def rehome(monkeypatch: pytest.MonkeyPatch, under: Path) -> None:
@@ -810,12 +844,14 @@ def _machine_temp(_sockets: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture(autouse=True, scope="session")
 def _makes_no_machine_directory_everybody_shares() -> Iterator[None]:
-    """Fails a test that made `/tmp/hmz-<uid>`, which holds up every other Humanize here.
+    """Fails a suite that leaves `/tmp/hmz-<uid>`, which holds up every other Humanize here.
 
     While it is there Landlock refuses each fence that writes `/tmp`. What made it was started
-    with neither `XDG_RUNTIME_DIR` nor `TMPDIR`, as a stand-in for another machine may start it.
+    with neither `XDG_RUNTIME_DIR` nor `TMPDIR` naming a directory that is there, as a stand-in
+    for another machine may start it, or one that begins as its home is taken away. Looked at
+    once every test is over: another suite of this user's may make it for a moment.
     """
     if sys.platform == "win32":
         yield
@@ -826,8 +862,8 @@ def _makes_no_machine_directory_everybody_shares() -> Iterator[None]:
     if not before and os.path.lexists(shared):
         held = sorted(one.name for one in shared.glob("*"))
         pytest.fail(
-            f"{shared} was made during this test, holding {held}: start what it starts "
-            "with a TMPDIR and an XDG_RUNTIME_DIR of the test's own",
+            f"{shared} was made while the suite ran, and holds {held}: start what it starts "
+            "with a TMPDIR and an XDG_RUNTIME_DIR of its own",
             pytrace=False,
         )
 

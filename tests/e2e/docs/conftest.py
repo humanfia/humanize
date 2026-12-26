@@ -64,7 +64,7 @@ from tests.e2e.web.doubles_browser import Wire, opened
 from tests.support import daemons
 from tests.support.doubles_core import AGENT, CLAUDE, MODEL
 from tests.support.doubles_web import PATIENCE, Browser, served
-from tests.support.homes import QUIET, hide_agents, own
+from tests.support.homes import QUIET, hide_agents, off_github, own
 from tests.support.integration import official as installed_at
 from tests.support.integration import place_loop, place_loops
 
@@ -499,29 +499,24 @@ def _humanize_home(
     """
     for name, value in own(_stage.home).items():
         monkeypatch.setenv(name, value)
-    keeps_quiet(_stage.home, tmp_path)
+    # GitHub is one place of the test's, whether its git says so or a daemon's.
+    (keeps_quiet(_stage.home) / "no-github").symlink_to(tmp_path / "no-github")
 
 
-def keeps_quiet(home: Path, tmp_path: Path) -> None:
-    """Has the daemon of a home reach nobody: its settings start as the root's do (`QUIET`).
-
-    And its git finds `<tmp_path>/no-github/` for GitHub, by whichever way it is named. That
-    is said in the settings git reads beside `~/.gitconfig`, which a scene may write: the
-    daemon hands git none of the variables the root's fixture says it in.
+def keeps_quiet(home: Path) -> Path:
+    """Has the daemon of a home reach nobody: neither GitHub, nor what `QUIET` turns off.
 
     Args:
       home: The person's home, whose own directories are under it (`homes.own`).
-      tmp_path: The test's own directory.
+
+    Returns:
+      Its `XDG_CONFIG_HOME`.
     """
     config = Path(own(home)["XDG_CONFIG_HOME"])
-    instead = "".join(
-        f"\tinsteadOf = {one}\n"
-        for one in ("https://github.com/", "ssh://git@github.com/", "git@github.com:")
-    )
-    git = f'[url "{tmp_path / "no-github"}/"]\n{instead}'
-    for one, said in (("hmz/settings.toml", QUIET), ("git/config", git)):
-        (config / one).parent.mkdir(parents=True, exist_ok=True)
-        (config / one).write_text(said)
+    (config / "hmz").mkdir(parents=True, exist_ok=True)
+    (config / "hmz" / "settings.toml").write_text(QUIET)
+    off_github(config)
+    return config
 
 
 @pytest.fixture(autouse=True)
