@@ -21,8 +21,8 @@ fn local(env: &IsolatedEnv) -> RpcClient {
     client
 }
 
-/// A daemon whose Python says it is none once the pipe given with it is written to, and so
-/// `machines.drivers` is answered no sooner.
+/// A daemon whose Python says it is none once the pipe given with it is let go of, and so
+/// `machines.drivers` is answered no sooner. It is started as often as it is looked for.
 fn slow(env: &IsolatedEnv) -> (DaemonGuard, PathBuf) {
     let (python, waits) = (env.tmp.path().join("python3"), env.tmp.path().join("waits"));
     nix::unistd::mkfifo(&waits, nix::sys::stat::Mode::S_IRWXU).unwrap();
@@ -52,6 +52,12 @@ fn read_by_now(pipe: &Path) -> File {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Lets whoever reads a pipe a line at a time go on, those too who open it later, for as long as
+/// it is kept open here.
+fn lets_go(pipe: &mut File) {
+    pipe.write_all(&[b'\n'; 1024]).unwrap();
 }
 
 fn started(env: &IsolatedEnv, mut command: Command) -> DaemonGuard {
@@ -317,7 +323,8 @@ fn req_daemon_022_a_slow_call_delays_no_other() {
     let quick = client.read_json();
     assert_eq!(quick["id"], "quick", "{quick}");
     // Which goes on until now.
-    writeln!(read_by_now(&waits)).unwrap();
+    let mut waits = read_by_now(&waits);
+    lets_go(&mut waits);
     let slow = client.read_json();
     assert_eq!(slow["id"], "slow", "{slow}");
     // Answered, its id is free again.
@@ -335,8 +342,7 @@ fn req_daemon_022_a_cancelled_call_is_answered_once() {
     client.send_raw(&request("slow", "machines.drivers", json!({})));
     let mut waits = read_by_now(&waits);
     client.send_raw(&cancel("slow"));
-    writeln!(waits).unwrap();
-    drop(waits);
+    lets_go(&mut waits);
     let said = client.read_json();
     assert_eq!(said["id"], "slow", "{said}");
     let given_up = json!({"code": -32800, "message": "The call was cancelled."});
