@@ -119,6 +119,55 @@ auto = true
     let system = local["system"].as_str().unwrap();
     assert!(["Linux", "Darwin"].contains(&system), "{local}");
     assert!(local["memory"].as_u64().unwrap() > 1 << 20, "{local}");
+    assert!(local["cpus"].as_u64().unwrap() > 0, "{local}");
+    let host = local["host"].as_str().unwrap();
+    assert!(!host.is_empty(), "{local}");
+    // Listed always, and no machine to take out.
+    let own = json!({ "driver": "local", "name": host });
+    assert_eq!(lab.refused("machines.remove", own).0, 404);
+}
+
+/// REQ-DAEMON-006: `harness` and `affinity` are what an older Humanize kept of a machine of its own
+/// drivers, and are settings like any other of a driver somebody added.
+#[test]
+fn req_daemon_006_a_machine_keeps_what_its_own_driver_calls_harness() {
+    let hand = "\
+[machines.ssh.lab]
+host = \"h\"
+harness = \"x\"
+affinity = \"y\"
+
+[machines.toy.box]
+host = \"h\"
+harness = \"x\"
+affinity = \"y\"
+";
+    let mut lab = lab(hand);
+    let toy = lab.env.env_driver("toy").join("env_driver.py");
+    let program = std::fs::read_to_string(&toy).unwrap();
+    let fields = program.replace("\"made\"}", "\"made\", \"harness\", \"affinity\"}");
+    assert_ne!(fields, program);
+    std::fs::write(&toy, fields).unwrap();
+    let config = json!({ "host": "h", "harness": "x", "affinity": "y" });
+    let listed = lab.client.does("machines.list", json!({}));
+    assert_eq!(names(&listed, "machines"), ["ssh:lab", "toy:box"]);
+    assert_eq!(listed["machines"][0]["config"], json!({ "host": "h" }));
+    assert_eq!(listed["machines"][1]["config"], config);
+    let sent = json!({
+        "driver": "toy", "name": "box", "config": config, "workdir": "~", "replace": true,
+    });
+    let set = lab.client.does("machines.set", sent);
+    assert_eq!(set["machines"][1]["config"], config);
+    assert_eq!(set["machines"][1]["workdir"], "~");
+    let kept = lab.kept();
+    let toy = kept.split("[machines.toy.box]").nth(1).unwrap();
+    for line in [
+        "harness = \"x\"\n",
+        "affinity = \"y\"\n",
+        "workdir = \"~\"\n",
+    ] {
+        assert!(toy.contains(line), "{line:?} is not in {kept}");
+    }
 }
 
 /// REQ-DAEMON-006: what is no machine is refused, saying why, and nothing is written.
@@ -363,7 +412,8 @@ host = \"new\"
 /// REQ-DAEMON-008: a check says what the machine has, or why it was not reached, never failing.
 #[test]
 fn req_daemon_008_a_machine_is_checked() {
-    let mut lab = lab("[machines.ssh.offline]\nhost = \"offline.example\"\n");
+    let hand = "[machines.ssh.offline]\nhost = \"offline.example\"\n\n[machines.gone.box]\n";
+    let mut lab = lab(hand);
     let nothing = json!({
         "reached": false, "said": "", "home": "", "cpus": 0.0, "memory": 0, "gpus": [],
         "usable": null, "gpu_memory": 0, "runtimes": [], "version": "", "short": [], "nodes": [],
@@ -397,6 +447,24 @@ fn req_daemon_008_a_machine_is_checked() {
             ),
         ),
         (
+            Some("full"),
+            with(
+                &whole,
+                json!({ "gpus": ["3", "5"], "usable": ["5"], "nodes": ["a", "b"] }),
+            ),
+        ),
+        (
+            Some("terse"),
+            with(
+                &whole,
+                json!({ "home": "", "runtimes": [], "version": "", "short": ["it is not usable"] }),
+            ),
+        ),
+        (
+            Some("mute"),
+            with(&nothing, json!({ "said": "it is not usable" })),
+        ),
+        (
             Some("broken"),
             with(&nothing, json!({ "said": "broken broke" })),
         ),
@@ -409,6 +477,38 @@ fn req_daemon_008_a_machine_is_checked() {
             assert_eq!(lab.client.does(method, params), expected, "{config:?}");
         }
     }
+    let gone = with(&nothing, json!({ "said": "there is no env driver gone" }));
+    let gone_box = json!({ "driver": "gone", "name": "box" });
+    assert_eq!(lab.client.does("machines.check", gone_box), gone);
+    // What is described is refused as a save of it is, and neither kept nor told what is
+    // Humanize's own.
+    let sent = |config: Value| json!({ "driver": "ssh", "name": "offline", "config": config });
+    for (config, why) in [
+        (json!({ "host": "h", "nope": 1 }), "nope: Extra inputs"),
+        (
+            json!({ "host": "h", "driver": "ssh", "name": "x", "workdir": "/w", "fallback": [] }),
+            "say driver, fallback, name, workdir beside the config, not in it",
+        ),
+    ] {
+        for method in ["machines.check", "machines.set"] {
+            let (code, said) = lab.refused(method, sent(config.clone()));
+            assert_eq!(code, 400, "{said}");
+            assert!(said.contains(why), "{said}");
+        }
+    }
+    let mut whole = sent(json!({ "host": "asked" }));
+    whole["workdir"] = json!("~");
+    whole["fallback"] = json!(["ssh:other"]);
+    lab.client.does("machines.check", whole);
+    assert_eq!(lab.kept(), hand);
+    let heard = lab.env.data.join("hmz/envdrivers/ssh/heard.jsonl");
+    let heard = std::fs::read_to_string(heard).unwrap();
+    let asked = heard
+        .lines()
+        .map(|one| serde_json::from_str::<Value>(one).unwrap());
+    let mut asked = asked.filter(|one| one["method"] == "env.check");
+    let last = asked.next_back().unwrap()["params"]["config"].clone();
+    assert_eq!(last, json!({ "host": "asked", "name": "offline" }));
     let why = lab.refused("machines.check", json!({ "driver": "ssh", "name": "none" }));
     assert_eq!(why, (404, "There is no ssh machine called none.".into()));
 }
@@ -430,6 +530,17 @@ fn req_daemon_008_machines_are_discovered() {
         lab.client.does("runtimes.discover", none),
         json!({ "found": [] })
     );
+    // One that says it looks for none is not asked to.
+    let shy = lab.env.env_driver("shy");
+    let program = std::fs::read_to_string(shy.join("env_driver.py")).unwrap();
+    let program = program.replace("[\"discover\", \"address\"]", "[\"address\"]");
+    std::fs::write(shy.join("env_driver.py"), program).unwrap();
+    let looked = lab
+        .client
+        .does("machines.discover", json!({ "driver": "shy" }));
+    assert_eq!(looked, json!({ "found": [] }));
+    let heard = std::fs::read_to_string(shy.join("heard.jsonl")).unwrap();
+    assert!(!heard.contains("env.discover"), "{heard}");
     let broken = json!({ "driver": "ssh", "source": "broken" });
     let why = "The ssh driver could not look: no such file";
     assert_eq!(lab.refused("machines.discover", broken), (503, why.into()));

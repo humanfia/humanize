@@ -134,3 +134,15 @@ proptest::proptest! {
         proptest::prop_assert_eq!(back.to_json()["duration"].clone(), said["duration"].clone());
     }
 }
+
+/// hmz-run.1.scd: "An empty item is a usage error", and none is read past.
+#[test]
+fn an_empty_item_is_none() {
+    for said in ["", " ", ",budget.cost=1"] {
+        let why = parse_budget(&[said.to_owned()]).unwrap_err();
+        assert!(
+            why.starts_with("-p ") && why.ends_with(": an item is empty"),
+            "{said:?}: {why}"
+        );
+    }
+}

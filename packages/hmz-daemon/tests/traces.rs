@@ -213,7 +213,11 @@ fn a_trace_looked_at_is_not_kept() {
     let named = trace["traceEvents"][0]["args"]["name"].as_str();
     assert_eq!(named, Some("ada · m · 2 sessions"));
     assert_eq!(home.held(), before);
+    // Written out for the one that reads it alone, it goes from the disk as its handle does.
+    let written = || fs::read_dir(home.env.tmp.path().join("cache/hmz/files")).unwrap();
+    assert_eq!(written().count(), 1);
     client.does("files.close", json!({"handle": traced["handle"]}));
+    assert_eq!(written().count(), 0);
 }
 
 /// REQ-DAEMON-038: a session logged in its CLI's own home, as one that went on there is, is in the
