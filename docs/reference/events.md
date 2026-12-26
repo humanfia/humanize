@@ -9,7 +9,7 @@ Read a run in four places: the `hmz run --json` stream while an epic runs, the m
 
 ## The event stream
 
-`hmz run --json` writes NDJSON to standard output, flushing one JSON object per event as it happens. See [The command line](../user/command-line.md) for usage and [CLI](cli.md) for flags.
+`hmz run --json` writes NDJSON to standard output, flushing one JSON object per event as it happens. See [The command line](../user/command-line.md) for usage and [CLI](cli.md#hmz-run-flow) for flags.
 
 ![The kind, agent and first words of each event of one run, printed by jq](/shots/reference-events-kinds.svg)
 
