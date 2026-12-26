@@ -45,7 +45,9 @@ pytestmark = pytest.mark.usefixtures("daemon")
 
 #: Over either daemon: a flow is declared in the test's own process, which is no flow worker.
 declared_here = pytest.mark.xfail(
-    strict=True, reason="declaring or loading a flow outside a flow worker"
+    strict=True,
+    raises=RuntimeError,
+    reason="declaring or loading a flow outside a flow worker",
 )
 
 #: The other model the stand-in runs, for a flow of two agents to be told apart by.

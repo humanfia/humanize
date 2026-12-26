@@ -123,7 +123,10 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         if why := waiting.get(item.nodeid):
             item.add_marker(pytest.mark.xfail(strict=True, reason=why))
-            item.add_marker(pytest.mark.timeout(_DUE_WITHIN))
+            # Ahead of a limit of its own, and raised in the test: `thread`, as CI asks for,
+            # would end the process, which is no failure pytest can have expected.
+            limit = pytest.mark.timeout(_DUE_WITHIN, method="signal", func_only=True)
+            item.add_marker(limit, append=False)
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:

@@ -79,7 +79,9 @@ def test_each_harness_protocol_serves_what_its_driver_says() -> None:
 
 
 @pytest.mark.xfail(
-    strict=True, reason="asking the flow API for modes outside a flow worker"
+    strict=True,
+    raises=RuntimeError,
+    reason="asking the flow API for modes outside a flow worker",
 )
 def test_each_harness_takes_the_modes_of_reflective_tool_its_driver_says() -> None:
     for name, said in _builtin().items():
