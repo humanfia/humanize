@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE, REPO, environments, programs
 
-from . import case
+from . import case, why_ended
 from .chat import AGENT, standin
 from .epic import attached, rests
 
@@ -264,7 +264,14 @@ def failing(on: Side) -> None:
     talked(on, "fails")
 
 
-@case(drives=True)
+@case(
+    drives=True,
+    differs=why_ended(
+        1,
+        "failed: HarnessUnrecoverable: "
+        "Command 'claude' returned non-zero exit status 1. no more",
+    ),
+)
 def failed(on: Side) -> None:
     """One the flow does not get over, which the run ends by."""
     talked(on, "fails for good")

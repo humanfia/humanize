@@ -29,26 +29,30 @@ const served = daemon({
 const api = await import('../src/hmz/web/static/api.js')
 api.providers.splice(0, api.providers.length, { opens: () => true, open: (route, secret) => provider(served).open(route, secret) })
 const { readHarnesses } = await import('../src/hmz/web/static/pickers.js')
-const { modelFact } = await import('../src/hmz/web/static/chips/model.js')
+const { modelFact, nousSaidChip } = await import('../src/hmz/web/static/chips/model.js')
 const accounts = await import('../src/hmz/web/static/views/settings/accounts.js')
 
 ends()
 
 test('what a view calls a harness once its name comes late', async (t) => {
   const fact = modelFact({ of: () => 'claude/claude-haiku-4-5', fresh: () => '#/new/chat' })
+  const made = nousSaidChip('claude/claude-haiku-4-5', 'Set when the conversation was made')
   const typed = el('textarea', {})
   const listing = el('div', {})
-  body.append(fact.node, typed, listing)
+  body.append(fact.node, made.node, typed, listing)
   accounts.draw(listing, new URLSearchParams(), [], { name: 'local', call: (method, params) => api.call(method, params), batch: () => null })
   const chip = fact.node.querySelector('[data-hmz=chat-model]')
   const cell = () => listing.querySelector('[data-hmz=account]').querySelector('td')
   while (!listing.querySelector('[data-hmz=account]')) await sleep(5)
+
+  const nous = made.node.querySelector('[data-hmz=nous-said]')
 
   const read = readHarnesses()
   await sleep(LATE - 150)
   // Drawn already, by what is known: the ids.
   assert.equal(chip.textContent, 'claude Haiku 4.5 Default')
   assert.equal(cell().textContent, 'claude')
+  assert.equal(nous.textContent, 'claude Haiku 4.5 Default')
   const more = listing.querySelector('[data-hmz=account-menu]')
   more.click()
   const items = () => body.querySelectorAll('[role=menuitem]').map((one) => one.textContent)
@@ -61,6 +65,11 @@ test('what a view calls a harness once its name comes late', async (t) => {
   await t.test('the chip of a chat says it, to who listens to it too', () => {
     assert.equal(chip.textContent, 'Claude Code Haiku 4.5 Default')
     assert.match(chip.getAttribute('aria-label'), /Claude Code Haiku 4\.5 Default/)
+  })
+  await t.test('the chip of what a conversation was made with says it, and still why it is not picked', () => {
+    assert.equal(nous.textContent, 'Claude Code Haiku 4.5 Default')
+    assert.match(nous.getAttribute('aria-label'), /Claude Code Haiku 4\.5 Default/)
+    assert.equal(nous.dataset.tip, 'Set when the conversation was made')
   })
   await t.test('a row of the accounts says it', () => assert.equal(cell().textContent, 'Claude Code'))
   await t.test('a menu that is open says it, and stays open', () => {

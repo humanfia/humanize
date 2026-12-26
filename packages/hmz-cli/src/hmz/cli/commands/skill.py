@@ -344,7 +344,7 @@ def _harnesses(call: Call) -> list[Harness]:
     try:
         return call.client.harnesses.skills()
     except OSError as why:
-        raise Refused(unreached(why).removeprefix("hmz: "), code=503) from why
+        raise Refused(unreached(why), code=503) from why
     except Refused:
         # Let go of first: a session that ended under the call is otherwise said as a
         # daemon not reached, which a command of this machine's files never ends with.

@@ -45,7 +45,7 @@ impl Machine {
         let known = places.harnessdrivers_dir().join("double");
         std::fs::create_dir_all(&known).unwrap();
         let double = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/harness");
-        for one in ["hmz.toml", "harness_driver.py"] {
+        for one in ["hmz.toml", "harness_driver.py", "host.py"] {
             std::fs::copy(double.join(one), known.join(one)).unwrap();
         }
         Self {

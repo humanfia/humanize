@@ -87,8 +87,8 @@ def unreached(error: OSError) -> str:
     import errno
 
     if error.errno == errno.EADDRINUSE:
-        return f"hmz: {error.strerror or error}"
-    return f"hmz: the daemon cannot be reached: {error}"
+        return str(error.strerror or error)
+    return f"the daemon cannot be reached: {error}"
 
 
 def terminal(stream: IO[str] | None = None) -> bool:

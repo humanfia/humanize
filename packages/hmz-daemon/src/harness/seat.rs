@@ -19,6 +19,7 @@ use super::process::Route;
 use super::session::Talk;
 use super::turn::{Flight, Running};
 use super::{driver, fence, hooks, said, tools};
+use crate::accounts::profile;
 use crate::plugins::drivers::Using;
 use crate::seam::Failure;
 use crate::seam::env::Placement;
@@ -451,6 +452,14 @@ impl Seat {
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
         let mut from = self.goes_on(&driving)?;
         from.regain &= !leaves;
+        let unkept = |one: &&mut Kept| !Path::new(&one.at).is_absolute();
+        if let Some(kept) = from.carry_on.as_mut().filter(unkept)
+            && let Some(profile) = who.profile(&self.plan).await
+        {
+            // No run keeps it, so it is where its CLI keeps its own.
+            let home = profile::directory(&profile);
+            kept.at = said(&std::path::absolute(&home).unwrap_or(home));
+        }
         let opening = &talk.opening;
         let (model, effort) = self.runs_at();
         let (tools, clis) = tools::offers(&opening.tools);

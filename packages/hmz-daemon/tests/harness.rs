@@ -322,8 +322,9 @@ fn req_daemon_043_a_turn_whose_driver_dies_goes_on_elsewhere() {
     let (env, daemon, client) = home();
     let at = env.data.join("hmz/harnessdrivers/other");
     std::fs::create_dir_all(&at).unwrap();
-    let program = "harness_driver.py";
-    std::fs::copy(double("harness").join(program), at.join(program)).unwrap();
+    for one in ["harness_driver.py", "host.py"] {
+        std::fs::copy(double("harness").join(one), at.join(one)).unwrap();
+    }
     let manifest = std::fs::read_to_string(double("harness").join("hmz.toml")).unwrap();
     let manifest = manifest.replace("id = \"double\"", "id = \"other\"");
     std::fs::write(at.join("hmz.toml"), manifest.replace("dbl", "odd")).unwrap();
