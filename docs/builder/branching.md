@@ -124,7 +124,7 @@ A role must declare a fork mixin to call `fork`. The mixin decides which harness
 | --- | --- | --- |
 | `ForkAgentMixin` | Fork into any directory on the same machine, and move a session's later turn into another directory. | `claude`, `codex`, `kimi`, `litellm` |
 | `ForkInPlaceAgentMixin` | Fork only into the directory the session last worked in. | the four above, and `pi`, `omp`, `grok`, `opencode`, `mimo`, `qwen`, `acp`. An `acp` CLI forks only if it offers forking. |
-| neither | Not fork at all. | every harness, including `cursor-agent`, `mcode`, `agy`, `dsh` |
+| neither | Not fork at all. | every harness, including `cursor-agent`, `mcode`, `agy`, `dsh`, `devin` |
 
 No harness forks onto another machine.
 
