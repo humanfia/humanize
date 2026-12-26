@@ -363,7 +363,8 @@ def test_installed_by_several_at_once_it_runs_as_it_is_written(login: Login) -> 
     login.main()
     paths = [f"{'/of/another' * n}:{os.environ['PATH']}" for n in (1, 9, 3, 14)]
     with ThreadPoolExecutor() as pool:
-        said = list(pool.map(lambda one: login.service("install", PATH=one), paths))
+        going = [pool.submit(login.service, "install", PATH=one) for one in paths]
+        said = [one.result() for one in going]
     assert [(one.returncode, one.stderr) for one in said] == [(0, "")] * len(paths)
 
     written = login.unit.read_text()

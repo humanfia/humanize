@@ -20,7 +20,7 @@ from .parsing import Parser
 from .tree import DONE, REFUSED
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 __all__ = ["LABEL", "service"]
 
@@ -158,7 +158,7 @@ def _is_there(at: Path) -> bool:
 
 
 @contextlib.contextmanager
-def _alone(at: Path, *, makes: bool) -> Iterator[bool]:
+def _alone(at: Path, *, makes: bool) -> Generator[bool]:
     """Holds the service's file for one that installs or removes it, once any other is through.
 
     By a lock on the file itself, which goes as this process does. Where the file system has none,
