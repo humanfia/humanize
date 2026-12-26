@@ -1,0 +1,275 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "btw.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "asides": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "btw.leave",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A side question is asked of a session, as <agent>/<n>."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "question": " what \n now?",
+    "to": "A",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "A side question is asked of a session, as <agent>/<n>."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "question": " what \n now?",
+    "to": "A/0",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not here."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "question": " what \n now?",
+    "to": "A/1",
+    "workspace": "here"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no directory <root>/project/nowhere."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "question": " what \n now?",
+    "to": "A/1",
+    "workspace": "<root>/project/nowhere"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "A/1 has no conversation to ask"
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "question": " what \n now?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic none."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "epic": "none",
+    "question": " what \n now?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic ../ran."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "epic": "../ran",
+    "question": " what \n now?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic .ran."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "epic": ".ran",
+    "question": " what \n now?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic former."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "epic": "former",
+    "question": " what \n now?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "ran opened no session A/2."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "epic": "ran",
+    "question": " what \n now?",
+    "to": "A/2",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "ran says nothing of what B ran as."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "epic": "ran",
+    "question": " what \n now?",
+    "to": "B/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "copied was copied as history by hmz migrate."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "epic": "copied",
+    "question": " what \n now?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "<stamp 1> opened no session A/1."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "chat": "<stamp 1>",
+    "question": " what \n now?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "btw.list",
+   "params": {
+    "epic": "ran",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "asides": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "btw.leave",
+   "params": {
+    "aside": "a",
+    "workspace": "<root>/project/nowhere"
+   },
+   "result": {},
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/chats/-w/<stamp 1>/chat.jsonl": {
+   "mode": "0o664",
+   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"flow\": \"\", \"task\": \"fix it\", \"workspace\": \"/w\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"name\": \"A\"}], \"kind\": \"chat\"}\n"
+  },
+  "data/hmz/epics/-w/copied/epic.jsonl": {
+   "mode": "0o664",
+   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"flow\": \"ralph\", \"task\": \"fix it\", \"workspace\": \"/w\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"name\": \"A\"}], \"kind\": \"flow\"}\n{\"event\": \"opened\", \"at\": \"<time 2>\", \"agent\": \"A\", \"backend\": \"claude\", \"session\": \"one\", \"name\": \"n\", \"where\": \"sessions/claude\"}\n{\"event\": \"migrated\", \"at\": \"<time 3>\"}\n"
+  },
+  "data/hmz/epics/-w/former/epic.jsonl": {
+   "mode": "0o664",
+   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"flow\": \"chat\", \"task\": \"fix it\", \"workspace\": \"/w\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"name\": \"A\"}]}\n{\"event\": \"opened\", \"at\": \"<time 2>\", \"agent\": \"A\", \"backend\": \"claude\", \"session\": \"one\", \"name\": \"n\", \"where\": \"sessions/claude\"}\n"
+  },
+  "data/hmz/epics/-w/ran/epic.jsonl": {
+   "mode": "0o664",
+   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"flow\": \"ralph\", \"task\": \"fix it\", \"workspace\": \"/w\", \"agents\": [{\"agent\": \"builder\", \"backend\": \"claude\", \"model\": \"m\", \"name\": \"A\"}], \"kind\": \"flow\"}\n{\"event\": \"opened\", \"at\": \"<time 2>\", \"agent\": \"A\", \"backend\": \"claude\", \"session\": \"one\", \"name\": \"n\", \"where\": \"sessions/claude\"}\n{\"event\": \"opened\", \"at\": \"<time 2>\", \"agent\": \"B\", \"backend\": \"claude\", \"session\": \"one\", \"name\": \"n\", \"where\": \"sessions/claude\"}\n"
+  }
+ },
+ "told": []
+}

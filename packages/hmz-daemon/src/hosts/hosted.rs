@@ -149,7 +149,8 @@ impl Hosted {
 
     /// Asks the host what one frontend asked: what it answered, or what it refused it with.
     pub async fn ask(&self, client: &str, said: Map<String, Value>) -> Result<Value, RpcError> {
-        let runs = said.get("runs") == Some(&json!(true));
+        let runs = said.get("runs").and_then(Value::as_str);
+        let runs = runs.is_some_and(|one| !one.is_empty());
         match said.get("do").and_then(Value::as_str) {
             Some("start") => self.starts()?,
             Some("aside") if runs => self.starts()?,

@@ -33,7 +33,7 @@ where
     (ran, running.at().unwrap_or_default())
 }
 
-fn said(at: &Path, event: &str) -> Value {
+pub fn said(at: &Path, event: &str) -> Value {
     let all = events(&journal(at));
     let found = all.into_iter().rfind(|one| one["event"] == *event);
     Value::Object(found.expect("it is said"))
@@ -92,10 +92,8 @@ async fn a_run_is_picked_up_from_the_records_of_this_machine() {
     .await;
     assert_eq!(ended.unwrap_err().kind, "Raised");
     let how = said(&first, "ended");
-    assert_eq!(
-        (&how["how"], &how["error"]),
-        (&json!("failed"), &json!("Raised"))
-    );
+    // What is no exception of `hmz.flows` has no class to say.
+    assert_eq!((&how["how"], how.get("error")), (&json!("failed"), None));
     assert!(picks_up(&bench.places(), &first));
 
     bench.launch.resume = Some(first.clone());
@@ -123,6 +121,18 @@ async fn a_run_is_picked_up_from_the_records_of_this_machine() {
     let (again, none) = ran(&bench, |_| async { panic!("never run") }).await;
     assert_eq!(again.unwrap_err().code, Some(409));
     assert_eq!(none, PathBuf::new());
+
+    // One refused before its flow was called holds all that it was to go on from.
+    bench.launch.resume = Some(next.clone());
+    lock(&bench.envs.capabilities).clear();
+    let (refused, held) = ran(&bench, |_| async { panic!("never run") }).await;
+    assert_eq!(refused.unwrap_err().kind, "CapabilityMissing");
+    let how = said(&held, "ended");
+    assert_eq!(
+        (&how["how"], &how["error"]),
+        (&json!("failed"), &json!("CapabilityMissing"))
+    );
+    assert!(!picks_up(&bench.places(), &next) && picks_up(&bench.places(), &held));
 }
 
 /// REQ-DAEMON-014: the record of an epic says what it was asked for, and the run what is left.

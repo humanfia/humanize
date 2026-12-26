@@ -185,6 +185,8 @@ pub struct Opened {
     pub placement: Option<Placement>,
     /// Where its harness ran, for work on another machine: `local`, `env` or a machine; or "".
     pub harness: String,
+    /// What it may touch, where that is known.
+    pub permission: Option<Permission>,
 }
 
 /// Whoever follows the sessions of a run as they work.

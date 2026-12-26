@@ -407,39 +407,39 @@
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 2>": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "made"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"use correct horse battery at https://me:pass@host/x\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"builder\", \"backend\": \"claude\", \"provider\": \"work\", \"session\": \"s1\", \"name\": \"builder-claude@work-s1\", \"where\": \"sessions/builder-claude@work-s1\"}\n{\"event\": \"artifact\", \"name\": \"out.txt\", \"size\": 4, \"digest\": \"<hex 2>\"}\n{\"event\": \"artifact\", \"name\": \"gone.txt\", \"size\": 4, \"digest\": \"<hex 3>\"}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/notes.txt": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "never carried"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/profile.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"argv\": [\"x\", \"--token=correct horse battery\"]}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/resume.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": \"correct horse battery\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/sessions/builder-claude@work-s1/projects/p/s1.jsonl": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"text\": \"Bearer kkkkkkkkkkkkkkkkkkkkkkkk and sk-aaaaaaaaaaaaaaaaaaaa\", \"api_key\": \"abc\", \"said\": \"correct horse battery\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/sessions/builder-claude@work-s1/settings.json": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"token\": \"correct horse battery\"}"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/traces/t.trace.json": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"traceEvents\": [], \"of\": \"correct horse battery\"}"
   },
   "data/hmz/providers/claude/work/provider.json": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "{\"cli\": \"claude\", \"name\": \"work\", \"env\": {\"ANTHROPIC_API_KEY\": \"correct horse battery\"}}"
   }
  },
