@@ -26,13 +26,17 @@ if TYPE_CHECKING:
     from hmz.coganchor.profile import Profile
     from hmz.drivers._internal.hello import Plugin
 
-__all__ = ["Served"]
+__all__ = ["Served", "Unprepared"]
 
 #: The id of the driver of every CLI added by hand, whose agents name that CLI instead.
 ADDED = "acp"
 
 #: How many seconds an install given up on is given to be gone before its call is answered.
 _GOING: Final = 6.0
+
+
+class Unprepared(Exception):  # noqa: N818 -- what it says is of the driver
+    """What the package depends on could not be installed, and why."""
 
 
 class _Install:
@@ -127,7 +131,8 @@ class Served:
         Once for every call that waits for it, and until the last of them is given up.
 
         Raises:
-          Fault: That it cannot be installed, and why; Cancelled, where the call was given up.
+          Unprepared: That it cannot be installed, and why.
+          Fault: That the package cannot be read; Cancelled, where the call was given up.
         """
         package = self.package()
         site = site_of(package)
@@ -150,7 +155,8 @@ class Served:
                 one.given_up.set()
                 one.over.wait(_GOING)
         if one.failed is not None:
-            raise self.refusal(one.failed) from one.failed
+            why = str(one.failed) or type(one.failed).__name__
+            raise Unprepared(why) from one.failed
 
     def readies(self, cancelled: Cancelled) -> Driver:
         """The driver, as :meth:`driver` has it, waited for until its call is given up.
@@ -161,7 +167,10 @@ class Served:
         if self._made is not None:
             # What it says of itself it holds already, whether or not that is still on disk.
             return self._made
-        self.prepares(cancelled)
+        try:
+            self.prepares(cancelled)
+        except Unprepared as why:
+            raise self.refusal(why) from why
         return waited(self.driver, cancelled)
 
     def driver(self) -> Driver:

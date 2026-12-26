@@ -239,10 +239,12 @@ def test_an_install_that_fails_says_why(work: Path) -> None:
     package = changed(work, "PROFILE = Profile(", "PROFILE = Profile(", NEEDS)
     installer(work, "sys.exit('there is no toy-needs')")
     with Owner(package) as owner:
-        for method in ("driver.prepare", "driver.info"):
+        failed = "uv could not install what scripted depends on: there is no toy-needs"
+        unloaded = f"the harness driver scripted cannot be loaded: {failed}"
+        for method, said in (("driver.prepare", failed), ("driver.info", unloaded)):
             why = owner.refused(method)
             assert why.kind == "HarnessUnrecoverable"
-            assert "there is no toy-needs" in why.message
+            assert why.message == said
 
 
 @pytest.mark.parametrize("late", [False, True])
