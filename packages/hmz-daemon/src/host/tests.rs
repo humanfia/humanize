@@ -13,14 +13,14 @@ use crate::seam::run::{
 };
 
 /// A flow that goes until it is told to end, however it is stopped.
-struct Flow {
+pub(super) struct Flow {
     calls: Mutex<Vec<LiveCall>>,
     at: Mutex<Option<PathBuf>>,
     budget: Mutex<Value>,
     attempt: String,
     /// Whether stopping it ends it.
     heeds: bool,
-    ends: Notify,
+    pub(super) ends: Notify,
     told: Mutex<Option<Arc<dyn Told>>>,
 }
 
@@ -88,7 +88,7 @@ impl Runs for Flows {
     }
 }
 
-fn flow(attempt: &str, heeds: bool) -> Arc<Flow> {
+pub(super) fn flow(attempt: &str, heeds: bool) -> Arc<Flow> {
     Arc::new(Flow {
         calls: Mutex::default(),
         at: Mutex::default(),
@@ -111,7 +111,7 @@ pub(crate) fn idle() -> Held {
     held("", [])
 }
 
-fn held(slot: &str, flows: impl IntoIterator<Item = Arc<Flow>>) -> Held {
+pub(super) fn held(slot: &str, flows: impl IntoIterator<Item = Arc<Flow>>) -> Held {
     let root = tempfile::tempdir().unwrap();
     let flows = Flows(Mutex::new(flows.into_iter().collect()), Notify::new());
     let flows = Arc::new(flows);
@@ -123,10 +123,10 @@ fn held(slot: &str, flows: impl IntoIterator<Item = Arc<Flow>>) -> Held {
     }
 }
 
-type Told_ = Arc<Mutex<Vec<Value>>>;
+pub(super) type Told_ = Arc<Mutex<Vec<Value>>>;
 
 impl Held {
-    fn attach(&self, since: Option<Since>) -> (String, Told_) {
+    pub(super) fn attach(&self, since: Option<Since>) -> (String, Told_) {
         let told: Told_ = Arc::default();
         let hears = told.clone();
         let heard: Heard = Arc::new(move |message| lock(&hears).push(message));
@@ -138,7 +138,7 @@ impl Held {
         self.host.asked(client, members(said)).await
     }
 
-    async fn starts(&self, client: &str, attempt: &str) -> u64 {
+    pub(super) async fn starts(&self, client: &str, attempt: &str) -> u64 {
         self.flows.1.notify_one();
         let said = json!({"do": "start", "flow": "a-flow", "attempt": attempt});
         let run = self.asks(client, said).await.unwrap()["run"].clone();
