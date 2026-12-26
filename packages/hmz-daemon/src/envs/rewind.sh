@@ -3,14 +3,51 @@
 # What is ignored is what is as this begins, not what is under the rules the rewind puts back. So it
 # is listed first, with the `.hmz` at the top and that of the workspace, and git is kept off it by
 # what it is told is there: it writes and removes by an index and a tree that name none of it, and
-# cleans by an index that names all of it. The repository's own index is replaced once the files are
-# done, and locked for that alone: whoever kills this then leaves no lock that stops git, but in the
-# instant between the two, and that one the next rewind knows for one of these.
+# cleans by an index that names all of it. The index is locked throughout, so that no other git and
+# no other rewind comes in between, and replaced as the last thing of all.
 #
 # One that ends half way may have put back rules that ignore less already. So it leaves the names of
-# what it was to spare, in $part.kept, and the rewinds to come spare it too, until one is done.
+# what it was to spare, in $part.kept, and the rewinds to come spare it too, until one is whole.
 ref=$1 fetches=$2
 [ -n "$fetches" ] || export $shut
+part=
+ends() {
+  [ -n "$part" ] || return 0
+  sweeps "$part."
+  if is_ours; then rm -f -- "$index.lock"; fi
+  rm -f -- "$part"
+}
+# Removes the files whose names begin as $1, but for what is told to the next.
+sweeps() {
+  of=$1; set --
+  for one in "$of"*; do
+    case $one in "$part" | *.kept) ;; *) set -- "$@" "$one" ;; esac
+  done
+  [ $# = 0 ] || rm -f -- "$@"
+}
+busy() {
+  if marked && [ "$said" != "${said#hmz-rewind }" ]; then who="another rewind is at work here"
+  else who="another git is at work here, or was stopped at it"; fi
+  echo "$who: $index.lock is there" >&2
+  exit 7
+}
+trap ends EXIT
+trap 'exit 143' HUP INT TERM
+part=$(mktemp "$index.hmz-rewind.XXXXXX")
+echo "$mark" >"$part"
+frees
+# There with what it says from the first, but on a file system without links.
+ln -- "$part" "$index.lock" 2>/dev/null || {
+  [ ! -e "$index.lock" ] && (set -C; echo "$mark" >"$index.lock") 2>/dev/null
+} || busy
+# Of those that had it before, all are gone.
+sweeps "$index.hmz-rewind."
+# Git takes an index that is not there for one of nothing, and would remove everything by it.
+goes_on() {
+  is_ours && [ -f "$held" ] && [ -f "$cleans" ] || {
+    echo "the lock on the index was taken from this rewind" >&2; exit 7; }
+}
+
 sha=$($git rev-parse -q --verify "$ref^{commit}") || {
   echo "git knows no commit $ref" >&2; exit 4; }
 head=$sha staged=$sha
@@ -25,62 +62,13 @@ if [ -z "$head" ] && [ -z "$branch" ]; then
   exit 5
 fi
 
-index=$($git rev-parse --git-path index)
-case $index in /*) ;; *) index=$PWD/$index ;; esac
-part=$index.hmz-rewind.$$
-locked=
-# Removes what is of a rewind, but for what is told to the next.
-sweeps() {
-  for one in "$1".*; do
-    case $one in *.kept) ;; *) rm -f -- "$one" ;; esac
-  done
-}
-trap 'sweeps "$part"; [ -z "$locked" ] || rm -f -- "$index.lock"' EXIT
-trap 'exit 143' HUP INT TERM
-busy() {
-  echo "${1-}$index.lock is there: another git is at work here, or was stopped at it" >&2
-  exit 7
-}
-is_older() { [ -n "$(find "$1" -prune -mmin "+$2" 2>/dev/null)" ]; }
-# Whether no git has the index locked, a lock that a killed one of these left being none.
-is_free() {
-  [ -e "$index.lock" ] || return 0
-  by=
-  { IFS= read -r by <"$index.lock"; } 2>/dev/null || :
-  case $by in "hmz-rewind "*) ;; *) return 1 ;; esac
-  ! kill -0 "${by#* }" 2>/dev/null || is_older "$index.lock" 1 || return 1
-  rm -f -- "$index.lock"
-}
-locks() {
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if is_free && (set -C; : >"$index.lock") 2>/dev/null; then
-      locked=1
-      echo "hmz-rewind $$" >"$index.lock"
-      return
-    fi
-    sleep 1
-  done
-  busy "the files are what they were at $ref, and what is checked out and staged is not: "
-}
-sweeps "$part"
-: >"$part.raw"
-# A pid may be of a process of another machine or container, or be another's by now, so what a dead
-# one left is swept only once none can be at it.
-for raw in "$index".hmz-rewind.*.raw; do
-  left=${raw%.raw}
-  by=${left##*.}
-  if [ "$by" = $$ ]; then continue; fi
-  if is_older "$raw" 60; then sweeps "$left"
-  elif kill -0 "$by" 2>/dev/null; then
-    echo "another rewind is at work here, as process $by" >&2; exit 7
-  fi
-done
-is_free || busy
+was=$($git rev-parse -q --verify HEAD) || was=
 set -- "$index".hmz-rewind.*.kept
 [ -e "$1" ] || set --
 held=$part.held cleans=$part.cleans
 # With its time, by which git knows a file changed as the index was written.
-[ ! -f "$index" ] || cp -p -- "$index" "$held"
+if [ -f "$index" ]; then cp -p -- "$index" "$held"
+else GIT_INDEX_FILE=$held $git read-tree --empty; fi
 
 # Has $1 hold what the rest writes. What is missing from a list is lost, and some awks and
 # seds do not tell that they could not write, as on a full disk; every cat does.
@@ -122,6 +110,34 @@ is_own='
     for (n = 1; n <= many; n++) if (index(name "/", own[n] "/") == 1) return 1
     return 0
   }'
+# Adds to $part.again what $1 names of what is there still. Its first line is the commit whose
+# index that rewind was to put in place. If it did, what it names may be in that index, and is as it
+# left it where nobody has staged another since.
+adopts() {
+  IFS= read -r put <"$1"
+  keeps "$part.before" sed 1d "$1"
+  if GIT_INDEX_FILE=$held $git -c core.quotePath=true diff-index --cached --name-only \
+    --no-renames "$put" >"$part.raw" 2>/dev/null
+  then keeps "$part.staged" unquotes "$part.raw"
+  else cp -- "$part.now" "$part.staged"; fi
+  cat "$part.gone" >>"$part.staged"
+  keeps "$part.more" sorts '
+    { name = $0; sub(/\/$/, "", name) }
+    FILENAME == ARGV[1] { spared[name]; next }
+    FILENAME == ARGV[2] { before[name]; next }
+    FILENAME == ARGV[3] { staged[name]; next }
+    FILENAME == ARGV[4] && name in staged { next }
+    {
+      was_spared = 0
+      do {
+        if (name in spared) next
+        if (name in before) was_spared = 1
+      } while (sub("/[^/]*$", "", name))
+      if (was_spared && !is_own($0)) print
+    }
+  ' "$part.found" "$part.before" "$part.staged" "$part.now" "$part.others"
+  cat "$part.more" >>"$part.again"
+}
 lacks=
 if [ -z "$fetches" ] && is_partial; then
   $git ls-tree -r "$sha" >/dev/null 2>&1 && $git ls-tree -r "$staged" >/dev/null 2>&1 ||
@@ -147,21 +163,8 @@ if [ -z "$lacks" ]; then
   ' "$part.there" "$part.status"
   : >"$part.again"
   if [ $# -gt 0 ]; then
-    cat -- "$@" >"$part.before"
     keeps "$part.others" lists "$seen" ls-files -o
-    keeps "$part.again" sorts '
-      { name = $0; sub(/\/$/, "", name) }
-      FILENAME == ARGV[1] { spared[name]; next }
-      FILENAME == ARGV[2] { before[name]; next }
-      {
-        was_spared = 0
-        do {
-          if (name in spared) next
-          if (name in before) was_spared = 1
-        } while (sub(/\/[^\/]*$/, "", name))
-        if (was_spared) print
-      }
-    ' "$part.found" "$part.before" "$part.others"
+    for one in "$@"; do adopts "$one"; done
     cat "$part.again" >>"$part.found"
   fi
   LC_ALL=C sort -ru "$part.found" >"$part.spared"
@@ -173,12 +176,12 @@ if [ -z "$lacks" ]; then
       { name = folds ? tolower($0) : $0 }
       FILENAME == ARGV[1] {
         sub(/\/$/, "", name); spared[name]
-        while (sub(/\/[^\/]*$/, "", name)) above[name]
+        while (sub("/[^/]*$", "", name)) above[name]
         next
       }
       !is_own($0) {
         is_crossed = name in above
-        while (!is_crossed && !(is_crossed = name in spared) && sub(/\/[^\/]*$/, "", name)) ;
+        while (!is_crossed && !(is_crossed = name in spared) && sub("/[^/]*$", "", name)) ;
         if (is_crossed) print
       }
     ' "$1" "$part.then"
@@ -202,7 +205,9 @@ if [ -z "$lacks" ]; then
     drops "$cleans" "$part.crossed"
     tree=$(GIT_INDEX_FILE=$cleans $git write-tree $unheld)
   fi
-  keeps "$part.theirs" sorts 'is_own($0)' "$part.now"
+  # Nor is any of it to be in the index gone by, or git removes what $1 is without.
+  keeps "$part.theirs" sorts 'FILENAME == ARGV[1] ? is_own($0) : !/\/$/' \
+    "$part.now" "$part.crossed" "$part.again"
   [ ! -s "$part.theirs" ] || drops "$held" "$part.theirs"
   # Any object will do for what is named to be left alone, and a directory is as a submodule is. An
   # empty one a file takes the place of is named no more, or the file would not be.
@@ -212,7 +217,7 @@ if [ -z "$lacks" ]; then
     {
       mode = sub(/\/$/, "") ? 160000 : 100644
       name = $0
-      while (sub(/\/[^\/]*$/, "", name)) if (name in files) next
+      while (sub("/[^/]*$", "", name)) if (name in files) next
       print mode " " id "\t\"" $0 "\""
     }
   ' "$part.crossed" "$part.then" "$part.spared"
@@ -229,23 +234,30 @@ fi
   exit 6
 }
 
-is_free || busy
-[ ! -s "$part.ignored" ] || mv -f -- "$part.ignored" "$part.kept"
+if [ -s "$part.ignored" ]; then
+  { echo "$staged"; cat "$part.ignored"; } >"$part.telling"
+  mv -f -- "$part.telling" "$part.kept"
+fi
+goes_on
 GIT_INDEX_FILE=$held $git read-tree --reset -u "$tree"
+goes_on
 GIT_INDEX_FILE=$cleans $git clean -ffdq
+goes_on
 [ "$staged" = "$tree" ] || GIT_INDEX_FILE=$held $git read-tree --reset "$staged"
-locks
-mv -f -- "$held" "$index"
-rm -f -- "$index.lock"
-locked=
+GIT_INDEX_FILE=$held $git update-index -q --refresh >/dev/null 2>&1 || :
 if [ -n "$head" ]; then
-  $git update-ref -m "hmz: rewind to $ref" HEAD "$head"
-else
-  $git update-ref -d "$branch" 2>/dev/null || :
+  $git update-ref -m "hmz: rewind to $ref" HEAD "$head" "$was"
+elif [ -n "$was" ]; then
+  $git update-ref -d "$branch" "$was"
 fi
 for state in MERGE_HEAD MERGE_MSG MERGE_MODE MERGE_RR AUTO_MERGE SQUASH_MSG \
   CHERRY_PICK_HEAD REVERT_HEAD; do
   rm -f -- "$($git rev-parse --git-path "$state")"
 done
-rm -f -- "$part.kept" "$@"
-$git update-index -q --refresh >/dev/null 2>&1 || :
+goes_on
+mv -f -- "$held" "$index"
+# It is whole once the last of these is gone, and nothing is run after it.
+sweeps "$part."
+trap '' HUP INT TERM
+rm -f -- "$index.lock" "$part" "$part.kept" "$@"
+trap - EXIT

@@ -214,18 +214,30 @@ printf '%s\n' "$ref"
 ///
 /// A commit a snapshot ref points at is a snapshot, whose parents say what was checked out and what
 /// was in the index; any other commit is all three. The files are made the commit's first, removing
-/// every other, untracked repositories too, and the index put back, so that a rewind git refuses
-/// halfway leaves what is checked out and what is untracked where it was. Only then is the branch,
-/// or a detached `HEAD`, moved as `git reset` moves it, or made unborn again for a snapshot taken
-/// before the first commit, which a detached `HEAD` cannot be and is refused before anything is
-/// done. A merge, cherry-pick or revert under way is forgotten.
+/// every other, untracked repositories too, so that a rewind git refuses halfway leaves what is
+/// checked out and what is staged where it was. Only then is the branch, or a detached `HEAD`, moved
+/// as `git reset` moves it, or made unborn again for a snapshot taken before the first commit, which
+/// a detached `HEAD` cannot be and is refused before anything is done; and the index put back. A
+/// merge, cherry-pick or revert under way is forgotten.
 ///
 /// What git ignores as this is called, the `.hmz/` at the top and that of the workspace are neither
 /// written nor removed, be it that the commit has a file there: the index then says that it differs.
 ///
 /// Where `$2` is empty nothing is fetched, and nothing at all done where a partial clone left out
 /// what would be written.
-pub const REWIND: &str = concat!(to_top!(), include_str!("rewind.sh"));
+///
+/// The index is locked from its start to its end, by a lock that says whose it is. Killed, it leaves
+/// that for [`FREES`] or the next to take away; and the names of what it was to leave alone, where
+/// it ended half way, for the next to leave alone too.
+pub const REWIND: &str = concat!(
+    to_top!(),
+    include_str!("locking.sh"),
+    include_str!("rewind.sh")
+);
+
+/// Takes away the lock on the index of the git worktree it is run in where a rewind that is gone
+/// left it, and nothing else.
+pub const FREES: &str = concat!(to_top!(), include_str!("locking.sh"), "frees\n");
 
 /// Lists the snapshots of the repository it is run in, the oldest first.
 pub const SNAPSHOTS: &str = concat!(

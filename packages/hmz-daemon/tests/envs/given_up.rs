@@ -172,6 +172,40 @@ async fn a_rewind_there_lets_go_of_the_lock_it_has() {
     assert_eq!(beside_the_index(&work), [""; 0]);
 }
 
+/// Nor where git heeds nothing but being killed, by which nothing takes away what it held.
+#[tokio::test]
+async fn a_rewind_that_had_to_be_killed_leaves_no_lock() {
+    for is_there in [false, true] {
+        let (home, env) = if is_there {
+            let (home, env, _double) = there().await;
+            (home, env)
+        } else {
+            here().await
+        };
+        let work = home.work();
+        git(&work, &["init", "-q"]);
+        fs::write(work.join(".gitattributes"), "file filter=slow\n").unwrap();
+        fs::write(work.join("file"), "held").unwrap();
+        git(&work, &["add", "."]);
+        git(&work, &["commit", "-qm", "one"]);
+        fs::write(work.join("file"), "changed").unwrap();
+        let pid = work.with_file_name("pid");
+        // A stopped process hears of no signal but the one.
+        let slow = format!(
+            "{LEADS} >'{}'; kill -STOP $PPID; exec sleep 60",
+            pid.display()
+        );
+        git(&work, &["config", "filter.slow.smudge", &slow]);
+
+        let pid = gives_up(env.rewind("HEAD", true), home.pid("../pid")).await;
+        soon(env.close()).await;
+
+        assert!(is_gone(pid));
+        assert!(!work.join(".git/index.lock").exists(), "{is_there}");
+        git(&work, &["add", "file"]);
+    }
+}
+
 /// What there is of a rewind, or of any git, beside the index of a repository.
 fn beside_the_index(work: &Path) -> Vec<String> {
     let all = fs::read_dir(work.join(".git")).unwrap();
