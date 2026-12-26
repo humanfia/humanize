@@ -17,6 +17,7 @@ use tokio::sync::watch;
 
 use crate::api::{DaemonApp, Part};
 use crate::hosts::Key;
+use crate::lifecycle::logs;
 use crate::seam::reach::{Clock, SystemClock};
 use crate::session::lock;
 use crate::trace::when::moment;
@@ -130,10 +131,10 @@ impl Notices {
         if !made.is_empty()
             && let Err(why) = reaches(&self.at, last)
         {
-            eprintln!(
-                "hmz-daemon: {} could not be written: {why}",
+            logs(format_args!(
+                "{} could not be written: {why}",
                 self.at.display()
-            );
+            ));
         }
         drop(state);
         if !made.is_empty() {
