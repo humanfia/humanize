@@ -1,14 +1,17 @@
 //! The worker a flow was asked in, kept for the epic that starts.
 
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::FutureExt as _;
 use serde_json::{Map, Value, json};
 
 use super::bench::{Bench, Wire, env, spec};
 use super::declares::{declaring, gone};
 use super::ending::{none_is_left, until};
 use crate::flow::{Declaring, Ready};
+use crate::seam::Failure;
 use crate::seam::flow::Declares;
 use crate::seam::record::Ending;
 use crate::seam::run::Outcome;
@@ -120,6 +123,12 @@ async fn an_epic_that_is_stopped_waits_for_no_worker_it_never_used() {
     gone(&bench).await;
 }
 
+/// What a run panics with, which whoever drives it is to be told as a panic.
+async fn panicked(ran: impl Future<Output = Result<Outcome, Failure>>) -> String {
+    let ran = AssertUnwindSafe(ran).catch_unwind().await;
+    *ran.unwrap_err().downcast::<String>().unwrap()
+}
+
 /// REQ-DAEMON-014: nor does the worker of one that panics before it took it stay, and what had
 /// come up for it is closed.
 #[tokio::test(flavor = "multi_thread")]
@@ -132,9 +141,8 @@ async fn an_epic_that_panics_keeps_no_worker() {
     bench.launch.admitted.ready = Some(asked(&bench).await);
     // Held on to, as a host holds the run it shows.
     let running = bench.loads().await.unwrap();
-    let why = running.clone().run(bench.told.clone()).await.unwrap_err();
-    assert_eq!(why.kind.as_str(), "InternalError");
-    assert!(why.message.contains("its driver is broken"), "{why}");
+    let why = panicked(running.clone().run(bench.told.clone())).await;
+    assert!(why.contains("its driver is broken"), "{why}");
     let mut closed = bench.envs.log();
     closed.retain(|one| one.starts_with("closed"));
     assert_eq!(closed, ["closed one-0", "closed work"]);
@@ -163,9 +171,8 @@ async fn an_epic_that_panics_ends_its_worker_and_its_record() {
             *lock(&told.panics) = Some(at);
             Ok(json!({"value": null}))
         });
-        let why = ran.await.unwrap_err();
-        assert_eq!(why.kind, "InternalError", "{why}");
-        assert!(why.message.contains("is not to be heard"), "{why}");
+        let why = panicked(ran).await;
+        assert!(why.contains("is not to be heard"), "{why}");
         assert!(!bench.is_up() && bench.workers.gone().is_some(), "{at}");
         let failed = Ending::Failed(String::new());
         assert_eq!(bench.record().ended(), Some(failed), "{at}");

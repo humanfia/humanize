@@ -317,3 +317,43 @@ fn refusal(why: &Fault) -> String {
     }
     format!("the daemon refused this runner: {why}")
 }
+
+#[cfg(test)]
+mod tests {
+    use hmz_wire::peer::Nothing;
+
+    use super::*;
+    use crate::host::tests::idle;
+
+    #[tokio::test]
+    async fn nothing_is_attached_to_a_host_that_closed_or_down_a_link_that_did() {
+        let held = idle();
+        let carrier = Carrier::new(held.host.clone(), json!({"pid": 7}));
+        let (theirs, ours) = UnixStream::pair().unwrap();
+        let of = |stream: UnixStream, serve: Arc<dyn Serve>| {
+            let (from, to) = stream.into_split();
+            Peer::new(from, to, PeerConfig::SESSION, serve)
+        };
+        let daemon = of(theirs, Arc::new(Nothing));
+        let link = of(ours, Arc::new(Carried(carrier.clone())));
+        let client = json!({"tag": "1", "name": "one", "kind": "cli"});
+        let attached = daemon.call("attach", client.clone()).await.unwrap();
+        assert!(attached["client"].is_string(), "{attached}");
+        held.host.close().await;
+        let Err(CallError::Refused(why)) = daemon.call("attach", client.clone()).await else {
+            panic!("it attached to a host that has closed");
+        };
+        assert_eq!((why.code, why.message.as_str()), (409, CLOSED));
+        // The link goes on.
+        assert_eq!(daemon.call("status", json!({})).await.unwrap()["pid"], 7);
+
+        let held = idle();
+        let carrier = Carrier::new(held.host.clone(), json!({}));
+        link.close();
+        link.closed().await;
+        let why = carrier.attach(&link, client.as_object().unwrap());
+        assert_eq!(why.unwrap_err().code, 409);
+        assert!(!carrier.was_reached());
+        assert_eq!(held.host.detach_all(), 0);
+    }
+}

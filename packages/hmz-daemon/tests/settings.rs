@@ -552,7 +552,7 @@ fn a_number_there_is_no_room_for_is_refused_everywhere() {
             400,
             format!(r#""workspace":{here:?},{given}"#),
         ),
-        ("epic.start", -32602, format!(r#""sub":"s1",{given}"#)),
+        ("epic.start", 400, format!(r#""sub":"s1",{given}"#)),
     ] {
         let sent =
             format!(r#"{{"jsonrpc":"2.0","id":77,"method":"{method}","params":{{{params}}}}}"#);

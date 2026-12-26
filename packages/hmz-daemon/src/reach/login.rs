@@ -48,16 +48,17 @@ type Environment = BTreeMap<OsString, OsString>;
 /// # Safety
 /// No other thread may run.
 pub unsafe fn path_kept_absolute() {
-    let path = env::var_os("PATH").unwrap_or_default();
-    let kept: Vec<_> = env::split_paths(&path)
-        .filter(|one| one.is_absolute())
-        .collect();
-    let path = match env::join_paths(&kept) {
-        Ok(path) if !path.is_empty() => path,
-        _ => standard_path(),
-    };
+    let path = kept_absolute(&env::var_os("PATH").unwrap_or_default());
     // SAFETY: the caller's to hold.
     unsafe { env::set_var("PATH", path) };
+}
+
+fn kept_absolute(path: &OsStr) -> OsString {
+    let kept = env::split_paths(path).filter(|one| one.is_absolute());
+    match env::join_paths(kept) {
+        Ok(path) if !path.is_empty() => path,
+        _ => standard_path(),
+    }
 }
 
 fn standard_path() -> OsString {
@@ -253,6 +254,15 @@ mod tests {
         assert_eq!(taken, [("A", "1\nB=2"), ("C", "a=b"), ("D", "")]);
         for cut in [&said[..30], b"", b"\0__HMZ_ENV__\0"] {
             assert!(framed(cut).is_none());
+        }
+    }
+
+    /// Never empty, which would have a program looked for in the working directory.
+    #[test]
+    fn a_path_of_no_whole_entry_is_the_system_s_own() {
+        assert_eq!(kept_absolute(OsStr::new("/a:.:b::/c")), "/a:/c");
+        for none in ["", ".", ".:bin:", "::"] {
+            assert_eq!(kept_absolute(OsStr::new(none)), standard_path(), "{none:?}");
         }
     }
 
