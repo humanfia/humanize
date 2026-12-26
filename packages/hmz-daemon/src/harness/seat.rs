@@ -7,10 +7,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use hmz_wire::Fault;
 use hmz_wire::harness::{
-    self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, HarnessRan, Holder, HolderKind,
-    HookInvokeParams, Kept, Nothing, SessionCloseParams, SessionMoveParams, SessionMoveResult,
-    SessionOpenParams, SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnProcess,
-    TurnResult, TurnStartParams, Verdict, method,
+    self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, HarnessRan, HookInvokeParams, Kept,
+    Nothing, SessionCloseParams, SessionMoveParams, SessionMoveResult, SessionOpenParams,
+    SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnProcess, TurnResult,
+    TurnStartParams, Verdict, method,
 };
 use serde_json::{Map, Value, json};
 
