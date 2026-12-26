@@ -380,11 +380,18 @@ class Side:
         shutil.rmtree(self.root, ignore_errors=True)
 
     def _leaders(self) -> set[int]:
-        """The process groups of everything still running in this home."""
-        mine = f"XDG_RUNTIME_DIR={self.runtime}".encode()
+        """The process groups of everything still running in this home.
+
+        And in that of the other machine a case has in it, where an anchor stays for the next to
+        come until it has been idle for ten minutes, and is given no runtime directory.
+        """
+        mine = {
+            f"XDG_RUNTIME_DIR={self.runtime}".encode(),
+            f"HOME={self.root}/there/home".encode(),
+        }
         found = set()
         for pid, said in environments():
-            if mine in said:
+            if not mine.isdisjoint(said):
                 with contextlib.suppress(OSError):
                     found.add(os.getpgid(pid))
         return found - {os.getpgid(0)}
