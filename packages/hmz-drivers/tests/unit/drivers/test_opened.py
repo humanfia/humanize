@@ -6,10 +6,12 @@ None of it is in any answer, so the engine's agent is looked at; no CLI is start
 from __future__ import annotations
 
 import functools
+import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.coganchor.prices import published
 from hmz.coganchor.types import Strictness
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.harnessdriving import configuring, params, placing
@@ -31,6 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
+    from hmz.coganchor.agents import AgentBase, SessionBase
     from hmz.drivers.harnessdriving.session import Session
 
 #: Claude Code, asking its user one question: denied by itself unless told to route it.
@@ -236,6 +239,22 @@ def test_a_tier_a_harness_has_not_is_refused(host: Host, tmp_path: Path) -> None
 def test_a_tier_a_harness_has_is_asked_for(opens: Callable[..., Session]) -> None:
     session = opens("codex", agent={"service_tier": "fast"})
     assert config(session).service_tier == "fast"
+
+
+def test_an_agent_has_the_prices_its_run_goes_by(host: Host, tmp_path: Path) -> None:
+    """REQ-HRNDRV-008: a driver of somebody's own may mark what it spends by them."""
+    each = [{"category": "input_tokens", "price": 2}]
+    model = {"id": "counted-one", "name": "Counted One", "pricingItems": each}
+    listed = {
+        "currency": "USD",
+        "unit": "1M tokens",
+        "versions": [{"date": "2026-01-01", "models": [model]}],
+    }
+    session = host.opens(None, workdir=str(tmp_path), prices=listed)
+    assert session.engine.prices is not None
+    price = session.engine.prices.price("counted-one")
+    assert price is not None
+    assert price == published(listed).price("counted-one")
 
 
 def test_an_agent_with_goals_off_is_given_none(host: Host, tmp_path: Path) -> None:
@@ -481,6 +500,47 @@ def test_a_harness_that_makes_no_copies_neither_forks_nor_moves(
     assert "cannot move" in refusal(
         lambda: moves(first, None, workdir=str(other)), "UnsupportedOperation"
     )
+
+
+def test_an_agent_whose_conversation_cannot_be_made_is_stopped(
+    host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-008."""
+    stopped: list[AgentBase] = []
+
+    def new(self: AgentBase, cwd: object = None) -> SessionBase:
+        del self, cwd
+        raise RuntimeError("no room for it")
+
+    def stop(self: AgentBase) -> None:
+        stopped.append(self)
+
+    session = host.opens(None, workdir=str(tmp_path))
+    kind = type(session.engine)
+    monkeypatch.setattr(kind, "new", new)
+    monkeypatch.setattr(kind, "stop", stop)
+    said = refusal(lambda: host.opens(None, workdir=str(tmp_path)), "SessionError")
+    assert "no room for it" in said
+    assert len(stopped) == 1
+    assert stopped[0] is not session.engine
+
+
+def test_what_an_agent_left_behind_still_says_is_no_part_of_a_turn(
+    host: Host, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-025."""
+    other = tmp_path / "other"
+    other.mkdir()
+    session = host.opens(None, workdir=str(tmp_path))
+    host.turn(session)
+    left = session.conversation
+    moves(session, None, workdir=str(other))
+    host.turn(session)
+    host.peer.told.clear()
+    session.channel = session.turns("next")
+    for conversation, said in ((left, "late"), (session.conversation, "now")):
+        conversation(json.dumps([["say", said]]))
+    assert [params.get("text") for _, params in host.peer.told] == ["now"]
 
 
 def test_a_conversation_of_another_harness_is_not_carried_on(

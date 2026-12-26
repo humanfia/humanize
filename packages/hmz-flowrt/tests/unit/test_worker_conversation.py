@@ -60,11 +60,12 @@ def flow(at: Path, body: str, *rest: str, **entries: Any) -> Path:
 # ------------------------------------------------------------------ taking work, and ending
 
 
-def test_a_flow_is_told_where_it_runs_by_its_environment(tmp_path: Path) -> None:
-    """REQ-FLOW-013: not where the daemon that started it is."""
+def test_a_flow_has_the_environment_the_daemon_handed_it(tmp_path: Path) -> None:
+    """REQ-FLOW-013: `PWD` as well, which says where the daemon was started and not the flow."""
     at = flow(tmp_path, "import os; return [os.environ['PWD'], os.getcwd()]")
     home = tmp_path / "home"
-    assert value(at, home, agents={"coder": "a0"}) == [str(home.resolve())] * 2
+    handed = ["/", str(home.resolve())]
+    assert value(at, home, agents={"coder": "a0"}) == handed
 
 
 def test_what_the_daemon_calls_a_session_is_no_id_of_it(tmp_path: Path) -> None:

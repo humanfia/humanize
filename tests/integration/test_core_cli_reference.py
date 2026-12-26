@@ -8,6 +8,7 @@ a command added or changed without the page is a page that says something untrue
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,27 @@ if TYPE_CHECKING:
     from hmz.cli.tree import Command
 
 ROOT = Path(__file__).resolve().parents[2]
+
+#: What a text shows as code: a fenced block, or what stands in backticks.
+_CODE = re.compile(r"^ *```.*?^ *```$|`[^`\n]+`", re.MULTILINE | re.DOTALL)
+
+#: `hmz` as it is typed there, and the words after it that may name a command.
+_TYPED = re.compile(
+    r"(?:^|[`|(] ?|\$ |&& |; )hmz((?: [a-z][a-z._-]*)+)(?![\w:/@=.])", re.MULTILINE
+)
+
+#: What a page says of an earlier release, by that release's own names, and what it quotes of
+#: the messages of `hmz` that are no command.
+_NOT_NOW = {
+    "docs/reference/environment.md": {"internal"},
+    "docs/reference/daemon.md": {"psk"},
+    "docs/user/daemon.md": {"daemon"},
+    "docs/user/troubleshooting.md": {"internal"},
+}
+_QUOTED = {"is", "could"}
+
+#: An option as a help names it: in backticks, with what it takes where it takes something.
+_OPTION = re.compile(r"`(--[a-z][a-z-]*)(?: [A-Z][A-Z.]*)?`")
 
 
 def _script() -> ModuleType:
@@ -93,3 +115,73 @@ def test_a_stale_page_is_said_and_left_alone_under_check(
     assert written.endswith(f"{script.DECLARED[1]}\nafter\n")
     assert "old" not in written.split("between")[0].split("| About")[0]
     assert script.main(["--check"]) == 0
+
+
+def _unknown(said: str) -> Iterator[str]:
+    """Every command a text names as typed that there is none of."""
+    there = cli.summaries()
+    declared = tree.commands()
+    for typed in _TYPED.findall("\n".join(_CODE.findall(said))):
+        name, *rest = typed.split()
+        if name in _QUOTED:
+            continue
+        if name not in there:
+            yield f"hmz {name}"
+            continue
+        path, here = [name], declared.get(name)
+        # `run` takes a flow's line as well, whose task may be any word.
+        while rest and here is not None and here.commands and name != "help":
+            under = {one.name: one for one in here.commands}
+            if rest[0] not in under:
+                yield f"hmz {' '.join(path)} {rest[0]}"
+                break
+            path.append(rest[0])
+            here = under[rest.pop(0)]
+
+
+def test_no_help_of_a_command_names_one_that_is_not_there() -> None:
+    named = {
+        gone: said
+        for command in tree.commands().values()
+        for said in command.texts()
+        for gone in _unknown(said)
+    }
+
+    assert named == {}
+
+
+def test_no_help_of_a_command_names_an_option_there_is_none_of() -> None:
+    def options(command: Command) -> Iterator[str]:
+        yield from (name for arg in command.args for name in arg.flags)
+        for under in command.commands:
+            yield from options(under)
+
+    declared = tree.commands().values()
+    there = {name for command in declared for name in options(command)}
+    there |= {name for arg in tree.COMMON for name in arg.flags}
+    named = {
+        gone: said
+        for command in declared
+        for said in command.texts()
+        for gone in _OPTION.findall(said)
+        if gone not in there
+    }
+
+    assert named == {}
+
+
+def test_no_page_names_a_command_that_is_not_there() -> None:
+    named: dict[str, set[str]] = {}
+    for page in [*(ROOT / "docs").rglob("*.md"), ROOT / "README.md"]:
+        if "node_modules" in page.parts:
+            continue
+        at = page.relative_to(ROOT).as_posix()
+        gone = {
+            one
+            for one in _unknown(page.read_text(encoding="utf-8"))
+            if one.split()[1] not in _NOT_NOW.get(at, set())
+        }
+        if gone:
+            named[at] = gone
+
+    assert named == {}

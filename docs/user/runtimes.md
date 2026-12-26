@@ -161,7 +161,7 @@ Each value is read by the type the driver's schema gives its field. Repeat a fie
 
 Each driver, such as `docker` or `ssh`, is an env driver package: a folder whose `hmz.toml`
 says `type = "env-driver"`. Humanize ships its own (`hmz driver env list` shows `ssh` as
-`builtin`; it also reads the hosts `hmz runtime discover ssh` lists from your SSH config, and checks
+`builtin`; it also reads the hosts `hmz machine discover ssh` lists from your SSH config, and checks
 an SSH host), and you can add others, such as one for a cloud sandbox service:
 
 ```sh

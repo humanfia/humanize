@@ -246,6 +246,18 @@ def test_what_a_harness_cannot_do_is_refused(host: Host, tmp_path: Path) -> None
     assert said == "scripted cannot list its skills"
 
 
+def test_a_skill_is_told_of_on_one_line(
+    host: Host, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    skill = SimpleNamespace(
+        name="lint", about=" Lints\n  what\tit finds. ", whose="yours"
+    )
+    driver = SimpleNamespace(skills=always([skill]))
+    monkeypatch.setattr(host.served, "capable", always(driver))
+    said = asks(host, "skills.list", workspace=str(tmp_path))["skills"]
+    assert said == [{"name": "lint", "about": "Lints what it finds.", "whose": "yours"}]
+
+
 # ---------------------------------------------------------------------------- its traces
 
 
