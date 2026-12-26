@@ -251,7 +251,7 @@ type Wanted<'a> = &'a (dyn Fn() -> Result<(), Failure> + Send + Sync);
 
 /// Why there is no scratch directory on a machine, and whether there may be one on another.
 struct Unmade {
-    why: Failure,
+    why: Box<Failure>,
     elsewhere: bool,
 }
 
@@ -362,7 +362,7 @@ impl Epic {
                     Err(unmade) => unmade,
                 };
             if !elsewhere {
-                return Err(why);
+                return Err(*why);
             }
             let next = left.next();
             if next.is_some() || !refused.is_empty() {
@@ -373,7 +373,7 @@ impl Epic {
                 if !refused.is_empty() {
                     why.message = refused.join("; ");
                 }
-                return Err(why);
+                return Err(*why);
             };
             at = next;
         }
@@ -388,7 +388,7 @@ impl Epic {
     ) -> Result<Made, Unmade> {
         let of = |why: Failure| Unmade {
             elsewhere: is_of_the_machine(&why),
-            why,
+            why: Box::new(why),
         };
         let root = self.opens_for(canonical, at, role).await.map_err(of)?;
         let serves = serves(canonical, role, &*root).and_then(|()| meets(canonical, role, &*root));
@@ -396,7 +396,7 @@ impl Epic {
             Ok(()) => root.scratch(scratch).await.map_err(of),
             // It lacks what the role needs, which another may have.
             Err(why) => Err(Unmade {
-                why,
+                why: Box::new(why),
                 elsewhere: true,
             }),
         };
