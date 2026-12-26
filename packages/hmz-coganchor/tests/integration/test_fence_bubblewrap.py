@@ -567,16 +567,72 @@ def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(
     pytest.fail("every port was taken before the wrapper bound it")
 
 
-def _listening(work: Path, home: Path, port: int) -> subprocess.Popen[str]:
-    """A program fenced by bubblewrap with its network cut, echoing one connection at `port`."""
+@pytest.mark.parametrize("told", [signal.SIGTERM, signal.SIGINT])
+def test_a_wrapper_told_to_stop_after_its_program_keeps_the_status_and_leaves_nothing(
+    tmp_path: Path, told: signal.Signals
+) -> None:
+    """A stop that comes while the program's last words wait for a slow caller.
+
+    The wrapper ends with the program's own status, and takes along the directories it made.
+    """
+    _fenced_here(net=True)
+    work = tmp_path / "work"
+    work.mkdir()
+    # Says as much as every buffer on the way holds, to a caller that reads none of it.
+    serve = (
+        "c, _ = s.accept(); c.recv(4); c.setblocking(False); quiet = 0\n"
+        "import time\n"
+        "while quiet < 10:\n"
+        "    try: c.send(b'x' * 65536); quiet = 0\n"
+        "    except BlockingIOError: quiet += 1; time.sleep(0.05)\n"
+        "raise SystemExit(3)\n"
+    )
+    with contextlib.ExitStack() as held_open:
+        # Short enough for a socket's name.
+        made = tempfile.mkdtemp(prefix="d", dir=os.environ.get("TMPDIR", "/tmp"))
+        held_open.callback(shutil.rmtree, made)
+        for _ in range(20):
+            port = _free()
+            held = _listening(work, tmp_path / "nobody", port, serve, tmp=made)
+            held_open.callback(held.wait)
+            held_open.callback(held.kill)
+            caller = _reached(held, port)
+            if _taken(held, 1):
+                continue
+            assert caller is not None, held.stderr
+            caller.settimeout(60)
+            held_open.enter_context(caller).sendall(b"ping")
+            assert caller.recv(1, socket.MSG_PEEK) == b"x"
+            # Once `bwrap` has gone, the wrapper still has the last words to pass on.
+            children = Path(f"/proc/{held.pid}/task/{held.pid}/children")
+            with contextlib.suppress(FileNotFoundError, ProcessLookupError):
+                while held.poll() is None and children.read_text():
+                    time.sleep(0.005)
+            held.send_signal(told)
+            assert held.wait(30) == 3, held.stderr
+            assert list(Path(made).glob("hmz.*")) == []
+            return
+    pytest.fail("every port was taken before the wrapper bound it")
+
+
+#: A program that echoes one connection of the listener `s`.
+_ECHO = "c, _ = s.accept(); c.sendall(c.recv(4)); c.close()\n"
+
+
+def _listening(
+    work: Path, home: Path, port: int, serve: str = _ECHO, *, tmp: str | None = None
+) -> subprocess.Popen[str]:
+    """A program fenced by bubblewrap with its network cut, that listens at `port` with `s`.
+
+    What the wrapper makes for itself, it makes in `tmp` where that is given.
+    """
     fence = Fence.of(
         rules=[(".", READ)], online=False, workdir=work, home=home
     ).granting(listen=[port])
-    serve = (
+    listens = (
         "import socket\n"
         "s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
         f"s.bind(('127.0.0.1', {port})); s.listen()\n"
-        "c, _ = s.accept(); c.sendall(c.recv(4)); c.close()\n"
     )
     return subprocess.Popen(
         [
@@ -589,10 +645,10 @@ def _listening(work: Path, home: Path, port: int) -> subprocess.Popen[str]:
             sys.executable,
             "-I",
             "-c",
-            serve,
+            listens + serve,
         ],
         cwd=work,
-        env=os.environ,
+        env=os.environ | ({"TMPDIR": tmp} if tmp else {}),
         stderr=subprocess.PIPE,
         text=True,
     )
@@ -601,14 +657,30 @@ def _listening(work: Path, home: Path, port: int) -> subprocess.Popen[str]:
 def _answered(held: subprocess.Popen[str], port: int) -> bytes | None:
     """What a connection to `port` on this machine is answered, once anything listens there.
 
+    None where the wrapper ended before anything answered.
+    """
+    for _ in range(100):
+        caller = _reached(held, port)
+        if caller is None:
+            return None
+        try:
+            return _echoed(caller)
+        except OSError:
+            time.sleep(0.1)
+    pytest.fail("nothing answered at the port outside")
+
+
+def _reached(held: subprocess.Popen[str], port: int) -> socket.socket | None:
+    """A connection to `port` on this machine, once anything listens there.
+
     The bridge outside is up as soon as the wrapper is, and waits for the inside. None where
-    the wrapper ended before anything answered.
+    the wrapper ended first.
     """
     for _ in range(100):
         if held.poll() is not None:
             return None
         try:
-            return _echoed(socket.create_connection(("127.0.0.1", port)))
+            return socket.create_connection(("127.0.0.1", port))
         except OSError:
             time.sleep(0.1)
     pytest.fail("nothing listened at the port outside")
@@ -619,10 +691,10 @@ def _answered(held: subprocess.Popen[str], port: int) -> bytes | None:
 _TAKEN = "hmz internal fence: [Errno 98] Address already in use"
 
 
-def _taken(held: subprocess.Popen[str]) -> bool:
+def _taken(held: subprocess.Popen[str], within: float = 10) -> bool:
     """Whether the wrapper ended for another process holding its port, as it says it did."""
     try:
-        code = held.wait(10)
+        code = held.wait(within)
     except subprocess.TimeoutExpired:
         return False
     said = held.stderr.read() if held.stderr is not None else ""

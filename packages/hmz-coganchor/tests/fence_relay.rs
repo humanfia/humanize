@@ -8,7 +8,7 @@ use std::net::{Shutdown, TcpListener};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use coganchor::fence::relay;
@@ -78,8 +78,15 @@ impl Fenced {
         line.trim().parse().expect(&line)
     }
 
-    /// A connection to the port the program listens on, which has sent `ping`.
+    /// A connection to the port the program listens on, which has sent `ping` and no more.
     fn dialled(&self) -> UnixStream {
+        let near = self.dialled_open();
+        near.shutdown(Shutdown::Write).unwrap();
+        near
+    }
+
+    /// A connection to the port the program listens on, which has sent `ping` and may go on.
+    fn dialled_open(&self) -> UnixStream {
         let (mut near, far) = UnixStream::pair().unwrap();
         let named = self.port.to_be_bytes();
         sendmsg::<()>(
@@ -93,12 +100,11 @@ impl Fenced {
         near.set_read_timeout(Some(Duration::from_secs(30)))
             .unwrap();
         near.write_all(b"ping").unwrap();
-        near.shutdown(Shutdown::Write).unwrap();
         near
     }
 
-    fn ended(mut self) -> i32 {
-        self.relay.wait().unwrap().code().unwrap()
+    fn ended(mut self) -> ExitStatus {
+        self.relay.wait().unwrap()
     }
 }
 
@@ -111,9 +117,12 @@ fn gone(pid: i32) {
     }
 }
 
+/// How much `from` is told before it ends, however it ends.
 fn heard(mut from: UnixStream) -> usize {
     let mut held = Vec::new();
-    from.read_to_end(&mut held).unwrap();
+    if let Err(why) = from.read_to_end(&mut held) {
+        assert_eq!(why.kind(), std::io::ErrorKind::ConnectionReset, "{why}");
+    }
     held.len()
 }
 
@@ -127,7 +136,7 @@ fn a_program_slow_to_listen_is_waited_for() {
     fenced.says();
     let dialled = fenced.dialled();
     assert_eq!(heard(dialled), 4);
-    assert_eq!(fenced.ended(), 3);
+    assert_eq!(fenced.ended().code(), Some(3));
 }
 
 /// What a program said before it ended is heard whole, as it is of one that no fence holds.
@@ -140,9 +149,53 @@ fn the_last_words_of_a_program_that_ended_are_heard() {
     let dialled = fenced.dialled();
     gone(program);
     // Not read before the program is gone: what the pair does not hold is still inside.
-    std::thread::sleep(Duration::from_millis(300));
+    std::thread::sleep(Duration::from_millis(100));
     assert_eq!(heard(dialled), LONG);
-    assert_eq!(fenced.ended(), 3);
+    assert_eq!(fenced.ended().code(), Some(3));
+}
+
+/// A caller that goes on sending to a program that has ended hears all that had reached this side
+/// of the program's connection, as it would of one that no fence holds: more than the pair holds,
+/// and with it less than the relay is sent before it reads any of it. What a program's own end
+/// still held is lost to the reset, fence or none.
+#[test]
+fn a_caller_still_sending_hears_the_last_words() {
+    const REACHED: usize = 230_000;
+    let mut fenced = Fenced::runs(&format!(
+        "c, _ = listens().accept(); c.recv(4); c.sendall(b'x' * {REACHED}); c.close()\n\
+         sys.exit(3)\n",
+    ));
+    let program = fenced.says();
+    let dialled = fenced.dialled_open();
+    gone(program);
+    std::thread::sleep(Duration::from_millis(100));
+    // Each is passed on to a connection whose far end has gone; refused once the relay has too.
+    let mut sending = dialled.try_clone().unwrap();
+    for _ in 0..5 {
+        let _ = sending.write_all(b"more");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(heard(dialled), REACHED);
+    assert_eq!(fenced.ended().code(), Some(3));
+}
+
+/// A stop that comes once the program has ended ends the relay at once, with the status the
+/// program ended with.
+#[test]
+fn a_stop_while_the_last_words_are_passed_on_keeps_the_status() {
+    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP, libc::SIGQUIT] {
+        let mut fenced = Fenced::runs(
+            "c, _ = listens().accept(); c.recv(4); c.sendall(b'x' * long); c.close()\n\
+             sys.exit(3)\n",
+        );
+        let program = fenced.says();
+        let dialled = fenced.dialled();
+        gone(program);
+        // SAFETY: this test's own child, not waited for yet.
+        unsafe { libc::kill(fenced.relay.id() as libc::pid_t, signal) };
+        assert_eq!(fenced.ended().code(), Some(3), "{signal}");
+        drop(dialled);
+    }
 }
 
 /// A connection that something the program left behind still holds does not keep the fence up.
@@ -160,7 +213,7 @@ fn a_connection_left_open_does_not_keep_the_relay() {
     let left = fenced.says();
     gone(program);
     let since = Instant::now();
-    assert_eq!(fenced.ended(), 3);
+    assert_eq!(fenced.ended().code(), Some(3));
     let took = since.elapsed();
     // Its namespace would have taken it along.
     // SAFETY: a process this test's own program started, asleep for as long as this runs.

@@ -1386,7 +1386,7 @@ pub(crate) fn put_up(
     let child = match spawned {
         Ok(child) => child,
         Err(why) => {
-            relay::part(bridges);
+            relay::stop(bridges);
             return Err(spelled(&why));
         }
     };
@@ -1397,7 +1397,15 @@ pub(crate) fn put_up(
     // once what is sent to the program is passed on, as it is while the fence goes up.
     let settle = || seat.settle((init.is_some() && up_said(&up, pid)).then_some(Backend::Bwrap));
     let status = if let Some(mask) = mask {
-        Ended::Code(waited_aimed(pid, init.unwrap_or(pid), Some(mask), settle))
+        // This process ends with the program: what the program said last is passed on first.
+        let parting = || relay::part(bridges);
+        Ended::Code(waited_aimed(
+            pid,
+            init.unwrap_or(pid),
+            Some(mask),
+            settle,
+            parting,
+        ))
     } else {
         // The monitor leads the turn's process group. Release queued signals only
         // once the relay has joined it and can receive them.
@@ -1406,9 +1414,11 @@ pub(crate) fn put_up(
             started.tell_in_group(relay, pid);
         }
         settle();
-        waited_in(seat, pid)
+        let ended = waited_in(seat, pid);
+        // This process goes on, and what it still carries with it: a turn's end waits for none.
+        relay::stop(bridges);
+        ended
     };
-    relay::part(bridges);
     drop(proxy);
     drop(through);
     // A relay that started nothing said why: no fence was put up, and whoever asked says so.
