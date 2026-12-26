@@ -11,9 +11,15 @@ import pytest
 
 from hmz.tui.interface.state import _by_path
 from hmz.tui.pick.calls import LOCAL_DAEMON
-from hmz.tui.pick.envdrivers import _FROM, Installing
-from hmz.tui.pick.runs import _dropped, _lands_at
-from hmz.tui.pick.runtimes import _SOURCE, Discovering
+from hmz.tui.pick.envdrivers import (
+    _FROM,  # pyright: ignore[reportPrivateUsage]
+    Installing,
+)
+from hmz.tui.pick.runs import _dropped, _lands_at  # pyright: ignore[reportPrivateUsage]
+from hmz.tui.pick.runtimes import (
+    _SOURCE,  # pyright: ignore[reportPrivateUsage]
+    Discovering,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -51,16 +57,20 @@ def test_where_an_archive_goes(shut: str) -> None:
 
 def test_where_runtimes_are_read_from(shut: str) -> None:
     page: Any = SimpleNamespace(_typed_in={_SOURCE: shut}, _daemon=LOCAL_DAEMON)
-    assert Discovering._source(page) == shut  # noqa: SLF001
+    assert Discovering._source(page) == shut  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
 
 def test_where_an_env_driver_is_installed_from(shut: str) -> None:
     asked: list[tuple[str, str]] = []
+
+    def installs(source: str, version: str) -> None:
+        asked.append((source, version))
+
     page: Any = SimpleNamespace(
         _busy=False,
         _typed_in={_FROM: shut},
         _daemon=LOCAL_DAEMON,
-        _installs=lambda source, version: asked.append((source, version)),
+        _installs=installs,
     )
     Installing.action_done(page)
     assert asked == [(shut, "")]
