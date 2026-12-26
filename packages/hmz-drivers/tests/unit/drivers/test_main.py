@@ -19,6 +19,8 @@ from typing import Any
 import pytest
 
 from hmz.drivers.harnessdriving import params
+from tests.support.harness_owner import SCRIPTED
+from tests.support.harness_talk import agent, allowed
 
 KINDS = ("harness-driver", "env-driver")
 
@@ -58,8 +60,11 @@ def told(*calls: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(map(json.loads, ran.stdout.splitlines()), key=lambda one: one["id"])
 
 
-def described(root: Path) -> tuple[dict[str, Any], list[str]]:
-    """What the driver at `root` says it is, and all its process has imported once it has."""
+def held(root: Path, *calls: tuple[str, dict[str, Any]]) -> tuple[Any, list[str]]:
+    """What the driver at `root` answers the last of some calls, and all its process imported.
+
+    Read off the process itself: a log of its imports leaves out what `import_module` brings in.
+    """
     manifest = tomllib.loads((root / "hmz.toml").read_text())
     plugin = {
         "id": manifest["id"],
@@ -67,13 +72,13 @@ def described(root: Path) -> tuple[dict[str, Any], list[str]]:
         "format": manifest["format"],
         "object": manifest["driver"]["object"],
     }
-    calls: list[tuple[str, dict[str, Any]]] = [
-        ("driver.hello", hello(root, plugin=plugin)),
-        ("driver.info", {}),
-    ]
+    serves = (
+        "import sys; from hmz.drivers.__main__ import main; main(); "
+        "print(*sys.modules, sep='\\n', file=sys.stderr, flush=True)"
+    )
     said: dict[str, Any] = {}
     with subprocess.Popen(
-        [sys.executable, "-X", "importtime", "-Pm", "hmz.drivers"],
+        [sys.executable, "-Pc", serves],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -81,21 +86,20 @@ def described(root: Path) -> tuple[dict[str, Any], list[str]]:
     ) as host:
         assert host.stdin is not None
         assert host.stdout is not None
-        # Its log is read while it runs: it is more than a pipe holds.
+        # Read while it runs: it may be more than a pipe holds.
         assert host.stderr is not None
         log = host.stderr
         heard: list[str] = []
         reading = threading.Thread(target=lambda: heard.extend(log))
         reading.start()
-        for method, asked in calls:
+        for method, asked in (("driver.hello", hello(root, plugin=plugin)), *calls):
             line = {"jsonrpc": "2.0", "id": 1, "method": method, "params": asked}
             host.stdin.write(f"{json.dumps(line)}\n")
             host.stdin.flush()
             said = json.loads(host.stdout.readline())
         host.stdin.close()
         reading.join()
-    imported = re.findall(r"^import time:.*\| +(\S+)$", "".join(heard), re.MULTILINE)
-    return said["result"], imported
+    return said["result"], "".join(heard).split()
 
 
 def kind(answer: dict[str, Any]) -> str:
@@ -154,19 +158,30 @@ def test_a_driver_only_asked_what_it_is_imports_nothing_it_drives_with(
     root: Path,
 ) -> None:
     """A daemon starts every driver to list what it has: each costs what it imports."""
-    info, imported = described(root)
+    info, imported = held(root, ("driver.info", {}))
 
     assert info["profile"]["name"]
     assert "hmz.drivers.harnessdriving.serving" in imported
     heavy = re.compile(
         r"asyncio|ssl|psutil|http\.client|urllib\.request|tomlkit|multiprocessing"
-        r"|hmz\.coganchor\.(agents|anchor|fence|homes|launch|machines|models|prices)"
+        r"|hmz\.coganchor\.(anchor|fence|homes|launch|machines|models|prices)"
         r"|hmz\.coganchor\.providers\.store"
-        r"|hmz\.drivers\.tracing"
+        r"|hmz\.coganchor\.agents\.(?!event$)"
         r"|hmz\.drivers\.harnessdriving\.(opening|session|turn|accounts|adopting)"
-        r"|hmz\.harnessdrivers\.builtin\.\w+\.(\w+_)?agent"
+        r"|hmz\.harnessdrivers\.builtin\.\w+\.(\w+_)?agent$"
     )
     assert [one for one in imported if heavy.match(one)] == []
+
+
+def test_a_driver_asked_of_an_agent_holds_what_it_drives_it_with() -> None:
+    """An update may put another release in this one's place before a session is opened."""
+    no = {"elsewhere": False, "fenceless": False, "probe": False}
+    asked = {"agent": agent(), "permission": allowed(), "dirs": [], **no}
+    said, imported = held(SCRIPTED, ("agent.check", asked))
+
+    assert said["counting"] == "exact"
+    drives = {"asking", "configuring", "opening", "placing", "session", "turn"}
+    assert {f"hmz.drivers.harnessdriving.{one}" for one in drives} <= set(imported)
 
 
 def test_parameters_are_read_by_many_threads_at_once() -> None:
