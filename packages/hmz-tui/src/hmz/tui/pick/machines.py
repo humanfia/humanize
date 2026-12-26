@@ -283,6 +283,8 @@ class Machines(Pages):
 
                 with contextlib.suppress(*_UNREACHED):
                     self._drivers = await asyncio.to_thread(_drivers_of, self._target)
+                    # What the bar can do follows from them, whatever is picked here.
+                    self._fill()
             picked = await self._dropped_over(
                 _ACT_ADD,
                 t("Add runtime"),
