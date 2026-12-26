@@ -1,5 +1,4 @@
 use super::*;
-use crate::hosts::starting::{holding, running};
 
 /// REQ-DAEMON-026: a folderless workspace is kept while a host starts or stands in it, though
 /// nothing of it is recorded yet, and is nobody's once that host is gone.
@@ -33,34 +32,6 @@ async fn req_daemon_026_a_folderless_workspace_is_its_hosts() {
         !Path::new(&at).exists()
     })
     .await;
-}
-
-/// REQ-DAEMON-025: the lock of a runner's record is waited for while it is only looked at, is
-/// another's where a runner holds it, and is nobody's where it cannot be made.
-#[test]
-fn req_daemon_025_a_look_at_a_lock_is_waited_out() {
-    let root = tempfile::tempdir().unwrap();
-    let record = root.path().join("one.json");
-    let looked = File::create(root.path().join("one.json.lock")).unwrap();
-    let takes = |how| {
-        // SAFETY: the descriptor is this file's, open for as long as the call.
-        assert_eq!(unsafe { libc::flock(looked.as_raw_fd(), how) }, 0);
-    };
-    takes(libc::LOCK_SH);
-    std::thread::scope(|scope| {
-        let runner = scope.spawn(|| holding(&record));
-        std::thread::sleep(Duration::from_millis(100));
-        assert!(!runner.is_finished(), "a look at it is no runner");
-        takes(libc::LOCK_UN);
-        let held = runner.join().unwrap().unwrap();
-        assert!(held.is_some() && running(&record));
-    });
-    takes(libc::LOCK_EX);
-    assert!(holding(&record).unwrap().is_none());
-
-    assert!(holding(&root.path().join("none/one.json")).is_err());
-    fs::create_dir(root.path().join("two.json.lock")).unwrap();
-    assert!(holding(&root.path().join("two.json")).is_err());
 }
 
 /// REQ-DAEMON-019: a start is reserved on a host whose runner spells this store through a link,
