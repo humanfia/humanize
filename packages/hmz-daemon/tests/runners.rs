@@ -1111,7 +1111,9 @@ fn req_daemon_019_figures_are_told_who_asked() {
 }
 
 /// REQ-DAEMON-025: a daemon whose program was replaced, as an upgrade does, goes on starting
-/// runners, which are of its own release.
+/// runners, which are of its own release. On Linux alone what runs can be started again once no
+/// path leads to it: a Mac starts what stands in its place.
+#[cfg(target_os = "linux")]
 #[test]
 fn req_daemon_025_a_replaced_program_starts_runners() {
     let env = IsolatedEnv::new();
@@ -1136,7 +1138,6 @@ fn req_daemon_025_a_replaced_program_starts_runners() {
 
 /// REQ-DAEMON-025: a runner is told the temporary directory its daemon found, where others look
 /// for this machine's files.
-#[cfg(target_os = "linux")]
 #[test]
 fn req_daemon_025_a_runner_has_the_temporary_directory_of_its_daemon() {
     let env = IsolatedEnv::new();
@@ -1148,9 +1149,9 @@ fn req_daemon_025_a_runner_has_the_temporary_directory_of_its_daemon() {
     let home = Home { daemon, env };
     let given = json!({"workspace": home.workspace(), "slot": ""});
     let pid = home.client().does("hosts.open", given)["pid"].clone();
-    let environ = std::fs::read_to_string(format!("/proc/{pid}/environ")).unwrap();
-    let said = environ.split('\0').find(|one| one.starts_with("TMPDIR="));
-    assert_eq!(said, Some(&*format!("TMPDIR={}", temporary.display())));
+    let environ = common::processes::environ(pid.as_i64().unwrap() as i32);
+    let said = environ.iter().find(|one| one.starts_with("TMPDIR="));
+    assert_eq!(said, Some(&format!("TMPDIR={}", temporary.display())));
 }
 
 /// What figures say was spent on each of `models` models, once they say so: of a run whose one
