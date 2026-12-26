@@ -58,8 +58,18 @@ impl Ref {
     }
 }
 
+/// Why a repository is not to be fetched, where nothing would protect it on its way here.
+pub fn unprotected(written: &str) -> Option<String> {
+    let url = Url::read(stripped(written).strip_prefix("git+")?).ok()?;
+    let why = host::protects(&url.scheme).err()?;
+    Some(format!("{}: {why}", shown(written)))
+}
+
 /// Reads `git+<url>[@<rev>][#<dir>][:<key>]`.
 fn repository(said: &str) -> Result<Ref, String> {
+    if let Some(why) = unprotected(said) {
+        return Err(why);
+    }
     let whole = shown(said);
     let (url, fragment) = match said.split_once('#') {
         Some((url, fragment)) => (url, Some(fragment)),
@@ -162,7 +172,7 @@ impl Url {
 
     /// Whether git fetches what is there.
     fn is_fetched(&self) -> bool {
-        let taken = ["https", "http", "ssh", "file", "git"].contains(&self.scheme.as_str());
+        let taken = ["https", "ssh", "file"].contains(&self.scheme.as_str());
         taken && (!self.host.is_empty() || self.scheme == "file")
     }
 

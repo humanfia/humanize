@@ -20,6 +20,7 @@ use super::routes::Routes;
 use super::setting::{Settings, Strict, backup};
 use super::specs::EnvSpec;
 use crate::flow::Ready;
+use crate::flow_names::refs::unprotected;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::flow::{Admitted, Found, Launch};
@@ -533,9 +534,10 @@ pub async fn check(
 ) -> Result<(Map<String, Value>, Admission), RpcError> {
     let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
     if flow.starts_with("git+") {
-        return Err(RpcError::bad_request(format!(
-            "{flow} is fetched from another machine; check it once fetched."
-        )));
+        let why = unprotected(flow).unwrap_or_else(|| {
+            format!("{flow} is fetched from another machine; check it once fetched.")
+        });
+        return Err(RpcError::bad_request(why));
     }
     let admission = Admission::new(grounds.clone(), workspace, said.clone()).await;
     let admission = admission.map_err(checked)?;
