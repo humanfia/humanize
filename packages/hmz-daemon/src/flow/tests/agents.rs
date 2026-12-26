@@ -1,8 +1,10 @@
 //! Agents and their sessions: opened, forked, carried on, narrowed, and called back from.
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::bench::{Bench, Wire, agent, env};
 use crate::seam::Failure;
@@ -343,6 +345,58 @@ async fn a_turn_given_up_is_interrupted() {
         assert_eq!(why.unwrap_err().kind(), "HarnessError");
         let valued = wire.turns(&call, (worker, &session), json!(null)).await?;
         assert_eq!(valued["text"], r#"{"a":1}"#);
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
+/// REQ-FLOW-017: a turn given up while the efforts of its model are asked for has begun nothing,
+/// and its session, which took no other meanwhile, takes the next.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_given_up_while_its_effort_is_asked_about_starts_no_harness() {
+    let bench = Bench::with(
+        json!({"agents": [agent("worker", json!(null))]}),
+        FakeAgent::new("Fake1", []),
+    );
+    let spec = bench.launch.spec.clone();
+    let (agents, opened) = (bench.agent.clone(), bench.opened.clone());
+    let openings = bench.openings.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let worker = &call["agents"]["worker"]["agent"];
+        let session = wire.opens(worker).await?;
+        let never = CancellationToken::new();
+        *lock(&opened.weighs) = Some(never.clone());
+        let turn = json!({
+            "agent": worker, "session": session, "prompt": "given up", "effort": "high",
+            "default_env": call["default_env"]["env"],
+        });
+        let (turned, ()) = tokio::join!(wire.calls("turn", "agent.run", turn), async {
+            while opened.weighed.load(Ordering::Relaxed) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            let over = wire.turns(&call, (worker, &session), json!(null));
+            let why = over.await.unwrap_err();
+            assert_eq!(why.message, "worker: a turn of this session is under way");
+            wire.cancels("turn").await;
+        });
+        assert_eq!(turned.unwrap_err().kind(), "Cancelled");
+        assert!(lock(&openings).is_empty());
+        assert!(agents.asked().is_empty());
+
+        let high = json!({"effort": "high", "prompt": "retry"});
+        wire.turns(&call, (worker, &session), high).await?;
+        let asked = agents.requests();
+        assert_eq!((asked.len(), asked[0].prompt.as_str()), (1, "retry"));
+        // One that asks for none of its own has nothing asked about it.
+        for turn in [
+            json!(null),
+            json!({"effort": ""}),
+            json!({"effort": "auto"}),
+        ] {
+            wire.turns(&call, (worker, &session), turn).await?;
+        }
+        assert_eq!(opened.weighed.load(Ordering::Relaxed), 2);
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();
