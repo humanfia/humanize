@@ -11,7 +11,7 @@ Two standalone workflows run the repository's checks, sharing one atomic task ex
 | Workflow | Runs on | Topology & scope |
 | --- | --- | --- |
 | `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | 3 stages on `ubuntu-latest` alone: `dispatch` (Conventional Commit PR title check + path filters + optional musl debug-bin cache warm) → single unified 1-to-1 `run` matrix (`static`, `docs`, matched `hmz-*`, matched `integration/*`) → **`merge-ready`** (the one check that gates a merge) |
-| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 4 runtimes (`ubuntu-0`, `ubuntu-1` on `ubuntu-latest`, `macos-0` on self-hosted `hmz-macos`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
+| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 5 runtimes (`ubuntu-0`, `ubuntu-1`, `ubuntu-2` on `ubuntu-latest`, `macos-0` on self-hosted `hmz-macos`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
 | `publish.yml` | a maintainer's dispatch of a release, with its version, on `release/X.Y` | plans the release, calls `full-check.yml` (`post_issue: false`) on the commit released, and only then builds and publishes ([Releasing](releasing.md)) |
 
 ## `pr-check.yml` (pull requests, `ubuntu-latest` only)
@@ -67,10 +67,11 @@ runtimes (`ubuntu-latest`, self-hosted `hmz-macos`, and `windows-latest`):
 | --- | --- | --- |
 | `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `hmz-drivers`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
 | `ubuntu-1` | `ubuntu-latest` | `hmz-daemon`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
+| `ubuntu-2` | `ubuntu-latest` | `e2e/machines`: a stand-in agent's coding task on a docker container, a swarm task and the runner over ssh, and the two example environment drivers; none of them may be skipped |
 | `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`, whose tests run in a home of their own), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
 | `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
 
-To rebalance runtime durations or add another runtime (for example `ubuntu-2`), edit only the
+To rebalance runtime durations or add another runtime (for example `ubuntu-3`), edit only the
 `RUNTIMES` map in `full-check.yml`'s `dispatch` job; `run` and `analyze` pick up the change
 automatically and `test_core_ci_filters.py` verifies complete coverage across Ubuntu and macOS.
 

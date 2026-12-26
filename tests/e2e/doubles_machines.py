@@ -14,6 +14,8 @@ container tests elsewhere.
 
 from __future__ import annotations
 
+import getpass
+import json
 import os
 import subprocess
 import sys
@@ -23,6 +25,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.envdrivers.builtin.docker.docker_driver import IMAGE
+from hmz.envdrivers.sharing import PID
 from hmz.flows import HarnessRefused, HarnessThrottled, ModelUnavailable
 from hmz.sdk import Hmz
 from tests.e2e.doubles_flows import CHEAPEST, COST, MINUTES, TASK, harness
@@ -102,6 +105,47 @@ class Seen:
     sign_ins: tuple[str, ...]
 
 
+def docker(*argv: str) -> str:
+    """What `docker` says to `argv`."""
+    return subprocess.run(
+        ["docker", *argv], capture_output=True, text=True, timeout=60, check=True
+    ).stdout
+
+
+def held(*argv: str) -> set[str]:
+    """What docker has that some Humanize brought up, listed by `argv`.
+
+    Whichever process that was: a run's own, which is neither this one nor the daemon.
+    """
+    return set(docker(*argv, "--quiet", "--filter", f"label={PID}").split())
+
+
+def holds_image() -> None:
+    """Skips without a docker daemon that holds the image, or an agent supervisable here."""
+    supervisable()
+    if why := answers("docker", "info"):
+        pytest.skip(f"needs a docker daemon running: {why}")
+    if why := answers("docker", "image", "inspect", IMAGE):
+        pytest.skip(f"needs {IMAGE} pulled (`docker pull {IMAGE}`): {why}")
+
+
+def managed() -> str:
+    """This node, a manager of the active swarm it is in, or a skip."""
+    swarm = json.loads(docker("info", "--format", "{{json .Swarm}}") or "{}")
+    if swarm.get("LocalNodeState") != "active" or not swarm.get("ControlAvailable"):
+        pytest.skip("needs this machine to manage an active docker swarm")
+    return str(swarm["NodeID"])
+
+
+def localhost() -> str:
+    """This machine as ssh reaches it, by user and port, or a skip."""
+    host = f"{getpass.getuser()}@localhost"
+    ssh = ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-p", "22", host)
+    if why := answers(*ssh, "true"):
+        pytest.skip(f"needs passwordless ssh to localhost: {why}")
+    return f"ssh@[{host}:22]"
+
+
 def hmz(at: Path) -> Hmz:
     """Humanize, run from a directory of its own beside the workspace."""
     at.mkdir(parents=True, exist_ok=True)
@@ -128,7 +172,9 @@ def _git(workspace: Path, *argv: str) -> str:
     ).stdout
 
 
-def run(tmp_path: Path, workspace: Path, env: str) -> Seen:
+def run(
+    tmp_path: Path, workspace: Path, env: str, *, agent: str = "", task: str = TASK
+) -> Seen:
     """Runs the task once, its agent working in the environment `env` names.
 
     The next CLI is tried, on a workspace put back as it was, where one's account will not
@@ -138,6 +184,8 @@ def run(tmp_path: Path, workspace: Path, env: str) -> Seen:
       tmp_path: The test's own directory, where the flow and the run's own directory go.
       workspace: The workspace, which `env` is a machine's view of.
       env: The `-e` after `box=`: a container, started from :data:`IMAGE`, but for `ssh@`.
+      agent: The one that does it, or every signed-in CLI here in turn.
+      task: What it is told.
 
     Returns:
       What the machine said of itself after the turn.
@@ -155,10 +203,10 @@ def run(tmp_path: Path, workspace: Path, env: str) -> Seen:
     (flow / "hmz.toml").write_text(_MANIFEST)
     budget = f"budget.cost={COST},budget.duration={MINUTES * 60}"
     refused: list[str] = []
-    for one in _agents():
+    for one in [f"coder={agent}"] if agent else _agents():
         try:
             said = hmz(tmp_path / "here").exec(
-                ["-f", str(flow), "-a", one, "-e", f"box={env}", "-p", budget, TASK]
+                ["-f", str(flow), "-a", one, "-e", f"box={env}", "-p", budget, task]
             )
             break
         except (HarnessThrottled, HarnessRefused, ModelUnavailable) as spent:

@@ -4,7 +4,7 @@ Never in CI and left out of a plain `uv run pytest`; run one by naming it, e.g.
 `uv run pytest e2e/test_flows_ralph.py`. A test skips, saying why, where what it
 needs -- a CLI, its sign-in, docker, ssh -- is not on this machine.
 
-`hmz/tests/homes.py` still keeps each test's Humanize home, daemon and temp dir its own,
+`tests/support/homes.py` still keeps each test's Humanize home, daemon and temp dir its own,
 as the root conftest loads it; the CLIs' own sign-ins are used in place, never copied. Humanize
 ships no flow, so the loops the tests run are installed into that home out of the real
 official index, as anybody's are.
@@ -12,17 +12,15 @@ official index, as anybody's are.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
 from tests.e2e.real import SAMPLE
 from tests.support.homes import as_them, setting
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 #: The sample project the tasks are set on, not itself a test.
 collect_ignore = ["sample"]
@@ -48,14 +46,19 @@ def _clones_nothing_elsewhere() -> None:
 
 @pytest.fixture(autouse=True)
 def _loops_installed(
-    _humanize_home: None, _no_real_agents: None, monkeypatch: pytest.MonkeyPatch
+    _humanize_home: None,
+    _no_real_agents: None,
+    _keeps_git_on_this_machine: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Fetches the official index and installs the loops out of it, into the test's home."""
     from hmz.sdk.client import Client
 
-    # What the root sets to make every clone from GitHub fail at once.
+    # What the root sets to make every clone from another machine fail at once, for the daemon
+    # as well, which it has looked for by now.
     for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
         monkeypatch.delenv(name)
+    (Path(os.environ["XDG_CONFIG_HOME"]) / "git" / "config").unlink()
     with Client.local() as client:
         client.flowverses.fetch("official")
         for flow in LOOPS:
