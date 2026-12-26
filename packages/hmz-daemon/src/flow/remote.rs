@@ -274,9 +274,10 @@ impl Packed {
                 let runs = one.metadata()?.permissions().mode() & 0o111 != 0;
                 said(if runs { "program" } else { "file" }, &held);
                 adds(format!(": > {at}\n"));
+                // In full: `-d` is none of an older Mac's.
                 for some in held.chunks(PIECE) {
                     let some = STANDARD.encode(some);
-                    adds(format!("printf %s {some} | base64 -d >> {at}\n"));
+                    adds(format!("printf %s {some} | base64 --decode >> {at}\n"));
                 }
                 if runs {
                     adds(format!("chmod +x {at}\n"));
