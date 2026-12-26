@@ -64,7 +64,7 @@ fn refused(env: &IsolatedEnv) -> (Option<i32>, String) {
     let mut command = env.cmd();
     command.arg("run").stdout(Stdio::piped());
     let mut daemon = DaemonGuard(command.stderr(Stdio::piped()).spawn().unwrap());
-    let status = ended(&mut daemon.0, Duration::from_secs(5));
+    let status = ended(&mut daemon.0, HELD * 5);
     let mut why = String::new();
     let mut said = daemon.0.stdout.take().unwrap();
     said.read_to_string(&mut why).unwrap();

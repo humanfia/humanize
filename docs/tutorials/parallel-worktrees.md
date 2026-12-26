@@ -278,7 +278,7 @@ Open Humanize Desktop while the flow runs and select the epic under your project
 
 ![The epic in Humanize Desktop: one agent with three sessions working, and a worktree listed for each](/shots/tutorials-parallel-worktrees-app.svg)
 
-To run and watch the flow in the terminal interface instead, open `hmz` and run `/flow @local/best_of` once to pick an agent for `coder` and set a budget (see [Finish your first task in the terminal](first-task-terminal.md)). Then start the task:
+To run and watch the flow in the terminal interface instead, open `hmz tui` and run `/flow @local/best_of` once to pick an agent for `coder` and set a budget (see [Finish your first task in the terminal](first-task-terminal.md)). Then start the task:
 
 ```text
 /flow @local/best_of Add a discount code to checkout

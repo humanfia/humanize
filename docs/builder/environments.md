@@ -76,7 +76,7 @@ function = "__init__:tested"
 
 | Role type | Who fills it |
 | --- | --- |
-| `LocalEnv` | Humanize, with the workspace the run started in. You cannot set it with `-e`. |
+| `LocalEnv` | Humanize, with the directory the flow runs in: the workspace the run started in, or where `--flow-env` puts the flow. `-e` cannot set it. |
 | `Env` | The user running the flow. It can be on this machine, an ssh host, a container or a Slurm job. |
 | `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv` | The user running the flow, on that driver only. See [Environments](../reference/environments.md#driver-typed-roles). |
 | A `DriverEnv` subclass setting `driver = "<id>"` | The user running the flow, on the env driver installed under that id only. |
@@ -111,13 +111,18 @@ Every environment provides these without a mixin. Where it runs is the person's 
 
 | Name | What it is |
 | --- | --- |
-| `env.workdir` | The working directory for commands and relative paths, as a `PurePosixPath`. |
+| `env.workdir` | The working directory for commands and relative paths, as a `PurePosixPath`: absolute, or `~/...` where the environment was given so. |
 | `env.available` | Whether the machine was reachable and the workdir existed when last checked. |
 | `await env.release()` | Lets go of an environment the flow derived or acquired. |
 
-`derive_subdir` needs `SubdirEnvMixin` (which `ScratchDirEnvMixin`, `TemporaryClonedDirEnvMixin` and `GitWorktreeEnvMixin` include).
+`LocalEnv` and the role types of one driver already include `ShellEnvMixin`, `FilesEnvMixin`,
+`TemporaryClonedDirEnvMixin`, `ScratchDirEnvMixin` and `SubdirEnvMixin`. An `Env` role declares
+the ones it uses.
 
 ## Work in a subdirectory
+
+`derive_subdir` needs `SubdirEnvMixin`, which `ScratchDirEnvMixin`,
+`TemporaryClonedDirEnvMixin` and `GitWorktreeEnvMixin` include.
 
 Call `derive_subdir` to get an environment rooted in a subdirectory of the parent. Humanize creates the directory if it is missing. The new environment keeps its parent's role and mixins.
 

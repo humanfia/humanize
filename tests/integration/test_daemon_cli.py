@@ -99,7 +99,7 @@ def test_update_says_of_a_daemon_holding_no_host_that_it_runs_the_old_release(
     from hmz.coganchor import __version__
 
     monkeypatch.setattr(update, "_how", lambda: [sys.executable, "-c", "pass"])
-    monkeypatch.setattr(update, "_installed", lambda: "999.0.0")
+    monkeypatch.setattr(update, "_installed", lambda: ("999.0.0", ""))
     # What the daemon says as a client says hello, where a release is newer than its own.
     monkeypatch.setattr(update, "_newest", lambda: "999.0.0")
     local.start()

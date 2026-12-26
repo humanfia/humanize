@@ -68,7 +68,7 @@ _MEANT: dict[str, dict[str, tuple[str, str]]] = {
         for how in ("cli-killed", "driver-killed", "given-up")
     },
     "worked-derives": {
-        "/told/0/records/2/result/45/1/1": ("a Mac's wc pads what it counts", " +1")
+        "/told/0/records/2/result/45/1/1": ("a Mac's wc pads what it counts", " +1\n")
     },
     "worked-terminals": {
         f"/calls/22/found/{at}": (
@@ -80,6 +80,11 @@ _MEANT: dict[str, dict[str, tuple[str, str]]] = {
         )
     },
 }
+
+
+def declared(case: str) -> list[str]:
+    """What is stated of a case, each of which is to be there."""
+    return list(_MEANT.get(case, {}))
 
 
 def meant(case: str, at: str, here: object) -> tuple[str, str] | None:
@@ -123,6 +128,12 @@ def _unhandled(golden: Any) -> Any:
     return golden
 
 
+def _refused(said: str) -> str:
+    """What a fence refuses, as it is told of on a Mac: with another error, and `ls` ends 1."""
+    said = re.sub(r"(Permission denied\\+n)2(?=\\+n)", r"\g<1>1", said)
+    return said.replace("Permission denied", "Operation not permitted")
+
+
 def recorded(case: str, golden: dict[str, Any]) -> dict[str, Any]:
     """A golden, without what Linux alone says, and numbered as it is without.
 
@@ -152,6 +163,8 @@ def recorded(case: str, golden: dict[str, Any]) -> dict[str, Any]:
         if isinstance(since, dict) and isinstance(since.get("seq"), int):
             since["seq"] -= sum(seq <= since["seq"] for seq in without)
     said = json.dumps(golden if case.startswith("older-") else _unhandled(golden))
+    if case == "worked-fenced":
+        said = _refused(said)
     # Those left are the first, the second and so on, as they were.
     left = sorted({int(one) for one in _HEX.findall(said)})
     return json.loads(
