@@ -1,6 +1,7 @@
 //! The worker a flow was asked in, kept for the epic that starts.
 
 use std::panic::AssertUnwindSafe;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -91,6 +92,44 @@ async fn what_it_printed_as_it_answered_is_told_once() {
     running.run(bench.told.clone()).await.unwrap();
     works.await.unwrap();
     assert!(bench.told.all().iter().all(|one| one.0 != "printed"));
+}
+
+/// REQ-DAEMON-014: a worker that prints without pause holds the start of its epic up for a second
+/// at the most, and not at all once the workers of this process are over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_prints_without_pause_does_not_hold_the_start_up() {
+    for is_over in [false, true] {
+        let mut bench = Bench::new(json!({}));
+        let exec = bench.launch.flow.exec.as_mut().unwrap();
+        exec[2] = format!(
+            "yes \"$(printf %1000s on)\" & trap \"kill $! 2>/dev/null\" EXIT\n{}",
+            exec[2]
+        );
+        let flow = bench.launch.flow.at.clone();
+        let serves = tokio::spawn(async move { answers().serves(&flow).await });
+        let printed = Arc::default();
+        let mut asks = pin!(asked_as_it_prints(&bench, &printed));
+        let early = tokio::select! {
+            ready = &mut asks => Some(ready),
+            () = bench.is_waited(1) => None,
+        };
+        if is_over {
+            bench.workers.end().await;
+        } else {
+            bench.passes(2).await;
+        }
+        let ready = match early {
+            Some(ready) => ready,
+            None => tokio::time::timeout(Duration::from_secs(20), asks)
+                .await
+                .expect("it is answered"),
+        };
+        assert_eq!(ready.stands(), !is_over);
+        drop(ready);
+        assert!(printed.takes().iter().any(|one| one.ends_with("on")));
+        gone(&bench).await;
+        serves.await.unwrap();
+    }
 }
 
 /// Let go of by whoever refuses the start, it ends.
