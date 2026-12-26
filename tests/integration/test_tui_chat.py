@@ -29,6 +29,7 @@ from hmz.tui.chats import Resumes
 from hmz.tui.envs.pages import Envs
 from hmz.tui.flows.menu import Flows
 from hmz.tui.monitoring.screen import Monitoring
+from tests.support.doubles_acp import PLAIN, install_plain, plainly
 from tests.support.doubles_tui import (
     CODEX_RUNS,
     MODEL,
@@ -757,6 +758,22 @@ async def test_a_slash_line_is_said_as_text_before_the_harness_has_said_its_cata
 
         assert "no such command" not in screen(app)
     assert heard(workspace) == ["/nonsense please"]
+
+
+async def test_a_slash_line_is_said_as_text_to_a_harness_with_no_catalogue(
+    tmp_path: Path, workspace: Path
+) -> None:
+    install_plain(tmp_path / "bin")
+    Settings().chat_agent = Runs(PLAIN)
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await chatting(pilot, runs=PLAIN)
+
+        await typed(pilot, "/nonsense please")
+
+        await shows(pilot, "heard /nonsense please")
+        assert "no such command" not in screen(app)
+    assert plainly(workspace)[1] == ["hello", "/nonsense please"]
 
 
 async def test_a_harness_command_is_said_to_the_chat(workspace: Path) -> None:

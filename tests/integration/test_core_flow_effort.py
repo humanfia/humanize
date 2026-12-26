@@ -13,6 +13,7 @@ import pytest
 
 from hmz.coganchor import nous
 from hmz.sdk import Ask, Hmz
+from tests.support.doubles_acp import PLAIN, install_plain, plainly
 from tests.support.doubles_core import AGENT, heard, install, started, write_flow
 from tests.support.doubles_daemon import until as _until
 
@@ -87,7 +88,7 @@ async def checked(task, *, agents, envs, params, ctx):
     said.append(
         await told(coder.run(task, session=child, effort="high", output_schema=Answer))
     )
-    return [*said, fired]
+    return [*said, coder.effort, fired]
 """
 )
 
@@ -118,18 +119,22 @@ ASKS = (
     SHARED
     + """
 
-class People(AgentCollection):
+class Everybody(AgentCollection):
+    agent: Agent
     human: Outworlder
 
 
-@flow(agents=People, envs=EnvCollection, params=FlowParams)
-async def asks(task, *, agents, envs, params, ctx):
-    human = agents["human"]
-    session = await human.spawn()
+async def asked(role):
+    session = await role.spawn()
     return [
-        await told(human.run(task, session=session, effort=effort))
-        for effort in (False, "high", "auto", "")
+        await told(role.run(said, session=session, effort=effort))
+        for said, effort in (("no", False), ("no", "high"), ("auto", "auto"), ("ok", ""))
     ]
+
+
+@flow(agents=Everybody, envs=EnvCollection, params=FlowParams)
+async def asks(task, *, agents, envs, params, ctx):
+    return [await asked(agents["agent"]), await asked(agents["human"])]
 """
 )
 
@@ -183,7 +188,7 @@ async def granted(task, *, agents, envs, params, ctx):
         permission=Permission(preset="danger-full-access", network=False)
     )
     said = [
-        await told(offline.run("offline", session=await offline.spawn(), effort="max")),
+        await told(coder.run("offline", session=await offline.spawn(), effort="max")),
         list(fired),
     ]
     parent = await coder.spawn()
@@ -235,7 +240,7 @@ def _flags(start: dict[str, Any], flag: str) -> str:
 def test_effort_is_checked_before_open_or_advancing_a_fork(
     tmp_path: Path, project: Path
 ) -> None:
-    mistyped, before, bogus, answered, fired = _ran(project, "checked", CHECKED)
+    mistyped, before, bogus, answered, effort, fired = _ran(project, "checked", CHECKED)
 
     assert mistyped.startswith("TypeError: coder: effort")
     assert before == []
@@ -243,6 +248,8 @@ def test_effort_is_checked_before_open_or_advancing_a_fork(
     assert "'bogus'" in bogus
     assert "expected one of" in bogus
     assert answered == '{"done":true}'
+    # What a turn was asked to take is that turn's alone, and the role's is as it was.
+    assert effort == ""
     assert fired == ["start", "go", "start", "go"]
     assert [one["said"].splitlines()[0] for one in heard(tmp_path)] == ["go", "go"]
     starts = started(tmp_path)
@@ -268,7 +275,9 @@ def test_no_eligible_model_does_not_open_fire_hooks_or_advance(
     assert [one["said"] for one in heard(tmp_path)] == ["seed", "branch"]
 
 
-def test_a_role_with_no_effort_of_its_own_accepts_empty_and_auto(project: Path) -> None:
+def test_a_role_with_no_effort_of_its_own_accepts_empty_and_auto(
+    tmp_path: Path, project: Path
+) -> None:
     class Person:
         asked: list[str]
 
@@ -284,17 +293,21 @@ def test_a_role_with_no_effort_of_its_own_accepts_empty_and_auto(project: Path) 
             self.asked.append(ask.prompt)
             return "yes"
 
+    install_plain(tmp_path / "bin")
     person = Person()
-    mistyped, high, auto, empty = _ran(
-        project, "asks", ASKS, agents={}, outworlder=person
+    agent, human = _ran(
+        project, "asks", ASKS, agents={"agent": PLAIN}, outworlder=person
     )
 
-    assert mistyped.startswith("TypeError: ")
-    assert high.startswith("UnsupportedOperation: ")
-    assert "effort" in mistyped
-    assert "effort" in high
-    assert (auto, empty) == ("yes", "yes")
-    assert person.asked == ["go", "go"]
+    for mistyped, high, *_ in (agent, human):
+        assert mistyped.startswith("TypeError: ")
+        assert high.startswith("UnsupportedOperation: ")
+        assert "effort" in mistyped
+        assert "effort" in high
+    assert agent[2:] == ["heard auto", "heard ok"]
+    assert human[2:] == ["yes", "yes"]
+    # Neither was asked anything at an effort it does not take.
+    assert plainly(project)[1] == person.asked == ["auto", "ok"]
 
 
 def test_preflight_checks_the_tools_the_fallback_would_have_to_serve(
