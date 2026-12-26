@@ -294,11 +294,11 @@ class Side:
             if "told" in one:
                 sub = subs.setdefault(one["sub"], {"records": [], "stands": {}})
                 message = one["told"]
-                if message.get("type") == "sessions" and self.side == "python":
+                over = any(told.get("type") == "ended" for told in sub["records"])
+                if message.get("type") == "sessions" and self.side == "python" and over:
                     # Once a run is over, Python says a conversation of it open for as long as no
                     # garbage is collected.
-                    if any(one.get("type") == "ended" for one in sub["records"]):
-                        message = {**message, "open": []}
+                    message = {**message, "open": []}
                 if message.get("type") in SNAPSHOTS:
                     sub["stands"][message["type"]] = message
                 elif message.get("type") == "live":
