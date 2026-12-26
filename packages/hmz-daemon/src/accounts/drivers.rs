@@ -438,7 +438,7 @@ mod tests {
 
         let drivers = Drivers::new(places.clone());
         let known = Known::read(&places);
-        let slow = known.iter().next().unwrap();
+        let slow = known.named("slow").unwrap();
         let soon = Duration::from_millis(300);
         for _ in 0..2 {
             let why = drivers.info_within(slow, soon).await.unwrap_err();

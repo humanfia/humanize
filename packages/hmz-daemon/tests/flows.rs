@@ -1797,7 +1797,7 @@ fn kept(at: &Path, name: &str) -> Vec<i32> {
 
 /// Waits until this many were kept, and then until none of them runs any more.
 fn all_go(at: &Path, name: &str, many: usize) {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(40);
     // SAFETY: nothing is sent to it.
     let runs = |pid: &i32| unsafe { libc::kill(*pid, 0) == 0 };
     while kept(at, name).len() != many || kept(at, name).iter().any(runs) {
@@ -1858,11 +1858,12 @@ fn stops(daemon: &mut common::DaemonGuard) {
 }
 
 /// REQ-DAEMON-014: a question is answered once its worker said, though that is slow to go, and
-/// the daemon stops at once where no worker is left.
+/// the daemon stops at once where no worker is left. What one that went by itself left running is
+/// let be.
 #[test]
 fn a_question_is_answered_before_its_worker_goes() {
     let home = Home::new();
-    let at = worked(&home, &[]);
+    let at = worked(&home, &["starts"]);
     let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
     let gets = || {
         let daemon = drivers::daemon(&home.env);
@@ -1881,6 +1882,48 @@ fn a_question_is_answered_before_its_worker_goes() {
     let mut daemon = gets();
     stops(&mut daemon);
     all_go(&at, "workers", 2);
+    let [left, ended] = kept(&at, "children")[..] else {
+        panic!("each worker started one");
+    };
+    // SAFETY: nothing is sent to the second, and the first is this test's own to end.
+    let runs = unsafe { [libc::kill(left, libc::SIGKILL), libc::kill(ended, 0)] };
+    assert_eq!(runs, [0, -1]);
+}
+
+/// REQ-DAEMON-027: a worker slow to go keeps the daemon there, which serves whoever comes
+/// meanwhile, and goes once the worker did.
+#[test]
+fn a_worker_slow_to_go_keeps_the_daemon_serving() {
+    let home = Home::new();
+    let at = worked(&home, &["lingers"]);
+    drivers::settings(&home.env, "prices = \"\"\nreleases = \"\"\n");
+    let mut command = home.env.cmd();
+    command
+        .arg("daemon")
+        .env("HMZ_PYTHON", "/nonexistent/python3");
+    assert!(command.status().unwrap().success());
+    let client = || {
+        let mut client = RpcClient::connect(&home.env.sock());
+        client.hello();
+        client
+    };
+    let pid = || {
+        let record = fs::read_to_string(home.env.daemon_json()).unwrap();
+        serde_json::from_str::<Value>(&record).unwrap()["pid"].clone()
+    };
+    let first = pid();
+    let asked = json!({"workspace": home.workspace(), "name": "@local/worked"});
+    called(&mut client(), "flows.get", asked).unwrap();
+    // The client left, longer ago than a daemon stays for nobody.
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    called(&mut client(), "hosts.list", json!({})).unwrap();
+    assert_eq!(pid(), first);
+    all_go(&at, "workers", 1);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while home.env.daemon_json().exists() {
+        assert!(std::time::Instant::now() < until, "the daemon stayed");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 /// REQ-DAEMON-014: the code of a flow is run once for a call, whatever is asked of it.
