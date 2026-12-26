@@ -99,17 +99,22 @@ fn req_daemon_032_a_conversation_lost_with_its_process_is_a_new_one() {
     assert_eq!(count(&home.written(&chat.chat), "opened"), 2);
 }
 
-/// REQ-DAEMON-032: what is said once that process has gone is taken in the new conversation.
+/// REQ-DAEMON-032: what is said once that process has gone is taken in the new conversation, also
+/// where only the turn itself finds that there is nothing to go on with.
 #[test]
 fn req_daemon_032_a_conversation_lost_between_turns_takes_what_is_said() {
-    let home = Home::new();
-    home.told("sole");
-    let mut chat = Chat::start(&home, "leave");
-    assert_eq!(chat.between(), "gone");
-    left(&home);
-    chat.say("echo two");
-    assert_eq!(chat.between(), format!("{NOT_KEPT}\n\ntwo"));
-    assert_eq!(home.prompts(), ["leave", "echo two"]);
+    let twice = ["leave", "echo two", "echo two"];
+    for (found, prompts) in [("sole", &["leave", "echo two"][..]), ("missing", &twice)] {
+        let home = Home::new();
+        home.told(found);
+        let mut chat = Chat::start(&home, "leave");
+        assert_eq!(chat.between(), "gone");
+        left(&home);
+        chat.say("echo two");
+        assert_eq!(chat.between(), format!("{NOT_KEPT}\n\ntwo"));
+        assert_eq!(chat.answered("recall"), "echo two");
+        assert_eq!(home.prompts()[..prompts.len()], *prompts);
+    }
 }
 
 /// Has the chat's harness go once it has answered, and waits until it has.
