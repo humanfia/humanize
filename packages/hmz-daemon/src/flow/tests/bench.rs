@@ -1,0 +1,231 @@
+//! An epic whose worker is this test: a process that only hands over how it calls back, and a
+//! client that speaks the wire in its place.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use hmz_wire::flow::FlowSpec;
+use serde_json::{Map, Value, json};
+use tempfile::TempDir;
+
+use super::doubles::{Envs, Installed, Kept, Opens};
+pub use super::wire::{Said, Wire};
+use crate::flow::Epics;
+use crate::places::Places;
+use crate::seam::Failure;
+use crate::seam::agent::Opening;
+use crate::seam::fake::{FakeAgent, FakeClock, FakeOutworlder, FakeRecord, Heard};
+use crate::seam::flow::{Admitted, Engine, Found, Launch};
+use crate::seam::money::Budget;
+use crate::seam::reach::{Controller, Parts};
+use crate::seam::run::{Outcome, Running};
+use crate::session::lock;
+
+/// Hands over how it calls back, and goes with the status it is told to: or once its directory
+/// is gone, where its test ended without a word.
+const STANDS: &str = r#"
+rm -f gone; echo $$ > pid
+printf %s "$HMZ_FLOW_CALLBACK" > said; mv said cb
+echo "worker up"
+while test ! -e gone; do test -d "$PWD" || exit 9; sleep 0.02; done
+exit "$(cat gone)"
+"#;
+
+pub struct Bench {
+    pub home: TempDir,
+    pub clock: Arc<FakeClock>,
+    pub agent: Arc<FakeAgent>,
+    /// What each session was opened with.
+    pub openings: Arc<Mutex<Vec<Opening>>>,
+    pub envs: Arc<Envs>,
+    pub kept: Arc<Kept>,
+    pub installed: Arc<Installed>,
+    pub person: Arc<FakeOutworlder>,
+    pub told: Arc<Heard>,
+    pub launch: Launch,
+    pub controller: Option<Arc<dyn Controller>>,
+}
+
+/// What a flow declares, said short: what a spec needs besides is as little as it can be.
+pub fn spec(said: Value) -> FlowSpec {
+    let mut whole = json!({
+        "ref": "local/top:FLOW", "name": "top", "description": "", "hidden": false,
+        "resumable": false, "at": "", "params": {}, "agents": [], "envs": [], "pools": [],
+    });
+    let Value::Object(said) = said else {
+        panic!("a spec is an object")
+    };
+    for (key, value) in said {
+        whole[key] = value;
+    }
+    serde_json::from_value(whole).unwrap()
+}
+
+/// An agent role, said short.
+pub fn agent(name: &str, more: Value) -> Value {
+    let whole = json!({
+        "name": name, "required": true, "multiple": false, "outworlder": false,
+        "capabilities": [], "skills": [], "tools": [],
+        "permission": {"preset": "workspace-write", "network": true, "granular": []},
+    });
+    over(whole, more)
+}
+
+pub fn env(name: &str, capabilities: &[&str], more: Value) -> Value {
+    let whole = json!({
+        "name": name, "required": true, "local": false, "capabilities": capabilities,
+    });
+    over(whole, more)
+}
+
+pub fn over(mut whole: Value, more: Value) -> Value {
+    if let Value::Object(more) = more {
+        for (key, value) in more {
+            whole[key] = value;
+        }
+    }
+    whole
+}
+
+impl Bench {
+    pub fn new(said: Value) -> Self {
+        Self::with(said, FakeAgent::new("Fake1", []))
+    }
+
+    pub fn with(said: Value, agent: Arc<FakeAgent>) -> Self {
+        // Under the cache of whoever runs it, whose path is short enough for a socket's.
+        let home = tempfile::Builder::new().prefix("hf").tempdir().unwrap();
+        for one in ["flow", "work", "m", "epics", "there"] {
+            std::fs::create_dir(home.path().join(one)).unwrap();
+        }
+        let spec = spec(said);
+        let agents = spec.agents.iter().filter(|one| !one.outworlder);
+        let agents = agents.map(|one| (one.name.clone(), vec!["fake/model".to_owned()]));
+        let flow = Found {
+            named: "top".to_owned(),
+            at: home.path().join("flow"),
+            entry: "FLOW".to_owned(),
+            format: "1".to_owned(),
+            exec: Some(["/bin/sh", "-c", STANDS].map(str::to_owned).into()),
+        };
+        let envs = spec.envs.iter().filter(|one| one.required && !one.local);
+        let envs = envs.map(|one| (one.name.clone(), one.name.clone()));
+        let pools = spec.pools.iter();
+        let envs = envs.chain(pools.map(|one| (one.name.clone(), one.name.clone())));
+        let launch = Launch {
+            workspace: home.path().join("work"),
+            flow,
+            task: "do it".to_owned(),
+            attempt: "attempt-1".to_owned(),
+            params: Map::new(),
+            agents: agents.collect(),
+            envs: envs.collect(),
+            flow_env: None,
+            budget: Budget::default(),
+            strictly_capped: false,
+            profile_flow: false,
+            profile_environment: false,
+            backup: Vec::new(),
+            resume: None,
+            admitted: Admitted::default(),
+            spec,
+        };
+        Self {
+            clock: FakeClock::new(false),
+            agent,
+            openings: Arc::default(),
+            envs: Envs::under(home.path()),
+            kept: Kept::under(home.path().join("epics")),
+            installed: Arc::default(),
+            person: Arc::default(),
+            told: Arc::default(),
+            launch,
+            controller: None,
+            home,
+        }
+    }
+
+    /// Whether the process of the worker is there.
+    pub fn is_up(&self) -> bool {
+        let pid = std::fs::read_to_string(self.launch.flow.at.join("pid")).unwrap();
+        Path::new("/proc").join(pid.trim()).exists()
+    }
+
+    pub fn places(&self) -> Places {
+        let under = |name: &str| self.home.path().join(name);
+        Places {
+            config: under("config"),
+            data: under("data"),
+            state: under("state"),
+            cache: under("cache"),
+            machine: under("m"),
+        }
+    }
+
+    pub fn engine(&self) -> Epics {
+        Epics {
+            places: self.places(),
+            parts: Parts {
+                agents: Arc::new(Opens(self.agent.clone(), self.openings.clone())),
+                envs: self.envs.clone(),
+                records: self.kept.clone(),
+                clock: self.clock.clone(),
+            },
+            flows: self.installed.clone(),
+            controller: self.controller.clone(),
+        }
+    }
+
+    pub async fn loads(&self) -> Result<Arc<dyn Running>, Failure> {
+        let engine = self.engine();
+        engine.load(self.launch.clone(), self.person.clone()).await
+    }
+
+    /// The record of the epic last run.
+    pub fn record(&self) -> Arc<FakeRecord> {
+        lock(&self.kept.made).last().expect("one was made").clone()
+    }
+
+    /// Runs the epic, its flow being what is given here.
+    pub async fn runs<Fut>(&self, flow: impl FnOnce(Wire) -> Fut) -> Result<Outcome, Failure>
+    where
+        Fut: Future<Output = Said>,
+    {
+        self.runs_with(Wire::default(), flow).await
+    }
+
+    pub async fn runs_with<Fut>(
+        &self,
+        wire: Wire,
+        flow: impl FnOnce(Wire) -> Fut,
+    ) -> Result<Outcome, Failure>
+    where
+        Fut: Future<Output = Said>,
+    {
+        let running = self.loads().await?;
+        self.drives(running, wire, flow).await
+    }
+
+    pub async fn drives<Fut>(
+        &self,
+        running: Arc<dyn Running>,
+        wire: Wire,
+        flow: impl FnOnce(Wire) -> Fut,
+    ) -> Result<Outcome, Failure>
+    where
+        Fut: Future<Output = Said>,
+    {
+        let ran = running.run(self.told.clone());
+        let works = wire.works(self.launch.flow.at.clone(), flow);
+        let both = async { tokio::join!(ran, works).0 };
+        let ran = tokio::time::timeout(Duration::from_secs(60), both).await;
+        ran.expect("the epic ended")
+    }
+
+    /// Has the clock move on by a while, once what waits on it does.
+    pub async fn passes(&self, seconds: u64) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        self.clock.passes(Duration::from_secs(seconds));
+    }
+}
