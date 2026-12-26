@@ -260,7 +260,7 @@ impl Talk {
         gone: Option<&Arc<Seat>>,
     ) -> Result<At, Option<Lost>> {
         let who = &self.who;
-        let plan = who.plan(route, begins).await.ok_or(None)?;
+        let plan = who.plan(route, begins).await.map_err(|_| None)?;
         let own = Arc::ptr_eq(&plan, &who.own);
         let pin = who.pins(&plan, route);
         let asked = ask.effort.as_deref();

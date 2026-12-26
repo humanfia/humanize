@@ -250,6 +250,62 @@ async fn one_that_fails_apart_logs_where_it_did() {
     assert_eq!(home().await, ".one");
 }
 
+/// REQ-DAEMON-036: a harness whose package was put in its place again logs where it did once no
+/// driver is started any more, as in a runner that ends, whatever package of its id is behind it.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_installed_again_logs_where_it_did_as_its_pool_ends() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let at = places.harnessdrivers_dir().join("one");
+    let one = driver(&at, "{}");
+    let mut said = json!(logs_info(&pool(None), &one).await);
+    said["profile"]["home_dir"] = json!(".mine");
+    let says = json!({ "driver.info": { "answer": said } }).to_string();
+    std::fs::write(at.join("says.json"), &says).unwrap();
+    let pool = pool(None);
+    let backends = Arc::new(Backends::new(places, pool.clone(), Handle::current()));
+    let home = async || {
+        let backends = backends.clone();
+        let named = tokio::task::spawn_blocking(move || backends.named("one").unwrap());
+        named.await.unwrap().unwrap().profile.home_dir
+    };
+    assert_eq!(home().await, ".mine");
+    std::fs::rename(&at, root.path().join("before")).unwrap();
+    driver(&at, &says);
+    pool.close().await;
+    assert_eq!(home().await, ".mine");
+    assert_eq!(hellos(&at), 0);
+}
+
+/// REQ-DAEMON-036: a harness whose nearest package was edited into what does not load still logs
+/// where that one did, whatever the package behind it says.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_loaded_is_known_before_the_one_behind_it() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let none = Err("no Python".to_owned());
+    let nearest = driver(&root.path().join("nearest"), "{}");
+    let behind = driver(&root.path().join("behind"), "{}");
+    let pool = pool(None);
+    assert!(pool.kept(&nearest).is_none());
+    let said = pool.profiled(&places, &nearest, &none).await.unwrap();
+    std::fs::write(
+        nearest.at.join("says.json"),
+        r#"{"driver.info": {"refuse": ["HarnessUnrecoverable", "It will not load."]}}"#,
+    )
+    .unwrap();
+    pool.forget(&nearest.plugin.root).await;
+    let (one, _) = pool
+        .first(&places, &nearest, [&behind], &none, Wanted::Known)
+        .await;
+    assert_eq!(one.at, behind.at);
+    assert!(Arc::ptr_eq(&pool.kept(&nearest).unwrap(), &said));
+    // What another harness said there is none of its.
+    let mut other = nearest.clone();
+    other.plugin.manifest.id = "two".into();
+    assert!(pool.kept(&other).is_none());
+}
+
 /// What the one there is of a driver says it is.
 async fn logs_info(pool: &Drivers, one: &Driver) -> DriverInfo {
     (*pool.info(&one.plugin).await.unwrap().unwrap()).clone()

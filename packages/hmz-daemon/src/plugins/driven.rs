@@ -12,14 +12,17 @@ use super::site::site;
 use super::{PluginManifest, Python};
 use crate::lifecycle::logs;
 use crate::places::Places;
+use crate::seam::Failure;
 
 /// Why a harness driver cannot be used.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum Unusable {
     /// It is still getting ready to say what it is.
     Pending(String),
     /// What it depends on is not installed.
     Unready(String),
+    /// What it depends on could not be installed as it was to be driven.
+    Uninstalled(Failure),
     /// Its process went, or was not started, for nothing that is wrong with its package.
     Dropped(String),
     /// It will not load, or is not what its package says.
@@ -44,9 +47,12 @@ impl Unusable {
 
 impl fmt::Display for Unusable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Self::Pending(why) | Self::Unready(why) | Self::Dropped(why) | Self::Refused(why)) =
-            self;
-        f.write_str(why)
+        f.write_str(match self {
+            Self::Pending(why) | Self::Unready(why) | Self::Dropped(why) | Self::Refused(why) => {
+                why
+            }
+            Self::Uninstalled(why) => &why.message,
+        })
     }
 }
 
@@ -91,13 +97,13 @@ impl Drivers {
                     loads = Some((one, Ok(info)));
                     break;
                 }
-                Err(why @ (Unusable::Pending(_) | Unusable::Unready(_))) => {
-                    waits.get_or_insert((one, Err(why)));
-                }
                 Err(why @ Unusable::Dropped(_)) => {
                     went.get_or_insert((one, Err(why)));
                 }
                 Err(Unusable::Refused(_)) => {}
+                Err(why) => {
+                    waits.get_or_insert((one, Err(why)));
+                }
             }
         }
         // One that may load the next time is better than one that never will.
@@ -129,7 +135,7 @@ impl Drivers {
         if wanted == Wanted::Driven && is_unprepared(places, one, python) {
             let (does, nothing) = (method::DRIVER_PREPARE, json!({}));
             let done = self.call::<Value>(&one.plugin, does, &nothing, PREPARING);
-            done.await.map_err(|why| Unusable::Unready(why.message))?;
+            done.await.map_err(Unusable::Uninstalled)?;
         }
         self.profiled(places, one, python).await
     }
@@ -169,6 +175,7 @@ impl Drivers {
             return Err(Unusable::Pending(why));
         };
         agrees(manifest, &info).map_err(Unusable::Refused)?;
+        self.keeps(one, &info);
         Ok(info)
     }
 }

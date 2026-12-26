@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use common::double;
+use common::pythons::python;
 use written::{Home, Member, archive, bundled, carried, lines, sent, unpacked};
 
 const ONE: &str = "20260102T000000.000Z-aaaaaa";
@@ -392,6 +393,51 @@ fn a_driver_that_changed_is_asked_again() {
         1,
         "the driver that was edited was gone by"
     );
+}
+
+/// REQ-DAEMON-036: a harness whose package was edited into what cannot be used, or into one that
+/// waits for its dependencies, still logs where it did.
+#[test]
+fn a_driver_edited_into_what_cannot_be_used_logs_where_it_did() {
+    let mut home = Home::new();
+    home.epic(ONE).session("s-1", "{}\n");
+    let bin = home.env.tmp.path().join("venv/bin");
+    python(&bin);
+    let mut command = home.env.cmd();
+    command.env("HMZ_PYTHON", bin.join("python3"));
+    home.daemon = Some(home.env.spawns(command));
+    let mut client = home.client();
+    let logs = |client: &mut common::RpcClient| {
+        let (manifest, _) = bundled(client, ONE, false);
+        manifest["sessions"][0]["logs"].as_array().unwrap().len()
+    };
+    assert_eq!(logs(&mut client), 1);
+
+    let manifest = home.env.data.join("hmz/harnessdrivers/logger/hmz.toml");
+    let was = fs::read_to_string(&manifest).unwrap();
+    let alone = |rest: &str| {
+        format!(
+            "format = \"0\"\ntype = \"harness-driver\"\nid = \"logger\"\nname = \"Logger\"\n{rest}"
+        )
+    };
+    let object = "driver.object = \"no_such:Driver\"\n";
+    for (now, why) in [
+        (
+            was.replace("\"python3\"", "\"/nowhere/python3\""),
+            "cannot be started",
+        ),
+        (alone(object), "The driver process of logger"),
+        (
+            alone(&format!("dependencies = [\"toy\"]\n{object}")),
+            "logger depends on toy, which are not installed",
+        ),
+    ] {
+        fs::write(&manifest, now).unwrap();
+        assert_eq!(logs(&mut client), 1, "{why}");
+        let said = client.does("harnessdrivers.get", json!({"id": "logger"}));
+        assert!(said["error"].as_str().unwrap().contains(why), "{said}");
+        assert_eq!(logs(&mut client), 1, "{why}");
+    }
 }
 
 /// REQ-DAEMON-036: what a bundle holds of the files registered: the bytes of each once, those of a

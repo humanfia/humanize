@@ -29,7 +29,7 @@ use hmz_wire::harness::{Account, DriverInfo, ErrorKind, Permission, Preset};
 
 use crate::places::Places;
 use crate::plugins::drivers::{Drivers, Using};
-use crate::plugins::{self, DiscoveredPlugin, Kind, Wanted, finding, lacks};
+use crate::plugins::{self, DiscoveredPlugin, Kind, Unusable, Wanted, finding, lacks};
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::seam::reach::{
@@ -127,20 +127,25 @@ impl Harnesses {
         })
     }
 
-    /// The harness of a name, by the package it is driven by.
+    /// The harness of a name, by the package it is driven by. One to drive an agent by whose
+    /// dependencies cannot be installed fails for that: to go on would only try it again.
     async fn finds(
         &self,
         name: &str,
         wanted: Wanted,
-    ) -> Result<Option<Found<DiscoveredPlugin>>, String> {
+    ) -> Result<Option<Found<DiscoveredPlugin>>, Failure> {
         let (found, python) = plugins::found(&self.places, Kind::Harness);
-        let Some((nearest, command, harness)) = named(&self.places, &found, name)? else {
+        let one = named(&self.places, &found, name).map_err(bad)?;
+        let Some((nearest, command, harness)) = one else {
             return Ok(None);
         };
         let behind = found.behind(nearest);
         let places = &self.places;
         let driven = self.drivers.first(places, nearest, behind, &python, wanted);
-        let (driver, _) = driven.await;
+        let (driver, said) = driven.await;
+        if let Err(Unusable::Uninstalled(why)) = said {
+            return Err(why);
+        }
         Ok(Some((driver.plugin.clone(), command, harness)))
     }
 
@@ -219,11 +224,16 @@ impl Agents for Arc<Harnesses> {
             (None, None) => None,
         };
         let (route, named) = self.entry(spec, nous.as_deref())?;
+        let refused = |why: Failure| {
+            if why.kind != ErrorKind::HarnessUnrecoverable.as_str() {
+                return why;
+            }
+            let message = format!("{spec}: {}", why.message);
+            Failure { message, ..why }
+        };
         let none = || bad(format!("{} is no harness.", route.harness));
-        let found = self
-            .finds(&route.harness, Wanted::Driven)
-            .await
-            .map_err(bad)?;
+        let found = self.finds(&route.harness, Wanted::Driven).await;
+        let found = found.map_err(refused)?;
         let (plugin, command, harness) = found.ok_or_else(none)?;
         let account = self.account(&harness, &route.provider).map_err(|mut why| {
             why.message = format!("{spec}: {}", why.message);
@@ -271,15 +281,7 @@ impl Agents for Arc<Harnesses> {
             granular: None,
         });
         let told = walk::admits(&who, &who.own, (&who.own.model, &who.own.effort), &plainly).await;
-        told.map_err(|why| {
-            let drives = why.kind == ErrorKind::HarnessUnrecoverable.as_str();
-            let message = format!("{spec}: {}", why.message);
-            if drives {
-                Failure { message, ..why }
-            } else {
-                why
-            }
-        })?;
+        told.map_err(refused)?;
         Ok(Arc::new(Driver::of(who)))
     }
 }

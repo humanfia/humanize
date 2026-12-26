@@ -163,8 +163,9 @@ impl AgentDriver for Driver {
         let mut said = vec![self.starts(asked).await?];
         for (route, plan) in self.who.others().await? {
             let answer = match plan {
-                Some(plan) => self.admitted(&plan, asked).await,
-                None => {
+                Ok(plan) => self.admitted(&plan, asked).await,
+                Err(Some(why)) => Err(why),
+                Err(None) => {
                     let why = format!("nothing here can take a turn at {}", route.nous);
                     let why = Failure::new(ErrorKind::HarnessMissing.as_str(), why);
                     Err(why.with("fault", serde_json::json!("missing")))
