@@ -1,6 +1,6 @@
 """A format 1 harness driver that answers what the files beside it say, and takes no turn.
 
-- `info.json`: its `driver.info`.
+- `info.json`: its `driver.info`. An `info.wait` beside it holds the answer back until it is gone.
 - `models.json`: the models of each account by its name, "" for the machine's own: a list, null
   for an endpoint that did not answer, or text for a CLI that would not say. An account it does not
   name is asked in vain. A `<name>.wait` beside it holds the answer back until it is gone.
@@ -34,6 +34,8 @@ def serve(method: str, params: dict) -> object:
         case "driver.hello":
             return {"protocol": "1"}
         case "driver.info":
+            while (HERE / "info.wait").exists():
+                time.sleep(0.01)
             info = said("info.json", None)
             if info is None:
                 raise RefusedError(502, "HarnessUnrecoverable", "It cannot be loaded.")

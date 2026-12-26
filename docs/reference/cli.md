@@ -71,7 +71,7 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | Status | Meaning |
 | --- | --- |
 | `0` | The command succeeded. For `run`, the flow returned or spent its budget. For `web`, `serve` and `ctl run`, a signal stopped it. |
-| `1` | Execution failed: the daemon is unreachable or incompatible, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, a socket could not be listened on, or the daemon `serve` started ended by itself. |
+| `1` | Execution failed: the daemon is unreachable or incompatible, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, a socket could not be listened on, the daemon `serve` started ended by itself, or a connector of `serve` could not be run. |
 | `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. |
 | `3` | A [declared command](#declared-commands) could not reach the daemon, or got no answer in time, or `ctl status` or `ctl stop` found none running. |
 | `4` | A part of Humanize the command needs is not installed: `hmz-daemon`, `hmz-connector`, or the extra of `tui` or `web`. |
@@ -282,7 +282,7 @@ Run the daemon and the network connectors in the foreground, until SIGINT or SIG
 hmz serve [--listen SPEC]...
 ```
 
-Starts the daemon where none runs, or once the one that does ends, and one connector for each listener of the setting [`listen`](settings.md) and each `--listen`. As a listener opens, prints `hmz serve: listening on <route>`. SIGHUP is ignored. A connector that ends by itself is started again after 1 second, and after twice as long each time it does so again, up to 60 seconds. If the daemon it started ends, `hmz serve` stops the connectors and exits 1.
+Starts the daemon where none runs, or once the one that does ends, and one connector for each listener of the setting [`listen`](settings.md) and each `--listen`. As a listener opens, prints `hmz serve: listening on <route>`. SIGHUP is ignored. A connector that ends by itself is started again after 1 second, and after twice as long each time it does so again, up to 60 seconds. If the daemon it started ends, or a connector cannot be run, such as one downloaded for another platform, `hmz serve` stops the rest and exits 1.
 
 | Listener spec | Meaning |
 | --- | --- |

@@ -220,8 +220,8 @@ impl Seat {
             hooks: hooks::hung(&opening.hooks, &self.plan.capabilities()),
             tools,
             clis,
-            sessions: Some(said(talk.sessions())),
-            prices: match who.prices.as_ref().map(|one| one.sheet()) {
+            sessions: super::kept(talk.sessions()).map(said),
+            prices: match who.prices().map(|one| one.sheet()) {
                 Some(Value::Object(sheet)) => sheet,
                 _ => Map::new(),
             },

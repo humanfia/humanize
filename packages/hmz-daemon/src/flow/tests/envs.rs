@@ -16,7 +16,7 @@ async fn kind(said: impl Future<Output = Said>) -> String {
     said.await.unwrap_err().kind().to_owned()
 }
 
-fn count(log: &[String], what: &str) -> usize {
+pub fn count(log: &[String], what: &str) -> usize {
     log.iter().filter(|one| one.starts_with(what)).count()
 }
 
@@ -88,6 +88,60 @@ async fn an_environment_does_what_it_was_granted() {
                 "{method}"
             );
         }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
+/// Whoever watches an epic is told of each of its environments what it was derived from, and what
+/// its role declares: a workspace no role names, nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_environment_is_told_by_what_it_came_from() {
+    let some = ["ShellEnvMixin", "ScratchDirEnvMixin"];
+    let bench = Bench::new(json!({"envs": [env("one", &some, json!({}))]}));
+    let spec = bench.launch.spec.clone();
+    let running = bench.loads().await.unwrap();
+    let live = running.clone();
+    let ran = bench.drives(running, Wire::default(), |wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let one = &call["envs"]["one"];
+        let derive = |env: &Value, how: Value| {
+            let said = json!({"env": env["env"], "how": how});
+            let wire = wire.clone();
+            async move { wire.call("env.derive", said).await }
+        };
+        let less = json!({"kind": "scratch", "id": "s", "capabilities": ["SubdirEnvMixin"]});
+        let scratch = derive(one, less).await?;
+        let sub = derive(&scratch, json!({"kind": "subdir", "subdir": "a#b"})).await?;
+        let told: Vec<_> = live
+            .envs()
+            .iter()
+            .map(|held| {
+                let how = live.derived(held);
+                let declared: Vec<String> = how.declared.into_iter().collect();
+                (held.role.clone(), how.chain, how.parent, declared)
+            })
+            .collect();
+        let chain = |env: &Value| env["chain"].as_str().unwrap().to_owned();
+        let all = ["ScratchDirEnvMixin", "ShellEnvMixin", "SubdirEnvMixin"];
+        let declares = |some: &[&str]| some.iter().map(|one| (*one).to_owned()).collect();
+        let role = || "one".to_owned();
+        assert_eq!(told[0], (role(), chain(one), None, declares(&all)));
+        assert_eq!(
+            (&*told[1].0, &told[1].2, &told[1].3),
+            ("workspace", &None, &vec![])
+        );
+        // One typed for less was still made of a role that declares more.
+        let made = (role(), chain(&scratch), Some(chain(one)), declares(&all));
+        assert_eq!(told[2], made);
+        let within = (
+            role(),
+            chain(&sub),
+            Some(chain(&scratch)),
+            declares(&all[2..]),
+        );
+        assert_eq!(told[3], within);
+        wire.ends(&call, true).await?;
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();

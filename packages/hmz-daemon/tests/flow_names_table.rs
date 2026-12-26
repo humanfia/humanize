@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::LazyLock;
 
+use hmz_daemon::catalog::source::Source;
 use hmz_daemon::flow_names::given;
 use hmz_daemon::flow_names::known::{Cli, Driver, Known, whole, words};
 use hmz_daemon::flow_names::{naming, refs, setups};
@@ -189,8 +190,12 @@ fn what_is_signed_in_is_struck_and_nothing_else() {
 #[test]
 fn urls_are_refused_alike() {
     holds_to("urls", struck, |row| {
-        let read = refs::sourced(row[0].as_str().unwrap(), row[1] == true);
-        vec![answered(read.map(|()| Value::Null))]
+        let url = row[0].as_str().unwrap();
+        let read = match row[1] == true {
+            true => Source::reached(url),
+            false => Source::published(url),
+        };
+        vec![answered(read.map(|_| Value::Null))]
     });
 }
 

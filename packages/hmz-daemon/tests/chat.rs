@@ -19,6 +19,9 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let env = IsolatedEnv::new();
+        // A conversation of its own titles a chat, whose prompt would be among those heard.
+        std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
+        std::fs::write(env.settings_toml(), "[chat]\ntitles = false\n").unwrap();
         let daemon = Some(env.spawn_foreground());
         let home = Self { daemon, env };
         let source = double("harness");
@@ -222,6 +225,39 @@ fn req_daemon_016_a_chat_from_start_to_end() {
     let turns = heard.iter().filter(|one| one["method"] == "turn.start");
     let prompts: Vec<_> = turns.map(|one| &one["params"]["prompt"]).collect();
     assert_eq!(prompts, [&json!("echo hello"), &json!("echo again")]);
+}
+
+/// REQ-DAEMON-001: the flows a workspace offers are among what a chat may be told to do, by the
+/// names they are run by, whether or not each can be loaded.
+#[test]
+fn req_daemon_001_the_flows_on_offer_are_commands_of_a_chat() {
+    let home = Home::new();
+    for (at, about) in [
+        (home.env.workspace.join(".hmz/flows/own"), "the workspace's"),
+        (home.env.data.join("hmz/flows/mine"), "the user's"),
+    ] {
+        std::fs::create_dir_all(&at).unwrap();
+        let id = at.file_name().unwrap().to_str().unwrap();
+        let said = format!(
+            "format = \"0\"\ntype = \"flow\"\nid = \"{id}\"\nname = \"{id}\"\n\
+             description = \"{about}\"\n[entries.main]\nfunction = \"__init__:main\"\n"
+        );
+        std::fs::write(at.join("hmz.toml"), said).unwrap();
+    }
+    let mut chat = Chat::start(&home, "echo hello");
+    chat.between();
+    let given = chat.slot();
+    let commands = chat.client.does("chat.commands", given);
+    let entries = commands["entries"].as_array().unwrap().iter();
+    let flows: Vec<&Value> = entries.filter(|one| one["source"] == "flow").collect();
+    let entry = |name: &str, about: &str| json!({"sigil": "$", "name": name, "about": about, "how": "", "source": "flow"});
+    assert_eq!(
+        flows,
+        [
+            &entry("@local/own", "the workspace's"),
+            &entry("@user/mine", "the user's"),
+        ]
+    );
 }
 
 /// REQ-DAEMON-031: what the assistant asks mid-turn is put to whoever is attached, and the next

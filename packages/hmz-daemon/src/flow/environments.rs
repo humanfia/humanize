@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 
 use super::epic::Epic;
 use super::failing::failure;
-use super::held::{Env, Place, View};
+use super::held::{Env, Listed, Place, View};
 use super::letting::{Handed, lets_go};
 use super::mixins::{self, Granted};
 use super::tree::{Call, Releasable};
@@ -280,7 +280,15 @@ impl Epic {
         };
         let through_it =
             made.map(|(kind, name)| (through.number, said(kind).to_owned(), name.to_owned()));
-        self.lists(&derived, through_it, true);
+        self.holds(Listed {
+            place: place.clone(),
+            role: derived.role.clone(),
+            chain: derived.chain.clone(),
+            parent: Some(view.chain.clone()),
+            declared: view.granted.clone(),
+            made: through_it,
+            named: true,
+        });
         let by: Arc<dyn Releasable> = match made {
             None => Arc::new(Derived {
                 epic: self.me.clone(),

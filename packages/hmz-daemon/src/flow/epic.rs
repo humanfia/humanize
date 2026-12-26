@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use hmz_wire::flow::{ErrorKind, OutworlderHandle, PoolHandle};
+use hmz_wire::harness::Strictness;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -171,10 +172,10 @@ impl Epic {
         installed: Installed,
         person: Arc<dyn Outworlder>,
     ) -> Arc<Self> {
-        let strict = match (launch.strictly_capped, launch.admitted.accounted) {
+        let strict = match (launch.strictly_capped, launch.admitted.cap.level) {
             (false, _) => Counting::Unknown,
-            (true, true) => Counting::Accounted,
-            (true, false) => Counting::Exact,
+            (true, Strictness::Accounted) => Counting::Accounted,
+            (true, _) => Counting::Exact,
         };
         let journaled = AtomicU64::new(loaded.past.as_ref().map_or(0, Past::last));
         Arc::new_cyclic(|me| Self {
@@ -371,14 +372,26 @@ impl Epic {
         }
     }
 
-    pub fn lists(&self, view: &View, made: Option<(u64, String, String)>, named: bool) {
-        lock(&self.held).lists(Listed {
+    /// Lists a root: one a role was given, or the workspace, which none names yet.
+    pub fn lists(&self, view: &View, named: bool) {
+        let declared = if named {
+            view.granted.clone()
+        } else {
+            Arc::default()
+        };
+        self.holds(Listed {
             place: view.place.clone(),
             role: view.role.clone(),
             chain: view.chain.clone(),
-            made,
+            parent: None,
+            declared,
+            made: None,
             named,
         });
+    }
+
+    pub fn holds(&self, one: Listed) {
+        lock(&self.held).lists(one);
         self.changed();
     }
 
@@ -472,7 +485,7 @@ impl Agent {
 /// The epic's own call, above the flow's first, which its budget is of.
 pub fn above(epic: &Epic) -> Arc<Call> {
     let since = epic.parts.clock.now();
-    let own = epic.launch.budget;
+    let own = epic.launch.may_spend();
     Arc::new(Call {
         number: 0,
         parent: None,

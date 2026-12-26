@@ -73,7 +73,7 @@ impl Running for Acting {
             .clone()
     }
     fn budget(&self) -> Option<Value> {
-        Some(self.launch.admitted.budgets[1].clone())
+        Some(self.launch.told())
     }
     fn usage(&self) -> Usage {
         Usage::default()
@@ -212,7 +212,7 @@ impl Client {
 
 /// A workspace, its host, and the engine behind it.
 pub struct House {
-    _root: tempfile::TempDir,
+    root: tempfile::TempDir,
     pub bench: Arc<Bench>,
     pub stage: Arc<Stage>,
     pub host: Arc<Host>,
@@ -242,11 +242,17 @@ impl House {
         let workspace = workspace.to_string_lossy();
         let host = Host::new(places, &workspace, slot, Arc::new(runs));
         Self {
-            _root: root,
+            root,
             bench,
             stage,
             host,
         }
+    }
+
+    /// The workspace, and where the files of its machine are.
+    pub fn places(&self) -> (PathBuf, Places) {
+        let root = self.root.path().canonicalize().unwrap();
+        (root.clone(), Places::under(&root))
     }
 
     pub fn attaches(&self) -> Client {

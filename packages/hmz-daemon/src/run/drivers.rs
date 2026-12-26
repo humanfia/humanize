@@ -9,8 +9,11 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::flow_names::known::taken;
+use crate::placement::Machine;
 use crate::places::Places;
-use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, find_plugin, load_manifest};
+use crate::plugins::{
+    DiscoveredPlugin, Kind, PluginManifest, discover_plugins, find_plugin, load_manifest,
+};
 use crate::store::settings::effective_machines;
 
 /// A harness, as far as what a role may ask of it.
@@ -24,6 +27,24 @@ pub struct Harness {
     pub reflective: BTreeSet<String>,
 }
 
+impl Harness {
+    /// What the manifest of its driver says of it.
+    pub fn of(said: &PluginManifest) -> Self {
+        let words = said.words("agent-mixins").unwrap_or_default();
+        let mut capabilities: BTreeSet<String> = words.iter().map(|one| mixin(one)).collect();
+        // One that forks a session forks it in place too.
+        if words.contains(&"fork") {
+            capabilities.insert(mixin("fork-in-place"));
+        }
+        let reflective = said.words("reflective").unwrap_or(vec!["cli", "mcp"]);
+        Self {
+            id: said.id.clone(),
+            capabilities,
+            reflective: reflective.into_iter().map(str::to_owned).collect(),
+        }
+    }
+}
+
 /// An env driver, as far as what an `-e` may ask of it.
 #[derive(Debug, Clone, Default)]
 pub struct EnvKind {
@@ -34,6 +55,8 @@ pub struct EnvKind {
     pub address: Option<Regex>,
     /// Whether it is Humanize's own.
     pub builtin: bool,
+    /// What of a machine it may grant, by the class names of the mixins.
+    pub grants: Vec<String>,
 }
 
 /// What harnesses and env drivers there are.
@@ -56,6 +79,20 @@ fn mixin(word: &str) -> String {
     });
     words.collect::<String>() + "AgentMixin"
 }
+
+/// The class of an env mixin a manifest names.
+fn amount(word: &str) -> Option<&'static str> {
+    AMOUNTS.iter().find(|one| one.0 == word).map(|one| one.1)
+}
+
+/// The env mixins a driver's manifest says of it. Every other depends on the machine, and is known
+/// once that is reached.
+pub const AMOUNTS: [(&str, &str); 4] = [
+    ("cpu", "CPUEnvMixin"),
+    ("memory", "MemoryEnvMixin"),
+    ("gpu", "GPUEnvMixin"),
+    ("image", "ImageEnvMixin"),
+];
 
 /// Those found on this machine.
 pub struct Installed {
@@ -105,19 +142,7 @@ impl Drivers for Installed {
                 None => Ok(None),
             };
         };
-        let said = &found.manifest;
-        let words = said.words("agent-mixins").unwrap_or_default();
-        let mut capabilities: BTreeSet<String> = words.iter().map(|one| mixin(one)).collect();
-        // One that forks a session forks it in place too.
-        if words.contains(&"fork") {
-            capabilities.insert(mixin("fork-in-place"));
-        }
-        let reflective = said.words("reflective").unwrap_or(vec!["cli", "mcp"]);
-        Ok(Some(Harness {
-            id: said.id.clone(),
-            capabilities,
-            reflective: reflective.into_iter().map(str::to_owned).collect(),
-        }))
+        Ok(Some(Harness::of(&found.manifest)))
     }
 
     fn envs(&self) -> BTreeMap<String, EnvKind> {
@@ -129,6 +154,15 @@ impl Drivers for Installed {
                 here_default: said["here-default"] == Value::Bool(true),
                 address: address.map(taken),
                 builtin: one.origin == "builtin",
+                grants: one
+                    .manifest
+                    .words("env-mixins")
+                    .map_or_else(Vec::new, |all| {
+                        all.into_iter()
+                            .filter_map(amount)
+                            .map(str::to_owned)
+                            .collect()
+                    }),
             };
             (id, kind)
         };
@@ -198,6 +232,22 @@ impl Machines {
             (driver.to_owned(), name.to_owned())
         };
         said.into_iter().map(parted).collect()
+    }
+
+    /// Those opted in to being chosen, by a driver there is.
+    pub fn opted_in(&self, there: &BTreeMap<String, EnvKind>) -> Vec<Machine> {
+        let all = self.0.iter().flat_map(|(driver, all)| {
+            let kind = there.get(driver);
+            all.iter().filter_map(move |(name, entry)| {
+                let capabilities = kind?.grants.clone();
+                let one = Machine::saved(driver, name, entry);
+                (one.auto && self.find(driver, name).is_some()).then_some(Machine {
+                    capabilities,
+                    ..one
+                })
+            })
+        });
+        all.collect()
     }
 
     pub fn config(&self, driver: &str, name: &str) -> Option<&Value> {

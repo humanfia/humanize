@@ -9,8 +9,14 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, percent_e
 use regex::Regex;
 
 use super::digest::blake2b;
-use super::names::{check_name, quoted};
+use super::host;
+use super::names::{check_name, plain, quoted};
 use crate::api::workspace::resolved;
+
+/// What was written, quoted, without what is signed into a URL of it.
+fn shown(said: &str) -> String {
+    plain(&quoted(said))
+}
 
 /// The files a package may come as, by the end of their names.
 pub const ARCHIVES: [&str; 5] = [".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz"];
@@ -59,6 +65,7 @@ impl Source {
             return repository(url).map(Self::Git);
         }
         let split = Split::of(url);
+        host::checked(&split.netloc, url)?;
         if split.scheme == "https" {
             return archive(url, &split).map(|()| Self::Archive(url.to_owned()));
         }
@@ -68,7 +75,7 @@ impl Source {
         let or = if local { ", or a path" } else { "" };
         Err(format!(
             "{} is not git+<url>[@<ref>][#<dir>], an https:// archive{or}",
-            quoted(said)
+            shown(said)
         ))
     }
 
@@ -135,7 +142,7 @@ pub fn archived(name: &str) -> bool {
 }
 
 fn archive(said: &str, split: &Split) -> Result<(), String> {
-    let shown = quoted(said);
+    let shown = shown(said);
     if split.netloc.is_empty() {
         return Err(format!("{shown} names no host"));
     }
@@ -161,13 +168,14 @@ pub fn downloaded(url: &str) -> String {
 
 /// Reads `git+<scheme>://<repository>[@<ref>][#<directory>]`.
 fn repository(said: &str) -> Result<Repository, String> {
-    let shown = quoted(said);
+    let shown = shown(said);
     let whole = said.strip_prefix("git+").unwrap_or(said);
     let (url, fragment) = whole.split_once('#').unwrap_or((whole, ""));
     let mut split = Split::of(url);
+    host::checked(&split.netloc, url)?;
     let named = !split.netloc.is_empty() || split.scheme == "file";
     if !GIT.contains(&split.scheme.as_str()) || !named {
-        let url = quoted(url);
+        let url = self::shown(url);
         return Err(format!("{shown}: {url} is not a URL git can fetch"));
     }
     // The first `@` that does not start a part of the path ends the repository: a ref after it
@@ -200,7 +208,7 @@ fn repository(said: &str) -> Result<Repository, String> {
 
 /// A relative directory made plain, once it is known not to lead out of where it starts.
 pub fn inside(said: &str, whole: &str) -> Result<String, String> {
-    let (shown, within) = (quoted(whole), quoted(said));
+    let (shown, within) = (shown(whole), shown(said));
     if said.contains('\\') {
         return Err(format!("{shown}: {within} is written with /, not \\"));
     }
@@ -385,6 +393,22 @@ mod tests {
 
     use super::*;
 
+    /// What was answered of a URL, but for what was signed into it, which is said to nobody now.
+    fn struck(url: &str, said: &Value) -> Value {
+        let mut said = said.clone();
+        if let Some(why) = said["error"].as_str() {
+            let whole = url.trim();
+            let fetched = whole.strip_prefix("git+").unwrap_or(whole);
+            let fetched = fetched.split('#').next().unwrap_or("");
+            let pieces = [url, whole, fetched].into_iter();
+            let why = pieces.fold(why.to_owned(), |why, one| {
+                why.replace(&quoted(one), &shown(one))
+            });
+            said["error"] = json!(why);
+        }
+        said
+    }
+
     #[test]
     fn urls_read_as_they_did() {
         let all: Vec<Value> =
@@ -408,7 +432,7 @@ mod tests {
                         })
                     }
                 };
-                assert_eq!(said, case[name], "{name} of {url}");
+                assert_eq!(said, struck(url, &case[name]), "{name} of {url}");
             }
             if let Some(was) = case.get("key") {
                 assert_eq!(json!(key(url.trim()).unwrap()), *was, "{url}");

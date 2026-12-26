@@ -3,11 +3,16 @@
 use hmz_wire::harness::Profile;
 
 use super::*;
+use crate::accounts::Accounts;
 use crate::accounts::store::Saved;
-use crate::nous::reading::driven;
+use crate::nous::reading::Reader;
 
 const BOTH: &str = "[nous.both.graph]\nstart = \"a\"\n[nous.both.graph.nodes.a]\n\
                     balance = \"usage\"\namong = { \"double/m\" = 1, \"other/m\" = 1 }\n";
+
+fn reader(places: Places) -> Reader {
+    Reader::over(Arc::new(Accounts::over(places)), Arc::new(SystemClock))
+}
 
 /// A bench with the drivers `double` and `other`, driven by what is written in its home.
 fn written(settings: &str) -> Bench {
@@ -16,13 +21,20 @@ fn written(settings: &str) -> Bench {
     let places = Places::under(bench.home.path());
     std::fs::create_dir_all(&places.config).unwrap();
     std::fs::write(places.settings_toml(), settings).unwrap();
+    let reader = Arc::new(self::reader(places));
     let (prices, clock) = (bench.means.prices.clone(), bench.means.clock.clone());
     bench.means = Means {
         prices,
         clock,
-        ..driven(places)
+        ..reader.means()
     };
+    reader.asks(&bench.harnesses());
     bench
+}
+
+fn rewrites(bench: &Bench, settings: &str) {
+    let places = Places::under(bench.home.path());
+    std::fs::write(places.settings_toml(), settings).unwrap();
 }
 
 fn spends(tokens: u32) -> String {
@@ -108,4 +120,88 @@ async fn an_agent_starts_one_process_of_each_driver_it_needs() {
     assert_eq!(bench.asked("double", "driver.hello").len(), 1);
     assert_eq!(bench.asked("other", "driver.hello").len(), 1);
     assert!(!bench.package("third").join("heard.jsonl").exists());
+}
+
+/// REQ-DAEMON-041, REQ-DAEMON-043: a conversation of no run is walked by the book as it stands
+/// when each turn of it begins, and one of a run by the one its run read.
+#[tokio::test]
+async fn req_daemon_043_each_turn_is_walked_by_the_book_as_it_stands() {
+    let to = |id: &str| format!("[nous.v]\ngraph = \"{id}/m\"\n");
+    let bench = written(&to("double"));
+    let reader = self::reader(Places::under(bench.home.path()));
+    let run = How {
+        nous: Some(Books::read(&reader, &["v".to_owned()]).await.unwrap()),
+        ..How::default()
+    };
+    let run = bench.harnesses().open("v", run).await.unwrap();
+    let run = run.open(bench.opening()).await.unwrap();
+    let chat = bench.agent("v").await.open(bench.opening()).await.unwrap();
+    let at = || ["double", "other"].map(|id| bench.asked(id, "turn.start").len());
+    for session in [&run, &chat] {
+        assert_eq!(bench.turn(session, "echo a").await, text("a"));
+    }
+    assert_eq!(at(), [2, 0]);
+
+    rewrites(&bench, &to("other"));
+    for session in [&run, &chat] {
+        assert_eq!(bench.turn(session, "echo b").await, text("b"));
+    }
+    assert_eq!(at(), [3, 1]);
+
+    // One taken away names nobody, and is walked again once it is back.
+    rewrites(&bench, "");
+    let failed = bench.turn(&chat, "echo c").await.unwrap_err();
+    let why = "v names no agent that can take this turn";
+    assert_eq!(failed.message, why);
+    assert_eq!(bench.turn(&run, "echo c").await, text("c"));
+    rewrites(&bench, &to("double"));
+    assert_eq!(bench.turn(&chat, "echo d").await, text("d"));
+    assert_eq!(at(), [5, 1]);
+}
+
+/// A price list by which one model costs more a token than all others.
+struct Dear(&'static str);
+
+impl Prices for Dear {
+    fn quote(&self, model: &str, _: &Tokens) -> Result<Quote, Failure> {
+        Ok(Quote {
+            dollars: if model == self.0 { 9.0 } else { 1.0 },
+            complete: true,
+            counting: Counting::Exact,
+        })
+    }
+    fn sheet(&self) -> serde_json::Value {
+        json!({})
+    }
+}
+
+/// The cheapest route is that by the price list as each turn begins, and for a run by its own.
+#[tokio::test]
+async fn req_daemon_043_the_cheapest_is_by_the_list_there_is() {
+    let kept: Arc<Mutex<Arc<dyn Prices>>> = Arc::new(Mutex::new(Arc::new(Dear("m"))));
+    let cost = "[nous.v.graph.nodes.a]\nbalance = \"cost\"\n\
+                among = { \"double/m\" = 1, \"other/n\" = 1 }\n";
+    let mut bench = written(cost);
+    let read = kept.clone();
+    bench.means.prices = Some(Arc::new(move || Ok(lock(&read).clone())));
+    // Those the bench holds were made before.
+    *lock(&bench.held) = None;
+    let run = How {
+        prices: Some(Arc::new(std::sync::OnceLock::from(lock(&kept).clone()))),
+        ..How::default()
+    };
+    let run = bench.harnesses().open("v", run).await.unwrap();
+    let chat = bench.agent("v").await;
+    let at = || ["double", "other"].map(|id| bench.asked(id, "turn.start").len());
+    for agent in [&run, &chat] {
+        let session = agent.open(bench.opening()).await.unwrap();
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    }
+    assert_eq!(at(), [0, 2]);
+    *lock(&kept) = Arc::new(Dear("n"));
+    for agent in [&run, &chat] {
+        let session = agent.open(bench.opening()).await.unwrap();
+        assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    }
+    assert_eq!(at(), [1, 3]);
 }

@@ -207,7 +207,7 @@ impl Bench {
         let mut launch = self.launch.clone();
         if launch.admitted.budgets[0].is_null() {
             let said = launch.budget.to_json();
-            launch.admitted.asked = launch.budget;
+            launch.admitted.cap.budget = launch.budget;
             launch.admitted.budgets = [said.clone(), said];
         }
         engine.load(launch, self.person.clone()).await

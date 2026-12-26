@@ -190,6 +190,7 @@ pub const BEGUN: &[fn(&Arc<DaemonApp>)] = &[
     crate::store::migration::begins,
     crate::nous::scan::begins,
     crate::catalogue::begins,
+    crate::aichan::begins,
 ];
 
 impl DaemonApp {
