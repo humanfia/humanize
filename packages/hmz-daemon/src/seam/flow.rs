@@ -58,6 +58,11 @@ pub trait Declares: Send + Sync {
         let spec = self.describe(flow).await?;
         Ok((spec, self.params(flow, given).await))
     }
+    /// What it said of both when it was last asked, if that was just before and the flow's files
+    /// are as they were: told once.
+    async fn told(&self, _flow: &Found, _given: &Map<String, Value>) -> Option<Both> {
+        None
+    }
     /// The same, for an epic that starts: the worker that answered may be kept to run it.
     async fn stays(
         &self,

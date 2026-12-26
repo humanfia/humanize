@@ -43,6 +43,10 @@ async def main(task, *, agents: Agents, envs: Envs, params: FlowParams, ctx):
 """
 
 
+#: What a refusal raised from a throttled harness says.
+HELD_UP = {"refused": "HarnessThrottled"}
+
+
 def flow(at: Path, body: str, *rest: str, **entries: Any) -> Path:
     """A flow of these roles whose function does this."""
     lines = body.strip("\n").splitlines()
@@ -756,6 +760,50 @@ def test_what_a_flow_raises_is_said_as_the_class_it_is(
     assert says.items() <= failed.value.data.items()
     if kind == "Raised":
         assert "raise " in failed.value.data["traceback"]
+
+
+@pytest.mark.parametrize(
+    ("body", "kind", "says"),
+    [
+        ("raise Stop('no')", "CostExceeded", {"refused": ""}),
+        ("raise Refused('no') from HarnessThrottled('busy')", "Raised", HELD_UP),
+        ("raise Refused('no') from Stuck('busy')", "Raised", HELD_UP),
+        ("raise Refused('no') from CostExceeded('over')", "Raised", {"refused": ""}),
+        ("raise Refused('no') from KeyError('x')", "Raised", {"refused": ""}),
+        ("raise Refused('no')", "Raised", {"refused": ""}),
+        (
+            "raise Refused('no') from failed(7)",
+            "Raised",
+            {"refused": "EnvCommandFailed", "returncode": 7},
+        ),
+        ("raise HarnessThrottled('busy') from Refused('no')", "HarnessThrottled", None),
+        ("raise Alike('no')", "Raised", None),
+    ],
+)
+def test_a_refusal_of_a_flows_own_names_what_it_was_raised_from(
+    tmp_path: Path, body: str, kind: str, says: dict[str, Any] | None
+) -> None:
+    """REQ-FLOW-034."""
+    classes = (
+        "from hmz.sdk import Refused",
+        "class Stop(Refused, CostExceeded): ...",
+        "class Stuck(HarnessThrottled): ...",
+        "class Alike(ValueError): ...",
+        "Alike.__name__ = 'Refused'",
+        "def failed(code):",
+        "    error = EnvCommandFailed('it did not work')",
+        "    error.returncode = code",
+        "    return error",
+    )
+    at = flow(tmp_path, body, *classes)
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        run = started(daemon, at, agents={"coder": "a0"})
+        with pytest.raises(Failed) as failed:
+            run.result()
+    data = failed.value.data
+    assert failed.value.kind == kind
+    said = {one: data[one] for one in ("refused", "returncode") if one in data}
+    assert said == (says or {})
 
 
 # --------------------------------------------------------------------- deadlines and the end

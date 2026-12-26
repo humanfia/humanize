@@ -352,7 +352,7 @@ fn keeps(places: &Places, host: &Arc<Host>) -> anyhow::Result<()> {
         let log = log.clone();
         Arc::new(move || {
             let mut run = None;
-            let now = || {
+            let mut now = || {
                 run = host.upgrade().and_then(|host| host.record());
                 beside(run.as_deref(), &log)
             };

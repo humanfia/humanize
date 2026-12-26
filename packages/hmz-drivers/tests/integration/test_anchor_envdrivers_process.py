@@ -953,6 +953,85 @@ def test_a_sandbox_that_will_not_close_keeps_no_other_up(toy: Toy, raised: str) 
     assert ["closed", "box-good"] in toy.did("closed")
 
 
+#: A driver served by a process that waits next to nothing for calls that do not stop. Its
+#: closing, or its opening past a cancel, takes much longer.
+SLOW = """
+from hmz.drivers.envdriving import serving
+
+serving._SOON = 0.05
+serving._LATE = 0.1
+""" + MODULE.replace(
+    '                if config.way != "stubborn":\n',
+    "                await asyncio.sleep(2)\n"
+    '                if config.way != "stubborn":\n',
+).replace(
+    '        log("close", sandbox.handle)\n',
+    """        log("close", sandbox.handle)
+        if sandbox.handle == "box-slow":
+            await asyncio.sleep(2)
+        if sandbox.handle == "box-refused" and self.closing == 0:
+            self.closing += 1
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                await asyncio.sleep(2)
+                raise GoneError("not now") from None
+""",
+)
+
+
+@pytest.mark.parametrize("what", ["slow", "stubborn", "refused"])
+def test_the_end_of_input_takes_as_long_as_a_sandbox_takes_to_go(
+    toy: Toy, what: str
+) -> None:
+    """REQ-ENVDRV-020: each is closed before the process ends.
+
+    One is long in going, one comes up late, and the closing of one was given up and fails late.
+    """
+    toy.package(SLOW)
+    with toy.owner() as owner:
+        if what == "stubborn":
+            config = {**HERE, "way": "stubborn", "wait": 60}
+            opening = owner.asks("env.open", config=config, request=request(what))
+            until(lambda: opening.progress == ["waiting"])
+        else:
+            box = owner.call("env.open", config=HERE, request=request(what))
+            if what == "refused":
+                owner.asks("env.close", sandbox=box)
+                until(lambda: toy.did("close") != [])
+    assert toy.did("closed") == [["closed", f"box-{what}"]]
+
+
+@pytest.mark.parametrize("gone", ["before the end", "at the end"])
+def test_a_sandbox_is_closed_though_nobody_reads_what_is_printed(
+    toy: Toy, gone: str
+) -> None:
+    """REQ-ENVDRV-020: whoever read it may have been killed with the owner."""
+    toy.package(
+        MODULE.replace(
+            '        log("closed", sandbox.handle)\n',
+            '        print("one")\n'
+            '        print("two", file=sys.stderr, flush=True)\n'
+            '        subprocess.run(["sh", "-c", "echo three && echo four >&2"], check=True)\n'
+            '        log("closed", sandbox.handle)\n',
+        )
+    )
+    reads, writes = os.pipe()
+    with toy.owner(prints_to=writes) as owner:
+        os.close(writes)
+        box, _ = (
+            owner.call("env.open", config=HERE, request=request(name))
+            for name in ("one", "two")
+        )
+        if gone == "before the end":
+            os.close(reads)
+        owner.call("env.close", sandbox=box)
+        if gone == "at the end":
+            assert os.read(reads, 1 << 16) != b""
+            os.close(reads)
+    assert toy.did("closed") == [["closed", "box-one"], ["closed", "box-two"]]
+
+
 def test_the_end_of_input_waits_for_no_driver_that_never_loads(toy: Toy) -> None:
     """REQ-ENVDRV-020, REQ-ENVDRV-012."""
     toy.package(MODULE + "\ntime.sleep(3600)\n")
