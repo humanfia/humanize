@@ -1546,27 +1546,27 @@
        "lasting": "<lasting>",
        "name": "<agent 1>",
        "since": "<float>",
-       "tokens": "34",
-       "turns": 2,
+       "tokens": "51",
+       "turns": 3,
        "under": [],
-       "used": 34,
+       "used": 51,
        "working": false
       }
      ],
      "elapsed": "<float>",
-     "ended": false,
+     "ended": true,
      "handovers": [],
      "lasting": "<lasting>",
      "latest": null,
      "reckoning": [
       {
        "kind": "input",
-       "tokens": 20.0,
+       "tokens": 30.0,
        "whole": true
       },
       {
        "kind": "output",
-       "tokens": 14.0,
+       "tokens": 21.0,
        "whole": true
       },
       {
@@ -1586,10 +1586,10 @@
        "lasting": "<lasting>",
        "name": "<agent 1>/1",
        "since": "<float>",
-       "tokens": "34",
-       "turns": 2,
+       "tokens": "51",
+       "turns": 3,
        "under": [],
-       "used": 34,
+       "used": 51,
        "working": false
       }
      ],
@@ -1597,17 +1597,17 @@
       {
        "dollars": null,
        "kinds": {
-        "input": 20.0,
-        "output": 14.0
+        "input": 30.0,
+        "output": 21.0
        },
        "model": "claude-haiku-4-5",
        "money": "",
        "rate": "<float>",
-       "tokens": 34
+       "tokens": 51
       }
      ],
      "tally": [
-      "input 20 · output 14 · cache_read 0 · cache_write 0",
+      "input 30 · output 21 · cache_read 0 · cache_write 0",
       "<pace> out/s"
      ],
      "type": "figures"

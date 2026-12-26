@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import shutil
 import time
@@ -505,7 +506,11 @@ def elsewhere(on: Side) -> None:
 
 @case()
 def of_its_workspace(on: Side) -> None:
-    """A flow that prints as it is imported, and whose own environment is the workspace."""
+    """A flow that prints as it is imported, and whose own environment is the workspace.
+
+    Rust loads it where it runs (REQ-DAEMON-010), once that is up, and so tells of it just after
+    the epic is told of; Python, which loads it in its host, before. Put as Python does.
+    """
     client = on.start()
     where, one = str(on.project), flows(on)
     at = on.project / "works/__init__.py"
@@ -520,6 +525,12 @@ def of_its_workspace(on: Side) -> None:
     client.call("epic.stop", sub=sub)
     client.until(lambda told: told["type"] == "ended")
     rests(client, sub)
+    records = [one for one in on.kept if "seq" in one.get("told", {})]
+    for first, then in itertools.pairwise(records):
+        one, two = first["told"], then["told"]
+        if (one["type"], two["type"]) == ("started", "printed"):
+            one["seq"], two["seq"] = two["seq"], one["seq"]
+            first["told"], then["told"] = two, one
 
 
 @case()

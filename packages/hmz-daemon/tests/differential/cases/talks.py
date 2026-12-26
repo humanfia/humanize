@@ -235,7 +235,16 @@ def lines(on: Side) -> None:
     client.call("epic.say", sub=sub, text="yes")
     client.until(ended)
     client.call("epic.answer", sub=sub, question=question, text="late")
-    figured.until(ended)
+    # Worked out once a second at the most, the last of them of the run as it ended: which may be
+    # before that is told of.
+    seen = set()
+
+    def all_told(one: dict[str, Any]) -> bool:
+        if ended(one) or (one["type"] == "figures" and one["ended"]):
+            seen.add(one["type"])
+        return seen == {"ended", "figures"}
+
+    figured.until(all_told)
     rests(client, sub)
     client.call("epic.say", sub=sub, text="after it")
     taken_first(on)
