@@ -73,6 +73,86 @@ fn req_daemon_032_a_conversation_lost_says_why_ahead_of_a_new_one() {
     assert_eq!(again.answered("recall"), "echo two");
 }
 
+const NO_COPY: &str = "This conversation could not be carried on (talker cannot fork a session), \
+                       so this is a new one.";
+
+/// REQ-DAEMON-032: a chat whose harness goes in the middle of a turn, and can carry nothing on in
+/// another process, goes on in a new conversation, which that turn is not taken in again.
+#[test]
+fn req_daemon_032_a_conversation_lost_with_its_process_is_a_new_one() {
+    let home = Home::new();
+    home.told("sole");
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    chat.say("die");
+    let said = chat.between();
+    let lost = format!("{NO_COPY}\n\nThat turn could not be taken: ");
+    assert!(said.starts_with(&lost), "{said}");
+    assert!(!said[lost.len()..].contains("fork"), "{said}");
+    chat.say("echo two");
+    assert_eq!(chat.between(), "two");
+    chat.say("recall");
+    assert_eq!(chat.between(), "echo two");
+    let died = home.prompts().iter().filter(|one| *one == "die").count();
+    assert_eq!(died, 1);
+    chat.ends();
+    assert_eq!(count(&home.written(&chat.chat), "opened"), 2);
+}
+
+/// REQ-DAEMON-032: what is said once that process has gone is taken in the new conversation.
+#[test]
+fn req_daemon_032_a_conversation_lost_between_turns_takes_what_is_said() {
+    let home = Home::new();
+    home.told("sole");
+    let mut chat = Chat::start(&home, "leave");
+    assert_eq!(chat.between(), "gone");
+    let pid = std::fs::read_to_string(home.env.tmp.path().join(".talker/pid")).unwrap();
+    let process = std::path::Path::new("/proc").join(pid);
+    eventually("gone", || (!process.exists()).then_some(()));
+    chat.say("echo two");
+    assert_eq!(chat.between(), format!("{NO_COPY}\n\ntwo"));
+    assert_eq!(home.prompts(), ["leave", "echo two"]);
+}
+
+/// REQ-DAEMON-032: one whose log is not where it is carried on from is lost as well.
+#[test]
+fn req_daemon_032_a_conversation_lost_with_its_log_is_a_new_one() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let logs = home.record(&chat.chat).join("sessions/talker/logs");
+    std::fs::remove_dir_all(logs).unwrap();
+    chat.say("die");
+    let said = chat.between();
+    let lost = "This conversation could not be carried on (nothing of it is kept), so this is a \
+                new one.\n\nThat turn could not be taken: ";
+    assert!(said.starts_with(lost), "{said}");
+    chat.say("echo two");
+    assert_eq!(chat.between(), "two");
+}
+
+/// REQ-DAEMON-032: a turn that fails is no conversation lost, and nor is one that nothing can be
+/// opened in place of.
+#[test]
+fn req_daemon_032_a_conversation_is_kept_until_another_can_be_had() {
+    let home = Home::new();
+    home.told("sole");
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    chat.say("fail SessionError It is odd.");
+    assert_eq!(chat.between(), "That turn could not be taken: It is odd.");
+    chat.say("recall");
+    assert_eq!(chat.between(), "echo one");
+
+    let shut = home.told("shut");
+    chat.say("die");
+    let said = chat.between();
+    assert!(said.starts_with("That turn could not be taken: "), "{said}");
+    std::fs::remove_file(shut).unwrap();
+    chat.say("echo two");
+    assert_eq!(chat.between(), format!("{NO_COPY}\n\ntwo"));
+}
+
 /// REQ-DAEMON-032: carried on with nothing said, a chat stands by with nothing of it opened or
 /// written, and the host that holds it is the one whoever carries it on is answered.
 #[test]

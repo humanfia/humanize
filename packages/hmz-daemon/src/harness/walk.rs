@@ -164,7 +164,7 @@ impl Talk {
                 return Err(why);
             }
             let Some(fault) = answers::fault_of(&why) else {
-                return Err(why);
+                return Err(flight.loses(why, last.map(|one| one.0.message)));
             };
             let plan = &at.seat.plan;
             let why = answers::answered(why, &fault, || {

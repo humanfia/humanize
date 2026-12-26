@@ -244,6 +244,15 @@ impl Chat {
         answered.map(|one| one.text())
     }
 
+    /// Says that a turn after the first failed: what the person is answered.
+    fn untaken(&self, session: &Arc<dyn AgentSession>, why: &str) -> String {
+        let told = lock(&self.state).told.clone();
+        if let Some(told) = told {
+            fails(&told, session, why);
+        }
+        format!("That turn could not be taken: {why}")
+    }
+
     /// Writes the assistant down again where a `/model` or `/effort` changed it, as the chat's
     /// from then on and as the workspace's next chat's.
     fn changed(&self, session: &Arc<dyn AgentSession>) {
@@ -401,8 +410,18 @@ impl Chat {
                 prompt = format!("{}\n\n{prompt}", role.briefing);
             }
             let sets = native && sets;
-            let answered = match self.turn(&session, &prompt, native).await {
-                Ok(answered) => {
+            let taken = self.turn(&session, &prompt, native).await;
+            // Until another conversation can be had, the one lost may yet be: what refused it may
+            // be nothing of its own.
+            let anew = match &taken {
+                Err(why) if !opening && !lock(&self.state).interrupted => match &why.lost {
+                    Some(lost) => self.goes_anew().await.ok().map(|anew| (lost.clone(), anew)),
+                    None => None,
+                },
+                _ => None,
+            };
+            let answered = match (taken, anew) {
+                (Ok(answered), _) => {
                     if sets {
                         self.changed(&session);
                     } else {
@@ -415,9 +434,28 @@ impl Chat {
                     }
                     answered
                 }
-                Err(_) if std::mem::take(&mut lock(&self.state).interrupted) => STOPPED.to_owned(),
-                Err(why) if opening => return Err(why),
-                Err(why) if carrying && why.kind == "SessionError" => {
+                (Err(why), Some((lost, anew))) => {
+                    unkept = ahead(&unkept, &restarted(&why.message));
+                    let went = lost.went.as_deref().unwrap_or(&why.message);
+                    let answered = if std::mem::take(&mut lock(&self.state).interrupted) {
+                        Some(STOPPED.to_owned())
+                    } else {
+                        lost.asked.then(|| self.untaken(&session, went))
+                    };
+                    self.closes(&std::mem::replace(&mut session, anew)).await;
+                    briefed = role.is_none();
+                    carrying = false;
+                    // An agent that was given it may have acted on it, and is not again.
+                    let Some(answered) = answered else { continue };
+                    answered
+                }
+                (Err(_), _) if std::mem::take(&mut lock(&self.state).interrupted) => {
+                    STOPPED.to_owned()
+                }
+                (Err(why), None) if opening => return Err(why),
+                (Err(why), None)
+                    if carrying && why.lost.is_none() && why.kind == "SessionError" =>
+                {
                     // Only one that cannot be carried on is put down for a new one: a turn that
                     // failed otherwise is said instead.
                     unkept = restarted(&why.message);
@@ -427,12 +465,9 @@ impl Chat {
                     carrying = false;
                     continue;
                 }
-                Err(why) => {
-                    let told = lock(&self.state).told.clone();
-                    if let Some(told) = told {
-                        fails(&told, &session, &why.message);
-                    }
-                    format!("That turn could not be taken: {why}")
+                (Err(why), None) => {
+                    let went = why.lost.as_ref().and_then(|lost| lost.went.as_deref());
+                    self.untaken(&session, went.unwrap_or(&why.message))
                 }
             };
             (opening, carrying) = (false, false);

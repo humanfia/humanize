@@ -7,6 +7,15 @@ use serde_json::{Map, Value};
 
 use crate::rpc::RpcError;
 
+/// A conversation whose process went, and which could not be opened again in another.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lost {
+    /// Whether an agent had been asked for the turn before that, and may have acted on it.
+    pub asked: bool,
+    /// What that attempt of it failed with, where one did.
+    pub went: Option<String>,
+}
+
 /// Why something did not come to an end of its own.
 ///
 /// `kind` is the class of `hmz.flows` or `hmz.envdrivers` whose exception it is, as the plugin
@@ -18,6 +27,8 @@ pub struct Failure {
     pub fields: Box<Map<String, Value>>,
     /// The code a client is refused with, where what failed is a start or a call of its own.
     pub code: Option<i64>,
+    /// The conversation that is lost with it, where nothing can be carried on of one.
+    pub lost: Option<Lost>,
 }
 
 impl Failure {
@@ -27,6 +38,7 @@ impl Failure {
             message: message.into(),
             fields: Box::default(),
             code: None,
+            lost: None,
         }
     }
 
@@ -93,6 +105,7 @@ impl From<Fault> for Failure {
             message: fault.message,
             fields: Box::new(fields),
             code: None,
+            lost: None,
         }
     }
 }
