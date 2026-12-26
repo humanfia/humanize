@@ -8,6 +8,8 @@ has to happen at a given moment of a fetch.
 from __future__ import annotations
 
 import errno
+import os
+import re
 import shutil
 import subprocess
 import threading
@@ -154,6 +156,47 @@ def test_a_clone_that_cannot_be_put_in_place_is_not_fetched(
     assert not (project / "fetched.txt").exists()
     # This run's clone is removed all the same.
     assert [one.name for one in kept.iterdir()] == [at.name]
+
+
+@pytest.mark.usefixtures("daemon")
+def test_a_clone_kept_out_by_another_error_is_not_fetched(
+    repository: Path, project: Path, tmp_path: Path
+) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("nothing is kept from being written by its mode here")
+    ref = f"git+file://{repository}#fetched"
+    line = ["-f", ref, "-p", "budget.cost=1", "go"]
+    Hmz(project).exec(line)
+    (project / "fetched.txt").unlink()
+    (kept,) = (machine() / "pinned").iterdir()
+    shutil.rmtree(kept / _commit(repository))
+    binaries = tmp_path / "bin"
+    (binaries / "git").write_text(_GIT.format(git=shutil.which("git")))
+    (binaries / "git").chmod(0o755)
+    refused: list[Refused] = []
+
+    def fetches() -> None:
+        with pytest.raises(Refused) as why:
+            Hmz(project).exec(line)
+        refused.append(why.value)
+
+    run = threading.Thread(target=fetches)
+    run.start()
+    try:
+        assert until((binaries / "cloned").exists)
+        # What was cloned can be moved nowhere from here on.
+        kept.chmod(0o500)
+        (binaries / "landed").touch()
+        run.join(60)
+    finally:
+        kept.chmod(0o700)
+        (binaries / "landed").touch()
+        run.join(60)
+
+    (why,) = refused
+    assert re.search(rf"could not be fetched: \[Errno {errno.EACCES}\]", str(why))
+    assert not (project / "fetched.txt").exists()
+    assert not (kept / _commit(repository)).exists()
 
 
 class _Boss:

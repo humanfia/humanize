@@ -553,6 +553,11 @@ def test_copied_flow_with_an_existing_project_cannot_resume(
         '{"t":"call","id":1,"parent":0,"digest":"d","seq":0,"ref":"sample"}\n',
     )
     work = put(home / ".hmz/envs/project/clones/sample/work", "edited in the old run")
+    # The same record, written here rather than copied, is one a run picks up.
+    own = workspace_runs / name.replace("123abc", "456def")
+    shutil.copytree(old, own)
+    assert Hmz(workspace).epics.picks_up(own.name)
+    shutil.rmtree(own)
 
     result, told = migration(monkeypatch, "yes\nno\n")
 
