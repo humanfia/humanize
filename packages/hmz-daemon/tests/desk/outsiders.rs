@@ -318,6 +318,91 @@ async fn text_is_written_as_it_was_given() {
     }
 }
 
+/// A link is followed where it stays inside, and refused where it leads out: to a file, to a
+/// directory, or to nothing.
+#[tokio::test]
+async fn a_link_is_followed_only_inside() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    put(&work, "d/x", "inside");
+    put(root.path(), "private/x", "secret");
+    for (name, to) in [
+        ("file", "../private/x"),
+        ("dir", "../private"),
+        ("nothing", "../private/new"),
+        ("nowhere", "../private/none/new"),
+        ("round", "round"),
+        ("in-file", "d/x"),
+        ("in-dir", "d"),
+    ] {
+        std::os::unix::fs::symlink(to, work.join(name)).unwrap();
+    }
+    for driver in ["local", "ssh"] {
+        let mut machine = Machine::at(&work);
+        machine.driver = driver.to_owned();
+        let (_doing, client) = going(machine).await;
+        for path in [
+            "file", "dir", "dir/x", "dir/new", "nothing", "nowhere", "round",
+        ] {
+            for (does, mut said) in [
+                ("read", json!({})),
+                ("write", json!({"text": "taken"})),
+                ("grep", json!({"pattern": "."})),
+            ] {
+                said["env"] = json!("repo");
+                said["path"] = json!(path);
+                let no = client.outside(does, said).await;
+                let why = format!("{path} is outside the env repo.");
+                assert_eq!(code(&no), (400, why.as_str()), "{driver} {does}");
+            }
+        }
+        for path in ["in-file", "in-dir/x"] {
+            let said = json!({"env": "repo", "path": path});
+            assert_eq!(client.outside("read", said).await["text"], "inside");
+        }
+        let said = json!({"env": "repo", "path": "in-dir", "pattern": "."});
+        let found = json!([{"path": "in-dir/x", "line": 1, "text": "inside"}]);
+        assert_eq!(client.outside("grep", said).await["matches"], found);
+        // What is searched is not left through a link either.
+        let said = json!({"env": "repo", "pattern": "secret"});
+        assert_eq!(client.outside("grep", said).await["matches"], json!([]));
+    }
+    let held: Vec<_> = std::fs::read_dir(root.path().join("private"))
+        .unwrap()
+        .map(|one| one.unwrap().file_name())
+        .collect();
+    assert_eq!(held, ["x"]);
+    let secret = std::fs::read(root.path().join("private/x")).unwrap();
+    assert_eq!(secret, b"secret");
+}
+
+/// A link put in the way once a path was seen to be inside leads nowhere.
+#[tokio::test]
+async fn a_link_swapped_in_after_the_look_is_not_followed() {
+    for (does, mut said) in [
+        ("read", json!({"path": "d/x"})),
+        ("write", json!({"path": "d/x", "text": "taken"})),
+        ("write", json!({"path": "d/new", "text": "taken"})),
+        ("grep", json!({"path": "d", "pattern": "."})),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let work = root.path().join("work");
+        put(&work, "d/x", "inside");
+        put(root.path(), "private/x", "secret");
+        let machine = Machine::at(&work);
+        *machine.swaps.lock().unwrap() = Some((work.join("d"), root.path().join("private")));
+        let (doing, client) = going(machine).await;
+        said["env"] = json!("repo");
+        let no = client.outside(does, said).await;
+        assert!(doing.machine(0).swaps.lock().unwrap().is_none());
+        assert_eq!(no["ok"], false, "{does}: {no}");
+        assert!(!no.to_string().contains("secret"), "{no}");
+        let secret = std::fs::read(root.path().join("private/x")).unwrap();
+        assert_eq!(secret, b"secret");
+        assert!(!root.path().join("private/new").exists());
+    }
+}
+
 /// A path its machine cannot follow is not known to be inside, and is refused.
 #[tokio::test]
 async fn a_link_that_cannot_be_followed_is_not_searched() {

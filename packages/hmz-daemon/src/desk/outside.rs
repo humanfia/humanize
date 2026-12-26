@@ -1,7 +1,6 @@
 //! The environments of a run going, for whoever is not attached to it: read, written, searched
 //! and run commands in, held inside their working directories.
 
-use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,8 +18,6 @@ pub(crate) const NO_FLOW: &str = "no flow is running, so no env is open";
 const MOST: usize = 1 << 20;
 /// Where a line found is cut, in characters.
 const LINE: usize = 400;
-/// How many links are followed, as many as Linux follows.
-const HOPS: usize = 40;
 
 const GREP: &str = include_str!("grep.sh");
 const REAL: &str = include_str!("real.sh");
@@ -72,8 +69,8 @@ impl Named {
     }
 
     /// A path from the working directory, refused where it leaves it: by `..`, as an absolute
-    /// path elsewhere, or through a link, which is followed here for one on this machine, and on
-    /// its own machine for one elsewhere that runs commands.
+    /// path elsewhere, or through a link, which its own machine follows where it runs commands.
+    /// A link put in its way after that is its driver's to refuse, as this answers a relative path.
     async fn inside(&self, path: &str) -> Result<String, Failure> {
         let workdir = self.driver.workdir();
         let runs = self.can().contains(&"exec");
@@ -93,12 +90,7 @@ impl Named {
             return Err(outside());
         }
         let relative = relative(&whole, workdir);
-        if self.driver.driver() == "local" {
-            let real = |one: &str| followed(Path::new(one));
-            if !real(&whole).starts_with(real(workdir)) {
-                return Err(outside());
-            }
-        } else if runs {
+        if runs {
             let ran = self.runs(REAL, &[relative]).await?;
             let (real, found) = ran.stdout.trim().split_once('\n').unwrap_or_default();
             // One its machine cannot follow is not known to be inside.
@@ -188,8 +180,13 @@ impl Named {
             .split('\n')
             .filter_map(super::search::of_line)
             .map(|(path, line, text)| {
+                // One of a directory is said from there.
+                let path = match path.strip_prefix("./") {
+                    Some(rest) => joined(&under, rest),
+                    None => path.to_owned(),
+                };
                 let text: String = text.chars().take(LINE).collect();
-                json!({"path": normal(path), "line": line, "text": text})
+                json!({"path": normal(&path), "line": line, "text": text})
             })
             .collect();
         let more = matches.len() > limit;
@@ -240,35 +237,6 @@ fn relative<'a>(path: &'a str, above: &str) -> &'a str {
         "" => ".",
         rest => rest,
     }
-}
-
-/// A path with every link followed, whether what it leads to is there or not.
-fn followed(path: &Path) -> PathBuf {
-    let mut real = PathBuf::from("/");
-    let mut hops = 0;
-    let mut left: Vec<PathBuf> = vec![path.to_owned()];
-    while let Some(next) = left.pop() {
-        let mut parts = next.components();
-        let Some(part) = parts.next() else {
-            continue;
-        };
-        left.push(parts.as_path().to_owned());
-        match part {
-            Component::RootDir => real = PathBuf::from("/"),
-            Component::ParentDir => {
-                real.pop();
-            }
-            Component::Normal(name) => match std::fs::read_link(real.join(name)) {
-                Ok(to) if hops < HOPS => {
-                    hops += 1;
-                    left.push(to);
-                }
-                _ => real.push(name),
-            },
-            Component::CurDir | Component::Prefix(_) => {}
-        }
-    }
-    real
 }
 
 /// Carries out one `hosts.env.*` on what a run holds, given up on once the run is over.

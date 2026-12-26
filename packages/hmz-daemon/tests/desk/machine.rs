@@ -43,6 +43,8 @@ pub struct Machine {
     pub ran: Mutex<Vec<Vec<String>>>,
     pub reads: Mutex<u32>,
     pub rewound: Mutex<Vec<String>>,
+    /// A link put in the place of a path, and what it leads to, once a command has run.
+    pub swaps: Mutex<Option<(PathBuf, PathBuf)>>,
     /// Set for a machine that answers nothing.
     pub stuck: Mutex<bool>,
 }
@@ -62,6 +64,7 @@ impl Machine {
             ran: Mutex::default(),
             reads: Mutex::default(),
             rewound: Mutex::default(),
+            swaps: Mutex::default(),
             stuck: Mutex::default(),
         }
     }
@@ -98,12 +101,27 @@ impl Machine {
         self.ptys.lock().unwrap()[n].clone()
     }
 
-    fn path(&self, path: &str) -> PathBuf {
+    /// Where a path is. A relative one that leads out of the workdir is refused.
+    fn path(&self, path: &str) -> Result<PathBuf, Failure> {
         match path.strip_prefix('~') {
-            Some("") => self.home.clone(),
-            Some(rest) if rest.starts_with('/') => self.home.join(rest.trim_start_matches('/')),
-            _ => self.at.join(path),
+            Some("") => return Ok(self.home.clone()),
+            Some(rest) if rest.starts_with('/') => {
+                return Ok(self.home.join(rest.trim_start_matches('/')));
+            }
+            _ if path.starts_with('/') => return Ok(path.into()),
+            _ => {}
         }
+        let whole = self.at.join(path);
+        let there = whole
+            .ancestors()
+            .find(|one| one.symlink_metadata().is_ok())
+            .and_then(|one| one.canonicalize().ok());
+        let top = self.at.canonicalize().map_err(|why| no(&why, "enter it"))?;
+        if there.is_none_or(|one| !one.starts_with(top)) {
+            let why = format!("could not reach {path}: it leads out of {}", self.workdir);
+            return Err(Failure::new("EnvPermissionDenied", why));
+        }
+        Ok(whole)
     }
 
     async fn answering(&self) {
@@ -249,6 +267,10 @@ impl EnvDriver for Machine {
             return Err(why.with("stderr", json!(text(&wrote))));
         };
         let ended = ended.map_err(|why| no(&why, &argv[0]))?;
+        if let Some((at, to)) = self.swaps.lock().unwrap().take() {
+            std::fs::rename(&at, at.with_extension("was")).unwrap();
+            std::os::unix::fs::symlink(to, at).unwrap();
+        }
         Ok(Ran {
             status: ended
                 .code()
@@ -261,18 +283,18 @@ impl EnvDriver for Machine {
     async fn read(&self, path: &str) -> Result<Vec<u8>, Failure> {
         self.answering().await;
         *self.reads.lock().unwrap() += 1;
-        std::fs::read(self.path(path)).map_err(|why| no(&why, &format!("read {path}")))
+        std::fs::read(self.path(path)?).map_err(|why| no(&why, &format!("read {path}")))
     }
     async fn write(&self, path: &str, data: &[u8]) -> Result<(), Failure> {
         self.answering().await;
-        let at = self.path(path);
+        let at = self.path(path)?;
         std::fs::create_dir_all(at.parent().unwrap())
             .and_then(|()| std::fs::write(at, data))
             .map_err(|why| no(&why, &format!("write {path}")))
     }
     async fn list(&self, path: &str) -> Result<Vec<Entry>, Failure> {
         self.answering().await;
-        let found = std::fs::read_dir(self.path(path));
+        let found = std::fs::read_dir(self.path(path)?);
         let found = found.map_err(|why| no(&why, &format!("list {path}")))?;
         Ok(found
             .map(|one| entry(&one.unwrap().path()).unwrap())
@@ -280,13 +302,13 @@ impl EnvDriver for Machine {
     }
     async fn stat(&self, path: &str) -> Result<Entry, Failure> {
         self.answering().await;
-        entry(&self.path(path)).map_err(|why| no(&why, &format!("look at {path}")))
+        entry(&self.path(path)?).map_err(|why| no(&why, &format!("look at {path}")))
     }
     async fn mkdir(&self, path: &str) -> Result<(), Failure> {
-        std::fs::create_dir_all(self.path(path)).map_err(|why| no(&why, "make it"))
+        std::fs::create_dir_all(self.path(path)?).map_err(|why| no(&why, "make it"))
     }
     async fn rename(&self, path: &str, to: &str) -> Result<(), Failure> {
-        let (from, to) = (self.path(path), self.path(to));
+        let (from, to) = (self.path(path)?, self.path(to)?);
         let is_itself = from.components().eq(to.components());
         if !is_itself && from.symlink_metadata().is_ok() && to.symlink_metadata().is_ok() {
             let why = format!(
@@ -299,7 +321,7 @@ impl EnvDriver for Machine {
         std::fs::rename(from, to).map_err(|why| no(&why, "move it"))
     }
     async fn remove(&self, path: &str) -> Result<(), Failure> {
-        let at = self.path(path);
+        let at = self.path(path)?;
         let found = at.symlink_metadata().map_err(|why| no(&why, "remove it"))?;
         let gone = if found.is_dir() {
             std::fs::remove_dir_all(at)

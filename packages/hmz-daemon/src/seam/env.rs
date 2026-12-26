@@ -91,8 +91,9 @@ pub trait Pty: Send + Sync {
 
 /// One working directory on one machine.
 ///
-/// Paths are taken from the working directory, and one leading out of it is refused with
-/// `EnvPermissionDenied`. Failures are those of `hmz.flows`' `EnvError`, by name.
+/// A relative path is taken from the working directory, and one leading out of it, by `..` or by
+/// a link as it is at that moment, is refused with `EnvPermissionDenied`. An absolute or `~/...`
+/// path is whoever's gave it, and is held inside nothing. Failures are those of `hmz.flows`' `EnvError`, by name.
 #[async_trait]
 pub trait EnvDriver: Send + Sync {
     /// The driver's id: `local`, `ssh`, `docker` and so on.
