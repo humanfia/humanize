@@ -196,10 +196,13 @@ def drives(on: Side, client: Session, method: str, **params: Any) -> None:
 
 
 def said_of(on: Side, client: Session, method: str, **params: Any) -> None:
-    """Asks for what is refused, and keeps why, with no name drawn by chance in it."""
+    """Asks for what is refused, and keeps why, with no name drawn by chance in it.
+
+    A clone is made in a directory of such a name in Python, and beneath one here.
+    """
     said = quietly(on, client, method, **params)
     why = said.get("error", {}).get("message", "done")
-    on.says(method, re.sub(r"(/\.[\w-]+)\.\w+(?=['/])", r"\1.<other>", why))
+    on.says(method, re.sub(r"(/\.[\w-]+)\.\w+(?:/clone)?(?=['/])", r"\1.<other>", why))
 
 
 def theirs(on: Side) -> tuple[Path, str]:
@@ -535,7 +538,11 @@ _SMALL = 1 << 30
 
 @case(drives=True)
 def full(on: Side) -> None:
-    """A disk that fills while a flowverse, a flow or a driver is brought to it."""
+    """A disk that fills while a flowverse, a flow or a driver is brought to it.
+
+    Asked of one side after the other, as they would fill one disk for each other: recorded, and
+    that against Rust.
+    """
     disk = os.statvfs(on.root)
     if disk.f_blocks * disk.f_frsize > _SMALL:
         raise Elsewhere("the homes are on no small disk of their own")
@@ -550,8 +557,11 @@ def full(on: Side) -> None:
     for at in (there / "flows/inner", held / "x", one):
         (at / "large").write_bytes(os.urandom(4 << 20))
         put(at / "version", "2")
-    commit(there)
     commit(held, "v2.0.0")
+    # What the repositories tag is asked while there is room, and the flowverse has more after.
+    client.call("flowverses.fetch", name="theirs")
+    client.call("flowverses.get", name="theirs")
+    commit(there)
     filler = on.root / "filler"
 
     def fills(leaves: int) -> None:

@@ -332,7 +332,7 @@ mod tests {
         for name in ["a", "in/b", "in/c"] {
             fs::write(from.join(name), name).unwrap();
         }
-        let may = fs::Permissions::from_mode(0);
+        let may = fs::Permissions::from_mode(0o000);
         fs::set_permissions(from.join("in/b"), may).unwrap();
         nix::unistd::mkfifo(&from.join("pipe"), nix::sys::stat::Mode::S_IRWXU).unwrap();
         let why = copied(&from, &to, &[], Links::Kept).unwrap_err();
