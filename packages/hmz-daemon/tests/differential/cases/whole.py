@@ -101,6 +101,8 @@ async def goes_on(agent, *, gives_up):
 @flow(agents=Agents, envs=Envs, params=Params)
 async def talk(task, *, agents, envs, params, ctx):
     """Has an agent take turns."""
+    if params.does == "fails for good":
+        return await agents.worker.run("fail: no more")
     if params.does in ("talks", "fails"):
         return await talks(agents.worker, fails=params.does == "fails")
     return await goes_on(agents.worker, gives_up=params.does == "gives up")
@@ -266,14 +268,15 @@ def turns(on: Side) -> None:
     talked(on, "talks")
 
 
-@case(
-    drives=True,
-    differs={
-        r"/told/0/records": "a turn that failed says what of, whichever way its CLI ended"
-    },
-)
+@case(drives=True)
 def failing(on: Side) -> None:
     talked(on, "fails")
+
+
+@case(drives=True)
+def failed(on: Side) -> None:
+    """One the flow does not get over, which the run ends by."""
+    talked(on, "fails for good")
 
 
 @case(drives=True)
