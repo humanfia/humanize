@@ -11,12 +11,11 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import httpx
 import litellm
 import pytest
-from litellm.llms.vertex_ai.vertex_llm_base import VertexBase
 
 from hmz.coganchor.agents import Failed
 from hmz.drivers._internal.model.accounts import Provider
@@ -93,13 +92,15 @@ def abroad(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
         asked.append(request)
         return httpx.Response(401, json={"error": {"message": "no"}}, request=request)
 
-    def signed(self: VertexBase, *_: object, **__: object) -> tuple[str, str]:
+    def signed(self: object, *_: object, **__: object) -> tuple[str, str]:
         del self
         return KEY, "mine"
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
     # Google's own sign-in, which is wherever gcloud keeps it.
-    monkeypatch.setattr(VertexBase, "_ensure_access_token", signed)
+    monkeypatch.setattr(
+        "litellm.llms.vertex_ai.vertex_llm_base.VertexBase._ensure_access_token", signed
+    )
     return asked
 
 
@@ -279,8 +280,11 @@ def test_the_address_is_the_one_litellm_goes_to_where_nothing_names_another(
 
     with pytest.raises(litellm.exceptions.AuthenticationError):
         list(
-            litellm.completion(
-                spelled, [{"role": "user", "content": "hello"}], stream=True, **call
+            cast(
+                "Iterator[object]",
+                litellm.completion(
+                    spelled, [{"role": "user", "content": "hello"}], stream=True, **call
+                ),
             )
         )
 
