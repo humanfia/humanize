@@ -98,6 +98,9 @@ class Session:
         self._moments = Moments(self)
         self.steering = threading.Lock()
         self.unasked = False
+        #: The conversation of a process that is gone it goes on from by its id, until a turn
+        #: has landed: whether its CLI still has it, only that turn may say.
+        self.resumes = ""
         #: Set once the attempt that opened last is over.
         self._attempted = threading.Event()
         self._attempted.set()
@@ -121,7 +124,11 @@ class Session:
         if kept is not None:
             self._keeps_to(kept)
         self.engine, self.conversation = self._built(
-            self.placement, cancelled, origin=origin, kept=kept
+            self.placement,
+            cancelled,
+            origin=origin,
+            kept=kept,
+            there=kept is not None and self._there(kept),
         )
         self._listens()
 
@@ -134,6 +141,15 @@ class Session:
         return self.sessions is not None and (
             Path(kept.at).parent == Path(self.sessions)
         )
+
+    def _there(self, kept: params.Kept) -> bool:
+        """Whether a kept conversation is where its harness is asked to run, by its owner's word.
+
+        Which its owner gives by naming the place, for one of this run that it knows was had
+        there: where one was had, nothing on this machine says. Left to be found out, a harness
+        runs here, where every conversation of the run is kept or copied to.
+        """
+        return self._own(kept) and self.placement.harness.kind == "env"
 
     def _keeps_to(self, kept: params.Kept) -> None:
         """Refuses a kept conversation the harness cannot carry on, wherever it works."""
@@ -158,6 +174,7 @@ class Session:
         *,
         origin: Origin | None,
         kept: params.Kept | None,
+        there: bool = False,
     ) -> tuple[AgentBase, SessionBase]:
         """An agent of its own where it works, and its conversation there."""
         agent = self.agent
@@ -177,8 +194,8 @@ class Session:
             hung=self.hung,
             was=None if origin is None else origin.machine,
             follows=origin is not None,
-            # One of its own is wherever it was had, which is where it is put again.
-            carrying=kept is not None and not self._own(kept),
+            carrying=kept is not None,
+            carried_there=there,
         )
         if machine is None and (why := waited(agent.missing, cancelled)):
             raise told("HarnessNotInstalled", why)
@@ -242,7 +259,13 @@ class Session:
         else:
             # Its own, from where its CLI left it: nothing else has it open any more.
             held = engine.resume(kept.id, cwd)
-        return held.fork() if forks else held
+            self.resumes = kept.id
+        if not forks:
+            return held
+        if afar(machine):
+            # Moved before its first turn, it goes only where a copy of it could be cut.
+            self._origin, self._carries = self._cut_from(held, machine), None
+        return held.fork()
 
     def _mirrored(self, held: SessionBase, machine: MachineConfig | None) -> None:
         """Refuses to carry a conversation on in a mirror its CLI would not find it in.
@@ -347,6 +370,7 @@ class Session:
     def cut_loose(self) -> None:
         """Lets go of what its first turn cut its conversation from."""
         self._origin = self._carries = None
+        self.resumes = ""
 
     # ----------------------------------------------------------------------- between
 
@@ -358,6 +382,11 @@ class Session:
         conversation = self.conversation
         if self._origin is not None and conversation.named is None:
             return self._origin
+        return self._cut_from(conversation, self.machine)
+
+    def _cut_from(
+        self, conversation: SessionBase, machine: MachineConfig | None
+    ) -> Origin:
         try:
             landed = bool(conversation.id)
         except RuntimeError:
@@ -366,7 +395,7 @@ class Session:
             agent=self.agent,
             conversation=conversation,
             placement=self.placement,
-            machine=self.machine,
+            machine=machine,
             sessions=self.sessions,
             landed=landed,
             sent=conversation.sent,

@@ -796,11 +796,52 @@ def test_a_kept_conversation_is_refused_to_a_cli_on_another_machine(
     assert "onto another machine its CLI runs on" in said
 
 
-@pytest.mark.parametrize(
-    ("asked", "runs_there"), [(AUTO, NATIVE), (ENV, NATIVE), (GPU, AFAR)]
-)
+def _forkless(package: Path) -> None:
+    """Has the harness make no copy of a conversation."""
+    (module,) = package.glob("scripted_*.py")
+    written = module.read_text(encoding="utf-8")
+    assert "forks=True" in written
+    module.write_text(written.replace("forks=True", "forks=False"))
+
+
+@pytest.fixture
+def own(tmp_path: Path) -> dict[str, Any]:
+    """What a session is opened with to go on in a conversation of its own run."""
+    at = tmp_path / "run" / "scripted"
+    at.mkdir(parents=True)
+    (at / "told").write_text(json.dumps(["papaya"]))
+    kept = {"harness": "scripted", "id": "told", "at": str(at)}
+    return {"sessions": str(at.parent), "carry_on": kept}
+
+
+def test_a_conversation_had_here_goes_on_here_once_its_session_works_elsewhere(
+    host: _Host, asking: _Asking, own: dict[str, Any]
+) -> None:
+    """REQ-HRNDRV-017: nothing says it was had on the machine the work is on now."""
+    session = host.opens(SHADOW, **own)
+
+    assert runs(session) == IN_MIRROR
+    assert not asking.asked
+    assert host.turn(session, "recall")["text"] == "papaya"
+
+
 @pytest.mark.parametrize("forks", [True, False])
-def test_a_conversation_whose_process_is_gone_goes_on_where_its_cli_ran(
+def test_a_conversation_that_is_not_among_its_run_s_is_not_gone_on_with(
+    package: Path, host: _Host, own: dict[str, Any], forks: bool
+) -> None:
+    """REQ-HRNDRV-017: as sessions of others, which are there, do not stand for it."""
+    if not forks:
+        _forkless(package)
+    own["carry_on"]["id"] = "untold"
+
+    said = refusal(lambda: host.opens(SHADOW, **own), "SessionError")
+
+    assert "no conversation untold" in said
+
+
+@pytest.mark.parametrize(("asked", "runs_there"), [(ENV, NATIVE), (GPU, AFAR)])
+@pytest.mark.parametrize("forks", [True, False])
+def test_a_conversation_whose_process_is_gone_goes_on_where_its_owner_says_it_was_had(
     package: Path,
     host: _Host,
     asking: _Asking,
@@ -812,10 +853,7 @@ def test_a_conversation_whose_process_is_gone_goes_on_where_its_cli_ran(
     """REQ-HRNDRV-027."""
     del asking
     if not forks:
-        (module,) = package.glob("scripted_*.py")
-        written = module.read_text(encoding="utf-8")
-        assert "forks=True" in written
-        module.write_text(written.replace("forks=True", "forks=False"))
+        _forkless(package)
     sessions = tmp_path / "run"
     kept = {"harness": "scripted", "id": "told", "at": str(sessions / "scripted")}
 
@@ -832,9 +870,56 @@ def test_a_conversation_whose_process_is_gone_goes_on_where_its_cli_ran(
     # What another run kept is on this machine, wherever this one's is.
     other = {**kept, "at": str(tmp_path / "other" / "scripted")}
     refusal(
-        lambda: host.opens(SHADOW, GPU, sessions=str(sessions), carry_on=other),
+        lambda: host.opens(SHADOW, asked, sessions=str(sessions), carry_on=other),
         "UnsupportedOperation",
     )
+
+
+@pytest.mark.parametrize(
+    ("anchor", "workdir"),
+    [(SHADOW, "/w/other"), ({**BOX, "target": "ssh://crate"}, "/w/desk")],
+)
+def test_a_conversation_taken_up_on_another_machine_is_not_moved_where_it_cannot_go(
+    host: _Host,
+    asking: _Asking,
+    own: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    anchor: dict[str, Any],
+    workdir: str,
+) -> None:
+    """REQ-HRNDRV-025: as it is refused while the process that had it is alive."""
+    del asking
+    session = host.opens(SHADOW, ENV, **own)
+
+    def stays(_conversation: object, cwd: str) -> None:
+        raise NotImplementedError(f"scripted cannot carry a conversation into {cwd}")
+
+    monkeypatch.setattr(type(session.conversation), "_carry", stays)
+    was, held = session.placement, session.conversation
+
+    refusal(
+        lambda: moves(session, anchor, ENV, workdir=workdir), "UnsupportedOperation"
+    )
+
+    assert (session.placement, session.conversation) == (was, held)
+    assert runs(session) == NATIVE
+    host.turn(session)
+
+
+def test_a_conversation_its_cli_does_not_know_is_a_session_error(
+    host: _Host, asking: _Asking, own: dict[str, Any]
+) -> None:
+    """REQ-HRNDRV-017: which only a CLI on another machine can say, in its first turn."""
+    del asking
+    unknown = json.dumps([["fail", 1, 'conversation "told" not found']])
+    session = host.opens(SHADOW, ENV, **own)
+
+    assert "not found" in refusal(lambda: host.turn(session, unknown), "SessionError")
+    # Of anything else that is not found, and once a turn has landed, it says nothing.
+    other = json.dumps([["fail", 1, "the file was not found"]])
+    refusal(lambda: host.turn(session, other), "HarnessUnrecoverable")
+    host.turn(session)
+    refusal(lambda: host.turn(session, unknown), "HarnessUnrecoverable")
 
 
 def test_a_kept_conversation_that_is_another_s_or_gone_is_refused(

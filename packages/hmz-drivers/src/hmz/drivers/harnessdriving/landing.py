@@ -35,6 +35,7 @@ def landed(
     was: MachineConfig | None = None,
     follows: bool = False,
     carrying: bool = False,
+    carried_there: bool = False,
 ) -> MachineConfig | None:
     """The machine a session's turns land on, told where its harness runs.
 
@@ -49,6 +50,7 @@ def landed(
       follows: Whether it carries on a session of this process, whose harness stays where it
         first ran.
       carrying: Whether it carries on a kept conversation, which a CLI here holds.
+      carried_there: Whether that conversation is where its harness is asked to run instead.
 
     Returns:
       The machine, None for this one with the harness here as well.
@@ -120,7 +122,7 @@ def landed(
         raise unsupported(
             f"{agent.harness} carries a session on only where its harness first ran"
         )
-    if carrying:
+    if carrying and not carried_there:
         carries(agent, put)
     return put
 

@@ -18,7 +18,7 @@ from typing import Any, cast
 
 from hmz.drivers._internal.model.agents import Found
 
-__all__ = ["DATABASE", "FILE_GLOB", "listed", "open_readonly"]
+__all__ = ["DATABASE", "FILE_GLOB", "has", "listed", "open_readonly"]
 
 #: Relative path of Devin CLI's SQLite session store under its data home.
 DATABASE = "cli/sessions.db"
@@ -150,6 +150,27 @@ def _extra_sessions_roots(store: Path) -> list[tuple[Path, Path]]:
         if extra_db != store:
             roots.append((extra_db, extra_files))
     return roots
+
+
+def has(store: Path, ident: str) -> bool:
+    """Whether any of Devin's stores holds a session.
+
+    Args:
+      store: Path to `cli/sessions.db` under Devin's data home.
+      ident: The session's id.
+    """
+    for db_path, files_dir in _extra_sessions_roots(store):
+        if (files_dir / ident).is_dir():
+            return True
+        if not db_path.is_file():
+            continue
+        try:
+            rows = _queried(db_path, "select id from sessions")
+        except sqlite3.Error:
+            continue
+        if any(row["id"] == ident for row in rows):
+            return True
+    return False
 
 
 def listed(harness: str, store: Path) -> list[Found]:

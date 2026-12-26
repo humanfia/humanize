@@ -3688,23 +3688,27 @@ class AgentBase(ABC):
           A session of the conversation.
 
         Raises:
-          RuntimeError: If this agent's turns keep their sessions with the run on this machine
-            and the run has none.
+          RuntimeError: If this agent's turns keep their sessions on this machine and it is
+            not among them. On any other machine only the CLI can say.
         """
-        from hmz.coganchor.backends import named
-
-        # Anywhere else it is kept, only the CLI can say.
-        here = named(self.backend) is not None and not afar(self._config.machine)
-        if here and self._keeping():
-            at = self.kept()
-            if at is None or not at.is_dir():
-                raise RuntimeError(
-                    f"{self.backend}: no conversation {session_id} under {at}"
-                )
+        at = None if afar(self._config.machine) else self.kept()
+        if at is not None and not self._has(at, session_id):
+            raise RuntimeError(
+                f"{self.backend}: no conversation {session_id} under {at}"
+            )
         held = self.new(cwd)
         held._id = held._named_as = held._recorded_as = session_id
         held._taken_up = True
         return held
+
+    def _has(self, at: Path, session_id: str) -> bool:
+        """Whether a CLI's kept sessions hold a conversation, which most name a file for.
+
+        Args:
+          at: Where they are, laid out as the CLI lays out its home.
+          session_id: What the CLI calls the conversation.
+        """
+        return bool(_naming(at, session_id))
 
     @abstractmethod
     def new(self, cwd: str | os.PathLike[str] | None = None) -> SessionBase:

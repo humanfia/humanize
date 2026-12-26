@@ -1023,6 +1023,10 @@ class MiniMaxCodeAgent(AgentBase):
         spellings = {str(home), os.path.realpath(home)}
         return (*kept, *((f"{one}.lock", instead) for one in sorted(spellings)))
 
+    def _has(self, at: Path, session_id: str) -> bool:
+        """Whether there is a directory for it, which its id names encoded."""
+        return any(at.glob(f"v2/sessions/*/*/*/*-{_folder(session_id)}"))
+
     def new(self, cwd: str | os.PathLike[str] | None = None) -> MiniMaxCodeSession:
         """Opens a new MiniMax Code session, in the directory it is given or in this one."""
         return MiniMaxCodeSession(self, cwd)
