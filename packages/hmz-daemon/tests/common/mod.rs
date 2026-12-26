@@ -4,11 +4,13 @@
 pub mod contract;
 pub mod drivers;
 pub mod flows;
+pub mod pythons;
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -68,6 +70,15 @@ impl IsolatedEnv {
 
     pub fn cmd(&self) -> Command {
         let mut c = Command::new(daemon_bin());
+        // SAFETY: one async-signal-safe call between the fork and the exec. A shell has what it
+        // starts in the background ignore interrupts, which a daemon that inherits that goes on
+        // doing.
+        unsafe {
+            c.pre_exec(|| {
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
+                Ok(())
+            });
+        }
         c.env("XDG_CONFIG_HOME", &self.config)
             .env("XDG_DATA_HOME", &self.data)
             .env("XDG_STATE_HOME", &self.state)

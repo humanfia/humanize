@@ -20,7 +20,8 @@ use super::workers::{Workers, over};
 use crate::going::Held;
 use crate::lifecycle::logs;
 use crate::places::Places;
-use crate::plugins::{program, python as interpreter};
+pub use crate::plugins::WORKS as PYTHON;
+use crate::plugins::{python as interpreter, started};
 use crate::seam::Failure;
 use crate::seam::flow::Found;
 use crate::seam::reach::Clock;
@@ -38,8 +39,6 @@ pub const PRINTED: usize = 1 << 16;
 
 /// The variable that says how a worker calls back.
 const CALLBACK: &str = "HMZ_FLOW_CALLBACK";
-/// What runs a flow written in Python.
-pub const PYTHON: [&str; 2] = ["-Pm", "hmz.flows.worker"];
 
 /// Where what a worker prints goes, a line at a time.
 pub type Prints = Arc<dyn Fn(&str) + Send + Sync>;
@@ -88,13 +87,13 @@ async fn launch(flow: &Found, workspace: Option<&Path>) -> Result<Launch, Failur
             cwd: workspace.map(Path::to_owned),
         });
     }
-    let command = command(flow)?;
-    let (home, named) = (flow.at.clone(), command[0].clone());
+    let (home, command) = (flow.at.clone(), command(flow)?.to_vec());
     // An interpreter may be looked for here too.
-    let program = tokio::task::spawn_blocking(move || program(&home, &named)).await;
+    let started = tokio::task::spawn_blocking(move || started(&home, &command)).await;
+    let (program, args) = started.map_err(unstarted)?.map_err(unstarted)?;
     Ok(Launch {
-        program: program.map_err(unstarted)?.map_err(unstarted)?,
-        args: command[1..].to_vec(),
+        program,
+        args,
         cwd: Some(flow.at.clone()),
     })
 }

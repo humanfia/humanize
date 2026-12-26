@@ -1,35 +1,32 @@
-//! Where the program a package of format 1 names is.
+//! What is started for the command a package of format 1 names.
 
-use std::env;
 use std::path::{Path, PathBuf};
 
 use super::python;
 
-/// The worker `hmz-flowrt` brings, which runs on the interpreter of the environment it is in.
+/// The worker of `hmz-flowrt`, by the name of its script.
 const WORKER: &str = "hmz-flowrt-worker";
+/// What an interpreter that has `hmz-flowrt` is that worker by.
+pub const WORKS: [&str; 2] = ["-Pm", "hmz.flows.worker"];
 
-/// The program a package kept in `home` names: one of its own, one beside this program, or one on
-/// `PATH`. The worker Humanize brings is, before those two, the one beside the interpreter Python
-/// is run on (REQ-DAEMON-018), which may first be looked for here; where there is neither, it is
-/// said which interpreters were tried.
-pub fn program(home: &Path, named: &str) -> Result<PathBuf, String> {
-    let within = |dir: &Path| Some(dir.join(named)).filter(|one| one.is_file());
-    if let Some(own) = within(home) {
-        return Ok(own);
+/// The program and the arguments a command of the package kept in `home` is started by: a program
+/// of the package's own, or else one on `PATH`.
+///
+/// Humanize's own worker is the interpreter Python runs on here instead, which may first be looked
+/// for now, and is refused where there is none (REQ-DAEMON-018). No script of that name is started:
+/// which Python one runs on is not told by where it is.
+pub fn started(home: &Path, command: &[String]) -> Result<(PathBuf, Vec<String>), String> {
+    let (named, args) = command.split_first().ok_or("The command is empty.")?;
+    let own = home.join(named);
+    if own.is_file() {
+        return Ok((own, args.to_vec()));
     }
-    let python = (named == WORKER).then(python::find).transpose();
-    let interpreter = python.as_ref().ok().and_then(Option::as_ref);
-    let own = env::current_exe().ok();
-    let beside = [interpreter.map(|one| one.program.as_path()), own.as_deref()];
-    let mut beside = beside.into_iter().flatten().filter_map(Path::parent);
-    if let Some(found) = beside.find_map(within) {
-        return Ok(found);
+    if named != WORKER {
+        return Ok((named.into(), args.to_vec()));
     }
-    let path = env::var_os("PATH").unwrap_or_default();
-    match python {
-        Err(why) if !env::split_paths(&path).any(|one| within(&one).is_some()) => {
-            Err(format!("There is no {named}. {why}"))
-        }
-        _ => Ok(named.into()),
-    }
+    let works = WORKS.map(str::to_owned).into_iter();
+    Ok((
+        python::find()?.program,
+        works.chain(args.iter().cloned()).collect(),
+    ))
 }

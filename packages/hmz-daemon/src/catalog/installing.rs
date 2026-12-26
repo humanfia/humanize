@@ -245,12 +245,13 @@ pub fn written(held: &Path, record: &impl Serialize) -> Result<(), String> {
 /// The copy is moved to its place after, so that one that is run by where it was is refused.
 pub fn setup(held: &Path, manifest: &PluginManifest) -> Result<(), String> {
     let said = manifest.exec.as_ref().and_then(|exec| exec.setup.as_ref());
-    let Some((program, args)) = said.and_then(|all| all.split_first()) else {
+    let Some((said, program)) = said.and_then(|all| Some((all, all.first()?))) else {
         return Ok(());
     };
     let id = &manifest.id;
     let failed = |why: String| format!("{id} could not be set up by {program}: {why}");
-    let mut command = Command::new(plugins::program(held, program).map_err(failed)?);
+    let (started, args) = plugins::started(held, said).map_err(failed)?;
+    let mut command = Command::new(started);
     told(&mut command, &TOLD).args(args).current_dir(held);
     let ran = run_whole(&mut command, SETTING_UP).map_err(|why| failed(reason(&why)))?;
     let told: Vec<&str> = ran.err.trim().lines().rev().take(3).collect();

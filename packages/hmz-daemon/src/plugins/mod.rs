@@ -17,7 +17,7 @@ use serde_json::Value;
 
 pub use driven::Unusable;
 pub use process::Process;
-pub use programs::program;
+pub use programs::{WORKS, started};
 pub use python::{NAMED, Python, find as python};
 
 use crate::catalog::manifest::{self, Manifest, ORDERLESS};
@@ -262,10 +262,10 @@ pub fn launch(plugin: &DiscoveredPlugin) -> Result<Launch, String> {
             cwd: None,
         });
     };
-    let (program, args) = exec.command.split_first().expect("checked as it was read");
+    let (program, args) = started(&plugin.root, &exec.command)?;
     Ok(Launch {
-        program: self::program(&plugin.root, program)?,
-        args: args.to_owned(),
+        program,
+        args,
         cwd: Some(plugin.root.clone()),
     })
 }
