@@ -120,7 +120,8 @@ fn req_daemon_032_a_conversation_lost_between_turns_takes_what_is_said() {
 
 /// REQ-DAEMON-032: a chat carried on whose first turn goes with its harness, and finds its
 /// conversation still had by another process, keeps that and says so: the agent that had the turn
-/// may have acted on it, and no other is given it. One that nobody had is taken in a new one.
+/// may have acted on it, and no other is given it. One that nobody had is taken in a new one, be it
+/// the first or the one after such a turn.
 #[test]
 fn req_daemon_032_a_turn_an_agent_had_is_given_to_no_other() {
     let home = Home::new();
@@ -146,6 +147,14 @@ fn req_daemon_032_a_turn_an_agent_had_is_given_to_no_other() {
     let anew = "This conversation could not be carried on (It is already in use.), so this is a \
                 new one.\n\ntwo";
     assert_eq!(again.between(), anew);
+    again.ends();
+
+    std::fs::remove_file(home.told("elsewhere")).unwrap();
+    let mut again = Chat::resume(&home, &chat, "die elsewhere");
+    let said = again.between();
+    assert!(said.starts_with("That turn could not be taken: "), "{said}");
+    assert_eq!(again.answered("echo two"), anew);
+    assert_eq!(again.answered("recall"), "echo two");
 }
 
 /// Has the chat's harness go once it has answered, and waits until it has.

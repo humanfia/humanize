@@ -239,7 +239,7 @@ export function graph({ open }) {
   function draw(model, focus, epic) {
     last = [model, focus, epic]
     // Drawn again only where what it is made of changed; the clocks on it move on their own.
-    const made = JSON.stringify([model.frames, model.agents.map(({ name, role, working, status, spec, sessions, turns, tokens, under }) => [name, role, working, status, spec, turns, tokens, under, sessions.map((one) => [one.key, one.working, one.unread, one.turns.length, one.turns.map((turn) => turn.end === null)])]), model.handovers, model.latest, model.live, focus])
+    const made = JSON.stringify([model.frames, model.agents.map(({ name, role, working, status, spec, said, sessions, turns, tokens, under }) => [name, role, working, status, spec, said, turns, tokens, under, sessions.map((one) => [one.key, one.about, one.working, one.unread, one.turns.length, one.turns.map((turn) => turn.end === null)])]), model.handovers, model.latest, model.live, focus])
     if (made !== shape) {
       shape = made
       build(model, focus, epic)

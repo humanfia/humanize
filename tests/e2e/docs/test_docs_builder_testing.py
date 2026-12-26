@@ -46,3 +46,5 @@ def test_the_whole_flow_is_run_and_asserted_on(world: World) -> None:
     _own(world, ".hmz/tests/test_fix_runs.py")
     said = pytested(world, ".hmz/tests/test_fix_runs.py")
     assert "3 passed" in said, said
+    noted = (world.workspace / "NOTES.md").read_text("utf-8")
+    assert noted == "Add a discount code to checkout: tests pass\n"

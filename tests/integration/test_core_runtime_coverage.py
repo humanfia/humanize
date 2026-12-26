@@ -87,6 +87,7 @@ VARIABLE = re.compile(
 
 #: The names only a test module inside a source file spells, and why none is a variable hmz reads.
 TESTS_ONLY = {
+    "HMZ_DAEMON": "a name no worker of a flow elsewhere may be started with, as its test sees",
     "HUMANIZE_X": "a variable a `coganchor` test hands a session, to see it passed through",
 }
 
@@ -100,6 +101,7 @@ HOST = re.compile(r"https?://(?:[^@/\s\"'`]+@)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)
 #: The hosts the code spells that no hmz process connects to, and why.
 NOT_CONNECTED = {
     "www.w3.org": "the SVG namespace of the page's drawings, an identifier and not a destination",
+    "json-schema.org": "the name of the dialect a tool's schema in a test is of, and not fetched",
     "example.com": "an example in the text the interfaces show",
     "llm.example.org": "an example in the help of `hmz account add`",
     "llm2.example.org": "an example in the help of `hmz account add`",

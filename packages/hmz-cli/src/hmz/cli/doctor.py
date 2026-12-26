@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import shutil
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
@@ -20,6 +19,13 @@ if TYPE_CHECKING:
     from hmz.sdk.client import Client
 
 __all__ = ["doctor"]
+
+#: How long, in seconds, a controller is given to answer what it knows by itself.
+_PATIENCE = 40.0
+
+#: How long it is given to say what its harnesses are: longer than the 60 it gives a harness
+#: driver that does not say, which it answers without once they are over.
+_DESCRIBING = 90.0
 
 
 class Check(NamedTuple):
@@ -85,11 +91,21 @@ def _check_connectors() -> Check:
     return Check("connectors", "warn", "hmz-connector binary not found on PATH")
 
 
+def _unmakable(at: Path) -> str:
+    """Why nobody could make a machine directory that is not there, or "" where one could."""
+    if not at.parent.is_dir():
+        return f"{at.parent} is not a directory"
+    if not os.access(at.parent, os.W_OK | os.X_OK):
+        return f"{at.parent} cannot be written"
+    return ""
+
+
 def _check_storage() -> Check:
-    """Whether each directory Humanize keeps its files in, where it is there, can be used."""
+    """Which of the directories Humanize keeps its files in can be used, and which are not there."""
     from hmz.cli._internal import places
 
-    # Not the cache directory: `effects.yaml` does not let this command look at it.
+    # Neither the cache directory nor what the first three would be made in: `effects.yaml`
+    # does not let this command look at them.
     kept = {
         "config": places.config(),
         "data": places.data(),
@@ -97,6 +113,8 @@ def _check_storage() -> Check:
         "machine": places.machine_path(),
     }
     failed: list[str] = []
+    usable: list[str] = []
+    absent: list[str] = []
     open_to_others: list[str] = []
     for kind, at in kept.items():
         try:
@@ -105,7 +123,11 @@ def _check_storage() -> Check:
         except FileNotFoundError:
             if at.is_symlink():
                 failed.append(f"{kind} directory {at} leads nowhere")
-            continue  # else made by whatever writes into it first
+            elif kind == "machine" and (why := _unmakable(at)):
+                failed.append(f"{kind} directory {at} cannot be made: {why}")
+            else:
+                absent.append(kind)  # made by whatever writes into it first
+            continue
         except OSError as why:
             failed.append(f"{kind} directory {at}: {why.strerror or why}")
             continue
@@ -119,18 +141,23 @@ def _check_storage() -> Check:
             failed.append(f"{kind} directory {at} cannot be read and written")
         elif mode & 0o022:
             open_to_others.append(f"{kind} directory {at}")
+        else:
+            usable.append(kind)
     every = ", ".join(f"{kind} {at}" for kind, at in kept.items())
-    if failed:
-        return Check("storage", "fail", "; ".join(failed), every)
+    said: list[str] = []
+    if usable:
+        noun = "directory" if len(usable) == 1 else "directories"
+        said.append(f"{', '.join(usable)} {noun} can be used")
+    if absent:
+        said.append(f"not there yet: {', '.join(absent)}")
+    said.append("cache not looked at")
     if open_to_others:
-        return Check(
-            "storage",
-            "warn",
-            f"other users may write in the {', the '.join(open_to_others)}",
-            every,
-            "chmod go-w",
-        )
-    return Check("storage", "ok", f"{', '.join(kept)} directories can be used", every)
+        said.insert(0, f"other users may write in the {', the '.join(open_to_others)}")
+    if failed:
+        return Check("storage", "fail", "; ".join([*failed, *said]), every)
+    if open_to_others:
+        return Check("storage", "warn", "; ".join(said), every, "chmod go-w")
+    return Check("storage", "ok", "; ".join(said), every)
 
 
 def _check_settings() -> Check:
@@ -153,29 +180,48 @@ def _check_sockets() -> Check:
     from hmz.cli._internal import places, where
 
     at = places.machine_path()
+    # The controller's alone: `effects.yaml` lets this command look at no other.
+    socket = at / where.SOCKET
+    private, there = True, False
     try:
         private = places.private_directory(at)
+        if private:
+            socket.stat()  # `exists` may say no of what cannot be looked at
+            there = True
     except FileNotFoundError:
-        private = True
+        pass
     except OSError as why:
-        return Check("sockets", "fail", str(why))
+        return Check("sockets", "fail", f"{at}: {why.strerror or why}")
     if not private:
         return Check(
             "sockets",
             "fail",
             f"{at} is not a directory only this user can write; remove it",
         )
-    # The controller's alone: `effects.yaml` lets this command look at no other.
-    socket = at / where.SOCKET
-    if socket.exists():
+    if there:
         return Check("sockets", "ok", f"present: {socket.name}", str(socket))
     return Check("sockets", "warn", f"no sockets found in {at}", f"looked for {socket}")
 
 
 def _check_coganchor() -> Check:
-    if binary := shutil.which("coganchor"):
+    from hmz.cli._internal.reach import coganchor
+
+    if (binary := coganchor.found()) is not None:
         return Check("coganchor", "ok", f"found at {binary}")
-    return Check("coganchor", "warn", "coganchor binary not found on PATH")
+    if (binary := coganchor.of_the_daemon()) is not None:
+        return Check(
+            "coganchor",
+            "warn",
+            f"found on PATH alone, at {binary}: the daemon reaches other machines with it, "
+            "and agents on this machine cannot be fenced",
+            hint="name it in the setting `coganchor`, or install hmz again",
+        )
+    return Check(
+        "coganchor",
+        "warn",
+        "no coganchor is built for this machine",
+        hint="install hmz again, or name one in the setting `coganchor`",
+    )
 
 
 def _check_service() -> Check:
@@ -189,13 +235,19 @@ def _check_service() -> Check:
         return Check(
             "service", "warn", f"login service not supported on {sys.platform}"
         )
-    if at.exists():
-        return Check("service", "ok", f"installed at {at}")
-    return Check("service", "warn", "not installed")
+    try:
+        at.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return Check("service", "warn", "not installed")
+    except OSError as why:
+        return Check(
+            "service", "warn", f"cannot look for it at {at}: {why.strerror or why}"
+        )
+    return Check("service", "ok", f"installed at {at}")
 
 
 def _harnesses(client: Client) -> Check:
-    every = client.harnesses.skills()
+    every = client.harnesses.skills(wait=_DESCRIBING)
     found = [one.name for one in every if one.installed]
     missing = [one.name for one in every if not one.installed]
     return Check(
@@ -209,7 +261,7 @@ def _harnesses(client: Client) -> Check:
 
 
 def _env_drivers(client: Client) -> Check:
-    kept = client.envdrivers.list()
+    kept = client.envdrivers.list(wait=_PATIENCE)
     found = f"available: {', '.join(one.id for one in kept.drivers)}"
     if not kept.skipped:
         return Check("env-drivers", "ok", found)
@@ -217,10 +269,11 @@ def _env_drivers(client: Client) -> Check:
     return Check("env-drivers", "warn", f"{found}; left out: {left_out}")
 
 
-#: What the controller is asked once it is reached, by the check's name.
+#: What the controller is asked once it is reached, by the check's name. First what it answers
+#: without a word from a driver: silence about that is silence about everything.
 _ASKED: dict[str, Callable[[Client], Check]] = {
-    "harnesses": _harnesses,
     "env-drivers": _env_drivers,
+    "harnesses": _harnesses,
 }
 
 
@@ -243,17 +296,30 @@ def _check_controller(target: str) -> list[Check]:
         client = (
             Client.local(kind="cli")
             if target == "local"
-            else Client.named(target, kind="cli")
+            else Client.named(target, kind="cli", replace=False)
         )
     except LookupError:
         return unasked(f"unknown target {target}")
     except OSError as why:
         return unasked(f"unreachable ({target}): {why}")
-    said = [Check("controller", "ok", f"reachable ({target})")]
+    reachable = f"reachable ({target})"
+    said = [
+        Check("controller", "warn", f"{reachable}; {client.standing}")
+        if client.standing
+        else Check("controller", "ok", reachable)
+    ]
+    silent = ""
     with client:
         for name, asks in _ASKED.items():
+            if silent:
+                said.append(Check(name, "warn", silent))
+                continue
             try:
                 said.append(asks(client))
+            except TimeoutError as why:
+                # One answer waited for is enough to say that it gives none.
+                silent = f"the controller did not say: {why}"
+                said.append(Check(name, "warn", silent))
             except (OSError, Refused) as why:
                 said.append(Check(name, "warn", f"the controller did not say: {why}"))
     return said
@@ -310,7 +376,7 @@ def doctor(argv: list[str]) -> int:
     ]
 
     ok = all(one.status != "fail" for one in checks)
-    reached = all(one.status == "ok" for one in checks if one.name == "controller")
+    reached = all(one.status != "fail" for one in checks if one.name == "controller")
     shown = [
         one.said(verbose=args.verbose)
         for one in checks

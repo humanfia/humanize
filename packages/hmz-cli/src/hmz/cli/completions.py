@@ -36,7 +36,7 @@ __all__ = ["SHELLS", "script"]
 #: The shells a script can be written for.
 SHELLS: Final = ("bash", "zsh", "fish")
 
-#: What `hmz` itself takes before any command.
+#: What `hmz` itself takes before any command, beside the options of :func:`_before`.
 _TOP: Final = ("-h", "--help", "--version")
 
 
@@ -89,11 +89,16 @@ def _declared(path: tuple[str, ...], command: Command) -> Iterator[_Node]:
     yield _Node(" ".join(path), placed, (*named, _HELP))
 
 
+def _before() -> tuple[_Option, ...]:
+    """The options any command may take, which `hmz` reads before its name too."""
+    return tuple(_option(arg) for arg in (*tree.COMMON, tree.WORKSPACE, tree.YES))
+
+
 def _nodes() -> list[_Node]:
     """Every place a line of `hmz` can have got to, `hmz` itself first."""
     declared = tree.commands()
     top = tuple(cli.summaries().items())
-    found = {"": _Node("", top, tuple(_Option((flag,)) for flag in _TOP))}
+    found = {"": _Node("", top, (*_before(), *(_Option((flag,)) for flag in _TOP)))}
     for name, _ in top:
         if name in declared and name not in cli.COMMANDS:
             for node in _declared((name,), declared[name]):

@@ -295,6 +295,15 @@ class Side:
                 ("http_proxy", "https_proxy", "all_proxy"), "http://127.0.0.1:9"
             ),
         }
+        if sys.platform == "darwin":
+            # A login shell there has the system's own programs before any other, and so before
+            # what a case puts in their place. This one leaves what the daemon asks it as it was.
+            shell = self.root / "shell"
+            shell.write_text(
+                '#!/bin/sh\n[ "$1" = -ilc ] && exec /bin/sh -c "$2"\nexec /bin/bash "$@"\n'
+            )
+            shell.chmod(0o755)
+            self.env["SHELL"] = str(shell)
 
     @staticmethod
     def _made(above: Path) -> Path:

@@ -14,6 +14,7 @@ for running one built elsewhere.
 from __future__ import annotations
 
 import hashlib
+import os
 import platform
 from pathlib import Path
 
@@ -212,8 +213,9 @@ def chosen() -> Path | None:
     said = settings.text(VARIABLE)
     if not said:
         return None
-    path = Path(said).expanduser()
-    return path if path.is_file() else None
+    path = Path(os.path.expanduser(said))  # noqa: PTH111 -- a `~` of nobody stays as it is
+    # Not `Path.is_file`, which raises on Python 3.13 where nobody may look.
+    return path if os.path.isfile(path) else None  # noqa: PTH113
 
 
 def controller(

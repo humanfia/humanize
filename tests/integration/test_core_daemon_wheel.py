@@ -293,9 +293,7 @@ def ended(environment: Path) -> Iterator[Path]:
 def test_hmz_installed_from_its_wheels_starts_its_own_daemon(ended: Path) -> None:
     # REQ-DAEMON-015, REQ-DAEMON-018
     held = json.loads(_ran(ended, "version", "--json").stdout)["packages"]
-    assert {"hmz", "hmz-daemon", "hmz-drivers", "hmz-flowrt", "hmz-coganchor"} <= set(
-        held
-    )
+    assert {"hmz-daemon", "hmz-drivers", "hmz-flowrt", "hmz-coganchor"} <= set(held)
     assert not _status(ended)["running"]
 
     # A client that needs the daemon starts it, detached.

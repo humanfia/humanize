@@ -211,6 +211,7 @@ async fn req_hrndrv_013_a_strict_cap_is_told() {
     };
     for (strictness, cost, capped) in [
         (Strictness::Off, Some(9.0), false),
+        (Strictness::Accounted, Some(9.0), true),
         (Strictness::Exact, Some(9.0), true),
         (Strictness::Exact, None, false),
         (Strictness::Exact, Some(f64::INFINITY), false),
@@ -222,7 +223,13 @@ async fn req_hrndrv_013_a_strict_cap_is_told() {
         let agent = bench.harnesses().open("double/m", how).await.unwrap();
         let session = agent.open(bench.opening()).await.unwrap();
         let answer = session.turn(within(limits(cost), "echo a"), bench.spent.clone());
-        assert_eq!(answer.await, text("a"));
+        let answer = answer.await;
+        if capped && strictness == Strictness::Exact {
+            // What the double spends is accounted at best.
+            assert_eq!(why(answer).0, "HarnessUnrecoverable");
+        } else {
+            assert_eq!(answer, text("a"));
+        }
         let told = bench.asked("double", "turn.start").pop().unwrap();
         assert_eq!(told["strictly_capped"], capped, "{cost:?}");
     }

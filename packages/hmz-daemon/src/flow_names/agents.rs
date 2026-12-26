@@ -173,7 +173,6 @@ fn serves(told: &[Told], one: &Told) -> Option<Nous> {
         reflective: modes.map(|one| one.1).collect(),
         capabilities: said.capabilities.into_iter().collect(),
         harness: said.id,
-        ..Nous::default()
     })
 }
 
