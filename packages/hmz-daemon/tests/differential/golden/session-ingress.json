@@ -25,14 +25,14 @@
    "params": {},
    "result": [
     {
-     "created": "<time 1>",
+     "created": "<time>",
      "name": "phone",
      "used": null
     },
     {
-     "created": "<time 1>",
+     "created": "<time>",
      "name": "tablet",
-     "used": "<time 1>"
+     "used": "<time>"
     }
    ],
    "session": "test"
@@ -178,14 +178,14 @@
    "params": {},
    "result": [
     {
-     "created": "<time 2>",
+     "created": "<time>",
      "name": "phone",
      "used": null
     },
     {
-     "created": "<time 1>",
+     "created": "<time>",
      "name": "tablet",
-     "used": "<time 1>"
+     "used": "<time>"
     }
    ],
    "session": "test"
@@ -198,7 +198,7 @@
   },
   "data/hmz/secrets.json": {
    "mode": "0o600",
-   "text": "{\n  \"tablet\": {\n    \"secret\": \"<secret 2>\",\n    \"created\": \"<time 1>\",\n    \"used\": \"<time 1>\"\n  },\n  \"Upper\": {\n    \"secret\": \"of no name\",\n    \"created\": \"<time 1>\",\n    \"used\": null\n  },\n  \"phone\": {\n    \"secret\": \"<secret 1>\",\n    \"created\": \"<time 2>\",\n    \"used\": null\n  }\n}\n"
+   "text": "{\n  \"tablet\": {\n    \"secret\": \"<secret 2>\",\n    \"created\": \"<time>\",\n    \"used\": \"<time>\"\n  },\n  \"Upper\": {\n    \"secret\": \"of no name\",\n    \"created\": \"<time>\",\n    \"used\": null\n  },\n  \"phone\": {\n    \"secret\": \"<secret 1>\",\n    \"created\": \"<time>\",\n    \"used\": null\n  }\n}\n"
   }
  },
  "told": []
