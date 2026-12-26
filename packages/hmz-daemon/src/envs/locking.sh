@@ -48,5 +48,5 @@ frees() {
   done
   [ -f "$claimed" ] || { [ -z "$is_there" ] && [ -n "$is_old" ]; } || return 0
   if marked && [ "$said" = "$left" ]; then rm -f -- "$index.lock"; fi
-  rm -f -- "$claimed"
+  rm -f -- "$claimed" 2>/dev/null || :
 }
