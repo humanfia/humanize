@@ -271,10 +271,32 @@ async fn a_turn_cut_off_here_is_told_of_with_what_it_was_for() {
     let last = lock(&bench.heard.spent).last().cloned();
     assert_eq!(last, Some(json!({"output": 3.0})));
 
+    // Interrupted halfway, its agent may have spent more than it said.
+    let halfway = json!({"charge": {"models": {"m": {"output": 3}}, "counting": "unknown"}});
+    let holds = json!([{"say": "at it"}, halfway, {"wait": 1, "notices": says}]);
     let taken = bench.takes(&session, asks(&does(holds)), "text").await;
     session.interrupt();
     taken.await.unwrap().unwrap_err();
     assert_eq!(bench.said("notice")[4..], told("interrupted"));
     let last = lock(&bench.heard.spent).last().cloned();
     assert_eq!(last, Some(json!({})));
+}
+
+/// REQ-DAEMON-044, REQ-HRNDRV-014: a turn interrupted once its agent had said all it spent tells
+/// it with its result, and one whose agent may have spent more tells nothing of it.
+#[tokio::test]
+async fn an_interrupted_turn_tells_what_it_spent_where_that_is_known() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    for (counting, known) in [("exact", true), ("accounted", true), ("unknown", false)] {
+        let charge = json!({"models": {"m": {"input": 2, "output": 3}}, "counting": counting});
+        let steps = json!([{"charge": charge}, {"say": "at it"}, {"wait": 1}]);
+        let taken = bench.takes(&session, asks(&does(steps)), "text").await;
+        session.interrupt();
+        taken.await.unwrap().unwrap_err();
+        let told = lock(&bench.heard.spent).last().cloned();
+        let spent = json!({"input": 2.0, "output": 3.0});
+        let expected = if known { spent } else { json!({}) };
+        assert_eq!(told, Some(expected), "{counting}");
+    }
 }
