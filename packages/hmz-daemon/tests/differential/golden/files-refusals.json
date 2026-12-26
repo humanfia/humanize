@@ -1,0 +1,252 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "files.create takes size as integer from 0 to <hex 2>."
+   },
+   "method": "files.create",
+   "params": {
+    "name": "x",
+    "size": -1
+   },
+   "session": "test"
+  },
+  {
+   "method": "files.create",
+   "params": {
+    "name": "x",
+    "size": 0
+   },
+   "result": {
+    "handle": "<handle 1>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "files.create",
+   "params": {
+    "name": "x",
+    "size": 1073741824
+   },
+   "result": {
+    "handle": "<handle 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "files.create",
+   "params": {
+    "name": "x",
+    "size": 1073741825
+   },
+   "result": {
+    "handle": "<handle 3>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "files.create",
+   "params": {
+    "name": "x",
+    "size": 5
+   },
+   "result": {
+    "handle": "<handle 4>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "files.read needs offset."
+   },
+   "method": "files.read",
+   "params": {
+    "handle": "<handle 4>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "Write at 0."
+   },
+   "method": "files.write",
+   "params": {
+    "data": "YQ==",
+    "handle": "<handle 4>",
+    "offset": 1
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "data is not base64."
+   },
+   "method": "files.write",
+   "params": {
+    "data": "?",
+    "handle": "<handle 4>",
+    "offset": 0
+   },
+   "session": "test"
+  },
+  {
+   "method": "files.write",
+   "params": {
+    "data": "YWJj",
+    "handle": "<handle 4>",
+    "offset": 0
+   },
+   "result": {
+    "size": 3
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "Write at 3."
+   },
+   "method": "files.write",
+   "params": {
+    "data": "YWJj",
+    "handle": "<handle 4>",
+    "offset": 0
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 413,
+    "message": "That is more than the 5 bytes declared."
+   },
+   "method": "files.write",
+   "params": {
+    "data": "ZGVmZw==",
+    "handle": "<handle 4>",
+    "offset": 3
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "The file is not whole yet."
+   },
+   "method": "runs.import",
+   "params": {
+    "handle": "<handle 4>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "other"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "other"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no file <handle 4>."
+   },
+   "method": "files.write",
+   "params": {
+    "data": "ZGU=",
+    "handle": "<handle 4>",
+    "offset": 3
+   },
+   "session": "other"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no file <handle 4>."
+   },
+   "method": "files.close",
+   "params": {
+    "handle": "<handle 4>"
+   },
+   "session": "other"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no file <handle 4>."
+   },
+   "method": "files.close",
+   "params": {
+    "handle": "<handle 4>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no file <handle 4>."
+   },
+   "method": "files.close",
+   "params": {
+    "handle": "<handle 4>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no file none."
+   },
+   "method": "files.write",
+   "params": {
+    "data": "",
+    "handle": "none",
+    "offset": 0
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

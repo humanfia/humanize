@@ -127,6 +127,7 @@ def shown(on: Side) -> None:
 
 @case()
 def used(on: Side) -> None:
+    """Counted back from today, so there is no golden of it."""
     written(on)
     client = on.start()
     for days in (0, 366):

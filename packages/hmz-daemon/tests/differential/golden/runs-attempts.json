@@ -1,0 +1,216 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt-one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "epic": "<stamp 1>",
+    "state": "present",
+    "why": ""
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt-two",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "epic": "",
+    "state": "unknown",
+    "why": "more than one epic says it: <stamp 2>, <stamp 3>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt-three",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "epic": "<stamp 4>",
+    "state": "present",
+    "why": ""
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt-four",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "epic": "",
+    "state": "absent",
+    "why": ""
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "<hex 2>_x",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "epic": "",
+    "state": "unknown",
+    "why": "<hex 2>_x names another daemon (<hex 2>)"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "attempt is 8 to 128 letters, digits, '-' or '_'."
+   },
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "short",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "attempt is 8 to 128 letters, digits, '-' or '_'."
+   },
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "attempt is 8 to 128 letters, digits, '-' or '_'."
+   },
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt.one",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "attempt is 8 to 128 letters, digits, '-' or '_'."
+   },
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt-one\n",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not here."
+   },
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt-one",
+    "workspace": "here"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "attempt": "attempt-five",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt-five",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "epic": "",
+    "state": "pending",
+    "why": ""
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt-one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "epic": "<stamp 1>",
+    "state": "present",
+    "why": ""
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/epics/<root>-project/.picking": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o664",
+   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"attempt\": \"attempt-one\"}\n{\"event\": \"ended\", \"at\": \"<time 2>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
+   "mode": "0o664",
+   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"attempt\": \"attempt-two\"}\n{\"event\": \"ended\", \"at\": \"<time 2>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/epic.jsonl": {
+   "mode": "0o664",
+   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"attempt\": \"attempt-two\"}\n{\"event\": \"ended\", \"at\": \"<time 2>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/epic.jsonl": {
+   "mode": "0o664",
+   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"attempt\": \"attempt-three\", \"picked_up\": \"<stamp 1>\"}\n{\"event\": \"ended\", \"at\": \"<time 2>\", \"how\": \"done\"}\n"
+  }
+ },
+ "told": []
+}
