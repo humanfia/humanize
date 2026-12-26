@@ -21,15 +21,15 @@ import contextlib
 import errno
 import hashlib
 import json
+import os
 import platform
 import shutil
+import signal
 import subprocess
 import sys
 import time
 import uuid
 from typing import TYPE_CHECKING
-
-import psutil
 
 from hmz.drivers._internal.places import cache
 
@@ -50,6 +50,9 @@ _PATIENCE = 900.0
 
 #: How often an install that can be given up looks whether it was.
 _LOOKS = 0.05
+
+#: How long what was killed is given to be gone.
+_GOING = 5.0
 
 
 def site(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
@@ -146,7 +149,7 @@ def prepared(
 def _run(
     argv: Sequence[str], cwd: Path, given_up: Cancelled | None
 ) -> subprocess.CompletedProcess[str]:
-    """Runs an install to its end, or ends it and every process it started.
+    """Runs an install to its end, or kills it and every process it started.
 
     Raises:
       OSError: If it was given up, or cannot be started.
@@ -161,6 +164,7 @@ def _run(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        start_new_session=True,  # So that its group is it and what it starts, no more.
     ) as process:
         try:
             while True:
@@ -176,21 +180,12 @@ def _run(
                         argv, process.returncode, out, err
                     )
         except BaseException:
-            _ends(process.pid)
+            if (
+                process.returncode is None
+            ):  # Not waited for yet, so its group is its own.
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                # What holds its output is gone once that ends.
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.communicate(timeout=_GOING)
             raise
-
-
-def _ends(pid: int) -> None:
-    """Kills a process and all below it, waiting until they are gone."""
-    kin: list[psutil.Process] = []
-    with contextlib.suppress(psutil.Error):
-        kin.append(psutil.Process(pid))
-    # Grows as it goes: one that is stopped starts no more, so none is missed.
-    for one in kin:
-        with contextlib.suppress(psutil.Error):
-            one.suspend()
-            kin += one.children()
-    for one in kin:
-        with contextlib.suppress(psutil.Error):
-            one.kill()
-    psutil.wait_procs(kin, timeout=_LOOKS * 100)

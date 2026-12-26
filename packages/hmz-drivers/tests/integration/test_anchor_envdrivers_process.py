@@ -993,6 +993,9 @@ def test_an_install_given_up_leaves_nothing(toy: Toy, uv: Uv, ends: str) -> None
         first = owner.asks("driver.prepare")
         second = owner.asks("env.check", config=HERE)
         until(lambda: len(uv.runs()) == 2)
+        # A group of their own, which is ended whole and holds nothing else.
+        (leader, *_), (child,) = uv.runs()
+        assert (os.getpgid(leader), os.getpgid(child)) == (leader, leader)
         assert owner.call("env.unfenced", config=HERE) == {"unfenced": None}
         if ends == "cancel":
             first.cancel()
