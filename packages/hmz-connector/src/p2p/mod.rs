@@ -1,6 +1,7 @@
 //! Foreground P2P connector (`hmz-connector p2p`).
 
 pub mod board;
+pub mod dialing;
 pub mod ipns;
 pub mod mainline;
 pub mod media;

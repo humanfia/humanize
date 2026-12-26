@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::Message;
 
+use crate::p2p::dialing::dialed;
 use crate::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
 
 pub const TRACKERS: &[&str] = &[
@@ -19,8 +20,6 @@ pub const TRACKERS: &[&str] = &[
     "wss://tracker.novage.com.ua",
     "wss://tracker.peerweb.site",
 ];
-
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct WebTorrent {
     trackers: Vec<String>,
@@ -48,9 +47,7 @@ async fn serve_tracker(url: String, room: [u8; 20], answer: AnswerFn) {
     let info_hash = latin1_20(&room);
     loop {
         let peer_id = latin1_20(&rand::random::<[u8; 20]>());
-        let Ok(Ok((ws, _))) =
-            tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(&url)).await
-        else {
+        let Ok(ws) = dialed(&url).await else {
             tokio::time::sleep(Duration::from_secs(5)).await;
             continue;
         };
@@ -145,9 +142,7 @@ async fn ask_tracker(
     let info_hash = latin1_20(&room);
     let peer_id = latin1_20(&rand::random::<[u8; 20]>());
     let offer_id = hex::encode(rand::random::<[u8; 10]>());
-    let (ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(&url))
-        .await
-        .map_err(|_| anyhow::anyhow!("{url}: timed out connecting"))??;
+    let ws = dialed(&url).await?;
     let (mut tx, mut rx) = ws.split();
     let announce = json!({
         "action": "announce",
