@@ -3669,43 +3669,6 @@ class AgentBase(ABC):
         held._recalled_from = source
         return held
 
-    def resume(
-        self,
-        session_id: str,
-        cwd: str | os.PathLike[str] | None = None,
-    ) -> SessionBase:
-        """A conversation this agent's run had in a process that is gone, taken up in place.
-
-        Kept where this agent keeps its own, on whichever machine that is, and driven by
-        nothing else any more: its next turn resumes it by its id, as every turn after the
-        first does. What another run kept is :meth:`recall`'s.
-
-        Args:
-          session_id: What the CLI calls the conversation, which the run has written down.
-          cwd: The directory it works in, or None for the one the flow is running in.
-
-        Returns:
-          A session of the conversation.
-
-        Raises:
-          RuntimeError: If this agent's turns keep their sessions with the run on this machine
-            and the run has none.
-        """
-        from hmz.coganchor.backends import named
-
-        # Anywhere else it is kept, only the CLI can say.
-        here = named(self.backend) is not None and not afar(self._config.machine)
-        if here and self._keeping():
-            at = self.kept()
-            if at is None or not at.is_dir():
-                raise RuntimeError(
-                    f"{self.backend}: no conversation {session_id} under {at}"
-                )
-        held = self.new(cwd)
-        held._id = held._named_as = held._recorded_as = session_id
-        held._taken_up = True
-        return held
-
     @abstractmethod
     def new(self, cwd: str | os.PathLike[str] | None = None) -> SessionBase:
         """Opens a new session, which stays unopened with the backend until its first turn.

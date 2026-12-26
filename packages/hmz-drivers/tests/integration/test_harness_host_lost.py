@@ -1,17 +1,19 @@
 """What is left of a session whose driver process is gone, over the wire.
 
-Its conversation, which a session of another process goes on in, and its CLIs, of which nothing
+Its conversation, which a session of another process goes on from, and its CLIs, of which none
 is: stand-ins on PATH, started for real.
 """
 
 from __future__ import annotations
 
+import json
 import sys
 from typing import TYPE_CHECKING, Any
 
 import psutil
 import pytest
 
+from tests.support import doubles_core
 from tests.support.daemon.agents_helpers import MCODE
 from tests.support.doubles_agents import Standins, standins
 from tests.support.harness_owner import BUILTIN, Owner
@@ -58,67 +60,67 @@ def lost(owner: Owner) -> None:
     owner.process.wait()
 
 
-def output(owner: Owner, turn: str) -> tuple[float, str]:
-    """What a turn was charged of output tokens, and how surely."""
-    said = owner.of("turn.usage", turn_id=turn)[-1]
-    (spent,) = said["models"].values()
-    return spent["kinds"]["output"], said["counting"]
-
-
-@pytest.mark.parametrize(
-    ("harness", "option"), [("mcode", "--session"), ("agy", "--conversation")]
-)
-def test_a_conversation_goes_on_after_its_process_where_its_harness_does_not_fork(
-    held: Standins, tmp_path: Path, harness: str, option: str
+def test_a_conversation_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-018, REQ-HRNDRV-027."""
-    work, sessions = tmp_path / "project", tmp_path / "run" / "sessions"
+    """REQ-HRNDRV-017, REQ-HRNDRV-027."""
+    work, sessions = doubles_core.install(tmp_path, monkeypatch), tmp_path / "run"
+    (tmp_path / "home").mkdir()
+    over: dict[str, Any] = {
+        "agent": agent(harness="claude", model=doubles_core.MODEL),
+        "sessions": str(sessions),
+    }
+    begun = tmp_path / "begun"
+    # For as long as the CLI that runs it is there.
+    holds = f"touch {begun}; while kill -0 $PPID; do sleep 0.05; done"
+    owner = Owner(BUILTIN / "claude")
+    talk = Talk(owner, work, **over)
+    talk.start(prompt=f"run: {json.dumps([['/bin/sh', '-c', holds]])}")
+    owner.waits(lambda: begun.exists() and bool(owner.of("session.record")))
+    lost(owner)
+    (id_,) = {one["conversation"] for one in owner.of("session.record")}
+    (kept,) = sessions.glob(f"claude/projects/*/{id_}.jsonl")
+    was = kept.read_text(encoding="utf-8")
+
+    with Owner(BUILTIN / "claude") as another:
+        carry_on = {"harness": "claude", "id": id_, "at": str(sessions / "claude")}
+        later = Talk(another, work, **over, carry_on=carry_on)
+        assert later.turn(prompt="two")["text"] == "did: two"
+        (named,) = {one["conversation"] for one in another.of("session.record")}
+        unknown = {**carry_on, "id": "never-had"}
+        asked = opening(work, "s2", **over, carry_on=unknown)
+        assert another.refused("session.open", **asked).kind == "SessionError"
+
+    assert named != id_
+    assert kept.read_text(encoding="utf-8") == was
+    copied = kept.with_name(f"{named}.jsonl").read_text(encoding="utf-8")
+    assert copied.startswith(was)
+    assert was
+
+
+@pytest.mark.usefixtures("held")
+@pytest.mark.parametrize("harness", ["agy", "mcode"])
+def test_a_harness_that_makes_no_copy_goes_on_with_no_conversation(
+    tmp_path: Path, harness: str
+) -> None:
+    """REQ-HRNDRV-017: which it could only by writing into the one that is kept."""
+    work, sessions = tmp_path / "project", tmp_path / "run"
     over: dict[str, Any] = {
         "agent": agent(harness=harness, model="gemini-stand-in"),
         "sessions": str(sessions),
     }
     owner = Owner(BUILTIN / harness)
     Talk(owner, work, **over).turn(prompt="one")
-    named = {one["conversation"] for one in owner.of("session.record")}
     lost(owner)
-    (id_,) = named
+    (id_,) = {one["conversation"] for one in owner.of("session.record")}
     kept = {"harness": harness, "id": id_, "at": str(sessions / harness)}
 
     with Owner(BUILTIN / harness) as another:
-        talk = Talk(another, work, **over, carry_on=kept)
-        assert talk.turn(prompt="two")["text"].split(",")[-1] == "two"
-        assert talk.turn(prompt="three")["text"].split(",")[-1] == "three"
-        # In place: this harness has no copy to make, and nothing else has it open.
-        assert {one["conversation"] for one in another.of("session.record")} <= named
-        charged = [output(another, turn) for turn in ("s1-t1", "s1-t2")]
+        asked = opening(work, **over, carry_on=kept)
+        why = another.refused("session.open", **asked)
 
-    first, *later = held.calls(harness)
-    assert first.flag(option) is None
-    assert {one.flag(option) for one in later} == {id_}
-    # What a harness counts for the whole conversation is of the first turn again: where the
-    # count stood, only the process that is gone knew. Never said to be exact.
-    counted = [12, 12] if harness == "mcode" else [4, 2]
-    assert charged == [(one, "unknown") for one in counted]
-
-
-@pytest.mark.usefixtures("held")
-def test_what_another_run_kept_is_not_gone_on_with_in_place(tmp_path: Path) -> None:
-    """REQ-HRNDRV-017."""
-    work, sessions = tmp_path / "project", tmp_path / "run" / "sessions"
-    asks = agent(harness="mcode", model="gemini-stand-in")
-    kept = {"harness": "mcode", "id": "mvs", "at": str(tmp_path / "other" / "mcode")}
-    with Owner(BUILTIN / "mcode") as owner:
-
-        def refused(**over: Any) -> tuple[str, str]:
-            asked = opening(work, agent=asks, sessions=str(sessions), **over)
-            why = owner.refused("session.open", **asked)
-            return why.kind, why.message
-
-        kind, said = refused(carry_on=kept)
-        assert (kind, "cannot fork a session" in said) == ("UnsupportedOperation", True)
-        gone = {**kept, "at": str(sessions / "mcode")}
-        kind, said = refused(carry_on=gone)
-        assert (kind, "no conversation mvs" in said) == ("SessionError", True)
+    assert why.kind == "UnsupportedOperation"
+    assert f"{harness} cannot fork a session" in why.message
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux says a parent died")

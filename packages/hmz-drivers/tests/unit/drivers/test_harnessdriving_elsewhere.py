@@ -796,45 +796,30 @@ def test_a_kept_conversation_is_refused_to_a_cli_on_another_machine(
     assert "onto another machine its CLI runs on" in said
 
 
-@pytest.mark.parametrize(
-    ("asked", "runs_there"), [(AUTO, NATIVE), (ENV, NATIVE), (GPU, AFAR)]
-)
-@pytest.mark.parametrize("forks", [True, False])
-def test_a_conversation_whose_process_is_gone_goes_on_where_its_cli_ran(
-    package: Path,
-    host: _Host,
-    asking: _Asking,
-    tmp_path: Path,
-    asked: dict[str, Any],
-    runs_there: object,
-    forks: bool,
+def test_a_conversation_had_here_goes_on_here_once_its_session_works_elsewhere(
+    host: _Host, asking: _Asking, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-027."""
-    del asking
-    if not forks:
-        (module,) = package.glob("scripted_*.py")
-        written = module.read_text(encoding="utf-8")
-        assert "forks=True" in written
-        module.write_text(written.replace("forks=True", "forks=False"))
-    sessions = tmp_path / "run"
-    kept = {"harness": "scripted", "id": "told", "at": str(sessions / "scripted")}
+    """REQ-HRNDRV-017: its run's own, which nothing says was had where the work is now."""
+    at = tmp_path / "run" / "scripted"
+    at.mkdir(parents=True)
+    (at / "told").write_text(json.dumps(["papaya"]))
+    own = {"harness": "scripted", "id": "told", "at": str(at)}
 
-    session = host.opens(SHADOW, asked, sessions=str(sessions), carry_on=kept)
+    def goes_on(harness: dict[str, Any], **over: Any) -> Session:
+        kept = {**own, **over}
+        return host.opens(SHADOW, harness, sessions=str(at.parent), carry_on=kept)
 
-    assert runs(session) == runs_there
-    conversation: Any = session.conversation
-    assert (conversation.origin is not None) is forks
-    if forks:
-        assert conversation.origin.id == "told"
-    host.turn(session)
-    # A copy of it where its harness makes one, and it itself where that makes none.
-    assert (conversation.id == "told") is not forks
-    # What another run kept is on this machine, wherever this one's is.
-    other = {**kept, "at": str(tmp_path / "other" / "scripted")}
-    refusal(
-        lambda: host.opens(SHADOW, GPU, sessions=str(sessions), carry_on=other),
-        "UnsupportedOperation",
-    )
+    session = goes_on(AUTO)
+
+    assert runs(session) == IN_MIRROR
+    assert not asking.asked
+    assert host.turn(session, "recall")["text"] == "papaya"
+    assert json.loads((at / "told").read_text()) == ["papaya"]
+    gone = refusal(lambda: goes_on(AUTO, id="untold"), "SessionError")
+    assert "no conversation untold" in gone
+    # On a machine it was not had on, its CLI would not find it.
+    for asked in (ENV, GPU):
+        refusal(lambda where=asked: goes_on(where), "UnsupportedOperation")
 
 
 def test_a_kept_conversation_that_is_another_s_or_gone_is_refused(
