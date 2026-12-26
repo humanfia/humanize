@@ -426,6 +426,10 @@ async fn what_an_environment_has_not_is_refused() {
             "{method}"
         );
     }
+    // One to look at again is no way round it.
+    let again = json!({"cols": 80, "rows": 24, "term": "t1"});
+    let no = client.refused("env.term.open", again).await;
+    assert_eq!(no, "repo: this environment has no shell.");
     assert!(doing.machine(0).ran.lock().unwrap().is_empty());
     let no = client.no("env.nope", json!({})).await;
     assert_eq!(no, "no such request: 'env.nope'");
@@ -483,4 +487,27 @@ async fn a_write_that_hangs_holds_up_no_other_file() {
     }
     // The second has the file once the first is given up on; the others never do.
     assert_eq!(waited, [120, 240, 122, 123, 124]);
+}
+
+/// A file read through a link is fetched once while it stays as it is, and again once it changed,
+/// though the link did not.
+#[tokio::test]
+async fn a_file_read_through_a_link_is_fetched_again_once_it_changed() {
+    let root = tempfile::tempdir().unwrap();
+    put(root.path(), "real", "before");
+    std::os::unix::fs::symlink("real", root.path().join("link")).unwrap();
+    let (doing, client) = going(Machine::at(root.path())).await;
+    let reads = async || bytes(&client.asks("env.read", json!({"path": "link"})).await["data"]);
+    let fetched = || *doing.machine(0).reads.lock().unwrap();
+    assert_eq!(
+        (reads().await, reads().await),
+        (b"before".into(), b"before".into())
+    );
+    assert_eq!(fetched(), 1);
+    put(root.path(), "real", "and after");
+    assert_eq!(
+        (reads().await, reads().await),
+        (b"and after".into(), b"and after".into())
+    );
+    assert_eq!(fetched(), 2);
 }

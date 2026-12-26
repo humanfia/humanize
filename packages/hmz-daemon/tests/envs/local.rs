@@ -19,24 +19,24 @@ fn script(said: &str) -> Command {
     Command::Script(said.to_owned())
 }
 
-struct Here {
-    home: Home,
-    env: Arc<dyn EnvDriver>,
+pub struct Here {
+    pub home: Home,
+    pub env: Arc<dyn EnvDriver>,
 }
 
-async fn here() -> Here {
+pub async fn here() -> Here {
     let home = Home::new("");
     let env = home.envs.local(&home.work()).await.unwrap();
     Here { home, env }
 }
 
 impl Here {
-    fn at(&self, name: &str) -> PathBuf {
+    pub fn at(&self, name: &str) -> PathBuf {
         self.home.work().join(name)
     }
 }
 
-async fn runs(env: &Arc<dyn EnvDriver>, said: &str) -> Result<Ran, Failure> {
+pub async fn runs(env: &Arc<dyn EnvDriver>, said: &str) -> Result<Ran, Failure> {
     env.exec(script(said), None, &[]).await
 }
 
