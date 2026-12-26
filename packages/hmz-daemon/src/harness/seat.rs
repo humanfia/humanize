@@ -221,7 +221,7 @@ impl Seat {
             tools,
             clis,
             sessions: super::kept(talk.sessions()).map(said),
-            prices: match who.prices.as_ref().map(|one| one.sheet()) {
+            prices: match who.prices().map(|one| one.sheet()) {
                 Some(Value::Object(sheet)) => sheet,
                 _ => Map::new(),
             },

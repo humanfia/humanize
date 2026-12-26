@@ -77,7 +77,7 @@ impl Chat {
             return Ok(said);
         };
         if let Some(session) = session {
-            session.close().await;
+            self.closes(&session).await;
         }
         let opened = tokio::select! {
             opened = self.goes_on(&record, "") => opened,

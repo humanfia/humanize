@@ -271,6 +271,7 @@ impl Chat {
         let state = lock(&self.state);
         let Some(local) = &state.local else { return };
         let untitled = Untitled {
+            places: self.places.clone(),
             parts: self.parts.clone(),
             at: record.path().to_owned(),
             task: task.to_owned(),
@@ -380,7 +381,9 @@ impl Chat {
                         state.local.clone()
                     };
                     if let Some(local) = local {
-                        let done = shell::runs(&read.rest, &session, &local).await;
+                        let done =
+                            shell::runs(&read.rest, &session, &local, self.controller.as_ref())
+                                .await;
                         let (out, err) = (&done.stdout, &done.stderr);
                         self.person.shell(&read.rest, out, err, done.status);
                         ran.push(shell::block(&read.rest, &done));
@@ -423,7 +426,7 @@ impl Chat {
                     // Only one that cannot be carried on is put down for a new one: a turn that
                     // failed otherwise is said instead.
                     unkept = restarted(&why.message);
-                    session.close().await;
+                    self.closes(&session).await;
                     session = self.goes_anew().await?;
                     briefed = role.is_none();
                     carrying = false;

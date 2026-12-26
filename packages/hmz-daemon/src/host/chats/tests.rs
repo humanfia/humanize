@@ -5,6 +5,7 @@ use hmz_wire::env::Owner;
 use tokio::time::Instant;
 
 use super::*;
+use crate::backup::Backups;
 use crate::chat::Chat;
 use crate::envs::Environments;
 use crate::host::FOLD;
@@ -19,7 +20,14 @@ struct Talks(Places, Parts);
 #[async_trait]
 impl Runs for Talks {
     fn chat(&self, spec: ChatSpec, person: Arc<dyn Person>) -> Result<Arc<dyn Chatting>, Failure> {
-        Ok(Chat::new(self.0.clone(), self.1.clone(), spec, person)?)
+        Ok(Chat::new(
+            self.0.clone(),
+            self.1.clone(),
+            Backups::of(&self.0),
+            None,
+            spec,
+            person,
+        )?)
     }
 
     async fn epic(&self, _: EpicSpec, _: Arc<dyn Outworlder>) -> Result<Arc<dyn Running>, Failure> {

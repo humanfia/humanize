@@ -78,7 +78,7 @@ impl Chat {
             let (agent, driver) = (state.agent.clone(), state.driver.clone());
             (agent, driver, permission.0, permission.1)
         };
-        session.close().await;
+        self.closes(session).await;
         let (kept, why) = self.kept(record);
         let says = ahead(says, &why);
         let carries = kept.is_some();
@@ -140,7 +140,7 @@ impl Chat {
         says: &str,
     ) -> Result<Conversation, Failure> {
         let had = lock(&self.state).held_to.clone();
-        session.close().await;
+        self.closes(session).await;
         let why = match self.goes_on(record, says).await {
             Ok(opened) => return Ok(opened),
             Err(why) => why,

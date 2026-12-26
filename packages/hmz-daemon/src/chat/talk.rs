@@ -16,6 +16,7 @@ use super::shelf::unreadable;
 use super::turns::Conversation;
 use super::{ASSISTANT, PERMISSION, Place, assigned, migrated, preset, runs};
 use crate::api::workspace::resolved;
+use crate::backup::{Backups, Keeping};
 use crate::epic::{Agent, Had, Liveness, historical, liveness, read_chat};
 use crate::flow_names::given::place;
 use crate::places::Places;
@@ -23,7 +24,7 @@ use crate::seam::Failure;
 use crate::seam::agent::{Admission, AgentDriver, AgentSession};
 use crate::seam::env::EnvDriver;
 use crate::seam::money::{Usage, UsageSink};
-use crate::seam::reach::{Driving, Parts};
+use crate::seam::reach::{Controller, Driving, Parts};
 use crate::seam::record::{Ending, Record};
 use crate::seam::run::{ChatSpec, Chatting, HeldEnv, Outcome, Person, Running, Told};
 use crate::session::lock;
@@ -50,6 +51,8 @@ pub(super) struct State {
     pub runs: Agent,
     /// Its record, from when the chat is written down or carried on in it.
     pub record: Option<Arc<dyn Record>>,
+    /// What backs it up while it is had.
+    pub keeping: Option<Keeping>,
     /// Whether it is carried on with nothing said yet, its record not open.
     pub standing: bool,
     pub ended: bool,
@@ -79,6 +82,11 @@ pub struct Chat {
     pub(super) me: Weak<Self>,
     pub(super) places: Places,
     pub(super) parts: Parts,
+    pub(super) backups: Arc<Backups>,
+    /// What holds a command of the person's to the assistant's fence.
+    pub(super) controller: Option<Arc<dyn Controller>>,
+    /// The virtual nous it was given to talk to, or "" for an agent spelled out.
+    nous: String,
     pub(super) spec: ChatSpec,
     pub(super) person: Arc<dyn Person>,
     pub(super) spending: Arc<Spending>,
@@ -89,9 +97,12 @@ pub struct Chat {
     pub(super) state: Mutex<State>,
 }
 
-/// A failure before anything is written down, which the start is refused with.
+/// A failure before anything is written down, which the start is refused with. What went wrong
+/// here turned nothing down, and is given no code: the chat crashed.
 fn refused(mut why: Failure) -> Failure {
-    why.code.get_or_insert(400);
+    if why.kind != "InternalError" {
+        why.code.get_or_insert(400);
+    }
     why
 }
 
@@ -105,11 +116,13 @@ impl Chat {
     pub fn new(
         places: Places,
         parts: Parts,
+        backups: Arc<Backups>,
+        controller: Option<Arc<dyn Controller>>,
         spec: ChatSpec,
         person: Arc<dyn Person>,
     ) -> Result<Arc<Self>, Failure> {
         let bad = |why: String| Failure::refused(400, why);
-        let agent = assigned(&places, &spec.agent).map_err(bad)?;
+        let (nous, agent) = assigned(&places, &spec.agent).map_err(bad)?;
         let agent = agent.recorded(ASSISTANT, "");
         let permission = spec.permission.as_deref().unwrap_or(PERMISSION);
         let state = State {
@@ -118,6 +131,7 @@ impl Chat {
             runs: agent.clone(),
             agent,
             record: None,
+            keeping: None,
             standing: false,
             ended: false,
             told: None,
@@ -138,6 +152,9 @@ impl Chat {
             me: me.clone(),
             places,
             parts,
+            backups,
+            controller,
+            nous,
             spec,
             person,
             spending: Arc::default(),
@@ -160,15 +177,26 @@ impl Chat {
         }
     }
 
+    /// Opens the assistant as the chat was given it: at a virtual nous, which its turns walk.
+    async fn drives_first(&self, agent: &Agent) -> Result<Arc<dyn AgentDriver>, Failure> {
+        match self.nous.as_str() {
+            "" => self.drives(agent).await,
+            nous => self.drives_at(agent, nous).await,
+        }
+    }
+
     pub(super) async fn drives(&self, agent: &Agent) -> Result<Arc<dyn AgentDriver>, Failure> {
+        self.drives_at(agent, &agent.spec()).await
+    }
+
+    async fn drives_at(&self, agent: &Agent, at: &str) -> Result<Arc<dyn AgentDriver>, Failure> {
         let role = self.spec.role.as_ref();
         let how = Driving {
             name: agent.name.clone(),
-            memory: false,
-            strictness: None,
             fence: role.map_or(String::new(), |one| one.fence.clone()),
+            ..Driving::default()
         };
-        self.parts.agents.open(&agent.spec(), how).await
+        self.parts.agents.open(at, how).await
     }
 
     /// The chat carried on, as its record says it now: refused where it cannot be here.
@@ -293,7 +321,7 @@ impl Chat {
             }
             state.agent.clone()
         };
-        let driver = self.drives(&agent).await.map_err(refused)?;
+        let driver = self.drives_first(&agent).await.map_err(refused)?;
         {
             let mut state = lock(&self.state);
             state.agent.name = driver.name().to_owned();
@@ -376,7 +404,7 @@ impl Chat {
             (state.session.take(), state.driver.clone(), owned)
         };
         if let Some(session) = session {
-            session.close().await;
+            self.closes(&session).await;
         }
         if let Some(driver) = driver {
             driver.close().await;
@@ -446,6 +474,10 @@ impl Running for Chat {
         };
         if let Some(Err(why)) = record.map(|one| one.end(how)) {
             unwritten(&why);
+        }
+        // Once its record says so, which is what goes.
+        if let Some(keeping) = lock(&self.state).keeping.take() {
+            keeping.ended();
         }
         ended.map(|()| Outcome::Stopped)
     }

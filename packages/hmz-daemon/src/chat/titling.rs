@@ -4,11 +4,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use hmz_wire::harness::{Permission, Preset};
+use hmz_wire::harness::{Model, Permission, Preset};
 use regex::Regex;
 use serde_json::{Value, json};
 
 use super::ASSISTANT;
+use crate::catalogue::{Listing, PriceList, models};
 use crate::epic::{Agent, note};
 use crate::places::Places;
 use crate::seam::Failure;
@@ -108,8 +109,20 @@ impl UsageSink for Uncounted {
     fn add(&self, _: Usage) {}
 }
 
+/// The cheapest of the models an account runs, where the list prices it below `model`: none where
+/// it does not price that one.
+fn cheapest<'a>(prices: &Listing, model: &str, listed: &'a [Model]) -> Option<&'a Model> {
+    let own = prices.dearness(model)?;
+    let priced = listed
+        .iter()
+        .filter_map(|one| Some((prices.dearness(&one.name)?, one)));
+    let (dear, pick) = priced.min_by(|one, other| one.0.total_cmp(&other.0))?;
+    (dear < own).then_some(pick)
+}
+
 /// A chat to be titled.
 pub struct Untitled {
+    pub places: Places,
     pub parts: Parts,
     /// The chat's directory, and its first message.
     pub at: PathBuf,
@@ -119,8 +132,8 @@ pub struct Untitled {
 }
 
 impl Untitled {
-    /// Asks a read-only conversation of its own, at the lowest effort its harness takes, and
-    /// writes down what it answers. One that says nothing, fails or takes too long leaves the
+    /// Asks a read-only conversation of its own, at the cheapest model the account runs and the
+    /// lowest effort of it, and writes down what it answers. One that says nothing, fails or takes too long leaves the
     /// title there was, said to nobody.
     pub async fn gives(self) {
         let Ok(title) = self.asks().await else {
@@ -142,13 +155,29 @@ impl Untitled {
         };
         let mut agent = self.agent.clone();
         let mut driver = self.parts.agents.open(&agent.spec(), how.clone()).await?;
-        let lowest = driver.efforts().await.unwrap_or_default().pop();
+        let listed = models::kept(&self.places, &agent.backend, &agent.provider).models;
+        let prices = PriceList::new(self.places.clone(), self.parts.clock.clone()).read();
+        let pick = prices
+            .ok()
+            .and_then(|one| cheapest(&one, &agent.model, &listed));
+        let efforts = match pick.or_else(|| listed.iter().find(|one| one.name == agent.model)) {
+            Some(one) => one.efforts.clone(),
+            None => driver.efforts().await.unwrap_or_default(),
+        };
         // A model whose name carries its effort is asked for no rung beside it.
-        if !driver.effort().is_empty()
-            && let Some(lowest) = lowest.filter(|one| one != driver.effort())
-        {
+        let lowest = efforts.last().filter(|_| !driver.effort().is_empty());
+        let model = pick
+            .map_or(agent.model.as_str(), |one| &one.name)
+            .to_owned();
+        let effort = match (lowest, pick) {
+            (Some(lowest), _) => lowest,
+            (None, Some(_)) => "",
+            (None, None) => driver.effort(),
+        };
+        if (model.as_str(), effort) != (&agent.model, driver.effort()) {
+            effort.clone_into(&mut agent.effort);
+            agent.model = model;
             driver.close().await;
-            agent.effort = lowest;
             driver = self.parts.agents.open(&agent.spec(), how).await?;
         }
         let opening = Opening {
@@ -185,5 +214,38 @@ impl Untitled {
         };
         driver.close().await;
         answered.map(|one| titled(&one.text()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalogue::Price;
+
+    /// REQ-DAEMON-016: a title is asked of the cheapest model there is, where that is known to be
+    /// cheaper than the chat's own.
+    #[test]
+    fn a_title_is_asked_of_the_cheapest_model() {
+        let price = |model: &str, input: f64| Price {
+            model: model.to_owned(),
+            per_million: [("input".to_owned(), input), ("output".to_owned(), 1.0)].into(),
+            ..Price::default()
+        };
+        let prices = [price("dear", 9.0), price("cheap", 1.0), price("mid", 3.0)];
+        let prices = Listing::new(String::new(), prices);
+        let model = |name: &str| Model {
+            name: name.to_owned(),
+            ..Model::default()
+        };
+        let listed = ["dear", "unpriced", "mid", "cheap"].map(model);
+        let of = |own: &str, listed: &[Model]| {
+            let pick = cheapest(&prices, own, listed);
+            pick.map(|one| one.name.clone())
+        };
+        assert_eq!(of("dear", &listed).as_deref(), Some("cheap"));
+        assert_eq!(of("cheap", &listed), None);
+        assert_eq!(of("unpriced", &listed), None);
+        assert_eq!(of("dear", &listed[..2]), None);
+        assert_eq!(of("dear", &[]), None);
     }
 }

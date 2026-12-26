@@ -356,3 +356,19 @@ pub fn offered(link: Link) -> Vec<Tool> {
     tools.push(tool(PROGRAM, ABOUT, json!({}), true));
     tools
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// REQ-DAEMON-001: a tool that fails is answered with the kind of failure it was.
+    #[tokio::test]
+    async fn a_tool_that_fails_says_how() {
+        let all = offered(Link::new("/nowhere/ai-0.sock".into(), String::new()));
+        let of = |name: &str| all.iter().find(|one| one.name == name).unwrap();
+        let why = of("settings_get").call.call(Map::new()).await;
+        assert_eq!(why.unwrap_err().kind, "ConnectionError");
+        let why = of("say").call.call(Map::new()).await;
+        assert_eq!(why.unwrap_err().kind, "ValidationError");
+    }
+}

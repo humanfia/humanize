@@ -231,9 +231,10 @@ impl Harnesses {
 impl Agents for Arc<Harnesses> {
     async fn open(&self, spec: &str, how: How) -> Result<Arc<dyn AgentDriver>, Failure> {
         let prices = self.means.prices.as_ref().map(|one| one()).transpose()?;
-        let nous = match &self.means.nous {
-            Some(reads) => Some(reads(self.clone(), spec.trim().to_owned()).await?),
-            None => None,
+        let nous = match (&how.nous, &self.means.nous) {
+            (Some(read), _) => Some(read.clone()),
+            (None, Some(reads)) => Some(reads(self.clone(), spec.trim().to_owned()).await?),
+            (None, None) => None,
         };
         let (route, named) = self.entry(spec, nous.as_deref())?;
         let none = || bad(format!("{} is no harness.", route.harness));

@@ -327,6 +327,64 @@ fn req_daemon_037_a_chat_with_no_target_is_not_backed_up() {
     assert_eq!(refused(&said), (400, none.to_owned()));
 }
 
+/// REQ-DAEMON-037: a chat goes to the targets of the settings as each says, once more by hand, and
+/// to those there are now as it is carried on.
+#[test]
+fn req_daemon_037_a_chat_is_backed_up_as_its_targets_say() {
+    let home = Home::new();
+    let target = |name: &str, policies: &str| {
+        let at = home.env.tmp.path().join(format!("{name}.git"));
+        std::fs::create_dir(&at).unwrap();
+        git(&at, &["init", "-q", "--bare"]);
+        format!(
+            "[[backup.targets]]\nname = \"{name}\"\nurl = \"{}\"\npolicies = [{policies}]\n",
+            at.display()
+        )
+    };
+    let (own, other) = (target("own", "\"end\""), target("other", "\"session\""));
+    let sets = |defaults: &str| {
+        let said =
+            format!("[chat]\ntitles = false\n[backup]\ndefaults = [{defaults}]\n{own}{other}");
+        std::fs::write(home.env.settings_toml(), said).unwrap();
+    };
+    let backed = |chat: &str, many: usize| {
+        let said = eventually("backed up", || {
+            let mut said = home.written(chat);
+            said.retain(|one| one["event"] == "backed");
+            (said.len() >= many).then_some(said)
+        });
+        let of = |one: &Value, name: &str| one[name].as_str().unwrap().to_owned();
+        let said = said.iter().map(|one| {
+            assert_eq!(one["ok"], json!(true), "{one}");
+            (of(one, "to"), of(one, "why"))
+        });
+        said.collect::<Vec<_>>()
+    };
+    let went = |to: &str, why: &str| (to.to_owned(), why.to_owned());
+    let kept = |name: &str| home.env.tmp.path().join(format!("{name}.git"));
+    let pushed = |name: &str| !git(&kept(name), &["branch", "--list"]).is_empty();
+    let holds = |name: &str, chat: &str| {
+        git(&kept(name), &["ls-tree", "-r", "--name-only", "main"]).contains(chat)
+    };
+
+    sets("\"own\"");
+    let chat = home.had(&["echo one"]);
+    assert_eq!(home.get(&chat)["backup"], json!(["own"]));
+    assert_eq!(backed(&chat, 1), [went("own", "end")]);
+    assert!(holds("own", &chat) && !pushed("other"));
+
+    let queued = home.client().does("chat.backup", json!({"chat": chat}));
+    assert_eq!(queued, json!({"queued": ["own"]}));
+    assert_eq!(backed(&chat, 2)[1], went("own", "manual"));
+
+    sets("\"other\"");
+    let mut again = Chat::resume(&home, &chat, "echo two");
+    again.between();
+    again.ends();
+    assert_eq!(backed(&chat, 3)[2], went("other", "session"));
+    assert!(holds("other", &chat));
+}
+
 /// REQ-DAEMON-001: a record that cannot be read is said so, and is no chat that is not there.
 #[test]
 fn req_daemon_001_a_record_that_cannot_be_read_is_503() {
@@ -886,4 +944,34 @@ fn req_daemon_001_an_account_nobody_saved_is_refused() {
     // Found whatever the cases of its letters.
     let found = home.client().does("chat.list", json!({"q": "STRASSE"}));
     assert_eq!(found["total"], json!(1), "{found}");
+}
+
+/// REQ-DAEMON-041: a chat is had at a virtual nous by its name: its turns walk it, its record says
+/// where it starts, and the workspace's next chat is offered it.
+#[test]
+fn req_daemon_041_a_chat_is_had_at_a_virtual_nous() {
+    let home = Home::new();
+    let mut client = home.client();
+    let graph = json!(["talker/gone:high", "talker/m:high"]);
+    client.does("nous.set", json!({"name": "smart", "graph": graph}));
+    let set = json!({"workspace": home.workspace(), "chat": "smart", "ai_chan": "smart"});
+    client.does("settings.set", set);
+
+    let mut chat = Chat::with(
+        &home,
+        json!({"agent": "smart", "task": "echo one", "remember": true}),
+    );
+    assert_eq!(chat.between(), "one");
+    assert_eq!(home.get(&chat.chat)["agent"], json!("talker/gone:high"));
+    let of = json!({"workspace": home.workspace()});
+    let kept = client.does("settings.get", of);
+    assert_eq!(kept["chat"], json!("smart"), "{kept}");
+    assert_eq!(kept["ai_chan"], json!("smart"), "{kept}");
+
+    let given = json!({"workspace": home.workspace(), "agent": "nobody", "task": "echo"});
+    let why = "-a 'assistant=nobody': 'nobody' is no nous written down";
+    assert_eq!(
+        refused(&client.call("chat.start", given)),
+        (400, why.to_owned())
+    );
 }

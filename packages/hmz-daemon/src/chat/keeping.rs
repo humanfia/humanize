@@ -1,14 +1,17 @@
 //! What a chat writes down of itself: how it begins or is gone on in, what it is set to, and what
 //! it spent.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
 use super::talk::{Chat, State};
 use super::{PERMISSION, preset};
+use crate::backup::Keeping;
 use crate::epic::{Had, note};
 use crate::seam::Failure;
+use crate::seam::agent::AgentSession;
 use crate::seam::money::Counting;
 use crate::seam::record::{ChatBegins, Record};
 use crate::seam::run::Running;
@@ -55,6 +58,9 @@ impl Chat {
             let had = before.map(|one| one.prefer.clone());
             state.prefer = had.filter(|one| !one.is_empty());
         }
+        // Those of the settings now, whichever a chat carried on was begun with.
+        let backup = self.backups.chosen(None).unwrap_or_default();
+        let keeps = |at: &Path| Keeping::new(&self.backups, at, &backup, &self.parts.clock);
         let Some(before) = before else {
             let permission = Some(state.permission.clone());
             let role = self.spec.role.is_some();
@@ -63,18 +69,19 @@ impl Chat {
                 task: task.to_owned(),
                 workspace: self.spec.workspace.clone(),
                 agent: state.agent.to_json(),
-                // None is pushed anywhere yet, so none is said to be.
-                backup: Vec::new(),
+                backup: backup.clone(),
                 ai: false,
                 prefer: state.prefer.clone(),
                 permission: permission.filter(|one| !role && one != PERMISSION),
                 workdir,
                 env: state.env.clone(),
             })?;
+            state.keeping = Some(keeps(record.path()));
             state.record = Some(record.clone());
             return Ok(record);
         };
         let record = self.parts.records.reopen(&before.at, task)?;
+        state.keeping = Some(keeps(record.path()));
         state.record = Some(record.clone());
         state.standing = false;
         let mut said = Map::new();
@@ -96,6 +103,14 @@ impl Chat {
         }
         self.sets(&state, said);
         Ok(record)
+    }
+
+    /// Closes a conversation, which is a session closed for the chat's backups.
+    pub(super) async fn closes(&self, session: &Arc<dyn AgentSession>) {
+        session.close().await;
+        if let Some(keeping) = &lock(&self.state).keeping {
+            keeping.closed();
+        }
     }
 
     /// Writes what this opening of the chat spent, which lasts a crash of the machine.

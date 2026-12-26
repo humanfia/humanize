@@ -30,6 +30,7 @@ use crate::accounts::store::Store;
 use crate::epic::{Agent, find_chat, historical, read_chat};
 use crate::harness::known;
 use crate::harness::spec::{AUTO, Spec};
+use crate::nous::routes::starts;
 use crate::places::Places;
 use crate::plugins::{Kind as Package, find_plugin};
 use crate::rpc::RpcError;
@@ -89,22 +90,31 @@ pub fn set_refused(said: &Map<String, Value>) -> Result<(), RpcError> {
     })
 }
 
-/// Reads an agent of a chat, in the words `-a` refuses one with.
+/// An agent, as `-a` spells one after `<role>=`: a virtual nous read as the agent it starts at.
 pub fn assistant(places: &Places, said: &str) -> Result<Spec, String> {
+    named(places, said).map(|one| one.1)
+}
+
+/// An agent, and the virtual nous it was named by, or "" where it was spelled out: what a session
+/// is opened at, the agent being only where the first turn of it goes.
+fn named(places: &Places, said: &str) -> Result<(String, Spec), String> {
     let known = |name: &str| known(places, name);
     let within = |why: String| format!("-a {}: {why}", quoted(&format!("{ASSISTANT}={said}")));
     let said = said.trim();
-    if !said.is_empty() && !said.contains(['/', '@', ':', ',']) && !known(said).map_err(within)? {
-        return Err(within(format!("{} is no nous written down", quoted(said))));
-    }
-    let mut read = Spec::read(said, &known).map_err(within)?;
+    let bare = !said.is_empty() && !said.contains(['/', '@', ':', ',']);
+    let (nous, mut read) = if bare && !known(said).map_err(within)? {
+        starts(places, said).map_err(within)?
+    } else {
+        let read = Spec::read(said, &known).map_err(within)?;
+        (String::new(), read)
+    };
     read.harness = canonical(places, &read.harness);
-    Ok(read)
+    Ok((nous, read))
 }
 
-/// As [`assistant`] reads one, refused where it names an account nobody saved.
-pub fn assigned(places: &Places, said: &str) -> Result<Spec, String> {
-    let read = assistant(places, said)?;
+/// As [`named`] reads one, refused where it names an account nobody saved.
+fn assigned(places: &Places, said: &str) -> Result<(String, Spec), String> {
+    let (nous, read) = named(places, said)?;
     let accounts = Store::new(places.clone());
     if accounts.find(&read.harness, &read.provider).is_none() {
         let (cli, account) = (&read.harness, quoted(&read.provider));
@@ -113,7 +123,7 @@ pub fn assigned(places: &Places, said: &str) -> Result<Spec, String> {
              /settings"
         ));
     }
-    Ok(read)
+    Ok((nous, read))
 }
 
 /// A harness by its driver's id, where an alias or its id names one, and as it was said elsewhere.
@@ -133,7 +143,7 @@ fn runs(one: &Agent) -> (&str, &str) {
 /// and 400 for one that is none.
 pub fn carried_as(places: &Places, now: &Agent, said: &str) -> Result<Agent, Failure> {
     let kept = |why: String| Err(Failure::refused(409, why));
-    let read = assigned(places, said).map_err(|why| Failure::refused(400, why))?;
+    let (_, read) = assigned(places, said).map_err(|why| Failure::refused(400, why))?;
     let wanted = read.recorded(ASSISTANT, &now.name);
     let had = &now.backend;
     if canonical(places, had) != wanted.backend {
@@ -250,56 +260,19 @@ pub fn preferred(places: &Places) -> String {
     if flow { "flow" } else { "native" }.to_owned()
 }
 
-/// The names of the backup targets the settings hold.
-fn targets(held: &Value) -> Vec<&str> {
-    let targets = held["backup"]["targets"].as_array();
-    let there = targets.into_iter().flatten().filter(|one| {
-        let url = one["url"].as_str();
-        url.is_some_and(|url| !url.trim().is_empty())
-    });
-    there.filter_map(|one| one["name"].as_str()).collect()
-}
-
 /// Why a chat an earlier release left in its own storage cannot be gone on from.
 fn migrated(name: &str) -> String {
     format!("{name} worked in an earlier directory left in place by hmz migrate")
 }
 
-/// Refuses names no backup target has.
-pub fn targeted(places: &Places, names: &[String]) -> Result<(), String> {
-    let held = read_settings_json(&places.settings_toml()).unwrap_or(Value::Null);
-    let there = targets(&held);
-    let mut missing: Vec<&str> = Vec::new();
-    for one in names.iter().map(String::as_str) {
-        if !there.contains(&one) && !missing.contains(&one) {
-            missing.push(one);
-        }
-    }
-    if missing.is_empty() {
-        return Ok(());
-    }
-    Err(format!("no backup target is named {}", missing.join(", ")))
-}
-
-/// The git repositories a new chat is backed up to, by name: the defaults of the settings, each of
-/// a target there is.
-pub fn backed_up(places: &Places) -> Vec<String> {
-    let held = read_settings_json(&places.settings_toml()).unwrap_or(Value::Null);
-    let there = targets(&held);
-    let mut named = Vec::<String>::new();
-    let defaults = held["backup"]["defaults"].as_array();
-    for one in defaults.into_iter().flatten().filter_map(Value::as_str) {
-        if there.contains(&one) && !named.iter().any(|had| had == one) {
-            named.push(one.to_owned());
-        }
-    }
-    named
-}
-
 /// Has a new chat of a workspace talk to an agent, from now on.
 pub fn remember(places: &Places, workspace: &Path, agent: &str) -> Result<(), RpcError> {
-    let read = assistant(places, agent).map_err(RpcError::bad_request)?;
-    let agent = read.recorded(ASSISTANT, "").spec();
+    let (nous, read) = named(places, agent).map_err(RpcError::bad_request)?;
+    let agent = match nous.as_str() {
+        "" => read.recorded(ASSISTANT, "").spec(),
+        // By its name, so that the next chat is had at it too, and not at where it starts.
+        _ => nous,
+    };
     update_settings(&places.settings_toml(), |held| {
         let mut at = held;
         for key in ["workspaces", &workspace.to_string_lossy(), "chat"] {

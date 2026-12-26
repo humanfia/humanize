@@ -259,6 +259,10 @@ mod tests {
         assert!(kept.all().is_empty() && !kept.scratch(1).exists());
         // Still hers, though there is no conversation.
         assert_eq!(kept.records().unwrap(), ["a-chat", "named-late"]);
+        // One that cannot be read hides nothing less of the other.
+        std::fs::write(kept.at.join(KEPT), "{").unwrap();
+        assert!(kept.records().is_err() && kept.holds("a-chat"));
+        std::fs::write(kept.at.join(KEPT), "[]").unwrap();
         // One more than the greatest kept.
         assert_eq!(ident(&kept.made(Entry::new()).unwrap()), 1);
     }

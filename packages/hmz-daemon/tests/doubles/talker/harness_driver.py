@@ -10,8 +10,8 @@ What its prompts say beside what the double's do:
 
 It takes `/model` and `/effort` itself, unless its model is `fixed`, waiting to be told a word or
 stopped before it is moved to the model `slow`; refuses to be opened at the
-model `none`, or while there is a file `~/.talker/shut`; and at the model `loose` holds nothing to
-`read-only`.
+model `none`, or while there is a file `~/.talker/shut`; at the model `loose` holds nothing to
+`read-only`; and at the model `gone` takes no turn, as one that was retired.
 """
 
 import json
@@ -145,6 +145,8 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
 
 
 def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> object:
+    if session["agent"]["model"] == "gone":
+        raise base.RefusedError("ModelUnavailable", "It was retired.")
     does, _, rest = prompt.partition(" ")
     if does in ("/model", "/effort"):
         if session["agent"]["model"] == "fixed":

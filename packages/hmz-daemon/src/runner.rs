@@ -16,22 +16,23 @@ use hmz_wire::harness::Owner;
 use serde_json::{Value, json};
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::backup::Backups;
 use crate::catalogue::PriceList;
 use crate::chat::Chat;
+use crate::coganchor::{CogAnchorClient, Kind};
 use crate::envs::Environments;
 use crate::epic::Making;
-use crate::harness::{Harnesses, Means};
+use crate::harness::Harnesses;
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
 use crate::lifecycle::telemetry;
-use crate::nous::reading::driven;
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
-use crate::run::parts::epics;
+use crate::run::parts::{Shelf, epics};
 use crate::runner_link::{Carrier, Link};
 use crate::seam::Failure;
-use crate::seam::reach::{Parts, SystemClock};
+use crate::seam::reach::{Controller, Parts, SystemClock};
 use crate::seam::run::{ChatSpec, Chatting, EpicSpec, Outworlder, Person, Running, Runs};
 use crate::store::secrets::utc_stamp;
 
@@ -43,6 +44,8 @@ const GRACE: Duration = Duration::from_secs(60);
 const RETOUCH: Duration = Duration::from_secs(3600);
 /// How long what it says last may take to go out.
 const LEAVING: Duration = Duration::from_secs(5);
+/// How long a backup still going is let finish, which nothing else waits on.
+const BACKING: Duration = Duration::from_secs(15);
 
 /// What a process holding a run wrote while it did, kept beside the run's record.
 const HOST_LOG: &str = "host.log";
@@ -52,6 +55,8 @@ struct Runner {
     places: Places,
     parts: Parts,
     prices: Arc<PriceList>,
+    backups: Arc<Backups>,
+    controller: Arc<dyn Controller>,
     epics: Epics,
 }
 
@@ -63,9 +68,15 @@ impl Runs for Runner {
         Ok(Chat::new(
             self.places.clone(),
             self.parts.clone(),
+            self.backups.clone(),
+            Some(self.controller.clone()),
             spec,
             person,
         )?)
+    }
+
+    async fn flows(&self, workspace: &Path) -> Vec<(String, String)> {
+        self.epics.grounds.flows.offered(workspace).await
     }
 
     async fn epic(
@@ -159,29 +170,36 @@ async fn carries(
         run: None,
     };
     telemetry::start(places);
-    let prices = PriceList::new(places.clone(), Arc::new(SystemClock));
-    let means = Means {
-        prices: Some(prices.reads()),
-        ..driven(places.clone())
-    };
-    let harnesses = Harnesses::new(places.clone(), owner, means);
+    let shelf = Shelf::new(places);
+    let harnesses = Harnesses::new(places.clone(), owner, shelf.means());
     let env_owner = hmz_wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),
         run: None,
     };
-    // Other machines are reached through the controller, which nothing here opens yet.
-    let envs = Environments::new(places.clone(), env_owner, None);
+    let controller: Arc<dyn Controller> =
+        Arc::new(CogAnchorClient::of(places.clone(), Kind::Worker));
+    let envs = Environments::new(places.clone(), env_owner, Some(controller.clone()));
+    let parts = Parts {
+        agents: Arc::new(harnesses.clone()),
+        envs: Arc::new(envs.clone()),
+        records: Arc::new(Making(places.clone())),
+        clock: Arc::new(SystemClock),
+    };
+    let backups = Backups::of(places);
     let runs = Runner {
         places: places.clone(),
-        parts: Parts {
-            agents: Arc::new(harnesses.clone()),
-            envs: Arc::new(envs.clone()),
-            records: Arc::new(Making(places.clone())),
-            clock: Arc::new(SystemClock),
-        },
-        prices,
-        epics: epics(places, workspace, &harnesses),
+        epics: epics(
+            &shelf,
+            workspace,
+            &harnesses,
+            parts.clone(),
+            controller.clone(),
+        ),
+        parts,
+        prices: shelf.prices,
+        backups: backups.clone(),
+        controller,
     };
     let named = workspace.to_string_lossy().into_owned();
     let host = Host::new(places.clone(), &named, slot, Arc::new(runs));
@@ -228,6 +246,7 @@ async fn carries(
         peer.flush_then_close();
         let _ = tokio::time::timeout(LEAVING, peer.closed()).await;
     }
+    let _ = tokio::task::spawn_blocking(move || backups.wait(BACKING)).await;
     Ok(())
 }
 
