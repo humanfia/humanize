@@ -8,8 +8,10 @@ has and the other has not is a defect of the schema.
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import json
+import re
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -36,27 +38,67 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures("daemon")
 
+#: The checkout this is in.
+ROOT = Path(__file__).resolve().parents[2]
+
 #: The schema, as prot publishes it.
-SCHEMA = (
-    Path(__file__).resolve().parents[2] / "protocol/daemon/schemas/settings.schema.json"
-)
+SCHEMA = ROOT / "protocol/daemon/schemas/settings.schema.json"
 
 #: The top-level keys Humanize reads and never writes, `fallbacks` one an earlier release
-#: wrote. Which of them each program reads is held by the tests of what each does.
+#: wrote, each with the file and the test that hold what is read of it.
 UNWRITTEN = {
-    "coganchor",
-    "envs",
-    "fallbacks",
-    "name",
-    "prices",
-    "releases",
-    "runtimes",
-    "sandbox",
-    "scan_harnesses",
-    "sessions_in_epic",
-    "ssh_reuse",
-    "strict_cost_caps",
-    "watchdog",
+    "sandbox": (
+        "tests/integration/test_daemon_cli_notices.py",
+        "test_ai_chan_is_talked_to_renamed_and_forgotten",
+    ),
+    "envs": (
+        "tests/integration/test_core_settings_read.py",
+        "test_a_session_admitted_by_a_secret_has_a_terminal_only_where_the_setting_is_true",
+    ),
+    "fallbacks": (
+        "packages/hmz-coganchor/tests/unit/test_nous.py",
+        "test_the_old_fallbacks_are_read_as_then_and_dropped_at_the_next_write",
+    ),
+    "releases": (
+        "tests/integration/test_daemon_cli.py",
+        "test_a_daemon_asked_for_the_newest_release_learns_it_before_it_says_hello",
+    ),
+    "prices": (
+        "tests/integration/test_core_exec.py",
+        "test_a_price_that_is_not_a_number_refuses_the_run_before_its_first_turn",
+    ),
+    "strict_cost_caps": (
+        "tests/integration/test_core_exec.py",
+        "test_strict_cost_caps_refuse_a_route_nobody_prices_before_any_agent_starts",
+    ),
+    "scan_harnesses": (
+        "tests/integration/test_core_settings_read.py",
+        "test_a_daemon_asks_each_harness_what_it_runs_as_it_starts_unless_told_not_to",
+    ),
+    "sessions_in_epic": (
+        "tests/integration/test_core_conversations.py",
+        "test_a_kept_session_the_clis_home_went_on_with_is_not_put_back",
+    ),
+    "watchdog": (
+        "packages/hmz-drivers/tests/integration/test_agents_codex.py",
+        "test_a_turn_that_has_gone_silent_is_ended_by_the_watchdog",
+    ),
+    "name": (
+        "tests/integration/test_core_settings_read.py",
+        "test_a_client_that_gives_no_name_goes_by_the_one_set_or_the_login_name",
+    ),
+    "ssh_reuse": (
+        "tests/integration/test_reach_carriers.py",
+        "test_ssh_reaches_connect_stdio_spliced_to_the_daemon_there",
+    ),
+    "coganchor": (
+        "packages/hmz-coganchor/tests/unit/test_binary.py",
+        "test_the_variable_chooses_a_file",
+    ),
+    "runtimes": (
+        "tests/integration/test_core_settings_read.py",
+        "test_a_runtime_written_under_the_old_name_of_the_table_is_read",
+    ),
 }
 
 #: When an epic may go to a backup target unasked.
@@ -208,6 +250,7 @@ def _written(workspace: Path) -> dict[str, Any]:
             ("docker", {"image": "python:3.12", "gpus": ["0"]}),
             ("swarm", {"image": "python:3.12", "constraints": ["node.role==worker"]}),
             ("slurm", {"partition": "gpu", "time": "1:00:00"}),
+            ("apple-container", {"image": "python:3.12"}),
         ):
             hmz.runtimes.set(driver, "r1", fields)
     # An added harness that declared what it needs is kept as a mapping by the next write.
@@ -254,9 +297,22 @@ def test_what_the_suite_writes_by_hand_is_valid(fixture: str) -> None:
 def test_the_schema_names_the_top_level_keys_there_are(workspace: Path) -> None:
     written = set(_written(workspace))
 
-    assert _props(_schema()) == written | UNWRITTEN
+    assert _props(_schema()) == written | set(UNWRITTEN)
     # But for what the suite itself writes, so that the daemon fetches nothing.
-    assert written & UNWRITTEN <= {"runtimes", *tomllib.loads(QUIET)}
+    assert written & set(UNWRITTEN) <= {"runtimes", *tomllib.loads(QUIET)}
+
+
+@pytest.mark.parametrize("key", UNWRITTEN)
+def test_a_key_nothing_writes_is_held_by_the_test_named_beside_it(key: str) -> None:
+    file, name = UNWRITTEN[key]
+    source = (ROOT / file).read_text(encoding="utf-8")
+    (held,) = (
+        one
+        for one in ast.parse(source).body
+        if isinstance(one, ast.FunctionDef) and one.name == name
+    )
+
+    assert re.search(rf"\b{key}\b", ast.get_source_segment(source, held) or "")
 
 
 #: A settings file an earlier release wrote, each runtime as its driver's own record held it.
