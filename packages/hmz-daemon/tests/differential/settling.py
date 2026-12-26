@@ -187,7 +187,7 @@ class _Settles:
                     for one in sorted(said, key=self._stands)
                 }
             case list():
-                if key == "epics":
+                if key == "epics" and all(isinstance(one, dict) for one in said):
                     said = self._as_one_machine(said)
                 return [self.value(one, key) for one in said]
             case str() if key in {"worked", "lasting"} and _WORKED.fullmatch(said):

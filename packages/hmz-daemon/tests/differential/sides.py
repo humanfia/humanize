@@ -58,6 +58,8 @@ chat.titles = false
 #: How long anything here waits for what should come: as long as a machine takes that has too
 #: much to do, whose every turn of an agent starts half a dozen programs.
 PATIENCE = 60.0
+#: How long what a run held may be open once it is over: a daemon looks twice a second.
+LETS_GO = 3.0
 
 #: What each side starts under, and writes its files' modes by, whoever runs this.
 UMASK = 0o022
@@ -145,6 +147,8 @@ class Session:
         #: and of none since.
         self._open: dict[str, list[str]] = {}
         self._over: set[str] = set()
+        #: Those last told of an environment that is open.
+        self._holding: set[str] = set()
         self.name = name
         self.closed = False
         if preamble is not None:
@@ -212,6 +216,9 @@ class Session:
         if message.get("type") == "sessions":
             self._open[sub] = message["open"]
             self._over.discard(sub)
+        elif message.get("type") == "envs":
+            holds = any(one["open"] for one in message["envs"])
+            (self._holding.add if holds else self._holding.discard)(sub)
         elif message.get("type") == "ended":
             self._over.add(sub)
         return message
@@ -226,6 +233,23 @@ class Session:
             seen = len(self._kept)
             self.until(lambda one: one.get("type") == "sessions")
             del self._kept[seen:-1]
+
+    def lets_go(self) -> None:
+        """Takes in that what a run held is closed, which is told of now and then after its end.
+
+        Whether a case that waited for the end alone was told so before it is chance.
+        """
+        until = time.monotonic() + LETS_GO
+        while self._holding & self._over and (left := until - time.monotonic()) > 0:
+            self._socket.settimeout(left)
+            try:
+                said = self._told.popleft() if self._told else self.hears()
+            except OSError:
+                break
+            if said is None:
+                break
+            if self._takes(said).get("type") != "envs":
+                self._kept.pop()
 
     def close(self) -> None:
         self.closed = True
@@ -387,8 +411,10 @@ class Side:
     def stop(self) -> None:
         """Ends the daemon as a service manager does, leaving its runners."""
         for one in self._sessions:
-            if self.side == "rust" and not one.closed:
-                one.closes()
+            if not one.closed:
+                if self.side == "rust":
+                    one.closes()
+                one.lets_go()
             one.close()
         self._sessions.clear()
         if self._daemon is not None:

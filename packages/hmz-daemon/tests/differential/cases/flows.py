@@ -345,8 +345,10 @@ def set_up(on: Side) -> None:
 @case(
     drives=True,
     differs={
-        r"/calls/\d+/error/message": "REQ-FLOW-027: params refused are told by path and "
-        "message, without the values, which may be secrets"
+        r"/calls/\d+/error/message": (
+            "REQ-FLOW-027: params refused are told by path and message, without the values",
+            NO_VALUES,
+        )
     },
 )
 def checked_whole(on: Side) -> None:
