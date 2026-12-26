@@ -166,3 +166,61 @@ fn states(kind: Kind, of: &PluginManifest) -> DriverGetResult {
         environment,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugins::load_manifest;
+
+    fn said(at: &Path) -> Value {
+        let manifest = load_manifest(at, Kind::Harness).unwrap();
+        serde_json::to_value(states(Kind::Harness, &manifest)).unwrap()
+    }
+
+    /// Humanize's own harnesses take a flow's tools both ways and work in an environment, but the
+    /// one that is no program.
+    #[test]
+    fn each_harness_of_humanizes_own_serves_what_its_manifest_says() {
+        let builtin = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../hmz-drivers/src/hmz/harnessdrivers/builtin"
+        );
+        let mut found = Vec::new();
+        for one in std::fs::read_dir(builtin).unwrap() {
+            let at = one.unwrap().path();
+            if !at.join("hmz.toml").is_file() {
+                continue;
+            }
+            let id = at.file_name().unwrap().to_str().unwrap().to_owned();
+            let said = said(&at);
+            let is_model = id == "litellm";
+            let modes = if is_model {
+                json!(["mcp"])
+            } else {
+                json!(["cli", "mcp"])
+            };
+            assert_eq!(said["reflective"], modes, "{id}");
+            assert_eq!(said["environment"], json!(!is_model), "{id}");
+            if id == "claude" {
+                let mixins = json!([
+                    "AskUserHookAgentMixin",
+                    "BlockingPreToolUseHookAgentMixin",
+                    "ForkAgentMixin",
+                    "ForkInPlaceAgentMixin",
+                    "GoalCommandAgentMixin",
+                    "LoopCommandAgentMixin",
+                    "MemoryAgentMixin",
+                    "PermissionRequestHookAgentMixin",
+                    "SteeringAgentMixin",
+                    "SubagentStartHookAgentMixin",
+                    "SubagentStopHookAgentMixin",
+                ]);
+                assert_eq!(said["agent_mixins"], mixins);
+            }
+            found.push(id);
+        }
+        for one in ["claude", "codex", "litellm"] {
+            assert!(found.iter().any(|id| id == one), "{found:?}");
+        }
+    }
+}

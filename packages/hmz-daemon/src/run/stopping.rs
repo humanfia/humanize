@@ -10,12 +10,14 @@ use serde_json::{Map, Value, json};
 
 use super::epic::Epics;
 use super::stage::bench;
+use crate::host::Board;
 use crate::places::Places;
 use crate::seam::Failure;
+use crate::seam::env::EnvDriver;
 use crate::seam::fake::{FakeOutworlder, Heard};
 use crate::seam::flow::{Engine, Launch};
 use crate::seam::money::Usage;
-use crate::seam::run::{EpicSpec, HeldEnv, Outcome, Outworlder, Running, Told};
+use crate::seam::run::{EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Running, Told};
 use crate::session::lock;
 
 /// How many epics are stopped each way.
@@ -48,6 +50,9 @@ impl Running for Deaf {
     fn about(&self) -> Map<String, Value> {
         Map::new()
     }
+    fn budget(&self) -> Option<Value> {
+        None
+    }
     fn usage(&self) -> Usage {
         Usage::default()
     }
@@ -56,6 +61,15 @@ impl Running for Deaf {
     }
     fn envs(&self) -> Vec<HeldEnv> {
         Vec::new()
+    }
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        Vec::new()
+    }
+    fn calls(&self) -> Vec<LiveCall> {
+        Vec::new()
+    }
+    fn board(&self) -> Option<Arc<Board>> {
+        None
     }
     async fn run(self: Arc<Self>, _: Arc<dyn Told>) -> Result<Outcome, Failure> {
         self.ran.fetch_add(1, Ordering::SeqCst);

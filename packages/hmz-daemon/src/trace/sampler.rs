@@ -360,11 +360,14 @@ mod tests {
             process(23, 1, 7, "elsewhere"),
             process(40, 1, 8, "turn"),
             process(41, 40, 9, "grep"),
-            // The pid of one that was there before, given out again.
-            process(13, 10, 9, "again"),
         ]);
         look.look(&roots, 10.0);
-        assert_eq!(names(&look), ["claude", "make", "turn", "again", "grep"]);
+        assert_eq!(names(&look), ["claude", "make", "turn", "grep"]);
+        // The pid of one that was there before, given out again.
+        look.table.0.retain(|one| ![12, 22].contains(&one.0.pid));
+        look.table.0.push(process(12, 10, 12, "again"));
+        look.look(&roots, 13.0);
+        assert_eq!(names(&look), ["claude", "make", "turn", "grep", "again"]);
     }
 
     /// A package may start its driver through a program that waits for it: what the driver

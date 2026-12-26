@@ -1,6 +1,7 @@
 //! Reaching the server of a WebSocket medium: straight, or by the HTTP proxy the environment names.
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -62,26 +63,34 @@ pub async fn dialed(url: &str) -> anyhow::Result<Socket> {
 }
 
 /// A WebSocket to `url`, tried for until there is one. What is wrong with the proxy is said, since
-/// it takes every server away at once, but only once: they all have the same to say of it.
+/// it takes every server away at once.
 pub async fn dialed_at_last(url: &str) -> Socket {
-    static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     loop {
-        let why = match dialed(url).await {
+        match dialed(url).await {
             Ok(socket) => return socket,
-            Err(why) => why,
-        };
-        let reason = format!("{why:#}");
-        let new = why.is::<Unproxied>() && {
-            let mut said = SAID.lock().unwrap();
-            said.len() < MOST_SAID && said.insert(reason.clone())
-        };
-        if new {
-            tracing::warn!("p2p: {url} is not reached, nor may others be: {reason}");
-        } else {
-            tracing::debug!("p2p: {url} is not reached: {reason}");
+            Err(why) if why.is::<Unproxied>() => unproxied(url, &why),
+            Err(why) => tracing::debug!("p2p: {url} is not reached: {why:#}"),
         }
         tokio::time::sleep(AGAIN_AFTER).await;
     }
+}
+
+/// Says that a server is not reached for what is wrong with the proxy, aloud but once: they all
+/// have the same to say of it.
+pub fn unproxied(url: &str, why: &anyhow::Error) {
+    let reason = format!("{why:#}");
+    if is_new(&reason) {
+        tracing::warn!("p2p: {url} is not reached, nor may others be: {reason}");
+    } else {
+        tracing::debug!("p2p: {url} is not reached: {reason}");
+    }
+}
+
+/// Whether something about the proxy was not said yet, which it is from now on.
+fn is_new(reason: &str) -> bool {
+    static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    let mut said = SAID.lock().unwrap();
+    said.len() < MOST_SAID && said.insert(reason.to_owned())
 }
 
 /// The host of a URL, an IPv6 address in its brackets, and its port.
@@ -98,50 +107,72 @@ fn bare(host: &str) -> &str {
     host.trim_start_matches('[').trim_end_matches(']')
 }
 
-/// The proxy the environment names for a host, unless `NO_PROXY` has it reached straight.
-fn proxy_for(scheme: &str, host: &str) -> anyhow::Result<Option<Url>> {
-    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-    let own = if scheme == "wss" {
+/// What a variable of a proxy is set to, and the name it is set by: the one in capitals, or the
+/// same in small letters where that is not set. An empty one is not set.
+fn set(name: &str) -> Option<(String, OsString)> {
+    let small = name.to_ascii_lowercase();
+    [name.to_owned(), small].into_iter().find_map(|name| {
+        let value = std::env::var_os(&name).filter(|value| !value.is_empty())?;
+        Some((name, value))
+    })
+}
+
+/// The proxy the environment names for what is reached by a scheme at a host, unless `NO_PROXY` has
+/// it reached straight. One that cannot be used is an error, but for one of another kind named in
+/// small letters: that is left aside, and said once.
+pub fn proxy_for(scheme: &str, host: &str) -> anyhow::Result<Option<Url>> {
+    let own = if matches!(scheme, "wss" | "https") {
         "HTTPS_PROXY"
     } else {
         "HTTP_PROXY"
     };
-    let named = [own, "ALL_PROXY"]
-        .into_iter()
-        .find_map(|name| Some((name, set(name)?)));
-    let Some((name, value)) = named else {
+    let named: Vec<_> = [own, "ALL_PROXY"].into_iter().filter_map(set).collect();
+    if named.is_empty() {
         return Ok(None);
-    };
-    if let Some(straight) = set("NO_PROXY") {
-        let straight = straight.to_str().context("NO_PROXY is not text")?;
+    }
+    if let Some((name, straight)) = set("NO_PROXY") {
+        let straight = straight.to_str();
+        let straight = straight.with_context(|| format!("{name} is not text"))?;
         if goes_straight(straight, host) {
             return Ok(None);
         }
     }
-    // The value may hold a password, and one with a `/`, `?` or `#` in it ends up in any part of
-    // the URL: so the value is not told, nor any part of what is not a whole proxy.
-    let unread = || anyhow!("{name} is not the URL of a proxy");
-    let value = value.to_str().ok_or_else(unread)?;
-    let proxy = if value.contains("://") {
-        Url::parse(value)
-    } else {
-        Url::parse(&format!("http://{value}"))
-    };
-    let proxy = proxy.map_err(|_| unread())?;
-    match proxy.scheme() {
-        "http" | "https" => {}
-        other => {
+    for (name, value) in named {
+        // The value may hold a password, and one with a `/`, `?` or `#` in it ends up in any part
+        // of the URL: so the value is not told, nor any part of what is not a whole proxy.
+        let unread = || anyhow!("{name} is not the URL of a proxy");
+        let value = value.to_str().ok_or_else(unread)?;
+        let proxy = if value.contains("://") {
+            Url::parse(value)
+        } else {
+            Url::parse(&format!("http://{value}"))
+        };
+        let proxy = proxy.map_err(|_| unread())?;
+        if !matches!(proxy.scheme(), "http" | "https") {
             let kind = ["socks4", "socks4a", "socks5", "socks5h"]
                 .into_iter()
-                .find(|kind| *kind == other)
+                .find(|kind| *kind == proxy.scheme())
                 .unwrap_or("different");
-            bail!("{name} names a {kind} proxy, and only http and https proxies are supported");
+            let why = format!(
+                "{name} names a {kind} proxy, and only http and https proxies are supported"
+            );
+            if name.starts_with(|one: char| one.is_ascii_uppercase()) {
+                bail!(why);
+            }
+            if is_new(&why) {
+                tracing::warn!("p2p: {why}: it is left aside");
+            }
+            continue;
         }
+        if !matches!(proxy.path(), "" | "/")
+            || proxy.query().is_some()
+            || proxy.fragment().is_some()
+        {
+            return Err(unread());
+        }
+        return Ok(Some(proxy));
     }
-    if !matches!(proxy.path(), "" | "/") || proxy.query().is_some() || proxy.fragment().is_some() {
-        return Err(unread());
-    }
-    Ok(Some(proxy))
+    Ok(None)
 }
 
 /// A proxy as an error names it: by its host and port, without who asks.
