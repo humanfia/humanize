@@ -38,6 +38,9 @@ use crate::node::{flow_callback, flow_fence};
 /// Strict maximum payload size in bytes for `flow.callback` control messages (`REQ-COGANCHOR-013`).
 pub const FLOW_CALLBACK_MAX_BYTES: usize = 65536;
 
+/// How long a flow's callback socket waits after a connection it could not accept.
+const ACCEPTING: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// A granted `NodeFlow <-> NodeWork` data-edge scope bound to a running flow worker.
 #[derive(Clone, Debug)]
 pub struct ScopeGrant {
@@ -180,7 +183,8 @@ impl FlowOps {
                                 .await;
                             });
                         }
-                        Err(_) => break,
+                        // Too many files are open, say: the socket goes on once fewer are.
+                        Err(_) => tokio::time::sleep(ACCEPTING).await,
                     }
                 }
             }

@@ -905,3 +905,71 @@ fn req_coganchor_015_a_callback_is_given_up_with_its_connection() {
     client.ok("flows.stop", json!({"flow": flow["flow"]}));
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
+
+/// Lets the process `pid` open files below the number `most`, and says what it was let before.
+#[cfg(target_os = "linux")]
+fn may_open(pid: i32, most: libc::rlim_t) -> libc::rlim_t {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: both limits are this function's own.
+    let read = unsafe { libc::prlimit(pid, libc::RLIMIT_NOFILE, std::ptr::null(), &raw mut limit) };
+    assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
+    let before = std::mem::replace(&mut limit.rlim_cur, most);
+    // SAFETY: as above.
+    let set = unsafe {
+        libc::prlimit(
+            pid,
+            libc::RLIMIT_NOFILE,
+            &raw const limit,
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+    before
+}
+
+// REQ-COGANCHOR-011, REQ-COGANCHOR-013: a flow's socket outlives a while in which the node could
+// not take its connections.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_013_a_flow_keeps_its_socket_past_a_connection_not_taken() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local",
+            "argv": ["/bin/sh", "-c", "echo \"$HMZ_FLOW_CALLBACK\"; exec sleep 600"],
+            "fence": {"rules": [], "online": true},
+            "callbacks": callbacks,
+        }),
+    );
+    let said = written(&mut client, flow["sub"].as_str().unwrap(), 1);
+    let record = std::fs::read(machine.hmz().join("node.json")).unwrap();
+    let record: Value = serde_json::from_slice(&record).unwrap();
+    let node = i32::try_from(record["pid"].as_i64().unwrap()).unwrap();
+
+    let before = may_open(node, 3);
+    let mut worker = called_back(&said);
+    std::thread::sleep(Duration::from_millis(500));
+    may_open(node, before);
+    worker
+        .write_all(b"asked\n")
+        .expect("the socket is still there");
+    let asked = heard(&mut client, "flows.callback");
+    assert_eq!(asked["params"]["line"], "asked", "{asked}");
+    let answer = json!({"jsonrpc": "2.0", "id": asked["id"], "result": {"line": "answered"}});
+    let line = format!("{answer}\n");
+    client.writer.write_all(line.as_bytes()).unwrap();
+    let mut answered = String::new();
+    BufReader::new(worker).read_line(&mut answered).unwrap();
+    assert_eq!(answered, "answered\n");
+    client.ok("flows.stop", json!({"flow": flow["flow"]}));
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
