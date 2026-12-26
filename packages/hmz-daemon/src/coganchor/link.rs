@@ -24,8 +24,8 @@ const EARLY: usize = 256;
 const FLOW_LINE: usize = 65_536;
 
 /// The parameters and answers that name something of one connection's, which is gone with it.
-/// A callbacks handle is not among them, for no controller gives one another gave; nor is a
-/// grant, which a worker names to its own machine.
+/// A callbacks handle is not among them, for no controller gives one another gave: its session
+/// remembers those it opened. Nor is a grant, which a worker names to its own machine.
 const HANDLES: [&str; 6] = ["anchor", "exec", "flow", "sub", "tunnel", "turn"];
 
 /// A connection, which closes once it is dropped.
@@ -62,6 +62,11 @@ impl Link {
             peer: Peer::new(from, to, PeerConfig::SESSION, heard.clone()),
             heard,
         }
+    }
+
+    /// Which of its session's connections it is.
+    pub fn number(&self) -> u64 {
+        self.heard.number
     }
 
     /// Whether a handle, as it was handed out, is one of this connection.

@@ -3,10 +3,14 @@
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
+use hmz_daemon::coganchor::failure::is_gone;
 use hmz_daemon::coganchor::flows::{Starting, Worker};
 use hmz_daemon::coganchor::running::Status;
-use hmz_daemon::seam::reach::ControllerSession;
+use hmz_daemon::seam::Failure;
+use hmz_daemon::seam::reach::{Answers, Asked, ControllerSession};
 use serde_json::{Value, json};
+use tokio::task::JoinHandle;
 
 use super::far::{PATIENCE, Scripted, Wire};
 
@@ -76,4 +80,75 @@ async fn a_worker_that_is_not_there_to_stop_has_ended() {
     wire.refuses(&asked, none).await;
     stops.await.unwrap().unwrap();
     assert_eq!(within(worker.wait()).await, Status::Stopped);
+}
+
+struct Silent;
+
+#[async_trait]
+impl Answers for Silent {
+    async fn answer(&self, _: Asked) -> Result<Option<String>, Failure> {
+        Ok(None)
+    }
+}
+
+/// Opens a callbacks handle, up to the controller's having heard of it.
+async fn opens(
+    session: &Arc<dyn ControllerSession>,
+    wire: &mut Wire,
+) -> (JoinHandle<Result<String, Failure>>, Value) {
+    let session = session.clone();
+    let opens = tokio::spawn(async move { session.answers(Arc::new(Silent)).await });
+    let asked = wire.next().await.unwrap();
+    assert_eq!(asked["method"], "callbacks.open");
+    (opens, asked)
+}
+
+// REQ-COGANCHOR-013: nobody else could close a handle that nobody was told of.
+#[tokio::test]
+async fn a_callbacks_handle_nobody_waited_for_is_closed() {
+    let far = Scripted::new();
+    let (session, _worker, mut wire) = worker(&far).await;
+    let (opens, asked) = opens(&session, &mut wire).await;
+    opens.abort();
+    assert!(opens.await.unwrap_err().is_cancelled());
+    wire.answers(&asked, json!({ "callbacks": "callbacks-2" }))
+        .await;
+    let asked = wire.next().await.unwrap();
+    assert_eq!(asked["method"], "callbacks.close");
+    assert_eq!(asked["params"], json!({ "callbacks": "callbacks-2" }));
+    let line = json!({ "callbacks": "callbacks-2", "flow": "flow-1", "line": "x" });
+    let said = wire.asks(1, "flows.callback", line).await;
+    assert_eq!(said["error"]["code"], 404);
+}
+
+// REQ-COGANCHOR-013: a handle is gone with the connection it was opened on, and one another
+// session opened is the controller's to know.
+#[tokio::test]
+async fn a_callbacks_handle_ends_with_its_connection() {
+    let far = Scripted::new();
+    let (session, worker, mut wire) = worker(&far).await;
+    let (opens, asked) = opens(&session, &mut wire).await;
+    wire.answers(&asked, json!({ "callbacks": "callbacks-2" }))
+        .await;
+    let handle = opens.await.unwrap().unwrap();
+    drop(wire);
+    assert_eq!(within(worker.wait()).await, Status::Lost);
+    let starts = |handle: &str| {
+        let (session, params) = (session.clone(), json!({ "callbacks": handle }));
+        tokio::spawn(async move { session.call("flows.start", params).await })
+    };
+    let theirs = starts("callbacks-9");
+    let mut wire = far.greets().await;
+    let asked = wire.next().await.unwrap();
+    assert_eq!(asked["params"], json!({ "callbacks": "callbacks-9" }));
+    let none = json!({ "code": 404, "message": "There is no callbacks callbacks-9." });
+    wire.refuses(&asked, none).await;
+    let why = theirs.await.unwrap().unwrap_err();
+    assert_eq!((why.code, is_gone(&why)), (Some(404), false));
+
+    let why = within(starts(&handle)).await.unwrap().unwrap_err();
+    assert!(is_gone(&why), "{why:?}");
+    let params = json!({ "callbacks": handle });
+    let why = within(session.call("callbacks.close", params)).await;
+    assert!(is_gone(&why.unwrap_err()));
 }

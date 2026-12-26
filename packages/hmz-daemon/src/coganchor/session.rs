@@ -1,5 +1,6 @@
 //! A session with the controller: one connection at a time, and any number of calls at once.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -10,7 +11,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::link::{Link, Told, closed};
-use super::{Kind, PROTOCOL, failure, starting};
+use super::{Kind, PROTOCOL, carried, failure, starting};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::reach::{Answers, ControllerSession};
@@ -19,7 +20,10 @@ use crate::session::lock;
 /// How many connections one call is tried on, each having closed before it was sent.
 const TRIES: usize = 3;
 
-pub struct Session {
+/// A session, which closes once it is dropped, whatever is still carried to its end.
+pub struct Session(Arc<Shared>);
+
+struct Shared {
     places: Places,
     kind: Kind,
     state: Mutex<State>,
@@ -32,18 +36,27 @@ struct State {
     link: Option<Arc<Link>>,
     /// How many connections it has had.
     connected: u64,
+    /// The connection each callbacks handle opened here, and not closed, is of.
+    callbacks: HashMap<String, u64>,
 }
 
 impl Session {
     pub fn new(places: Places, kind: Kind) -> Self {
-        Self {
+        Self(Arc::new(Shared {
             places,
             kind,
             state: Mutex::default(),
             connecting: tokio::sync::Mutex::new(()),
-        }
+        }))
     }
 
+    /// Connects it, where it is not connected.
+    pub async fn connects(&self) -> Result<(), Failure> {
+        self.0.connects().await.map(|_| ())
+    }
+}
+
+impl Shared {
     /// The connection open now, or None where one is to be made.
     fn live(&self) -> Result<Option<Arc<Link>>, Failure> {
         let state = lock(&self.state);
@@ -56,7 +69,7 @@ impl Session {
     }
 
     /// The connection open now, made where there is none.
-    pub async fn connects(&self) -> Result<Arc<Link>, Failure> {
+    async fn connects(&self) -> Result<Arc<Link>, Failure> {
         if let Some(link) = self.live()? {
             return Ok(link);
         }
@@ -115,15 +128,18 @@ impl Session {
         for _ in 0..TRIES {
             let link = self.connects().await?;
             let mut params = params.clone();
-            link.spells(&mut params).map_err(|handle| {
-                failure::lost(format!(
-                    "{handle} ended with the session with the coganchor controller it was of."
-                ))
-            })?;
+            let handle = params["callbacks"].as_str().map(str::to_owned);
+            link.spells(&mut params)
+                .and_then(|()| self.serves(&link, handle.as_deref()))
+                .map_err(|handle| {
+                    failure::lost(format!(
+                        "{handle} ended with the session with the coganchor controller it was of."
+                    ))
+                })?;
             if method == "callbacks.close"
-                && let Some(handle) = params["callbacks"].as_str()
+                && let Some(handle) = &handle
             {
-                link.forgets(handle);
+                self.forgets(&link, handle);
             }
             // Nothing more is told of a worker stopped, nor of one that was not there to stop.
             let stopping = params["flow"].as_str().filter(|_| method == "flows.stop");
@@ -147,6 +163,60 @@ impl Session {
         }
         Err(failure::lost(WENT))
     }
+
+    /// Answers a callbacks handle that was opened here on a connection before this one. One
+    /// that was not opened here may be another session's.
+    fn serves(&self, link: &Link, callbacks: Option<&str>) -> Result<(), String> {
+        let Some(handle) = callbacks else {
+            return Ok(());
+        };
+        match lock(&self.state).callbacks.get(handle) {
+            Some(of) if *of != link.number() => Err(handle.to_owned()),
+            _ => Ok(()),
+        }
+    }
+
+    fn forgets(&self, link: &Link, handle: &str) {
+        lock(&self.state).callbacks.remove(handle);
+        link.forgets(handle);
+    }
+
+    fn closes(&self) {
+        let mut state = lock(&self.state);
+        state.ended = true;
+        let link = state.link.take();
+        drop(state);
+        if let Some(link) = link {
+            link.peer.close();
+        }
+    }
+}
+
+/// A callbacks handle just opened, which is closed where nobody takes it.
+struct Opened {
+    session: Arc<Shared>,
+    link: Arc<Link>,
+    handle: String,
+}
+
+impl Opened {
+    fn taken(mut self) -> String {
+        std::mem::take(&mut self.handle)
+    }
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        if self.handle.is_empty() {
+            return;
+        }
+        self.session.forgets(&self.link, &self.handle);
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let (link, params) = (self.link.clone(), json!({ "callbacks": self.handle }));
+        runtime.spawn(async move { link.peer.call("callbacks.close", params).await });
+    }
 }
 
 const WENT: &str = "The session with the coganchor controller ended.";
@@ -154,12 +224,12 @@ const WENT: &str = "The session with the coganchor controller ended.";
 #[async_trait]
 impl ControllerSession for Session {
     async fn call(&self, method: &str, params: Value) -> Result<Value, Failure> {
-        Ok(self.calls(method, params).await?.1)
+        Ok(self.0.calls(method, params).await?.1)
     }
 
     fn follow(&self, id: &str) -> mpsc::UnboundedReceiver<Told> {
         let (to, told) = mpsc::unbounded_channel();
-        let link = lock(&self.state).link.clone();
+        let link = lock(&self.0.state).link.clone();
         match link.filter(|one| one.holds(id)) {
             Some(link) => link.follow(id, to),
             None => {
@@ -171,24 +241,29 @@ impl ControllerSession for Session {
 
     async fn answers(&self, answering: Arc<dyn Answers>) -> Result<String, Failure> {
         const METHOD: &str = "callbacks.open";
-        let (link, said) = self.calls(METHOD, json!({})).await?;
-        let Some(handle) = said["callbacks"].as_str() else {
-            return Err(failure::unreadable(METHOD));
-        };
-        match link.answers(handle, answering) {
-            true => Ok(handle.to_owned()),
-            false => Err(failure::lost(WENT)),
-        }
+        let session = self.0.clone();
+        let opens = carried(async move {
+            let (link, said) = session.calls(METHOD, json!({})).await?;
+            let Some(handle) = said["callbacks"].as_str().map(str::to_owned) else {
+                return Err(failure::unreadable(METHOD));
+            };
+            if !link.answers(&handle, answering) {
+                return Err(failure::lost(WENT));
+            }
+            let mut state = lock(&session.state);
+            state.callbacks.insert(handle.clone(), link.number());
+            drop(state);
+            Ok(Opened {
+                session,
+                link,
+                handle,
+            })
+        });
+        opens.await.map(Opened::taken)
     }
 
     fn close(&self) {
-        let mut state = lock(&self.state);
-        state.ended = true;
-        let link = state.link.take();
-        drop(state);
-        if let Some(link) = link {
-            link.peer.close();
-        }
+        self.0.closes();
     }
 }
 
