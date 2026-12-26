@@ -3,12 +3,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use async_trait::async_trait;
 use hmz_wire::pyjson::quoted;
 use regex::Regex;
 use serde_json::Value;
 
 use crate::flow_names::known::taken;
+use crate::harness::Harnesses;
 use crate::placement::Machine;
 use crate::places::Places;
 use crate::plugins::{
@@ -60,9 +63,14 @@ pub struct EnvKind {
 }
 
 /// What harnesses and env drivers there are.
+#[async_trait]
 pub trait Drivers: Send + Sync {
     /// The harness a name or an alias means, or why one that is there cannot be used.
     fn harness(&self, name: &str) -> Result<Option<Harness>, String>;
+    /// That harness as the package it is driven by has it, where the nearest will not load.
+    async fn driven(&self, harness: Harness) -> Harness {
+        harness
+    }
     fn envs(&self) -> BTreeMap<String, EnvKind>;
     /// How to install an env driver only the workspace has, which runs from no workspace.
     fn uninstalled(&self, _env: &str) -> Option<String> {
@@ -99,6 +107,7 @@ pub struct Installed {
     pub places: Places,
     /// Whose own packages are named where they are not installed.
     pub workspace: PathBuf,
+    pub harnesses: Arc<Harnesses>,
 }
 
 impl Installed {
@@ -133,6 +142,7 @@ fn shell_quoted(said: &str) -> String {
     format!("'{}'", said.replace('\'', r#"'"'"'"#))
 }
 
+#[async_trait]
 impl Drivers for Installed {
     fn harness(&self, name: &str) -> Result<Option<Harness>, String> {
         crate::harness::known(&self.places, name)?;
@@ -143,6 +153,11 @@ impl Drivers for Installed {
             };
         };
         Ok(Some(Harness::of(&found.manifest)))
+    }
+
+    async fn driven(&self, harness: Harness) -> Harness {
+        let driven = self.harnesses.driver(&harness.id).await;
+        driven.map_or(harness, |one| Harness::of(&one.manifest))
     }
 
     fn envs(&self) -> BTreeMap<String, EnvKind> {
@@ -268,6 +283,8 @@ pub fn roles<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::Means;
+    use crate::plugins::drivers::Drivers as Processes;
     use crate::run::specs::parse_envs;
 
     /// REQ-ENVDRV-002: the pattern is Python's, and not every one of those is one here. The driver
@@ -293,7 +310,9 @@ mod tests {
             );
             std::fs::write(package.join("hmz.toml"), said).unwrap();
         }
+        let drivers = Processes::own();
         let known = Installed {
+            harnesses: Harnesses::new(places.clone(), drivers, Means::default()),
             places,
             workspace: root.path().to_owned(),
         };

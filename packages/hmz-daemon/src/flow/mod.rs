@@ -7,7 +7,7 @@ mod budget;
 mod calls;
 mod carrying;
 mod declares;
-mod descent;
+pub(crate) mod descent;
 mod environments;
 mod epic;
 mod failing;

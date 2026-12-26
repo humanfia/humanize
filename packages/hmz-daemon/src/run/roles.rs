@@ -159,7 +159,7 @@ impl Binding<'_> {
         first.ok_or_else(|| refused(format!("-e {name}=: names no environment")))
     }
 
-    pub fn agents(&self, given: &Map<String, Value>) -> Result<Agents, Failure> {
+    pub async fn agents(&self, given: &Map<String, Value>) -> Result<Agents, Failure> {
         let named = self.named;
         let mut held = Agents::new();
         for (name, said) in given {
@@ -192,8 +192,11 @@ impl Binding<'_> {
             if said.is_empty() && role.required {
                 continue;
             }
-            let read = said.into_iter().map(|one| self.agent(role, one));
-            held.push((name.clone(), read.collect::<Result<_, _>>()?));
+            let mut read = Vec::new();
+            for one in said {
+                read.push(self.agent(role, one).await?);
+            }
+            held.push((name.clone(), read));
         }
         let missing: Vec<&str> = self
             .spec
@@ -212,7 +215,7 @@ impl Binding<'_> {
         Ok(held)
     }
 
-    fn agent(&self, role: &AgentRole, said: &Value) -> Result<AgentSpec, Failure> {
+    async fn agent(&self, role: &AgentRole, said: &Value) -> Result<AgentSpec, Failure> {
         let (named, own) = (self.named, quoted(&role.name));
         let Some(said) = said.as_str() else {
             return Err(refused("agents is each role's spec, as text."));
@@ -220,7 +223,8 @@ impl Binding<'_> {
         let given = [format!("{}={said}", role.name)];
         let read = parse_agents(&given, self.drivers, self.book).map_err(refused)?;
         let read = read.into_iter().next();
-        let read = read.ok_or_else(|| refused(format!("-a {}=: names no agent", role.name)))?;
+        let mut read = read.ok_or_else(|| refused(format!("-a {}=: names no agent", role.name)))?;
+        read.harness = self.drivers.driven(read.harness).await;
         let harness = &read.harness;
         if let Some(bound) = role.harness.as_ref().filter(|one| **one != harness.id) {
             return Err(refused(format!(

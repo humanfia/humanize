@@ -2,8 +2,8 @@
 
 `says.json` in the package holds what it does when it is asked something, by method: an `answer` in
 place of the plain one, a `refuse` of a kind and why, the status it is to `die` with, `hang` for
-no answer at all, or `half` for none and a file of that name, which it takes a while to take away
-once its input ends. Every process adds a line, the directory of the package and the method, to what
+no answer at all, `once` for the plain one as soon as there is a file of that name, or `half` for
+none and a file of that name, which it takes a while to take away once its input ends. Every process adds a line, the directory of the package and the method, to what
 `HMZ_TEST_HEARD` names, or to `heard` in the package, for each message it hears.
 """
 
@@ -69,6 +69,8 @@ def answer(method: str, root: Path) -> dict | None:
         os._exit(does["die"])
     if "hang" in does:
         return None
+    while "once" in does and not Path(does["once"]).exists():
+        time.sleep(0.01)
     if "half" in does:
         HALF.append(Path(does["half"]))
         HALF[-1].touch()

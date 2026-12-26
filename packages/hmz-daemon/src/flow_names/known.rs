@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use hmz_wire::pyjson::quoted;
 use regex::Regex;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::naming::is_verse;
 use crate::accounts::known::Known as Harnesses;
+use crate::harness::added::{broken, command};
 use crate::nous::book::Book;
 use crate::nous::routes::entry;
 use crate::places::Places;
@@ -71,10 +71,8 @@ impl Here {
     fn added(&self, name: &str) -> Option<Result<(), String>> {
         let entry = self.settings.get("clis")?.get(name)?;
         let at = self.places.settings_toml();
-        Some(match fault(entry) {
-            None => Ok(()),
-            Some(why) => Err(format!("clis.{name} in {}: {why}", at.display())),
-        })
+        let read = command(entry).map(drop);
+        Some(read.map_err(|why| broken(name, &at, &why)))
     }
 }
 
@@ -194,48 +192,6 @@ pub fn words(line: &str) -> Option<Vec<String>> {
     }
     words.extend(word);
     Some(words)
-}
-
-/// What is wrong with the entry of a CLI somebody added, or None for nothing.
-fn fault(entry: &Value) -> Option<String> {
-    let table;
-    let said = match entry {
-        Value::Array(_) => {
-            table = Map::from_iter([("command".to_owned(), entry.clone())]);
-            &table
-        }
-        Value::Object(said) => said,
-        _ => {
-            return Some(
-                "expected a command as a list, such as [my-agent, --acp], or a mapping".into(),
-            );
-        }
-    };
-    let known = ["command", "hosts", "state"];
-    if let Some(unknown) = said.keys().find(|one| !known.contains(&one.as_str())) {
-        let unknown = quoted(unknown);
-        return Some(format!(
-            "unknown key {unknown}; expected command, hosts and state"
-        ));
-    }
-    match said.get("command") {
-        Some(Value::String(line)) => {
-            let such = words(line).map(|words| {
-                let words: Vec<String> = words.iter().map(|one| quoted(one)).collect();
-                format!(", such as [{}]", words.join(", "))
-            });
-            return Some(format!(
-                "command must be a list{}",
-                such.unwrap_or_default()
-            ));
-        }
-        Some(Value::Array(command)) if !command.is_empty() => {}
-        _ => return Some("command must be a non-empty list".into()),
-    }
-    let wrong = ["hosts", "state"]
-        .into_iter()
-        .find(|key| said.get(*key).is_some_and(|one| !one.is_array()));
-    wrong.map(|key| format!("{key} must be a list"))
 }
 
 /// Whether a machine may be called that.
