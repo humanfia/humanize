@@ -434,8 +434,9 @@ impl AgentSession for Talk {
         // answered, before which the driver takes no other.
         let taken = tokio::spawn(me.takes(flight, request, sink));
         taken.await.unwrap_or_else(|why| {
-            let why = format!("The turn was lost: {why}");
-            Err(Failure::new(ErrorKind::InternalError.as_str(), why))
+            let why = Failure::unanswered(&why);
+            let message = format!("The turn was lost: {why}");
+            Err(Failure { message, ..why })
         })
     }
 
