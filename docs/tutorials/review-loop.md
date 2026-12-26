@@ -1,11 +1,11 @@
 ---
 title: Build an actor–reviewer loop under test
-description: Write a flow in which one agent works on a goal until a second agent approves it, test it with scripted agents, then run it on real ones.
+description: Write a flow in which one agent works on a goal until a second agent approves it, test the loop with no agent, then run it on real ones.
 ---
 
 # Build an actor–reviewer loop under test
 
-Write a flow with two roles: an actor that works on a goal, and a reviewer that answers with a typed verdict. The flow loops until the reviewer approves. You write the test first with scripted agents, then run the flow on real ones.
+Write a flow with two roles: an actor that works on a goal, and a reviewer that answers with a typed verdict. The flow loops until the reviewer approves. You write the test first, with stand-ins for both agents, then run the flow on real ones.
 
 ![The loop: the actor works on the goal, a fresh reviewer returns a verdict, notes go back to the actor until the verdict is approved or the rounds run out](/diagrams/tutorials-review-loop-1.svg)
 
@@ -28,7 +28,7 @@ The `id` in the flow's `hmz.toml`, which you write in the next step, sets its na
 
 ## 2. Declare the roles and the verdict
 
-Save this stub flow as `.hmz/flows/review_loop/__init__.py`. It declares the loop's types and takes a single turn.
+Save this stub flow as `.hmz/flows/review_loop/__init__.py`. It declares the loop's types, and `reviewed`, the function the loop goes in, which takes a single turn for now.
 
 ::: code-group
 
@@ -78,14 +78,18 @@ class Params(FlowParams):
     rounds: int = 3
 
 
+async def reviewed(task: str, actor: Actor, reviewer: Reviewer, rounds: int) -> bool:
+    """Has the actor work until the reviewer approves, and says whether it did."""
+    await actor.run(f"/goal {task}", session=await actor.spawn())
+    return False
+
+
 @flow(agents=Agents, envs=Envs, params=Params)
 async def review_loop(
     task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
 ) -> bool:
     """An actor works on a goal until a reviewer approves it."""
-    actor = agents["actor"]
-    await actor.run(f"/goal {task}", session=await actor.spawn())
-    return False
+    return await reviewed(task, agents["actor"], agents["reviewer"], params.rounds)
 ```
 
 ```toml [.hmz/flows/review_loop/hmz.toml]
@@ -113,46 +117,54 @@ Save this test file as `.hmz/tests/test_review_loop.py`:
 
 ```python
 # .hmz/tests/test_review_loop.py
-from hmz.sdk import fakes
+import asyncio
+
+from review_loop import Verdict, reviewed
 
 
-async def test_notes_go_back_until_approved() -> None:
-    actor = fakes.FakeAgentDriver()
-    reviewer = fakes.FakeAgentDriver(
-        reply=[
-            {"approved": False, "notes": "cover the empty cart"},
-            {"approved": True, "notes": ""},
-        ]
+class Scripted:
+    """Stands in for an agent: gives its answers in turn, the last one again and again."""
+
+    def __init__(self, *answers: object) -> None:
+        self.answers = list(answers)
+        self.prompts: list[str] = []
+        self.sessions = 0
+
+    async def spawn(self) -> object:
+        self.sessions += 1
+        return object()
+
+    async def run(
+        self, prompt: str, *, session: object, output_schema: type | None = None
+    ) -> object:
+        self.prompts.append(prompt)
+        return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+
+
+def test_notes_go_back_until_approved() -> None:
+    actor = Scripted("done")
+    reviewer = Scripted(
+        Verdict(approved=False, notes="cover the empty cart"),
+        Verdict(approved=True, notes=""),
     )
 
-    approved = await fakes.run_fake(
-        "@local/review_loop", "add a coupon", agents={"actor": actor, "reviewer": reviewer}
-    )
+    approved = asyncio.run(reviewed("add a coupon", actor, reviewer, 3))
 
     assert approved is True
     assert actor.prompts == ["/goal add a coupon", "cover the empty cart"]
-    assert len(reviewer.sessions) == 2
+    assert reviewer.sessions == 2
 
 
-async def test_it_gives_up_after_its_rounds() -> None:
-    reviewer = fakes.FakeAgentDriver(reply={"approved": False, "notes": "not yet"})
+def test_it_gives_up_after_its_rounds() -> None:
+    reviewer = Scripted(Verdict(approved=False, notes="not yet"))
 
-    approved = await fakes.run_fake(
-        "@local/review_loop",
-        "add a coupon",
-        agents={"reviewer": reviewer},
-        params={"rounds": 2},
-    )
+    approved = asyncio.run(reviewed("add a coupon", Scripted("done"), reviewer, 2))
 
     assert approved is False
     assert len(reviewer.prompts) == 2
 ```
 
-`run_fake` runs the flow with a `FakeAgentDriver` in each role, which answers from a script at once.
-
-![The same flow run two ways: hmz run gives its roles real coding agents, run_fake gives them scripted FakeAgentDriver replies](/diagrams/tutorials-review-loop-2.svg)
-
-A list in `reply` gives one answer per turn, and a mapping is parsed as the `Verdict`. Any role you omit gets a fake that answers `ok`. On each fake, `prompts` records every prompt received and `sessions` records every session opened.
+`reviewed` calls `spawn` and `run` on its agents and nothing else, so any object with those two methods can take an agent's place. `Scripted` answers from a list, and keeps what it was told. No agent starts and no token is spent.
 
 The first test checks that reviewer notes become the actor's next prompt and that each review opens a new session. The second test checks that the flow stops after `rounds` rounds.
 
@@ -161,27 +173,28 @@ The first test checks that reviewer notes become the actor's next prompt and tha
 Run the tests from the project root:
 
 ```sh
-uvx --with hmz --with pytest-asyncio pytest -q -o asyncio_mode=auto .hmz/tests
+uvx --with hmz pytest -q -o pythonpath=.hmz/flows .hmz/tests
 ```
 
-`uvx` runs pytest with `hmz` and pytest-asyncio without installing them in your project. Both tests fail because the stub flow never calls the reviewer.
+`uvx` runs pytest with `hmz` without installing them in your project, and `pythonpath` lets the test import the flow by its directory's name. Both tests fail because the stub never calls the reviewer. The run ends with:
 
-![pytest's output: both tests fail, the first on assert approved is True, the second because the reviewer was sent no prompt](/shots/tutorials-review-loop-red.svg)
+```text
+===================================== short test summary info ======================================
+FAILED .hmz/tests/test_review_loop.py::test_notes_go_back_until_approved - assert False is True
+FAILED .hmz/tests/test_review_loop.py::test_it_gives_up_after_its_rounds - assert 0 == 2
+2 failed in 0.98s
+```
 
 ## 5. Write the loop
 
-Replace the function at the end of `.hmz/flows/review_loop/__init__.py` with the full loop:
+Replace `reviewed` in `.hmz/flows/review_loop/__init__.py` with the full loop:
 
 ```python
-@flow(agents=Agents, envs=Envs, params=Params)
-async def review_loop(
-    task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
-) -> bool:
-    """An actor works on a goal until a reviewer approves it."""
-    actor, reviewer = agents["actor"], agents["reviewer"]
+async def reviewed(task: str, actor: Actor, reviewer: Reviewer, rounds: int) -> bool:
+    """Has the actor work until the reviewer approves, and says whether it did."""
     work = await actor.spawn()
     prompt = f"/goal {task}"
-    for _ in range(params.rounds):
+    for _ in range(rounds):
         await actor.run(prompt, session=work)
         verdict = await reviewer.run(
             f"Review the change in this repository. The goal: {task}",
@@ -194,15 +207,16 @@ async def review_loop(
     return False
 ```
 
-The actor's `spawn` stays outside the loop so it keeps one session and remembers every round. The reviewer's `spawn` sits inside the loop so each review starts fresh. Passing `output_schema=Verdict` makes `run` return a `Verdict` instance. If `verdict.approved` is false, `verdict.notes` becomes the actor's next prompt. If the loop finishes `params.rounds` rounds without approval, it returns `False`.
+The actor's `spawn` stays outside the loop so it keeps one session and remembers every round. The reviewer's `spawn` sits inside the loop so each review starts fresh. Passing `output_schema=Verdict` makes `run` return a `Verdict` instance. If `verdict.approved` is false, `verdict.notes` becomes the actor's next prompt. If the loop finishes `rounds` rounds without approval, it returns `False`.
 
 ## 6. Run the tests again
 
-Run the pytest command again. Both tests pass in about a second without starting an agent.
+Run the pytest command again. Both tests pass, without starting an agent:
 
-![The test command run twice: two tests fail before the loop is written, and pass after it](/shots/tutorials-review-loop-test.svg)
-
-*Before the loop, and after it.*
+```text
+..                                                                                           [100%]
+2 passed in 0.83s
+```
 
 ## 7. Run it on real agents
 
@@ -237,13 +251,13 @@ Click the **Exomyth** icon (the chart) at the top right of the epic to inspect e
 ## What you did
 
 - Declared an actor, a read-only reviewer, and a typed verdict.
-- Tested the flow logic with `run_fake` and `FakeAgentDriver`.
+- Tested the loop with stand-ins for both agents.
 - Wrote a loop that stops on approval or after `rounds` rounds.
 - Ran the flow on real agents under a budget and inspected the epic.
 
 ## Next
 
-- [Test a flow](../builder/testing.md): scripted environments, people and budgets.
+- [Test a flow](../builder/testing.md): stand-ins for environments, and running the whole flow in a test.
 - [Typed answers](../builder/shapes.md): what happens when an answer does not fit the model.
 - [Goals](../builder/goals.md): what `/goal` does, and which coding agents serve it.
 - [Loops](../builder/loops.md): what a session remembers, and what ends a loop.

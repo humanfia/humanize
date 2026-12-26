@@ -129,9 +129,7 @@ fn req_daemon_022_a_setup_ends_with_its_connection() {
             .status()
             .unwrap();
         assert!(ran.success());
-        until("the daemon did not start", || {
-            std::os::unix::net::UnixStream::connect(env.sock()).is_ok()
-        });
+        until("the daemon did not start", || env.is_up());
     });
     let Going { env, pids, client } = &going;
     let _ = (pids, env);
@@ -214,10 +212,8 @@ fn a_setup_is_told_where_things_are_and_no_secret() {
     ] {
         command.env(name, "a-secret");
     }
-    let _daemon = DaemonGuard(command.spawn().unwrap());
-    until("the daemon did not start", || {
-        std::os::unix::net::UnixStream::connect(env.sock()).is_ok()
-    });
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    daemon.comes_up(&env.sock());
     client(&env).does("envdrivers.install", json!({ "source": root.join("from") }));
     let seen = env.data.join("hmz/envdrivers/one/seen");
     let seen = std::fs::read_to_string(seen).unwrap();

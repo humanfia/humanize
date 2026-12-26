@@ -94,7 +94,11 @@ impl Runs for Runner {
     }
 
     async fn drives(&self, run: Arc<dyn Running>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
-        // Those its record says too. A chat, which keeps itself, says none here.
+        // A chat backs itself up.
+        if run.kind() == "chat" {
+            return run.run(told).await;
+        }
+        // Those its record says too.
         let names = run.about().shift_remove("backup").unwrap_or_default();
         let names = serde_json::from_value(names).unwrap_or_default();
         let backups = &self.backups;

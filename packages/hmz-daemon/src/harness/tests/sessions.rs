@@ -367,3 +367,74 @@ async fn a_session_closed_is_not_opened_again() {
     assert_eq!(opened.len(), 1);
     assert_eq!(opened, closed);
 }
+
+/// REQ-HRNDRV-027: also of a harness that copies no conversation, which has it go on as it was.
+#[tokio::test]
+async fn req_hrndrv_027_a_conversation_nobody_can_fork_outlives_its_process() {
+    let bench = Bench::new();
+    bench.serving("plain", "[]");
+    let agent = bench.agent("plain/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let id = session.id();
+    for _ in 0..2 {
+        assert!(bench.turn(&session, "die").await.is_err());
+        assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+        assert_eq!(session.id(), id);
+    }
+    let opened = bench.asked("plain", "session.open");
+    assert_eq!(opened.len(), 3);
+    assert_eq!(opened[2]["carry_on"]["id"], json!(id));
+    assert_eq!(bench.record.sessions().len(), 1);
+}
+
+/// REQ-HRNDRV-017: a harness that forks nothing is asked for no fork, also where only the turns of
+/// an agent whose own does went on to it, and whatever became of its process.
+#[tokio::test]
+async fn req_hrndrv_017_no_fork_is_asked_of_a_harness_that_makes_none() {
+    let here = "double/m:high";
+    let mut roots = HashMap::new();
+    roots.insert(here, vec![take(here), take("plain/n:low")]);
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.serving("plain", "[]");
+    let agent = bench.agent(here).await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let there = |step| does(json!({"double": [failing("refused")], "plain": [step]}));
+    let landed = bench.turn(&session, &there(json!({"say": "there"}))).await;
+    assert_eq!(landed, text("there"));
+    for _ in 0..2 {
+        let fork = Opening {
+            fork_of: Some(session.clone()),
+            ..bench.opening()
+        };
+        let refused = agent.open(fork).await.err().unwrap();
+        assert_eq!(refused.kind, "UnsupportedOperation");
+        assert_eq!(refused.message, "plain cannot fork a session");
+        let died = bench.turn(&session, &there(json!({"die": 1}))).await;
+        assert_eq!(died.unwrap_err().kind, "HarnessDropped");
+    }
+    assert_eq!(bench.asked("plain", "session.open").len(), 2);
+}
+
+/// REQ-HRNDRV-017: a conversation is kept between two turns: once the one given up is answered.
+#[tokio::test]
+async fn a_conversation_is_kept_once_its_turn_is_answered() {
+    let bench = Bench::new();
+    let gate = bench.holds(HookKind::Notification, |_| Ok(Verdict::Notification {}));
+    let session = bench.session().await;
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let note = json!({"hook": "notification", "message": "still here"});
+    let held = does(json!([{"say": "at it"}, {"hook": note}]));
+    let given_up = bench.takes(&session, asks(&held), "text").await;
+    gate.asked_of(1).await;
+    given_up.abort();
+    assert!(given_up.await.unwrap_err().is_cancelled());
+    let mut keeping = Box::pin(session.keep(Path::new("/kept")));
+    let early = tokio::time::timeout(Duration::from_millis(200), &mut keeping).await;
+    assert!(early.is_err(), "{early:?}");
+    gate.opens();
+    assert_eq!(keeping.await.unwrap().at, "/kept/double");
+}
