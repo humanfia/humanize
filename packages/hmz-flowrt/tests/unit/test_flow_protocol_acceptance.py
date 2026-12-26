@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -12,15 +11,24 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 
+import hmz.flows
+from tests.support.core.doubles_callback import (
+    Ask,
+    Daemon,
+    Failed,
+    Refused,
+    Worker,
+    contract,
+    package,
+    started,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FLOW_PROTOCOL = REPO_ROOT / "protocol" / "flow"
 
 
 def test_req_flow_001_002_012_inv_flow_001_002_manifest_and_namespace() -> None:
     """REQ-FLOW-001, REQ-FLOW-002, REQ-FLOW-012, INV-FLOW-001, INV-FLOW-002."""
-    import hmz
-    import hmz.flows
-
     assert getattr(hmz, "__file__", None) is None
     assert not hasattr(hmz, "__all__")
     assert hasattr(hmz.flows, "flow")
@@ -55,115 +63,144 @@ def _takes(kind: str, manifest: dict[str, Any]) -> bool:
     return validator.is_valid(manifest)
 
 
-def test_req_flow_003_to_011_inv_flow_003_004_005_machine_and_placement_pbt() -> None:
-    """Machine identity equivalence and hard placement requirements.
-
-    REQ-FLOW-003, REQ-FLOW-004, REQ-FLOW-005, REQ-FLOW-006, REQ-FLOW-007,
-    REQ-FLOW-008, REQ-FLOW-009, REQ-FLOW-010, REQ-FLOW-011,
-    INV-FLOW-003, INV-FLOW-004, INV-FLOW-005.
-    """
-    from hmz.flows.worker import (
-        MachineId,
-        check_hard_requirements,
-    )
-
-    # INV-FLOW-003 PBT (>= 100 trials): Machine (machine_id, uid) equivalence relation
-    for i in range(100):
-        mid = f"node-{i % 17}"
-        uid = 1000 + (i % 7)
-        a = MachineId(mid, uid)
-        b = MachineId(mid, uid)
-        c = MachineId(f"node-{(i + 1) % 17}", uid)
-        assert a == b
-        assert b == a
-        assert hash(a) == hash(b)
-        assert (a == c) == (mid == c.machine_id)
-
-    # INV-FLOW-005 PBT (>= 100 trials): Hard requirement soundness
-    for i in range(100):
-        req_gpus = (i % 4) + 1
-        avail_gpus = i % 5
-        ok = check_hard_requirements(
-            required={"gpu_count": req_gpus},
-            available={"gpu_count": avail_gpus},
-        )
-        assert ok == (avail_gpus >= req_gpus)
+#: What a process of Python's does to anything outside it, said as it does it.
+AUDITED = """
+import os, sys
+DID = []
+def _heard(event, args):
+    if event == "open":
+        path, mode, flags = args
+        if flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
+            DID.append([event, str(path)])
+    elif event in {"socket.connect", "socket.bind", "socket.getaddrinfo"}:
+        DID.append([event, str(args[-1])])
+    elif event in {"os.putenv", "os.unsetenv", "subprocess.Popen", "os.system", "os.exec",
+                   "os.fork", "os.posix_spawn", "os.mkdir", "os.remove", "os.rename", "os.rmdir",
+                   "os.symlink", "os.link", "os.truncate",
+                   "os.chmod", "shutil.rmtree", "tempfile.mkdtemp", "tempfile.mkstemp"}:
+        DID.append([event, str(args[0])])
+sys.addaudithook(_heard)
+"""
 
 
-def test_req_flow_013_inv_flow_006_worker_wire_protocol_and_callback_bound_pbt(
+def test_importing_and_declaring_does_nothing_outside_the_process(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-013, INV-FLOW-006: Standalone flow worker stdio RPC and 65536-byte callback cap."""
-    from hmz.flows.worker import (
-        MAX_CALLBACK_BYTES,
-        CallbackPayloadTooLargeError,
-        encode_callback,
-    )
-
-    # INV-FLOW-006 PBT (>= 100 trials): strict 65536-byte UTF-8 frame limit
-    for i in range(100):
-        size = 64500 + i * 25
-        payload = {"blob": "a" * size}
-        encoded_try = (
-            json.dumps(
-                {
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "progress.emit",
-                    "token": "t",
-                    "params": payload,
-                },
-                separators=(",", ":"),
-            )
-            + "\n"
-        ).encode("utf-8")
-        if len(encoded_try) <= MAX_CALLBACK_BYTES:
-            out = encode_callback(1, "t", "progress.emit", payload)
-            assert len(out) <= MAX_CALLBACK_BYTES
-        else:
-            with pytest.raises(CallbackPayloadTooLargeError):
-                encode_callback(1, "t", "progress.emit", payload)
-
-    # REQ-FLOW-013: invoke standalone worker process with flow.describe
-    flow_dir = tmp_path / "sample_flow"
-    flow_dir.mkdir()
-    (flow_dir / "hmz.toml").write_text(
-        'format = "1"\n'
-        'type = "flow"\n'
-        'id = "sample_flow"\n'
-        "[exec]\n"
-        'command = ["hmz-flowrt-worker", "--package", "."]\n'
-        "[entries.main]\n"
-        'description = "Sample"\n'
-    )
-    (flow_dir / "__init__.py").write_text(
-        "from hmz.flows import flow\n\n@flow\nasync def main(task, ctx):\n    return task\n"
-    )
-
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "hmz.flows.worker", "--package", str(flow_dir)],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+    """INV-FLOW-001."""
+    said = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            f"""{AUDITED}
+sys.dont_write_bytecode = True
+from hmz.flows import *
+class Coder(Agent, GoalCommandAgentMixin):
+    skills = ("review",)
+class Agents(AgentCollection):
+    coder: Coder
+class Work(LocalEnv, ShellEnvMixin, GPUEnvMixin):
+    gpu_count = 1
+@flow
+async def main(task: str, agents: Agents, work: Work) -> str: ...
+print(DID, end="")
+""",
+        ],
+        cwd=tmp_path,
+        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
+        capture_output=True,
         text=True,
-        env={**os.environ},
+        check=True,
+        timeout=60,
     )
-    try:
-        assert proc.stdin is not None
-        assert proc.stdout is not None
-        proc.stdin.write(
-            json.dumps(
-                {"jsonrpc": "2.0", "id": 1, "method": "flow.describe", "params": {}}
-            )
-            + "\n"
-        )
-        proc.stdin.flush()
-        line = proc.stdout.readline()
-        assert line, f"worker exited early: {proc.stderr.read() if proc.stderr else ''}"
-        resp = json.loads(line)
-        assert resp["id"] == 1
-        assert resp["result"]["id"] == "sample_flow"
-        assert len(resp["result"]["entries"]) >= 1
-    finally:
-        proc.kill()
-        proc.wait()
+    assert (said.stdout, said.stderr) == ("[]", "")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_worker_touches_nothing_but_the_socket_it_was_given(tmp_path: Path) -> None:
+    """REQ-FLOW-013, INV-FLOW-004: a turn whose harness runs elsewhere among what it does."""
+    at = package(
+        tmp_path / "demo",
+        f"""{AUDITED}
+class Agents(AgentCollection):
+    coder: Agent
+class Work(LocalEnv, ShellEnvMixin, FilesEnvMixin, SubdirEnvMixin): ...
+class Envs(EnvCollection):
+    work: Work
+    box: Env
+@flow(resumable=True)
+async def main(task, *, agents: Agents, envs: Envs, params: FlowParams, ctx):
+    coder, work, box = agents["coder"], envs["work"], envs["box"]
+    session = await coder.spawn()
+    await coder.run(task, session=session, env=work, harness_env=box)
+    await work.exec(["true"])
+    await work.write("a", b"x" * 100_000)
+    await work.read("a")
+    ctx.state["session"] = session
+    ctx.progress(1)
+    return [list(one) for one in DID]
+""",
+    )
+    before = {one: one.read_bytes() for one in at.rglob("*") if one.is_file()}
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        run = started(daemon, at, agents={"coder": "A1"}, envs={"box": "e0"})
+        did = run.result()["value"]
+        socket = daemon.callback.partition(":")[2]
+        assert {(event, about) for event, about in did} <= {("socket.connect", socket)}
+        asked = daemon.seen("agent.run")[0]
+        assert asked["env"] != asked["harness_env"]
+    # Nor does it leave what it imported compiled beside it, or anything in its home.
+    assert {one: one.read_bytes() for one in at.rglob("*") if one.is_file()} == before
+    assert [one.name for one in (tmp_path / "home").iterdir()] == ["log"]
+
+
+def _exceptions() -> dict[str, type[BaseException]]:
+    exported = {name: getattr(hmz.flows, name) for name in hmz.flows.__all__}
+    return {
+        name: one
+        for name, one in exported.items()
+        if isinstance(one, type) and issubclass(one, BaseException)
+    }
+
+
+def test_every_exception_of_the_flow_api_has_a_kind() -> None:
+    """INV-FLOW-008."""
+    kinds = contract()["components"]["schemas"]["ErrorKind"]["enum"]
+    assert _exceptions()
+    assert set(_exceptions()) <= set(kinds)
+    assert set(kinds) == set(contract()["x-codes"])
+
+
+def test_each_exception_goes_and_comes_as_its_own_class(tmp_path: Path) -> None:
+    """REQ-FLOW-019, INV-FLOW-008: raised by a flow, and raised to one."""
+    at = package(
+        tmp_path / "demo",
+        """
+import hmz.flows
+class Work(LocalEnv, FilesEnvMixin): ...
+@flow
+async def main(task: str, work: Work):
+    if not task.startswith("read "):
+        raise getattr(hmz.flows, task)("why")
+    said = {}
+    for name in task.split()[1:]:
+        try:
+            await work.read(name)
+        except Exception as error:
+            said[name] = [type(error).__name__, str(error)]
+    return said
+""",
+    )
+    names = sorted(_exceptions())
+
+    def refuses(ask: Ask) -> Any:
+        raise Refused(ask.params["path"], "why")
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["env.read"] = refuses
+        for name in names:
+            with pytest.raises(Failed) as failed:
+                started(daemon, at, task=name).result()
+            assert (failed.value.kind, failed.value.message) == (name, "why")
+            assert failed.value.code == contract()["x-codes"][name]
+        said = started(daemon, at, task=" ".join(["read", *names])).result()["value"]
+    assert said == {name: [name, "why"] for name in names}

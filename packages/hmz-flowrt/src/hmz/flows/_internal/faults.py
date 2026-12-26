@@ -1,0 +1,200 @@
+"""How an exception is said to the daemon, and raised again from what the daemon says."""
+
+from __future__ import annotations
+
+import asyncio
+import itertools
+import threading
+import traceback
+from typing import TYPE_CHECKING, Any
+
+import pydantic
+
+from hmz.flows import errors
+from hmz.flows.errors import (
+    BudgetExceeded,
+    EnvCommandFailed,
+    EnvCommandTimeout,
+    FlowException,
+    FlowRuntimeError,
+    ParamsError,
+)
+from hmz.flows.wire import Fault
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+__all__ = ["Held", "errors_of", "fault_of", "raised_from", "words"]
+
+#: The most characters of an error's message; a longer one goes whole in its data.
+_LONGEST = 8192
+
+#: The fields said with a class, each with the type it is of.
+_FIELDS: Mapping[type[FlowException], Mapping[str, type]] = {
+    BudgetExceeded: {"own": bool},
+    EnvCommandFailed: {"returncode": int, "stdout": str, "stderr": str},
+    EnvCommandTimeout: {"stdout": str, "stderr": str},
+}
+
+#: What the daemon refuses an argument with, as Python has it.
+_BUILTIN: Mapping[str, type[Exception]] = {
+    "ValueError": ValueError,
+    "TypeError": TypeError,
+}
+
+#: The codes the contract gives each class of `hmz.flows`, save for 409, which is the rest's.
+_CODES: Mapping[int, tuple[str, ...]] = {
+    400: (
+        "FlowRefError",
+        "FlowDefinitionError",
+        "ParamsError",
+        "StateNotSerializable",
+        "OutputSchemaError",
+    ),
+    403: ("CapabilityNotGranted", "HarnessRefused", "EnvPermissionDenied"),
+    404: ("FlowNotFound", "ModelUnavailable", "EnvFileNotFound"),
+    502: (
+        "HarnessError",
+        "HarnessNotInstalled",
+        "HarnessMissing",
+        "HarnessKilled",
+        "HarnessDropped",
+        "HarnessUnrecoverable",
+        "EnvError",
+        "EnvCommandFailed",
+        "EnvCommandTimeout",
+        "ScratchError",
+    ),
+    503: ("HarnessThrottled", "EnvUnavailable", "EnvConnectionError"),
+}
+_CODE = {name: code for code, names in _CODES.items() for name in names}
+_RAISED = -32603
+
+
+class Held:
+    """The exceptions the daemon has a token of, which a call may fail by later."""
+
+    def __init__(self) -> None:
+        self._ids = itertools.count(1)
+        self._held: dict[str, BaseException] = {}
+        self._lock = threading.Lock()
+
+    def keeps(self, error: BaseException) -> str:
+        """Holds an exception, and names it."""
+        token = str(next(self._ids))
+        with self._lock:
+            self._held[token] = error
+        return token
+
+    def gives(self, token: object) -> BaseException | None:
+        """The exception of a token, let go of."""
+        with self._lock:
+            return self._held.pop(token, None) if isinstance(token, str) else None
+
+
+def words(error: BaseException) -> str:
+    """An exception's message, or "" where a class of a flow's own fails to say one."""
+    try:
+        return str(error)
+    except BaseException:  # noqa: BLE001 -- the end of a run is said all the same
+        return ""
+
+
+def _named(error: BaseException) -> str:
+    # A spent budget is one before it is anything else, whatever a class of a flow's own adds.
+    return errors.named(error, BudgetExceeded) or errors.named(error)
+
+
+def fault_of(
+    error: BaseException, held: Held | None = None, *, traced: bool = False
+) -> Fault:
+    """What a call is refused with for having raised this.
+
+    Args:
+      error: The exception.
+      held: Where to hold it, so that the daemon can name the very object; None for one nobody will
+        ask for again.
+      traced: Whether to say where one that is none of `hmz.flows` was raised.
+    """
+    if isinstance(error, Fault):
+        return error
+    if isinstance(error, asyncio.CancelledError):
+        return Fault.cancelled()
+    said = words(error)
+    fields: dict[str, Any] = {}
+    kind = _named(error)
+    if not kind:
+        made = type(error)
+        fields["type"] = (
+            made.__qualname__
+            if made.__module__ == "builtins"
+            else f"{made.__module__}.{made.__qualname__}"
+        )
+        if traced:
+            fields["traceback"] = _traceback(error)
+    for of, names in _FIELDS.items():
+        if isinstance(error, of):
+            for name, held_as in names.items():
+                value = _field(error, name)
+                if type(value) is held_as:
+                    fields[name] = value
+    if isinstance(error, ParamsError) and isinstance(
+        error.__cause__, pydantic.ValidationError
+    ):
+        fields["errors"] = errors_of(error.__cause__)
+    if held is not None:
+        fields["raised"] = held.keeps(error)
+    code = _CODE.get(kind, 409) if kind else _RAISED
+    fault = Fault(code, kind or "Raised", said[:_LONGEST], **fields)
+    if len(said) > _LONGEST:
+        fault.data["message"] = said
+    return fault
+
+
+def _field(error: BaseException, name: str) -> object:
+    try:
+        return getattr(error, name, None)
+    except BaseException:  # noqa: BLE001 -- a property of a flow's own class
+        return None
+
+
+def _traceback(error: BaseException) -> str:
+    try:
+        return "".join(traceback.format_exception(error))
+    except BaseException:  # noqa: BLE001 -- a class of a flow's own
+        return ""
+
+
+def errors_of(refused: pydantic.ValidationError) -> list[dict[str, Any]]:
+    """Each value a model refused: the path to it, and why."""
+    return [
+        {"path": list(one["loc"]), "message": one["msg"]}
+        for one in refused.errors(
+            include_url=False, include_context=False, include_input=False
+        )
+    ]
+
+
+def raised_from(fault: Fault, held: Held) -> BaseException:
+    """The exception a flow sees for what the daemon refused a call of its with."""
+    data = fault.data
+    own = held.gives(data.get("raised"))
+    if own is not None:
+        return own
+    whole = data.get("message")
+    said = whole if isinstance(whole, str) else fault.message
+    if fault.kind == "Cancelled":
+        return asyncio.CancelledError(said)
+    builtin = _BUILTIN.get(fault.kind)
+    if builtin is not None:
+        return builtin(said)
+    made = getattr(errors, fault.kind, None) if fault.kind in errors.__all__ else None
+    if not (isinstance(made, type) and issubclass(made, FlowException)):
+        return FlowRuntimeError(said)
+    error = made(said)
+    for of, names in _FIELDS.items():
+        if isinstance(error, of):
+            for name, held_as in names.items():
+                if type(data.get(name)) is held_as:
+                    setattr(error, name, data[name])
+    return error

@@ -9,5 +9,6 @@ url = "git+https://github.com/humanfia/flows#ralph_loop"
 command = ["hmz-flowrt-worker", "--package", "."]
 
 [entries.ralph_loop]
+function = "__init__:ralph_loop"
 name = "Ralph loop"
 description = "The task again and again, a fresh session every round."
