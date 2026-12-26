@@ -7,7 +7,7 @@ use hmz_wire::harness::{TraceSession, TracesCollectParams};
 use serde_json::Value;
 
 use super::drivers::{Logs, home};
-use super::record::Ran;
+use crate::epic::Had;
 use crate::seam::Failure;
 
 /// The times a trace is of, both ends included, in epoch seconds. JSON has no infinity.
@@ -23,7 +23,7 @@ pub const ALWAYS: Window = (f64::MIN, f64::MAX);
 /// is one, and the fuller reading of it.
 pub async fn gather(
     logs: &dyn Logs,
-    ran: &Ran,
+    ran: &Had,
     kept: &[PathBuf],
     window: Window,
 ) -> Result<Vec<TraceSession>, Failure> {
@@ -79,7 +79,7 @@ fn named(
     of: &TraceSession,
     held: &[TraceSession],
     known: &HashMap<String, usize>,
-    ran: &Ran,
+    ran: &Had,
 ) -> String {
     let (mut root, mut seen) = (of, HashSet::from([of.key.as_str()]));
     while let Some(over) = root.parent.as_ref().and_then(|one| known.get(one)) {
@@ -116,20 +116,20 @@ mod tests {
     use hmz_wire::harness::{DriverInfo, TallyEntry};
     use serde_json::{Map, json};
 
-    use super::super::record::Opened;
     use super::*;
+    use crate::epic::Kept;
     use crate::session::lock;
 
     /// Logs that are files of sessions, by the harness and the home each is under.
     #[derive(Default)]
-    struct Kept {
+    struct Shelves {
         held: HashMap<PathBuf, Vec<TraceSession>>,
         blind: Vec<String>,
         asked: Mutex<Vec<(String, TracesCollectParams)>>,
     }
 
     #[async_trait]
-    impl Logs for Kept {
+    impl Logs for Shelves {
         fn harnesses(&self) -> Vec<String> {
             ["zed", "ada", "blind", "gone"].map(str::to_owned).into()
         }
@@ -174,12 +174,12 @@ mod tests {
         serde_json::from_value(said).unwrap()
     }
 
-    fn opened(agent: &str, backend: &str, ident: &str) -> Opened {
-        Opened {
+    fn opened(agent: &str, backend: &str, ident: &str) -> Kept {
+        Kept {
             agent: agent.into(),
             backend: backend.into(),
             ident: ident.into(),
-            ..Opened::default()
+            ..Kept::default()
         }
     }
 
@@ -197,9 +197,9 @@ mod tests {
         ] {
             std::fs::create_dir_all(places[place].join(cli)).unwrap();
         }
-        let mut logs = Kept {
+        let mut logs = Shelves {
             blind: vec!["blind".into()],
-            ..Kept::default()
+            ..Shelves::default()
         };
         let zed = |args, actions| session("zed:a", None, args, actions);
         logs.held.insert(
@@ -213,14 +213,14 @@ mod tests {
         );
         let fuller = zed(json!({"model": "m", "effort": "high"}), 2);
         logs.held.insert(places[1].join("zed"), vec![fuller]);
-        let ran = Ran {
+        let ran = Had {
             sessions: vec![
                 opened("reviewer", "zed", "a"),
                 opened("reviewer", "zed", "a"),
                 opened("x", "blind", "b"),
                 opened("x", "gone", "c"),
             ],
-            ..Ran::default()
+            ..Had::default()
         };
         let window = (1.0, 2.0);
         let held = gather(&logs, &ran, &places, window).await.unwrap();

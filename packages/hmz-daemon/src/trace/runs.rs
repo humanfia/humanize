@@ -13,17 +13,16 @@ use time::macros::format_description;
 
 use super::collector::{ALWAYS, Window, gather};
 use super::drivers::Drivers;
-use super::record::{self, Ran};
+use super::record;
 use super::timeline::Timeline;
 use super::{chrome, profile, timeline, when};
 use crate::api::{DaemonApp, Part};
+use crate::epic::{self, Had, TRACES, strerror};
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::session::lock;
 
-/// Where a trace of an epic that is kept goes, in its directory.
-const TRACES: &str = "traces";
 /// How many epics' transcripts are kept read, and how many timelines laid out.
 const KEPT: usize = 4;
 
@@ -45,13 +44,13 @@ impl<T> Last<T> {
         }
     }
 
-    fn last(&self, of: &Ran) -> Option<Arc<T>> {
+    fn last(&self, of: &Had) -> Option<Arc<T>> {
         let found = self.0.iter().find(|one| one.0 == of.at);
         found.map(|one| one.2.clone())
     }
 
     /// What was read of an epic whose records are as they were.
-    fn of(&self, of: &Ran, stamp: Option<&Vec<i64>>) -> Option<Arc<T>> {
+    fn of(&self, of: &Had, stamp: Option<&Vec<i64>>) -> Option<Arc<T>> {
         let found = self.0.iter().find(|one| one.0 == of.at);
         let found = found.filter(|one| stamp.is_some() && one.1.as_ref() == stamp);
         found.map(|one| one.2.clone())
@@ -99,17 +98,14 @@ async fn apart<T: Send + 'static>(
 
 impl Runs {
     /// An epic by its name, of whichever workspace it ran in.
-    pub async fn named(&self, name: &str) -> Result<Ran, RpcError> {
-        let (epics, of) = (self.places.epics_dir(), name.to_owned());
-        let found = apart(move || match record::find(&epics, &of)? {
-            Some(at) => record::read(&at),
-            None => Ok(None),
-        });
+    pub async fn named(&self, name: &str) -> Result<Had, RpcError> {
+        let (places, of) = (self.places.clone(), name.to_owned());
+        let found = apart(move || record::find(&places, &of));
         match found.await? {
             Ok(Some(ran)) => Ok(ran),
             Ok(None) => Err(RpcError::not_found(format!("There is no epic {name}."))),
             Err(why) => {
-                let why = record::reason(&why);
+                let why = strerror(&why);
                 let why = format!("The record of epic {name} cannot be read: {why}.");
                 Err(RpcError::with_data(503, why, json!({"unreadable": true})))
             }
@@ -117,8 +113,8 @@ impl Runs {
     }
 
     /// An epic's trace, of the times asked for.
-    async fn gathered(&self, ran: &Ran, window: Window) -> Result<Value, RpcError> {
-        let kept = ran.kept(&self.places.data);
+    async fn gathered(&self, ran: &Had, window: Window) -> Result<Value, RpcError> {
+        let kept = record::kept(ran, &self.places.data);
         let sessions = gather(&self.drivers.reading(), ran, &kept, window).await;
         let sessions = sessions.map_err(|why| unread(&why))?;
         let ran = ran.clone();
@@ -128,7 +124,7 @@ impl Runs {
             programs.retain(|one| one.ended >= since && one.began <= until);
             let mut samples = profile::samples(&ran.at);
             samples.retain(|one| one.t + one.dt >= since && one.t <= until);
-            let names = ran.opened().into_iter().flat_map(|one| one.1);
+            let names = record::opened(&ran).into_iter().flat_map(|one| one.1);
             let names: Vec<String> = names.collect();
             chrome::build(&sessions, &names, &programs, &samples)
         })
@@ -136,7 +132,7 @@ impl Runs {
     }
 
     /// What each session of an epic said and did.
-    pub async fn transcripts(&self, ran: &Ran) -> Result<Arc<Value>, RpcError> {
+    pub async fn transcripts(&self, ran: &Had) -> Result<Arc<Value>, RpcError> {
         let stamp = record::stamp(&ran.at);
         if let Some(held) = lock(&self.transcripts).of(ran, stamp.as_ref()) {
             return Ok(held);
@@ -152,7 +148,7 @@ impl Runs {
     /// An epic's trace of some times, in the words of whoever asks, and where it is to be kept.
     pub async fn traced(
         &self,
-        ran: &Ran,
+        ran: &Had,
         (start, end): (&str, &str),
         keep: bool,
     ) -> Result<Traced, RpcError> {
@@ -201,19 +197,19 @@ impl Runs {
     /// An epic's timeline, laid out again for one that goes on.
     ///
     /// The last laid out is kept either way: it is what a span's id is an id in.
-    pub async fn timeline(&self, ran: &Ran) -> Result<Arc<Timeline>, RpcError> {
+    pub async fn timeline(&self, ran: &Had) -> Result<Arc<Timeline>, RpcError> {
         let stamp = record::stamp(&ran.at);
         if !ran.ended.is_empty()
             && let Some(held) = lock(&self.timelines).of(ran, stamp.as_ref())
         {
             return Ok(held);
         }
-        let kept = ran.kept(&self.places.data);
+        let kept = record::kept(ran, &self.places.data);
         let sessions = gather(&self.drivers.reading(), ran, &kept, ALWAYS).await;
         let sessions = sessions.map_err(|why| unread(&why))?;
         let of = ran.clone();
         let laid = apart(move || {
-            let calls = record::tree(&of.at);
+            let calls = epic::tree(&of.at);
             let (programs, samples) = (profile::programs(&of.at), profile::samples(&of.at));
             timeline::build(&sessions, &of, &calls, &programs, &samples)
         });
@@ -224,7 +220,7 @@ impl Runs {
 
     /// One span of the timeline of an epic last laid out, or of one laid out now, where that is
     /// the one it was seen in.
-    pub async fn span(&self, ran: &Ran, id: &str, layout: &str) -> Result<Value, RpcError> {
+    pub async fn span(&self, ran: &Had, id: &str, layout: &str) -> Result<Value, RpcError> {
         let held = lock(&self.timelines).last(ran);
         let laid = match held {
             Some(laid) => laid,

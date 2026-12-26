@@ -15,8 +15,8 @@ use super::chrome::span;
 use super::digest::blake2b;
 use super::packing::stacked;
 use super::profile::Program;
-use super::record::{Called, Ran};
 use super::text::{micros, stamp};
+use crate::epic::{Called, Had};
 use parts::{FIELDS, Kind, Process, Slice, flow, program, python, session};
 
 mod parts;
@@ -112,7 +112,7 @@ impl Strings {
 /// Lays an epic out: its sessions, the flows it called, its programs and where its flow was.
 pub fn build(
     sessions: &[TraceSession],
-    ran: &Ran,
+    ran: &Had,
     calls: &[Called],
     programs: &[Program],
     sampled: &[Sample],
@@ -252,7 +252,7 @@ fn outer(cat: &str) -> u8 {
     }
 }
 
-fn laid_out(held: Vec<Process>, ran: &Ran, origin: f64, last: f64) -> Timeline {
+fn laid_out(held: Vec<Process>, ran: &Had, origin: f64, last: f64) -> Timeline {
     let owned: Vec<String> = held.iter().map(|one| one.key.clone()).collect();
     let mut owner: HashMap<&str, usize> = HashMap::new();
     let mut pids: HashMap<i64, Vec<(f64, usize)>> = HashMap::new();

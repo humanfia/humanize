@@ -9,9 +9,9 @@ use hmz_wire::pyjson::{Style, dumps};
 use serde_json::{Value, json};
 
 use super::profile::{Program, Thread};
-use super::record::{Called, Opened, Ran};
 use super::{chrome, record, runs, timeline};
-use crate::epic::Agent;
+use crate::epic::{Agent, Called, Had, Kept, tree};
+use crate::places::Places;
 
 fn text(of: &Value, name: &str) -> String {
     of[name].as_str().unwrap().to_owned()
@@ -67,8 +67,8 @@ fn called(said: &Value) -> Called {
     }
 }
 
-fn epic(said: &Value) -> Ran {
-    Ran {
+fn epic(said: &Value) -> Had {
+    Had {
         at: PathBuf::from("/epics").join(text(said, "name")),
         flow: text(said, "flow"),
         task: text(said, "task"),
@@ -80,12 +80,13 @@ fn epic(said: &Value) -> Ran {
             name: text(one, "name"),
             ..Agent::default()
         }),
-        sessions: each(&said["sessions"], |one| Opened {
+        sessions: each(&said["sessions"], |one| Kept {
             ident: text(one, "ident"),
             agent: text(one, "agent"),
             record: text(one, "record"),
-            ..Opened::default()
+            ..Kept::default()
         }),
+        ..Had::default()
     }
 }
 
@@ -104,7 +105,8 @@ fn cases(name: &str) -> Vec<Value> {
 fn records_are_read_as_python_read_them() {
     let made = tempfile::tempdir().unwrap();
     let root = made.path().to_str().unwrap();
-    let data = made.path().join("data/hmz");
+    let places = Places::under(made.path());
+    let data = places.data.clone();
     for (number, case) in cases("records.jsonl").iter().enumerate() {
         let epic = data.join(format!("epics/w/e{number}"));
         std::fs::create_dir_all(&epic).unwrap();
@@ -115,14 +117,14 @@ fn records_are_read_as_python_read_them() {
                 .replace("\"/data/", &format!("\"{root}/data/"));
             std::fs::write(epic.join(name), text).unwrap();
         }
-        let ran = match record::read(&epic) {
+        let ran = match record::read(&places, &epic) {
             Ok(Some(ran)) => ran,
             Ok(None) => {
                 assert_eq!(case["none"], true, "case {number}");
                 continue;
             }
             Err(why) => {
-                assert_eq!(case["unread"], record::reason(&why), "case {number}");
+                assert_eq!(case["unread"], why.to_string(), "case {number}");
                 continue;
             }
         };
@@ -130,7 +132,7 @@ fn records_are_read_as_python_read_them() {
             let one = one.to_str().unwrap().replace(epic.to_str().unwrap(), "");
             one.replace(root, "")
         };
-        let mut kept: Vec<String> = ran.kept(&data).into_iter().map(place).collect();
+        let mut kept: Vec<String> = record::kept(&ran, &data).into_iter().map(place).collect();
         kept.sort();
         let agents: Vec<_> = ran
             .agents
@@ -145,14 +147,14 @@ fn records_are_read_as_python_read_them() {
         let read = json!({
             "files": case["files"], "flow": ran.flow, "task": ran.task, "began": ran.began,
             "ended": ran.ended, "how": ran.how, "agents": agents, "sessions": sessions,
-            "opened": ran.opened(), "tree": tree(&epic),
+            "opened": record::opened(&ran), "tree": called_by(&epic),
             "kept": kept,
         });
         assert_eq!(read, *case, "case {number}");
     }
 }
 
-fn tree(epic: &std::path::Path) -> Vec<Value> {
+fn called_by(epic: &std::path::Path) -> Vec<Value> {
     fn said(one: &Called) -> Value {
         json!({
             "flow": one.flow, "task": one.task, "record": one.record, "began": one.began,
@@ -160,7 +162,7 @@ fn tree(epic: &std::path::Path) -> Vec<Value> {
             "calls": one.calls.iter().map(said).collect::<Vec<_>>(),
         })
     }
-    record::tree(epic).iter().map(said).collect()
+    tree(epic).iter().map(said).collect()
 }
 
 /// REQ-DAEMON-038: byte for byte.
@@ -232,7 +234,7 @@ fn fifty_thousand_spans_are_laid_out_compactly() {
             }))
         })
         .collect();
-    let laid = timeline::build(&sessions, &Ran::default(), &[], &[], &[]);
+    let laid = timeline::build(&sessions, &Had::default(), &[], &[], &[]);
     assert_eq!(laid.document["summary"]["spans"], 50_100);
     assert!(dumps(&laid.document, COMPACT).len() < 5_000_000);
     for track in laid.document["tracks"].as_array().unwrap() {

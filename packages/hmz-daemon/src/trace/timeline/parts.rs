@@ -6,9 +6,9 @@ use serde_json::{Map, Value, json};
 
 use super::super::chrome::{agent, span};
 use super::super::profile::{Program, frames};
-use super::super::record::{Called, Opened, Ran};
 use super::super::text::{summarize, thousandths};
 use super::super::when::moment;
+use crate::epic::{Called, Had, Kept};
 
 /// The members a process says of itself as text, each by its place in the table of strings.
 pub(super) const FIELDS: [&str; 6] = ["agent", "role", "backend", "model", "label", "record"];
@@ -53,12 +53,12 @@ fn map(value: Value) -> Map<String, Value> {
     }
 }
 
-pub(super) fn flow_key(ran: &Ran) -> String {
+pub(super) fn flow_key(ran: &Had) -> String {
     format!("epic:{}", ran.name())
 }
 
 /// The epic and every flow it called, as one process: each call inside its caller.
-pub(super) fn flow<'a>(ran: &'a Ran, calls: &'a [Called]) -> Process<'a> {
+pub(super) fn flow<'a>(ran: &'a Had, calls: &'a [Called]) -> Process<'a> {
     // A chat is of no flow, and is named as what it is.
     let named = if ran.flow.is_empty() {
         "chat"
@@ -98,7 +98,7 @@ pub(super) fn flow<'a>(ran: &'a Ran, calls: &'a [Called]) -> Process<'a> {
 }
 
 /// Where the flow was, as one process under the epic: a slice per frame it was in.
-pub(super) fn python<'a>(ran: &Ran, sampled: &[Sample]) -> Process<'a> {
+pub(super) fn python<'a>(ran: &Had, sampled: &[Sample]) -> Process<'a> {
     let frames = frames(sampled).into_iter().map(|one| Slice {
         start: one.began,
         end: one.ended,
@@ -122,7 +122,7 @@ pub(super) fn python<'a>(ran: &Ran, sampled: &[Sample]) -> Process<'a> {
 }
 
 /// One session as a process: a banner over everything it did, and each thing inside it.
-pub(super) fn session<'a>(one: &'a TraceSession, ran: &'a Ran) -> Process<'a> {
+pub(super) fn session<'a>(one: &'a TraceSession, ran: &'a Had) -> Process<'a> {
     let (start, end) = span(one);
     let name = summarize(&format!("{} · {}", one.label, one.title), 120);
     let mut args = one.args.clone().unwrap_or_default();
@@ -186,7 +186,7 @@ pub(super) fn session<'a>(one: &'a TraceSession, ran: &'a Ran) -> Process<'a> {
 
 /// What role the agent of a session filled. An epic written before an agent had a name of its
 /// own wrote its role down as its name.
-pub(super) fn role(ran: &Ran, of: &Opened) -> String {
+pub(super) fn role(ran: &Had, of: &Kept) -> String {
     let named = |one: &&crate::epic::Agent| {
         let name = if one.name.is_empty() {
             &one.role
