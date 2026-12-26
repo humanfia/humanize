@@ -6,20 +6,8 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use crate::epic::{self, Had, SESSIONS, looked_up, records, where_kept};
+use crate::epic::{self, Had, SESSIONS, records, where_kept};
 use crate::places::Places;
-
-/// An epic of a plain name, of whichever workspace it ran in. None for none, and an error for one
-/// whose record cannot be read, or that may be there and cannot be told of.
-pub fn find(places: &Places, name: &str) -> io::Result<Option<Had>> {
-    if name.is_empty() || name.starts_with('.') || name.contains(['/', '\0']) {
-        return Ok(None);
-    }
-    match looked_up(places, name, false)? {
-        Some(at) => read(places, &at),
-        None => Ok(None),
-    }
-}
 
 /// The epic of a directory. One an earlier release wrote for a chat is none.
 pub fn read(places: &Places, at: &Path) -> io::Result<Option<Had>> {
