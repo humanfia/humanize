@@ -156,7 +156,7 @@ impl Wanted {
                 (at, commit) = self.got(&to.source, &at)?;
                 let said = read(&at).and_then(|said| said.followed(&to.of, &to.url));
                 match said.map_err(|why| format!("{shown}: {why}"))? {
-                    Manifest::Package(one) => one,
+                    Manifest::Package(one) => *one,
                     _ => return Err(format!("{shown} holds no {}", self.what())),
                 }
             }
@@ -188,7 +188,7 @@ impl Wanted {
     fn driver(&self, at: &Path, shown: &str) -> Result<PluginManifest, String> {
         let none = |why: String| format!("{shown} holds no {}: {why}", self.what());
         match read(at).map_err(none)? {
-            Manifest::Package(one) if one.kind == self.kind.as_str() => Ok(one),
+            Manifest::Package(one) if one.kind == self.kind.as_str() => Ok(*one),
             Manifest::Ref(one) => Err(none(format!("its hmz.toml is a ref to a {}", one.of))),
             one => Err(none(format!("its hmz.toml is a {}", one.kind()))),
         }

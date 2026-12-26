@@ -78,7 +78,7 @@ fn an_installed_flow_holds_the_skills_it_names() {
     skill(&theirs.join("inner"), "own");
     let text = format!("class A:\n    _skills = ('{url}', 'own')\n");
     fs::write(theirs.join("inner/roles.py"), text).unwrap();
-    assert_eq!(named(&theirs.join("inner")), [url.clone()]);
+    assert_eq!(named(&theirs.join("inner")), std::slice::from_ref(&url));
     let done = held.catalog.install("@theirs/inner", "").unwrap();
     assert_eq!(done.skills[&url], ["x"]);
     let at = held.catalog.kept("theirs").join("installed/inner");

@@ -186,7 +186,7 @@ pub struct EntryPoint {
 pub fn load_manifest(dir: &Path, kind: Kind) -> Result<PluginManifest, RpcError> {
     let bad = |why| RpcError::bad_request(format!("{}: {why}", dir.display()));
     match manifest::read(dir).map_err(bad)? {
-        Manifest::Package(one) if one.kind == kind.as_str() => Ok(one),
+        Manifest::Package(one) if one.kind == kind.as_str() => Ok(*one),
         said => Err(bad(format!(
             "type is {}, not {}",
             said.kind(),

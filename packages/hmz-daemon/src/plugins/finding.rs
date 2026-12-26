@@ -122,6 +122,7 @@ pub fn drivers(places: &Places, kind: Kind) -> Found {
             let Manifest::Package(manifest) = entry.manifest else {
                 continue;
             };
+            let manifest = *manifest;
             let names: Vec<String> = manifest.names().into_iter().map(str::to_owned).collect();
             let version = python.as_ref().map(|one| one.version.as_str());
             let usable = already(&taken, &names, kind)

@@ -42,8 +42,8 @@ pub fn blake2b(said: &[u8], size: usize) -> String {
 
 fn compress(held: &mut [u64; 8], block: &[u8; 128], counted: u128, last: bool) {
     let mut words = [0u64; 16];
-    for (word, bytes) in words.iter_mut().zip(block.chunks_exact(8)) {
-        *word = u64::from_le_bytes(bytes.try_into().expect("eight bytes"));
+    for (word, bytes) in words.iter_mut().zip(block.as_chunks().0) {
+        *word = u64::from_le_bytes(*bytes);
     }
     let mut state = [0u64; 16];
     state[..8].copy_from_slice(held);

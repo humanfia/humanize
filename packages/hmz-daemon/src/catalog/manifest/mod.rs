@@ -40,7 +40,7 @@ pub const ORDERLESS: i64 = 1000;
 #[derive(Debug, Clone)]
 pub enum Manifest {
     /// A flow or a driver.
-    Package(PluginManifest),
+    Package(Box<PluginManifest>),
     Flowverse(Flowverse),
     Ref(Ref),
 }
@@ -128,10 +128,11 @@ pub fn loads(text: &str) -> Result<Manifest, String> {
             return Err(format!("{FILE} says type = {said}; it is one of {types}"));
         }
     };
+    let boxed = |one| Manifest::Package(Box::new(one));
     let held = match kind.as_str() {
-        "flow" => package(&table, Kind::Flow).map(Manifest::Package),
-        "env-driver" => package(&table, Kind::Env).map(Manifest::Package),
-        "harness-driver" => package(&table, Kind::Harness).map(Manifest::Package),
+        "flow" => package(&table, Kind::Flow).map(boxed),
+        "env-driver" => package(&table, Kind::Env).map(boxed),
+        "harness-driver" => package(&table, Kind::Harness).map(boxed),
         "flowverse" => flowverse(&table).map(Manifest::Flowverse),
         _ => reference(&table).map(Manifest::Ref),
     };

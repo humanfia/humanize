@@ -106,7 +106,7 @@ impl Catalog {
         for one in found {
             let (driver, listed) = match one.manifest {
                 Manifest::Package(held) => {
-                    let mut listed = holds(held, verse, &commit);
+                    let mut listed = holds(*held, verse, &commit);
                     listed.path = relative(&one.at, &root);
                     listed.at = one.at;
                     (listed.kind == DRIVER, listed)

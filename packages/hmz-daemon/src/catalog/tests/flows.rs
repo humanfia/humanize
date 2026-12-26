@@ -231,7 +231,7 @@ fn a_flow_held_is_installed_with_its_record() {
     let at = held.catalog.kept("theirs").join("installed/inner");
     assert!(at.join(manifest::FILE).is_file() && !at.join("__pycache__").exists());
     assert_eq!(recorded(&at), Some(done.clone()));
-    assert_eq!(held.catalog.installed(), [done.clone()]);
+    assert_eq!(held.catalog.installed(), std::slice::from_ref(&done));
     let verse = held.catalog.flowverse("theirs").unwrap();
     assert_eq!(held.catalog.within(&verse, "inner"), Some(at.clone()));
     assert_eq!(held.catalog.offers(&verse)[0].name, "@theirs/inner");
@@ -336,7 +336,7 @@ fn a_flow_is_not_switched_to_another_source() {
         held.catalog.install("@theirs/x", "v1.0.0"),
         "lists a different source",
     );
-    assert_eq!(held.catalog.installed(), [old.clone()]);
+    assert_eq!(held.catalog.installed(), std::slice::from_ref(&old));
     // A record of no source that can be told, as one from a relative path, is said to be that.
     let at = held.catalog.kept("theirs").join("installed/x");
     let odd = Installed {

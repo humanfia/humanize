@@ -51,7 +51,7 @@ impl Catalog {
                     }
                     None => {
                         ids.insert(flow.id.clone(), one.at.clone());
-                        held.flows.push((one.at, flow));
+                        held.flows.push((one.at, *flow));
                     }
                 },
                 Manifest::Ref(to) if to.of == "flowverse" => held.refs.push((one.at, to)),
