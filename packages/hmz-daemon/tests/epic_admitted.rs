@@ -22,14 +22,10 @@ const NOTICED: &str = "state/hmz/notices.last";
 /// Where a start is held as something ends.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
-    /// The daemon asks the flow what it declares, its runner having done so already.
-    Checked,
-    /// The daemon asks the driver what it is.
+    /// The runner asks the flow what it declares.
+    Asked,
+    /// The runner asks the driver what it is.
     Driven,
-    /// The runner asks the flow, the daemon having checked the start.
-    Admitted,
-    /// The runner asks the driver.
-    Readied,
     /// The epic is in place, and its environment is brought up.
     Brought,
     /// Its flow runs, and opens a session.
@@ -45,14 +41,7 @@ enum Ends {
     Client,
 }
 
-const STEPS: [Step; 6] = [
-    Step::Checked,
-    Step::Driven,
-    Step::Admitted,
-    Step::Readied,
-    Step::Brought,
-    Step::Opened,
-];
+const STEPS: [Step; 4] = [Step::Asked, Step::Driven, Step::Brought, Step::Opened];
 
 /// A home whose flow, harness driver and env driver each hold where a step has them held.
 struct Home {
@@ -123,10 +112,8 @@ impl Home {
     fn holding(&self, step: Step) -> PathBuf {
         let held = self.env.tmp.path().join("held");
         match step {
-            Step::Checked => held.join("daemon-worker"),
-            Step::Driven => held.join("daemon-driver"),
-            Step::Admitted => held.join("runner-worker"),
-            Step::Readied => held.join("runner-driver"),
+            Step::Asked => held.join("runner-worker"),
+            Step::Driven => held.join("runner-driver"),
             Step::Brought => self.env.data.join("hmz/envdrivers/double/unopened"),
             Step::Opened => self.env.data.join("hmz/harnessdrivers/double/held"),
         }
@@ -148,10 +135,8 @@ impl Home {
         };
         let what = format!("{step:?} is not reached");
         match step {
-            Step::Checked => _ = within(&what, || self.noted("daemon-worker")),
-            Step::Driven => _ = within(&what, || self.noted("daemon-driver")),
-            Step::Admitted => _ = within(&what, || self.noted("runner-worker")),
-            Step::Readied => _ = within(&what, || self.noted("runner-driver")),
+            Step::Asked => _ = within(&what, || self.noted("runner-worker")),
+            Step::Driven => _ = within(&what, || self.noted("runner-driver")),
             Step::Brought => within(&what, || asked("envdrivers/double", "env.open")),
             Step::Opened => within(&what, || asked("harnessdrivers/double", "session.open")),
         }
@@ -201,6 +186,9 @@ impl Home {
             let ours = ["held", "pids", "__pycache__", "heard.jsonl", "workers"];
             let named = |part: &str| {
                 let is_epic = part.len() > 20 && part.contains("Z-") && part.contains('T');
+                if part.starts_with("conversation-") {
+                    return "<conversation>".to_owned();
+                }
                 match (is_epic, part.starts_with('.')) {
                     (true, true) => ".<epic>".to_owned(),
                     (true, false) => "<epic>".to_owned(),
@@ -217,6 +205,14 @@ impl Home {
             (!ours.iter().any(|one| at.contains(one))).then_some(at)
         });
         all.collect()
+    }
+
+    /// What the logs of its epics say.
+    fn logged(&self) -> String {
+        let all = walkdir::WalkDir::new(self.env.data.join("hmz/epics")).into_iter();
+        let logs = all.flatten().filter(|one| one.file_name() == "host.log");
+        logs.map(|one| std::fs::read_to_string(one.path()).unwrap())
+            .collect()
     }
 
     /// What the directory of the epics of the workspace is called.
@@ -285,9 +281,9 @@ impl Home {
 /// What becomes of a start that something ends at a step, in the words of `runs.list` or
 /// "nowhere", and with what error it is answered, where it is with one.
 fn comes_to(step: Step, ends: Ends) -> (&'static str, Option<i64>) {
-    let is_asked = matches!(step, Step::Checked | Step::Driven);
+    let is_asked = matches!(step, Step::Asked | Step::Driven);
     match ends {
-        // The subscription it was asked on went with the daemon, not what its host does by then.
+        // The subscription it was asked on went with the daemon, not what was admitted by then.
         Ends::Daemon if is_asked => ("nowhere", Some(410)),
         Ends::Daemon => ("done", Some(410)),
         // Nobody is there to start it for, or it goes on without him.
@@ -297,7 +293,7 @@ fn comes_to(step: Step, ends: Ends) -> (&'static str, Option<i64>) {
         Ends::Runner if step == Step::Opened => ("failed", None),
         Ends::Runner if step == Step::Brought => ("nowhere", None),
         Ends::Runner => ("nowhere", Some(409)),
-        Ends::Worker if step == Step::Checked => ("nowhere", Some(409)),
+        Ends::Worker if step == Step::Asked => ("nowhere", Some(409)),
         Ends::Worker | Ends::Driver if step == Step::Opened => ("failed", None),
         // Another is started for the run itself.
         Ends::Worker | Ends::Driver => ("done", None),
@@ -317,8 +313,6 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
     client.send_raw(&call.to_string());
     home.reaches(step);
 
-    let is_asked = matches!(step, Step::Checked | Step::Driven);
-    let of = if is_asked { "daemon" } else { "runner" };
     let kills = |pid: i32| {
         let pid = nix::unistd::Pid::from_raw(pid);
         nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL).unwrap();
@@ -329,8 +323,8 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
             home.daemon = home.env.spawn_foreground();
         }
         Ends::Runner => kills(runner),
-        Ends::Worker => kills(home.noted(&format!("{of}-worker")).unwrap()),
-        Ends::Driver => kills(home.noted(&format!("{of}-driver")).unwrap()),
+        Ends::Worker => kills(home.noted("runner-worker").unwrap()),
+        Ends::Driver => kills(home.noted("runner-driver").unwrap()),
         Ends::Client => {
             let end = client.reader.get_ref();
             end.shutdown(std::net::Shutdown::Both).unwrap();
@@ -394,14 +388,14 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
     // The host takes another start, which ends as one never cut short does.
     drop(client);
     let mut left = home.goes_on(&mut other);
-    // Why it failed: what its flow raised, or that its runner died. A worker killed says nothing.
-    if came_to == "failed" && ends != Ends::Worker {
+    // Why it failed.
+    if came_to == "failed" {
         let log = "data/hmz/epics/<workspace>/<epic>/host.log";
         assert!(left.remove(log), "{left:?}");
     }
     left.remove(NOTICED);
     let more: Vec<_> = left.symmetric_difference(usual).collect();
-    assert!(more.is_empty(), "{more:?}");
+    assert!(more.is_empty(), "{more:?}\n{}", home.logged());
 }
 
 fn cuts(ends: Ends, steps: &[Step]) {
@@ -427,9 +421,7 @@ fn a_start_whose_runner_is_killed_is_nowhere_or_has_failed() {
 
 #[test]
 fn a_start_whose_flow_worker_is_killed_asks_another_until_it_runs() {
-    let steps = STEPS.into_iter().filter(|one| *one != Step::Driven);
-    // The daemon's own has answered by the time its driver is held.
-    cuts(Ends::Worker, &steps.collect::<Vec<_>>());
+    cuts(Ends::Worker, &STEPS);
 }
 
 #[test]
@@ -440,4 +432,50 @@ fn a_start_whose_harness_driver_is_killed_asks_another_until_it_is_used() {
 #[test]
 fn a_start_whose_client_leaves_is_nowhere_or_goes_on_and_its_host_after_it() {
     cuts(Ends::Client, &STEPS);
+}
+
+/// A start asked for again is the one that goes: whoever asked again may leave it, and is answered
+/// as it is where he stays, though whoever asked first has left.
+#[test]
+fn a_start_asked_for_again_is_left_by_who_asked_first() {
+    for first_leaves in [false, true] {
+        let mut home = Home::new();
+        let mut clients = [home.client(), home.client()];
+        let mut start = home.attaches(&mut clients[0], Some(ATTEMPT));
+        start["idem"] = json!("once");
+        let holding = home.holding(Step::Asked);
+        std::fs::write(&holding, "").unwrap();
+        let call =
+            json!({"jsonrpc": "2.0", "id": "start", "method": "epic.start", "params": start});
+        for client in &mut clients {
+            client.send_raw(&call.to_string());
+            home.reaches(Step::Asked);
+        }
+        let [first, again] = clients;
+        let (leaves, mut stays) = if first_leaves {
+            (first, again)
+        } else {
+            (again, first)
+        };
+        let end = leaves.reader.get_ref();
+        end.shutdown(std::net::Shutdown::Both).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        std::fs::remove_file(holding).unwrap();
+        let said = within("it is not answered", || {
+            Some(stays.read_json()).filter(|one| one["id"] == "start")
+        });
+        let mut other = home.client();
+        let named = json!({"workspace": home.env.workspace, "attempt": ATTEMPT});
+        if first_leaves {
+            assert_eq!(said["error"]["code"], 409, "{said}");
+            assert_eq!(other.does("runs.attempt", named)["state"], "absent");
+            assert_eq!(home.runs(&mut other), Vec::<Value>::new());
+        } else {
+            assert_eq!(said["result"]["run"], 1, "{said}");
+            assert_eq!(hears(&mut stays, "ended")["how"], "done");
+            assert_eq!(home.runs(&mut other).len(), 1);
+        }
+        drop((leaves, stays));
+        home.goes_on(&mut other);
+    }
 }

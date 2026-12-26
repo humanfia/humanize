@@ -19,23 +19,20 @@ if TYPE_CHECKING:
 
     from sides import Session, Side
 
-#: What the module of the flows does first: it goes no further while whoever loads it is held.
+#: What the module of the flows does first: it goes no further while it is held, whoever loads it.
 HOLDS = """
-import os
 import time
 from pathlib import Path
 
 _at = Path(__file__).parent.parent
-_host = (_at / "host").read_text() if (_at / "host").exists() else ""
-_of = "host" if _host in (str(os.getpid()), str(os.getppid())) else "daemon"
-while (_at / f"held-{_of}").exists():
-    (_at / f"asked-{_of}").touch()
+while (_at / "held").exists():
+    (_at / "asked").touch()
     time.sleep(0.02)
 """
 
 
-def ready(on: Side, held: str) -> tuple[Session, str, dict[str, Any]]:
-    """A client attached, and what a start is given that is held by `held` once it is made."""
+def ready(on: Side, held: bool) -> tuple[Session, str, dict[str, Any]]:
+    """A client attached, and what a start is given, whose flow is `held` as it is first loaded."""
     on.program("claude", standin())
     flow = flows(on)
     (on.project / "works/__init__.py").write_text(HOLDS + WORKS)
@@ -45,7 +42,7 @@ def ready(on: Side, held: str) -> tuple[Session, str, dict[str, Any]]:
         str(quietly(on, client, "hosts.list")["held"][0]["pid"])
     )
     if held:
-        (on.project / f"held-{held}").touch()
+        (on.project / "held").touch()
     given = {
         "flow": flow, "task": "hi", "agents": {"worker": AGENT}, "budget": {"cost": 5},
         "params": {"how": "returns" if held else "waits"},
@@ -53,17 +50,16 @@ def ready(on: Side, held: str) -> tuple[Session, str, dict[str, Any]]:
     return client, sub, given
 
 
-def cut(on: Side, held: str, cuts: Callable[[Side, Session], Session]) -> None:
+def cut(on: Side, held: bool, cuts: Callable[[Side, Session], Session]) -> None:
     """Has a start held, cuts it short, and tells what became of it and of the one after it."""
     client, sub, given = ready(on, held)
     asked = {"sub": sub, "idem": "once", **given}
     client.says({"jsonrpc": "2.0", "id": "x", "method": "epic.start", "params": asked})
-    at = on.project / (f"asked-{held}" if held else "going")
+    at = on.project / ("asked" if held else "going")
     until(at.exists, "nothing was held")
-    # What checked it is done by then, and the host was asked for it.
-    time.sleep(5 if held == "host" else 1)
+    time.sleep(1)
     other = cuts(on, client)
-    (on.project / f"held-{held}").unlink(missing_ok=True)
+    (on.project / "held").unlink(missing_ok=True)
     where = str(on.project)
 
     def rows() -> list[dict[str, Any]]:
@@ -107,8 +103,7 @@ def daemon(on: Side, client: Session) -> Session:
 
 def host(on: Side, client: Session) -> Session:
     os.kill(int((on.project / "host").read_text()), signal.SIGKILL)
-    for one in ("held-daemon", "held-host"):
-        (on.project / one).unlink(missing_ok=True)
+    (on.project / "held").unlink(missing_ok=True)
     said = client.hears()
     while said is not None and said.get("id") != "x":
         said = client.hears()
@@ -125,48 +120,41 @@ def leaves(on: Side, client: Session) -> Session:
 
 
 @case(drives=True)
-def daemon_as_it_checks(on: Side) -> None:
-    cut(on, "daemon", daemon)
-
-
-@case(drives=True)
-def daemon_as_the_host_loads(on: Side) -> None:
-    cut(on, "host", daemon)
+def daemon_as_its_flow_is_asked(on: Side) -> None:
+    cut(on, True, daemon)
 
 
 @case(drives=True)
 def daemon_as_it_goes(on: Side) -> None:
-    cut(on, "", daemon)
+    cut(on, False, daemon)
 
 
-@case(drives=True)
-def host_as_it_is_checked(on: Side) -> None:
-    cut(on, "daemon", host)
-
-
-@case(drives=True)
-def host_as_it_loads(on: Side) -> None:
-    cut(on, "host", host)
+@case(
+    drives=True,
+    differs={
+        "/calls/(2/found|4)/error/data": (
+            "its host was asked to start it already, which may have been done",
+            r'\{"lost": true\}',
+        )
+    },
+)
+def host_as_its_flow_is_asked(on: Side) -> None:
+    cut(on, True, host)
 
 
 @case(
     drives=True,
     differs={
         "/calls/4/error/message": (
-            "refused all the same: the host checks the start too meanwhile, and is still there",
+            "refused all the same: its host asks the flow, and is still there",
             "this frontend is not attached",
         )
     },
 )
-def client_as_it_is_checked(on: Side) -> None:
-    cut(on, "daemon", leaves)
-
-
-@case(drives=True)
-def client_as_the_host_loads(on: Side) -> None:
-    cut(on, "host", leaves)
+def client_as_its_flow_is_asked(on: Side) -> None:
+    cut(on, True, leaves)
 
 
 @case(drives=True)
 def client_as_it_goes(on: Side) -> None:
-    cut(on, "", leaves)
+    cut(on, False, leaves)

@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::bus::{Frontend, Heard, Since};
+use super::bus::{Frontend, Heard, Left, Since};
 use super::{Host, State};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::session::lock;
