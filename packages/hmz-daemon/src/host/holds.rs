@@ -22,7 +22,7 @@ pub(super) struct Holds(HashMap<String, (Option<Machine>, Instant)>);
 
 impl Holds {
     /// Until when a turn on a machine waits at most, or None where it may begin.
-    fn until(&mut self, at: &Machine) -> Option<Instant> {
+    pub fn until(&mut self, at: &Machine) -> Option<Instant> {
         let now = Instant::now();
         self.0.retain(|_, one| one.1 > now);
         let on_it = |one: &&(Option<Machine>, Instant)| one.0.as_ref().is_none_or(|on| on.is(at));
@@ -109,7 +109,7 @@ mod tests {
         let told = flow.told().await;
         let begins = async || {
             let began =
-                tokio::time::timeout(Duration::from_secs(1), told.may_begin(&as_said)).await;
+                tokio::time::timeout(Duration::from_secs(1), told.may_begin(&as_said, true)).await;
             began.is_ok()
         };
         let here = || Some(Machine::of(&placed("/work")));
@@ -143,15 +143,30 @@ mod tests {
             let mut state = lock(&held.host.state);
             state.stopping = state.current.take();
         }
-        held.started(&client).await;
+        let next = held.started(&client).await;
         assert_ne!(lock(&held.host.state).current, Some(number));
         assert_eq!(working(here(), "three")[..], *only);
         flow.says(&session, "ends", "").await;
         assert!(working(here(), "three").is_empty());
 
+        // A line for one waits as long, and is left where the turn is given up meanwhile.
+        let (its, told_next) = (next.opens("coder").await, next.told().await);
+        let its: Arc<dyn AgentSession> = its;
+        held.host.holds("line", here());
+        client
+            .asks("say", serde_json::json!({"text": "a line", "to": "coder"}))
+            .await;
+        let waits = told_next.may_begin(&its, true);
+        let waits = tokio::time::timeout(Duration::from_secs(1), waits).await;
+        assert!(waits.is_err());
+        assert_eq!(client.last("waiting")["queued"][0]["text"], "a line");
+        assert!(client.of("said").is_empty());
+        held.host.unholds("line");
+        assert_eq!(told_next.may_begin(&its, true).await, ["a line"]);
+
         held.host.holds("lost", here());
         let since = Instant::now();
-        told.may_begin(&as_said).await;
+        told.may_begin(&as_said, true).await;
         assert_eq!(since.elapsed().as_secs(), 300);
     }
 }
