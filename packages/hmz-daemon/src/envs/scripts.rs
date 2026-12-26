@@ -38,7 +38,8 @@ exec /bin/sh -l
 ///
 /// One is only ever there whole: it is made as `<place>.part.<pid>` beside its place and renamed
 /// into it where nothing is there yet. What a copy or a removal left there is swept once the
-/// process that made it is gone, and not before. The copy is a reflink where the filesystem can
+/// process that made it is gone, and not before; one that does not come to be, as on a full disk,
+/// takes what it copied with it. The copy is a reflink where the filesystem can
 /// make one: GNU `cp --reflink=auto`, then macOS's `cp -c`, then a plain copy.
 ///
 /// A repository copied with it is made to stand alone, since one that names the original's files
@@ -67,6 +68,7 @@ for stale in "$dst".part.*; do
   kill -0 "$owner" 2>/dev/null || rm -rf -- "$stale" 2>/dev/null || :
 done
 part=$dst.part.$$
+trap 'rm -rf -- "$part"' EXIT
 mkdir -p -- "$part"
 here=$(cd -- "$part" && pwd -P)
 if ! cp -a --reflink=auto -- "$src/." "$part/" 2>/dev/null; then
