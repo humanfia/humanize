@@ -46,11 +46,14 @@ impl Drivers for Own {
             "opencode" => (&["ForkInPlace"], &["cli", "mcp"]),
             "agy" => (&[], &["cli", "mcp"]),
             "litellm" => (&["Fork", "ForkInPlace"], &["mcp"]),
+            // One added by hand.
+            "mine" => (&["ForkInPlace"], &["cli", "mcp"]),
             _ => return Ok(None),
         };
         let class = |one: &&str| format!("{one}AgentMixin");
         Ok(Some(Harness {
-            id: name.to_owned(),
+            id: if name == "mine" { "acp" } else { name }.to_owned(),
+            cli: name.to_owned(),
             capabilities: capabilities.iter().map(class).collect(),
             reflective: reflective
                 .iter()
