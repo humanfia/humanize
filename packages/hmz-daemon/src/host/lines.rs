@@ -76,10 +76,12 @@ pub(super) struct Given {
 /// How a word put into a turn went.
 enum Went {
     Written,
-    /// Nothing of it went: the turn is not at its agent yet, or not again.
+    /// Nothing of it went: its agent has no turn open for it yet, or not again, or has not heard of
+    /// the turn, which is told as going before it is asked for. One that is over is so refused too,
+    /// and is no turn a line is tried in again.
     Early,
-    /// Nothing of it went, and why where the harness has nowhere to put one.
-    Unsent(Option<String>),
+    /// Nothing of it went, and why: the harness has nowhere to put one.
+    Unsent(String),
     Refused(String),
 }
 
@@ -87,9 +89,8 @@ impl From<Failure> for Went {
     fn from(why: Failure) -> Self {
         let refusal = why.fields.get("refusal").and_then(Value::as_str);
         match refusal {
-            Some("no-turn") => Self::Unsent(None),
-            Some("between-turns") => Self::Early,
-            _ if why.kind == "UnsupportedOperation" => Self::Unsent(Some(why.message)),
+            Some("no-turn" | "between-turns") => Self::Early,
+            _ if why.kind == "UnsupportedOperation" => Self::Unsent(why.message),
             _ if why.message.is_empty() => Self::Refused("the agent refused it".to_owned()),
             _ => Self::Refused(why.message),
         }
@@ -281,7 +282,7 @@ impl State {
             Went::Unsent(because) => {
                 let given = self.given.remove(at);
                 self.gives_back(given.line);
-                because
+                Some(because)
             }
             Went::Refused(because) => {
                 if !ended {

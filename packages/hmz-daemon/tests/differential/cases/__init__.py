@@ -21,6 +21,16 @@ __all__ = ["Case", "Meant", "case", "every", "puts"]
 Meant = tuple[str, "str | Callable[[Any], object]"]
 
 
+#: What names the repositories its refs lead to, by addresses that may hold a sign-in, is its
+#: owner's alone (docs/reference/files.md), where Python left it to the umask.
+UNREAD: dict[str, Meant] = {
+    "/files/data/hmz/flowverses/theirs/tags.json/mode": (
+        "an address in it may hold a sign-in, which is read by nobody else",
+        "0o600",
+    )
+}
+
+
 def puts(*changes: tuple[str, str]) -> Callable[[Any], object]:
     """What a text is with each pattern in it replaced; each of them has to be there."""
 

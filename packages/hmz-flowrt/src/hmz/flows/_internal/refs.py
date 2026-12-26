@@ -52,7 +52,8 @@ def parse(ref: str) -> Ref:
     if not isinstance(ref, str) or not ref.strip():  # pyright: ignore[reportUnnecessaryIsInstance]
         raise FlowRefError(f"{ref!r} is not a flow ref")
     said = ref.strip()
-    if "#" in said or said.startswith("git+"):
+    # In a path a `#` is a letter like any other.
+    if said.startswith("git+") or ("#" in said and not said.startswith(PATH)):
         return _vcs(said)
     if said.startswith(":"):
         sub = said[1:]

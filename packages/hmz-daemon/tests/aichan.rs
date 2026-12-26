@@ -12,66 +12,9 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+use chatting::aichan::{hello, hers, link, listed, made, no};
 use chatting::{Chat, Home, eventually, refused};
 use common::RpcClient;
-
-/// A conversation made, by what `aichan.create` answered, and its host followed.
-struct Made {
-    id: i64,
-    chat: Chat,
-}
-
-fn made(home: &Home, more: Value) -> Made {
-    let mut given = json!({"scope": "daemon", "nous": "talker/m:high", "task": "hello"});
-    for (name, one) in more.as_object().unwrap() {
-        given[name] = one.clone();
-    }
-    let said = home.client().does("aichan.create", given);
-    let text = |name: &str| said[name].as_str().unwrap().to_owned();
-    let mut chat = Chat::follows(home, &text("workspace"), &text("slot"));
-    chat.between();
-    let id = said["id"].as_i64().unwrap();
-    Made { id, chat }
-}
-
-fn link(home: &Home, slot: &str) -> PathBuf {
-    let name = slot.strip_prefix("ai:").unwrap();
-    home.env.runtime().join(format!("hmz/ai-{name}.sock"))
-}
-
-fn hello(client: &mut RpcClient, kind: &str) -> Value {
-    let client_of = json!({"name": "", "kind": kind});
-    client.call(
-        "session.hello",
-        json!({"protocol": "4.16.0", "client": client_of}),
-    )
-}
-
-/// A session over her scoped link, as her tools open one.
-fn hers(home: &Home, slot: &str) -> RpcClient {
-    let mut client = RpcClient::connect(&link(home, slot));
-    assert!(hello(&mut client, "ai-chan").get("result").is_some());
-    client
-}
-
-fn listed(home: &Home) -> Vec<Value> {
-    let said = home.client().does("aichan.list", json!({}));
-    said["conversations"].as_array().unwrap().clone()
-}
-
-/// What a call of hers is refused 403 with, which the contract states once for every method.
-fn no(ai: &mut RpcClient, method: &str, params: Value) -> String {
-    let asked = json!({"jsonrpc": "2.0", "id": 0, "method": method, "params": params});
-    ai.send_raw(&asked.to_string());
-    let mut said = ai.read_json();
-    // What a host she is attached to tells comes between.
-    while said.get("method").is_some() {
-        said = ai.read_json();
-    }
-    let (code, why) = refused(&said);
-    assert_eq!(code, 403, "{method}: {why}");
-    why
-}
 
 /// REQ-DAEMON-001: a conversation is a chat on a host of its own, and none of its workspace's.
 #[test]
@@ -1018,6 +961,10 @@ fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
     (lost["id"], lost["slot"]) = (json!(9), json!("ai:0123456789ab"));
     lost["record"] = json!("20200101T000000.000000Z-abcdef");
     older.push(lost);
+    // One that never came to a chat.
+    let mut silent = older[0].clone();
+    (silent["id"], silent["slot"]) = (json!(10), json!("ai:ba9876543210"));
+    silent["record"] = json!("");
     std::fs::write(&kept, json!(older).to_string()).unwrap();
 
     // Nor is anything written down of one whose harness cannot say just then, whether or not
@@ -1045,15 +992,21 @@ fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
         std::fs::write(log, said).unwrap();
     }
 
+    older.push(silent);
+    std::fs::write(&kept, json!(older).to_string()).unwrap();
     let rows = listed(&home);
     let latest: Vec<&Value> = rows.iter().rev().map(|one| &one["latest"]).collect();
-    assert_eq!(latest, ["Her last words", "echo other", ""]);
+    assert_eq!(latest, ["Her last words", "echo other", "", ""]);
     assert!(rows.iter().all(|one| one["updated"] == one["created"]));
     let now = read();
     let latest: Vec<_> = now.iter().map(|one| one.get("latest")).collect();
     // One whose record cannot be read is read the next time.
     let words = [json!("Her last words"), json!("echo other")];
-    assert_eq!(latest, [Some(&words[0]), Some(&words[1]), None]);
+    let none = json!("");
+    assert_eq!(
+        latest,
+        [Some(&words[0]), Some(&words[1]), None, Some(&none)]
+    );
 }
 
 /// REQ-DAEMON-024: a conversation and a chat that are to be remembered in a settings file that

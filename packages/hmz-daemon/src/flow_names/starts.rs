@@ -9,11 +9,12 @@ use serde_json::{Map, Value};
 
 use super::serving::{Admission, Start};
 use crate::rpc::RpcError;
-use crate::run::admission::{Grounds, check};
+use crate::run::admission::{Grounds, check_awake};
 use crate::seam::Failure;
 use crate::seam::flow::{Both, Declares, Flows, Found};
 
-/// Holds a start to the grounds of its workspace, of the flow found and loaded already.
+/// Holds a start to the grounds of its workspace, of the flow found and loaded already, whose
+/// drivers whoever asks wakes.
 pub struct Starts {
     pub grounds: Grounds,
 }
@@ -30,7 +31,8 @@ impl Admission for Starts {
             declares: loaded,
             ..self.grounds.clone()
         };
-        Ok(check(&grounds, &start.workspace, &start.said).await?.0)
+        let said = check_awake(&grounds, &start.workspace, &start.said).await?;
+        Ok(said.0)
     }
 }
 

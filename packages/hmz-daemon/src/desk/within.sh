@@ -17,8 +17,13 @@ for at in "$@"; do
   at=$(cd -- "$at" 2>/dev/null && pwd -P || printf '%s\n' "$at")
   case $at/ in "${top%/}"/*) ;; *) echo 0; continue ;; esac
   own=$(root=$at; g rev-parse --show-toplevel 2>/dev/null) || own=$top
-  within=${own#"${top%/}/"}
+  # The outermost on the way: cleaning takes one away with all that is in it, or leaves it all be.
+  rest=${own#"${top%/}/"}/ way=
+  while [ "$own" != "$top" ] && [ -n "$rest" ]; do
+    way=$way${way:+/}${rest%%/*} rest=${rest#*/}
+    [ ! -e "$top/$way/.git" ] || break
+  done
   if [ "$own" = "$top" ]; then echo 1
-  elif in_hmz "$within" || ignores "./$within"; then echo 0
+  elif in_hmz "$way" || ignores "./$way"; then echo 0
   else echo 1; fi
 done

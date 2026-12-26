@@ -103,11 +103,11 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.drivers._internal.model.accounts import Model
-    from hmz.harnessdrivers.engine import (
-        Fence,
+    from hmz.drivers._internal.model.reflective import (
+        ReflectiveToolProtocol as ReflectiveTool,
     )
     from hmz.harnessdrivers.engine import (
-        ReflectiveToolProtocol as ReflectiveTool,
+        Fence,
     )
 
 #: What the CLI is installed as. Its installer writes two names and this is the one that can

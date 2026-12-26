@@ -2,7 +2,8 @@
 //! from it and by whatever asks whether it can be. And how any file of JSON lines is read.
 
 use std::collections::HashMap;
-use std::io::ErrorKind;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::path::Path;
 
 use hmz_wire::pyjson::quoted;
@@ -11,7 +12,7 @@ use serde_json::{Map, Value};
 use super::RESUME;
 use super::files::strerror;
 use super::json::{loads, object, short, written};
-use super::reading::recorded;
+use super::reading::record;
 use super::spend::says;
 
 /// The journal's first line, which says its format.
@@ -19,36 +20,50 @@ pub const HEADER: &[u8] = b"{\"t\":\"journal\",\"v\":1}\n";
 /// What a journal is put aside as once a run could not write all it had to into it.
 pub const LOST: &str = "resume.lost";
 
-/// One line of a file of JSON lines, and the text it is.
-type Lined<'a> = (Map<String, Value>, &'a [u8]);
+/// How a file of JSON lines was found to be.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Lined {
+    /// Whether every complete line was an object.
+    pub whole: bool,
+    /// Whether it ends in a line half written.
+    pub half: bool,
+}
 
-/// The lines of a file of JSON lines with the text of each, and whether every one was an object.
+/// Goes over the lines of a file of JSON lines, `each` given one and the text it is.
+///
+/// One at a time is held, however long the file: an allocator may keep for good all that it once
+/// gave for a record held whole, which is many times what the record takes on a disk.
 ///
 /// A last line without its newline is what a process was writing as it went, and is no line; nor
 /// is an empty one.
-fn lined(data: &[u8]) -> (Vec<Lined<'_>>, bool) {
-    let complete = match data.iter().rposition(|one| *one == b'\n') {
-        Some(end) => &data[..end],
-        None => &[],
-    };
-    let mut held = Vec::new();
+pub(super) fn lines(
+    mut from: impl BufRead,
+    mut each: impl FnMut(Map<String, Value>, &[u8]),
+) -> io::Result<Lined> {
     let mut whole = true;
-    for line in complete.split(|one| *one == b'\n') {
-        if line.is_empty() {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        from.read_until(b'\n', &mut line)?;
+        let Some(said) = line.strip_suffix(b"\n") else {
+            let half = !line.is_empty();
+            return Ok(Lined { whole, half });
+        };
+        if said.is_empty() {
             continue;
         }
-        match object(line) {
-            Some(said) => held.push((said, line)),
+        match object(said) {
+            Some(one) => each(one, said),
             None => whole = false,
         }
     }
-    (held, whole)
 }
 
 /// The lines of a file of JSON lines, and whether every complete one was an object.
 pub fn framed(data: &[u8]) -> (Vec<Map<String, Value>>, bool) {
-    let (held, whole) = lined(data);
-    (held.into_iter().map(|(said, _)| said).collect(), whole)
+    let mut held = Vec::new();
+    let lined = lines(data, |said, _| held.push(said));
+    (held, lined.is_ok_and(|one| one.whole))
 }
 
 /// What a call kept, key by key in the order it was kept, each value in the text it was written
@@ -222,41 +237,51 @@ fn string(said: &Value) -> Result<String, String> {
 }
 
 /// What a journal holds as far as it can be read: what replay cannot take is passed over.
-pub fn replayed(journal: &[u8]) -> Past {
-    let (records, _) = lined(journal);
+pub fn replayed(journal: impl BufRead) -> io::Result<Past> {
     let mut past = Past::default();
-    let begins = records.first().is_some_and(|(said, _)| headed(said, false));
-    for (said, line) in records.iter().skip(begins.into()) {
-        let _ = past.replays(said, line, false);
-    }
-    past
+    let mut begins = true;
+    lines(journal, |said, line| {
+        if !std::mem::take(&mut begins) || !headed(&said, false) {
+            let _ = past.replays(&said, line, false);
+        }
+    })?;
+    Ok(past)
 }
 
 /// A journal a run picking it up goes on from, or why it cannot: every line one replay takes, the
 /// first the header of the version this reads. One with no line at all saved nothing.
 pub fn replayable(journal: &[u8]) -> Result<Past, String> {
-    let (records, whole) = lined(journal);
-    if !whole {
-        return Err("a line is not a record".to_owned());
-    }
+    let read = replays(journal).map_err(|why| strerror(&why))?;
+    read.map(|(past, _)| past)
+}
+
+/// As [`replayable`], and whether the journal holds a line, of one read as it is replayed.
+pub(super) fn replays(journal: impl BufRead) -> io::Result<Result<(Past, bool), String>> {
     let mut past = Past::default();
-    let Some(((first, _), rest)) = records.split_first() else {
-        return Ok(past);
-    };
-    if !headed(first, true) {
-        return Err("it does not begin as a journal of version 1 does".to_owned());
-    }
-    for (at, (said, line)) in rest.iter().enumerate() {
-        past.replays(said, line, true).map_err(|why| {
+    let mut read = 0_usize;
+    let mut why_not = None;
+    let lined = lines(journal, |said, line| {
+        read += 1;
+        if why_not.is_some() {
+            return;
+        }
+        if read == 1 {
+            if !headed(&said, true) {
+                why_not = Some("it does not begin as a journal of version 1 does".to_owned());
+            }
+        } else if let Err(why) = past.replays(&said, line, true) {
             let kind = short(said.get("t").unwrap_or(&Value::Null));
             // Named by where it is and what kind it is: what a flow kept is never said.
-            format!(
+            why_not = Some(format!(
                 "record {} ({kind}) is no record replay takes ({why})",
-                at + 1
-            )
-        })?;
+                read - 1
+            ));
+        }
+    })?;
+    if !lined.whole {
+        return Ok(Err("a line is not a record".to_owned()));
     }
-    Ok(past)
+    Ok(why_not.map_or(Ok((past, read > 0)), Err))
 }
 
 /// What a resumable flow kept in one epic, key by key, as its run left it: `flow` by its
@@ -267,12 +292,16 @@ pub fn replayable(journal: &[u8]) -> Result<Past, String> {
 pub fn state(epic: &Path, flow: &str) -> Result<State, String> {
     let name = super::name_of(epic);
     let keeps = || {
-        let said = std::fs::read(super::journal(epic)).map_err(|why| strerror(&why))?;
-        let events =
-            recorded(&said).map_err(|why| format!("{name}'s record cannot be read ({why})"))?;
-        Ok(events.first().is_some_and(|one| says(one, "resumable")))
+        let said = record(&super::journal(epic)).map_err(|why| strerror(&why))?;
+        let said = said.whole();
+        let said = said.map_err(|why| format!("{name}'s record cannot be read ({why})"))?;
+        Ok(said
+            .events
+            .first()
+            .is_some_and(|one| says(one, "resumable")))
     };
-    let data = match std::fs::read(epic.join(RESUME)) {
+    let read = |journal| replays(BufReader::new(journal));
+    let read = match File::open(epic.join(RESUME)) {
         Err(why) if why.kind() == ErrorKind::NotFound => {
             let lost = format!("{name} keeps no {RESUME}, which its flow keeps");
             return keeps().and_then(|keeps: bool| {
@@ -283,11 +312,11 @@ pub fn state(epic: &Path, flow: &str) -> Result<State, String> {
                 }
             });
         }
-        data => data.map_err(|why| strerror(&why))?,
+        journal => journal.and_then(read).map_err(|why| strerror(&why))?,
     };
-    let past = replayable(&data)
-        .map_err(|why| format!("{name}'s {RESUME} cannot be read whole ({why})"))?;
-    if framed(&data).0.is_empty() && keeps()? {
+    let (past, holds) =
+        read.map_err(|why| format!("{name}'s {RESUME} cannot be read whole ({why})"))?;
+    if !holds && keeps()? {
         return Err(format!("{name}'s {RESUME} holds no line"));
     }
     Ok(kept(&past, flow))
@@ -295,8 +324,8 @@ pub fn state(epic: &Path, flow: &str) -> Result<State, String> {
 
 /// As [`state`], as far as the journal can be read.
 pub fn state_some(epic: &Path, flow: &str) -> State {
-    let data = std::fs::read(epic.join(RESUME)).unwrap_or_default();
-    kept(&replayed(&data), flow)
+    let journal = File::open(epic.join(RESUME)).map(BufReader::new);
+    kept(&journal.and_then(replayed).unwrap_or_default(), flow)
 }
 
 fn kept(past: &Past, flow: &str) -> State {

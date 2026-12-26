@@ -32,6 +32,7 @@ from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.types import Graph, Node, Nous
 from hmz.drivers._internal.model.accounts import Model
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
+from hmz.drivers._internal.steering import NotOpenError
 from hmz.harnessdrivers.builtin.codex.agent import (
     CodexAgent,
     CodexSession,
@@ -1670,6 +1671,30 @@ def test_a_word_put_in_mid_turn_steers_the_turn(
 def test_interjecting_with_no_turn_running_is_refused(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="no turn is running"):
         _agent().new(tmp_path).interject("hello")
+
+
+@pytest.mark.parametrize("asked", ["initialize", "thread/start", "turn/start"])
+def test_a_word_put_in_before_the_turn_is_open_is_the_next_one_s(
+    spawner: Spawner, server: _Server, tmp_path: Path, asked: str
+) -> None:
+    """REQ-HRNDRV-015: nothing of it is sent, and it can be put in once the turn is open."""
+    session = _agent().new(tmp_path)
+    early: list[str] = []
+    heard = spawner.heard
+    assert heard is not None
+
+    def hears(proc: Process, line: str) -> None:
+        if json.loads(line).get("method") == asked:
+            try:
+                session.interject("too early")
+            except RuntimeError as why:
+                early.append(type(why).__name__)
+        heard(proc, line)
+
+    spawner.heard = hears
+    assert session("hi") == "done"
+    assert early == [NotOpenError.__name__]
+    assert not server.called("turn/steer")
 
 
 def test_a_reconfigured_agent_picks_its_thread_up_on_a_new_server(

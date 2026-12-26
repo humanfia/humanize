@@ -42,9 +42,7 @@ impl Chat {
             opened = self.goes_anew() => Some(opened),
         };
         let mut state = lock(&self.state);
-        if turning.is_some() {
-            (state.turning, state.between) = (None, true);
-        }
+        state.turning = None;
         let stopped = std::mem::take(&mut state.interrupted);
         (opened, stopped)
     }

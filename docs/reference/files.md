@@ -20,7 +20,7 @@ Every file and directory Humanize writes: the home, the machine directory, a wor
 | Workspace directory | `<workspace>/.hmz/` | Flows of the flowverse `local`. |
 | Machine directory | `$XDG_RUNTIME_DIR/hmz/`, else `<tmp>/hmz-<uid>/` | The daemon's socket and log, caches, locks. `$XDG_RUNTIME_DIR` counts only when it names an absolute path to a directory you own. `<tmp>` is the temporary directory: the first of `$TMPDIR`, `$TEMP`, `$TMP` that exists and is writable, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is. `<uid>` is your numeric user id. |
 
-The config, data, state and cache directories are the home. A variable that is empty or not an absolute path counts as unset. Humanize normally creates each directory when it first writes a file there. It never removes these directories.
+The config, data, state and cache directories are the home. A variable that is empty or not an absolute path counts as unset. Humanize normally creates each directory when it first writes a file there; the daemon creates a missing data directory as it starts, with mode `0700`. It never removes these directories.
 
 To set up a [bubblewrap fence](../user/sandbox.md#how-exclusions-affect-directories), Humanize creates any missing config, data, state and cache directories that a broader grant would expose, unless neither Humanize nor the fenced program could create one, which it then skips. To set up a Seatbelt fence, it creates each of these directories, the earlier homes, the old caches and the desktop app's directories that is missing where the fenced program could create it. It creates them empty, with mode `0700`, and gives any missing parents it creates the same mode.
 
@@ -354,7 +354,8 @@ Aside from files created by agents and flows, Humanize writes only these entries
 | `<workspace>/.hmz/flows/**/hmz.toml` | Flows of the flowverse `local`, and refs to flowverses. Humanize writes here only when you copy a flow into the workspace. It never removes anything here. When this project directory is also an earlier Humanize home, copies go to the user flows instead. |
 | `refs/hmz/snapshots/<name>` in the repository | One snapshot of an environment: a commit by `humanize <humanize@localhost>`. The default `<name>` is `YYYYMMDDTHHMMSS.ffffffZ-<hex4>`. Never removed. |
 | `<index>.hmz-snapshot.<pid>` beside the repository's index | A temporary index while a snapshot is taken. |
-| `<index>.hmz-rewind.<pid>.*` beside the repository's index | Temporary indexes and lists of names while an environment is rewound. The index is locked by `<index>.lock` meanwhile. |
+| `<index>.hmz-rewind.<pid>.*` beside the repository's index | Temporary indexes and lists of names while an environment is rewound. A rewind that was killed leaves them, and one an hour later or more removes them. |
+| `<index>.lock` beside the repository's index | `hmz-rewind <pid>`, for the instant in which a rewind replaces the index. The next rewind removes one that a killed rewind left. |
 | `.<hex12>.hmz-tmp` beside a file | A file a flow is writing through its environment, before it is renamed into place. |
 
 Humanize never adds `.hmz/` to `.gitignore`. Snapshots exclude the `.hmz/` at the root of the working tree and the one in the workspace, and rewinds leave both untouched. A `.hmz/` in any other directory of the repository is recorded, restored and removed as other files are.

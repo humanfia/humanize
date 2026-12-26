@@ -124,6 +124,16 @@ def programs() -> dict[int, tuple[int, list[str]]]:
     return found
 
 
+def shuts(was: dict[str, Any] | None, now: dict[str, Any]) -> bool:
+    """Whether environments stand as they did, but that some open still are not available."""
+    if was is None or was == now:
+        return False
+    envs = [
+        {**one, "available": one["available"] or one["open"]} for one in now["envs"]
+    ]
+    return envs == was["envs"]
+
+
 class Elsewhere(Exception):  # noqa: N818 -- nothing failed
     """A case found that this machine has not what it needs, which it says."""
 
@@ -418,11 +428,21 @@ class Side:
         calls = [one for one in self.kept if "told" not in one]
         python = self.side == "python"
         subs: dict[str, dict[str, Any]] = {}
+        # The environments of a run that is closing them: whether either daemon looks in that
+        # moment is a matter of time, so once the run is over they are as they stood before it.
+        shut: dict[str, dict[str, Any]] = {}
         for one in self.kept:
             if "told" in one:
                 sub = subs.setdefault(one["sub"], {"records": [], "stands": {}})
                 message = one["told"]
                 over = any(told.get("type") == "ended" for told in sub["records"])
+                if message.get("type") in {"envs", "ended"}:
+                    shut.pop(one["sub"], None)
+                if message.get("type") == "envs" and shuts(
+                    sub["stands"].get("envs"), message
+                ):
+                    shut[one["sub"]] = message
+                    continue
                 if message.get("type") == "sessions" and python and over:
                     # Once a run is over, Python says a conversation of it open for as long as no
                     # garbage is collected; and before that, whether it closed is a matter of time.
@@ -450,6 +470,8 @@ class Side:
                     }  # fmt: skip
                 else:
                     sub["records"].append(message)
+        for one, message in shut.items():
+            subs[one]["stands"]["envs"] = message
         files = {
             f"{base.name}/{at.relative_to(base)}": self._read(at)
             for base in (self.config, self.data)

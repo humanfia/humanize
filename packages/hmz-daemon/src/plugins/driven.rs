@@ -135,7 +135,15 @@ impl Drivers {
         if wanted == Wanted::Driven && is_unprepared(places, one, python) {
             let (does, nothing) = (method::DRIVER_PREPARE, json!({}));
             let done = self.call::<Value>(&one.plugin, does, &nothing, PREPARING);
-            done.await.map_err(Unusable::Uninstalled)?;
+            // Of an install it says why alone; here it is what the driver is not loaded for.
+            done.await.map_err(|mut why| {
+                if why.kind == ErrorKind::HarnessUnrecoverable.as_str() {
+                    let id = one.id();
+                    let failed = &why.message;
+                    why.message = format!("the harness driver {id} cannot be loaded: {failed}");
+                }
+                Unusable::Uninstalled(why)
+            })?;
         }
         self.profiled(places, one, python).await
     }

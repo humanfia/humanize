@@ -19,8 +19,8 @@ use serde_json::{Value, json};
 use super::files::{Locked, creates, locked, strerror, synced, whole};
 use super::json::text;
 use super::lineage::{certified, first, line, outlay, plain, unlined};
-use super::reading::{Event, events, is, recorded};
-use super::replay::{LOST, framed, replayable};
+use super::reading::{Event, is, record};
+use super::replay::{LOST, replays};
 use super::spend::Spent;
 use super::{Liveness, MIGRATED, RESUME, journal, liveness, name_of, under};
 use crate::api::workspace::resolved;
@@ -88,12 +88,12 @@ pub fn checked(places: &Places, epic: &Path, asks: &Check) -> Result<Vec<u8>, Un
         "{name} cannot be resumed: no epic is kept at {}",
         epic.display()
     );
-    let data = match std::fs::read(journal(epic)) {
-        Ok(data) => data,
+    let read = match record(&journal(epic)) {
+        Ok(read) => read,
         Err(why) if why.kind() == ErrorKind::NotFound => return stands(none),
         Err(why) => return Err(unread(strerror(&why))),
     };
-    let events = recorded(&data).map_err(unread)?;
+    let events = read.whole().map_err(unread)?.events;
     let Some(began) = events.first() else {
         return stands(none);
     };
@@ -194,11 +194,12 @@ pub(super) fn saved(epic: &Path, resumable: bool) -> Result<Vec<u8>, Uncarried> 
             ));
         }
     };
-    let past = match replayable(&kept) {
-        Ok(past) => past,
+    let read = replays(&kept[..]).unwrap_or_else(|why| Err(strerror(&why)));
+    let (past, holds) = match read {
+        Ok(read) => read,
         Err(why) => return lost(format!("its saved progress cannot be read whole ({why})")),
     };
-    if resumable && framed(&kept).0.is_empty() {
+    if resumable && !holds {
         return lost(format!(
             "its saved progress cannot be read: {RESUME} holds no line"
         ));
@@ -216,7 +217,7 @@ pub(super) fn saved(epic: &Path, resumable: bool) -> Result<Vec<u8>, Uncarried> 
 /// workspace that is not here, at that very path, holding the commit it was on. "" for one that
 /// can be.
 pub fn foreign(epic: &Path) -> String {
-    elsewhere(&events(&journal(epic)))
+    record(&journal(epic)).map_or(String::new(), |read| elsewhere(&read.events))
 }
 
 fn elsewhere(events: &[Event]) -> String {

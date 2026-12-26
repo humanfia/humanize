@@ -207,7 +207,7 @@ impl Wanted {
         match source {
             Source::Git(of) => {
                 let checkout = git::pinned(&self.catalog.pins(), &of.url, of.at.as_deref())?;
-                let at = checkout.join(&of.within);
+                let at = git::inside(&checkout, &of.within);
                 if at.exists() && !is_within(&at, &checkout) {
                     let url = crate::catalog::names::plain(&of.url);
                     return Err(format!("{} climbs out of {url}", of.within));
