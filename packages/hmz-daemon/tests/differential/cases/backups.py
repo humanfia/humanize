@@ -24,8 +24,12 @@ GIT = {
     r"/calls/\d+/found/.*manifest.json/(python|machine)": "who made it, which is no Python",
     r"/files/.*/manifest\.json/text": "the same, as it is kept",
 }
+#: How an epic is told of and kept, which the cases of `epic` hold both to.
+EPIC = dict.fromkeys(
+    (r"/told/.*", r"/files/data/hmz/epics/.*"), "the epic, and not its backups"
+)
 
-#: A flow that takes a turn in a session, and then ends as it is told to.
+#: A flow that takes a turn in a session, which closes with it, and ends as it is told to.
 WORKS = """
 from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, LocalEnv, flow
 
@@ -46,7 +50,6 @@ class Params(FlowParams):
 async def works(task, *, agents, envs, params, ctx):
     session = await agents.worker.spawn()
     await agents.worker.run(task, session=session)
-    await session.close()
     if params.fails:
         raise ValueError("no such thing")
 """
@@ -133,7 +136,14 @@ def kept(on: Side) -> None:
     assert chat.at.is_dir()
 
 
-@case(drives=True)
+def backed(record: Path) -> list[list[object]]:
+    """How each backup an epic says it had went, in no order: its targets race."""
+    said = map(json.loads, record.read_text().splitlines())
+    named = ("to", "why", "ok", "error")
+    return sorted([one[n] for n in named] for one in said if one["event"] == "backed")
+
+
+@case(drives=True, differs=EPIC)
 def as_it_runs(on: Side) -> None:
     """An epic goes to each target as its policies say, whether it is done or fails."""
     on.program("claude", standin())
@@ -156,12 +166,14 @@ def as_it_runs(on: Side) -> None:
             "epic.start", sub=sub, flow="./works:works", task="hi", backup=[*named],
             agents={"worker": AGENT}, budget={"duration": 60}, params={"fails": fails},
         )  # fmt: skip
-        name = client.until(lambda one: one["type"] == "ended")["epic"]
-        (record,) = (on.data / "hmz/epics").glob(f"*/{name}/epic.jsonl")
+        client.until(lambda one: one["type"] == "ended")
+        # Named by when it began: the last is the one that ended.
+        record = max((on.data / "hmz/epics").glob("*/*/epic.jsonl"))
         until = time.monotonic() + 30
-        while (said := record.read_text()).count('"backed"') < len(named):
-            assert time.monotonic() < until, said
+        while len(went := backed(record)) < len(named):
+            assert time.monotonic() < until, went
             time.sleep(0.05)
+        on.says("backed", went)
     for name, at in held.items():
         on.says(name, git(at, "log", "--format=%s %an", "main").splitlines())
 
