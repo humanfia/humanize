@@ -16,7 +16,7 @@ async fn kind(said: impl Future<Output = Said>) -> String {
     said.await.unwrap_err().kind().to_owned()
 }
 
-fn count(log: &[String], what: &str) -> usize {
+pub fn count(log: &[String], what: &str) -> usize {
     log.iter().filter(|one| one.starts_with(what)).count()
 }
 

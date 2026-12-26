@@ -113,9 +113,10 @@ impl Flowing {
             format!("{role}={used}")
         });
         let envs = launch.envs.iter();
-        // As it was asked for: what the epics before it spent is said beside it.
-        let mut budget = admitted.budgets[0].clone();
-        budget["duration"] = json!(admitted.asked.duration.map(|one| one.most));
+        // As it was asked for: what its line spent before it is said beside it.
+        let asked = &launch.admitted.cap.budget;
+        let mut budget = launch.admitted.budgets[0].clone();
+        budget["duration"] = json!(asked.duration.map(|one| one.most));
         EpicBegins {
             flow: launch.flow.named.clone(),
             task: launch.task.clone(),
@@ -135,6 +136,7 @@ impl Flowing {
             backup: launch.backup.clone(),
             ai: admitted.ai,
             resumes: launch.resume.clone(),
+            cap: launch.admitted.cap.clone(),
         }
     }
 

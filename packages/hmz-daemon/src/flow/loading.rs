@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use hmz_wire::flow::ErrorKind;
-use hmz_wire::harness::Strictness;
 
 use super::epic::{Epic, Loaded};
 use super::failing::failure;
@@ -48,15 +47,11 @@ impl Epics {
     ) -> Result<Vec<(String, Vec<Arc<dyn AgentDriver>>)>, Failure> {
         let spec = &launch.spec;
         // Told before anything it runs is asked what it costs.
-        let strictness = launch
-            .strictly_capped
-            .then_some(if launch.admitted.accounted {
-                Strictness::Accounted
-            } else {
-                Strictness::Exact
-            });
+        let admitted = &launch.admitted;
         let driving = Driving {
-            strictness,
+            strictness: launch.strictly_capped.then_some(admitted.cap.level),
+            nous: admitted.nous.clone(),
+            prices: Some(admitted.prices.clone()),
             ..Driving::default()
         };
         let mut agents = Vec::new();

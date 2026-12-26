@@ -7,6 +7,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use super::failure::Failure;
+use super::money::Cap;
 
 /// How a record that ends says it ended.
 #[derive(Debug, Clone, PartialEq)]
@@ -98,6 +99,8 @@ pub struct EpicBegins {
     pub ai: bool,
     /// The epic this one picks up, whose journal and spending it goes on from.
     pub resumes: Option<PathBuf>,
+    /// What it may spend over the line of that one, looked at again as it is picked up.
+    pub cap: Cap,
 }
 
 /// Where records are made.
@@ -106,6 +109,7 @@ pub trait Records: Send + Sync {
     fn chat(&self, begins: ChatBegins) -> Result<Arc<dyn Record>, Failure>;
     /// Goes on in a chat's record: refused 409 where another process holds it.
     fn reopen(&self, chat: &Path, task: &str) -> Result<Arc<dyn Record>, Failure>;
-    /// Makes a new epic's record: refused where what it picks up cannot be picked up.
+    /// Makes a new epic's record: refused where what it picks up cannot be picked up, or
+    /// leaves nothing of its cost limit, and sets what is left of that.
     fn epic(&self, begins: EpicBegins) -> Result<Arc<dyn Record>, Failure>;
 }

@@ -14,6 +14,7 @@ pub mod digest;
 pub mod download;
 pub mod git;
 pub mod held;
+pub mod host;
 pub mod index;
 pub mod installing;
 pub mod manifest;

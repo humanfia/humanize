@@ -26,7 +26,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -48,7 +48,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -71,7 +71,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -94,7 +94,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -117,7 +117,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -140,7 +140,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [
@@ -189,7 +189,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ]
    },
@@ -215,7 +215,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -237,7 +237,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -260,7 +260,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -306,7 +306,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -329,7 +329,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -352,7 +352,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [
@@ -402,7 +402,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ],
     "touched": {
@@ -439,7 +439,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -461,7 +461,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -484,7 +484,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -530,7 +530,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -553,7 +553,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -576,7 +576,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [
@@ -626,7 +626,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ],
     "touched": {
@@ -742,7 +742,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -764,7 +764,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -787,7 +787,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -833,7 +833,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -856,7 +856,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -879,7 +879,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [
@@ -928,7 +928,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      },
      {
       "at": "<root>/project/.hmz/envdrivers/mine it's",
@@ -968,7 +968,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -990,7 +990,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -1013,7 +1013,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -1059,7 +1059,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -1082,7 +1082,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -1105,7 +1105,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [
@@ -1156,7 +1156,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ]
    },
@@ -1170,7 +1170,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -1192,7 +1192,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -1215,7 +1215,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -1238,7 +1238,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -1261,7 +1261,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -1284,7 +1284,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [
@@ -1335,7 +1335,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ]
    },
@@ -1349,7 +1349,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -1371,7 +1371,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -1394,7 +1394,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -1417,7 +1417,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -1440,7 +1440,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -1463,7 +1463,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [
@@ -1514,7 +1514,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ]
    },
@@ -1528,7 +1528,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -1550,7 +1550,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -1573,7 +1573,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -1596,7 +1596,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -1619,7 +1619,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -1642,7 +1642,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [
@@ -1693,7 +1693,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ]
    },
@@ -1718,7 +1718,7 @@
    "result": {
     "env_drivers": [
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
       "dependencies": [],
       "description": "A Linux container of its own per environment, on this Mac's Apple container",
       "env_mixins": [
@@ -1740,7 +1740,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
       "dependencies": [],
       "description": "A container of its own per environment, on a docker daemon.",
       "env_mixins": [
@@ -1763,7 +1763,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
       "dependencies": [],
       "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
       "env_mixins": [
@@ -1786,7 +1786,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
       "dependencies": [],
       "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
       "env_mixins": [
@@ -1809,7 +1809,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
       "dependencies": [],
       "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
       "env_mixins": [
@@ -1832,7 +1832,7 @@
       "verse": ""
      },
      {
-      "at": "<oracle>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
       "dependencies": [],
       "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
       "env_mixins": [
@@ -1883,7 +1883,7 @@
      },
      {
       "at": "<root>/data/hmz/envdrivers/later",
-      "why": "later runs on Python <3, and Humanize runs on 3.14.4"
+      "why": "later runs on Python <3, and Humanize runs on <version>"
      }
     ]
    },

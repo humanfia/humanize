@@ -198,7 +198,9 @@ fn stands_at(url: &str, of: Option<&str>) -> Result<Option<String>, String> {
     let of = of.unwrap_or("HEAD");
     // Every ref whose last parts are these is answered with, so that the one meant is looked for,
     // in the order git takes a name.
-    let said = git(&words(&["ls-remote", "--", url, of]))?;
+    // The commit of an annotated tag has a name of its own, which its tag's does not match.
+    let peeled = format!("{of}^{{}}");
+    let said = git(&words(&["ls-remote", "--", url, of, &peeled]))?;
     let lines = said.lines().filter_map(|line| line.split_once('\t'));
     let lines: BTreeMap<&str, &str> = lines.map(|(commit, name)| (name, commit)).collect();
     let mut named = ["", "refs/", "refs/tags/", "refs/heads/"]

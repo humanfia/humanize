@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::Harnesses;
 use super::answers::spelled;
+use super::seat::Seat;
 use super::spec::AUTO;
 use crate::plugins::DiscoveredPlugin;
 use crate::seam::Failure;
@@ -87,6 +88,7 @@ pub struct Who {
     pub effort: String,
     pub own: Arc<Plan>,
     pub nous: Option<Arc<dyn Nous>>,
+    /// The price list as it stood when the agent was opened.
     pub prices: Option<Arc<dyn Prices>>,
 }
 
@@ -96,6 +98,28 @@ pub(super) fn named(effort: &str) -> Option<&str> {
 }
 
 impl Who {
+    /// What its sessions are priced by: the list of its run, where it is of one.
+    pub fn prices(&self) -> Option<Arc<dyn Prices>> {
+        let own = self.how.prices.as_ref().and_then(|one| one.get());
+        own.or(self.prices.as_ref()).cloned()
+    }
+
+    /// What a turn picks the cheapest route by: the list of its run, or as it is kept now.
+    pub fn listed(&self) -> Option<Arc<dyn Prices>> {
+        if self.how.prices.is_some() {
+            return self.prices();
+        }
+        self.harnesses.means.prices.as_ref()?().ok()
+    }
+
+    /// The book a turn from `root` is walked by: the one its run read, or as it stands now.
+    pub async fn book(&self, root: &str) -> Result<Option<Arc<dyn Nous>>, Failure> {
+        match (&self.how.nous, &self.harnesses.means.nous) {
+            (None, Some(books)) => books.read(&[root.to_owned()]).await.map(Some),
+            _ => Ok(self.nous.clone()),
+        }
+    }
+
     pub fn strictness(&self) -> Strictness {
         self.how.strictness.unwrap_or(Strictness::Off)
     }
@@ -108,6 +132,17 @@ impl Who {
             && own.provider == route.provider
             && own.model == route.model
             && (rung.unwrap_or_default() == own.effort || rung.is_none() && !self.written)
+    }
+
+    /// Whether a conversation is had at this agent's own route, by it or by one it is a copy of.
+    pub fn has(&self, of: &Seat) -> bool {
+        let (model, effort) = of.runs_at();
+        let at = Route {
+            model,
+            effort,
+            ..of.plan.route()
+        };
+        Arc::ptr_eq(&of.plan, &self.own) || self.how.copies && self.owns(&at)
     }
 
     /// The route made out: this agent's own, another, or None where nothing here can take a turn
@@ -190,9 +225,9 @@ impl Who {
     }
 
     /// Every route its turns may take, its own first.
-    pub fn routes(&self) -> Result<Vec<Route>, Failure> {
+    pub async fn routes(&self) -> Result<Vec<Route>, Failure> {
         let mut routes = vec![self.own.route()];
-        if let Some(nous) = &self.nous {
+        if let Some(nous) = self.book(&self.root).await? {
             let all = nous.routes(&self.root)?;
             routes.extend(all.into_iter().filter(|one| !self.owns(one)));
         }

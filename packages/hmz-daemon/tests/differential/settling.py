@@ -6,13 +6,17 @@ to be. Nothing is dropped: a number that is a time stays a number of its type.
 
 from __future__ import annotations
 
+import functools
 import re
 import socket
+import subprocess
 from typing import TYPE_CHECKING, Any
 
 from sides import ORACLE, PYTHON, REPO
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sides import Side
 
 #: Members whose number is a time, a size of this machine, or the number of a process.
@@ -50,8 +54,26 @@ _LOOPLESS = re.compile(
 )
 
 
+@functools.cache
+def _version(python: Path) -> str:
+    """The version of an interpreter, as it says it itself."""
+    said = "import platform; print(platform.python_version())"
+    if not python.exists():
+        return ""
+    ran = subprocess.run(
+        [python, "-I", "-c", said], capture_output=True, text=True, check=True
+    )
+    return ran.stdout.strip()
+
+
 class _Settles:
-    def __init__(self, on: Side, names: list[str], attempts: list[str]) -> None:
+    def __init__(
+        self,
+        on: Side,
+        names: list[str],
+        attempts: list[str],
+        handles: list[str],
+    ) -> None:
         self._seen: dict[str, str] = {}
         self._counts: dict[str, int] = {}
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
@@ -66,11 +88,15 @@ class _Settles:
                 (str(beside / one), "<python>") for one in ("python3", "python")
             ]
             self._own.append((str(oracle), "<daemon>"))
+        # Which version that is: another on each machine.
+        runs_on = PYTHON if on.side == "rust" else ORACLE / ".venv/bin/python"
+        self._version = _version(runs_on)
         self._own.append((str(REPO), "<repo>"))
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
             *(("agent", one) for one in names),
             *(("attempt", one) for one in attempts),
+            *(("handle", one) for one in handles),
         ]
 
     def _label(self, kind: str, value: str) -> str:
@@ -82,6 +108,10 @@ class _Settles:
     def text(self, said: str) -> str:
         for own, called in self._own:
             said = said.replace(own, called)
+        if self._version:
+            said = re.sub(
+                rf"(?<![\w.]){re.escape(self._version)}(?![\w.])", "<version>", said
+            )
         said = _LOOPLESS.sub("", _FRAMES.sub(_framed, said))
         for kind, name in self._named:
             if name in said:
@@ -98,11 +128,22 @@ class _Settles:
             said,
         )
 
+    def _stands(self, key: str) -> str:
+        """Where a key stands among others: a name drawn by chance as it was first told of."""
+        for name, label in self._seen.items():
+            if label.startswith("<uuid ") and name in key:
+                key = key.replace(name, f"{int(label[6:-1]):09}")
+        return key
+
     def value(self, said: Any, key: str = "") -> Any:
         match said:
+            case dict() if key == "facts":
+                # What a machine has, which another has more or less of.
+                return {one: f"<{type(said[one]).__name__}>" for one in sorted(said)}
             case dict():
                 return {
-                    self.text(one): self.value(said[one], one) for one in sorted(said)
+                    self.text(one): self.value(said[one], one)
+                    for one in sorted(said, key=self._stands)
                 }
             case list():
                 return [self.value(one, key) for one in said]
@@ -129,16 +170,19 @@ def settled(said: dict[str, Any], on: Side) -> Any:
     """What a side did, as it is compared."""
     names: list[str] = []
     attempts: list[str] = []
+    handles: list[str] = []
     for one in said["calls"]:
         result = one.get("result")
         if isinstance(result, dict) and result.get("attempt"):
             attempts.append(result["attempt"])
+        if isinstance(result, dict) and result.get("handle"):
+            handles.append(result["handle"])
     for sub in said["told"]:
         for one in sub["records"]:
             if one.get("type") == "opened" and one["agent"] not in names:
                 names.append(one["agent"])
             if one.get("type") == "started":
                 names += [name for name in one["names"].values() if name not in names]
-    settles = _Settles(on, names, attempts)
+    settles = _Settles(on, names, attempts, handles)
     # The calls first: what is first named by an answer is numbered there.
     return {key: settles.value(said[key]) for key in ("calls", "told", "files")}

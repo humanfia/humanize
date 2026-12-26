@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use hmz_wire::flow::FlowSpec;
-use hmz_wire::harness::{Access, AgentCheckResult, Permission, Strictness};
+use hmz_wire::harness::{Access, AgentCheckResult, Permission};
 use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 use tokio::sync::{Mutex, OnceCell};
@@ -14,16 +14,15 @@ use super::budget::{self, Asked};
 use super::drivers::Machines;
 pub use super::grounds::{Books, Check, Checks, Grounds, Listings};
 use super::holding::{Reach, reach};
-use super::resuming::{Cap, left, picks};
+use super::resuming::{By, left, picks};
 use super::roles::{Agents, Binding, labelled, openable, refused};
 use super::routes::Routes;
 use super::setting::{Settings, Strict, backup};
 use super::specs::EnvSpec;
-use super::taking::By;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::seam::flow::{Admitted, Found, Launch};
-use crate::seam::money::Budget;
+use crate::seam::money::{Budget, Cap};
 use crate::seam::reach::{Nous, Prices, Route as Turn};
 
 /// The permission a role declares, as a harness is asked of it.
@@ -61,6 +60,10 @@ pub struct Admission {
     flow_env: Option<EnvSpec>,
     agents: Agents,
     envs: Vec<EnvSpec>,
+    /// Where else what was given no environment may go.
+    others: Vec<EnvSpec>,
+    /// As the flow's own model writes them.
+    params: Map<String, Value>,
     asked: Asked,
     left: Budget,
     strict: Strict,
@@ -74,6 +77,16 @@ pub struct Admission {
     /// The price list as this read it as it started, once.
     prices: Arc<OnceLock<Arc<dyn Prices>>>,
     pricing: Mutex<()>,
+}
+
+/// Every nous agents were given, as they were spelled.
+pub fn roots(agents: Option<&Value>) -> Vec<String> {
+    let given = agents.and_then(Value::as_object).into_iter().flatten();
+    let each = given.flat_map(|(_, said)| match said {
+        Value::Array(all) => all.iter().collect(),
+        one => vec![one],
+    });
+    each.filter_map(Value::as_str).map(str::to_owned).collect()
 }
 
 fn object(said: Option<&Value>) -> Map<String, Value> {
@@ -110,8 +123,9 @@ impl Admission {
         let settings = Settings::read(&grounds.places);
         let machines = Machines::of(&settings.held);
         // Read once: a nous written meanwhile is the next run's.
-        let book = grounds.books.read()?;
+        let book = grounds.books.read(&roots(said.get("agents"))).await?;
         let binding = Binding {
+            workspace,
             named: &named,
             spec: &spec,
             drivers: &*grounds.drivers,
@@ -119,11 +133,12 @@ impl Admission {
             accounts: &*grounds.accounts,
             machines: &machines,
         };
-        let flow_env = binding.flow_env(said.get("flow_env"))?;
+        let (flow_env, mut others) = binding.flow_env(said.get("flow_env"))?;
         let agents = binding.agents(&object(said.get("agents")))?;
-        let envs = binding.envs(&object(said.get("envs")))?;
+        let (envs, more) = binding.envs(&object(said.get("envs")))?;
+        others.extend(more);
         let params = object(said.get("params"));
-        grounds
+        let params = grounds
             .declares
             .params(&found, params)
             .await
@@ -140,21 +155,18 @@ impl Admission {
         };
         let strict = settings.strict(&asked)?;
         let (picked, left) = {
-            let (epics, workspace) = (grounds.places.epics_dir(), workspace.to_owned());
-            let (canonical, named) = (spec.r#ref.clone(), named.clone());
+            let (places, workspace) = (grounds.places.clone(), workspace.to_owned());
+            let flows = [spec.r#ref.clone(), named.clone()];
             let (resumable, asked) = (spec.resumable, asked.budget);
             let resume = said.get("resume").cloned();
             let picking = tokio::task::spawn_blocking(move || {
                 let by = By {
-                    epics: &epics,
+                    places: &places,
                     workspace: &workspace,
-                    flows: [&canonical, &named],
+                    flows: &flows,
                 };
                 let picked = picks(by, resumable, resume.as_ref())?;
-                let cap = Cap {
-                    budget: asked,
-                    level: strict.level,
-                };
+                let cap = Cap::new(asked, strict.level);
                 let left = picked.as_ref().map_or(Ok(asked), |one| left(&cap, one))?;
                 Ok::<_, Failure>((picked, left))
             });
@@ -199,6 +211,8 @@ impl Admission {
             flow_env,
             agents,
             envs,
+            others,
+            params,
             asked,
             left,
             strict,
@@ -402,9 +416,20 @@ impl Admission {
             let read = all.map(|(name, all)| (name.clone(), all.iter().map(one).collect()));
             read.collect::<Vec<(String, Vec<String>)>>()
         };
+        let mut others: Vec<(String, Vec<String>)> = Vec::new();
+        for one in &self.others {
+            match others.last_mut().filter(|held| held.0 == one.role) {
+                Some(held) => held.1.push(one.place()),
+                None => others.push((one.role.clone(), vec![one.place()])),
+            }
+        }
         Launch {
             workspace: self.workspace.clone(),
-            flow: self.found.clone(),
+            // As it was given: what it is found as may be another way to say it.
+            flow: Found {
+                named: self.named.clone(),
+                ..self.found.clone()
+            },
             spec: self.spec.clone(),
             task: task.to_owned(),
             attempt: attempt.to_owned(),
@@ -423,11 +448,12 @@ impl Admission {
             backup: self.backup.clone(),
             resume: self.picked.clone(),
             admitted: Admitted {
-                asked: self.asked.budget,
+                cap: Cap::new(self.asked.budget, self.strict.level),
                 budgets: [self.asked.to_json(), self.said_budget()],
-                accounted: self.strict.level == Strictness::Accounted,
+                params: self.params.clone(),
                 ai,
                 concrete: spelled(&super::specs::AgentSpec::concrete),
+                others,
                 about: object(Some(&about)),
                 nous: Some(self.book.clone()),
                 prices: self.prices.clone(),

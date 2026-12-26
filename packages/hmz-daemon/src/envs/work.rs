@@ -2,7 +2,8 @@
 //! gives it up is not waited for by it, and what is to come after it waits for it.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::pin::pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,6 +19,10 @@ use crate::session::lock;
 /// How long closing waits for what it called off, which is longer than any command is given to die.
 const OVER_WITHIN: Duration = Duration::from_secs(2 * KILLED_WITHIN.as_secs());
 
+/// How long closing waits for a machine to answer what it was already asked: a command it says it
+/// started is killed then, where otherwise it goes on until its start is answered.
+const ANSWERED_WITHIN: Duration = Duration::from_secs(2);
+
 /// Why called off work comes to nothing, as whoever still waits for it is told.
 fn gone() -> Failure {
     error("the environment was closed")
@@ -29,6 +34,8 @@ pub struct Work {
     called_off: CancellationToken,
     /// Whether it was called off by its environment, which was closed.
     closing: CancellationToken,
+    /// Whether a command of it was started that is not known to have ended.
+    runs: AtomicBool,
     over: CancellationToken,
 }
 
@@ -64,22 +71,26 @@ impl Work {
         }
     }
 
-    /// Waits for a change asked of a machine, whose answer may never come: closing the environment
-    /// closes the road to it, and waits no longer.
+    /// Waits for a change asked of a machine, whose answer may never come: once the environment is
+    /// closed, no longer than a little.
     pub async fn while_open<T>(
         &self,
         does: impl Future<Output = Result<T, Failure>>,
     ) -> Result<T, Failure> {
+        let mut does = pin!(does);
         tokio::select! {
             biased;
-            () = self.closing.cancelled() => Err(gone()),
-            done = does => done,
+            done = &mut does => return done,
+            () = self.closing.cancelled() => {}
         }
+        let late = timeout(ANSWERED_WITHIN, does).await;
+        late.unwrap_or_else(|_| Err(gone()))
     }
 
     /// Waits for a command to end. Where the work is called off it is killed, and dead once this
     /// says so, as `shown`; dropped, this leaves it running.
     pub async fn waits(&self, running: &dyn Running, shown: &str) -> Result<Arc<Ended>, Failure> {
+        self.runs.store(true, Ordering::SeqCst);
         let said = tokio::select! {
             biased;
             () = self.called_off.cancelled() => {
@@ -88,10 +99,16 @@ impl Work {
             }
             said = running.finished() => said,
         };
+        self.runs.store(false, Ordering::SeqCst);
         if self.closing.is_cancelled() {
             return Err(killed(shown));
         }
         said
+    }
+
+    /// Whether a command of it is being killed for nobody waiting for it any more.
+    fn is_dying(&self) -> bool {
+        self.is_called_off() && self.runs.load(Ordering::SeqCst)
     }
 
     /// Waits for a terminal to end, and kills it where the work is called off.
@@ -120,19 +137,34 @@ impl Works {
         Begun { work, id, within }
     }
 
+    fn held(&self) -> Vec<Arc<Work>> {
+        lock(&self.0).values().cloned().collect()
+    }
+
     /// Calls it all off, and waits until it is over.
     pub async fn close(&self) {
-        let held: Vec<Arc<Work>> = lock(&self.0).values().cloned().collect();
+        let held = self.held();
         for one in &held {
             one.closes();
         }
-        let over = async {
-            for one in &held {
-                one.over.cancelled().await;
-            }
-        };
-        let _ = timeout(OVER_WITHIN, over).await;
+        over(&held).await;
     }
+
+    /// Waits until the commands of what was given up are dead.
+    pub async fn buries(&self) {
+        let mut held = self.held();
+        held.retain(|one| one.is_dying());
+        over(&held).await;
+    }
+}
+
+async fn over(held: &[Arc<Work>]) {
+    let over = async {
+        for one in held {
+            one.over.cancelled().await;
+        }
+    };
+    let _ = timeout(OVER_WITHIN, over).await;
 }
 
 /// A piece of work, over once this is dropped.

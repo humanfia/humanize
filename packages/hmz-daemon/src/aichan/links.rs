@@ -1,0 +1,245 @@
+//! What a daemon does for the host of one of Ai-chan's conversations: listens on its scoped
+//! link, has her chat started there, and writes down what is said in it.
+
+use std::collections::HashMap;
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use serde_json::{Value, json};
+use tokio::net::UnixListener;
+use tokio_util::sync::CancellationToken;
+
+use super::reach::Reach;
+use super::store::{Conversations, Entry, ident, text};
+use super::{heard, kept};
+use crate::api::{DaemonApp, Part};
+use crate::chat::shelf::{Shelf, left};
+use crate::hosts::{Conversations as Keeps, Hosted};
+use crate::lifecycle::Log;
+use crate::places::{Places, reached};
+use crate::rpc::RpcError;
+use crate::server::{TICK, is_ours};
+use crate::session::{Carried, Sessions, lock};
+use crate::store::secrets::utc_stamp;
+
+/// How often a host is asked whether it has named its chat yet, and, once it has, what was last
+/// said in it.
+const NAMING: Duration = Duration::from_millis(200);
+const FOLLOWING: Duration = Duration::from_secs(1);
+
+/// The first question a host asks in its life, which a chat carried on with nothing said waits
+/// on as it comes up.
+const FIRST: &str = "q1";
+
+pub struct Links {
+    places: Places,
+    kept: Arc<Conversations>,
+    app: Mutex<Weak<DaemonApp>>,
+    /// The link listened on for each slot, and whose it is.
+    open: Mutex<HashMap<String, CancellationToken>>,
+    /// What each new conversation is made with, by slot, until its host takes it: it is not kept
+    /// beside the conversation.
+    pub tasks: Mutex<HashMap<String, String>>,
+}
+
+impl Part for Links {
+    fn new(app: &DaemonApp) -> Self {
+        Self {
+            places: app.places.clone(),
+            kept: kept(app),
+            app: Mutex::default(),
+            open: Mutex::default(),
+            tasks: Mutex::default(),
+        }
+    }
+}
+
+/// The socket of the scoped link of a slot.
+pub fn at(places: &Places, slot: &str) -> PathBuf {
+    let name = slot.strip_prefix("ai:").unwrap_or(slot);
+    places.machine.join(format!("ai-{name}.sock"))
+}
+
+fn missing(slot: &str) -> RpcError {
+    RpcError::not_found(format!("There is no Ai-chan conversation {slot}."))
+}
+
+impl Links {
+    /// Has the sessions of every link be of a daemon.
+    pub fn serves(&self, app: &Arc<DaemonApp>) {
+        *lock(&self.app) = Arc::downgrade(app);
+    }
+
+    /// Lets go of every slot, as this daemon goes.
+    pub fn closes(&self) {
+        let slots: Vec<String> = lock(&self.open).keys().cloned().collect();
+        for slot in slots {
+            self.went(&slot);
+        }
+    }
+
+    /// Listens on the scoped link of a conversation, where nothing does yet.
+    fn listens(&self, one: &Entry) -> anyhow::Result<()> {
+        let slot = text(one, "slot");
+        let mut open = lock(&self.open);
+        if open.contains_key(slot) {
+            return Ok(());
+        }
+        let at = at(&self.places, slot);
+        let _ = std::fs::remove_file(&at);
+        let way = reached(&at)?;
+        let listener = UnixListener::bind(&way.at)?;
+        std::fs::set_permissions(&way.at, Permissions::from_mode(0o600))?;
+        let reach = Reach::of(one);
+        let ends = CancellationToken::new();
+        open.insert(slot.to_owned(), ends.clone());
+        let app = lock(&self.app).clone();
+        tokio::spawn(async move {
+            loop {
+                let stream = tokio::select! {
+                    taken = listener.accept() => taken,
+                    () = ends.cancelled() => return,
+                };
+                let Ok((stream, _)) = stream else {
+                    tokio::time::sleep(TICK).await;
+                    continue;
+                };
+                let Some(app) = app.upgrade() else { return };
+                if !is_ours(&stream, &app.part::<Log>()) {
+                    continue;
+                }
+                let carried = Carried {
+                    reach: Some(reach.clone()),
+                    ..Carried::local()
+                };
+                // Its link may have been given up as it came in.
+                let admitted = || !ends.is_cancelled();
+                Sessions::admit(&app, stream.into_split(), carried, admitted);
+            }
+        });
+        Ok(())
+    }
+
+    /// Where the chat of a conversation is carried on from, by its name, or None to begin one.
+    fn picked(&self, one: &Entry) -> Result<Option<String>, RpcError> {
+        let record = text(one, "record");
+        if record.is_empty() {
+            return Ok(None);
+        }
+        let shelf = lock(&self.app).upgrade().map(|app| app.part::<Shelf>());
+        if shelf.is_some_and(|shelf| shelf.holds(record)) {
+            return Ok(Some(record.to_owned()));
+        }
+        if left(&self.places, record) {
+            // Not begun anew either, which would name another record and lose this one.
+            return Err(RpcError::not_found(format!(
+                "There is no chat {record}: an earlier hmz kept it as an epic, and it is moved \
+                 among the chats the next time the daemon starts."
+            )));
+        }
+        Ok(None)
+    }
+
+    /// Writes down what a host says of a conversation, for as long as it is up: the name of its
+    /// chat, and what she last answered with, each time she has.
+    fn follows(&self, hosted: &Arc<Hosted>, of: u64, mut named: bool) {
+        let (kept, hosted) = (self.kept.clone(), hosted.clone());
+        tokio::spawn(async move {
+            // The wait a host carried on comes up on is no answer of hers.
+            let came_up = named.then_some(FIRST);
+            let mut waited = String::new();
+            while !hosted.peer.is_closed() {
+                let status = hosted.status().await;
+                let mut said = Entry::new();
+                let record = ["chat", "epic"]
+                    .into_iter()
+                    .filter_map(|one| status[one].as_str());
+                let record = record.into_iter().find(|one| !one.is_empty());
+                if let (false, Some(record)) = (named, record) {
+                    said.insert("record".into(), json!(record));
+                    named = true;
+                }
+                let (wait, answered) = heard(&status);
+                if !answered.is_empty() && wait != waited && came_up != Some(&*wait) {
+                    waited = wait;
+                    said.insert("latest".into(), json!(answered));
+                    said.insert("updated".into(), json!(utc_stamp()));
+                }
+                if !said.is_empty()
+                    && let Err(why) = kept.changed(&hosted.slot, said)
+                {
+                    eprintln!("hmz-daemon: Ai-chan #{of} cannot be written down: {why:#}");
+                }
+                let again = if named { FOLLOWING } else { NAMING };
+                let _ = tokio::time::timeout(again, hosted.peer.closed()).await;
+            }
+        });
+    }
+}
+
+#[async_trait]
+impl Keeps for Links {
+    async fn before(&self, workspace: &str, slot: &str) -> Result<Vec<(String, String)>, RpcError> {
+        let one = self.kept.of(slot);
+        let one = one.filter(|one| text(one, "workspace") == workspace);
+        let one = one.ok_or_else(|| missing(slot))?;
+        let deaf = |why| RpcError::conflict(format!("Ai-chan could not start: {why:#}"));
+        self.listens(&one).map_err(deaf)?;
+        Ok(Vec::new())
+    }
+
+    async fn after(&self, hosted: &Arc<Hosted>) -> anyhow::Result<()> {
+        // One left by a daemon before this one, which dialed as it was waited for, has its
+        // conversation already.
+        if hosted.status().await["state"] == "running" {
+            return self.again(hosted).await;
+        }
+        let slot = &hosted.slot;
+        let one = self.kept.of(slot).ok_or_else(|| missing(slot))?;
+        let picked = self.picked(&one)?;
+        let task = lock(&self.tasks).get(slot).cloned();
+        let task = task.filter(|_| picked.is_none()).unwrap_or_default();
+        let key = |name: &str| one.get(name).cloned().unwrap_or(Value::Null);
+        let reach = json!({
+            "id": key("id"), "scope": key("scope"), "workspace": key("workspace"),
+            "epic": key("epic"), "preset": key("preset"),
+        });
+        let start = json!({
+            "do": "start", "by": "hmz", "agent": key("nous"), "task": task, "resume": picked,
+            "ai": reach, "scratch": self.kept.scratch(ident(&one)).to_string_lossy(),
+        });
+        let started = hosted.chat(start).await;
+        lock(&self.tasks).remove(slot);
+        started.map_err(|why| RpcError { code: 409, ..why })?;
+        self.follows(hosted, ident(&one), picked.is_some());
+        Ok(())
+    }
+
+    async fn again(&self, hosted: &Arc<Hosted>) -> anyhow::Result<()> {
+        let one = self.kept.of(&hosted.slot);
+        let one = one.ok_or_else(|| missing(&hosted.slot))?;
+        let listens = self.listens(&one);
+        self.follows(hosted, ident(&one), !text(&one, "record").is_empty());
+        listens
+    }
+
+    fn went(&self, slot: &str) {
+        let Some(listening) = lock(&self.open).remove(slot) else {
+            return;
+        };
+        listening.cancel();
+        let _ = std::fs::remove_file(at(&self.places, slot));
+        let Some(app) = lock(&self.app).upgrade() else {
+            return;
+        };
+        for one in app.sessions.listed() {
+            if one.reach.as_ref().is_some_and(|reach| reach.slot == slot) {
+                one.close();
+            }
+        }
+    }
+}

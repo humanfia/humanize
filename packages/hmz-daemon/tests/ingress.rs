@@ -4,6 +4,7 @@
 mod common;
 
 use std::io::{BufRead, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -312,7 +313,17 @@ fn req_daemon_023_a_client_that_reads_nothing_is_closed_too() {
         let call = json!({"jsonrpc": "2.0", "id": id, "method": "rpc.discover"});
         phone.send_raw(&call.to_string());
     }
-    std::thread::sleep(Duration::from_millis(300));
+    // An answer is longer than what a connection holds: one begun is one it waits in.
+    eventually("it is being answered", || {
+        let mut unread = 0;
+        // SAFETY: the descriptor is this connection's, and `unread` is there for the call.
+        let asked = unsafe {
+            let of = phone.reader.get_ref().as_raw_fd();
+            libc::ioctl(of, libc::FIONREAD, &raw mut unread)
+        };
+        assert_eq!(asked, 0);
+        unread > 0
+    });
     let began = Instant::now();
     client.does("secrets.revoke", json!({"name": "phone"}));
     assert!(began.elapsed() < Duration::from_secs(1));

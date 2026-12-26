@@ -241,7 +241,7 @@ task_pkg_daemon() {
   trap restore_musl_debug_bins RETURN
   cargo fmt --check -p hmz-wire -p hmz-daemon
   cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
-  cargo test --locked -p hmz-wire -p hmz-daemon
+  cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon
 }
 
 task_pkg_drivers() {
@@ -293,7 +293,7 @@ task_runtime_macos_rust() {
   cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
   cargo fmt --check -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
   cargo clippy --locked -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
-  cargo test --locked -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
+  cargo test --locked --no-fail-fast -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
 }
 
 task_runtime_macos_desktop() {

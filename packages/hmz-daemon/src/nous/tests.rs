@@ -295,7 +295,7 @@ fn walked(
     turn: &Value,
     clock: &FakeClock,
 ) -> Vec<Value> {
-    let mut walk = reading.carries(root, picked).unwrap();
+    let mut walk = reading.carries(root, picked, None).unwrap();
     let mut gone = turn["gone"].as_array().unwrap().iter();
     let mut steps = Vec::new();
     let (mut fault, mut skipped) = (None, false);

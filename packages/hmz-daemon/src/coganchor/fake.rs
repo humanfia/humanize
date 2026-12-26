@@ -43,6 +43,8 @@ pub enum Does {
     Ends(i32, Vec<u8>, Vec<u8>),
     /// Writes back what it is typed until its input ends, or a signal ends it.
     Echoes,
+    /// The same, but that it sees every signal through, except `SIGKILL`.
+    Outlives,
     /// Cannot be started, by this `errno`.
     Fails(i32),
 }
