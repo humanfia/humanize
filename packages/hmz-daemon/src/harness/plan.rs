@@ -56,8 +56,8 @@ impl Plan {
 
     /// How it takes a run's tools.
     pub fn reflective(&self) -> BTreeSet<String> {
-        let both = || ["cli", "mcp"].map(str::to_owned).into();
-        self.words("reflective").unwrap_or_else(both)
+        let modes = self.plugin.manifest.reflective().into_iter();
+        modes.map(str::to_owned).collect()
     }
 
     pub fn needs_environment(&self) -> bool {
