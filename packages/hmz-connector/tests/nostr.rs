@@ -48,7 +48,12 @@ async fn relay(drops: Drops) -> Relay {
                 loop {
                     tokio::select! {
                         said = socket.next() => {
-                            let Some(Ok(Message::Text(said))) = said else { return };
+                            let said = match said {
+                                Some(Ok(Message::Text(said))) => said,
+                                // Answered as it is read on.
+                                Some(Ok(Message::Ping(_))) => continue,
+                                _ => return,
+                            };
                             let said: Value = serde_json::from_str(&said).unwrap();
                             if drops(&said) && !std::mem::replace(&mut *dropped.lock().unwrap(), true) {
                                 return;
@@ -173,6 +178,52 @@ async fn an_answer_is_said_to_every_relay() {
     };
     let said = tokio::time::timeout(Duration::from_secs(3), said).await;
     assert!(said.is_ok(), "nobody was told by the other relay");
+    serving.abort();
+}
+
+/// A while by the clock of the test, in steps so small, and each of them so long by that of the
+/// system, that what is on its way arrives in time.
+async fn passes(seconds: u64) {
+    tokio::time::pause();
+    for _ in 0..seconds * 10 {
+        std::thread::sleep(Duration::from_millis(2));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    tokio::time::resume();
+}
+
+/// A relay whose connection died without a word, as after a sleep or by a router that forgot it.
+#[tokio::test]
+async fn a_relay_that_went_without_a_word_is_come_back_to() {
+    let listener = TcpListener::bind(("localhost", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let medium = Nostr::new(vec![format!("ws://localhost:{port}")]);
+    let answer: AnswerFn = Arc::new(|_| Box::pin(async { None }));
+    let serving = tokio::spawn(async move { medium.serve([3; 20], answer, seed()).await });
+    let comes = async || {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let said = socket.next().await.unwrap().unwrap();
+        assert!(said.to_text().unwrap().starts_with("[\"REQ\""), "{said}");
+        socket
+    };
+    // Kept, and never read again.
+    let _gone = comes().await;
+    passes(45).await;
+    let again = tokio::time::timeout(Duration::from_secs(8), comes()).await;
+    assert!(again.is_ok(), "nobody came back");
+    serving.abort();
+}
+
+#[tokio::test]
+async fn a_quiet_relay_that_is_there_is_kept() {
+    let relay = relay(|_| false).await;
+    let serving = served(&[&relay]);
+    listening(&relay, 1).await;
+    passes(120).await;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert_eq!(*relay.listening.lock().unwrap(), 1);
+    assert_eq!(asked(&relay).await.as_deref(), Some(&b"to an offer"[..]));
     serving.abort();
 }
 

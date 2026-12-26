@@ -95,7 +95,7 @@
        "humanize": "0.0.0",
        "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
        "made": "<time>",
-       "python": "3.14.4",
+       "python": "<version>",
        "redacted": [
         "every account's own variables, by value, less what the run says it ran",
         "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -178,6 +178,35 @@
     "named": "<stamp 1>.hmzepic",
     "type": "application/vnd.hmz.epic+gzip"
    }
+  },
+  {
+   "case": "in order",
+   "found": [
+    [
+     "<stamp 1>/resume.jsonl",
+     "0"
+    ],
+    [
+     "<stamp 1>/epic.jsonl",
+     "0"
+    ],
+    [
+     "<stamp 1>/profile.jsonl",
+     "0"
+    ],
+    [
+     "<stamp 1>/traces/t.trace.json",
+     "0"
+    ],
+    [
+     "<stamp 1>/sessions/builder-claude@work-s1/settings.json",
+     "0"
+    ],
+    [
+     "<stamp 1>/manifest.json",
+     "0"
+    ]
+   ]
   },
   {
    "case": "told as written",
@@ -293,7 +322,7 @@
        "humanize": "0.0.0",
        "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
        "made": "<time>",
-       "python": "3.14.4",
+       "python": "<version>",
        "redacted": [
         "every account's own variables, by value, less what the run says it ran",
         "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -376,6 +405,39 @@
     "named": "<stamp 1>.hmzepic",
     "type": "application/vnd.hmz.epic+gzip"
    }
+  },
+  {
+   "case": "in order",
+   "found": [
+    [
+     "<stamp 1>/resume.jsonl",
+     "0"
+    ],
+    [
+     "<stamp 1>/epic.jsonl",
+     "0"
+    ],
+    [
+     "<stamp 1>/profile.jsonl",
+     "0"
+    ],
+    [
+     "<stamp 1>/traces/t.trace.json",
+     "0"
+    ],
+    [
+     "<stamp 1>/sessions/builder-claude@work-s1/settings.json",
+     "0"
+    ],
+    [
+     "<stamp 1>/artifacts/<hex 2>",
+     "0"
+    ],
+    [
+     "<stamp 1>/manifest.json",
+     "0"
+    ]
+   ]
   },
   {
    "case": "told as written",

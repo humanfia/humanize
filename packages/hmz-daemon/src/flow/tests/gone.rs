@@ -36,6 +36,7 @@ async fn a_start_there_that_hangs_gives_way() {
                 "stop" => running.stop(),
                 "force" => running.force(),
                 _ => {
+                    bench.is_waited(120).await;
                     bench.passes(119).await;
                     assert!(!ran.is_finished());
                     bench.passes(2).await;

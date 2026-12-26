@@ -6,9 +6,13 @@ finds it: each turn is one `completion(...)`, recorded, answered with scripted c
 
 from __future__ import annotations
 
+import importlib
 import json
+import os
 import sys
+import threading
 import types
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -16,6 +20,7 @@ from pydantic import BaseModel
 
 from hmz.drivers._internal.model.accounts import Provider
 from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
+    LOCAL_HEADERS,
     LOCAL_MAP,
     LiteLLMAgent,
     LiteLLMAgentConfig,
@@ -52,6 +57,7 @@ class _LiteLLM(types.ModuleType):
         self.answers: list[list[Any]] = []
         self.raising: Exception | None = None
         self.schemas = True
+        self.model_cost: dict[str, object] = {}
 
     def completion(self, **kwargs: Any) -> Iterator[Any]:
         # The messages as they were sent, not the list the turn goes on adding to.
@@ -70,6 +76,7 @@ def litellm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _LiteLLM:
     """The stand-in, importable as `litellm`, with a home of the test's own."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv(LOCAL_MAP, "True")
+    monkeypatch.setenv(LOCAL_HEADERS, "True")
     held = _LiteLLM()
     held.chunks = _answer("Hello", " there")
     monkeypatch.setitem(sys.modules, "litellm", held)
@@ -228,9 +235,38 @@ def test_without_litellm_a_turn_says_how_to_install_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv(LOCAL_MAP, "True")
+    monkeypatch.setenv(LOCAL_HEADERS, "True")
     monkeypatch.setitem(sys.modules, "litellm", None)
     with pytest.raises(ModuleNotFoundError, match="uv sync --extra litellm"):
         _agent(tmp_path).new(tmp_path)("hi")
+
+
+def test_two_first_turns_at_once_leave_the_environment_as_it_was(
+    litellm: _LiteLLM, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("LITELLM_MODE", raising=False)
+    inside, never = threading.Event(), threading.Event()
+    modes: list[str | None] = []
+    imports = importlib.import_module
+
+    def loads(name: str, package: str | None = None) -> types.ModuleType:
+        if name != "litellm":
+            return imports(name, package)
+        modes.append(os.environ.get("LITELLM_MODE"))
+        inside.set()
+        never.wait(0.2)
+        return litellm
+
+    monkeypatch.setattr(importlib, "import_module", loads)
+    turns = [_agent(tmp_path).new(tmp_path) for _ in range(2)]
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(turns[0], "hi")
+        inside.wait(5)
+        second = pool.submit(turns[1], "hi")
+        assert first.result(5) == second.result(5) == "Hello there"
+
+    assert modes == ["PRODUCTION", "PRODUCTION"]
+    assert "LITELLM_MODE" not in os.environ
 
 
 def _finding(account: Provider) -> Callable[[str, str], Provider]:

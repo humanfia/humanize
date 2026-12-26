@@ -7,13 +7,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use hmz_wire::harness::{Kept, NativeCommand};
+use hmz_wire::harness::{Anchor, Kept, NativeCommand};
 use serde_json::{Map, Value};
 
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Answer, TurnRequest};
 use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
-use crate::seam::fake::FakeAgent;
+use crate::seam::fake::{FakeAgent, placed};
 use crate::seam::money::{Usage, UsageSink};
 use crate::session::lock;
 
@@ -72,13 +72,24 @@ impl AgentSession for Fenced {
 /// An environment of a driver, which remembers every script it ran.
 pub struct Here {
     driver: &'static str,
+    /// What reaches the machine it is on, where that is another.
+    target: Option<&'static str>,
     ran: Mutex<Vec<String>>,
 }
 
 impl Here {
-    pub fn new(driver: &'static str) -> Arc<Self> {
+    /// One of `<driver>`, or, on another machine, of `<driver>@<target>`.
+    pub fn new(at: &'static str) -> Arc<Self> {
+        let (driver, target) = match at.split_once('@') {
+            Some((driver, target)) => (driver, Some(target)),
+            None => (at, None),
+        };
         let ran = Mutex::default();
-        Arc::new(Self { driver, ran })
+        Arc::new(Self {
+            driver,
+            target,
+            ran,
+        })
     }
 
     pub fn ran(&self) -> Vec<String> {
@@ -110,7 +121,12 @@ impl EnvDriver for Here {
         true
     }
     fn placement(&self) -> Placement {
-        unreachable!("nothing is opened here")
+        let mut at = placed(self.workdir());
+        at.wire.anchor = self.target.map(|target| Anchor {
+            target: target.to_owned(),
+            ..Anchor::default()
+        });
+        at
     }
     async fn exec(
         &self,

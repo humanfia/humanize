@@ -14,6 +14,7 @@ use super::installing::STALE;
 use super::manifest::{FILE, Flowverse as Described, Manifest, read, reason};
 use super::names::{LOCAL, MINE, OFFICIAL, USER, check_name, is_name, plain, quoted, tilded};
 use super::placing::{Holding, Turn};
+use super::program::{cancelled, during};
 use super::scan::Skipped;
 use super::source::{Source, archived, expanded, kept_at, located, name_of, stem};
 
@@ -317,12 +318,12 @@ impl Catalog {
 
     /// Takes what a flowverse's source says now. What is installed out of it stays as it is.
     pub fn fetch(&self, name: &str) -> Result<Flowverse, String> {
-        self.takes(name, |tags| drop(fs::remove_file(tags)))
+        let turn = Turn::ahead(&self.kept(name))?;
+        self.takes(name, turn, |tags| drop(fs::remove_file(tags)))
     }
 
     /// Fetches a flowverse, then has `renews` see to what is kept of the tags its refs name.
-    fn takes(&self, name: &str, renews: impl Fn(&Path)) -> Result<Flowverse, String> {
-        let _turn = Turn::at(&self.kept(name))?;
+    fn takes(&self, name: &str, _turn: Turn, renews: impl Fn(&Path)) -> Result<Flowverse, String> {
         let Some(one) = self.flowverse(name) else {
             return Err(format!("no flowverse called {}", quoted(name)));
         };
@@ -353,12 +354,16 @@ impl Catalog {
 
     /// Fetches every flowverse, but for one whose clone somebody changed, which nobody asked to
     /// have taken back. One that cannot be reached stays as it is, and so does what was known of
-    /// the repositories its refs name.
+    /// the repositories its refs name. Nobody waits for it: one that somebody fetches or removes
+    /// meanwhile is left to them.
     pub fn fetch_every(&self) {
         for one in self.flowverses() {
             let changed = one.fetched && one.kind() == "git" && !git::is_untouched(&one.at);
             if one.source.is_some() && !changed {
-                let _ = self.takes(&one.name, tags::renews);
+                let _ = during(cancelled().child_token(), || {
+                    let turn = Turn::unasked(&self.kept(&one.name))?;
+                    self.takes(&one.name, turn, tags::renews)
+                });
             }
         }
     }
@@ -367,7 +372,7 @@ impl Catalog {
     /// Whether there was one.
     pub fn remove(&self, name: &str) -> Result<bool, String> {
         let place = self.kept(name);
-        let _turn = Turn::at(&place)?;
+        let _turn = Turn::ahead(&place)?;
         let Some(one) = self.flowverse(name) else {
             return Ok(false);
         };

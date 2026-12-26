@@ -183,9 +183,12 @@ impl Listener {
                     let (reads, mut writes) = peer.split();
                     let mut lines = BufReader::new(reads).lines();
                     while let Ok(Some(line)) = lines.next_line().await {
-                        // A peer that has gone may have said more before it went.
-                        let _ = writes.write_all(format!("{line}\n").as_bytes()).await;
+                        // It hears no more of a peer it cannot answer, as the daemon does.
+                        let said = writes.write_all(format!("{line}\n").as_bytes()).await;
                         hears.lock().unwrap().push(Some(line));
+                        if said.is_err() {
+                            break;
+                        }
                     }
                     hears.lock().unwrap().push(None);
                 });

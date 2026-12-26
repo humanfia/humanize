@@ -279,12 +279,14 @@ def by_every_strategy(on: Side) -> None:
     )
     client, sub = flowed(on)
     four = [("a", "one"), ("b", "two"), ("c", "three"), ("d", "four")]
+    # Before anything else is spent: what is counted is the last minute's, and which of the
+    # epics before are in it is the machine's to say.
+    goes(client, sub, "v-usage", four)
     goes(client, sub, "v-shuffle", four)
     # One that goes on is taken where it was, whose turn it is or not.
     goes(client, sub, "v-robin", [*four, ("b", "five"), ("e", "six")])
     goes(client, sub, "v-busy", [("a", "hold"), ("b", "two"), ("c", "three")])
     goes(client, sub, "v-fast", four)
-    goes(client, sub, "v-usage", four)
     goes(client, sub, "v-cost", four)
     taken(on)
 

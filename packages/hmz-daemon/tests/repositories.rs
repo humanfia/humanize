@@ -4,17 +4,16 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::process::{Child, Command, Stdio};
 
 use serde_json::{Value, json};
 
 use common::flows::{hears, leaves, tasked};
-use common::{DaemonGuard, IsolatedEnv, RpcClient};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
 /// What every git is told that reaches a repository, whoever named it.
 const EVERY: [&str; 18] = [
@@ -389,97 +388,73 @@ fn req_daemon_051_a_proxy_in_small_letters_is_asked() {
     assert!(asked.starts_with("CONNECT host.example:443 "), "{asked}");
 }
 
-/// A host of repositories that lets in whoever says the password `token`.
+/// The double of a host of repositories, which lets in whoever says the password `token`.
 struct Host {
-    at: SocketAddr,
+    process: Child,
+    at: String,
+    /// Where the certificate it proves itself by is.
+    certificate: PathBuf,
     /// Each sign-in it was sent.
-    heard: Arc<Mutex<Vec<String>>>,
+    heard: PathBuf,
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
 }
 
 impl Host {
-    /// One that has every repository under a directory.
-    fn of(root: PathBuf) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let at = listener.local_addr().unwrap();
-        let heard = Arc::new(Mutex::new(Vec::new()));
-        let hears = heard.clone();
-        std::thread::spawn(move || {
-            for one in listener.incoming().map_while(Result::ok) {
-                let (root, hears) = (root.clone(), hears.clone());
-                std::thread::spawn(move || answers(one, &root, &hears));
-            }
-        });
-        Self { at, heard }
+    /// One that has every repository under `srv`.
+    fn of(home: &Home) -> Self {
+        let [root, certificate, key, heard] = ["srv", "cert", "key", "heard"].map(|at| home.at(at));
+        let made = Command::new("openssl")
+            .args([
+                "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+            ])
+            .args(["-subj", "/CN=127.0.0.1", "-addext"])
+            .args(["subjectAltName=IP:127.0.0.1", "-out"])
+            .args([certificate.as_os_str(), "-keyout".as_ref(), key.as_os_str()])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        std::fs::write(&heard, "").unwrap();
+        let mut process = Command::new("python3")
+            .arg(double("repositories").join("host.py"))
+            .args([&root, &certificate, &key, &heard])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = String::new();
+        let mut says = BufReader::new(process.stdout.take().unwrap());
+        says.read_line(&mut said).unwrap();
+        let port = said.trim();
+        Self {
+            at: format!("https://127.0.0.1:{port}"),
+            process,
+            certificate,
+            heard,
+        }
     }
 
     /// Has git ask it what is asked of another host.
     fn stands_for(&self, host: &str) -> String {
-        format!(
-            "[url \"http://{}/\"]\n\tinsteadOf = https://{host}/\n",
-            self.at
-        )
+        format!("[url \"{}/\"]\n\tinsteadOf = https://{host}/\n", self.at)
     }
 
+    /// Has git trust it, by a variable of its own alone.
+    fn trusted(&self) -> (String, String) {
+        let at = self.certificate.display();
+        ("GIT_SSL_CAINFO".to_owned(), at.to_string())
+    }
+
+    /// What it was sent since this was last asked.
     fn heard(&self) -> Vec<String> {
-        std::mem::take(&mut self.heard.lock().unwrap())
+        let said = std::fs::read_to_string(&self.heard).unwrap();
+        std::fs::write(&self.heard, "").unwrap();
+        said.lines().map(str::to_owned).collect()
     }
-}
-
-/// Answers one request, by git's own server once it is signed.
-fn answers(mut one: TcpStream, root: &Path, heard: &Mutex<Vec<String>>) {
-    let mut reads = BufReader::new(one.try_clone().unwrap());
-    let mut line = String::new();
-    if reads.read_line(&mut line).unwrap_or(0) == 0 {
-        return;
-    }
-    let mut asked = line.split_whitespace().map(str::to_owned);
-    let (method, target) = (asked.next().unwrap(), asked.next().unwrap());
-    let mut said = BTreeMap::new();
-    loop {
-        let mut line = String::new();
-        reads.read_line(&mut line).unwrap();
-        let Some((name, value)) = line.split_once(':') else {
-            break;
-        };
-        said.insert(name.to_ascii_lowercase(), value.trim().to_owned());
-    }
-    let has = |name: &str| said.get(name).cloned().unwrap_or_default();
-    let mut body = vec![0; has("content-length").parse().unwrap_or(0)];
-    reads.read_exact(&mut body).unwrap();
-    for name in ["authorization", "x-token"] {
-        if let Some(sign) = said.get(name) {
-            heard.lock().unwrap().push(sign.clone());
-        }
-    }
-    // `x` or `token`, and the password `token`.
-    if !["Basic eDp0b2tlbg==", "Basic dG9rZW46dG9rZW4="].contains(&has("authorization").as_str()) {
-        let refuses = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"\r\n\
-                       Content-Length: 0\r\nConnection: close\r\n\r\n";
-        let _ = one.write_all(refuses.as_bytes());
-        return;
-    }
-    let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-    let mut serves = Command::new("git")
-        .arg("http-backend")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_SYSTEM", "/dev/null")
-        .env("GIT_PROJECT_ROOT", root)
-        .env("GIT_HTTP_EXPORT_ALL", "1")
-        .env("REQUEST_METHOD", method)
-        .env("PATH_INFO", path)
-        .env("QUERY_STRING", query)
-        .env("CONTENT_TYPE", has("content-type"))
-        .env("CONTENT_LENGTH", body.len().to_string())
-        .env("HTTP_CONTENT_ENCODING", has("content-encoding"))
-        .env("HTTP_GIT_PROTOCOL", has("git-protocol"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    serves.stdin.take().unwrap().write_all(&body).unwrap();
-    let served = serves.wait_with_output().unwrap().stdout;
-    let _ = one.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n");
-    let _ = one.write_all(&served);
 }
 
 /// REQ-DAEMON-053 (A server that asks for a password): nothing the user has that answers any
@@ -491,7 +466,7 @@ fn req_daemon_053_a_server_a_flow_names_gets_no_password() {
     let verse = home.at("srv/verse");
     put(&verse.join("hmz.toml"), VERSE);
     commits(&verse);
-    let host = Host::of(home.at("srv"));
+    let host = Host::of(&home);
     std::fs::create_dir(home.at("asked")).unwrap();
     // Whatever it is asked, it says the same.
     let says = |name: &str| {
@@ -524,7 +499,7 @@ fn req_daemon_053_a_server_a_flow_names_gets_no_password() {
         let given = given
             .iter()
             .map(|(name, value)| ((*name).to_owned(), value.clone()));
-        home.given = given.collect();
+        home.given = given.chain([host.trusted()]).collect();
         let (mut daemon, mut client) = home.starts();
         let said = home.installs(&mut client, &format!("x{at}"), skills);
         assert_eq!(said["error"]["code"], 400, "{at}: {said}");
@@ -538,7 +513,7 @@ fn req_daemon_053_a_server_a_flow_names_gets_no_password() {
         client.does("flowverses.add", json!({ "url": named, "name": "named" }));
         let heard = host.heard();
         assert!(heard.contains(&"Basic dG9rZW46dG9rZW4=".to_owned()), "{at}");
-        assert_eq!(heard.contains(&"token".to_owned()), !home.given.is_empty());
+        assert_eq!(heard.contains(&"token".to_owned()), at < 2);
         client.does("flowverses.remove", json!({ "name": "named" }));
         std::fs::remove_dir_all(home.at("asked")).unwrap();
         std::fs::create_dir(home.at("asked")).unwrap();
@@ -553,7 +528,7 @@ fn req_daemon_053_a_private_skill_on_github_is_fetched_by_its_token() {
     for name in ["GH_TOKEN", "GH_ENTERPRISE_TOKEN"] {
         let mut home = Home::new();
         home.skills("srv/me/private");
-        let host = Host::of(home.at("srv"));
+        let host = Host::of(&home);
         let says = "#!/bin/sh\necho username=x\n\
                     echo \"password=$GH_TOKEN$GH_ENTERPRISE_TOKEN\"\n";
         runnable(&home.at("helper"), says);
@@ -564,7 +539,7 @@ fn req_daemon_053_a_private_skill_on_github_is_fetched_by_its_token() {
             home.at("helper").display()
         );
         put(&home.env.config.join("git/config"), &settings);
-        home.given.insert(name.into(), "token".into());
+        home.given = BTreeMap::from([(name.to_owned(), "token".to_owned()), host.trusted()]);
         let (_daemon, mut client) = home.starts();
         let theirs = ["https://github.company.example/me/private#private".to_owned()];
         let said = home.installs(&mut client, "theirs", &theirs);
@@ -585,4 +560,77 @@ fn req_daemon_053_a_private_skill_on_github_is_fetched_by_its_token() {
             assert_eq!(home.runs(&mut client, &ours)["how"], "done");
         }
     }
+}
+
+/// REQ-DAEMON-047 (A skill over plain http): a flow that names a skill by a scheme nothing protects
+/// is neither installed nor started, and no git is started for it.
+#[test]
+fn req_daemon_047_a_skill_over_a_connection_nothing_protects_is_refused() {
+    let mut home = Home::new();
+    home.listens();
+    let host = TcpListener::bind("127.0.0.1:0").unwrap();
+    host.set_nonblocking(true).unwrap();
+    let at = host.local_addr().unwrap();
+    let (_daemon, mut client) = home.starts();
+    let mark = home.at("mark");
+    let all = [
+        (format!("http://me:key@{at}/skills#one"), "http"),
+        (format!("HTTP://{at}/skills"), "http"),
+        (format!("git://{at}/skills#one"), "git"),
+        (format!("ftp://{at}/skills#one"), "ftp"),
+        (format!("git+https://{at}/skills#one"), "git+https"),
+        (format!("https::http://{at}/skills#one"), "https::"),
+        (format!("ext::touch {}#one", mark.display()), "ext::"),
+    ];
+    for (number, (url, scheme)) in all.into_iter().enumerate() {
+        let skills = [url];
+        let refused =
+            format!("{scheme} is refused, as nothing protects it on the way: https, ssh or file");
+        let said = home.installs(&mut client, &format!("x{number}"), &skills);
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        let why = said["error"]["message"].as_str().unwrap();
+        assert!(why.contains(&refused) && !why.contains("me:key"), "{why}");
+        let ended = home.runs(&mut client, &skills);
+        // What the double of a flow does not repeat is why; `flow::skills` holds that.
+        assert_eq!(ended["how"], "failed", "{ended}");
+        assert!(!ended.to_string().contains("me:key"), "{ended}");
+        for one in home.told() {
+            let is_fetching = ["clone", "fetch"].map(|ask| one.asked.contains(ask));
+            assert_eq!(is_fetching, [false; 2], "git {}", one.asked);
+        }
+    }
+    let nobody = host.accept().unwrap_err().kind();
+    assert_eq!(nobody, std::io::ErrorKind::WouldBlock);
+    assert!(!mark.exists());
+}
+
+/// REQ-DAEMON-047: a repository named by `https` that is sent on to `http` is not fetched, be it the
+/// user who named it or a flow.
+#[test]
+fn req_daemon_047_a_repository_sent_on_to_plain_http_is_not_fetched() {
+    let mut home = Home::new();
+    home.skills("srv/skills");
+    let verse = home.at("srv/verse");
+    put(&verse.join("hmz.toml"), VERSE);
+    commits(&verse);
+    let host = Host::of(&home);
+    let ask = home.at("ask");
+    runnable(&ask, "#!/bin/sh\necho token\n");
+    home.given = BTreeMap::from([
+        ("GIT_ASKPASS".to_owned(), ask.display().to_string()),
+        host.trusted(),
+    ]);
+    let (_daemon, mut client) = home.starts();
+    for (under, is_fetched) in [("", true), ("/moved", false)] {
+        let url = format!("git+{}{under}/verse", host.at);
+        let said = client.call("flowverses.add", json!({ "url": url, "name": "named" }));
+        assert_eq!(said.get("result").is_some(), is_fetched, "{said}");
+        if is_fetched {
+            client.does("flowverses.remove", json!({ "name": "named" }));
+        }
+    }
+    let skills = [format!("{}/moved/skills#skills", host.at)];
+    let said = home.installs(&mut client, "x", &skills);
+    assert_eq!(said["error"]["code"], 400, "{said}");
+    assert!(!host.heard().contains(&"http".to_owned()));
 }
