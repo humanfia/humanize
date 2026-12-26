@@ -144,8 +144,39 @@ async fn a_rewind_here_leaves_no_lock_behind() {
     soon(env.close()).await;
 
     assert!(is_gone(pid));
-    assert!(!work.join(".git/index.lock").exists());
+    assert_eq!(beside_the_index(&work), [""; 0]);
     git(&work, &["add", "."]);
+}
+
+/// Nor where it is stopped in the instant it has the index locked, there or anywhere.
+#[tokio::test]
+async fn a_rewind_there_lets_go_of_the_lock_it_has() {
+    let (home, env, double) = there().await;
+    let work = home.work();
+    git(&work, &["init", "-q"]);
+    fs::write(work.join("file"), "held").unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "one"]);
+    stalls(&home, &double, "mv");
+    let held = async {
+        let pid = home.pid("pid").await;
+        assert!(beside_the_index(&work).contains(&"index.lock".to_owned()));
+        pid
+    };
+
+    let pid = gives_up(env.rewind("HEAD", true), held).await;
+    soon(env.close()).await;
+
+    assert!(is_gone(pid));
+    assert_eq!(beside_the_index(&work), [""; 0]);
+}
+
+/// What there is of a rewind, or of any git, beside the index of a repository.
+fn beside_the_index(work: &Path) -> Vec<String> {
+    let all = fs::read_dir(work.join(".git")).unwrap();
+    all.map(|one| one.unwrap().file_name().into_string().unwrap())
+        .filter(|one| one.starts_with("index."))
+        .collect()
 }
 
 /// One is made of a linked worktree, whose repository has git wait on a pipe nobody writes to.
