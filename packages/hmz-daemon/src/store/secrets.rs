@@ -327,6 +327,13 @@ impl Secrets {
             let _ = self.write(&held);
         }
     }
+
+    /// Lets nobody write the file for as long as something takes.
+    #[cfg(test)]
+    pub fn stalled(&self, by: impl FnOnce()) {
+        let _writing = lock(&self.writing);
+        by();
+    }
 }
 
 fn named(name: &str) -> Result<(), RpcError> {
