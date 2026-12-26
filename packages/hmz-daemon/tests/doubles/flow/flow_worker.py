@@ -6,7 +6,8 @@
 A task is what to do: `return`, `raise`, `fail`, `print`, which writes to its standard error
 too, or `wait` until it is given up, once `waiting` is there; `catch` waits so too, and returns
 as it is given up. Its agent `worker` is told `echo <task>` first: its answer is the value.
-At `works` it is told `wait` instead, which leaves its turn open.
+At `works` it is told `wait` instead, which leaves its turn open. At `dies` its process ends with
+status 3 once that is over. It fails with what its agent cannot be opened or asked for.
 
 Every call it takes is kept in `heard.jsonl`, and each time it starts its pid in `workers`.
 Where these are there, as when its flow is imported or once it is told to stop:
@@ -99,7 +100,10 @@ def main() -> None:
         agent = call["agents"]["worker"]["agent"]
         kept = HERE / "kept.json"
         opens = {"kept": json.loads(kept.read_text())} if kept.exists() else {}
-        session = asks("session.open", {"agent": agent, **opens})["session"]
+        opened = answer("session.open", {"agent": agent, **opens})
+        if "error" in opened:
+            return {"error": opened["error"]}
+        session = opened["result"]["session"]
         turn = {
             "agent": agent,
             "session": session,
@@ -110,7 +114,10 @@ def main() -> None:
             (HERE / "agent.json").write_text(json.dumps(call["agents"]["worker"]))
             tried = answer("agent.run", {**turn, "effort": "high"})
             (HERE / "effort.json").write_text(json.dumps(tried))
-        said = asks("agent.run", turn)["text"]
+        said = answer("agent.run", turn)
+        if "error" in said:
+            return {"error": said["error"]}
+        said = said["result"]["text"]
         if (HERE / "keeps").exists():
             asked = {"call": call["call"], "session": session}
             kept.write_text(json.dumps(asks("session.keep", asked)))
@@ -122,6 +129,8 @@ def main() -> None:
             sys.stdout.buffer.flush()
             os.write(2, b"written\n")
             subprocess.run(["/bin/sh", "-c", "echo by another >&2"], check=True)
+        if run["task"] == "dies":
+            os._exit(3)
         returns = run["task"] in ("return", "print")
         asks("call.end", {"call": call["call"], "ok": returns})
         match run["task"]:

@@ -11,7 +11,17 @@ use std::process::Command;
 #[test]
 fn every_golden_is_met() {
     let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/differential");
-    let ran = Command::new("python3")
+    let mut runs = Command::new("python3");
+    // On a Mac the homes of the tests are in a temporary directory, all of which a fence lets be
+    // written: those here, one of which is to be fenced, are where nothing is temporary.
+    #[cfg(target_os = "macos")]
+    let homes = tempfile::Builder::new()
+        .prefix("h")
+        .tempdir_in("/Users/Shared")
+        .unwrap();
+    #[cfg(target_os = "macos")]
+    runs.env("HMZ_TEST_HOMES", homes.path());
+    let ran = runs
         .arg(scripts)
         .args(["--left", "golden", "--jobs", "4"])
         .env("HMZ_DAEMON", common::daemon_bin())

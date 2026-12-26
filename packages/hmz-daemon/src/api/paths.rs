@@ -12,6 +12,7 @@ use super::Ask;
 use super::workspace::{self, aside};
 use crate::coganchor::CogAnchorClient;
 use crate::envs::Environments;
+use crate::epic::strerror;
 use crate::flow_names::given::{parse_envs, place};
 use crate::flow_names::known::{HERE, Here as Known};
 use crate::going::Going;
@@ -82,10 +83,7 @@ fn listed(ask: &Ask) -> RpcResult {
     let whole =
         workspace::expanded(said).ok_or_else(|| cannot("Could not determine home directory."))?;
     let whole = PathBuf::from(workspace::resolved(&home.join(whole)));
-    let found = std::fs::read_dir(&whole).map_err(|why| match why.raw_os_error() {
-        Some(of) => cannot(nix::errno::Errno::from_raw(of).desc()),
-        None => cannot(&why.to_string()),
-    })?;
+    let found = std::fs::read_dir(&whole).map_err(|why| cannot(&strerror(&why)))?;
     let found = found.flatten().map(|one| {
         let name = one.file_name().to_string_lossy().into_owned();
         (name, one.path().is_dir())

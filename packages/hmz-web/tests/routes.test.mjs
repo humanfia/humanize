@@ -90,15 +90,19 @@ test('a route starts at once where every route before it failed; all failing is 
 
 test('a success after the race was won is closed', async () => {
   const discarded = []
+  let arrive
+  const late = new Promise((resolve) => (arrive = resolve))
   const won = await race(
     ['a', 'b'],
     async (route) => {
-      await sleep(route === 'a' ? 300 : 10)
+      if (route === 'a') await late
       return route
     },
-    (late) => discarded.push(late),
+    (one) => discarded.push(one),
   )
   assert.equal(won, 'b')
+  assert.deepEqual(discarded, [])
+  arrive()
   await sleep(100)
   assert.deepEqual(discarded, ['a'])
 })

@@ -134,7 +134,8 @@ pub fn role(places: &Places, slot: &str, said: &Entry, scratch: &str) -> Result<
     })
 }
 
-#[cfg(test)]
+/// For Linux alone, as she is: elsewhere every role is refused.
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

@@ -516,6 +516,7 @@ class Daemons:
         version: str | None = None,
         *,
         install: bool | None = False,
+        replace: bool = True,
         kind: Kind = "sdk",
     ) -> Remotes:
         """Every daemon written down, each reached as it is first asked for, until closed.
@@ -526,9 +527,10 @@ class Daemons:
           install: What is done where no `hmz` is found there: `False` installs nothing,
             `True` installs unasked, and `None` has the daemon `asking` until
             :meth:`Remotes.answer` answers it.
+          replace: Whether an `hmz` of another version there is replaced.
           kind: What whoever reaches them is, as each session's `session.hello` says it.
         """
-        return Remotes(version, install=install, kind=kind)
+        return Remotes(version, install=install, replace=replace, kind=kind)
 
 
 #: The release of uv fetched onto a host that has none, through astral's installer for it:
@@ -1073,6 +1075,7 @@ class _Remote:
         changed: threading.Condition,
         *,
         install: bool | None = False,
+        replace: bool = True,
         kind: Kind = "sdk",
     ) -> None:
         self.name = name
@@ -1084,6 +1087,8 @@ class _Remote:
         #: said of, after which it is as was said beforehand.
         self._install = install
         self._beforehand = install
+        #: Whether an `hmz` of another version there is replaced.
+        self._replace = replace
         self._routes: list[str] = []
         #: Set by a no, or where nobody is asked: it is not reached again by itself.
         self._declined = False
@@ -1261,7 +1266,8 @@ class _Remote:
         """Has the `hmz` there be this one's version, where it may be made so.
 
         A development build, version `0.0.0`, replaces none, and installs the latest release
-        where none is. None is installed where none is before the user has said to.
+        where none is. None is installed where none is before the user has said to. One of
+        another version is used as it is where it is not to be replaced.
 
         Returns:
           Why the `hmz` there is not this one's, where it is not; else "".
@@ -1283,12 +1289,14 @@ class _Remote:
         named = f"hmz=={self._version}" if pinned else "hmz"
         if not there:
             self._asked()
-        elif not pinned or there == self._version:
+        elif not (pinned and self._replace) or there == self._version:
             if found.get("connect") != "yes":
                 raise _Failed(
                     f"hmz {there} on {self._where} is too old to be reached: "
                     "it has no daemon command."
                 )
+            if pinned and there != self._version:
+                return f"hmz {there} is there, not replaced with {wanted}"
             return ""
         elif found.get("daemon") == "running":
             return f"hmz {there} there holds running epics; {wanted} waits"
@@ -1505,6 +1513,8 @@ class Remotes:
       install: What is done where no `hmz` is found over `ssh`: `False` installs
         nothing, as nobody is there to ask; `True` installs unasked; `None` has the daemon
         `asking` until :meth:`answer` answers it.
+      replace: Whether an `hmz` of another version found over `ssh`, with no epics running
+        under it, is replaced. Where not, it is used as it is, and its `detail` says so.
       kind: What whoever reaches them is: `sdk`, `cli`, `tui`, as `session.hello` says it
         of every session these open.
     """
@@ -1514,10 +1524,12 @@ class Remotes:
         version: str | None = None,
         *,
         install: bool | None = False,
+        replace: bool = True,
         kind: Kind = "sdk",
     ) -> None:
         self._version = version or _here_version()
         self._install = install
+        self._replace = replace
         self._kind: Kind = kind
         self._changed = threading.Condition()
         self._held: dict[str, _Remote] = {}
@@ -1622,6 +1634,7 @@ class Remotes:
                     self._version,
                     self._changed,
                     install=self._install,
+                    replace=self._replace,
                     kind=self._kind,
                 ),
             )
