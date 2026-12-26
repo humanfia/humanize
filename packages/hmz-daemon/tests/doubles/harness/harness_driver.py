@@ -118,7 +118,10 @@ def serve(number: object, method: str, params: dict) -> dict:
                 raise RefusedError("HarnessUnrecoverable", "There is no model gone.")
             unheld = "" if params["probe"] else "It was not asked."
             held = {"holder": "native", "why": params["permission"]["preset"]}
-            counted = {"counting": "accounted", "uncounted": params["strictness"]}
+            counted = {
+                "counting": "accounted",
+                "uncounted": params["agent"]["strictness"],
+            }
             return {**counted, "unheld": unheld, "prediction": held}
         case "session.open":
             sessions[params["session_id"]] = {"agent": params["agent"], "turns": 0}
