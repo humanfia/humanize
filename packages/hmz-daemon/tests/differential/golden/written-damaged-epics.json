@@ -1,0 +1,2802 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {},
+   "result": {
+    "counts": {
+     "done": 5,
+     "running": 1
+    },
+    "flows": [
+     "ralph"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [
+     {
+      "agents": [],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": false,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 2>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 3>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 4>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 5>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "running",
+      "kind": "flow",
+      "name": "<stamp 6>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "task": "fix it",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 6,
+    "unreadable": [
+     "<stamp 7>"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "counts": {
+     "done": 5,
+     "running": 1
+    },
+    "flows": [
+     "ralph"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [
+     {
+      "agents": [],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": false,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 2>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 3>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 4>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 5>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "running",
+      "kind": "flow",
+      "name": "<stamp 6>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "task": "fix it",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 6,
+    "unreadable": [
+     "<stamp 7>"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "status": "done"
+   },
+   "result": {
+    "counts": {
+     "done": 5,
+     "running": 1
+    },
+    "flows": [
+     "ralph"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [
+     {
+      "agents": [],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": false,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 2>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 3>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 4>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": null,
+      "task": "fix it",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "NeiKos496",
+        "role": "builder",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "ralph",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 5>",
+      "resumable": true,
+      "sessions": 0,
+      "slot": "",
+      "spent": {
+       "cost": 0.25,
+       "money": "$0.25",
+       "output_tokens": 1200,
+       "seconds": "<float>",
+       "tokens": "1.2k",
+       "worked": "<lasting>"
+      },
+      "task": "fix it",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 5,
+    "unreadable": [
+     "<stamp 7>"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 6>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 6>",
+    "backed": {},
+    "backup": [],
+    "barred": "<stamp 6> cannot be resumed: nothing can tell whether it is still going",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "running",
+    "kind": "flow",
+    "line": [
+     "<stamp 6>"
+    ],
+    "liveness": "unknown",
+    "name": "<stamp 6>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 6>"
+   },
+   "result": {
+    "artifacts": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 5>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 5>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 5>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 5>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 5>"
+   },
+   "result": {
+    "artifacts": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 4>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 4>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 4>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 4>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 4>"
+   },
+   "result": {
+    "artifacts": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 7> cannot be read: it is not whole."
+   },
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 7>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 7> cannot be read: it is not whole."
+   },
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 7>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 3>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 3>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 3>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 3>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 3>"
+   },
+   "result": {
+    "artifacts": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 2>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 2>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 2>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 2>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 2>"
+   },
+   "result": {
+    "artifacts": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "agents": [],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 1>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 1>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": false,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "artifacts": []
+   },
+   "session": "test"
+  },
+  {
+   "case": "next",
+   "found": "cut"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 6>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.bundle",
+   "params": {
+    "artifacts": true,
+    "name": "<stamp 6>"
+   },
+   "result": {
+    "filename": "<stamp 6>.hmzepic",
+    "handle": "<handle 1>",
+    "manifest": {
+     "agents": [
+      {
+       "agent": "builder",
+       "backend": "claude",
+       "effort": "high",
+       "model": "m",
+       "name": "NeiKos496",
+       "provider": "work",
+       "runs": "claude@work/m:high"
+      }
+     ],
+     "artifacts": {
+      "carried": [],
+      "omitted": [],
+      "records": []
+     },
+     "backends": {
+      "claude": {
+       "command": "claude",
+       "executable": "",
+       "logs": true,
+       "sha256": "",
+       "version": ""
+      }
+     },
+     "called": [],
+     "envs": [
+      "box=local/x"
+     ],
+     "epic": "<stamp 6>",
+     "held": [
+      "resume.jsonl",
+      "epic.jsonl",
+      "manifest.json"
+     ],
+     "humanize": "0.0.0",
+     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "made": "<time>",
+     "python": "<version>",
+     "redacted": [
+      "every account's own variables, by value, less what the run says it ran",
+      "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+      "whatever is signed into a URL, as a user, a password or a query",
+      "anything a log named as a token, a secret, a key or a password"
+     ],
+     "run": {
+      "began": "<time>",
+      "ended": "",
+      "flow": "ralph",
+      "how": "left unfinished",
+      "resumable": true,
+      "task": "fix it\nand well"
+     },
+     "sessions": [],
+     "used": [
+      "box=local/x"
+     ],
+     "workspace": {
+      "at": "<root>/project",
+      "head": ""
+     }
+    },
+    "size": "int",
+    "type": "application/vnd.hmz.epic+gzip"
+   },
+   "session": "test"
+  },
+  {
+   "case": "the bundle of <stamp 6>",
+   "found": {
+    "<stamp 6>/epic.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"set\", \"at\": \"<time>\", \"tit"
+    },
+    "<stamp 6>/manifest.json": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": {
+      "agents": [
+       {
+        "agent": "builder",
+        "backend": "claude",
+        "effort": "high",
+        "model": "m",
+        "name": "NeiKos496",
+        "provider": "work",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "artifacts": {
+       "carried": [],
+       "omitted": [],
+       "records": []
+      },
+      "backends": {
+       "claude": {
+        "command": "claude",
+        "executable": "",
+        "logs": true,
+        "sha256": "",
+        "version": ""
+       }
+      },
+      "called": [],
+      "envs": [
+       "box=local/x"
+      ],
+      "epic": "<stamp 6>",
+      "held": [
+       "resume.jsonl",
+       "epic.jsonl",
+       "manifest.json"
+      ],
+      "humanize": "0.0.0",
+      "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+      "made": "<time>",
+      "python": "<version>",
+      "redacted": [
+       "every account's own variables, by value, less what the run says it ran",
+       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+       "whatever is signed into a URL, as a user, a password or a query",
+       "anything a log named as a token, a secret, a key or a password"
+      ],
+      "run": {
+       "began": "<time>",
+       "ended": "",
+       "flow": "ralph",
+       "how": "left unfinished",
+       "resumable": true,
+       "task": "fix it\nand well"
+      },
+      "sessions": [],
+      "used": [
+       "box=local/x"
+      ],
+      "workspace": {
+       "at": "<root>/project",
+       "head": ""
+      }
+     }
+    },
+    "<stamp 6>/resume.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+    }
+   }
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 6>"
+    },
+    "message": "<stamp 6> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 6>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 6>.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 6>.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 6>",
+    "resumable": true,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 6>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 6>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "unfinished",
+    "kind": "flow",
+    "line": [
+     "<stamp 6>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 6>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "case": "next",
+   "found": "cut once ended"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 5>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.bundle",
+   "params": {
+    "artifacts": true,
+    "name": "<stamp 5>"
+   },
+   "result": {
+    "filename": "<stamp 5>.hmzepic",
+    "handle": "<handle 2>",
+    "manifest": {
+     "agents": [
+      {
+       "agent": "builder",
+       "backend": "claude",
+       "effort": "high",
+       "model": "m",
+       "name": "NeiKos496",
+       "provider": "work",
+       "runs": "claude@work/m:high"
+      }
+     ],
+     "artifacts": {
+      "carried": [],
+      "omitted": [],
+      "records": []
+     },
+     "backends": {
+      "claude": {
+       "command": "claude",
+       "executable": "",
+       "logs": true,
+       "sha256": "",
+       "version": ""
+      }
+     },
+     "called": [],
+     "envs": [
+      "box=local/x"
+     ],
+     "epic": "<stamp 5>",
+     "held": [
+      "resume.jsonl",
+      "epic.jsonl",
+      "manifest.json"
+     ],
+     "humanize": "0.0.0",
+     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "made": "<time>",
+     "python": "<version>",
+     "redacted": [
+      "every account's own variables, by value, less what the run says it ran",
+      "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+      "whatever is signed into a URL, as a user, a password or a query",
+      "anything a log named as a token, a secret, a key or a password"
+     ],
+     "run": {
+      "began": "<time>",
+      "ended": "<time>",
+      "flow": "ralph",
+      "how": "done",
+      "resumable": true,
+      "task": "fix it\nand well"
+     },
+     "sessions": [],
+     "used": [
+      "box=local/x"
+     ],
+     "workspace": {
+      "at": "<root>/project",
+      "head": ""
+     }
+    },
+    "size": "int",
+    "type": "application/vnd.hmz.epic+gzip"
+   },
+   "session": "test"
+  },
+  {
+   "case": "the bundle of <stamp 5>",
+   "found": {
+    "<stamp 5>/epic.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"tit"
+    },
+    "<stamp 5>/manifest.json": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": {
+      "agents": [
+       {
+        "agent": "builder",
+        "backend": "claude",
+        "effort": "high",
+        "model": "m",
+        "name": "NeiKos496",
+        "provider": "work",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "artifacts": {
+       "carried": [],
+       "omitted": [],
+       "records": []
+      },
+      "backends": {
+       "claude": {
+        "command": "claude",
+        "executable": "",
+        "logs": true,
+        "sha256": "",
+        "version": ""
+       }
+      },
+      "called": [],
+      "envs": [
+       "box=local/x"
+      ],
+      "epic": "<stamp 5>",
+      "held": [
+       "resume.jsonl",
+       "epic.jsonl",
+       "manifest.json"
+      ],
+      "humanize": "0.0.0",
+      "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+      "made": "<time>",
+      "python": "<version>",
+      "redacted": [
+       "every account's own variables, by value, less what the run says it ran",
+       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+       "whatever is signed into a URL, as a user, a password or a query",
+       "anything a log named as a token, a secret, a key or a password"
+      ],
+      "run": {
+       "began": "<time>",
+       "ended": "<time>",
+       "flow": "ralph",
+       "how": "done",
+       "resumable": true,
+       "task": "fix it\nand well"
+      },
+      "sessions": [],
+      "used": [
+       "box=local/x"
+      ],
+      "workspace": {
+       "at": "<root>/project",
+       "head": ""
+      }
+     }
+    },
+    "<stamp 5>/resume.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+    }
+   }
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 5>"
+    },
+    "message": "<stamp 5> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 5>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 5>.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 5>.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 5>",
+    "resumable": true,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 5>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 5>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 5>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 5>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": {
+     "cost": 0.25,
+     "money": "$0.25",
+     "output_tokens": 1200,
+     "seconds": "<float>",
+     "tokens": "1.2k",
+     "worked": "<lasting>"
+    },
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "case": "next",
+   "found": "cut within a letter"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 4>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.bundle",
+   "params": {
+    "artifacts": true,
+    "name": "<stamp 4>"
+   },
+   "result": {
+    "filename": "<stamp 4>.hmzepic",
+    "handle": "<handle 3>",
+    "manifest": {
+     "agents": [
+      {
+       "agent": "builder",
+       "backend": "claude",
+       "effort": "high",
+       "model": "m",
+       "name": "NeiKos496",
+       "provider": "work",
+       "runs": "claude@work/m:high"
+      }
+     ],
+     "artifacts": {
+      "carried": [],
+      "omitted": [],
+      "records": []
+     },
+     "backends": {
+      "claude": {
+       "command": "claude",
+       "executable": "",
+       "logs": true,
+       "sha256": "",
+       "version": ""
+      }
+     },
+     "called": [],
+     "envs": [
+      "box=local/x"
+     ],
+     "epic": "<stamp 4>",
+     "held": [
+      "resume.jsonl",
+      "epic.jsonl",
+      "manifest.json"
+     ],
+     "humanize": "0.0.0",
+     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "made": "<time>",
+     "python": "<version>",
+     "redacted": [
+      "every account's own variables, by value, less what the run says it ran",
+      "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+      "whatever is signed into a URL, as a user, a password or a query",
+      "anything a log named as a token, a secret, a key or a password"
+     ],
+     "run": {
+      "began": "<time>",
+      "ended": "<time>",
+      "flow": "ralph",
+      "how": "done",
+      "resumable": true,
+      "task": "fix it\nand well"
+     },
+     "sessions": [],
+     "used": [
+      "box=local/x"
+     ],
+     "workspace": {
+      "at": "<root>/project",
+      "head": ""
+     }
+    },
+    "size": "int",
+    "type": "application/vnd.hmz.epic+gzip"
+   },
+   "session": "test"
+  },
+  {
+   "case": "the bundle of <stamp 4>",
+   "found": {
+    "<stamp 4>/epic.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"set\", \"a\": \"�"
+    },
+    "<stamp 4>/manifest.json": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": {
+      "agents": [
+       {
+        "agent": "builder",
+        "backend": "claude",
+        "effort": "high",
+        "model": "m",
+        "name": "NeiKos496",
+        "provider": "work",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "artifacts": {
+       "carried": [],
+       "omitted": [],
+       "records": []
+      },
+      "backends": {
+       "claude": {
+        "command": "claude",
+        "executable": "",
+        "logs": true,
+        "sha256": "",
+        "version": ""
+       }
+      },
+      "called": [],
+      "envs": [
+       "box=local/x"
+      ],
+      "epic": "<stamp 4>",
+      "held": [
+       "resume.jsonl",
+       "epic.jsonl",
+       "manifest.json"
+      ],
+      "humanize": "0.0.0",
+      "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+      "made": "<time>",
+      "python": "<version>",
+      "redacted": [
+       "every account's own variables, by value, less what the run says it ran",
+       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+       "whatever is signed into a URL, as a user, a password or a query",
+       "anything a log named as a token, a secret, a key or a password"
+      ],
+      "run": {
+       "began": "<time>",
+       "ended": "<time>",
+       "flow": "ralph",
+       "how": "done",
+       "resumable": true,
+       "task": "fix it\nand well"
+      },
+      "sessions": [],
+      "used": [
+       "box=local/x"
+      ],
+      "workspace": {
+       "at": "<root>/project",
+       "head": ""
+      }
+     }
+    },
+    "<stamp 4>/resume.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+    }
+   }
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 4>"
+    },
+    "message": "<stamp 4> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 4>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 4>.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 4>.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 4>",
+    "resumable": true,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 4>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 4>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 4>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 4>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "case": "next",
+   "found": "a line that is none"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 7> cannot be read: it is not whole."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 7>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 7> cannot be read: it is not whole."
+   },
+   "method": "runs.bundle",
+   "params": {
+    "artifacts": true,
+    "name": "<stamp 7>"
+   },
+   "session": "test"
+  },
+  {
+   "case": "next",
+   "found": "kinds unknown"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 3>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.bundle",
+   "params": {
+    "artifacts": true,
+    "name": "<stamp 3>"
+   },
+   "result": {
+    "filename": "<stamp 3>.hmzepic",
+    "handle": "<handle 4>",
+    "manifest": {
+     "agents": [
+      {
+       "agent": "builder",
+       "backend": "claude",
+       "effort": "high",
+       "model": "m",
+       "name": "NeiKos496",
+       "provider": "work",
+       "runs": "claude@work/m:high"
+      }
+     ],
+     "artifacts": {
+      "carried": [],
+      "omitted": [],
+      "records": []
+     },
+     "backends": {
+      "claude": {
+       "command": "claude",
+       "executable": "",
+       "logs": true,
+       "sha256": "",
+       "version": ""
+      }
+     },
+     "called": [],
+     "envs": [
+      "box=local/x"
+     ],
+     "epic": "<stamp 3>",
+     "held": [
+      "resume.jsonl",
+      "epic.jsonl",
+      "manifest.json"
+     ],
+     "humanize": "0.0.0",
+     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "made": "<time>",
+     "python": "<version>",
+     "redacted": [
+      "every account's own variables, by value, less what the run says it ran",
+      "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+      "whatever is signed into a URL, as a user, a password or a query",
+      "anything a log named as a token, a secret, a key or a password"
+     ],
+     "run": {
+      "began": "<time>",
+      "ended": "<time>",
+      "flow": "ralph",
+      "how": "done",
+      "resumable": true,
+      "task": "fix it\nand well"
+     },
+     "sessions": [],
+     "used": [
+      "box=local/x"
+     ],
+     "workspace": {
+      "at": "<root>/project",
+      "head": ""
+     }
+    },
+    "size": "int",
+    "type": "application/vnd.hmz.epic+gzip"
+   },
+   "session": "test"
+  },
+  {
+   "case": "the bundle of <stamp 3>",
+   "found": {
+    "<stamp 3>/epic.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"dreamt\", \"at\": \"<time>\", \"of\": {\"sheep\": [1]}}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+    },
+    "<stamp 3>/manifest.json": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": {
+      "agents": [
+       {
+        "agent": "builder",
+        "backend": "claude",
+        "effort": "high",
+        "model": "m",
+        "name": "NeiKos496",
+        "provider": "work",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "artifacts": {
+       "carried": [],
+       "omitted": [],
+       "records": []
+      },
+      "backends": {
+       "claude": {
+        "command": "claude",
+        "executable": "",
+        "logs": true,
+        "sha256": "",
+        "version": ""
+       }
+      },
+      "called": [],
+      "envs": [
+       "box=local/x"
+      ],
+      "epic": "<stamp 3>",
+      "held": [
+       "resume.jsonl",
+       "epic.jsonl",
+       "manifest.json"
+      ],
+      "humanize": "0.0.0",
+      "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+      "made": "<time>",
+      "python": "<version>",
+      "redacted": [
+       "every account's own variables, by value, less what the run says it ran",
+       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+       "whatever is signed into a URL, as a user, a password or a query",
+       "anything a log named as a token, a secret, a key or a password"
+      ],
+      "run": {
+       "began": "<time>",
+       "ended": "<time>",
+       "flow": "ralph",
+       "how": "done",
+       "resumable": true,
+       "task": "fix it\nand well"
+      },
+      "sessions": [],
+      "used": [
+       "box=local/x"
+      ],
+      "workspace": {
+       "at": "<root>/project",
+       "head": ""
+      }
+     }
+    },
+    "<stamp 3>/resume.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+    }
+   }
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 3>"
+    },
+    "message": "<stamp 3> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 3>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 3>.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 3>.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 3>",
+    "resumable": true,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 3>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 3>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 3>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 3>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "case": "next",
+   "found": "fields unknown"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.bundle",
+   "params": {
+    "artifacts": true,
+    "name": "<stamp 2>"
+   },
+   "result": {
+    "filename": "<stamp 2>.hmzepic",
+    "handle": "<handle 5>",
+    "manifest": {
+     "agents": [
+      {
+       "agent": "builder",
+       "backend": "claude",
+       "effort": "high",
+       "model": "m",
+       "name": "NeiKos496",
+       "provider": "work",
+       "runs": "claude@work/m:high"
+      }
+     ],
+     "artifacts": {
+      "carried": [],
+      "omitted": [],
+      "records": []
+     },
+     "backends": {
+      "claude": {
+       "command": "claude",
+       "executable": "",
+       "logs": true,
+       "sha256": "",
+       "version": ""
+      }
+     },
+     "called": [],
+     "envs": [
+      "box=local/x"
+     ],
+     "epic": "<stamp 2>",
+     "held": [
+      "resume.jsonl",
+      "epic.jsonl",
+      "manifest.json"
+     ],
+     "humanize": "0.0.0",
+     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "made": "<time>",
+     "python": "<version>",
+     "redacted": [
+      "every account's own variables, by value, less what the run says it ran",
+      "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+      "whatever is signed into a URL, as a user, a password or a query",
+      "anything a log named as a token, a secret, a key or a password"
+     ],
+     "run": {
+      "began": "<time>",
+      "ended": "<time>",
+      "flow": "ralph",
+      "how": "done",
+      "resumable": true,
+      "task": "fix it\nand well"
+     },
+     "sessions": [],
+     "used": [
+      "box=local/x"
+     ],
+     "workspace": {
+      "at": "<root>/project",
+      "head": ""
+     }
+    },
+    "size": "int",
+    "type": "application/vnd.hmz.epic+gzip"
+   },
+   "session": "test"
+  },
+  {
+   "case": "the bundle of <stamp 2>",
+   "found": {
+    "<stamp 2>/epic.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"mood\": \"blue\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\", \"encore\": 1}\n"
+    },
+    "<stamp 2>/manifest.json": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": {
+      "agents": [
+       {
+        "agent": "builder",
+        "backend": "claude",
+        "effort": "high",
+        "model": "m",
+        "name": "NeiKos496",
+        "provider": "work",
+        "runs": "claude@work/m:high"
+       }
+      ],
+      "artifacts": {
+       "carried": [],
+       "omitted": [],
+       "records": []
+      },
+      "backends": {
+       "claude": {
+        "command": "claude",
+        "executable": "",
+        "logs": true,
+        "sha256": "",
+        "version": ""
+       }
+      },
+      "called": [],
+      "envs": [
+       "box=local/x"
+      ],
+      "epic": "<stamp 2>",
+      "held": [
+       "resume.jsonl",
+       "epic.jsonl",
+       "manifest.json"
+      ],
+      "humanize": "0.0.0",
+      "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+      "made": "<time>",
+      "python": "<version>",
+      "redacted": [
+       "every account's own variables, by value, less what the run says it ran",
+       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+       "whatever is signed into a URL, as a user, a password or a query",
+       "anything a log named as a token, a secret, a key or a password"
+      ],
+      "run": {
+       "began": "<time>",
+       "ended": "<time>",
+       "flow": "ralph",
+       "how": "done",
+       "resumable": true,
+       "task": "fix it\nand well"
+      },
+      "sessions": [],
+      "used": [
+       "box=local/x"
+      ],
+      "workspace": {
+       "at": "<root>/project",
+       "head": ""
+      }
+     }
+    },
+    "<stamp 2>/resume.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+    }
+   }
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 2>"
+    },
+    "message": "<stamp 2> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 2>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 2>.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 2>.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 2>",
+    "resumable": true,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 2>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 2>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 2>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 2>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": true,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "case": "next",
+   "found": "of an earlier release"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.bundle",
+   "params": {
+    "artifacts": true,
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "filename": "<stamp 1>.hmzepic",
+    "handle": "<handle 6>",
+    "manifest": {
+     "agents": [],
+     "artifacts": {
+      "carried": [],
+      "omitted": [],
+      "records": []
+     },
+     "backends": {},
+     "called": [],
+     "envs": [],
+     "epic": "<stamp 1>",
+     "held": [
+      "resume.jsonl",
+      "epic.jsonl",
+      "manifest.json"
+     ],
+     "humanize": "0.0.0",
+     "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+     "made": "<time>",
+     "python": "<version>",
+     "redacted": [
+      "every account's own variables, by value, less what the run says it ran",
+      "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+      "whatever is signed into a URL, as a user, a password or a query",
+      "anything a log named as a token, a secret, a key or a password"
+     ],
+     "run": {
+      "began": "<time>",
+      "ended": "<time>",
+      "flow": "ralph",
+      "how": "done",
+      "resumable": false,
+      "task": "fix it\nand well"
+     },
+     "sessions": [],
+     "used": [],
+     "workspace": {
+      "at": "<root>/project",
+      "head": ""
+     }
+    },
+    "size": "int",
+    "type": "application/vnd.hmz.epic+gzip"
+   },
+   "session": "test"
+  },
+  {
+   "case": "the bundle of <stamp 1>",
+   "found": {
+    "<stamp 1>/epic.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+    },
+    "<stamp 1>/manifest.json": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": {
+      "agents": [],
+      "artifacts": {
+       "carried": [],
+       "omitted": [],
+       "records": []
+      },
+      "backends": {},
+      "called": [],
+      "envs": [],
+      "epic": "<stamp 1>",
+      "held": [
+       "resume.jsonl",
+       "epic.jsonl",
+       "manifest.json"
+      ],
+      "humanize": "0.0.0",
+      "machine": "Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43",
+      "made": "<time>",
+      "python": "<version>",
+      "redacted": [
+       "every account's own variables, by value, less what the run says it ran",
+       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
+       "whatever is signed into a URL, as a user, a password or a query",
+       "anything a log named as a token, a secret, a key or a password"
+      ],
+      "run": {
+       "began": "<time>",
+       "ended": "<time>",
+       "flow": "ralph",
+       "how": "done",
+       "resumable": false,
+       "task": "fix it\nand well"
+      },
+      "sessions": [],
+      "used": [],
+      "workspace": {
+       "at": "<root>/project",
+       "head": ""
+      }
+     }
+    },
+    "<stamp 1>/resume.jsonl": {
+     "mode": 420,
+     "owner": [
+      0,
+      0,
+      "",
+      ""
+     ],
+     "said": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+    }
+   }
+  },
+  {
+   "error": {
+    "code": 409,
+    "data": {
+     "name": "<stamp 1>"
+    },
+    "message": "<stamp 1> is already here, at <root>/data/hmz/epics/<root>-project/<stamp 1>."
+   },
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 1>.hmzepic"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.import",
+   "params": {
+    "path": "<root>/<stamp 1>.hmzepic"
+   },
+   "result": {
+    "name": "<stamp 1>",
+    "resumable": true,
+    "why": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.get",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "result": {
+    "agents": [],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [],
+    "error": "",
+    "flow": "ralph",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 1>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 1>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": true,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": false,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": 0.0,
+    "state": {
+     "k0": 1
+    },
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/epics/<root>-project/.picking": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 1>.hmzepic\", \"head\": \"\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {},\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"mood\": \"blue\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\", \"encore\": 1}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 2>.hmzepic\", \"head\": \"\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43\",\n  \"epic\": \"<stamp 2>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"dreamt\", \"at\": \"<time>\", \"of\": {\"sheep\": [1]}}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 3>.hmzepic\", \"head\": \"\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43\",\n  \"epic\": \"<stamp 3>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 4>.hmzepic\", \"head\": \"\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43\",\n  \"epic\": \"<stamp 4>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 5>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 5>.hmzepic\", \"head\": \"\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 5>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43\",\n  \"epic\": \"<stamp 5>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 5>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 6>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"<stamp 6>.hmzepic\", \"head\": \"\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 6>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"Linux-6.8.0-1074-gcp-x86_64-with-glibc2.43\",\n  \"epic\": \"<stamp 6>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"\",\n    \"how\": \"left unfinished\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 6>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 7>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\nno line\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 7>/resume.jsonl": {
+   "mode": "0o644",
+   "text": "{\"t\": \"journal\", \"v\": 1}\n{\"t\": \"call\", \"id\": 1, \"parent\": 0, \"digest\": \"d\", \"seq\": 0, \"ref\": \"ralph\"}\n{\"t\": \"set\", \"id\": 1, \"key\": \"k0\", \"value\": 1}\n"
+  }
+ },
+ "told": []
+}

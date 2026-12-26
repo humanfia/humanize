@@ -241,6 +241,7 @@ impl Checks for Asked {
             }
         };
         let asking = Asking {
+            name: check.role,
             harness: check.at.harness,
             model: check.at.model,
             effort: check.at.effort,
@@ -303,6 +304,7 @@ mod tests {
 
     fn check(model: &str, probe: bool) -> Check {
         Check {
+            role: "coder".to_owned(),
             at: Route {
                 harness: "double".to_owned(),
                 model: model.to_owned(),

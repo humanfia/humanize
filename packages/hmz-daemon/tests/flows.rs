@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -327,8 +328,8 @@ fn a_fork_that_fails_leaves_nothing() {
     assert_eq!(left, ["goal", "many"]);
 }
 
-/// REQ-DAEMON-001: a link within a flow is copied as what it leads to, and one out of it is
-/// refused, whatever it is a link to: the files of a flow are all a fork may read.
+/// REQ-DAEMON-001: a link within a flow is copied as what it leads to, and one out of the flow and
+/// of the workspace is refused, whatever it is a link to: a fork reads what is in those two alone.
 #[test]
 fn a_fork_reads_nothing_out_of_the_flow() {
     use std::os::unix::fs::symlink;
@@ -374,6 +375,45 @@ fn a_fork_reads_nothing_out_of_the_flow() {
         );
         assert!(!home.own.join(name).exists());
     }
+}
+
+/// effects.yaml, `{workspace}/**`: a link of any flow into the workspace is copied as what it leads
+/// to, so that the copy shares nothing with it. A workspace that may be entered and not listed is
+/// one all the same, and of no matter to a flow that has no such link.
+#[test]
+fn a_fork_copies_what_a_flow_links_to_in_the_workspace() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let home = Home::new();
+    let _daemon = home.env.spawn_foreground();
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let workspace = &home.env.workspace;
+    writes(&workspace.join("docs/note.md"), "theirs");
+    let modes = |mode| fs::set_permissions(workspace, fs::Permissions::from_mode(mode));
+    for (name, mode) in [("open", 0o700), ("closed", 0o300)] {
+        for links in [false, true] {
+            let name = format!("{name}-{links}");
+            let at = home.data.join("flowverses/theirs/installed").join(&name);
+            flow(&at, &name, &[("main", "")]);
+            if links {
+                symlink(workspace.join("docs/note.md"), at.join("note.md")).unwrap();
+                symlink(workspace.join("docs"), at.join("docs")).unwrap();
+            }
+            let asked = json!({"workspace": home.workspace(), "flow": format!("@theirs/{name}")});
+            modes(mode).unwrap();
+            let forked = called(&mut client, "flows.fork", asked);
+            modes(0o700).unwrap();
+            forked.unwrap();
+            for copied in ["note.md", "docs/note.md"].iter().filter(|_| links) {
+                let copied = home.own.join(&name).join(copied);
+                assert_eq!(fs::read_to_string(&copied).unwrap(), "theirs");
+                fs::write(&copied, "mine").unwrap();
+            }
+            assert!(!home.own.join(&name).join("docs").is_symlink());
+        }
+    }
+    let theirs = fs::read_to_string(workspace.join("docs/note.md")).unwrap();
+    assert_eq!(theirs, "theirs");
 }
 
 /// REQ-DAEMON-001: the links a virtual environment has to its interpreter are kept as they are,
@@ -2044,7 +2084,7 @@ fn a_call_starts_one_worker() {
     assert_eq!(kept(&at, "workers").len(), 4);
 }
 
-/// REQ-DAEMON-012: a CLI somebody added is given to a role under its own name, and is what the
+/// REQ-DAEMON-011, REQ-DAEMON-013: a CLI somebody added is given to a role under its own name, and is what the
 /// protocol it speaks is to a role that asks for that.
 #[test]
 fn a_check_takes_a_cli_somebody_added() {
@@ -2070,7 +2110,12 @@ fn a_check_takes_a_cli_somebody_added() {
     };
     checks("mine/m").unwrap();
     let asked = acp.asked("agent.check");
-    assert!(!asked.is_empty());
+    // What is refused of one is said of its role.
+    let names = asked.iter().map(|one| one["agent"]["name"].as_str());
+    assert_eq!(
+        names.collect::<BTreeSet<_>>(),
+        [Some("coder"), Some("typed")].into()
+    );
     for one in asked {
         let agent = &one["agent"];
         let command = json!(["mine", "--acp"]);

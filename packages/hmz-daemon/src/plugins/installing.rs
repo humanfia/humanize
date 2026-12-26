@@ -152,7 +152,8 @@ impl Wanted {
     fn given(&self) -> Result<From, String> {
         let shown = &self.source;
         let source = Source::reached(shown)?;
-        let (mut at, mut commit) = self.got(&source, &self.catalog.workspace)?;
+        let here = std::env::current_dir().map_err(|why| why.to_string())?;
+        let (mut at, mut commit) = self.got(&source, &here)?;
         let refers = match read(&at) {
             Ok(Manifest::Ref(one)) => Some(one),
             _ => None,

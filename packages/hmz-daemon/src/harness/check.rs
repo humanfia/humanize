@@ -10,6 +10,8 @@ use crate::seam::Failure;
 /// What is asked of it.
 #[derive(Debug, Clone)]
 pub struct Asking {
+    /// What the run calls the agent.
+    pub name: String,
     pub harness: String,
     pub model: String,
     pub effort: String,
@@ -34,7 +36,7 @@ impl Harnesses {
             Failure::new("HarnessNotInstalled", why)
         })?;
         let agent = Agent {
-            name: harness.clone(),
+            name: asked.name,
             harness,
             command,
             model: asked.model,
