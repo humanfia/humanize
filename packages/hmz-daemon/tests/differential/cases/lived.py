@@ -49,7 +49,9 @@ UNLOADED = {
         puts((r"^ValueError: ", "the harness driver echo-cli cannot be loaded: ")),
     ),
 }
-#: And of a chat with it, begun or carried on.
+#: And of a chat with it, begun or carried on. Whoever asks for one is refused by the same code, 400,
+#: which is compared, and in other words: Python says "unknown CLI 'echo-cli'" of a driver that is
+#: installed, and Rust why it does not load.
 MISSING = {
     r"/calls/\d+/error/message": (
         "an agent whose driver does not load is refused with why it does not",
