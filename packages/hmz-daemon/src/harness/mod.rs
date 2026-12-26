@@ -1,6 +1,6 @@
 //! The coding agents: each a session in the process of its harness driver.
 
-mod added;
+pub mod added;
 mod answers;
 mod check;
 mod driver;
@@ -20,48 +20,55 @@ mod tools;
 mod turn;
 mod walk;
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
-use hmz_wire::harness::{Account, ErrorKind, Owner, Permission, Preset};
-use serde::Serialize;
-use serde::de::DeserializeOwned;
+use hmz_wire::harness::{Account, DriverInfo, ErrorKind, Permission, Preset};
 
 use crate::places::Places;
-use crate::plugins::{DiscoveredPlugin, Kind, find_plugin};
+use crate::plugins::drivers::{Drivers, Using};
+use crate::plugins::{self, DiscoveredPlugin, Kind, finding};
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::seam::reach::{
     Accounts, Agents, Books, Clock, Driving as How, Models, Nous, Prices, Route, SystemClock,
 };
-use crate::session::lock;
 
 pub use check::Asking;
 use driver::Driver;
 pub use names::codename;
 use plan::{Plan, Who};
-use process::Driving;
+pub use process::Driving;
 use session::Talk;
 use spec::Spec;
 
 /// A harness as a name finds it: the package that drives it, the command of one that was added,
 /// and what it is called.
-pub type Found = (DiscoveredPlugin, Option<Vec<String>>, String);
+pub type Found<T> = (T, Option<Vec<String>>, String);
 
-pub fn finds(places: &Places, name: &str) -> Result<Option<Found>, String> {
-    if let Some(plugin) = find_plugin(places, Kind::Harness, name) {
-        let harness = plugin.manifest.id.clone();
-        return Ok(Some((plugin, None, harness)));
+/// The nearest package of the harness a name is of.
+fn named<'a>(
+    places: &Places,
+    found: &'a finding::Found,
+    name: &str,
+) -> Result<Option<Found<&'a finding::Driver>>, String> {
+    if let Some(driver) = found.find(name) {
+        return Ok(Some((driver, None, driver.id().to_owned())));
     }
     let Some(command) = added::added(places, name)? else {
         return Ok(None);
     };
-    let plugin = find_plugin(places, Kind::Harness, added::DRIVER);
     let none = || format!("no harness driver named {} runs {name}", added::DRIVER);
-    let plugin = plugin.ok_or_else(none)?;
-    Ok(Some((plugin, Some(command), name.to_owned())))
+    let driver = found.find(added::DRIVER).ok_or_else(none)?;
+    Ok(Some((driver, Some(command), name.to_owned())))
+}
+
+/// The harness a name or an alias is of, by the nearest package that drives it.
+pub fn finds(places: &Places, name: &str) -> Result<Option<Found<DiscoveredPlugin>>, String> {
+    let (found, _) = plugins::found(places, Kind::Harness);
+    let one = named(places, &found, name)?;
+    Ok(one.map(|(driver, command, harness)| (driver.plugin.clone(), command, harness)))
 }
 
 /// Whether there is a harness of a name, or an alias; or why the driver of one cannot be used.
@@ -95,37 +102,46 @@ impl Default for Means {
     }
 }
 
-/// The processes of the harness drivers in use, one to a package.
+/// What drives agents, in the processes of the harness drivers.
 pub struct Harnesses {
     places: Places,
-    owner: Owner,
+    drivers: Drivers,
     means: Means,
-    held: Mutex<HashMap<String, Slot>>,
     /// Every session open, which a copy of its agent may fork.
     open: Mutex<Vec<Weak<Talk>>>,
 }
-
-/// Where the process of one package is held, which whoever needs it started waits at.
-type Slot = Arc<tokio::sync::Mutex<Option<Arc<Driving>>>>;
 
 fn bad(why: impl Into<String>) -> Failure {
     Failure::refused(400, why)
 }
 
 impl Harnesses {
-    /// Drives agents for `owner`, which is this process.
-    pub fn new(places: Places, owner: Owner, means: Means) -> Arc<Self> {
+    /// Drives agents in the processes of `drivers`, which whoever else asks of them shares.
+    pub fn new(places: Places, drivers: Drivers, means: Means) -> Arc<Self> {
         Arc::new(Self {
             places,
-            owner,
+            drivers,
             means,
-            held: Mutex::default(),
             open: Mutex::default(),
         })
     }
 
-    fn finds(&self, name: &str) -> Result<Option<Found>, String> {
-        finds(&self.places, name)
+    /// The harness of a name, by the package it is driven by.
+    async fn finds(&self, name: &str) -> Result<Option<Found<DiscoveredPlugin>>, String> {
+        let (found, python) = plugins::found(&self.places, Kind::Harness);
+        let Some((nearest, command, harness)) = named(&self.places, &found, name)? else {
+            return Ok(None);
+        };
+        let behind = found.behind(nearest);
+        let driven = self.drivers.first(&self.places, nearest, behind, &python);
+        let (driver, _) = driven.await;
+        Ok(Some((driver.plugin.clone(), command, harness)))
+    }
+
+    /// The package a harness is driven by; None for one that was added, or for none.
+    pub async fn driver(&self, name: &str) -> Option<DiscoveredPlugin> {
+        let (plugin, command, _) = self.finds(name).await.ok()??;
+        command.is_none().then_some(plugin)
     }
 
     /// The account a route is taken as: None for whoever this machine's CLI is signed in as.
@@ -166,58 +182,19 @@ impl Harnesses {
         Ok((route, false))
     }
 
-    /// The process of a package, started where it does not run: never beside one that is still
-    /// ending, whose sessions go on in the new one.
-    async fn driving(&self, plugin: &DiscoveredPlugin) -> Result<Arc<Driving>, Failure> {
-        let id = plugin.manifest.id.clone();
-        let slot = lock(&self.held).entry(id).or_default().clone();
-        let mut held = slot.lock().await;
-        if let Some(driving) = held.as_ref().filter(|one| !one.is_closed()) {
-            return Ok(driving.clone());
-        }
-        if let Some(ending) = held.as_ref() {
-            ending.ends().await;
-        }
-        let driving = Arc::new(Driving::start(plugin, &self.owner).await?);
-        *held = Some(driving.clone());
-        Ok(driving)
+    /// The process of a package, started where it does not run.
+    async fn driving(&self, plugin: &DiscoveredPlugin) -> Result<Using, Failure> {
+        self.drivers.using(plugin).await
     }
 
-    /// Asks the driver of a package something that is of no session.
-    pub async fn ask<T: DeserializeOwned>(
-        &self,
-        plugin: &DiscoveredPlugin,
-        method: &'static str,
-        params: &impl Serialize,
-    ) -> Result<T, Failure> {
-        self.driving(plugin).await?.call(method, params).await
-    }
-
-    /// Asks the driver of a harness, by its name, something that is of no session.
-    pub async fn asks<T: DeserializeOwned>(
-        &self,
-        harness: &str,
-        method: &'static str,
-        params: &impl Serialize,
-    ) -> Result<T, Failure> {
-        let found = self.finds(harness).map_err(bad)?;
-        let none = || bad(format!("{harness} is no harness."));
-        self.ask(&found.ok_or_else(none)?.0, method, params).await
+    /// What the driver of a package says it is, or None where it does not.
+    async fn info(&self, plugin: &DiscoveredPlugin) -> Option<Arc<DriverInfo>> {
+        self.drivers.info(plugin).await.ok()?
     }
 
     /// Ends every process.
     pub async fn close(&self) {
-        let held: Vec<Slot> = lock(&self.held).drain().map(|one| one.1).collect();
-        let ending = held.into_iter().map(|slot| {
-            tokio::spawn(async move {
-                if let Some(driving) = slot.lock().await.take() {
-                    driving.close().await;
-                }
-            })
-        });
-        for one in ending.collect::<Vec<_>>() {
-            let _ = one.await;
-        }
+        self.drivers.close().await;
     }
 }
 
@@ -232,7 +209,7 @@ impl Agents for Arc<Harnesses> {
         };
         let (route, named) = self.entry(spec, nous.as_deref())?;
         let none = || bad(format!("{} is no harness.", route.harness));
-        let found = self.finds(&route.harness).map_err(bad)?;
+        let found = self.finds(&route.harness).await.map_err(bad)?;
         let (plugin, command, harness) = found.ok_or_else(none)?;
         let account = self.account(&harness, &route.provider).map_err(|mut why| {
             why.message = format!("{spec}: {}", why.message);

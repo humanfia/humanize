@@ -368,6 +368,36 @@ fn req_daemon_022_a_list_given_up_is_no_answer() {
     assert_eq!(one["edited"], true, "{said}");
 }
 
+/// REQ-DAEMON-022: a daemon that stops while it lists what there is after a change ends the git that
+/// asks, and does not wait for it.
+#[test]
+fn req_daemon_022_a_stop_ends_the_list_after_a_change() {
+    let home = Waiting::new("status");
+    std::fs::write(&home.goes, "").unwrap();
+    let mut daemon = home.starts();
+    let mut client = home.client();
+    client.does(
+        "flowverses.add",
+        json!({ "url": home.url, "name": "theirs" }),
+    );
+    std::fs::remove_file(&home.goes).unwrap();
+    home.asks(
+        &mut client,
+        "flowverses.remove",
+        json!({ "name": "nobodys" }),
+    );
+    let began = Instant::now();
+    let pid = nix::unistd::Pid::from_raw(daemon.0.id().cast_signed());
+    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+    daemon.0.wait().unwrap();
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(4), "it stopped after {took:?}");
+    // One that waits still touches this every so often.
+    std::fs::remove_file(&home.asked).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!home.asked.exists(), "a git was left behind");
+}
+
 /// The `hmz.toml` somewhere in a directory.
 fn manifest(at: &Path) -> PathBuf {
     let mut left = vec![at.to_owned()];

@@ -105,6 +105,12 @@ fn says(pid: i32, text: &str) -> bool {
     all.any(|one| one == text.as_bytes())
 }
 
+/// Whether a process is there that has not ended.
+#[cfg(test)]
+pub fn is_running(pid: i32) -> bool {
+    processes().iter().any(|one| one.pid == pid)
+}
+
 /// Kills a worker that this process started and has not waited for, whichever process group it is
 /// in, and all it started that is in the group of either. `token` is what the environment of the
 /// worker alone says.
