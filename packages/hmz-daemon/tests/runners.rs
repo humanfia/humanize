@@ -1,0 +1,1073 @@
+//! Black-box tests of the runners a daemon holds and of what whoever is attached to one is told,
+//! over real runners and over ones a test plays itself down the link `runners.hello` states.
+
+mod common;
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::{Map, Value, json};
+use sha2::Digest;
+
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
+
+const PROTOCOL: &str = "4.16.0";
+const SNAPSHOTS: [&str; 11] = [
+    "clients", "claims", "away", "run", "sessions", "calls", "waiting", "pending", "usage",
+    "board", "envs",
+];
+
+struct Home {
+    daemon: Option<DaemonGuard>,
+    env: IsolatedEnv,
+}
+
+impl Home {
+    fn new() -> Self {
+        let env = IsolatedEnv::new();
+        let daemon = Some(env.spawn_foreground());
+        Self { daemon, env }
+    }
+
+    fn with_double() -> Self {
+        let home = Self::new();
+        let given = json!({"source": double("harness")});
+        home.client().does("harnessdrivers.install", given);
+        home
+    }
+
+    fn client(&self) -> RpcClient {
+        let mut client = RpcClient::connect(&self.env.sock());
+        assert!(client.hello().get("result").is_some());
+        client
+    }
+
+    fn workspace(&self) -> String {
+        let at = self.env.workspace.canonicalize().unwrap();
+        at.to_string_lossy().into_owned()
+    }
+
+    /// The records of the runners there are.
+    fn records(&self) -> Vec<PathBuf> {
+        let hosts = self.env.runtime().join("hmz/hosts");
+        let there = std::fs::read_dir(hosts).into_iter().flatten().flatten();
+        there
+            .map(|one| one.path())
+            .filter(|one| one.extension().is_some_and(|kind| kind == "json"))
+            .collect()
+    }
+
+    fn restarts(&mut self) {
+        self.daemon.take();
+        self.daemon = Some(self.env.spawn_foreground());
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        // Runners outlive their daemon: these are ended with the test.
+        for one in self.records() {
+            let said = std::fs::read_to_string(one).unwrap_or_default();
+            let said: Value = serde_json::from_str(&said).unwrap_or_default();
+            if let Some(pid) = said["pid"].as_i64().filter(|pid| *pid > 1) {
+                signals(pid, nix::sys::signal::Signal::SIGKILL);
+            }
+        }
+        self.daemon.take();
+    }
+}
+
+fn signals(pid: i64, how: nix::sys::signal::Signal) {
+    let _ = nix::sys::signal::killpg(nix::unistd::Pid::from_raw(pid as i32), how);
+}
+
+fn waits(what: &str, mut until: impl FnMut() -> bool) {
+    let over = Instant::now() + Duration::from_secs(20);
+    while !until() {
+        assert!(Instant::now() < over, "{what} did not come to be");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The next message of one subscription.
+fn message(client: &mut RpcClient, sub: &Value) -> Value {
+    loop {
+        let said = client.next().expect("the subscription says more");
+        if said["method"] == "epic.event" && said["params"]["sub"] == *sub {
+            return said["params"]["message"].clone();
+        }
+    }
+}
+
+/// Every message of one subscription up to one there is, that one last.
+fn until(client: &mut RpcClient, sub: &Value, is: impl Fn(&Value) -> bool) -> Vec<Value> {
+    let mut seen = Vec::new();
+    loop {
+        let said = message(client, sub);
+        seen.push(said);
+        if is(seen.last().unwrap()) {
+            return seen;
+        }
+    }
+}
+
+fn is(kind: &str) -> impl Fn(&Value) -> bool + '_ {
+    move |one| one["type"] == kind
+}
+
+fn refused(answer: &Value, code: i64, why: &str) {
+    assert_eq!(answer["error"]["code"], json!(code), "{answer}");
+    assert_eq!(answer["error"]["message"], json!(why), "{answer}");
+}
+
+fn seqs(said: &[Value]) -> Vec<u64> {
+    said.iter()
+        .filter(|one| one["type"] != "live")
+        .filter_map(|one| one["seq"].as_u64())
+        .collect()
+}
+
+/// A runner a test plays: what it answers of each call, by the method.
+#[derive(Clone)]
+struct Played {
+    /// What was asked of it, in order.
+    asked: Arc<Mutex<Vec<(String, Value)>>>,
+    writer: Arc<Mutex<UnixStream>>,
+}
+
+type Answers = Box<dyn Fn(&Played, &str, &Value) -> Option<Value> + Send>;
+
+impl Played {
+    /// Dials and says both hellos: the daemon's refusal of the second, where it refuses it.
+    fn dials(home: &Home, kind: &str, hello: Value, answers: Answers) -> Result<Self, Value> {
+        let stream = UnixStream::connect(home.env.sock()).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let played = Self {
+            asked: Arc::default(),
+            writer: Arc::new(Mutex::new(stream)),
+        };
+        let client = json!({"protocol": PROTOCOL, "client": {"name": "played", "kind": kind}});
+        for (id, method, params) in [(1, "session.hello", client), (2, "runners.hello", hello)] {
+            played.writes(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let said: Value = serde_json::from_str(&line).unwrap();
+            if said.get("error").is_some() {
+                return Err(said);
+            }
+        }
+        // It plays on however long nothing is asked of it.
+        reader.get_ref().set_read_timeout(None).unwrap();
+        let playing = played.clone();
+        std::thread::spawn(move || {
+            for line in reader.lines() {
+                let Ok(line) = line else { return };
+                let said: Value = serde_json::from_str(&line).unwrap();
+                let Some(method) = said["method"].as_str() else {
+                    continue;
+                };
+                let known = (method.to_owned(), said["params"].clone());
+                playing.asked.lock().unwrap().push(known);
+                if let Some(result) = answers(&playing, method, &said["params"])
+                    && let Some(id) = said.get("id")
+                {
+                    playing.writes(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
+                }
+            }
+        });
+        Ok(played)
+    }
+
+    fn writes(&self, said: &Value) {
+        let mut writer = self.writer.lock().unwrap();
+        let _ = writer.write_all(format!("{said}\n").as_bytes());
+    }
+
+    fn tells(&self, tag: &Value, message: Value) {
+        let params = json!({"tag": tag, "message": message});
+        self.writes(&json!({"jsonrpc": "2.0", "method": "told", "params": params}));
+    }
+
+    fn hangs_up(&self) {
+        let _ = self
+            .writer
+            .lock()
+            .unwrap()
+            .shutdown(std::net::Shutdown::Both);
+    }
+
+    fn was_asked(&self, method: &str) -> Option<Value> {
+        let asked = self.asked.lock().unwrap();
+        let found = asked.iter().find(|one| one.0 == method);
+        found.map(|one| one.1.clone())
+    }
+}
+
+/// What a runner of the workspace says of itself.
+fn hello(home: &Home, slot: &str, more: Value) -> Value {
+    let mut said = json!({
+        "workspace": home.workspace(), "slot": slot, "pid": std::process::id(),
+        "started": "2026-01-02T03:04:05Z", "protocol": PROTOCOL, "version": "9999.0.0",
+    });
+    for (key, one) in more.as_object().unwrap() {
+        said[key] = one.clone();
+    }
+    said
+}
+
+/// How a runner with nothing going answers, but for what `status` adds.
+fn idle(status: Value) -> Answers {
+    Box::new(move |played, method, params| {
+        Some(match method {
+            "attach" => {
+                played.tells(
+                    &params["tag"],
+                    json!({"type": "live", "seq": 0, "elided": 0}),
+                );
+                json!({"client": "c1"})
+            }
+            "status" => {
+                let mut said = json!({
+                    "attached": 0, "clients": [], "slot": "", "state": "idle", "run": 0,
+                    "epic_kind": "", "flow": "", "epic": "", "chat": "", "starting": [],
+                    "task": "", "pending": [], "ended": null, "budget": null, "usage": null,
+                    "flows": [], "calls": [],
+                });
+                for (key, one) in status.as_object().unwrap() {
+                    said[key] = one.clone();
+                }
+                said
+            }
+            "detach_all" => json!({"let_go": 3}),
+            "ask" => json!({"ok": true, "run": 1, "attempt": "played-start"}),
+            _ => json!({}),
+        })
+    })
+}
+
+/// REQ-DAEMON-025: a runner waits for a daemon that takes a while to take it on, on one link.
+#[test]
+fn req_daemon_025_a_runner_waits_for_a_slow_daemon() {
+    let env = IsolatedEnv::new();
+    let at = env.sock();
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    let private = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+    std::fs::set_permissions(at.parent().unwrap(), private).unwrap();
+    let listens = std::os::unix::net::UnixListener::bind(&at).unwrap();
+    let mut runner = env.cmd();
+    runner.args(["runner", "--workspace"]).arg(&env.workspace);
+    let mut runner = runner.args(["--slot", ""]).spawn().unwrap();
+    let (link, _) = listens.accept().unwrap();
+    link.set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    let mut writer = link.try_clone().unwrap();
+    let mut said = BufReader::new(link)
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(&line.unwrap()).unwrap());
+    for method in ["session.hello", "runners.hello"] {
+        let asked = said.next().expect("the runner stays on its link");
+        assert_eq!(asked["method"], json!(method));
+        std::thread::sleep(Duration::from_millis(800));
+        let answer = json!({"jsonrpc": "2.0", "id": asked["id"], "result": {}});
+        writeln!(writer, "{answer}").unwrap();
+    }
+    writeln!(
+        writer,
+        "{}",
+        json!({"jsonrpc": "2.0", "id": 1, "method": "status", "params": {}})
+    )
+    .unwrap();
+    let answer = said.next().expect("the runner was taken on");
+    assert_eq!(answer["result"]["pid"], json!(runner.id()));
+    writeln!(
+        writer,
+        "{}",
+        json!({"jsonrpc": "2.0", "method": "close", "params": {}})
+    )
+    .unwrap();
+    assert!(runner.wait().unwrap().success());
+}
+
+/// REQ-DAEMON-025: however many ask at once, one runner is started, and all are answered it.
+#[test]
+fn req_daemon_025_one_runner_is_started_however_many_ask() {
+    let home = Home::new();
+    let workspace = home.workspace();
+    let pids: Vec<Value> = std::thread::scope(|scope| {
+        let asking: Vec<_> = (0..12)
+            .map(|one| {
+                let (home, workspace) = (&home, &workspace);
+                scope.spawn(move || {
+                    let mut client = home.client();
+                    if one % 2 == 0 {
+                        let said = client.does("hosts.open", json!({"workspace": workspace}));
+                        return said["pid"].clone();
+                    }
+                    let said = client.does("epic.attach", json!({"workspace": workspace}));
+                    message(&mut client, &said["sub"])["pid"].clone()
+                })
+            })
+            .collect();
+        asking.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    assert!(
+        pids.iter().all(|pid| pid.is_u64() && *pid == pids[0]),
+        "{pids:?}"
+    );
+    let held = home.client().does("hosts.list", json!({}))["held"].clone();
+    assert_eq!(held.as_array().unwrap().len(), 1, "{held}");
+    assert_eq!(home.records().len(), 1);
+}
+
+/// REQ-DAEMON-025: every answer about a host with nothing going, and of one no longer there.
+#[test]
+fn req_daemon_025_what_is_said_of_a_host() {
+    let home = Home::new();
+    let workspace = home.workspace();
+    let mut client = home.client();
+    let at = json!({"workspace": workspace});
+    let nothing = format!("no runs are held in {workspace}");
+    for method in ["hosts.status", "hosts.detach", "hosts.stop"] {
+        refused(&client.call(method, at.clone()), 404, &nothing);
+        let slotted = json!({"workspace": workspace, "slot": "exec:0a1b"});
+        let why = format!("{nothing} for exec:0a1b");
+        refused(&client.call(method, slotted), 404, &why);
+    }
+
+    let opened = client.does("hosts.open", at.clone());
+    let keys: Vec<_> = opened.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        ["pid", "workspace", "started", "kind", "protocol", "slot"]
+    );
+    assert_eq!(opened["kind"], json!("host"));
+    assert_eq!(opened["protocol"], json!(PROTOCOL));
+    assert_eq!(opened["slot"], json!(""));
+    let held = client.does("hosts.list", json!({}));
+    let listed = json!({
+        "pid": opened["pid"], "workspace": workspace, "started": opened["started"], "slot": "",
+    });
+    assert_eq!(held, json!({"held": [listed]}));
+    assert_eq!(
+        client.does("hosts.running", json!({})),
+        json!({"running": []})
+    );
+
+    let sub = client.does("epic.attach", at.clone())["sub"].clone();
+    until(&mut client, &sub, is("live"));
+    let status = client.does("hosts.status", at.clone());
+    for (key, one) in [
+        ("pid", opened["pid"].clone()),
+        ("workspace", json!(workspace)),
+        ("started", opened["started"].clone()),
+        ("kind", json!("host")),
+        ("protocol", json!(PROTOCOL)),
+        ("attached", json!(1)),
+        (
+            "clients",
+            json!([{"client": "c1", "name": "test", "kind": "cli"}]),
+        ),
+        ("state", json!("idle")),
+        ("run", json!(0)),
+        ("starting", json!([])),
+        ("ended", Value::Null),
+        ("usage", Value::Null),
+        ("calls", json!([])),
+    ] {
+        assert_eq!(status[key], one, "{key}: {status}");
+    }
+    assert_eq!(
+        client.does("hosts.detach", at.clone()),
+        json!({"let_go": 1})
+    );
+    let gone = until(&mut client, &sub, is("gone"));
+    assert_eq!(gone.last().unwrap()["why"], json!("let go"));
+
+    let sub = client.does("epic.attach", at.clone())["sub"].clone();
+    until(&mut client, &sub, is("live"));
+    assert_eq!(client.does("hosts.stop", at.clone()), json!({}));
+    let gone = until(&mut client, &sub, is("gone"));
+    assert_eq!(gone.last().unwrap()["why"], json!("the host was closed"));
+    waits("the host's going", || {
+        client.does("hosts.list", json!({})) == json!({"held": []})
+    });
+    refused(&client.call("hosts.status", at.clone()), 404, &nothing);
+    waits("its record's removal", || home.records().is_empty());
+
+    // The workspace's own host is started again; an exec one is over once it has gone.
+    let again = client.does("hosts.open", at);
+    assert_ne!(again["pid"], opened["pid"]);
+    let exec = json!({"workspace": workspace, "slot": "exec:"});
+    let attached = client.does("epic.attach", exec);
+    let slot = json!({"workspace": workspace, "slot": attached["slot"]});
+    client.does("epic.quit", json!({"sub": attached["sub"]}));
+    let gone = until(&mut client, &attached["sub"], is("gone"));
+    assert_eq!(gone.last().unwrap()["why"], json!("the host was closed"));
+    waits("the exec host's going", || {
+        client.does("hosts.list", json!({}))["held"]
+            .as_array()
+            .unwrap()
+            .len()
+            == 1
+    });
+    refused(
+        &client.call("epic.attach", slot),
+        409,
+        "This epic has ended.",
+    );
+}
+
+/// REQ-DAEMON-019: what a frontend is told first, in order, however it asks to be.
+#[test]
+fn req_daemon_019_the_order_of_attaching() {
+    let home = Home::with_double();
+    let mut client = home.client();
+    let workspace = home.workspace();
+    let given = json!({"workspace": workspace, "agent": "double/m:high", "task": "echo one"});
+    let slot = client.does("chat.start", given)["slot"].clone();
+    let at = |more: Value| {
+        let mut said = json!({"workspace": workspace, "slot": slot});
+        for (key, one) in more.as_object().unwrap() {
+            said[key] = one.clone();
+        }
+        said
+    };
+    let first = client.does("epic.attach", at(json!({})))["sub"].clone();
+    let listens = |one: &Value| one["type"] == "asked" && one["mode"] == "listen";
+    let mut whole = until(&mut client, &first, is("live"));
+    if !whole.iter().any(listens) {
+        whole.extend(until(&mut client, &first, listens));
+    }
+
+    let mut other = home.client();
+    let mut arrives = |more: Value| {
+        let sub = other.does("epic.attach", at(more))["sub"].clone();
+        let said = until(&mut other, &sub, is("live"));
+        assert_eq!(said[0]["type"], json!("welcome"));
+        let snaps = said.len() - 1 - SNAPSHOTS.len();
+        let kinds: Vec<_> = said[snaps..said.len() - 1]
+            .iter()
+            .map(|one| one["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, SNAPSHOTS, "{said:#?}");
+        (
+            said[0]["epoch"].clone(),
+            said[1..snaps].to_vec(),
+            said.last().unwrap().clone(),
+        )
+    };
+    let (epoch, records, live) = arrives(json!({}));
+    let numbered = seqs(&records);
+    assert_eq!(
+        numbered,
+        seqs(&whole),
+        "every kept record, once and in order"
+    );
+    assert_eq!(live["seq"], json!(numbered.last()));
+    assert_eq!(live["elided"], json!(0));
+    assert_eq!(arrives(json!({"replay": false})).1, Vec::<Value>::new());
+    for (since, missed) in [
+        (json!({"epoch": epoch, "seq": numbered[1]}), &numbered[2..]),
+        (json!({"epoch": epoch, "seq": numbered.last()}), &[][..]),
+        (
+            json!({"epoch": "another life", "seq": numbered[1]}),
+            &numbered[..],
+        ),
+        (json!({"epoch": epoch, "seq": 99_999}), &numbered[..]),
+    ] {
+        let said = arrives(json!({"since": since, "replay": false})).1;
+        assert_eq!(seqs(&said), missed, "{since}");
+    }
+
+    // What comes after is told each frontend once, in one order.
+    let sub = other.does("epic.attach", at(json!({})))["sub"].clone();
+    until(&mut other, &sub, is("live"));
+    client.does("chat.say", at(json!({"text": "echo two"})));
+    let one = seqs(&until(&mut client, &first, listens));
+    assert_eq!(one, seqs(&until(&mut other, &sub, listens)));
+    assert!(one.windows(2).all(|two| two[1] == two[0] + 1), "{one:?}");
+    assert_eq!(Some(&(one[0] - 1)), numbered.last());
+}
+
+/// REQ-DAEMON-020: a client that reads nothing is let go of once too much waits for it, and
+/// nobody else misses a message.
+#[test]
+fn req_daemon_020_a_client_that_stops_reading() {
+    let home = Home::new();
+    let tag: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let tags = tag.clone();
+    let _runner = Played::dials(
+        &home,
+        "runner",
+        hello(&home, "", json!({})),
+        Box::new(move |played, method, params| {
+            if method == "attach" {
+                tags.lock().unwrap().push(params["tag"].clone());
+                played.tells(
+                    &params["tag"],
+                    json!({"type": "live", "seq": 0, "elided": 0}),
+                );
+                return Some(json!({"client": params["name"]}));
+            }
+            Some(json!({}))
+        }),
+    )
+    .unwrap();
+    let at = json!({"workspace": home.workspace()});
+    let (mut reads, mut idles) = (home.client(), home.client());
+    let slow = idles.does("epic.attach", at.clone())["sub"].clone();
+    let sub = reads.does("epic.attach", at.clone())["sub"].clone();
+    let tags = tag.lock().unwrap().clone();
+    let text = "x".repeat(1 << 20);
+    for seq in 1..=80 {
+        for tag in &tags {
+            let said = json!({"type": "printed", "seq": seq, "text": text});
+            _runner.tells(tag, said);
+        }
+        // As fast as it is read by the one that does.
+        let said = until(&mut reads, &sub, is("printed"));
+        assert_eq!(said.last().unwrap()["seq"], json!(seq));
+    }
+    let said = until(&mut idles, &slow, is("gone"));
+    let gone = said.last().unwrap();
+    assert_eq!(gone["why"], json!("too far behind; attach again"));
+    assert!(said.len() < 80, "{}", said.len());
+    // Its answers still arrive, and it attaches again.
+    idles.does("epic.attach", at);
+    refused(
+        &idles.call("epic.status", json!({"sub": slow})),
+        410,
+        &format!("There is no subscription {}.", slow.as_str().unwrap()),
+    );
+}
+
+/// REQ-DAEMON-025: a second runner is refused, and the first keeps its host.
+#[test]
+fn req_daemon_025_a_second_runner_is_refused() {
+    let home = Home::new();
+    let mut client = home.client();
+    let at = json!({"workspace": home.workspace()});
+    let opened = client.does("hosts.open", at.clone());
+    let said = hello(&home, "", json!({}));
+    let why = Played::dials(&home, "runner", said, idle(json!({})))
+        .err()
+        .unwrap();
+    let held = format!("The runner of {}  is held here already.", home.workspace());
+    refused(&why, 409, &held);
+    assert_eq!(client.does("hosts.open", at)["pid"], opened["pid"]);
+
+    let said = hello(&home, "exec:0a", json!({}));
+    let why = Played::dials(&home, "cli", said, idle(json!({})))
+        .err()
+        .unwrap();
+    let only = "Only a runner on this daemon's own socket says hello as a runner.";
+    refused(&why, 403, only);
+    let said = hello(&home, "exec:0a", json!({"protocol": "5.0.0"}));
+    let why = Played::dials(&home, "runner", said, idle(json!({})))
+        .err()
+        .unwrap();
+    assert_eq!(why["error"]["code"], json!(409), "{why}");
+}
+
+/// REQ-DAEMON-025: a runner of another release or protocol is attached to, and is given no start
+/// it could not carry out as this daemon says it will.
+#[test]
+fn req_daemon_025_an_earlier_runner_is_given_no_start() {
+    let home = Home::new();
+    let mut client = home.client();
+    let settings = home.env.settings_toml();
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let workspace = home.workspace();
+    let machine = nix::unistd::gethostname().unwrap();
+    let machine = machine
+        .to_string_lossy()
+        .split('.')
+        .next()
+        .unwrap()
+        .to_owned();
+    let older = |slot: &str| {
+        format!(
+            "The host (pid {}) runs an earlier release of hmz, so once its runs end, run `hmz host \
+             stop -w {workspace} --slot {slot}` on the daemon's machine ({machine}) and retry.",
+            std::process::id()
+        )
+    };
+    let speaks = |protocol: &str, cannot: &str| {
+        format!(
+            "This host's runner speaks protocol {protocol}, which cannot {cannot}: stop the host, \
+             and start the epic again."
+        )
+    };
+    let (names, caps) = ("say what a start is called", "hold strict cost caps");
+    for (slot, says, strict, why) in [
+        (
+            "exec:01",
+            json!({"version": "0.0.0.dev1"}),
+            "",
+            older("exec:01"),
+        ),
+        (
+            "exec:02",
+            json!({"version": "who knows"}),
+            "",
+            older("exec:02"),
+        ),
+        ("exec:03", json!({"version": null}), "", older("exec:03")),
+        (
+            "exec:04",
+            json!({"protocol": "4.4.9"}),
+            "",
+            speaks("4.4.9", names),
+        ),
+        (
+            "exec:05",
+            json!({"protocol": "4.x"}),
+            "",
+            speaks("4.x", names),
+        ),
+        (
+            "exec:06",
+            json!({"protocol": "4.12.0"}),
+            "true",
+            speaks("4.12.0", caps),
+        ),
+        (
+            "exec:07",
+            json!({"protocol": "4.12.0"}),
+            "\"acounted\"",
+            speaks("4.12.0", caps),
+        ),
+    ] {
+        let strict = match strict {
+            "" => String::new(),
+            said => format!("strict_cost_caps = {said}\n"),
+        };
+        std::fs::write(&settings, strict).unwrap();
+        let mut said = hello(&home, slot, says);
+        said.as_object_mut()
+            .unwrap()
+            .retain(|_, one| !one.is_null());
+        let runner = Played::dials(&home, "runner", said, idle(json!({}))).unwrap();
+        let at = json!({"workspace": workspace, "slot": slot});
+        let sub = client.does("epic.attach", at)["sub"].clone();
+        refused(
+            &client.call("epic.start", json!({"sub": sub, "flow": "x"})),
+            409,
+            &why,
+        );
+        assert!(runner.was_asked("ask").is_none(), "the runner was asked");
+        client.does("epic.detach", json!({"sub": sub}));
+    }
+}
+
+/// REQ-DAEMON-025: a host that answers nothing is answered for, and is never said to have done
+/// what it did not.
+#[test]
+fn req_daemon_025_a_host_that_does_not_answer() {
+    let home = Home::new();
+    let says = Box::new(|_: &Played, _: &str, _: &Value| None);
+    let said = hello(&home, "", json!({}));
+    let runner = Played::dials(&home, "runner", said, says).unwrap();
+    let at = json!({"workspace": home.workspace()});
+    let asks = |method: &str, params: Value| {
+        let mut client = home.client();
+        let patient = Some(Duration::from_secs(20));
+        client.reader.get_ref().set_read_timeout(patient).unwrap();
+        client.call(method, params)
+    };
+    let (status, detached, running) = std::thread::scope(|scope| {
+        let status = scope.spawn(|| asks("hosts.status", at.clone()));
+        let detached = scope.spawn(|| asks("hosts.detach", at.clone()));
+        let running = asks("hosts.running", json!({}));
+        (status.join().unwrap(), detached.join().unwrap(), running)
+    });
+    let status = &status["result"];
+    assert_eq!(status["pid"], json!(std::process::id()));
+    assert_eq!(status["attached"], json!(0));
+    assert_eq!(status["state"], Value::Null);
+    assert_eq!(detached["error"]["code"], json!(-32603), "{detached}");
+    assert_eq!(running["result"], json!({"running": []}));
+    runner.hangs_up();
+}
+
+/// REQ-DAEMON-026: the clients of a killed runner are told, and its host is no longer held.
+#[test]
+fn req_daemon_026_a_runner_is_killed() {
+    let home = Home::new();
+    let mut client = home.client();
+    let at = json!({"workspace": home.workspace()});
+    let pid = client.does("hosts.open", at.clone())["pid"]
+        .as_i64()
+        .unwrap();
+    let sub = client.does("epic.attach", at.clone())["sub"].clone();
+    until(&mut client, &sub, is("live"));
+    signals(pid, nix::sys::signal::Signal::SIGKILL);
+    let gone = until(&mut client, &sub, is("gone"));
+    assert_eq!(gone.last().unwrap()["why"], json!("the host went away"));
+    let why = client.call("epic.status", json!({"sub": sub}));
+    assert_eq!(why["error"]["code"], json!(410), "{why}");
+    waits("its host's going", || {
+        client.does("hosts.list", json!({})) == json!({"held": []})
+    });
+    let again = client.does("hosts.open", at);
+    assert_ne!(again["pid"], json!(pid));
+}
+
+/// REQ-DAEMON-026: what a runner left while no daemon ran is found by the next.
+#[test]
+fn req_daemon_026_a_runner_ends_while_no_daemon_runs() {
+    let mut home = Home::new();
+    let mut client = home.client();
+    let workspace = home.workspace();
+    let slots = [json!(""), json!("exec:")].map(|slot| {
+        let at = json!({"workspace": workspace, "slot": slot});
+        client.does("hosts.open", at)["pid"].as_i64().unwrap()
+    });
+    home.daemon.take();
+    let ended = nix::unistd::Pid::from_raw(slots[0] as i32);
+    nix::sys::signal::kill(ended, nix::sys::signal::Signal::SIGTERM).unwrap();
+    waits("its end", || nix::sys::signal::kill(ended, None).is_err());
+    assert_eq!(home.records().len(), 2);
+    home.restarts();
+    let mut client = home.client();
+    waits("the other's dialling", || {
+        let held = client.does("hosts.list", json!({}))["held"].clone();
+        held.as_array().unwrap().len() == 1 && held[0]["pid"] == json!(slots[1])
+    });
+    waits("its record's removal", || home.records().len() == 1);
+}
+
+/// REQ-DAEMON-019: a start is reserved as its starter attaches, once and by nobody else, and let
+/// go of with it.
+#[test]
+fn req_daemon_019_a_start_is_reserved() {
+    let home = Home::new();
+    let mut client = home.client();
+    let workspace = home.workspace();
+    let at = |slot: &str, attempt: &str| json!({"workspace": workspace, "slot": slot, "attempt": attempt});
+    let pattern = "attempt is 8 to 128 letters, digits, '-' or '_'.";
+    for bad in [
+        "",
+        "seven77",
+        "has a space in it",
+        "dots.are.none",
+        &"x".repeat(129),
+    ] {
+        refused(&client.call("epic.attach", at("", bad)), 400, pattern);
+    }
+    let flows = "a start is reserved on a host of flows";
+    for slot in ["chat:", "chat:0a1b", "ai:0a1b"] {
+        refused(
+            &client.call("epic.attach", at(slot, "attempt-1")),
+            409,
+            flows,
+        );
+    }
+    let elsewhere = "0123456789ab_attempt";
+    let why = format!("{elsewhere} names another daemon (0123456789ab).");
+    refused(&client.call("epic.attach", at("", elsewhere)), 409, &why);
+    let none = client.does("hosts.list", json!({}));
+    assert_eq!(none, json!({"held": []}), "no host is opened for a refusal");
+
+    let sub = client.does("epic.attach", at("", "attempt-1"))["sub"].clone();
+    let mut other = home.client();
+    let starting = "attempt-1 is starting already.";
+    refused(
+        &other.call("epic.attach", at("", "attempt-1")),
+        409,
+        starting,
+    );
+    refused(
+        &other.call("epic.attach", at("exec:", "attempt-1")),
+        409,
+        starting,
+    );
+    let clients = |client: &mut RpcClient| {
+        client.does("hosts.status", json!({"workspace": workspace}))["attached"].clone()
+    };
+    waits("the refused one's going", || {
+        clients(&mut client) == json!(1)
+    });
+
+    client.does("epic.detach", json!({"sub": sub}));
+    waits("its being let go of", || {
+        other
+            .call("epic.attach", at("", "attempt-1"))
+            .get("result")
+            .is_some()
+    });
+    // A start asked is not reserved any longer, whatever became of it.
+    let sub = client.does("epic.attach", at("", "attempt-2"))["sub"].clone();
+    let started = client.call("epic.start", json!({"sub": sub}));
+    assert!(started.get("error").is_some(), "{started}");
+    client.does("epic.attach", at("", "attempt-2"));
+}
+
+/// REQ-DAEMON-019: a name another host of the workspace took, or an epic of it says, is no
+/// longer to be had, nor is one on a host whose epics are kept elsewhere.
+#[test]
+fn req_daemon_019_a_start_taken_is_not_reserved() {
+    let home = Home::new();
+    let workspace = home.workspace();
+    let took = idle(json!({"starting": ["attempt-took"], "slot": "exec:0a"}));
+    let _took = Played::dials(&home, "runner", hello(&home, "exec:0a", json!({})), took).unwrap();
+    let said = |slot: &str, attempt: &str| json!({"workspace": workspace, "slot": slot, "attempt": attempt});
+    let mut client = RpcClient::connect(&home.env.sock());
+    let patient = Some(Duration::from_secs(20));
+    client.reader.get_ref().set_read_timeout(patient).unwrap();
+    client.hello();
+    let already = "attempt-took was started already.";
+    refused(
+        &client.call("epic.attach", said("", "attempt-took")),
+        409,
+        already,
+    );
+    // One that does not answer stands in nobody's way.
+    let mute: Answers = Box::new(|_, _, _| None);
+    let mute = Played::dials(&home, "runner", hello(&home, "exec:0b", json!({})), mute).unwrap();
+    client.does("epic.attach", said("", "attempt-free"));
+    mute.hangs_up();
+    waits("its going", || {
+        let held = client.does("hosts.list", json!({}))["held"].clone();
+        held.as_array().unwrap().len() == 2
+    });
+
+    let another = "This host's runner keeps its epics in another store, or says not where: stop \
+                   the host, and start the epic again.";
+    // One that says nothing of where, as this one keeps no record.
+    refused(
+        &client.call("epic.attach", said("exec:0a", "attempt-here")),
+        409,
+        another,
+    );
+
+    let key: String = workspace
+        .chars()
+        .map(|one| {
+            if one.is_ascii_alphanumeric() {
+                one
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let epics = home.env.data.join("hmz/epics").join(key);
+    for (name, named, where_) in [
+        ("one", "attempt-made", workspace.as_str()),
+        ("two", "attempt-moved", "/somewhere/else"),
+        (".three", "attempt-making", workspace.as_str()),
+    ] {
+        let at = epics.join(name);
+        std::fs::create_dir_all(&at).unwrap();
+        let began = json!({"event": "began", "workspace": where_, "attempt": named});
+        std::fs::write(at.join("epic.jsonl"), format!("{began}\n")).unwrap();
+    }
+    let made = "attempt-made was started already.";
+    refused(
+        &client.call("epic.attach", said("", "attempt-made")),
+        409,
+        made,
+    );
+    client.does("epic.attach", said("", "attempt-moved"));
+    client.does("epic.attach", said("", "attempt-making"));
+
+    let at = home.records().pop().unwrap();
+    let mut record: Map<String, Value> =
+        serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
+    for data in [json!("/another/store"), json!("relative"), Value::Null] {
+        record.insert("data".into(), data);
+        std::fs::write(&at, Value::Object(record.clone()).to_string()).unwrap();
+        refused(
+            &client.call("epic.attach", said("", "attempt-last")),
+            409,
+            another,
+        );
+    }
+}
+
+/// REQ-DAEMON-019: a start is handed to its host under the name its frontend reserved, by its
+/// first start alone; a chat's host is given none.
+#[test]
+fn req_daemon_019_a_start_is_handed_to_its_host() {
+    let home = Home::new();
+    let workspace = home.workspace();
+    let slot = "exec:0a";
+    let runner = hello(&home, slot, json!({}));
+    let runner = Played::dials(&home, "runner", runner, idle(json!({}))).unwrap();
+    // Where it keeps its epics, which its record says: the same store as the daemon's.
+    let key = sha2::Sha256::digest(format!("{workspace}\0{slot}"));
+    let key: String = key.iter().take(8).map(|one| format!("{one:02x}")).collect();
+    let hosts = home.env.runtime().join("hmz/hosts");
+    std::fs::create_dir_all(&hosts).unwrap();
+    let record = json!({"data": home.env.data.join("hmz"), "workspace": workspace, "slot": slot});
+    std::fs::write(hosts.join(format!("{key}.json")), record.to_string()).unwrap();
+
+    let mut client = home.client();
+    let at = json!({"workspace": workspace, "slot": slot, "attempt": "attempt-mine"});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let start = json!({"sub": sub, "flow": "a-flow", "task": "do it"});
+    let answer = client.does("epic.start", start.clone());
+    let asked = runner.was_asked("ask").unwrap();
+    assert_eq!(asked["said"]["do"], json!("start"));
+    assert_eq!(asked["said"]["attempt"], json!("attempt-mine"));
+    assert_eq!(asked["said"]["flow"], json!("a-flow"));
+    assert_eq!(asked["said"]["task"], json!("do it"));
+    assert_eq!(answer["run"], json!(1));
+    assert_eq!(answer["attempt"], json!("played-start"), "as its host says");
+    assert_eq!(answer["slot"], json!(slot));
+    assert_eq!(answer["workspace"], json!(workspace));
+    // The next is one of its host's own naming.
+    runner.asked.lock().unwrap().clear();
+    client.does("epic.start", start);
+    let asked = runner.was_asked("ask").unwrap();
+    assert_eq!(asked["said"].get("attempt"), None);
+
+    let chat = json!({"workspace": workspace, "slot": "chat:"});
+    let sub = client.does("epic.attach", chat)["sub"].clone();
+    let why = "a chat is started with chat.start";
+    refused(
+        &client.call("epic.start", json!({"sub": sub, "flow": "x"})),
+        409,
+        why,
+    );
+}
+
+/// REQ-DAEMON-019: claims and away are the host's: each change is told everybody, one claim goes
+/// with its client, and away outlives it.
+#[test]
+fn req_daemon_019_claims_and_away() {
+    let home = Home::new();
+    let at = json!({"workspace": home.workspace()});
+    let (mut one, mut two) = (home.client(), home.client());
+    let first = one.does("epic.attach", at.clone());
+    let sub = first["sub"].clone();
+    until(&mut one, &sub, is("live"));
+    let second = two.does("epic.attach", at.clone())["sub"].clone();
+    until(&mut two, &second, is("live"));
+
+    let role = |sub: &Value, more: Value| {
+        let mut said = json!({"sub": sub, "role": "coder"});
+        for (key, one) in more.as_object().unwrap() {
+            said[key] = one.clone();
+        }
+        said
+    };
+    one.does("epic.claim", role(&sub, json!({})));
+    let said = until(&mut two, &second, is("claims"));
+    let claims = json!({"coder": first["client"]});
+    assert_eq!(said.last().unwrap()["claims"], claims);
+    let why = two.call("epic.claim", role(&second, json!({})));
+    assert_eq!(why["error"]["code"], json!(409), "{why}");
+    let why = two.call("epic.afk", role(&second, json!({"on": true})));
+    assert_eq!(why["error"]["code"], json!(409), "{why}");
+    one.does("epic.afk", role(&sub, json!({"on": true})));
+    let said = until(&mut two, &second, is("away"));
+    assert_eq!(said.last().unwrap()["of"], json!({"coder": true}));
+
+    one.does("epic.detach", json!({"sub": sub}));
+    let said = until(&mut two, &second, is("claims"));
+    assert_eq!(said.last().unwrap()["claims"], json!({}));
+    let mut late = home.client();
+    let third = late.does("epic.attach", at)["sub"].clone();
+    let said = until(&mut late, &third, is("live"));
+    let away = said.iter().find(|one| one["type"] == "away").unwrap();
+    assert_eq!(away["of"], json!({"coder": true}), "{away}");
+    let none = late.call("epic.face", json!({"sub": third, "hash": "abc"}));
+    refused(&none, 404, "no face abc");
+    let none = "no flow is running, so there is nothing to stop";
+    refused(&late.call("epic.stop", json!({"sub": third})), 409, none);
+    refused(&late.call("epic.force", json!({"sub": third})), 409, none);
+}
+
+/// REQ-DAEMON-019: who asked for figures is told them as they change, and nobody else is.
+#[test]
+fn req_daemon_019_figures_are_told_who_asked() {
+    let home = Home::new();
+    let tags: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let kept = tags.clone();
+    let runner = Played::dials(
+        &home,
+        "runner",
+        hello(&home, "", json!({})),
+        Box::new(move |played, method, params| {
+            if method == "attach" {
+                kept.lock().unwrap().push(params["tag"].clone());
+                played.tells(
+                    &params["tag"],
+                    json!({"type": "live", "seq": 0, "elided": 0}),
+                );
+                return Some(json!({"client": params["name"]}));
+            }
+            Some(json!({}))
+        }),
+    )
+    .unwrap();
+    let mut client = home.client();
+    let at = json!({"workspace": home.workspace(), "figures": true});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    until(&mut client, &sub, is("live"));
+    let mut plain = home.client();
+    let without = plain.does("epic.attach", json!({"workspace": home.workspace()}));
+    let mono = {
+        let mut now = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: writes the one timespec it is handed.
+        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
+        now.tv_sec as f64
+    };
+    let event = |kind: &str, tokens: Value, spent: Value| {
+        json!({
+            "type": "event", "run": 1, "key": "coder/1", "session": "coder/1", "agent": "coder",
+            "cli": "double", "model": "m", "ident": "", "kind": kind, "text": "", "whose": "",
+            "tokens": tokens, "spent": spent, "cost": 0, "money": "", "at": 0, "mono": mono,
+        })
+    };
+    let records = [
+        json!({"type": "started", "run": 1, "kind": "flow", "flow": "f", "task": "", "by": "t",
+               "client": "c1", "budget": null, "began": mono - 60.0, "at": 0}),
+        json!({"type": "opened", "run": 1, "role": "coder", "key": "coder/1", "agent": "coder",
+               "cli": "double", "model": "m", "counts": ["input", "output"], "forks": false,
+               "person": false, "kept": "", "env": null, "harness": "", "mono": mono, "wall": 0}),
+        event("begins", json!({}), json!({})),
+        event(
+            "text",
+            json!({"m": 1500}),
+            json!({"input": 1000, "output": 500}),
+        ),
+    ];
+    for tag in tags.lock().unwrap().iter() {
+        for (seq, one) in records.iter().enumerate() {
+            let mut one = one.clone();
+            one["seq"] = json!(seq + 1);
+            runner.tells(tag, one);
+        }
+    }
+    let spent = |one: &Value| {
+        one["type"] == "figures"
+            && one["spending"]
+                .as_array()
+                .is_some_and(|one| !one.is_empty())
+    };
+    let said = until(&mut client, &sub, spent);
+    let said = said.last().unwrap();
+    assert_eq!(said["run"], json!(1));
+    assert_eq!(said["ended"], json!(false));
+    assert_eq!(said["agents"][0]["name"], json!("coder"));
+    assert_eq!(said["agents"][0]["working"], json!(true));
+    assert_eq!(said["sessions"][0]["name"], json!("coder/1"));
+    assert_eq!(said["agents"][0]["tokens"], json!("1.5k"));
+    assert_eq!(said["spending"][0]["tokens"], json!(1500));
+    assert_eq!(said["spending"][0]["dollars"], Value::Null);
+    assert_eq!(said["tally"][0], json!("input 1.0k · output 500"));
+    assert!(said["elapsed"].as_f64().unwrap() >= 60.0, "{said}");
+    let heard = until(&mut plain, &without["sub"], |one| one["seq"] == json!(4));
+    assert!(heard.iter().all(|one| one["type"] != "figures"));
+}
