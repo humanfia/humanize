@@ -78,10 +78,13 @@ async fn every_agent_handed_to_a_role_of_several_is_held_to_it() {
             wire.call("call.begin", begins(&top, flow, given)).await
         };
         calls(["whole", "whole"]).await?;
-        for bad in ["plain", "narrow"] {
+        for (bad, kind) in [
+            ("plain", "CapabilityMissing"),
+            ("narrow", "PermissionTooNarrow"),
+        ] {
             for all in [["whole", bad], [bad, "whole"]] {
                 let why = calls(all).await.unwrap_err();
-                assert_eq!(why.kind(), "CapabilityMissing", "{all:?}");
+                assert_eq!(why.kind(), kind, "{all:?}");
             }
         }
         Ok(json!({"value": null}))

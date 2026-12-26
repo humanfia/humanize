@@ -199,12 +199,12 @@ async fn req_daemon_043_the_cheapest_is_by_the_list_there_is() {
     }
     assert_eq!(at(), [0, 2]);
     *lock(&kept) = Arc::new(Dear("n"));
-    // What a token of `m` costs is by the same list as the route.
-    for (agent, cost) in [(&run, 9.0), (&chat, 1.0)] {
+    // What a token costs is by the list there was as its agent was opened.
+    for agent in [&run, &chat] {
         let session = agent.open(bench.opening()).await.unwrap();
         let before = bench.spent().cost;
         assert_eq!(bench.turn(&session, &spends(1)).await, text("ok"));
-        assert_eq!(bench.spent().cost - before, cost);
+        assert_eq!(bench.spent().cost - before, 9.0);
     }
     assert_eq!(at(), [1, 3]);
 }

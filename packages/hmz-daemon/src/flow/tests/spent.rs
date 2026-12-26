@@ -178,7 +178,9 @@ async fn a_run_that_cannot_write_down_what_it_spent_goes_no_further() {
                 let (turned, ()) = tokio::join!(turn, async {
                     until("the turn is taken", || !agents.asked().is_empty()).await;
                     record.fills();
-                    let steer = json!({"agent": worker, "session": session, "prompt": "go"});
+                    let steer = json!({
+                        "agent": worker, "session": session, "prompt": "go", "queued": false,
+                    });
                     wire.call("agent.steer", steer).await.unwrap();
                 });
                 turned?;
@@ -222,7 +224,9 @@ async fn no_cost_is_written_while_a_turn_is_under_way() {
         let (one, two) = (wire.opens(worker).await?, wire.opens(worker).await?);
         wire.turns(&top, (worker, &one), json!(null)).await?;
         let steer = |session: &Value| {
-            let steer = json!({"agent": worker, "session": session, "prompt": "go"});
+            let steer = json!({
+                "agent": worker, "session": session, "prompt": "go", "queued": false,
+            });
             wire.call("agent.steer", steer)
         };
         let first = async {
