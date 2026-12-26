@@ -25,7 +25,7 @@ use crate::harness::{Harnesses, Means};
 use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::site::is_uninstalled;
-use crate::plugins::{DiscoveredPlugin, python};
+use crate::plugins::{DiscoveredPlugin, Python, python};
 use crate::seam::Failure;
 use crate::seam::reach::Clock;
 use crate::session::lock;
@@ -74,7 +74,14 @@ impl Told {
 type Stamp = (std::path::PathBuf, Option<u64>, Option<SystemTime>);
 
 /// What a driver said it is, and when: None while it has not.
-type Said = Option<(std::time::Instant, Result<Arc<DriverInfo>, Failure>)>;
+type Said = Option<(std::time::Instant, Result<Arc<DriverInfo>, Unsaid>)>;
+
+/// Why a driver did not say what it is, and whether it may the next time.
+#[derive(Debug, Clone)]
+struct Unsaid {
+    why: Failure,
+    passes: bool,
+}
 
 /// The asking of a driver what it is.
 #[derive(Clone)]
@@ -114,6 +121,9 @@ impl Processes {
     }
 }
 
+/// Finds the Python that drivers run on.
+type Pythons = fn() -> Result<Python, String>;
+
 pub struct Drivers {
     places: Places,
     owner: Owner,
@@ -129,11 +139,16 @@ pub struct Drivers {
     starting: Semaphore,
     /// What a driver is given to say what it is, and to be asked again, is told by.
     clock: Arc<dyn Clock>,
+    python: Pythons,
     own: Weak<Self>,
 }
 
 impl Drivers {
     pub fn over(places: Places, clock: Arc<dyn Clock>) -> Arc<Self> {
+        Self::on(places, clock, python)
+    }
+
+    fn on(places: Places, clock: Arc<dyn Clock>, python: Pythons) -> Arc<Self> {
         let owner = Owner {
             pid: std::process::id().into(),
             started: utc_stamp(),
@@ -150,6 +165,7 @@ impl Drivers {
             logged: Mutex::default(),
             starting: Semaphore::new(AT_ONCE),
             clock,
+            python,
             own: own.clone(),
         })
     }
@@ -227,12 +243,12 @@ impl Drivers {
     /// What the driver of a harness says it is. Kept for as long as its package is as it was. One
     /// that is not ready to say is let get ready, and whoever asks next waits for the same answer.
     pub async fn info(&self, harness: &Harness) -> Result<Arc<DriverInfo>, Failure> {
-        let said = self.said(harness).await?;
+        let said = self.said(harness).await.map_err(|one| one.why)?;
         said.ok_or_else(|| unready(&harness.id))
     }
 
     /// The same, or None for one that is still getting ready.
-    async fn said(&self, harness: &Harness) -> Result<Option<Arc<DriverInfo>>, Failure> {
+    async fn said(&self, harness: &Harness) -> Result<Option<Arc<DriverInfo>>, Unsaid> {
         let since = self.clock.now();
         let plugin = match &harness.source {
             Source::Driver(plugin) => plugin,
@@ -290,19 +306,12 @@ impl Drivers {
         }
     }
 
-    /// Whether a driver that could not say what it is may the next time: its process went, or what
-    /// it depends on could not be installed, as nothing is where that would be.
-    async fn passes(&self, harness: &Harness, why: &Failure) -> bool {
-        if why.kind != ErrorKind::HarnessUnrecoverable.as_str() {
-            return true;
-        }
-        let Source::Driver(plugin) = &harness.source else {
-            return false;
-        };
+    /// Whether a driver has what it depends on to install first.
+    async fn installs(&self, plugin: &DiscoveredPlugin) -> bool {
         if plugin.manifest.dependencies.is_empty() {
             return false;
         }
-        let (places, plugin) = (self.places.clone(), plugin.clone());
+        let (places, plugin, python) = (self.places.clone(), plugin.clone(), self.python);
         let installs = tokio::task::spawn_blocking(move || {
             python().is_ok_and(|python| is_uninstalled(&places, &plugin, &python))
         });
@@ -316,6 +325,9 @@ impl Drivers {
         let own = self.own.upgrade().expect("held by whoever asks");
         let (plugin, id) = (plugin.clone(), id.to_owned());
         tokio::spawn(async move {
+            // Before it is started, which may install that: where it could not, whoever else
+            // installs the same may have by then.
+            let installs = own.installs(&plugin).await;
             let started = {
                 let _turn = own.starting.acquire().await;
                 begins.send_replace(Some(own.clock.now()));
@@ -342,6 +354,10 @@ impl Drivers {
                     logs(&line);
                 }
             }
+            let said = said.map_err(|why| {
+                let passes = installs || why.kind != ErrorKind::HarnessUnrecoverable.as_str();
+                Unsaid { why, passes }
+            });
             tells.send_replace(Some((own.clock.now(), said)));
         });
         Telling { began, said }
@@ -446,7 +462,7 @@ async fn told(drivers: Arc<Drivers>, harness: Harness) -> Told {
     let said = drivers.said(&harness).await;
     let passing = match &said {
         Ok(said) => said.is_none(),
-        Err(why) => drivers.passes(&harness, why).await,
+        Err(one) => one.passes,
     };
     Told {
         harness,

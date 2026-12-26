@@ -1,7 +1,6 @@
 //! How long a driver is waited for, by a clock of the test's own.
 
 use super::*;
-use crate::plugins::Python;
 use crate::seam::fake::FakeClock;
 
 /// Waits for something a process does.
@@ -162,44 +161,51 @@ async fn a_driver_is_given_its_time_from_its_turn_on() {
     assert!(told[0].info.is_some());
 }
 
-/// A failure passes where the process went, or where what the driver depends on is not installed;
-/// one that will not load does not.
+/// A driver that will not load is not to be waited for, but where what it depends on could not be
+/// installed, though whoever else has installed it meanwhile.
 #[tokio::test]
 async fn a_driver_that_will_not_load_is_not_one_that_failed_once() {
     let home = tempfile::tempdir().unwrap();
     let places = Places::under(home.path());
-    holds_back(&places, "one");
-    let drivers = Drivers::over(places.clone(), FakeClock::new(true));
-    let known = Known::read(&places);
-    let one = known.iter().next().unwrap();
-    let broken = Failure::new("HarnessUnrecoverable", "it does not load");
-    let went = Failure::new("HarnessDropped", "it went");
-    assert!(drivers.passes(one, &went).await);
-    assert!(!drivers.passes(one, &broken).await);
-
-    let Source::Driver(plugin) = &one.source else {
+    let at = holds_back(&places, "one");
+    // What it says is not what it is to say, as one says that cannot be loaded.
+    std::fs::write(at.join("info.json"), "{}").unwrap();
+    let python = || {
+        Ok(Python {
+            program: std::path::PathBuf::new(),
+            harnessdrivers: std::path::PathBuf::new(),
+            envdrivers: std::path::PathBuf::new(),
+            version: "3.12.7".to_owned(),
+            implementation: "cpython".to_owned(),
+            platform: "linux-x86_64".to_owned(),
+        })
+    };
+    let clock = FakeClock::new(false);
+    let drivers = Drivers::on(places.clone(), clock.clone(), python);
+    let mut one = Known::read(&places).iter().next().unwrap().clone();
+    let Source::Driver(plugin) = &mut one.source else {
         panic!("a package");
     };
-    let mut plugin = plugin.clone();
     plugin.manifest.dependencies = vec!["wheel>=1".to_owned()];
-    let python = Python {
-        program: std::path::PathBuf::new(),
-        harnessdrivers: std::path::PathBuf::new(),
-        envdrivers: std::path::PathBuf::new(),
-        version: "3.12.7".to_owned(),
-        implementation: "cpython".to_owned(),
-        platform: "linux-x86_64".to_owned(),
-    };
-    assert!(is_uninstalled(&places, &plugin, &python));
-    let named = {
+    let site = {
         let one = crate::plugins::finding::Driver {
             at: plugin.root.clone(),
-            plugin: plugin.clone(),
+            plugin: (**plugin).clone(),
             verse: String::new(),
             installed: None,
         };
-        crate::plugins::site::site(&places, &one, &python).unwrap()
+        crate::plugins::site::site(&places, &one, &python().unwrap()).unwrap()
     };
-    std::fs::create_dir_all(named).unwrap();
-    assert!(!is_uninstalled(&places, &plugin, &python));
+    let known = Known::new(vec![one]);
+    let installs = async {
+        until(|| at.join("heard.jsonl").exists()).await;
+        std::fs::create_dir_all(site).unwrap();
+        std::fs::remove_file(at.join("info.wait")).unwrap();
+    };
+    let (told, ()) = tokio::join!(drivers.told(&known), installs);
+    assert!(told[0].info.is_none() && !told[0].pending && told[0].passing);
+    // Asked again, it has all it depends on.
+    clock.passes(FAILED);
+    let told = drivers.told(&known).await;
+    assert!(told[0].info.is_none() && !told[0].pending && !told[0].passing);
 }
