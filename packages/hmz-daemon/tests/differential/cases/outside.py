@@ -99,6 +99,10 @@ def ended(one: dict[str, Any]) -> bool:
     return one["type"] == "ended"
 
 
+def has_spent(said: dict[str, Any]) -> bool:
+    return bool(said["usage"] and said["usage"]["output_tokens"])
+
+
 def came_to(client: Session, how: str, text: str) -> None:
     """Waits until a line is said to have come to that."""
     client.until(lambda one: one["type"] == how and one.get("text") == text)
@@ -188,6 +192,8 @@ def host_killed(on: Side) -> None:
     client.call("epic.start", sub=sub, **given)
     epic = client.until(lambda one: one["type"] == "run" and one["epic"])["epic"]
     lets(on, 0)
+    # It is said once a second at most, and so maybe never by a process that is killed.
+    client.until(lambda one: one["type"] == "usage" and has_spent(one))
     lets(on, 1)
     client.until(works)
     os.kill(pid, signal.SIGKILL)
