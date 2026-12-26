@@ -184,7 +184,7 @@ fn req_daemon_022_a_setup_ends_with_the_daemon() {
         let mut daemon: DaemonGuard = daemon.unwrap();
         // SAFETY: a plain system call, on what this test started.
         unsafe { libc::kill(daemon.0.id() as i32, signal) };
-        assert!(daemon.0.wait().unwrap().success());
+        assert!(daemon.ends().success());
         assert_eq!(going.left(), 0);
         going.is_over();
     }
