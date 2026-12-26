@@ -1,0 +1,3006 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": ""
+   },
+   "result": {
+    "paths": [
+     "~/many/",
+     "~/tree/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "~"
+   },
+   "result": {
+    "paths": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "~/"
+   },
+   "result": {
+    "paths": [
+     "~/many/",
+     "~/tree/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "~/tr"
+   },
+   "result": {
+    "paths": [
+     "~/tree/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "~/tree/"
+   },
+   "result": {
+    "paths": [
+     "~/tree/Beta/",
+     "~/tree/Sr/",
+     "~/tree/alpha/",
+     "~/tree/link/",
+     "~/tree/st/",
+     "~/tree/two words/",
+     "~/tree/ß/",
+     "~/tree/é/",
+     "~/tree/ı/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "~/tree/a"
+   },
+   "result": {
+    "paths": [
+     "~/tree/alpha/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "~/tree/."
+   },
+   "result": {
+    "paths": [
+     "~/tree/.hidden/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "~/tree/alpha/n"
+   },
+   "result": {
+    "paths": [
+     "~/tree/alpha/n00/",
+     "~/tree/alpha/n01/",
+     "~/tree/alpha/n02/",
+     "~/tree/alpha/n03/",
+     "~/tree/alpha/n04/",
+     "~/tree/alpha/n05/",
+     "~/tree/alpha/n06/",
+     "~/tree/alpha/n07/",
+     "~/tree/alpha/n08/",
+     "~/tree/alpha/n09/",
+     "~/tree/alpha/n10/",
+     "~/tree/alpha/n11/",
+     "~/tree/alpha/n12/",
+     "~/tree/alpha/n13/",
+     "~/tree/alpha/n14/",
+     "~/tree/alpha/n15/",
+     "~/tree/alpha/n16/",
+     "~/tree/alpha/n17/",
+     "~/tree/alpha/n18/",
+     "~/tree/alpha/n19/",
+     "~/tree/alpha/n20/",
+     "~/tree/alpha/n21/",
+     "~/tree/alpha/n22/",
+     "~/tree/alpha/n23/",
+     "~/tree/alpha/n24/",
+     "~/tree/alpha/n25/",
+     "~/tree/alpha/n26/",
+     "~/tree/alpha/n27/",
+     "~/tree/alpha/n28/",
+     "~/tree/alpha/n29/",
+     "~/tree/alpha/n30/",
+     "~/tree/alpha/n31/",
+     "~/tree/alpha/n32/",
+     "~/tree/alpha/n33/",
+     "~/tree/alpha/n34/",
+     "~/tree/alpha/n35/",
+     "~/tree/alpha/n36/",
+     "~/tree/alpha/n37/",
+     "~/tree/alpha/n38/",
+     "~/tree/alpha/n39/",
+     "~/tree/alpha/n40/",
+     "~/tree/alpha/n41/",
+     "~/tree/alpha/n42/",
+     "~/tree/alpha/n43/",
+     "~/tree/alpha/n44/",
+     "~/tree/alpha/n45/",
+     "~/tree/alpha/n46/",
+     "~/tree/alpha/n47/",
+     "~/tree/alpha/n48/",
+     "~/tree/alpha/n49/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "~/none/x"
+   },
+   "result": {
+    "paths": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "~/tree//a"
+   },
+   "result": {
+    "paths": [
+     "~/tree/alpha/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "<root>/home/tree"
+   },
+   "result": {
+    "paths": [
+     "<root>/home/tree/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "<root>/home/tree/"
+   },
+   "result": {
+    "paths": [
+     "<root>/home/tree/Beta/",
+     "<root>/home/tree/Sr/",
+     "<root>/home/tree/alpha/",
+     "<root>/home/tree/link/",
+     "<root>/home/tree/st/",
+     "<root>/home/tree/two words/",
+     "<root>/home/tree/ß/",
+     "<root>/home/tree/é/",
+     "<root>/home/tree/ı/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "tree/"
+   },
+   "result": {
+    "paths": [
+     "tree/Beta/",
+     "tree/Sr/",
+     "tree/alpha/",
+     "tree/link/",
+     "tree/st/",
+     "tree/two words/",
+     "tree/ß/",
+     "tree/é/",
+     "tree/ı/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "tree/B"
+   },
+   "result": {
+    "paths": [
+     "tree/Beta/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "~nobody-here/"
+   },
+   "result": {
+    "paths": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "~/tree/link/n0"
+   },
+   "result": {
+    "paths": [
+     "~/tree/link/n00/",
+     "~/tree/link/n01/",
+     "~/tree/link/n02/",
+     "~/tree/link/n03/",
+     "~/tree/link/n04/",
+     "~/tree/link/n05/",
+     "~/tree/link/n06/",
+     "~/tree/link/n07/",
+     "~/tree/link/n08/",
+     "~/tree/link/n09/"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.complete",
+   "params": {
+    "typed": "~/tree/file/"
+   },
+   "result": {
+    "paths": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.list",
+   "params": {
+    "at": ""
+   },
+   "result": {
+    "at": "~",
+    "entries": [
+     {
+      "dir": true,
+      "name": "many"
+     },
+     {
+      "dir": true,
+      "name": "tree"
+     }
+    ],
+    "more": 0,
+    "up": "<root>",
+    "whole": "<root>/home"
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.list",
+   "params": {
+    "at": "~"
+   },
+   "result": {
+    "at": "~",
+    "entries": [
+     {
+      "dir": true,
+      "name": "many"
+     },
+     {
+      "dir": true,
+      "name": "tree"
+     }
+    ],
+    "more": 0,
+    "up": "<root>",
+    "whole": "<root>/home"
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.list",
+   "params": {
+    "at": "~/tree"
+   },
+   "result": {
+    "at": "~/tree",
+    "entries": [
+     {
+      "dir": true,
+      "name": "alpha"
+     },
+     {
+      "dir": true,
+      "name": "Beta"
+     },
+     {
+      "dir": true,
+      "name": "link"
+     },
+     {
+      "dir": true,
+      "name": "Sr"
+     },
+     {
+      "dir": true,
+      "name": "ß"
+     },
+     {
+      "dir": true,
+      "name": "st"
+     },
+     {
+      "dir": true,
+      "name": "two words"
+     },
+     {
+      "dir": true,
+      "name": "é"
+     },
+     {
+      "dir": true,
+      "name": "ı"
+     }
+    ],
+    "more": 0,
+    "up": "~",
+    "whole": "<root>/home/tree"
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.list",
+   "params": {
+    "at": "tree"
+   },
+   "result": {
+    "at": "~/tree",
+    "entries": [
+     {
+      "dir": true,
+      "name": "alpha"
+     },
+     {
+      "dir": true,
+      "name": "Beta"
+     },
+     {
+      "dir": true,
+      "name": "link"
+     },
+     {
+      "dir": true,
+      "name": "Sr"
+     },
+     {
+      "dir": true,
+      "name": "ß"
+     },
+     {
+      "dir": true,
+      "name": "st"
+     },
+     {
+      "dir": true,
+      "name": "two words"
+     },
+     {
+      "dir": true,
+      "name": "é"
+     },
+     {
+      "dir": true,
+      "name": "ı"
+     }
+    ],
+    "more": 0,
+    "up": "~",
+    "whole": "<root>/home/tree"
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.list",
+   "params": {
+    "at": "<root>/home/tree/link"
+   },
+   "result": {
+    "at": "~/tree/alpha",
+    "entries": [
+     {
+      "dir": true,
+      "name": "n00"
+     },
+     {
+      "dir": true,
+      "name": "n01"
+     },
+     {
+      "dir": true,
+      "name": "n02"
+     },
+     {
+      "dir": true,
+      "name": "n03"
+     },
+     {
+      "dir": true,
+      "name": "n04"
+     },
+     {
+      "dir": true,
+      "name": "n05"
+     },
+     {
+      "dir": true,
+      "name": "n06"
+     },
+     {
+      "dir": true,
+      "name": "n07"
+     },
+     {
+      "dir": true,
+      "name": "n08"
+     },
+     {
+      "dir": true,
+      "name": "n09"
+     },
+     {
+      "dir": true,
+      "name": "n10"
+     },
+     {
+      "dir": true,
+      "name": "n11"
+     },
+     {
+      "dir": true,
+      "name": "n12"
+     },
+     {
+      "dir": true,
+      "name": "n13"
+     },
+     {
+      "dir": true,
+      "name": "n14"
+     },
+     {
+      "dir": true,
+      "name": "n15"
+     },
+     {
+      "dir": true,
+      "name": "n16"
+     },
+     {
+      "dir": true,
+      "name": "n17"
+     },
+     {
+      "dir": true,
+      "name": "n18"
+     },
+     {
+      "dir": true,
+      "name": "n19"
+     },
+     {
+      "dir": true,
+      "name": "n20"
+     },
+     {
+      "dir": true,
+      "name": "n21"
+     },
+     {
+      "dir": true,
+      "name": "n22"
+     },
+     {
+      "dir": true,
+      "name": "n23"
+     },
+     {
+      "dir": true,
+      "name": "n24"
+     },
+     {
+      "dir": true,
+      "name": "n25"
+     },
+     {
+      "dir": true,
+      "name": "n26"
+     },
+     {
+      "dir": true,
+      "name": "n27"
+     },
+     {
+      "dir": true,
+      "name": "n28"
+     },
+     {
+      "dir": true,
+      "name": "n29"
+     },
+     {
+      "dir": true,
+      "name": "n30"
+     },
+     {
+      "dir": true,
+      "name": "n31"
+     },
+     {
+      "dir": true,
+      "name": "n32"
+     },
+     {
+      "dir": true,
+      "name": "n33"
+     },
+     {
+      "dir": true,
+      "name": "n34"
+     },
+     {
+      "dir": true,
+      "name": "n35"
+     },
+     {
+      "dir": true,
+      "name": "n36"
+     },
+     {
+      "dir": true,
+      "name": "n37"
+     },
+     {
+      "dir": true,
+      "name": "n38"
+     },
+     {
+      "dir": true,
+      "name": "n39"
+     },
+     {
+      "dir": true,
+      "name": "n40"
+     },
+     {
+      "dir": true,
+      "name": "n41"
+     },
+     {
+      "dir": true,
+      "name": "n42"
+     },
+     {
+      "dir": true,
+      "name": "n43"
+     },
+     {
+      "dir": true,
+      "name": "n44"
+     },
+     {
+      "dir": true,
+      "name": "n45"
+     },
+     {
+      "dir": true,
+      "name": "n46"
+     },
+     {
+      "dir": true,
+      "name": "n47"
+     },
+     {
+      "dir": true,
+      "name": "n48"
+     },
+     {
+      "dir": true,
+      "name": "n49"
+     },
+     {
+      "dir": true,
+      "name": "n50"
+     },
+     {
+      "dir": true,
+      "name": "n51"
+     },
+     {
+      "dir": true,
+      "name": "n52"
+     },
+     {
+      "dir": true,
+      "name": "n53"
+     },
+     {
+      "dir": true,
+      "name": "n54"
+     },
+     {
+      "dir": true,
+      "name": "n55"
+     },
+     {
+      "dir": true,
+      "name": "n56"
+     },
+     {
+      "dir": true,
+      "name": "n57"
+     },
+     {
+      "dir": true,
+      "name": "n58"
+     },
+     {
+      "dir": true,
+      "name": "n59"
+     }
+    ],
+    "more": 0,
+    "up": "~/tree",
+    "whole": "<root>/home/tree/alpha"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "~/tree/file cannot be read: Not a directory"
+   },
+   "method": "paths.list",
+   "params": {
+    "at": "~/tree/file"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "~/none cannot be read: No such file or directory"
+   },
+   "method": "paths.list",
+   "params": {
+    "at": "~/none"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "/nowhere cannot be read: No such file or directory"
+   },
+   "method": "paths.list",
+   "params": {
+    "at": "/nowhere"
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.list",
+   "params": {
+    "at": "~/tree/../tree/./alpha/.."
+   },
+   "result": {
+    "at": "~/tree",
+    "entries": [
+     {
+      "dir": true,
+      "name": "alpha"
+     },
+     {
+      "dir": true,
+      "name": "Beta"
+     },
+     {
+      "dir": true,
+      "name": "link"
+     },
+     {
+      "dir": true,
+      "name": "Sr"
+     },
+     {
+      "dir": true,
+      "name": "ß"
+     },
+     {
+      "dir": true,
+      "name": "st"
+     },
+     {
+      "dir": true,
+      "name": "two words"
+     },
+     {
+      "dir": true,
+      "name": "é"
+     },
+     {
+      "dir": true,
+      "name": "ı"
+     }
+    ],
+    "more": 0,
+    "up": "~",
+    "whole": "<root>/home/tree"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "~nobody-here cannot be read: Could not determine home directory."
+   },
+   "method": "paths.list",
+   "params": {
+    "at": "~nobody-here"
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.list",
+   "params": {
+    "at": "~/tree",
+    "files": true,
+    "hidden": true
+   },
+   "result": {
+    "at": "~/tree",
+    "entries": [
+     {
+      "dir": true,
+      "name": ".hidden"
+     },
+     {
+      "dir": true,
+      "name": "alpha"
+     },
+     {
+      "dir": true,
+      "name": "Beta"
+     },
+     {
+      "dir": true,
+      "name": "link"
+     },
+     {
+      "dir": true,
+      "name": "Sr"
+     },
+     {
+      "dir": true,
+      "name": "ß"
+     },
+     {
+      "dir": true,
+      "name": "st"
+     },
+     {
+      "dir": true,
+      "name": "two words"
+     },
+     {
+      "dir": true,
+      "name": "é"
+     },
+     {
+      "dir": true,
+      "name": "ı"
+     },
+     {
+      "dir": false,
+      "name": "broken"
+     },
+     {
+      "dir": false,
+      "name": "file"
+     }
+    ],
+    "more": 0,
+    "up": "~",
+    "whole": "<root>/home/tree"
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.list",
+   "params": {
+    "at": "~/many",
+    "files": true
+   },
+   "result": {
+    "at": "~/many",
+    "entries": [
+     {
+      "dir": false,
+      "name": "0"
+     },
+     {
+      "dir": false,
+      "name": "1"
+     },
+     {
+      "dir": false,
+      "name": "10"
+     },
+     {
+      "dir": false,
+      "name": "100"
+     },
+     {
+      "dir": false,
+      "name": "101"
+     },
+     {
+      "dir": false,
+      "name": "102"
+     },
+     {
+      "dir": false,
+      "name": "103"
+     },
+     {
+      "dir": false,
+      "name": "104"
+     },
+     {
+      "dir": false,
+      "name": "105"
+     },
+     {
+      "dir": false,
+      "name": "106"
+     },
+     {
+      "dir": false,
+      "name": "107"
+     },
+     {
+      "dir": false,
+      "name": "108"
+     },
+     {
+      "dir": false,
+      "name": "109"
+     },
+     {
+      "dir": false,
+      "name": "11"
+     },
+     {
+      "dir": false,
+      "name": "110"
+     },
+     {
+      "dir": false,
+      "name": "111"
+     },
+     {
+      "dir": false,
+      "name": "112"
+     },
+     {
+      "dir": false,
+      "name": "113"
+     },
+     {
+      "dir": false,
+      "name": "114"
+     },
+     {
+      "dir": false,
+      "name": "115"
+     },
+     {
+      "dir": false,
+      "name": "116"
+     },
+     {
+      "dir": false,
+      "name": "117"
+     },
+     {
+      "dir": false,
+      "name": "118"
+     },
+     {
+      "dir": false,
+      "name": "119"
+     },
+     {
+      "dir": false,
+      "name": "12"
+     },
+     {
+      "dir": false,
+      "name": "120"
+     },
+     {
+      "dir": false,
+      "name": "121"
+     },
+     {
+      "dir": false,
+      "name": "122"
+     },
+     {
+      "dir": false,
+      "name": "123"
+     },
+     {
+      "dir": false,
+      "name": "124"
+     },
+     {
+      "dir": false,
+      "name": "125"
+     },
+     {
+      "dir": false,
+      "name": "126"
+     },
+     {
+      "dir": false,
+      "name": "127"
+     },
+     {
+      "dir": false,
+      "name": "128"
+     },
+     {
+      "dir": false,
+      "name": "129"
+     },
+     {
+      "dir": false,
+      "name": "13"
+     },
+     {
+      "dir": false,
+      "name": "130"
+     },
+     {
+      "dir": false,
+      "name": "131"
+     },
+     {
+      "dir": false,
+      "name": "132"
+     },
+     {
+      "dir": false,
+      "name": "133"
+     },
+     {
+      "dir": false,
+      "name": "134"
+     },
+     {
+      "dir": false,
+      "name": "135"
+     },
+     {
+      "dir": false,
+      "name": "136"
+     },
+     {
+      "dir": false,
+      "name": "137"
+     },
+     {
+      "dir": false,
+      "name": "138"
+     },
+     {
+      "dir": false,
+      "name": "139"
+     },
+     {
+      "dir": false,
+      "name": "14"
+     },
+     {
+      "dir": false,
+      "name": "140"
+     },
+     {
+      "dir": false,
+      "name": "141"
+     },
+     {
+      "dir": false,
+      "name": "142"
+     },
+     {
+      "dir": false,
+      "name": "143"
+     },
+     {
+      "dir": false,
+      "name": "144"
+     },
+     {
+      "dir": false,
+      "name": "145"
+     },
+     {
+      "dir": false,
+      "name": "146"
+     },
+     {
+      "dir": false,
+      "name": "147"
+     },
+     {
+      "dir": false,
+      "name": "148"
+     },
+     {
+      "dir": false,
+      "name": "149"
+     },
+     {
+      "dir": false,
+      "name": "15"
+     },
+     {
+      "dir": false,
+      "name": "150"
+     },
+     {
+      "dir": false,
+      "name": "151"
+     },
+     {
+      "dir": false,
+      "name": "152"
+     },
+     {
+      "dir": false,
+      "name": "153"
+     },
+     {
+      "dir": false,
+      "name": "154"
+     },
+     {
+      "dir": false,
+      "name": "155"
+     },
+     {
+      "dir": false,
+      "name": "156"
+     },
+     {
+      "dir": false,
+      "name": "157"
+     },
+     {
+      "dir": false,
+      "name": "158"
+     },
+     {
+      "dir": false,
+      "name": "159"
+     },
+     {
+      "dir": false,
+      "name": "16"
+     },
+     {
+      "dir": false,
+      "name": "160"
+     },
+     {
+      "dir": false,
+      "name": "161"
+     },
+     {
+      "dir": false,
+      "name": "162"
+     },
+     {
+      "dir": false,
+      "name": "163"
+     },
+     {
+      "dir": false,
+      "name": "164"
+     },
+     {
+      "dir": false,
+      "name": "165"
+     },
+     {
+      "dir": false,
+      "name": "166"
+     },
+     {
+      "dir": false,
+      "name": "167"
+     },
+     {
+      "dir": false,
+      "name": "168"
+     },
+     {
+      "dir": false,
+      "name": "169"
+     },
+     {
+      "dir": false,
+      "name": "17"
+     },
+     {
+      "dir": false,
+      "name": "170"
+     },
+     {
+      "dir": false,
+      "name": "171"
+     },
+     {
+      "dir": false,
+      "name": "172"
+     },
+     {
+      "dir": false,
+      "name": "173"
+     },
+     {
+      "dir": false,
+      "name": "174"
+     },
+     {
+      "dir": false,
+      "name": "175"
+     },
+     {
+      "dir": false,
+      "name": "176"
+     },
+     {
+      "dir": false,
+      "name": "177"
+     },
+     {
+      "dir": false,
+      "name": "178"
+     },
+     {
+      "dir": false,
+      "name": "179"
+     },
+     {
+      "dir": false,
+      "name": "18"
+     },
+     {
+      "dir": false,
+      "name": "180"
+     },
+     {
+      "dir": false,
+      "name": "181"
+     },
+     {
+      "dir": false,
+      "name": "182"
+     },
+     {
+      "dir": false,
+      "name": "183"
+     },
+     {
+      "dir": false,
+      "name": "184"
+     },
+     {
+      "dir": false,
+      "name": "185"
+     },
+     {
+      "dir": false,
+      "name": "186"
+     },
+     {
+      "dir": false,
+      "name": "187"
+     },
+     {
+      "dir": false,
+      "name": "188"
+     },
+     {
+      "dir": false,
+      "name": "189"
+     },
+     {
+      "dir": false,
+      "name": "19"
+     },
+     {
+      "dir": false,
+      "name": "190"
+     },
+     {
+      "dir": false,
+      "name": "191"
+     },
+     {
+      "dir": false,
+      "name": "192"
+     },
+     {
+      "dir": false,
+      "name": "193"
+     },
+     {
+      "dir": false,
+      "name": "194"
+     },
+     {
+      "dir": false,
+      "name": "195"
+     },
+     {
+      "dir": false,
+      "name": "196"
+     },
+     {
+      "dir": false,
+      "name": "197"
+     },
+     {
+      "dir": false,
+      "name": "198"
+     },
+     {
+      "dir": false,
+      "name": "199"
+     },
+     {
+      "dir": false,
+      "name": "2"
+     },
+     {
+      "dir": false,
+      "name": "20"
+     },
+     {
+      "dir": false,
+      "name": "200"
+     },
+     {
+      "dir": false,
+      "name": "201"
+     },
+     {
+      "dir": false,
+      "name": "202"
+     },
+     {
+      "dir": false,
+      "name": "203"
+     },
+     {
+      "dir": false,
+      "name": "204"
+     },
+     {
+      "dir": false,
+      "name": "205"
+     },
+     {
+      "dir": false,
+      "name": "206"
+     },
+     {
+      "dir": false,
+      "name": "207"
+     },
+     {
+      "dir": false,
+      "name": "208"
+     },
+     {
+      "dir": false,
+      "name": "209"
+     },
+     {
+      "dir": false,
+      "name": "21"
+     },
+     {
+      "dir": false,
+      "name": "210"
+     },
+     {
+      "dir": false,
+      "name": "211"
+     },
+     {
+      "dir": false,
+      "name": "212"
+     },
+     {
+      "dir": false,
+      "name": "213"
+     },
+     {
+      "dir": false,
+      "name": "214"
+     },
+     {
+      "dir": false,
+      "name": "215"
+     },
+     {
+      "dir": false,
+      "name": "216"
+     },
+     {
+      "dir": false,
+      "name": "217"
+     },
+     {
+      "dir": false,
+      "name": "218"
+     },
+     {
+      "dir": false,
+      "name": "219"
+     },
+     {
+      "dir": false,
+      "name": "22"
+     },
+     {
+      "dir": false,
+      "name": "220"
+     },
+     {
+      "dir": false,
+      "name": "221"
+     },
+     {
+      "dir": false,
+      "name": "222"
+     },
+     {
+      "dir": false,
+      "name": "223"
+     },
+     {
+      "dir": false,
+      "name": "224"
+     },
+     {
+      "dir": false,
+      "name": "225"
+     },
+     {
+      "dir": false,
+      "name": "226"
+     },
+     {
+      "dir": false,
+      "name": "227"
+     },
+     {
+      "dir": false,
+      "name": "228"
+     },
+     {
+      "dir": false,
+      "name": "229"
+     },
+     {
+      "dir": false,
+      "name": "23"
+     },
+     {
+      "dir": false,
+      "name": "230"
+     },
+     {
+      "dir": false,
+      "name": "231"
+     },
+     {
+      "dir": false,
+      "name": "232"
+     },
+     {
+      "dir": false,
+      "name": "233"
+     },
+     {
+      "dir": false,
+      "name": "234"
+     },
+     {
+      "dir": false,
+      "name": "235"
+     },
+     {
+      "dir": false,
+      "name": "236"
+     },
+     {
+      "dir": false,
+      "name": "237"
+     },
+     {
+      "dir": false,
+      "name": "238"
+     },
+     {
+      "dir": false,
+      "name": "239"
+     },
+     {
+      "dir": false,
+      "name": "24"
+     },
+     {
+      "dir": false,
+      "name": "240"
+     },
+     {
+      "dir": false,
+      "name": "241"
+     },
+     {
+      "dir": false,
+      "name": "242"
+     },
+     {
+      "dir": false,
+      "name": "243"
+     },
+     {
+      "dir": false,
+      "name": "244"
+     },
+     {
+      "dir": false,
+      "name": "245"
+     },
+     {
+      "dir": false,
+      "name": "246"
+     },
+     {
+      "dir": false,
+      "name": "247"
+     },
+     {
+      "dir": false,
+      "name": "248"
+     },
+     {
+      "dir": false,
+      "name": "249"
+     },
+     {
+      "dir": false,
+      "name": "25"
+     },
+     {
+      "dir": false,
+      "name": "250"
+     },
+     {
+      "dir": false,
+      "name": "251"
+     },
+     {
+      "dir": false,
+      "name": "252"
+     },
+     {
+      "dir": false,
+      "name": "253"
+     },
+     {
+      "dir": false,
+      "name": "254"
+     },
+     {
+      "dir": false,
+      "name": "255"
+     },
+     {
+      "dir": false,
+      "name": "256"
+     },
+     {
+      "dir": false,
+      "name": "257"
+     },
+     {
+      "dir": false,
+      "name": "258"
+     },
+     {
+      "dir": false,
+      "name": "259"
+     },
+     {
+      "dir": false,
+      "name": "26"
+     },
+     {
+      "dir": false,
+      "name": "260"
+     },
+     {
+      "dir": false,
+      "name": "261"
+     },
+     {
+      "dir": false,
+      "name": "262"
+     },
+     {
+      "dir": false,
+      "name": "263"
+     },
+     {
+      "dir": false,
+      "name": "264"
+     },
+     {
+      "dir": false,
+      "name": "265"
+     },
+     {
+      "dir": false,
+      "name": "266"
+     },
+     {
+      "dir": false,
+      "name": "267"
+     },
+     {
+      "dir": false,
+      "name": "268"
+     },
+     {
+      "dir": false,
+      "name": "269"
+     },
+     {
+      "dir": false,
+      "name": "27"
+     },
+     {
+      "dir": false,
+      "name": "270"
+     },
+     {
+      "dir": false,
+      "name": "271"
+     },
+     {
+      "dir": false,
+      "name": "272"
+     },
+     {
+      "dir": false,
+      "name": "273"
+     },
+     {
+      "dir": false,
+      "name": "274"
+     },
+     {
+      "dir": false,
+      "name": "275"
+     },
+     {
+      "dir": false,
+      "name": "276"
+     },
+     {
+      "dir": false,
+      "name": "277"
+     },
+     {
+      "dir": false,
+      "name": "278"
+     },
+     {
+      "dir": false,
+      "name": "279"
+     },
+     {
+      "dir": false,
+      "name": "28"
+     },
+     {
+      "dir": false,
+      "name": "280"
+     },
+     {
+      "dir": false,
+      "name": "281"
+     },
+     {
+      "dir": false,
+      "name": "282"
+     },
+     {
+      "dir": false,
+      "name": "283"
+     },
+     {
+      "dir": false,
+      "name": "284"
+     },
+     {
+      "dir": false,
+      "name": "285"
+     },
+     {
+      "dir": false,
+      "name": "286"
+     },
+     {
+      "dir": false,
+      "name": "287"
+     },
+     {
+      "dir": false,
+      "name": "288"
+     },
+     {
+      "dir": false,
+      "name": "289"
+     },
+     {
+      "dir": false,
+      "name": "29"
+     },
+     {
+      "dir": false,
+      "name": "290"
+     },
+     {
+      "dir": false,
+      "name": "291"
+     },
+     {
+      "dir": false,
+      "name": "292"
+     },
+     {
+      "dir": false,
+      "name": "293"
+     },
+     {
+      "dir": false,
+      "name": "294"
+     },
+     {
+      "dir": false,
+      "name": "295"
+     },
+     {
+      "dir": false,
+      "name": "296"
+     },
+     {
+      "dir": false,
+      "name": "297"
+     },
+     {
+      "dir": false,
+      "name": "298"
+     },
+     {
+      "dir": false,
+      "name": "299"
+     },
+     {
+      "dir": false,
+      "name": "3"
+     },
+     {
+      "dir": false,
+      "name": "30"
+     },
+     {
+      "dir": false,
+      "name": "300"
+     },
+     {
+      "dir": false,
+      "name": "301"
+     },
+     {
+      "dir": false,
+      "name": "302"
+     },
+     {
+      "dir": false,
+      "name": "303"
+     },
+     {
+      "dir": false,
+      "name": "304"
+     },
+     {
+      "dir": false,
+      "name": "305"
+     },
+     {
+      "dir": false,
+      "name": "306"
+     },
+     {
+      "dir": false,
+      "name": "307"
+     },
+     {
+      "dir": false,
+      "name": "308"
+     },
+     {
+      "dir": false,
+      "name": "309"
+     },
+     {
+      "dir": false,
+      "name": "31"
+     },
+     {
+      "dir": false,
+      "name": "310"
+     },
+     {
+      "dir": false,
+      "name": "311"
+     },
+     {
+      "dir": false,
+      "name": "312"
+     },
+     {
+      "dir": false,
+      "name": "313"
+     },
+     {
+      "dir": false,
+      "name": "314"
+     },
+     {
+      "dir": false,
+      "name": "315"
+     },
+     {
+      "dir": false,
+      "name": "316"
+     },
+     {
+      "dir": false,
+      "name": "317"
+     },
+     {
+      "dir": false,
+      "name": "318"
+     },
+     {
+      "dir": false,
+      "name": "319"
+     },
+     {
+      "dir": false,
+      "name": "32"
+     },
+     {
+      "dir": false,
+      "name": "320"
+     },
+     {
+      "dir": false,
+      "name": "321"
+     },
+     {
+      "dir": false,
+      "name": "322"
+     },
+     {
+      "dir": false,
+      "name": "323"
+     },
+     {
+      "dir": false,
+      "name": "324"
+     },
+     {
+      "dir": false,
+      "name": "325"
+     },
+     {
+      "dir": false,
+      "name": "326"
+     },
+     {
+      "dir": false,
+      "name": "327"
+     },
+     {
+      "dir": false,
+      "name": "328"
+     },
+     {
+      "dir": false,
+      "name": "329"
+     },
+     {
+      "dir": false,
+      "name": "33"
+     },
+     {
+      "dir": false,
+      "name": "330"
+     },
+     {
+      "dir": false,
+      "name": "331"
+     },
+     {
+      "dir": false,
+      "name": "332"
+     },
+     {
+      "dir": false,
+      "name": "333"
+     },
+     {
+      "dir": false,
+      "name": "334"
+     },
+     {
+      "dir": false,
+      "name": "335"
+     },
+     {
+      "dir": false,
+      "name": "336"
+     },
+     {
+      "dir": false,
+      "name": "337"
+     },
+     {
+      "dir": false,
+      "name": "338"
+     },
+     {
+      "dir": false,
+      "name": "339"
+     },
+     {
+      "dir": false,
+      "name": "34"
+     },
+     {
+      "dir": false,
+      "name": "340"
+     },
+     {
+      "dir": false,
+      "name": "341"
+     },
+     {
+      "dir": false,
+      "name": "342"
+     },
+     {
+      "dir": false,
+      "name": "343"
+     },
+     {
+      "dir": false,
+      "name": "344"
+     },
+     {
+      "dir": false,
+      "name": "345"
+     },
+     {
+      "dir": false,
+      "name": "346"
+     },
+     {
+      "dir": false,
+      "name": "347"
+     },
+     {
+      "dir": false,
+      "name": "348"
+     },
+     {
+      "dir": false,
+      "name": "349"
+     },
+     {
+      "dir": false,
+      "name": "35"
+     },
+     {
+      "dir": false,
+      "name": "350"
+     },
+     {
+      "dir": false,
+      "name": "351"
+     },
+     {
+      "dir": false,
+      "name": "352"
+     },
+     {
+      "dir": false,
+      "name": "353"
+     },
+     {
+      "dir": false,
+      "name": "354"
+     },
+     {
+      "dir": false,
+      "name": "355"
+     },
+     {
+      "dir": false,
+      "name": "356"
+     },
+     {
+      "dir": false,
+      "name": "357"
+     },
+     {
+      "dir": false,
+      "name": "358"
+     },
+     {
+      "dir": false,
+      "name": "359"
+     },
+     {
+      "dir": false,
+      "name": "36"
+     },
+     {
+      "dir": false,
+      "name": "360"
+     },
+     {
+      "dir": false,
+      "name": "361"
+     },
+     {
+      "dir": false,
+      "name": "362"
+     },
+     {
+      "dir": false,
+      "name": "363"
+     },
+     {
+      "dir": false,
+      "name": "364"
+     },
+     {
+      "dir": false,
+      "name": "365"
+     },
+     {
+      "dir": false,
+      "name": "366"
+     },
+     {
+      "dir": false,
+      "name": "367"
+     },
+     {
+      "dir": false,
+      "name": "368"
+     },
+     {
+      "dir": false,
+      "name": "369"
+     },
+     {
+      "dir": false,
+      "name": "37"
+     },
+     {
+      "dir": false,
+      "name": "370"
+     },
+     {
+      "dir": false,
+      "name": "371"
+     },
+     {
+      "dir": false,
+      "name": "372"
+     },
+     {
+      "dir": false,
+      "name": "373"
+     },
+     {
+      "dir": false,
+      "name": "374"
+     },
+     {
+      "dir": false,
+      "name": "375"
+     },
+     {
+      "dir": false,
+      "name": "376"
+     },
+     {
+      "dir": false,
+      "name": "377"
+     },
+     {
+      "dir": false,
+      "name": "378"
+     },
+     {
+      "dir": false,
+      "name": "379"
+     },
+     {
+      "dir": false,
+      "name": "38"
+     },
+     {
+      "dir": false,
+      "name": "380"
+     },
+     {
+      "dir": false,
+      "name": "381"
+     },
+     {
+      "dir": false,
+      "name": "382"
+     },
+     {
+      "dir": false,
+      "name": "383"
+     },
+     {
+      "dir": false,
+      "name": "384"
+     },
+     {
+      "dir": false,
+      "name": "385"
+     },
+     {
+      "dir": false,
+      "name": "386"
+     },
+     {
+      "dir": false,
+      "name": "387"
+     },
+     {
+      "dir": false,
+      "name": "388"
+     },
+     {
+      "dir": false,
+      "name": "389"
+     },
+     {
+      "dir": false,
+      "name": "39"
+     },
+     {
+      "dir": false,
+      "name": "390"
+     },
+     {
+      "dir": false,
+      "name": "391"
+     },
+     {
+      "dir": false,
+      "name": "392"
+     },
+     {
+      "dir": false,
+      "name": "393"
+     },
+     {
+      "dir": false,
+      "name": "394"
+     },
+     {
+      "dir": false,
+      "name": "395"
+     },
+     {
+      "dir": false,
+      "name": "396"
+     },
+     {
+      "dir": false,
+      "name": "397"
+     },
+     {
+      "dir": false,
+      "name": "398"
+     },
+     {
+      "dir": false,
+      "name": "399"
+     },
+     {
+      "dir": false,
+      "name": "4"
+     },
+     {
+      "dir": false,
+      "name": "40"
+     },
+     {
+      "dir": false,
+      "name": "400"
+     },
+     {
+      "dir": false,
+      "name": "401"
+     },
+     {
+      "dir": false,
+      "name": "402"
+     },
+     {
+      "dir": false,
+      "name": "403"
+     },
+     {
+      "dir": false,
+      "name": "404"
+     },
+     {
+      "dir": false,
+      "name": "405"
+     },
+     {
+      "dir": false,
+      "name": "406"
+     },
+     {
+      "dir": false,
+      "name": "407"
+     },
+     {
+      "dir": false,
+      "name": "408"
+     },
+     {
+      "dir": false,
+      "name": "409"
+     },
+     {
+      "dir": false,
+      "name": "41"
+     },
+     {
+      "dir": false,
+      "name": "410"
+     },
+     {
+      "dir": false,
+      "name": "411"
+     },
+     {
+      "dir": false,
+      "name": "412"
+     },
+     {
+      "dir": false,
+      "name": "413"
+     },
+     {
+      "dir": false,
+      "name": "414"
+     },
+     {
+      "dir": false,
+      "name": "415"
+     },
+     {
+      "dir": false,
+      "name": "416"
+     },
+     {
+      "dir": false,
+      "name": "417"
+     },
+     {
+      "dir": false,
+      "name": "418"
+     },
+     {
+      "dir": false,
+      "name": "419"
+     },
+     {
+      "dir": false,
+      "name": "42"
+     },
+     {
+      "dir": false,
+      "name": "420"
+     },
+     {
+      "dir": false,
+      "name": "421"
+     },
+     {
+      "dir": false,
+      "name": "422"
+     },
+     {
+      "dir": false,
+      "name": "423"
+     },
+     {
+      "dir": false,
+      "name": "424"
+     },
+     {
+      "dir": false,
+      "name": "425"
+     },
+     {
+      "dir": false,
+      "name": "426"
+     },
+     {
+      "dir": false,
+      "name": "427"
+     },
+     {
+      "dir": false,
+      "name": "428"
+     },
+     {
+      "dir": false,
+      "name": "429"
+     },
+     {
+      "dir": false,
+      "name": "43"
+     },
+     {
+      "dir": false,
+      "name": "430"
+     },
+     {
+      "dir": false,
+      "name": "431"
+     },
+     {
+      "dir": false,
+      "name": "432"
+     },
+     {
+      "dir": false,
+      "name": "433"
+     },
+     {
+      "dir": false,
+      "name": "434"
+     },
+     {
+      "dir": false,
+      "name": "435"
+     },
+     {
+      "dir": false,
+      "name": "436"
+     },
+     {
+      "dir": false,
+      "name": "437"
+     },
+     {
+      "dir": false,
+      "name": "438"
+     },
+     {
+      "dir": false,
+      "name": "439"
+     },
+     {
+      "dir": false,
+      "name": "44"
+     },
+     {
+      "dir": false,
+      "name": "440"
+     },
+     {
+      "dir": false,
+      "name": "441"
+     },
+     {
+      "dir": false,
+      "name": "442"
+     },
+     {
+      "dir": false,
+      "name": "443"
+     },
+     {
+      "dir": false,
+      "name": "444"
+     },
+     {
+      "dir": false,
+      "name": "445"
+     },
+     {
+      "dir": false,
+      "name": "446"
+     },
+     {
+      "dir": false,
+      "name": "447"
+     },
+     {
+      "dir": false,
+      "name": "448"
+     },
+     {
+      "dir": false,
+      "name": "449"
+     },
+     {
+      "dir": false,
+      "name": "45"
+     },
+     {
+      "dir": false,
+      "name": "450"
+     },
+     {
+      "dir": false,
+      "name": "451"
+     },
+     {
+      "dir": false,
+      "name": "452"
+     },
+     {
+      "dir": false,
+      "name": "453"
+     },
+     {
+      "dir": false,
+      "name": "454"
+     },
+     {
+      "dir": false,
+      "name": "455"
+     },
+     {
+      "dir": false,
+      "name": "456"
+     },
+     {
+      "dir": false,
+      "name": "457"
+     },
+     {
+      "dir": false,
+      "name": "458"
+     },
+     {
+      "dir": false,
+      "name": "459"
+     },
+     {
+      "dir": false,
+      "name": "46"
+     },
+     {
+      "dir": false,
+      "name": "460"
+     },
+     {
+      "dir": false,
+      "name": "461"
+     },
+     {
+      "dir": false,
+      "name": "462"
+     },
+     {
+      "dir": false,
+      "name": "463"
+     },
+     {
+      "dir": false,
+      "name": "464"
+     },
+     {
+      "dir": false,
+      "name": "465"
+     },
+     {
+      "dir": false,
+      "name": "466"
+     },
+     {
+      "dir": false,
+      "name": "467"
+     },
+     {
+      "dir": false,
+      "name": "468"
+     },
+     {
+      "dir": false,
+      "name": "469"
+     },
+     {
+      "dir": false,
+      "name": "47"
+     },
+     {
+      "dir": false,
+      "name": "470"
+     },
+     {
+      "dir": false,
+      "name": "471"
+     },
+     {
+      "dir": false,
+      "name": "472"
+     },
+     {
+      "dir": false,
+      "name": "473"
+     },
+     {
+      "dir": false,
+      "name": "474"
+     },
+     {
+      "dir": false,
+      "name": "475"
+     },
+     {
+      "dir": false,
+      "name": "476"
+     },
+     {
+      "dir": false,
+      "name": "477"
+     },
+     {
+      "dir": false,
+      "name": "478"
+     },
+     {
+      "dir": false,
+      "name": "479"
+     },
+     {
+      "dir": false,
+      "name": "48"
+     },
+     {
+      "dir": false,
+      "name": "480"
+     },
+     {
+      "dir": false,
+      "name": "481"
+     },
+     {
+      "dir": false,
+      "name": "482"
+     },
+     {
+      "dir": false,
+      "name": "483"
+     },
+     {
+      "dir": false,
+      "name": "484"
+     },
+     {
+      "dir": false,
+      "name": "485"
+     },
+     {
+      "dir": false,
+      "name": "486"
+     },
+     {
+      "dir": false,
+      "name": "487"
+     },
+     {
+      "dir": false,
+      "name": "488"
+     },
+     {
+      "dir": false,
+      "name": "489"
+     },
+     {
+      "dir": false,
+      "name": "49"
+     },
+     {
+      "dir": false,
+      "name": "490"
+     },
+     {
+      "dir": false,
+      "name": "491"
+     },
+     {
+      "dir": false,
+      "name": "492"
+     },
+     {
+      "dir": false,
+      "name": "493"
+     },
+     {
+      "dir": false,
+      "name": "494"
+     },
+     {
+      "dir": false,
+      "name": "495"
+     },
+     {
+      "dir": false,
+      "name": "496"
+     },
+     {
+      "dir": false,
+      "name": "497"
+     },
+     {
+      "dir": false,
+      "name": "498"
+     },
+     {
+      "dir": false,
+      "name": "499"
+     },
+     {
+      "dir": false,
+      "name": "5"
+     },
+     {
+      "dir": false,
+      "name": "50"
+     },
+     {
+      "dir": false,
+      "name": "500"
+     },
+     {
+      "dir": false,
+      "name": "501"
+     },
+     {
+      "dir": false,
+      "name": "502"
+     },
+     {
+      "dir": false,
+      "name": "503"
+     },
+     {
+      "dir": false,
+      "name": "504"
+     },
+     {
+      "dir": false,
+      "name": "51"
+     },
+     {
+      "dir": false,
+      "name": "52"
+     },
+     {
+      "dir": false,
+      "name": "53"
+     },
+     {
+      "dir": false,
+      "name": "54"
+     },
+     {
+      "dir": false,
+      "name": "55"
+     },
+     {
+      "dir": false,
+      "name": "56"
+     },
+     {
+      "dir": false,
+      "name": "57"
+     },
+     {
+      "dir": false,
+      "name": "58"
+     },
+     {
+      "dir": false,
+      "name": "59"
+     },
+     {
+      "dir": false,
+      "name": "6"
+     },
+     {
+      "dir": false,
+      "name": "60"
+     },
+     {
+      "dir": false,
+      "name": "61"
+     },
+     {
+      "dir": false,
+      "name": "62"
+     },
+     {
+      "dir": false,
+      "name": "63"
+     },
+     {
+      "dir": false,
+      "name": "64"
+     },
+     {
+      "dir": false,
+      "name": "65"
+     },
+     {
+      "dir": false,
+      "name": "66"
+     },
+     {
+      "dir": false,
+      "name": "67"
+     },
+     {
+      "dir": false,
+      "name": "68"
+     },
+     {
+      "dir": false,
+      "name": "69"
+     },
+     {
+      "dir": false,
+      "name": "7"
+     },
+     {
+      "dir": false,
+      "name": "70"
+     },
+     {
+      "dir": false,
+      "name": "71"
+     },
+     {
+      "dir": false,
+      "name": "72"
+     },
+     {
+      "dir": false,
+      "name": "73"
+     },
+     {
+      "dir": false,
+      "name": "74"
+     },
+     {
+      "dir": false,
+      "name": "75"
+     },
+     {
+      "dir": false,
+      "name": "76"
+     },
+     {
+      "dir": false,
+      "name": "77"
+     },
+     {
+      "dir": false,
+      "name": "78"
+     },
+     {
+      "dir": false,
+      "name": "79"
+     },
+     {
+      "dir": false,
+      "name": "8"
+     },
+     {
+      "dir": false,
+      "name": "80"
+     },
+     {
+      "dir": false,
+      "name": "81"
+     },
+     {
+      "dir": false,
+      "name": "82"
+     },
+     {
+      "dir": false,
+      "name": "83"
+     },
+     {
+      "dir": false,
+      "name": "84"
+     },
+     {
+      "dir": false,
+      "name": "85"
+     },
+     {
+      "dir": false,
+      "name": "86"
+     },
+     {
+      "dir": false,
+      "name": "87"
+     },
+     {
+      "dir": false,
+      "name": "88"
+     },
+     {
+      "dir": false,
+      "name": "89"
+     },
+     {
+      "dir": false,
+      "name": "9"
+     },
+     {
+      "dir": false,
+      "name": "90"
+     },
+     {
+      "dir": false,
+      "name": "91"
+     },
+     {
+      "dir": false,
+      "name": "92"
+     },
+     {
+      "dir": false,
+      "name": "93"
+     },
+     {
+      "dir": false,
+      "name": "94"
+     }
+    ],
+    "more": 5,
+    "up": "~",
+    "whole": "<root>/home/many"
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.list",
+   "params": {
+    "at": "~/tree",
+    "env": "local"
+   },
+   "result": {
+    "at": "~/tree",
+    "entries": [
+     {
+      "dir": true,
+      "name": "alpha"
+     },
+     {
+      "dir": true,
+      "name": "Beta"
+     },
+     {
+      "dir": true,
+      "name": "link"
+     },
+     {
+      "dir": true,
+      "name": "Sr"
+     },
+     {
+      "dir": true,
+      "name": "ß"
+     },
+     {
+      "dir": true,
+      "name": "st"
+     },
+     {
+      "dir": true,
+      "name": "two words"
+     },
+     {
+      "dir": true,
+      "name": "é"
+     },
+     {
+      "dir": true,
+      "name": "ı"
+     }
+    ],
+    "more": 0,
+    "up": "~",
+    "whole": "<root>/home/tree"
+   },
+   "session": "test"
+  },
+  {
+   "method": "paths.list",
+   "params": {
+    "at": "~/tree",
+    "env": "docker"
+   },
+   "result": {
+    "at": "~/tree",
+    "entries": [
+     {
+      "dir": true,
+      "name": "alpha"
+     },
+     {
+      "dir": true,
+      "name": "Beta"
+     },
+     {
+      "dir": true,
+      "name": "link"
+     },
+     {
+      "dir": true,
+      "name": "Sr"
+     },
+     {
+      "dir": true,
+      "name": "ß"
+     },
+     {
+      "dir": true,
+      "name": "st"
+     },
+     {
+      "dir": true,
+      "name": "two words"
+     },
+     {
+      "dir": true,
+      "name": "é"
+     },
+     {
+      "dir": true,
+      "name": "ı"
+     }
+    ],
+    "more": 0,
+    "up": "~",
+    "whole": "<root>/home/tree"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "The directories of docker@box cannot be listed from here; write the path."
+   },
+   "method": "paths.list",
+   "params": {
+    "at": "~/tree",
+    "env": "docker@box"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o664",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[machines.docker.box]\n"
+  }
+ },
+ "told": []
+}

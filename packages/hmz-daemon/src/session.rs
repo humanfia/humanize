@@ -5,29 +5,38 @@
 //! one `sub`, which go one after another in the order sent. A write that carries `idem` is
 //! carried out once per device.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(test)]
+mod closing;
+mod greeting;
+mod idems;
+mod lanes;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use hmz_wire::{Call, Peer, PeerConfig, Serve};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{oneshot, watch};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::api::{Ask, DaemonApp, served};
+use crate::api::{Ask, DaemonApp, Handler, served};
 use crate::hosts::{Hosted, Subscription};
-use crate::rpc::{RpcError, RpcResult, catalog, validate_params};
+use crate::rpc::{RpcError, catalog, validate_params};
+use greeting::{Greeting, Hello};
+use idems::Idems;
+use lanes::Lanes;
 
 /// How much may wait to be sent a session before it is too far behind.
 const BEHIND: usize = 64 << 20;
+const HELLO: &str = "session.hello";
 const TOO_FAR: &str = "too far behind; attach again";
 const TOO_FAR_NOTICES: &str = "too far behind; subscribe again";
 
-/// How long an idempotent write's answer is kept, and how many of one device's are.
-const KEPT: Duration = Duration::from_secs(600);
-const KEPT_MOST: usize = 1024;
+/// How long an `idem` may be, in characters.
+const IDEM_MOST: usize = 64;
 
 pub(crate) fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
@@ -69,7 +78,9 @@ pub struct Session {
     pub reach: Option<Reach>,
     app: Weak<DaemonApp>,
     peer: OnceLock<Peer>,
-    greeted: AtomicBool,
+    /// Whether it was closed from here, which may be before it has a pipe.
+    closed: Mutex<bool>,
+    greeting: Greeting,
     /// The client's name and kind, as `session.hello` said them.
     client: OnceLock<(String, String)>,
     pub subs: Mutex<BTreeMap<String, Arc<Subscription>>>,
@@ -78,8 +89,7 @@ pub struct Session {
     /// then on is the runner's link, which no method serves.
     pub runner: OnceLock<Arc<Hosted>>,
     count: AtomicU64,
-    /// Of each `sub` a call names, when the last one naming it is over.
-    lanes: Mutex<HashMap<String, oneshot::Receiver<()>>>,
+    lanes: Lanes,
 }
 
 impl Session {
@@ -125,7 +135,9 @@ impl Session {
         }
     }
 
+    /// Closes it, from when on it is served no call: one still being admitted too.
     pub fn close(&self) {
+        *lock(&self.closed) = true;
         if let Some(peer) = self.peer.get() {
             peer.close();
         }
@@ -138,15 +150,13 @@ impl Session {
             .ok_or_else(|| RpcError::gone(sub))
     }
 
-    fn refusal(&self, call: &Call) -> Option<RpcError> {
-        const HELLO: &str = "session.hello";
-        let greeted = self.greeted.load(Ordering::Acquire);
-        if !greeted && call.method != HELLO {
+    fn refusal(&self, call: &Call, hello: Hello) -> Option<RpcError> {
+        if call.method != HELLO && hello != Hello::Admitted {
             return Some(RpcError::invalid_request(
                 "A client says session.hello first.",
             ));
         }
-        if greeted && call.method == HELLO {
+        if call.method == HELLO && hello != Hello::Unsaid {
             return Some(RpcError::invalid_request(
                 "This session has already said hello.",
             ));
@@ -157,66 +167,92 @@ impl Session {
         if let Err(why) = validate_params(spec, &call.params) {
             return Some(why);
         }
+        let idem = call.params.get("idem").and_then(Value::as_str);
+        if idem.is_some_and(|key| !(1..=IDEM_MOST).contains(&key.chars().count())) {
+            return Some(RpcError::invalid_params(format!(
+                "{} takes idem as 1 to {IDEM_MOST} characters.",
+                call.method
+            )));
+        }
         if self.reach.is_some() && spec.reach_scope == "never" {
             return Some(RpcError::forbidden(format!(
                 "{} is out of Ai-chan's reach.",
                 call.method
             )));
         }
-        if call.method == HELLO {
-            self.greeted.store(true, Ordering::Release);
-        }
         None
     }
 
     /// Carries a call out, on a task of its own and behind those naming its `sub`.
-    fn carries(self: &Arc<Self>, app: Arc<DaemonApp>, call: Call) {
-        if let Some(why) = self.refusal(&call) {
+    fn carries(self: &Arc<Self>, app: Arc<DaemonApp>, call: Call, hello: Hello) {
+        if let Some(why) = self.refusal(&call, hello) {
             return call.fail(why.into());
         }
         let Some(does) = served().get(call.method.as_str()).copied() else {
             let why = RpcError::method_not_found(&call.method);
             return call.fail(why.into());
         };
+        if call.method == HELLO {
+            return self.greets(app, does, call);
+        }
         let apart = call.method == "epic.aside" || call.method.starts_with("env.");
-        let lane = call.params.get("sub").and_then(Value::as_str);
-        let lane = lane.filter(|_| !apart).map(|sub| {
-            let (over, next) = oneshot::channel::<()>();
-            let before = lock(&self.lanes).insert(sub.to_owned(), next);
-            (sub.to_owned(), before, over)
-        });
+        let sub = call.params.get("sub").and_then(Value::as_str);
+        let mut lane = sub.filter(|_| !apart).map(|sub| self.lanes.enter(sub));
         let session = self.clone();
         tokio::spawn(async move {
-            let over = match lane {
-                Some((sub, before, over)) => {
-                    if let Some(before) = before {
-                        let _ = before.await;
+            let cancelled = call.cancelled.clone();
+            let mut call = Some(call);
+            if let Some(lane) = &mut lane {
+                tokio::select! {
+                    biased;
+                    () = lane.comes() => {}
+                    () = cancelled.cancelled() => {
+                        given_up(call.take());
+                        // Those behind it still go after those before it.
+                        lane.comes().await;
                     }
-                    Some((sub, over))
                 }
-                None => None,
+            }
+            if cancelled.is_cancelled() {
+                given_up(call.take());
+            }
+            if let Some(call) = call {
+                session.answers(app, does, call).await;
+            }
+            if let Some(lane) = lane {
+                session.lanes.leave(lane);
+            }
+        });
+    }
+
+    /// Answers a hello, whether or not it is given up, and then carries out or refuses what was
+    /// sent behind it.
+    fn greets(self: &Arc<Self>, app: Arc<DaemonApp>, does: Handler, call: Call) {
+        self.greeting.begins();
+        let session = self.clone();
+        tokio::spawn(async move {
+            let hello = if session.answers(app.clone(), does, call).await {
+                Hello::Admitted
+            } else {
+                Hello::Refused
             };
-            session.answers(app, does, call).await;
-            if let Some((sub, over)) = over {
-                // Closed under the lock: the last of a lane takes the lane with it.
-                let mut lanes = lock(&session.lanes);
-                drop(over);
-                if let Some(next) = lanes.get_mut(&sub)
-                    && next.try_recv() == Err(oneshot::error::TryRecvError::Closed)
-                {
-                    lanes.remove(&sub);
+            while let Some(behind) = session.greeting.ends(hello) {
+                for call in behind {
+                    session.carries(app.clone(), call, hello);
                 }
             }
         });
     }
 
-    async fn answers(self: &Arc<Self>, app: Arc<DaemonApp>, does: crate::api::Handler, call: Call) {
+    /// Carries a call out and answers it: whether it was carried out, rather than refused.
+    async fn answers(self: &Arc<Self>, app: Arc<DaemonApp>, does: Handler, call: Call) -> bool {
         let answered = CancellationToken::new();
         let ask = Ask {
             app: app.clone(),
             session: self.clone(),
             method: call.method.clone(),
             params: Value::Object(call.params.clone()),
+            exact: call.exact,
             cancelled: call.cancelled.clone(),
             answered: answered.clone(),
         };
@@ -237,7 +273,7 @@ impl Session {
             Some(key) => {
                 app.sessions
                     .idems
-                    .once(&self.device, &key, &call.method, doing)
+                    .once(&self.device, &key, &call.method, &call.cancelled, doing)
                     .await
             }
             None => doing.await,
@@ -250,11 +286,20 @@ impl Session {
                     .map(ToOwned::to_owned)
             })
             .flatten();
+        let done = outcome.is_ok();
         call.settled(outcome.map_err(Into::into));
         answered.cancel();
         if let Some(sub) = opens.and_then(|sub| lock(&self.subs).get(&sub).cloned()) {
             sub.opened();
         }
+        done
+    }
+}
+
+/// Answers a call of which nothing was carried out yet, given up or its session closed.
+fn given_up(call: Option<Call>) {
+    if let Some(call) = call {
+        call.fail(RpcError::cancelled().into());
     }
 }
 
@@ -264,6 +309,9 @@ struct Served(Arc<Session>);
 impl Serve for Served {
     fn serve(&self, call: Call) {
         let session = &self.0;
+        if *lock(&session.closed) {
+            return call.fail(RpcError::cancelled().into());
+        }
         if let Some(runner) = session.runner.get() {
             return runner.told(call);
         }
@@ -274,9 +322,11 @@ impl Serve for Served {
         match session.app.upgrade() {
             Some(app) => {
                 let _ = session.peer.set(call.peer.clone());
-                session.carries(app, call);
+                if let Some((call, hello)) = session.greeting.meets(call) {
+                    session.carries(app, call, hello);
+                }
             }
-            None => call.fail(hmz_wire::Fault::cancelled()),
+            None => call.fail(RpcError::cancelled().into()),
         }
     }
 
@@ -326,7 +376,8 @@ impl Serve for Served {
 
 /// Every session this daemon serves, and the writes its devices made.
 pub struct Sessions {
-    held: Mutex<Vec<Arc<Session>>>,
+    /// None once the daemon stops, when no other is taken on.
+    held: Mutex<Option<Vec<Arc<Session>>>>,
     /// Since when nothing has changed, and whether any session was ever served.
     since: Mutex<(Instant, bool)>,
     pub idems: Idems,
@@ -335,7 +386,7 @@ pub struct Sessions {
 impl Default for Sessions {
     fn default() -> Self {
         Self {
-            held: Mutex::default(),
+            held: Mutex::new(Some(Vec::new())),
             since: Mutex::new((Instant::now(), false)),
             idems: Idems::default(),
         }
@@ -344,7 +395,7 @@ impl Default for Sessions {
 
 impl Sessions {
     /// Takes a session on over a pipe, where `admitted` still says so once it is held: so that
-    /// a secret revoked meanwhile closes it too.
+    /// a secret revoked meanwhile closes it too. None where it was closed as it came.
     pub fn admit<R, W>(
         app: &Arc<DaemonApp>,
         (from, to): (R, W),
@@ -361,16 +412,19 @@ impl Sessions {
             reach: carried.reach,
             app: Arc::downgrade(app),
             peer: OnceLock::new(),
-            greeted: AtomicBool::new(false),
+            closed: Mutex::default(),
+            greeting: Greeting::default(),
             client: OnceLock::new(),
             subs: Mutex::default(),
             notices: Mutex::default(),
             runner: OnceLock::new(),
             count: AtomicU64::new(0),
-            lanes: Mutex::default(),
+            lanes: Lanes::default(),
         });
-        app.sessions.keep(session.clone());
-        if !admitted() {
+        if !app.sessions.keep(session.clone()) {
+            return None;
+        }
+        if !admitted() || *lock(&session.closed) {
             app.sessions.forget(&session);
             return None;
         }
@@ -380,41 +434,53 @@ impl Sessions {
         };
         let peer = Peer::new(from, to, config, Arc::new(Served(session.clone())));
         let _ = session.peer.set(peer.clone());
-        // Let go of between being held and having a pipe to close.
-        if !app.sessions.holds(&session) && session.runner.get().is_none() {
+        // Closed before it had a pipe to close.
+        if *lock(&session.closed) {
             peer.close();
+            return None;
         }
         Some(session)
     }
 
-    fn keep(&self, session: Arc<Session>) {
-        lock(&self.held).push(session);
+    fn keep(&self, session: Arc<Session>) -> bool {
+        let mut held = lock(&self.held);
+        let Some(held) = &mut *held else {
+            return false;
+        };
+        held.push(session);
         *lock(&self.since) = (Instant::now(), true);
+        true
     }
 
-    fn holds(&self, session: &Arc<Session>) -> bool {
-        lock(&self.held).iter().any(|one| Arc::ptr_eq(one, session))
+    /// Closes every session, and takes on no other.
+    pub fn closes(&self) {
+        let gone = lock(&self.held).take();
+        for one in gone.into_iter().flatten() {
+            one.close();
+        }
     }
 
     /// Holds a session no longer: closed, or a runner's link from now on.
     pub fn forget(&self, session: &Arc<Session>) {
-        lock(&self.held).retain(|one| !Arc::ptr_eq(one, session));
+        if let Some(held) = &mut *lock(&self.held) {
+            held.retain(|one| !Arc::ptr_eq(one, session));
+        }
         lock(&self.since).0 = Instant::now();
     }
 
     pub fn listed(&self) -> Vec<Arc<Session>> {
-        lock(&self.held).clone()
+        lock(&self.held).clone().unwrap_or_default()
     }
 
     /// Closes every session of a secret's value rotated or revoked, by that value's identity.
     pub fn rekeyed(&self, identity: &str) {
         let gone = {
             let mut held = lock(&self.held);
-            let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut *held)
-                .into_iter()
-                .partition(|one| one.identity == identity);
-            *held = kept;
-            gone
+            let Some(held) = &mut *held else {
+                return;
+            };
+            let gone = held.extract_if(.., |one| one.identity == identity);
+            gone.collect::<Vec<_>>()
         };
         for one in gone {
             one.close();
@@ -424,67 +490,8 @@ impl Sessions {
     /// For how long nobody has been served, or None while somebody is; and whether anybody was.
     pub fn alone(&self) -> (Option<Duration>, bool) {
         let (since, ever) = *lock(&self.since);
-        let alone = lock(&self.held).is_empty().then(|| since.elapsed());
+        let held = lock(&self.held).as_ref().is_some_and(|one| !one.is_empty());
+        let alone = (!held).then(|| since.elapsed());
         (alone, ever)
-    }
-}
-
-type Outcome = watch::Receiver<Option<RpcResult>>;
-
-/// The answers of the writes that carried `idem`, each kept 600 seconds, the latest 1,024 of a
-/// device's.
-#[derive(Default)]
-pub struct Idems(Mutex<HashMap<String, Vec<Kept>>>);
-
-struct Kept {
-    key: String,
-    method: String,
-    at: Instant,
-    outcome: Outcome,
-}
-
-impl Idems {
-    /// Carries a write out once per device and key; each repeat is answered as the first was,
-    /// waiting for it where it is still going.
-    pub async fn once(
-        &self,
-        device: &str,
-        key: &str,
-        method: &str,
-        doing: impl Future<Output = RpcResult>,
-    ) -> RpcResult {
-        let (settles, mut outcome) = {
-            let mut kept = lock(&self.0);
-            let kept = kept.entry(device.to_owned()).or_default();
-            kept.retain(|one| one.at.elapsed() <= KEPT);
-            if let Some(one) = kept.iter().find(|one| one.key == key) {
-                if one.method != method {
-                    let why = "That idem key was used for another method.";
-                    return Err(RpcError::conflict(why));
-                }
-                (None, one.outcome.clone())
-            } else {
-                let (settles, outcome) = watch::channel(None);
-                kept.push(Kept {
-                    key: key.to_owned(),
-                    method: method.to_owned(),
-                    at: Instant::now(),
-                    outcome: outcome.clone(),
-                });
-                if kept.len() > KEPT_MOST {
-                    kept.remove(0);
-                }
-                (Some(settles), outcome)
-            }
-        };
-        if let Some(settles) = settles {
-            let said = doing.await;
-            let _ = settles.send(Some(said.clone()));
-            return said;
-        }
-        match outcome.wait_for(Option::is_some).await {
-            Ok(said) => said.clone().expect("waited for"),
-            Err(_) => Err(RpcError::internal("the first call of it was given up")),
-        }
     }
 }

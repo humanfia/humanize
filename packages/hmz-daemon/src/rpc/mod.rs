@@ -90,6 +90,11 @@ impl RpcError {
         Self::internal(format!("{method} is not implemented yet."))
     }
 
+    /// What a call given up is answered with, or one of a session no longer served.
+    pub fn cancelled() -> Self {
+        Self::new(-32800, "The call was cancelled.")
+    }
+
     pub fn bad_request(msg: impl Into<String>) -> Self {
         Self::new(400, msg)
     }
@@ -247,25 +252,24 @@ fn is_any(value: &Value, types: &[String]) -> bool {
     })
 }
 
-/// Check protocol SemVer compatibility per `protocol/daemon/asyncapi.yaml`.
-pub fn check_protocol_compat(client_proto: &str) -> Result<(), RpcError> {
-    let daemon = semver::Version::parse(PROTOCOL_VERSION).unwrap();
-    let client = semver::Version::parse(client_proto)
-        .map_err(|_| RpcError::invalid_params("Invalid SemVer in `protocol`."))?;
-    if client.major != daemon.major || client.minor > daemon.minor {
-        let msg = if client.major < daemon.major {
-            "held for frontends by a newer Humanize; `hmz` of it reads it".to_owned()
-        } else {
-            format!(
-                "the runs on this machine are held by an older Humanize (pid {}); stop it with that version",
-                std::process::id()
-            )
-        };
-        return Err(RpcError::with_data(
-            426,
-            msg,
-            json!({ "protocol": PROTOCOL_VERSION }),
-        ));
+/// Admits a client of the same major protocol version and a minor one no later than this daemon's
+/// (`protocol/daemon/asyncapi.yaml`, message `Call`).
+pub fn check_protocol_compat(said: &str) -> Result<(), RpcError> {
+    let own = semver::Version::parse(PROTOCOL_VERSION).expect("a version");
+    let client = semver::Version::parse(said)
+        .map_err(|_| RpcError::invalid_params("session.hello takes protocol as a version."))?;
+    if client.major == own.major && client.minor <= own.minor {
+        return Ok(());
     }
-    Ok(())
+    let why = if client < own {
+        "held for frontends by a newer Humanize; `hmz` of it reads it".to_owned()
+    } else {
+        format!(
+            "the runs on this machine are held by an older Humanize (pid {}); stop it with that \
+             version",
+            std::process::id()
+        )
+    };
+    let own = json!({ "protocol": PROTOCOL_VERSION });
+    Err(RpcError::with_data(426, why, own))
 }

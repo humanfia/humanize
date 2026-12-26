@@ -21,10 +21,10 @@ A route names one carrier to one daemon. Clients keep an ordered list of routes 
 | --- | --- | --- |
 | `unix:` | yes | The socket of this machine's daemon. Starts the daemon if none runs. |
 | `unix:<path>` | yes | The Unix socket at an absolute path. Starts nothing. |
-| `ssh://[<user>@]<host>[:<port>][?<params>]` | yes | Standard input and output of `hmz daemon connect --stdio`, run on the host through `ssh`. |
+| `ssh://[<user>@]<host>[:<port>][?<params>]` | yes | Standard input and output of `hmz connector stdio`, run on the host through `ssh`. |
 | `wsl[:<distro>]` | yes | The same command run in a WSL distribution through `wsl.exe`. Uses the default distribution when `<distro>` is omitted. |
 | `tcp://<host>:<port>` | no | A TCP connection. |
-| `p2p` | no | A WebRTC data channel labelled `hmz`, found through public signalling media. Requires the `p2p` extra of hmz. |
+| `p2p` | no | A WebRTC data channel labelled `hmz`, found through public signalling media. |
 
 A trusted carrier sends lines directly, and its session is the device `local`. The daemon's socket, and an [Ai-chan](../user/ai-chan.md) conversation's scoped link, close a connection from a process of another user before reading anything from it; a client, for its part, refuses a socket whose listener is another user's at once, writing nothing to it, and starts no daemon because of it. An untrusted carrier wraps lines in TLS 1.3 with an external pre-shared key derived from a [named secret](#named-secrets). A client refuses an untrusted route it has no secret for: `<route> needs the secret of the daemon it reaches.`
 
@@ -45,7 +45,7 @@ Grammar rules:
 
 Join parameters with `&`. They apply in the order given. If a host matches a `Host` entry in your SSH configuration, `ssh` resolves it on each connection. `ssh` always runs in batch mode: it never prompts for a password or accepts an unknown host key.
 
-SSH and WSL start `hmz daemon connect --stdio` with the destination's login environment and `~/.local/bin` first on its `PATH`. Sh-family shells run a non-interactive login command. Csh and tcsh read their rc file and `.login` with `prompt` set, including for coganchor's native target PATH probe. A csh or tcsh profile can leave system utilities off `PATH` because the connector uses the destination's standard search path for its own setup. The connector sends login profile output to standard error. The client skips any SSH banner before the stdio sync line.
+SSH and WSL start `hmz connector stdio` with the destination's login environment and `~/.local/bin` first on its `PATH`. Sh-family shells run a non-interactive login command. Csh and tcsh read their rc file and `.login` with `prompt` set, including for coganchor's native target PATH probe. A csh or tcsh profile can leave system utilities off `PATH` because the connector uses the destination's standard search path for its own setup. The connector sends login profile output to standard error. The client skips any SSH banner before the stdio sync line.
 
 ```text
 unix:
@@ -64,7 +64,7 @@ A `p2p` route needs no address. Both ends derive a room from the secret, a new o
 | Client | Routes it opens |
 | --- | --- |
 | `hmz` in a terminal, the SDK | Every kind. `wsl` only on Windows. |
-| Humanize Desktop | `unix:` (not on Windows), `wsl` (Windows only), `ssh`, `tcp` and `p2p`. For `tcp` and `p2p` the app runs `hmz daemon connect --stdio --route <route>` and hands it the secret. |
+| Humanize Desktop | `unix:` (not on Windows), `wsl` (Windows only), `ssh`, `tcp` and `p2p`. For `tcp` and `p2p` the app runs `hmz connector stdio --route <route>` and hands it the secret. |
 | A browser page, through `hmz web` | This machine's daemon, and every kind except `unix:` |
 
 ### Opening and reconnecting
@@ -75,27 +75,29 @@ A `p2p` route needs no address. Both ends derive a room from the secret, a new o
 | Delay before starting the next route when racing several | 250 milliseconds after the previous route, or immediately if all earlier routes fail |
 | Winning route | The first whose session answers `session.hello`. All others close. |
 | Reconnect backoff for a lost session | 1 second, doubling up to 60 seconds |
-| First line of `hmz daemon connect --stdio` | `{"hmz":"stdio/1"}`. Up to 65 536 bytes before it are discarded. |
+| First line of `hmz connector stdio` | `{"hmz":"stdio/1"}`. Up to 65 536 bytes before it are discarded. |
 
 ## Listeners
 
-The daemon itself listens only on its local sockets. `hmz daemon serve`, which the installed service runs, starts the network connector beside it: a child process that listens on the addresses configured in the `listen` key of [settings.toml](settings.md) and passed to repeatable `hmz daemon serve --listen SPEC` flags, and carries each client to the daemon. A daemon started on demand, by any other command, runs no connector and listens on no network. Every listener is untrusted.
+The daemon itself listens only on its local sockets. `hmz serve`, which the installed service runs, starts a connector beside it for each listener: a process of the [`hmz-connector`](../user/install.md#install-the-connector) program, which listens on an address and carries each client to the daemon. The listeners are those of the `listen` key of [settings.toml](settings.md) and of the repeatable `hmz serve --listen SPEC`. A daemon started on demand, by any other command, runs no connector and listens on no network. Every listener is untrusted.
 
 | Spec | Listens |
 | --- | --- |
 | `tcp://<address>:<port>` | On that TCP address. Port `0` picks any free port. |
-| `p2p` | In the signalling rooms of every secret, for the previous, current and next hour. Requires the `p2p` extra of hmz. |
+| `p2p` | In the signalling rooms of every secret, for the previous, current and next hour. |
 
 ```toml
 listen = ["tcp://0.0.0.0:41817", "p2p"]
 ```
 
-- Any other spec is refused by `--listen`: `<spec> is not a listener.` In the `listen` setting it is skipped and said on the standard error of `hmz daemon serve`.
-- A listener opens only while the daemon has at least one secret. Until then, `hmz daemon serve` says why on its standard error.
-- Listeners in the `listen` setting open and close live as the setting changes.
-- If a listener fails to open, the connector says so on the standard error of `hmz daemon serve` and retries after 1 second, doubling up to 60 seconds.
-- As each listener opens, `hmz daemon serve` writes `hmz daemon: listening on <route>` to its standard output.
-- A daemon started by `hmz daemon serve` never exits when idle. If its network connector ends by itself, `hmz daemon serve` stops the daemon and exits 1.
+- Any other spec is refused by `--listen`: `<spec> is not a listener.` In the `listen` setting it is skipped.
+- Without `hmz-connector`, `hmz serve --listen` exits 4, and a listener of the `listen` setting is skipped and said on standard error.
+- A listener opens once the daemon has at least one secret, and closes when it has none.
+- `hmz serve` reads the `listen` setting as it starts.
+- If a listener fails to open, its connector says so on standard error and retries after 1 second, doubling up to 60 seconds.
+- As each listener opens, `hmz serve` writes `hmz serve: listening on <route>` to its standard output.
+- A connector that ends by itself is started again after 1 second, doubling up to 60 seconds.
+- A daemon started by `hmz serve` never exits when idle. If it ends by itself, `hmz serve` stops the connectors and exits 1.
 
 ## Named secrets
 
@@ -147,7 +149,25 @@ A line longer than 33 554 432 bytes closes the session. A line that is not JSON 
 
 `flows.parse` reads `agents` and `envs` as lists of `-a` and `-e` values. It accepts an optional `workspace` for driver diagnostics. Project drivers require installation. The method loads no flow and rejects a `flow` or `name` parameter with `-32602`.
 
-`flows.get`, `flows.check` and `flows.params` can load Python code. A bare name searches [user and installed flows](../user/flows.md#where-flows-come-from). Use `@local/<id>` for a workspace flow. Only `flows.check` also accepts a path. For a read-only Ai-chan session, these methods count as writes for `@local/` flows, paths and repository refs and return `403`.
+`flows.get`, `flows.check` and `flows.params` can run the flow's own code, in a process of its own. A bare name searches [user and installed flows](../user/flows.md#where-flows-come-from). Use `@local/<id>` for a workspace flow. Only `flows.check` also accepts a path. For a read-only Ai-chan session, these methods count as writes for `@local/` flows, paths and repository refs and return `403`.
+
+## Flows and drivers {#flows-and-drivers}
+
+`hmz-daemon` loads no flow and no driver. A host runs each in a process of its own, and speaks JSON-RPC with it: with a flow over the socket its variable `HMZ_FLOW_CALLBACK` names, with a driver over its standard input and output.
+
+| What | The process |
+| --- | --- |
+| A package of [format `"1"`](hmz-toml.md#the-two-formats) | The `command` of its `hmz.toml`, in any language |
+| A flow of format `"0"` | A Python worker, on the machine and in the directory of the flow's [environment](environments.md) |
+| A driver of format `"0"`, and each driver Humanize ships | A Python process on the daemon's machine |
+
+Python flows and drivers need a Python that has `hmz-flowrt` and `hmz-drivers`, which installing `hmz` installs beside `hmz-daemon`. The daemon uses the first that has both:
+
+1. The interpreter `HMZ_PYTHON` names. Where it is set, no other is tried.
+2. `python3` in the directory `hmz-daemon` is in.
+3. `python3` in the directory `hmz` is in, following symbolic links, where `hmz` is on `PATH`.
+
+Where there is none, the daemon starts all the same, and refuses only what needs a Python flow or driver, naming the interpreters it tried. A flow whose environment is another machine runs there in a virtual environment the daemon keeps under `~/.cache/hmz/flow-workers/`, so that machine needs Python too.
 
 ## Versions
 
