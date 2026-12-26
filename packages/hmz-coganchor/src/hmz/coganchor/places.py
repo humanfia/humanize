@@ -10,7 +10,7 @@ answers with. Each of those spelling its own words out would be one word in seve
 right in whichever was read last.
 
 So the words live here, where every one of their producers can reach them and where nothing
-has to reach up into `hmz.runtime` to say what it serves.
+has to reach up into what runs a flow to say what it serves.
 """
 
 from __future__ import annotations

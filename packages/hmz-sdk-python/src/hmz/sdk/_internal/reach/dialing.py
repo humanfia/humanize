@@ -2,7 +2,7 @@
 
 One function, :func:`dial`, for every kind of route a native client opens as a carrier of
 bytes: the socket of the daemon of this machine or one named by its path, a child whose
-standard streams reach the far daemon -- `hmz daemon connect --stdio` over `ssh` or under
+standard streams reach the far daemon -- `hmz connector stdio` over `ssh` or under
 WSL -- and a TCP connection. A `p2p` route is no address to open but a meeting found by the
 daemon's secret, which `hmz.p2p` opens, and is refused here.
 
@@ -86,8 +86,8 @@ def command(route: Route) -> list[str]:
 
     Returns:
       `ssh` in batch mode, with the user, port, identity file, proxy jump and options the
-      route names; `wsl.exe`, in the distribution it names. Each runs `hmz daemon connect
-      --stdio` through the login shell of the user there.
+      route names; `wsl.exe`, in the distribution it names. Each runs `hmz connector stdio`
+      through the login shell of the user there.
 
     Raises:
       ValueError: For a route of another kind.
