@@ -39,6 +39,8 @@ def commit(at: Path, *tags: str) -> None:
 def put(at: Path, text: str) -> None:
     at.parent.mkdir(parents=True, exist_ok=True)
     at.write_text(text)
+    # One left where it is compared has the same mode whoever runs this.
+    at.chmod(0o644)
 
 
 def flow(at: Path, flow_id: str, *entries: str) -> None:
