@@ -309,6 +309,8 @@ class Side:
         self.settings("")
         # What a case put there itself, which is told by its text only once a daemon changed it.
         self.laid: dict[Path, bytes] = {}
+        # What was in the home from before, which is told only once a daemon changed it.
+        self.had: dict[Path, bytes] = {}
         # Humanize's own flowverse, which a daemon fetches as it starts, is nowhere.
         self.gits = self.config / "git/config"
         self.gits.parent.mkdir()
@@ -416,13 +418,20 @@ class Side:
             raise Elsewhere("bwrap can fence nothing on this machine")
         self._confined = False
 
+    def runs(self) -> tuple[list[str], dict[str, str]]:
+        """The command of its daemon, and what it is run with."""
+        if self.side == "python":
+            return [str(ORACLE / ".venv/bin/hmz"), "ctl", "run"], self.env
+        env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
+        return [str(RUST), "run"], env
+
+    def speaks(self) -> str:
+        """The protocol its daemon is greeted with."""
+        return protocol()
+
     def start(self) -> Session:
         """Starts the daemon, and gives a session with it that has said hello."""
-        if self.side == "python":
-            command, env = [str(ORACLE / ".venv/bin/hmz"), "ctl", "run"], self.env
-        else:
-            command = [str(RUST), "run"]
-            env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
+        command, env = self.runs()
         if self._confined:
             command = [sys.executable, str(CONFINED), *command]
         command = [*self.by, *command]
@@ -487,7 +496,7 @@ class Side:
         self._sessions.append(made)
         if hello:
             client = {"name": name, "kind": kind}
-            made.call("session.hello", protocol=protocol(), client=client)
+            made.call("session.hello", protocol=self.speaks(), client=client)
         return made
 
     def says(self, what: str, said: object) -> None:
@@ -556,6 +565,7 @@ class Side:
             if (at.is_file() or at.is_symlink())
             and at != self.gits
             and at.parent.name != "__pycache__"
+            and not (at in self.had and at.read_bytes() == self.had[at])
         }
         # What a stand-in `claude` noted of how it was started, and of each prompt it was given.
         heard = {

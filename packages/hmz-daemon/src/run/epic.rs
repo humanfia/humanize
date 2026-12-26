@@ -11,11 +11,10 @@ use futures_util::FutureExt as _;
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
-use super::admission::{Admission, Grounds, conflict};
-use super::readied::{Readied, Stands};
+use super::admission::{Admission, Grounds, admits, conflict};
+use super::roles::refused;
 use super::waking::beside;
-use crate::flow::Printed;
-use crate::host::Board;
+use crate::host::{Board, UNATTACHED};
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
 use crate::seam::flow::Engine;
@@ -26,49 +25,9 @@ use crate::seam::run::{EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Running
 pub struct Epics {
     pub grounds: Grounds,
     pub engine: Arc<dyn Engine>,
-    /// The one its host was told may start, which it then does at once.
-    pub readied: Readied,
 }
 
 impl Epics {
-    /// Admits an epic that may start next, for as long as this is waited for and it did not:
-    /// nothing of it runs, and nobody is told what is wrong with it but whoever starts it.
-    /// Where what a driver of it depends on is still to be installed, that is left to whoever
-    /// checks it: tried here meanwhile, it would be tried twice.
-    pub async fn readies(&self, spec: EpicSpec) {
-        let admits = async {
-            // Whoever has this begun at once waits for no more of it than that it is kept.
-            tokio::task::yield_now().await;
-            // Asked in here, where a start that comes meanwhile waits for it.
-            if self.grounds.is_unprepared(&spec.said) {
-                let why = "what a driver depends on is still to be installed";
-                return (
-                    None,
-                    Arc::default(),
-                    Err(Failure::new("InternalError", why)),
-                );
-            }
-            let was = Stands::of(&self.grounds, &spec).await;
-            let printed = Arc::default();
-            let admitted = self.admits(&spec, &printed).await;
-            (was, printed, admitted)
-        };
-        let given_up = || self.grounds.drivers.rests();
-        self.readied
-            .keeps(spec.said.clone(), admits, given_up)
-            .await;
-    }
-
-    async fn admits(&self, spec: &EpicSpec, printed: &Arc<Printed>) -> Result<Admission, Failure> {
-        let admits = async {
-            let (grounds, said) = (self.grounds.clone(), spec.said.clone());
-            let admission = Admission::starting(grounds, &spec.workspace, said, printed).await?;
-            admission.admit().await?;
-            Ok(admission)
-        };
-        beside(admits, self.grounds.wakes(&spec.said, false)).await
-    }
-
     /// Loads the flow of an epic, checks all it is given and admits it: nothing of it has run,
     /// and nothing is written down.
     pub async fn epic(
@@ -96,27 +55,21 @@ impl Epics {
         if attempt.is_empty() {
             attempt = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
         }
-        let readied = self.readied.takes(&spec.said).await;
-        let (printed, admission) = match readied {
-            // By a flow and settings that are as they were. What refused one may be over by now.
-            Some((Some(was), printed, Ok(admitted))) if was.stands(&self.grounds).await => {
-                (printed, Ok(admitted))
-            }
-            _ => {
-                let printed = Arc::default();
-                let admitted = self.admits(&spec, &printed).await;
-                (printed, admitted)
-            }
+        let printed = Arc::default();
+        let admits = admits(&self.grounds, &spec.workspace, &spec.said, &printed);
+        let admits = beside(admits, self.grounds.wakes(&spec.said, true));
+        let admission = tokio::select! {
+            biased;
+            admission = admits => admission,
+            () = spec.left.cancelled() => return Err(refused(UNATTACHED)),
         };
-        // It is told of before the epic is, and where it is refused too. One that runs in another
-        // worker is told by that one, which loads the flow again.
-        if admission.as_ref().map_or(true, Admission::is_kept) {
-            for line in printed.takes() {
-                outworlder.printed(&line);
-            }
+        // It is told of before the epic is, and where that is refused or never opened too.
+        let printed = printed.takes();
+        for line in &printed {
+            outworlder.printed(line);
         }
         let admission = admission?;
-        let launch = admission.launch(&task, &attempt, spec.ai);
+        let launch = admission.launch(&task, &attempt, spec.ai, printed);
         let about = launch.admitted.about.clone();
         let running = self.engine.load(launch, outworlder).await?;
         Ok(Arc::new(Admitted {

@@ -58,11 +58,6 @@ pub trait Declares: Send + Sync {
         let spec = self.describe(flow).await?;
         Ok((spec, self.params(flow, given).await))
     }
-    /// What it said of both when it was last asked, if that was just before and the flow's files
-    /// are as they were: told once.
-    async fn told(&self, _flow: &Found, _given: &Map<String, Value>) -> Option<Both> {
-        None
-    }
     /// The same, for an epic that starts: the worker that answered may be kept to run it. What
     /// the flow printed as it was loaded is in `printed`, whatever came of it.
     async fn stays(
@@ -108,6 +103,9 @@ pub struct Admitted {
     /// The worker that answered what its flow declares, for it to run in where its flow runs in
     /// the workspace.
     pub ready: Option<Arc<Ready>>,
+    /// What its flow printed as it was loaded for that, where it was told already: what another
+    /// worker prints as it loads the flow again is not.
+    pub printed: Option<Arc<[String]>>,
 }
 
 impl std::fmt::Debug for Admitted {

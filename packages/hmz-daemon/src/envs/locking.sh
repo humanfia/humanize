@@ -55,20 +55,31 @@ moves() {
   rm -f -- "$part.moving"
   return "$how"
 }
-# Takes away the locks $1 names. One that another git has by now is not there for a second.
+# Takes away the locks $1 names, and what git was writing under that of the packed refs. A git that
+# was killed had made them within moments of $1. One that another git has by now is of a later time,
+# or is not there for a second; and one whose time nothing here tells is left.
 unlocks() {
   xargs -0 sh -c '
     has() { ls -di -- "$1" 2>/dev/null; }
-    was=
-    for one do was="$was$(has "$one")
-"; done
+    made() { stat -c %Y -- "$1" 2>/dev/null || stat -f %m -- "$1" 2>/dev/null; }
+    since=$(made "$1") was=
+    shift
+    for one do
+      at=$(made "$one") || continue
+      case $since:$at in :* | *: | *[!0-9:]*) continue ;; esac
+      [ "$at" -ge "$since" ] && [ "$at" -le $((since + 5)) ] || continue
+      was="$was$(has "$one")
+"
+    done
     [ -n "$(echo $was)" ] || exit 0
     sleep 1
     for one do
       now=$(has "$one") || continue
       case $was in *"$now
-"*) rm -f -- "$one" ;; esac
-    done' sh <"$1"
+"*) ;; *) continue ;; esac
+      case $one in */packed-refs.lock) rm -f -- "${one%.lock}.new" ;; esac
+      rm -f -- "$one"
+    done' sh "$1" <"$1"
   rm -f -- "$1"
 }
 # Takes away what a git that was killed as it moved refs for a rewind has left of its locks.
@@ -77,11 +88,13 @@ unmoves() {
     [ ! -f "$one" ] || unlocks "$one"
   done
 }
-# Says of the rewind whose files begin as $1 that it ended half way, and by when: what is newer than its
+# Says of the rewind whose files begin as $1 that it ended half way just now: what is newer than its
 # list of what to spare is not of its making.
-ended() { [ ! -f "$1.kept" ] || touch -- "$1.kept"; }
-# Takes away the lock of a rewind that is gone, and no other. Of one elsewhere, as in a container
-# that has the repository too, nothing tells but its age.
+ended() {
+  [ ! -f "$1.kept" ] || { touch -- "$1.kept" && mv -f -- "$1.kept" "$1.ended.kept"; }
+}
+# Takes away the lock of a rewind that is gone, and no other, told by $1 whether it ended just now. Of
+# one elsewhere, as in a container that has the repository too, nothing tells but its age.
 frees() {
   marked || return 0
   case $said in "hmz-rewind "*) ;; *) return 0 ;; esac
@@ -104,7 +117,7 @@ frees() {
     if [ "$one" = "$claimed" ] || mv -- "$one" "$claimed" 2>/dev/null; then break; fi
   done
   [ -f "$claimed" ] || { [ -z "$is_there" ] && [ -n "$is_old" ]; } || return 0
-  ended "$first"
+  [ -z "${1:-}" ] || ended "$first"
   unmoves
   if marked && [ "$said" = "$left" ]; then rm -f -- "$index.lock"; fi
   rm -f -- "$claimed" 2>/dev/null || :

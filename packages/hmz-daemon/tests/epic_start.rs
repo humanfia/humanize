@@ -60,6 +60,21 @@ impl Home {
         (error["code"].as_i64().unwrap(), message)
     }
 
+    /// Why an `epic.start` is refused with 400, asked past the check of what `openrpc.json`
+    /// states, which lists no 400 of it.
+    fn unread(&mut self, given: &Value) -> String {
+        let asked = json!({"jsonrpc": "2.0", "id": 99, "method": "epic.start", "params": given});
+        self.client.send_raw(&asked.to_string());
+        let said = loop {
+            let said = self.client.read_json();
+            if said["id"] == 99 {
+                break said;
+            }
+        };
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        said["error"]["message"].as_str().unwrap().to_owned()
+    }
+
     fn stops(&mut self, slot: &str) {
         let workspace = self.env.workspace.to_string_lossy().into_owned();
         let given = json!({"workspace": workspace, "slot": slot});
@@ -86,22 +101,7 @@ fn a_malformed_flow_env_is_refused() {
     let sub = home.attach("");
     let flow = "a-flow";
     for given in ["://invalid", "nope/x", "ssh@nobody-saved-this/x"] {
-        // Asked past the check of what `openrpc.json` states, which lists no 400 of `epic.start`.
-        home.client.send_raw(
-            &json!({
-                "jsonrpc": "2.0", "id": 99, "method": "epic.start",
-                "params": {"sub": sub, "flow": flow, "flow_env": given},
-            })
-            .to_string(),
-        );
-        let said = loop {
-            let said = home.client.read_json();
-            if said["id"] == 99 {
-                break said;
-            }
-        };
-        assert_eq!(said["error"]["code"], 400, "{said}");
-        let why = said["error"]["message"].as_str().unwrap();
+        let why = home.unread(&json!({"sub": sub, "flow": flow, "flow_env": given}));
         assert!(why.contains("flow_env="), "{why}");
     }
     // One that is, of a machine that is saved, stands in the way of nothing: a start that names
@@ -109,6 +109,37 @@ fn a_malformed_flow_env_is_refused() {
     for given in ["ssh@gpu-box/srv/work", "ssh@gpu-box", "near/tmp", ""] {
         let given = json!({"sub": sub, "flow_env": given});
         let said = home.refused("epic.start", given);
+        assert_eq!(said, (409, "a flow to start is named".to_owned()));
+    }
+    let said = home.client.does("epic.status", json!({"sub": sub}));
+    assert_eq!((&said["state"], &said["run"]), (&json!("idle"), &json!(0)));
+    home.stops("");
+}
+
+/// REQ-DAEMON-010: a `flow_env` is one env spec. One that reads as several is refused with 400,
+/// in the words of `flows.check`, whatever flow is named; a comma no `<role>=` follows, or one in
+/// brackets, is of the directory.
+#[test]
+fn req_daemon_010_a_flow_env_of_several_environments_is_refused() {
+    let mut home = Home::new("");
+    let sub = home.attach("");
+    for (given, n) in [
+        ("near/srv,gpu=near/data", 2),
+        ("near/srv, gpu=near/data,cpu=near/x", 3),
+    ] {
+        for flow in ["a-flow", "git+https://x.example/y#z", ""] {
+            let why = home.unread(&json!({"sub": sub, "flow": flow, "flow_env": given}));
+            let whole = format!("flow_env '{given}': names {n} environments, not one");
+            assert_eq!(why, whole, "{flow}");
+        }
+    }
+    let why = home.unread(&json!({"sub": sub, "flow_env": "near/tmp/lr,seed=3"}));
+    assert!(
+        why.starts_with("-e 'seed=3': '3' is not a driver; "),
+        "{why}"
+    );
+    for given in ["near/tmp/a,b", "near/tmp/lr,3=seed", "near/tmp/[lr,seed=3]"] {
+        let said = home.refused("epic.start", json!({"sub": sub, "flow_env": given}));
         assert_eq!(said, (409, "a flow to start is named".to_owned()));
     }
     let said = home.client.does("epic.status", json!({"sub": sub}));

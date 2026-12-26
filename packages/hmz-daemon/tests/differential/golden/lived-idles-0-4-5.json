@@ -1,0 +1,58 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "case": "not as it was",
+   "found": {
+    "run/hmz/daemon.json": "gone",
+    "run/hmz/daemon.sock": "gone",
+    "run/hmz/hosts/<hex 10>.json": "gone",
+    "run/hmz/hosts/<hex 11>.json": "gone",
+    "run/hmz/hosts/<hex 2>.json": "gone",
+    "run/hmz/hosts/<hex 3>.json": "gone",
+    "run/hmz/hosts/<hex 4>.json": "gone",
+    "run/hmz/hosts/<hex 5>.json": "gone",
+    "run/hmz/hosts/<hex 6>.json": "gone",
+    "run/hmz/hosts/<hex 7>.json": "gone",
+    "run/hmz/hosts/<hex 8>.json": "gone",
+    "run/hmz/hosts/<hex 9>.json": "gone",
+    "run/hmz/name": "new, -rw-------"
+   }
+  },
+  {
+   "case": "not as it was of the indexes of clones",
+   "found": {
+    "data/hmz/flowverses/more/clones/<hex 12>/.git/index": "written",
+    "data/hmz/flowverses/theirs/clones/<hex 13>/.git/index": "written"
+   }
+  }
+ ],
+ "files": {
+  "data/hmz/flowverses/more/clones/<hex 12>/.git/index": {
+   "bytes": 489
+  },
+  "data/hmz/flowverses/theirs/clones/<hex 13>/.git/index": {
+   "bytes": 579
+  }
+ },
+ "told": []
+}

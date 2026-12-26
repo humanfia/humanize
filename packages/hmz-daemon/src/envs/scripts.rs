@@ -252,8 +252,8 @@ pub const REWIND: &str = concat!(
 );
 
 /// Takes away the lock on the index of the git worktree it is run in where a rewind that is gone
-/// left it, and nothing else.
-pub const FREES: &str = concat!(to_top!(), include_str!("locking.sh"), "frees\n");
+/// left it, and nothing else. Run as soon as that has ended, so the next can go by when it did.
+pub const FREES: &str = concat!(to_top!(), include_str!("locking.sh"), "frees ended\n");
 
 /// Lists the snapshots of the repository it is run in, the oldest first.
 pub const SNAPSHOTS: &str = concat!(

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use hmz_wire::flow::Num;
 use serde_json::{Map, Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::{Host, State, members};
 use crate::seam::money::Usage;
@@ -26,6 +27,17 @@ pub(super) struct Frontend {
     pub name: String,
     pub kind: String,
     pub heard: Heard,
+    pub left: Left,
+}
+
+/// Says that a frontend has gone, however it is let go of.
+#[derive(Default)]
+pub(super) struct Left(pub CancellationToken);
+
+impl Drop for Left {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
 }
 
 /// A value with any text too long to carry cut, and the rest of it counted. In a message that

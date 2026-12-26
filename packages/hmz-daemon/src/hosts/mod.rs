@@ -354,6 +354,18 @@ impl Hosts {
         true
     }
 
+    /// Has nobody attach to a host any more, as is said before it is stopped, and has it hear of
+    /// that though this daemon goes before. False where this goes already, and has left that one
+    /// to the next daemon.
+    pub fn closes(&self, hosted: &Hosted) -> bool {
+        let state = lock(&self.state);
+        if state.releasing && !hosted.is_closing() {
+            return false;
+        }
+        hosted.closes();
+        true
+    }
+
     /// Lets go of every host, as this daemon goes, leaving each running for the next one but those
     /// that were to close. These are given, whose links are to stay until they have heard of it.
     pub fn release_all(&self) -> Vec<Arc<Hosted>> {

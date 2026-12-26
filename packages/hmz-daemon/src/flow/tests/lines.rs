@@ -5,6 +5,7 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -43,20 +44,37 @@ async fn only_the_holder_of_the_token_is_answered() {
 /// REQ-FLOW-014, REQ-FLOW-017: a worker need not hold open the connection it gives a call up on.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_was_said_by_one_that_has_hung_up_is_heard() {
-    let bench = Bench::new(json!({}));
+    let bench = Bench::with(
+        json!({"agents": [agent("worker", json!({}))]}),
+        FakeAgent::serving("Fake1", &[], (0..20).map(|_| Takes::Waits)),
+    );
+    let spec = bench.launch.spec.clone();
     let ran = bench.runs(|wire: Wire| async move {
-        let ids: Vec<String> = (0..20).map(|n| format!("gone{n}")).collect();
-        for id in &ids {
+        let call = wire.begins(&spec).await?;
+        let agent = &call["agents"]["worker"]["agent"];
+        let mut turns = Vec::new();
+        for n in 0..20 {
+            let (id, session) = (format!("gone{n}"), wire.opens(agent).await?);
             let said = json!({"jsonrpc": "2.0", "method": "rpc.cancel", "params": {"id": id}});
             let lines = format!("{}\n{said}\n", wire.hello());
             let mut one = std::os::unix::net::UnixStream::connect(wire.socket()).unwrap();
             one.write_all(lines.as_bytes()).unwrap();
+            turns.push((id, session));
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        for id in &ids {
-            let why = wire.calls(id, "env.derive", json!({})).await.unwrap_err();
-            assert_eq!(why.kind(), "Cancelled", "{id}");
-        }
+        // Whichever of the two is read first: a turn ends in no other way.
+        let turns = turns.into_iter().map(|(id, session)| {
+            let turn = json!({
+                "agent": agent, "session": session, "prompt": "wait",
+                "default_env": call["default_env"]["env"],
+            });
+            let wire = &wire;
+            async move {
+                let why = wire.calls(&id, "agent.run", turn).await.unwrap_err();
+                assert_eq!(why.kind(), "Cancelled", "{id}");
+            }
+        });
+        let heard = tokio::time::timeout(Duration::from_secs(60), join_all(turns));
+        heard.await.expect("each is heard");
         Ok(json!({"value": null}))
     });
     assert_eq!(ran.await.unwrap(), done(Value::Null));
@@ -93,13 +111,14 @@ async fn a_call_given_up_is_answered_so_and_its_id_is_no_other_calls() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         // One answered already changes nothing; one that comes first is answered as it arrives.
-        wire.cancels("one").await;
-        wire.cancels("two").await;
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        let why = wire
-            .calls("two", "agent.run", turn("never"))
-            .await
-            .unwrap_err();
+        // What one connection says is taken in as it was said.
+        let mut line = wire.connects(None).await;
+        for id in ["one", "two"] {
+            let said = json!({"jsonrpc": "2.0", "method": "rpc.cancel", "params": {"id": id}});
+            line.says(&said.to_string()).await.unwrap();
+        }
+        let why = line.asks("two", "agent.run", turn("never")).await;
+        let why = why.unwrap_err();
         assert_eq!(why.kind(), "Cancelled");
         assert_eq!(wire.call("agent.run", turn("goes")).await?["text"], "goes");
         Ok(json!({"value": null}))

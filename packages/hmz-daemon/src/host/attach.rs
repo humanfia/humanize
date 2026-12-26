@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::bus::{Frontend, Heard, Since};
+use super::bus::{Frontend, Heard, Left, Since};
 use super::{Host, State};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::session::lock;
@@ -73,6 +73,7 @@ impl Host {
             name: named,
             kind: kind.to_owned(),
             heard: heard.clone(),
+            left: Left::default(),
         };
         // Everybody else hears of it now, and this one with the rest of the state.
         state.frontends.insert(id, frontend);

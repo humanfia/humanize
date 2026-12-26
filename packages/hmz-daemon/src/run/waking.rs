@@ -40,20 +40,6 @@ impl Grounds {
         named.flatten().collect()
     }
 
-    /// Whether what a driver depends on is still to be installed, of any harness that a turn of
-    /// the agents a start names may come to.
-    pub fn is_unprepared(&self, said: &Map<String, Value>) -> bool {
-        let Ok(book) = self.books.read() else {
-            return false;
-        };
-        self.named(said, &*book).iter().any(|one| {
-            let routes = book.candidates(&one.root()).unwrap_or_default();
-            let mut others = routes.iter().map(|route| &route.harness);
-            self.drivers.is_unprepared(&one.harness.cli)
-                || others.any(|harness| self.drivers.is_unprepared(harness))
-        })
-    }
-
     /// Has the drivers of the agents a start names ready to be asked of them, and with `everywhere`
     /// has those of all the harnesses a turn of them may come to say what they are. What is wrong
     /// with any is told as it is asked again. Given up, this ends those that have not said hello.

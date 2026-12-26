@@ -9,7 +9,7 @@ use hmz_wire::harness::{DriverInfo, ErrorKind, method};
 use serde_json::json;
 
 use super::telling::{Answer, DESCRIBING, Telling};
-use super::{Drivers, unanswered};
+use super::{Drivers, Stamp, unanswered};
 use crate::catalog::manifest::FILE;
 use crate::harness::Driving;
 use crate::plugins::DiscoveredPlugin;
@@ -23,7 +23,7 @@ pub(super) type Files = HashMap<PathBuf, FileStamp>;
 type FileStamp = (u64, u64, (i64, i64));
 
 /// How a file stands, or what a link leads to; None where nothing is there.
-fn stamp(at: &Path) -> Option<FileStamp> {
+pub(super) fn stamp(at: &Path) -> Option<FileStamp> {
     let said = at.metadata().ok()?;
     Some(if said.is_dir() {
         (said.ino(), 0, (0, 0))
@@ -40,12 +40,6 @@ pub(super) fn written(was: &Files, now: &Files) -> HashSet<PathBuf> {
         .filter(differs)
         .cloned()
         .collect()
-}
-
-/// Whether nothing of what a package was asked as was edited since. A file that was not there then
-/// is its driver's own, or one an edited file brought.
-fn are_so(files: &Files) -> bool {
-    files.iter().all(|(at, was)| stamp(at) == Some(*was))
 }
 
 /// The files of the package in a directory, but for what Python makes of it as it runs, and for its
@@ -65,7 +59,7 @@ pub(super) fn files(root: &Path) -> Files {
 impl Drivers {
     fn is_as_asked(&self, root: &Path) -> bool {
         let told = lock(&self.0.told);
-        told.get(root).is_some_and(|one| one.is_as_asked(are_so))
+        told.get(root).is_some_and(|one| one.is_as_asked())
     }
 
     /// What the driver of a package says it is as the files of the package are now, `said` being
@@ -81,8 +75,11 @@ impl Drivers {
             return Ok(said);
         }
         let mut edited = self.0.edited.lock().await;
-        if let Some(answer) = edited.get(root)
-            && are_so(&answer.of)
+        // As the package is now: what is not of its files, as its manifest, only that says.
+        let now = Stamp::of(root);
+        if let Some((of, answer)) = edited.get(root)
+            && *of == now
+            && answer.holds()
             && !answer.is_over()
         {
             return answer.said.clone();
@@ -94,11 +91,11 @@ impl Drivers {
             said = self.asks_apart(plugin).await;
         }
         let told = || lock(&self.0.told).get(root).and_then(Telling::written);
-        let before = edited.get(root).map(|one| one.written.clone());
+        let before = edited.get(root).map(|(_, one)| one.written.clone());
         let before = before.or_else(told).unwrap_or_default();
         let answer = Answer::now(root, of, said, &before);
         let said = answer.said.clone();
-        edited.insert(root.clone(), answer);
+        edited.insert(root.clone(), (now, answer));
         said
     }
 

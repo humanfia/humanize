@@ -392,7 +392,8 @@ async fn req_hrndrv_029_what_a_cli_counts_is_told_as_its_driver_says_it() {
         let agent = bench.agent(&format!("{id}/m")).await;
         agent.open(bench.opening()).await.unwrap();
     }
-    let counted = lock(&bench.heard.counts).clone();
+    let about = lock(&bench.heard.about).clone();
+    let counted: Vec<_> = about.into_iter().map(|one| one.counts).collect();
     assert_eq!(
         counted,
         [vec![], vec!["input".to_owned(), "output".to_owned()]]

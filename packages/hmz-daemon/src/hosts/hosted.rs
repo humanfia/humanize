@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -42,8 +42,8 @@ pub struct Hosted {
     /// How it stood as it went, as it said last of all.
     pub(super) last: OnceLock<Value>,
     pub(super) let_go: OnceLock<()>,
-    /// Whether it is to close: nobody attaches to it from then on.
-    closing: AtomicBool,
+    /// How many are to close it: nobody attaches to it while there is one.
+    closing: AtomicUsize,
     /// Whether it was told to.
     told: AtomicBool,
     pub(super) subs: Mutex<HashMap<String, Arc<Subscription>>>,
@@ -70,7 +70,7 @@ impl Hosted {
             peer,
             last: OnceLock::new(),
             let_go: OnceLock::new(),
-            closing: AtomicBool::new(false),
+            closing: AtomicUsize::new(0),
             told: AtomicBool::new(false),
             subs: Mutex::default(),
         }
@@ -162,7 +162,6 @@ impl Hosted {
         let runs = said.get("runs").and_then(Value::as_str);
         let runs = runs.is_some_and(|one| !one.is_empty());
         match said.get("do").and_then(Value::as_str) {
-            Some("start") => self.starts()?,
             Some("aside") if runs => self.starts()?,
             _ => {}
         }
@@ -172,15 +171,24 @@ impl Hosted {
         )
     }
 
-    /// Tells the host of a start that is still checked here, for it to check meanwhile. Dropped, it
-    /// lets go of what it started for that.
-    pub async fn readies(&self, client: &str, said: &Map<String, Value>) {
-        if !self.older {
-            // One that knows no such call checks it as it starts.
-            let _ = self
-                .call("ready", json!({"client": client, "said": said}))
-                .await;
-        }
+    /// Has the host start an epic, which holds what was given to what its flow declares: what came
+    /// of that, where the host itself had nothing against a start.
+    pub async fn begins(
+        &self,
+        client: &str,
+        said: Map<String, Value>,
+    ) -> Result<Result<Value, RpcError>, RpcError> {
+        self.starts()?;
+        let params = json!({"client": client, "said": said});
+        let answer = match self.call("ask", params).await {
+            // It may have been started.
+            Err(why) if why.data.is_some() => return Ok(Err(why)),
+            answer => answer?,
+        };
+        // Only what is wrong with the start is refused with a code.
+        let is_own = answer["ok"] == json!(false) && answer.get("code").is_none();
+        let answer = accepted(answer);
+        if is_own { answer.map(Ok) } else { Ok(answer) }
     }
 
     /// Asks the chat held there what `chat.*` asks.
@@ -296,13 +304,18 @@ impl Hosted {
         Ok(said["let_go"].as_u64().unwrap_or(0))
     }
 
-    /// Has nobody attach to it any more, as is said before a stop of it is answered.
-    pub fn closes(&self) {
-        self.closing.store(true, Ordering::Relaxed);
+    /// Has nobody attach to it any more.
+    pub(super) fn closes(&self) {
+        self.closing.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Takes back one [`Hosts::closes`], where it is not to close after all.
+    pub fn stays(&self) {
+        self.closing.fetch_sub(1, Ordering::Relaxed);
     }
 
     pub(super) fn is_closing(&self) -> bool {
-        self.closing.load(Ordering::Relaxed)
+        self.closing.load(Ordering::Relaxed) > 0
     }
 
     /// Tells it to close, once.

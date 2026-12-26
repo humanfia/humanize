@@ -176,27 +176,37 @@ async fn a_host_starts_what_its_slot_is_for() {
     assert!(house.stage.loaded.lock().unwrap().is_empty());
 }
 
-/// A host closed while a flow loads starts nothing of it.
+/// A host closed while a flow is asked or loads starts nothing of it, and says that it has closed.
 #[tokio::test]
 async fn a_host_closed_meanwhile_starts_nothing() {
-    let house = House::new("", "", true);
-    let one = house.attaches();
-    house
-        .stage
-        .may
-        .forget_permits(tokio::sync::Semaphore::MAX_PERMITS);
-    let (said, ()) = tokio::join!(one.starts(json!({"attempt": "a"})), async {
-        eventually("it is starting", || !house.host.is_idle()).await;
-        house.host.close().await;
-        house.stage.may.add_permits(1);
-    });
-    let no = said.unwrap_err();
-    assert_eq!(
-        (no.code, no.why.as_str()),
-        (Some(409), "this host has closed")
-    );
-    assert_eq!(*lock(&house.run(0).asked), Vec::<&str>::new());
-    assert!(house.host.status()["starting"] == json!([]));
+    for at_once in [true, false] {
+        let house = House::new("", "", true);
+        let one = house.attaches();
+        house
+            .stage
+            .may
+            .forget_permits(tokio::sync::Semaphore::MAX_PERMITS);
+        let (said, ()) = tokio::join!(one.starts(json!({"attempt": "a"})), async {
+            if at_once {
+                assert!(!house.host.is_idle(), "it is starting");
+            } else {
+                eventually("it is starting", || !house.host.is_idle()).await;
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            house.host.close().await;
+            house.stage.may.add_permits(1);
+        });
+        let no = said.unwrap_err();
+        assert_eq!(
+            (no.code, no.why.as_str()),
+            (Some(409), "this host has closed"),
+            "at once: {at_once}"
+        );
+        for run in lock(&house.stage.loaded).iter() {
+            assert_eq!(*lock(&run.asked), Vec::<&str>::new());
+        }
+        assert!(house.host.status()["starting"] == json!([]));
+    }
 }
 
 /// What a start is called is what it was given, or a name of the runner's own; it is said to be
@@ -512,12 +522,12 @@ async fn an_end_nobody_saw_waits_for_somebody() {
     assert!(house.host.is_idle());
 }
 
-/// A price that is no number refuses an epic, whatever it may spend; held strictly, before it
-/// starts.
+/// A price that is no number refuses an epic, whatever it may spend: before it starts, or once it
+/// did where the list was read as it should be until then.
 #[tokio::test]
 async fn a_price_list_nobody_can_read_refuses_an_epic() {
     let house = House::new("", "", true);
-    house.bench.unpriced.store(true, Ordering::Relaxed);
+    house.bench.spoils.store(true, Ordering::Relaxed);
     let mut one = house.attaches();
     one.starts(json!({})).await.unwrap();
     let said = one.hears("ended").await;
@@ -529,11 +539,13 @@ async fn a_price_list_nobody_can_read_refuses_an_epic() {
     // Run all the same, stopped, for it to let go of what loading it opened.
     assert_eq!(*lock(&house.run(0).asked), ["stop", "run"]);
 
-    let house = House::new("", STRICT, false);
-    house.bench.unpriced.store(true, Ordering::Relaxed);
-    let no = house.attaches().starts(json!({})).await.unwrap_err();
-    assert_eq!(no.why, why);
-    assert!(lock(&house.stage.loaded).is_empty());
+    for settings in ["", STRICT] {
+        let house = House::new("", settings, false);
+        house.bench.unpriced.store(true, Ordering::Relaxed);
+        let no = house.attaches().starts(json!({})).await.unwrap_err();
+        assert_eq!(no.why, why);
+        assert!(lock(&house.stage.loaded).is_empty());
+    }
 }
 
 /// The epic goes to the backup targets it names, each once, and is priced by the list its start
@@ -571,9 +583,15 @@ async fn what_could_not_be_held_starts_nothing() {
     let said = refused(json!({"agents": {"coder": "claude/unheld"}})).await;
     assert_eq!(said, "one: 'coder': nothing here holds it");
     assert_eq!(house.bench.fetched[0].load(Ordering::Relaxed), 0);
+    // What no list of prices changes is not waited for.
     let said = refused(json!({"agents": {"coder": "codex/x"}, "budget": {"cost": 2}})).await;
     assert!(said.contains("cost=2"), "{said}");
+    assert_eq!(house.bench.fetched[0].load(Ordering::Relaxed), 0);
     // Read once the list there is was brought up to date.
+    *lock(&house.bench.due) = true;
+    let unlisted = json!({"agents": {"coder": "claude/unlisted"}, "budget": {"cost": 2}});
+    let said = refused(unlisted).await;
+    assert!(said.contains("cost=2"), "{said}");
     assert_eq!(house.bench.fetched[0].load(Ordering::Relaxed), 1);
     assert!(lock(&house.stage.loaded).is_empty());
     assert!(house.host.is_idle() || status(&one).await["state"] == "idle");
@@ -641,21 +659,28 @@ async fn what_a_flow_prints_as_it_is_loaded_is_told_first() {
     assert_eq!(one.left("printed"), 0);
 }
 
-/// REQ-DAEMON-014: an epic that runs in another worker than its flow was asked in is told what it
-/// prints by that one, and so not twice.
+/// REQ-DAEMON-014: it is told first, once, of an epic that runs in another worker than its flow was
+/// asked in too, and of one that comes to nothing as it is loaded.
 #[tokio::test]
-async fn what_a_flow_prints_as_it_is_loaded_is_told_by_the_worker_it_runs_in() {
+async fn what_a_flow_prints_as_it_is_loaded_is_told_first_wherever_it_runs() {
     for (leaves, given) in [(false, json!({"flow_env": "local/tmp"})), (true, json!({}))] {
         let house = House::new("", "", true);
         house.bench.leaves.store(leaves, Ordering::Relaxed);
         let mut one = house.attaches();
-        // A start that is refused has no other worker to tell of it.
         let mut refused = given.clone();
         refused["params"] = json!({"bad": 1});
         let refused = one.starts(refused).await;
         assert_eq!(refused.unwrap_err().why, "bad: no");
         assert_eq!(one.hears("printed").await["text"], "loaded");
+        *lock(&house.stage.refuses) = Some(Failure::new("EnvUnavailable", "no such box"));
+        one.starts(given.clone()).await.unwrap_err();
+        assert_eq!(one.hears("printed").await["text"], "loaded");
+        *lock(&house.stage.refuses) = None;
         one.starts(given).await.unwrap();
+        let said = one.hears("printed").await;
+        assert_eq!(said["text"], "loaded");
+        let started = one.hears("started").await;
+        assert!(said["seq"].as_u64() < started["seq"].as_u64(), "{leaves}");
         assert_eq!(one.left("printed"), 0, "{leaves}");
     }
 }

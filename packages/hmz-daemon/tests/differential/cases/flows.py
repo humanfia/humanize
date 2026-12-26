@@ -267,19 +267,20 @@ def checked(on: Side) -> None:
         client.call("flows.check", **there, flow="@local/one", **more)
 
 
-@case(
-    drives=True,
-    differs={
-        rf"/calls/\d+/result/adding/{one}": (
-            (
-                "nothing of it is missing (`missing` of install.check), where Python says so "
-                "whether or not it is"
-            ),
-            f"install {one}, then reopen Humanize",
-        )
-        for one in ("dsh", "kimi", "litellm")
-    },
-)
+#: What a harness wants that needs more of Python than there is where either side runs.
+ADDING = {
+    rf"/calls/\d+/result/adding/{one}": (
+        (
+            "nothing of it is missing (`missing` of install.check), where Python says so "
+            "whether or not it is"
+        ),
+        f"install {one}, then reopen Humanize",
+    )
+    for one in ("dsh", "kimi", "litellm")
+}
+
+
+@case(drives=True, differs=ADDING)
 def backends(on: Side) -> None:
     client = on.start()
     client.call("flows.backends")

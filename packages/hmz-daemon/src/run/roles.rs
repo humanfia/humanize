@@ -8,7 +8,7 @@ use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value};
 
 use super::drivers::{Drivers, EnvKind, Harness, Machines, roles, shell_quoted};
-use super::specs::{AgentSpec, EnvSpec, parse_agents, parse_envs};
+use super::specs::{AgentSpec, EnvSpec, parse_agents, parse_env};
 use crate::flow_names::known::HERE;
 use crate::placement::place_env;
 use crate::plugins::is_of_a_machine;
@@ -183,10 +183,7 @@ impl Binding<'_> {
     }
 
     fn env(&self, name: &str, said: &str) -> Result<EnvSpec, Failure> {
-        let given = [format!("{name}={said}")];
-        let read = parse_envs(&given, self.drivers, self.machines).map_err(refused)?;
-        let first = read.into_iter().next();
-        first.ok_or_else(|| refused(format!("-e {name}=: names no environment")))
+        parse_env(name, said, self.drivers, self.machines).map_err(refused)
     }
 
     pub async fn agents(&self, given: &Map<String, Value>) -> Result<Agents, Failure> {

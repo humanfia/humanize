@@ -38,7 +38,11 @@ _KINDS = (
     ("time", r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?"),
     ("uuid", r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
     ("secret", r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}"),
-    ("hex", r"(?<![0-9A-Za-z])(?=[a-f]*[0-9])[0-9a-f]{8,64}(?![0-9A-Za-z])"),
+    # One of eight digits has no number in it once in two and a half thousand times.
+    (
+        "hex",
+        r"(?<![0-9A-Za-z])(?:(?=[a-f]*[0-9])[0-9a-f]{8,64}|[a-f]{8,16})(?![0-9A-Za-z])",
+    ),
     # Whose journal beside its caller's a flow called by another writes.
     ("journal", r"(?<=[\w-]_)[0-9a-f]{6}(?=\.jsonl)"),
     ("folder", r"(?<=nofolder/)tmp\w{8}|(?<=nofolder-)tmp\w{8}"),

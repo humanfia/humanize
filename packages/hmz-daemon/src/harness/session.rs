@@ -556,7 +556,7 @@ impl AgentSession for Talk {
     }
 
     fn forks(&self) -> bool {
-        self.current().plan.forks()
+        self.current().forks()
     }
 
     fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {

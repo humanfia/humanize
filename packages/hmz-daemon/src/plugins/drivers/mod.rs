@@ -74,8 +74,8 @@ struct Pool {
     told: Mutex<HashMap<PathBuf, Telling>>,
     /// What each that was usable said it is, whatever became of its package since.
     kept: Mutex<HashMap<PathBuf, Arc<DriverInfo>>>,
-    /// What those edited where they are say they are.
-    edited: tokio::sync::Mutex<HashMap<PathBuf, Answer>>,
+    /// What those edited where they are say they are, each as the package it was asked of.
+    edited: tokio::sync::Mutex<HashMap<PathBuf, (Stamp, Answer)>>,
     /// The packages another was driven in place of, and why.
     passed: Mutex<HashSet<(PathBuf, String)>>,
     loading: Semaphore,
@@ -384,8 +384,13 @@ impl Drivers {
 
     /// What the driver of a package said it is when it last was usable in this process.
     pub fn kept(&self, one: &Driver) -> Option<Arc<DriverInfo>> {
-        let kept = lock(&self.0.kept).get(&one.plugin.root).cloned();
-        kept.filter(|info| info.profile.name == one.id())
+        self.known(&one.plugin)
+    }
+
+    /// As [`Self::kept`] does, of a package that was found.
+    pub fn known(&self, plugin: &DiscoveredPlugin) -> Option<Arc<DriverInfo>> {
+        let kept = lock(&self.0.kept).get(&plugin.root).cloned();
+        kept.filter(|info| info.profile.name == plugin.manifest.id)
     }
 
     pub(super) fn keeps(&self, one: &Driver, info: &Arc<DriverInfo>) {

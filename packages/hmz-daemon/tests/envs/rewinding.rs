@@ -680,7 +680,7 @@ fi
 PATH={paths} exec '$0' "$@""#;
 const PROGRAMS: &[&str] = &[
     "git", "awk", "sed", "cat", "rm", "mv", "cp", "ln", "sort", "mktemp", "grep", "uname",
-    "readlink", "find", "xargs", "head", "wc", "cmp", "ls", "id", "chmod", "touch",
+    "readlink", "find", "xargs", "head", "wc", "cmp", "ls", "id", "chmod", "touch", "stat",
 ];
 
 /// A process group a test had begin, which goes as the test does.
@@ -1325,6 +1325,80 @@ async fn a_rewind_killed_as_it_moves_the_branch_leaves_no_lock_on_it() {
         assert!(tree.is_tidy());
         afar.env.close().await;
     }
+}
+
+/// A git that is killed as it writes the packed refs anew leaves what it wrote beside its lock on
+/// them, and no git writes them again while that is there.
+#[tokio::test]
+async fn a_rewind_killed_as_it_writes_the_packed_refs_leaves_nothing_of_it() {
+    for whom in ["0", "$$"] {
+        let afar = Afar::new().await;
+        let tree = &afar.tree;
+        tree.puts("a", "one\n");
+        let unborn = afar.env.snapshot(Some("unborn")).await.unwrap();
+        tree.commits();
+        tree.git(&["pack-refs", "--all"]);
+        let dies = format!(
+            "case \" $* \" in *\" update-ref \"*)
+            for one in lock new; do : >.git/packed-refs.$one; done; kill -KILL {whom} ;; esac
+            exec '$0' \"$@\""
+        );
+        afar.has("git", &dies);
+        afar.env.rewind(&unborn, false).await.unwrap_err();
+        afar.mends();
+        afar.env.rewind(&unborn, false).await.unwrap();
+        for one in ["lock", "new"] {
+            assert!(
+                !tree
+                    .at
+                    .join(".git/packed-refs")
+                    .with_extension(one)
+                    .exists()
+            );
+        }
+        assert_eq!(tree.git(&["for-each-ref", "refs/heads"]), "");
+        assert!(tree.is_tidy());
+        afar.env.close().await;
+    }
+}
+
+/// A lock on the branch that was made long after a rewind was killed is of another git, however
+/// long that has it.
+#[tokio::test]
+async fn a_lock_on_the_branch_made_since_a_rewind_was_killed_is_left() {
+    let afar = Afar::new().await;
+    let tree = &afar.tree;
+    for said in ["one\n", "two\n"] {
+        tree.puts("a", said);
+        tree.commits();
+    }
+    let to = tree.git(&["rev-parse", "HEAD~1"]);
+    // Nor is what it leaves cleared then, as where the machine is gone with it.
+    afar.has(
+        "git",
+        "[ ! -e .git/cut ] || exit 1
+        case \" $* \" in *\" update-ref \"*) : >.git/cut; kill -KILL 0 ;; esac\nexec '$0' \"$@\"",
+    );
+    afar.env.rewind(to.trim(), false).await.unwrap_err();
+    afar.mends();
+    tree.ages();
+    let locks = [".git/HEAD.lock", ".git/refs/heads/main.lock"];
+    for one in locks {
+        tree.puts(one, "");
+    }
+    let was = tree.git(&["rev-parse", "HEAD"]);
+    afar.env.rewind(to.trim(), false).await.unwrap_err();
+    for one in locks {
+        assert!(tree.at.join(one).exists(), "{one} is not ours");
+    }
+    assert_eq!(tree.git(&["rev-parse", "HEAD"]), was);
+    for one in locks {
+        fs::remove_file(tree.at.join(one)).unwrap();
+    }
+    afar.env.rewind(to.trim(), false).await.unwrap();
+    assert_eq!(tree.git(&["rev-parse", "HEAD"]), to);
+    assert!(tree.is_tidy());
+    afar.env.close().await;
 }
 
 /// While a git it started goes on, a rewind whose shell alone was killed is not gone.

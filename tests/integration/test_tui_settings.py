@@ -20,7 +20,7 @@ from hmz.tui.dropdown import Dropdown
 from hmz.tui.pick import machines
 from hmz.tui.pick.agents import Agent, Catalogue, Clis
 from hmz.tui.pick.envdrivers import EnvDrivers, Installing
-from hmz.tui.pick.runtimes import Hosts, Runtiming
+from hmz.tui.pick.runtimes import Discovering, Hosts, Runtiming
 from hmz.tui.settings import PAGES, Adjusts
 from tests.support.doubles_tui import (
     MODEL,
@@ -635,6 +635,34 @@ async def test_the_runtimes_page_moves_no_button_once_the_drivers_are_read(
         await on(pilot, EnvDrivers)
         assert unable == ["act-imports"]
         assert not page.query_one("#act-imports", Button).disabled
+
+
+async def test_import_can_be_pressed_once_adding_a_runtime_has_read_the_drivers(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read, asked = inspect.getattr_static(machines, "_drivers_of"), list[str]()
+
+    def answered(daemon: str) -> dict[str, dict[str, Any]]:
+        asked.append(daemon)
+        if len(asked) == 1:
+            raise RuntimeError("the drivers are not to be had yet")
+        return read(daemon)
+
+    monkeypatch.setattr(machines, "_drivers_of", answered)
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        page = await into_settings(pilot, "runtimes")
+        await shows(pilot, "the drivers are not to be had yet")
+        assert page.query_one("#act-imports", Button).disabled
+
+        await pilot.click("#act-add")
+        await on(pilot, Dropdown)
+        await pilot.press("escape")
+        await on(pilot, Adjusts)
+        assert len(asked) == 2
+
+        await pilot.click("#act-imports")
+        await on(pilot, Discovering)
 
 
 async def test_an_env_driver_is_installed_and_removed_from_its_page(

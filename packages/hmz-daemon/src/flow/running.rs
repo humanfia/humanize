@@ -215,11 +215,19 @@ impl Flowing {
         // Stopped as it starts, it is let start and ended: dropped halfway, what it had started
         // would be left behind.
         let ready = match self.starts().await {
-            Ok((worker, at)) => {
+            Ok((worker, at, reloads)) => {
                 let worker = started.insert(worker);
                 let ready = async {
-                    worker.takes().await?;
-                    Ok((self.params(&at).await?, at))
+                    let params = async {
+                        worker.takes().await?;
+                        self.params(&at).await
+                    };
+                    let params = params.await;
+                    if let Some(reloads) = reloads {
+                        let clock = &*epic.parts.clock;
+                        reloads.ends(worker, clock, params.is_ok()).await;
+                    }
+                    Ok((params?, at))
                 };
                 tokio::select! {
                     biased;

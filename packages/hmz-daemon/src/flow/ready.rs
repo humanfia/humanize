@@ -1,6 +1,8 @@
 //! A worker that answered what its flow declares, kept for the epic that is to run in it.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::Fault;
@@ -9,14 +11,17 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::talk::{Dispatch, Fate, Speaker, Talk};
-use super::worker::{Prints, Worker};
+use super::worker::{DRAINING, Prints, Worker};
 use super::workers::Workers;
 use crate::lifecycle::logs;
+use crate::seam::reach::Clock;
 use crate::session::lock;
 
 /// How much of what is printed before an epic took the worker is kept for it, in bytes: what a
 /// host keeps of a run.
 const EARLY: usize = 32 << 20;
+/// How long a worker on another machine is to print nothing for all it printed to have come.
+const QUIET: Duration = Duration::from_millis(200);
 
 /// What serves a worker: `loading` as it answers what its flow declares, and the epic from then
 /// on.
@@ -105,6 +110,86 @@ impl Drop for Printed {
         for line in &lock(&self.0).early {
             logs(line);
         }
+    }
+}
+
+/// What another worker prints as it loads a flow again, which goes to the log alone: it was told as
+/// the flow was loaded before. What it prints otherwise is told where the flow will not load here.
+pub struct Reloads {
+    told: Prints,
+    /// None once the flow is loaded, or will not be.
+    loading: Mutex<Option<Loading>>,
+}
+
+struct Loading {
+    /// What was told, and how often each line this one did not print yet.
+    before: HashMap<String, usize>,
+    otherwise: Printed,
+    heard: usize,
+}
+
+impl Reloads {
+    pub fn new(printed: &[String], told: Prints) -> Arc<Self> {
+        let mut before = HashMap::new();
+        for line in printed {
+            *before.entry(line.clone()).or_default() += 1;
+        }
+        let loading = Mutex::new(Some(Loading {
+            before,
+            otherwise: Printed::default(),
+            heard: 0,
+        }));
+        Arc::new(Self { told, loading })
+    }
+
+    pub fn prints(&self, line: &str) {
+        let mut loading = lock(&self.loading);
+        let Some(loading) = &mut *loading else {
+            return (self.told)(line);
+        };
+        loading.heard += 1;
+        match loading.before.get_mut(line) {
+            Some(left) if *left > 0 => {
+                *left -= 1;
+                logs(line);
+            }
+            _ => loading.otherwise.prints(line),
+        }
+    }
+
+    /// Has all that `worker` prints told from here on, once what it printed so far has come: of one
+    /// on another machine nothing tells when, which is waited for until it prints no more, a second
+    /// at the most. What it printed otherwise than before is told too where the flow `is_loaded`
+    /// not, and may say why.
+    pub async fn ends(&self, worker: &Worker, clock: &dyn Clock, is_loaded: bool) {
+        let comes = async {
+            if worker.catches_up().await {
+                return;
+            }
+            let mut heard = self.heard();
+            loop {
+                clock.sleep(QUIET).await;
+                let was = std::mem::replace(&mut heard, self.heard());
+                if was == heard {
+                    return;
+                }
+            }
+        };
+        tokio::select! {
+            () = comes => {}
+            () = clock.sleep(DRAINING) => {}
+        }
+        let mut loading = lock(&self.loading);
+        if let Some(loading) = loading.take()
+            && !is_loaded
+        {
+            let otherwise = loading.otherwise.takes();
+            otherwise.iter().for_each(|line| (self.told)(line));
+        }
+    }
+
+    fn heard(&self) -> usize {
+        lock(&self.loading).as_ref().map_or(0, |one| one.heard)
     }
 }
 

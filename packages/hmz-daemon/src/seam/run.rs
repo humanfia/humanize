@@ -7,6 +7,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use hmz_wire::harness::NativeCommand;
 use serde_json::{Map, Value};
+use tokio_util::sync::CancellationToken;
 
 use super::agent::Watch;
 use super::env::EnvDriver;
@@ -299,6 +300,8 @@ pub struct EpicSpec {
     pub said: Map<String, Value>,
     /// Whether it is started in a conversation of Ai-chan's.
     pub ai: bool,
+    /// Cancelled once whoever starts it has gone: it is not started then, unless it was admitted.
+    pub left: CancellationToken,
 }
 
 /// What makes the runs a host drives.
@@ -314,8 +317,6 @@ pub trait Runs: Send + Sync {
     async fn flows(&self, _workspace: &Path) -> Vec<(String, String)> {
         Vec::new()
     }
-    /// Has an epic that may start next made ready to, for as long as this is waited for.
-    async fn readies(&self, _spec: EpicSpec) {}
     /// Loads a flow and checks all it is given, before anything of it runs.
     async fn epic(
         &self,

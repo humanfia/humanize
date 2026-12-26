@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::FutureExt as _;
+use hmz_wire::flow::ErrorKind;
 use serde_json::{Map, Value, json};
 
 use super::bench::{Bench, Wire, env, spec};
@@ -275,6 +276,65 @@ async fn all_that_is_printed_as_a_flow_is_loaded_is_told() {
     let mut all: Vec<String> = (1..=1500).map(|one| one.to_string()).collect();
     all.extend(["worker up", "last"].map(str::to_owned));
     assert_eq!(printed.collect::<Vec<_>>(), all);
+}
+
+/// REQ-DAEMON-014: what another worker prints as it loads a flow again was told already, and is not
+/// told again; what the flow prints from its call on is, though it be the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_another_worker_prints_as_it_loads_the_flow_is_not_told_again() {
+    let mut bench = Bench::new(json!({}));
+    let exec = bench.launch.flow.exec.as_mut().unwrap();
+    let says = "do if test -e say; then rm say; echo worker up; echo said; touch heard; fi;";
+    exec[2] = format!("echo by another\n{}", exec[2]).replace("; do ", &format!("; {says} "));
+    bench.launch.admitted.printed = Some(["by the first", "worker up"].map(str::to_owned).into());
+    let (flow, spec) = (bench.launch.flow.at.clone(), bench.launch.spec.clone());
+    let ran = bench.runs(|wire: Wire| async move {
+        wire.begins(&spec).await?;
+        std::fs::write(flow.join("say"), "").unwrap();
+        until("it printed", || flow.join("heard").exists()).await;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let printed = bench.told.all().into_iter();
+    let printed = printed.filter(|one| one.0 == "printed").map(|one| one.1);
+    assert_eq!(printed.collect::<Vec<_>>(), ["worker up", "said"]);
+}
+
+/// REQ-DAEMON-014: what such a worker prints otherwise is told where it will not load the flow: it
+/// may be all that says why.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_another_worker_prints_that_will_not_load_the_flow_is_told() {
+    let says = "echo worker up; echo needs CUDA 12; echo worker up";
+    for is_gone in [true, false] {
+        let mut bench = Bench::new(json!({}));
+        let exec = bench.launch.flow.exec.as_mut().unwrap();
+        exec[2] = if is_gone {
+            format!("{says}; exit 3")
+        } else {
+            exec[2].replace("echo \"worker up\"", says)
+        };
+        bench.launch.admitted.printed = Some(["worker up".to_owned()].into());
+        let running = bench.loads().await.unwrap();
+        let why = if is_gone {
+            running.run(bench.told.clone()).await.unwrap_err()
+        } else {
+            let wire = Wire::default().answers("flow.params", |_| {
+                Err(ErrorKind::FlowDefinitionError.fault("it will not load"))
+            });
+            let ran = bench.drives(running, wire, |_| async { unreachable!() });
+            ran.await.unwrap_err()
+        };
+        let said = if is_gone {
+            "with status 3"
+        } else {
+            "will not load"
+        };
+        assert!(why.message.contains(said), "{why}");
+        let printed = bench.told.all().into_iter();
+        let printed = printed.filter(|one| one.0 == "printed").map(|one| one.1);
+        let printed: Vec<_> = printed.collect();
+        assert_eq!(printed, ["needs CUDA 12", "worker up"], "{is_gone}");
+    }
 }
 
 /// A program its flow left behind, which has the output of the worker open, keeps nothing of the
