@@ -231,7 +231,8 @@ pub struct Opening {
     pub fork_of: Option<Arc<dyn AgentSession>>,
     /// The kept conversation it goes on from.
     pub carry_on: Option<Kept>,
-    /// The run's own directory, under which each CLI keeps its conversations.
+    /// The run's own directory, under which each CLI keeps its conversations; empty for one that
+    /// is not to be kept.
     pub sessions: PathBuf,
     /// The agent's memory across the sessions of its role, or None for none.
     pub memory: Option<PathBuf>,
@@ -271,11 +272,28 @@ pub trait AgentSession: Send + Sync {
     /// The model and effort it now runs at, which a native command may have changed.
     fn runs_at(&self) -> (String, String);
 
+    /// What confines what this session runs, as the coganchor controller takes it, or None where
+    /// it is held to nothing. A session that cannot say refuses, which is never no fence.
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let why = "what holds this session cannot be said";
+        Err(Failure::new("UnsupportedOperation", why))
+    }
+
     /// Stops the turn in flight, if any, which then fails.
     fn interrupt(&self);
 
     /// Ends the session, interrupting a turn in flight. Again, it does nothing.
     async fn close(&self);
+}
+
+/// Where an agent is to work, as whether a permission can be held there is asked.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Working {
+    /// Its directories of this machine.
+    pub dirs: Vec<PathBuf>,
+    /// Whether it may work on another machine, and whether every such one says it cannot fence.
+    pub elsewhere: bool,
+    pub fenceless: bool,
 }
 
 /// One coding agent, which sessions are opened of.
@@ -297,6 +315,17 @@ pub trait AgentDriver: Send + Sync {
     /// Whether its turns work in an environment at all.
     fn needs_environment(&self) -> bool {
         true
+    }
+
+    /// The efforts its harness takes, the hardest first; none where it takes none.
+    async fn efforts(&self) -> Result<Vec<String>, Failure> {
+        Ok(Vec::new())
+    }
+
+    /// Why nothing could hold a session of it to a permission there, or None where something
+    /// could, or where only opening one says.
+    async fn unheld(&self, _: &Permission, _: &Working) -> Result<Option<String>, Failure> {
+        Ok(None)
     }
 
     /// Opens a conversation. The leaf of `HarnessError` says why one cannot be.

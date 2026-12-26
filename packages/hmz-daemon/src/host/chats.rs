@@ -10,6 +10,7 @@ use super::lines::NATIVE;
 use super::questions::{Shaped, chosen};
 use super::runs::{Driven, Starting};
 use super::{Done, Host, No, State, members};
+use crate::aichan::role;
 use crate::chat::{self, FOLDED, Kind, RESERVED};
 use crate::seam::run::{ChatChange, ChatSpec, Chatting, Person, mono};
 use crate::session::lock;
@@ -85,6 +86,18 @@ impl State {
         named.unwrap_or("")
     }
 
+    /// Refuses what a start says to the chat going, unless it still stands by, carried on with
+    /// nothing said.
+    fn stands_by(&self, chat: &Arc<dyn Chatting>) -> Result<(), No> {
+        let run = self.going().ok_or_else(|| No::with(409, NONE))?;
+        if run.started.get("task") == Some(&json!("")) && !run.spoken && !run.ending {
+            return Ok(());
+        }
+        let at = chat.at().unwrap_or_default();
+        let name = at.file_name().unwrap_or_default().to_string_lossy();
+        Err(No::with(400, format!("{name} is going on already")))
+    }
+
     /// Ends the chat going as an empty next message does: now where it is between turns, and
     /// else after the one it is in.
     fn chat_ends(&mut self, run: u64, by: &str, client: &str) {
@@ -141,20 +154,17 @@ impl Host {
             (state.workspace.clone(), state.slot.clone())
         };
         let checked = chat::checked(&self.places, workspace.as_ref(), said)?;
+        let ai = slot.starts_with("ai:");
         let number = {
             let mut state = lock(&self.state);
-            let ai = slot.starts_with("ai:");
             if ai && (!client.is_empty() || !said.get("ai").is_some_and(Value::is_object)) {
                 // Her conversation is the daemon's to start, with the reach it keeps for it.
                 return Err(No::with(409, "an Ai-chan host has her own conversation"));
             }
-            if ai {
-                return Err(crate::rpc::RpcError::unfinished("aichan.start").into());
-            }
             if state.closed {
                 return Err(No::with(409, "this host has closed"));
             }
-            if !slot.starts_with("chat:") {
+            if !ai && !slot.starts_with("chat:") {
                 let slot = if slot.is_empty() {
                     "the workspace"
                 } else {
@@ -172,10 +182,26 @@ impl Host {
             state.numbered + 1
         };
         let starting = Starting(self, String::new());
+        let role = match said.get("ai").and_then(Value::as_object).filter(|_| ai) {
+            Some(reach) => {
+                let scratch = text(said, "scratch").unwrap_or("");
+                Some(Arc::new(role(&self.places, &slot, reach, scratch)?))
+            }
+            None => None,
+        };
         let person = Arc::new(Talker {
             host: Arc::downgrade(self),
             run: number,
         });
+        let flows = match checked.task.trim_start().starts_with('$') {
+            true => self
+                .flow_names()
+                .await
+                .into_iter()
+                .map(|one| one.0)
+                .collect(),
+            false => Vec::new(),
+        };
         let at = workspace.clone();
         let resumed = checked.resume.as_ref().and_then(|one| one.file_name());
         let resumed = resumed.map(|one| one.to_string_lossy().into_owned());
@@ -188,7 +214,8 @@ impl Host {
             permission: checked.permission,
             worktree: checked.worktree,
             env: checked.env,
-            role: None,
+            flows,
+            role,
         };
         let run = self.runs.chat(spec, person).map_err(|why| {
             let mut no = No::from(why);
@@ -207,7 +234,10 @@ impl Host {
         let mut answer = members(json!({"run": number, "chat": self.named(number).await?}));
         if said.get("remember") == Some(&json!(true)) {
             // Once the start is taken, so that one refused leaves the agent there was.
-            chat::remember(&self.places, at.as_ref(), &checked.agent)?;
+            let kept = chat::remember(&self.places, at.as_ref(), &checked.agent);
+            if let Err(why) = kept {
+                eprintln!("hmz-daemon: the agent of {at} cannot be remembered: {why}");
+            }
         }
         answer.insert("slot".into(), json!(slot));
         Ok(answer)
@@ -261,11 +291,7 @@ impl Host {
             if let Some(first) = first {
                 // The message that carries on a chat standing by, handed here by `chat.start`:
                 // once, and as that start set it.
-                if !standing || run.ending {
-                    let at = chat.at().unwrap_or_default();
-                    let name = at.file_name().unwrap_or_default().to_string_lossy();
-                    return Err(No::with(400, format!("{name} is going on already")));
-                }
+                state.stands_by(&chat)?;
                 if text(first, "agent") != Some(state.assistant()) {
                     // Another agent's to go on with: this host ends as it was, for a new one.
                     line = "";
@@ -418,10 +444,16 @@ impl Host {
 
     /// Moves the chat to another environment, between turns.
     async fn chat_move(self: &Arc<Self>, said: &Map<String, Value>) -> Done {
-        let env = chat::env_spec(said.get("env")).map_err(|why| No::with(400, why))?;
+        let env =
+            chat::env_spec(&self.places, said.get("env")).map_err(|why| No::with(400, why))?;
+        let first = said.get("first").and_then(Value::as_object);
         let (chat, assistant) = {
             let state = lock(&self.state);
-            (state.chatting()?.1, state.assistant().to_owned())
+            let chat = state.chatting()?.1;
+            if first.is_some() {
+                state.stands_by(&chat)?;
+            }
+            (chat, state.assistant().to_owned())
         };
         if chat.permission().is_none() {
             let why = "an Ai-chan conversation works where it was made";
@@ -433,7 +465,6 @@ impl Host {
         }
         // A chat carried on here is moved before what it is carried on with is set: by another
         // agent, another host carries it on, and opens the environment itself.
-        let first = said.get("first").and_then(Value::as_object);
         if first.is_some_and(|one| text(one, "agent") != Some(&assistant)) {
             return Ok(members(json!({ "env": env })));
         }

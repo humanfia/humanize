@@ -140,7 +140,7 @@ fn ours(stream: &UnixStream) -> bool {
 }
 
 /// The next connection; one that fails, as for want of descriptors, is tried again in a while.
-async fn accepted(listener: &UnixListener) -> UnixStream {
+pub async fn accepted(listener: &UnixListener) -> UnixStream {
     loop {
         match listener.accept().await {
             Ok((stream, _)) if ours(&stream) => return stream,

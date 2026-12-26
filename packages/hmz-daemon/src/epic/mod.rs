@@ -39,7 +39,7 @@ pub fn now() -> String {
 
 /// This moment as a name that sorts as the moments do, never the same twice in one process nor
 /// earlier than the last.
-fn stamp() -> String {
+pub(crate) fn stamp() -> String {
     static LAST: Mutex<SystemTime> = Mutex::new(SystemTime::UNIX_EPOCH);
     let mut last = lock(&LAST);
     *last = SystemTime::now().max(*last + Duration::from_millis(1));

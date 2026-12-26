@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use async_trait::async_trait;
 use hmz_wire::peer::CallError;
 use hmz_wire::{Call, Peer};
 use serde_json::{Map, Value, json};
@@ -292,8 +293,25 @@ struct State {
     since: Option<Instant>,
 }
 
+/// What keeps the hosts of `ai:` slots, each of which is started as its conversation's.
+#[async_trait]
+pub trait Keeps: Send + Sync {
+    /// Readies a slot whose host is about to start, refused where it is of no conversation.
+    fn before(&self, workspace: &str, slot: &str) -> anyhow::Result<()>;
+    /// Has the conversation started, or carried on, on its host, which has come up.
+    async fn after(&self, hosted: &Arc<Hosted>) -> Result<(), RpcError>;
+    /// Takes on a host that has its conversation already, from a daemon before this one.
+    fn again(&self, hosted: &Arc<Hosted>);
+    /// Lets go of a slot whose host has gone, or never came up.
+    fn went(&self, slot: &str);
+    /// Lets go of every slot, as this daemon goes.
+    fn closes(&self);
+}
+
 /// Every host this daemon took on, by workspace and slot.
 pub struct Hosts {
+    /// What keeps those of `ai:` slots; there are none until something does.
+    pub ai: OnceLock<Arc<dyn Keeps>>,
     places: Places,
     state: Mutex<State>,
 }
@@ -301,6 +319,7 @@ pub struct Hosts {
 impl Hosts {
     pub fn new(places: Places) -> Arc<Self> {
         Arc::new(Self {
+            ai: OnceLock::new(),
             places,
             state: Mutex::default(),
         })
@@ -369,8 +388,7 @@ impl Hosts {
                 state.starting.insert(key.clone(), starting.clone());
                 let hosts = self.clone();
                 tokio::spawn(async move {
-                    let said = hosts.starts(&key.0, &key.1).await;
-                    let _ = settles.send(Some(hosts.started(&key, said)));
+                    let _ = settles.send(Some(hosts.comes_up(&key).await));
                 });
                 starting
             }
@@ -379,6 +397,45 @@ impl Hosts {
         said.map_err(|_| RpcError::internal("the host's start was given up"))?
             .clone()
             .expect("waited for")
+    }
+
+    /// The keeper of a slot, where it is one of Ai-chan's.
+    fn keeper(&self, slot: &str) -> Option<&Arc<dyn Keeps>> {
+        self.ai.get().filter(|_| slot.starts_with("ai:"))
+    }
+
+    /// Starts the host of a slot, one of Ai-chan's as its conversation's.
+    async fn comes_up(&self, key: &Key) -> Result<Arc<Hosted>, RpcError> {
+        let (workspace, slot) = key;
+        let keeper = self.keeper(slot);
+        let readied = match keeper {
+            Some(keeper) => keeper.before(workspace, slot),
+            None if slot.starts_with("ai:") => {
+                let why = format!("There is no Ai-chan conversation {slot}.");
+                Err(RpcError::not_found(why).into())
+            }
+            None => Ok(()),
+        };
+        let started = match readied {
+            Ok(()) => self.starts(workspace, slot).await,
+            Err(why) => Err(why),
+        };
+        let hosted = self.started(key, started);
+        let Some(keeper) = keeper else {
+            return hosted;
+        };
+        let hosted = hosted.inspect_err(|_| keeper.went(slot))?;
+        // One left by a daemon before this one, which dialed as it was waited for, may have its
+        // conversation already.
+        if hosted.older || hosted.status().await["state"] == "running" {
+            keeper.again(&hosted);
+            return Ok(hosted);
+        }
+        if let Err(why) = keeper.after(&hosted).await {
+            hosted.stop();
+            return Err(why);
+        }
+        Ok(hosted)
     }
 
     /// Settles what those waiting on a start are answered.
@@ -455,7 +512,11 @@ impl Hosts {
             None => hosted,
         };
         state.gone.remove(&hosted.key());
-        state.held.push(hosted);
+        state.held.push(hosted.clone());
+        drop(state);
+        if let Some(keeper) = self.keeper(&hosted.slot) {
+            keeper.again(&hosted);
+        }
         Ok(())
     }
 
@@ -464,11 +525,12 @@ impl Hosts {
         if hosted.let_go.set(()).is_err() {
             return;
         }
-        let releasing = {
+        let (releasing, held) = {
             let mut state = lock(&self.state);
             let before = state.held.len();
             state.held.retain(|one| !Arc::ptr_eq(one, hosted));
-            if state.held.len() < before {
+            let held = state.held.len() < before;
+            if held {
                 if let Some(last) = hosted.last.get() {
                     state.left.push_back((hosted.key(), last.clone()));
                     if state.left.len() > LEFT {
@@ -480,8 +542,11 @@ impl Hosts {
                 }
             }
             state.since = Some(Instant::now());
-            state.releasing
+            (state.releasing, held)
         };
+        if let Some(keeper) = self.keeper(&hosted.slot).filter(|_| held) {
+            keeper.went(&hosted.slot);
+        }
         let subs: Vec<_> = lock(&hosted.subs).values().cloned().collect();
         for sub in subs {
             sub.ends(WENT_AWAY, false);
@@ -499,6 +564,9 @@ impl Hosts {
             state.releasing = true;
             state.held.clone()
         };
+        if let Some(keeper) = self.ai.get() {
+            keeper.closes();
+        }
         for one in held {
             one.peer.close();
         }

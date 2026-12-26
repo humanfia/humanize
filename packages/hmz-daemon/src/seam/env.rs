@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::harness;
+use serde_json::{Map, Value};
 
 use super::failure::Failure;
 
@@ -118,6 +119,17 @@ pub trait EnvDriver: Send + Sync {
         limit: Option<Duration>,
         env: &[(String, Option<String>)],
     ) -> Result<Ran, Failure>;
+
+    /// Runs a script of bash's as an agent held by `fence` would: refused where it cannot be
+    /// confined, and never run unconfined for it.
+    async fn fenced(
+        &self,
+        _script: &str,
+        _fence: &Map<String, Value>,
+        _limit: Duration,
+    ) -> Result<Ran, Failure> {
+        Err(crate::rpc::RpcError::unfinished("A command under an agent's permission").into())
+    }
 
     async fn read(&self, path: &str) -> Result<Vec<u8>, Failure>;
     /// Writes a file whole, making the directories above it.

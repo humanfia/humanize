@@ -11,14 +11,17 @@ use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
 use hmz_wire::harness::{
-    Agent, GivenSkill, Nothing, Owner, SessionOpenParams, Strictness, ToolOffer, method,
+    Agent, AgentCheckParams, AgentCheckResult, DriverInfo, ErrorKind, GivenSkill, Nothing, Owner,
+    Permission, SessionOpenParams, Strictness, ToolOffer, method,
 };
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Kind, find_plugin};
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Opened, Opening};
+use crate::seam::agent::{AgentDriver, AgentSession, Opened, Opening, Working};
 use crate::seam::reach::{Agents, Driving as How, Prices};
 use crate::seam::record::SessionLine;
 use crate::session::lock;
@@ -66,6 +69,19 @@ impl Harnesses {
         let driving = Arc::new(Driving::start(plugin, &self.owner).await?);
         *held = Some(driving.clone());
         Ok(driving)
+    }
+
+    /// Asks the driver of a harness something that is about no session.
+    pub async fn asks<T: DeserializeOwned>(
+        &self,
+        harness: &str,
+        method: &'static str,
+        params: &impl Serialize,
+    ) -> Result<T, Failure> {
+        let plugin = find_plugin(&self.places, Kind::Harness, harness);
+        let bad = || Failure::refused(400, format!("{harness} is no harness."));
+        let driving = self.driving(&plugin.ok_or_else(bad)?).await?;
+        driving.call(method, params).await
     }
 
     /// Ends every process.
@@ -132,7 +148,7 @@ impl Driver {
         serves.contains("fork") || serves.contains("fork-in-place")
     }
 
-    fn agent(&self, opening: &Opening) -> Result<Agent, Failure> {
+    fn agent(&self, memory: Option<&Path>) -> Result<Agent, Failure> {
         let fence = Some(self.how.fence.as_str()).filter(|one| !one.is_empty());
         let fence = fence.map(|one| {
             one.parse()
@@ -148,7 +164,7 @@ impl Driver {
             account: None,
             goals: None,
             memory: Some(self.how.memory),
-            memory_dir: opening.memory.as_deref().map(said),
+            memory_dir: memory.map(said),
             fence_backend: fence.transpose()?,
             strictness: Strictness::Off,
             offered: None,
@@ -206,6 +222,39 @@ impl AgentDriver for Driver {
         self.plugin.manifest.driver["environment"] != Value::Bool(false)
     }
 
+    async fn efforts(&self) -> Result<Vec<String>, Failure> {
+        let id = &self.plugin.manifest.id;
+        let info = self.harnesses.asks(id, method::DRIVER_INFO, &Nothing {});
+        let info: DriverInfo = info.await?;
+        Ok(info.profile.efforts)
+    }
+
+    async fn unheld(
+        &self,
+        permission: &Permission,
+        working: &Working,
+    ) -> Result<Option<String>, Failure> {
+        let asked = AgentCheckParams {
+            agent: self.agent(None)?,
+            permission: permission.clone(),
+            dirs: working.dirs.iter().map(|one| said(one)).collect(),
+            elsewhere: working.elsewhere,
+            fenceless: working.fenceless,
+            probe: true,
+        };
+        let id = &self.plugin.manifest.id;
+        let checked = self.harnesses.asks(id, method::AGENT_CHECK, &asked);
+        match checked.await {
+            Ok(checked) => {
+                let checked: AgentCheckResult = checked;
+                Ok(Some(checked.unheld).filter(|one| !one.is_empty()))
+            }
+            // Such a driver refuses the session itself.
+            Err(why) if why.kind == ErrorKind::MethodNotFound.as_str() => Ok(None),
+            Err(why) => Err(why),
+        }
+    }
+
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
         let driving = self.harnesses.driving(&self.plugin).await?;
         let fork_of = match &opening.fork_of {
@@ -237,17 +286,18 @@ impl AgentDriver for Driver {
             name: one.name.clone(),
             at: said(&one.at),
         });
+        let kept = Some(opening.sessions.as_path()).filter(|one| !one.as_os_str().is_empty());
         let sheet = self.harnesses.prices.as_ref().map(|one| one.sheet());
         let asked = SessionOpenParams {
             session_id: session_id.clone(),
-            agent: self.agent(&opening)?,
+            agent: self.agent(opening.memory.as_deref())?,
             placement: opening.placement.wire.clone(),
             permission: opening.permission.clone(),
             skills: skills.collect(),
             hooks: session::hung(&opening.hooks),
             tools: offers.collect(),
             clis: clis.into_iter().map(|one| one.name.clone()).collect(),
-            sessions: Some(said(&opening.sessions)),
+            sessions: kept.map(said),
             prices: match sheet {
                 Some(Value::Object(sheet)) => sheet,
                 _ => Map::new(),
@@ -300,7 +350,7 @@ impl AgentDriver for Driver {
                 // The contract has no driver say which kinds of token its CLI counts.
                 counts: Vec::new(),
                 forks: self.forks(),
-                kept: said(&opening.sessions.join(harness)),
+                kept: kept.map_or(String::new(), |one| said(&one.join(harness))),
                 placement: Some(opening.placement.clone()),
                 harness: String::new(),
             },

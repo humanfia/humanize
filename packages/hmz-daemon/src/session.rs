@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{oneshot, watch};
 
+use crate::aichan::reach::{Held as Reaching, Reach};
 use crate::api::{Ask, DaemonApp, served};
 use crate::hosts::{Hosted, Subscription};
 use crate::rpc::{RpcError, RpcResult, catalog, validate_params};
@@ -32,15 +33,6 @@ pub(crate) fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What Ai-chan's conversation may reach, over the scoped link her tools come over.
-#[derive(Debug, Clone)]
-pub struct Reach {
-    pub id: u64,
-    pub scope: String,
-    pub workspace: Option<String>,
-    pub epic: Option<String>,
-}
-
 /// Who a session is, as its carrier says.
 #[derive(Debug, Clone)]
 pub struct Carried {
@@ -48,6 +40,7 @@ pub struct Carried {
     pub device: String,
     /// The PSK identity of that secret, or "" over a trusted carrier.
     pub identity: String,
+    /// What Ai-chan's conversation may reach, over the scoped link her tools come over.
     pub reach: Option<Reach>,
 }
 
@@ -156,12 +149,6 @@ impl Session {
         if let Err(why) = validate_params(spec, &call.params) {
             return Some(why);
         }
-        if self.reach.is_some() && spec.reach_scope == "never" {
-            return Some(RpcError::forbidden(format!(
-                "{} is out of Ai-chan's reach.",
-                call.method
-            )));
-        }
         if call.method == HELLO {
             self.greeted.store(true, Ordering::Release);
         }
@@ -230,15 +217,25 @@ impl Session {
                 Err(RpcError::internal("the daemon could not carry it out"))
             })
         };
-        let outcome = match idem {
-            Some(key) => {
-                app.sessions
-                    .idems
-                    .once(&self.device, &key, &call.method, doing)
-                    .await
+        let reaching = async {
+            // Held to its reach before an answer kept for another session is looked for.
+            let reach = Reaching::of(&app, self);
+            if let Some(reach) = &reach {
+                reach.admits(&call.method, &call.params).await?;
             }
-            None => doing.await,
+            let said = match idem {
+                Some(key) => {
+                    let idems = &app.sessions.idems;
+                    idems.once(&self.device, &key, &call.method, doing).await
+                }
+                None => doing.await,
+            }?;
+            Ok(match reach {
+                Some(reach) => reach.answered(&call.method, said).await,
+                None => said,
+            })
         };
+        let outcome: RpcResult = reaching.await;
         // Told of what a subscription holds only once its `sub` is known.
         let opens = (call.method == "epic.attach")
             .then(|| {

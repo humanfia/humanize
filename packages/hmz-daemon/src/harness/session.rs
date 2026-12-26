@@ -10,10 +10,10 @@ use hmz_wire::Fault;
 use hmz_wire::flow::{self, Moment};
 use hmz_wire::harness::{
     Charge, ErrorKind, Event, HookInvokeParams, HookKind, Kept, NativeCommand, Nothing, Refusal,
-    SessionCloseParams, SessionKeepParams, SessionMoveParams, SessionMoveResult,
-    SessionNativesParams, SessionNativesResult, SessionRecordParams, ToolCall, ToolInvokeParams,
-    ToolInvokeResult, TurnResult, TurnStartParams, TurnSteerParams, Usage as Tokens, Verdict,
-    method,
+    SessionCloseParams, SessionFenceParams, SessionFenceResult, SessionKeepParams,
+    SessionMoveParams, SessionMoveResult, SessionNativesParams, SessionNativesResult,
+    SessionRecordParams, ToolCall, ToolInvokeParams, ToolInvokeResult, TurnResult, TurnStartParams,
+    TurnSteerParams, Usage as Tokens, Verdict, method,
 };
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
@@ -555,6 +555,15 @@ impl AgentSession for Talk {
     fn runs_at(&self) -> (String, String) {
         let state = lock(&self.state);
         (state.model.clone(), state.effort.clone())
+    }
+
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let asked = SessionFenceParams {
+            session_id: self.made.id.clone(),
+        };
+        let said = self.call().call(method::SESSION_FENCE, &asked).await?;
+        let said: SessionFenceResult = said;
+        Ok(said.fence)
     }
 
     fn interrupt(&self) {
