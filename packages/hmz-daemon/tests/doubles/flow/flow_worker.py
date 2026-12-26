@@ -15,6 +15,7 @@ Where these are there, as when its flow is imported or once it is told to stop:
 - `efforts`: it keeps its agent as it is told of it in `agent.json`, asks for a turn at an effort
   first, and keeps what is answered in `effort.json`.
 - `keeps`: it keeps its session in `kept.json`, which the next epic carries on.
+- `deaf`: it does not say that its flow was given up, for as long as this is there.
 """
 
 import json
@@ -132,6 +133,8 @@ def main() -> None:
                 whose = running = one["id"]
                 said = works(one["params"])
             elif one["method"] == "rpc.cancel" and one["params"]["id"] == running:
+                while (HERE / "deaf").exists():
+                    time.sleep(0.02)
                 data = {"kind": "Cancelled"}
                 said = {
                     "error": {
