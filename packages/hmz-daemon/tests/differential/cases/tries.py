@@ -42,8 +42,10 @@ def where_it_failed(on: Side) -> None:
 
 @case(drives=True, differs=NAMED)
 def the_whole_nous(on: Side) -> None:
-    """One that is walked again from where it starts, until it was as often as it says, or until
-    the next wait, of a second, would end too late."""
+    """One walked again from where it starts, as often as it says or until time is short.
+
+    Time is short where the next wait, of a second, would end too late.
+    """
     on.settings(
         patient("alone", 2, more='graph = ["claude/m-odd"]\n')
         + patient("both", 1, more='graph = ["claude/m-odd", "claude/m-crashed"]\n')
