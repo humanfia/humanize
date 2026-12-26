@@ -37,9 +37,9 @@ import pytest
 
 import hmz.coganchor.backends
 import hmz.coganchor.models
+from tests.support import daemons
 
 if TYPE_CHECKING:
-    import subprocess
     from collections.abc import Generator, Iterable, Iterator
 
     from hmz.coganchor._internal.model.accounts import Model
@@ -433,7 +433,7 @@ def _humanize_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     one cannot patch: `git` there is told that GitHub is a directory that is not there, so
     that its clone fails at once, as `_clones_nothing_elsewhere` fails one here.
     """
-    rehome(monkeypatch, home_of(tmp_path))
+    _home_at(monkeypatch, home_of(tmp_path))
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{tmp_path / 'no-github'}/.insteadOf")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
@@ -450,9 +450,7 @@ def _no_real_agents(_temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 #: The system's own directories and this Python's: a `PATH` no coding agent is found on.
-_SEARCHED = os.pathsep.join(
-    (str(Path(sys.executable).parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin")
-)
+_SEARCHED = (str(Path(sys.executable).parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin")
 
 
 #: What every test's settings file starts with: no crash reports, and no price, release or
@@ -517,7 +515,22 @@ def quieted(under: Path) -> None:
 
 
 def rehome(monkeypatch: pytest.MonkeyPatch, under: Path) -> None:
-    """Moves a test's home under one directory (:func:`places`), until the test ends."""
+    """Moves a test to another machine, its home under one directory (:func:`places`).
+
+    Until the test ends. Its runtime directory is another too, beside the test's own and named
+    after it, so that the daemon of the machine it was on is not found.
+    """
+    monkeypatch.setenv("XDG_RUNTIME_DIR", _beside())
+    _home_at(monkeypatch, under)
+
+
+def _beside() -> str:
+    """Another runtime directory, beside this one and named after it."""
+    was = Path(os.environ["XDG_RUNTIME_DIR"])
+    return tempfile.mkdtemp(prefix=f"{was.name}.", dir=was.parent)
+
+
+def _home_at(monkeypatch: pytest.MonkeyPatch, under: Path) -> None:
     quieted(under)
     for name, value in places(under).items():
         monkeypatch.setenv(name, value)
@@ -530,9 +543,9 @@ def homed(under: Path) -> Generator[Path]:
     Yields:
       Its data directory, which holds epics and chats.
     """
-    was = {one: os.environ.get(one) for one in BASES}
+    was = {one: os.environ.get(one) for one in (*BASES, "XDG_RUNTIME_DIR")}
     quieted(under)
-    os.environ |= places(under)
+    os.environ |= {**places(under), "XDG_RUNTIME_DIR": _beside()}
     try:
         yield under / "data" / "hmz"
     finally:
@@ -545,8 +558,8 @@ def homed(under: Path) -> Generator[Path]:
 
 def as_them(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give an end-to-end test the caller's home and executable search path."""
-    for name, value in THEIRS.items():
-        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("HOME", THEIRS["HOME"])
+    monkeypatch.setenv("PATH", daemons.path(*THEIRS["PATH"].split(os.pathsep)))
 
 
 def hide_agents(temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -557,7 +570,7 @@ def hide_agents(temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     those under the home, which is the test's own.
     """
     monkeypatch.setenv("HOME", tempfile.mkdtemp(prefix="home-", dir=temporary))
-    monkeypatch.setenv("PATH", _SEARCHED)
+    monkeypatch.setenv("PATH", daemons.path(*_SEARCHED))
     installed = hmz.coganchor.backends._INSTALLED_AT  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     monkeypatch.setattr(
         hmz.coganchor.backends,
@@ -654,7 +667,7 @@ def _suite_places(_temporary: Path, tmp_path_factory: pytest.TempPathFactory) ->
     os.environ["XDG_RUNTIME_DIR"] = str(_temporary / "run")
     os.environ |= places(_temporary / "home") | {
         "HOME": str(nobody),
-        "PATH": _SEARCHED,
+        "PATH": daemons.path(*_SEARCHED),
         "TMPDIR": str(between),
     }
     quieted(_temporary / "home")
@@ -797,6 +810,28 @@ def _machine_temp(_sockets: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
 
 
+@pytest.fixture(autouse=True)
+def _makes_no_machine_directory_everybody_shares() -> Iterator[None]:
+    """Fails a test that made `/tmp/hmz-<uid>`, which holds up every other Humanize here.
+
+    While it is there Landlock refuses each fence that writes `/tmp`. What made it was started
+    with neither `XDG_RUNTIME_DIR` nor `TMPDIR`, as a stand-in for another machine may start it.
+    """
+    if sys.platform == "win32":
+        yield
+        return
+    shared = Path("/tmp") / f"hmz-{os.getuid()}"
+    before = os.path.lexists(shared)
+    yield
+    if not before and os.path.lexists(shared):
+        held = sorted(one.name for one in shared.glob("*"))
+        pytest.fail(
+            f"{shared} was made during this test, holding {held}: start what it starts "
+            "with a TMPDIR and an XDG_RUNTIME_DIR of the test's own",
+            pytrace=False,
+        )
+
+
 def _handlers() -> dict[int, Any]:
     """Every signal's handler but `SIGALRM`, which pytest-timeout owns."""
     held: dict[int, Any] = {}
@@ -926,44 +961,3 @@ def _asks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
 def asking(_asks_nothing: None, monkeypatch: pytest.MonkeyPatch) -> None:
     """Gives a test about the asking the real `hmz.coganchor.models.ask` back."""
     monkeypatch.setattr(hmz.coganchor.models, "ask", _ASKS)
-
-
-@pytest.fixture
-def daemon(
-    _machine_temp: None, _humanize_home: None
-) -> Iterator[subprocess.Popen[bytes]]:
-    """Spawns the standalone Rust `hmz-daemon` binary on the test's isolated socket."""
-    import socket
-    import subprocess
-    import time
-
-    from hmz.cli._internal import where
-    from hmz.cli._internal.reach import daemon as daemon_bin
-
-    binary = daemon_bin.here()
-    proc = subprocess.Popen(
-        [str(binary), "run"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    sock_path = where.at() / where.SOCKET
-    deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline:
-        if sock_path.exists():
-            try:
-                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
-                    probe.connect(str(sock_path))
-                break
-            except OSError:
-                pass
-        time.sleep(0.025)
-    try:
-        yield proc
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
