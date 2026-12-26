@@ -49,7 +49,7 @@ While a chat agent is answering, the **Send** button becomes **Stop**. Click it 
 
 ![A flow stopped with two presses of ctrl+c, then forced with a third](/shots/user-stopping-terminal.svg)
 
-Run `/stop` to stop the flow immediately without confirmation. If nothing is running, it fails with `no flow is running`. If a stop is already in progress, it fails with `the flow is already stopping: it is finishing the turn it was in`.
+Run `/stop` to stop the flow immediately without confirmation. If nothing is running, it fails with `no flow is running`. If a stop is already in progress, it fails with `The flow is already stopping; it is finishing the turn it was in.`.
 
 You can also stop an epic from the monitor:
 
@@ -93,7 +93,9 @@ hmz ctl runners --running           # find the workspace and slot of another epi
 hmz run stop -w ~/work/app --slot exec:1f2e
 ```
 
-`hmz run quit` closes the whole host instead, stopping the epic or chat it runs. In the web app and in the terminal interface, a folder's menu offers the same as **Stop host**, for every host of that folder. **Let clients go**, beside it, stops nothing: it lets go every app, terminal and command following those hosts and leaves their epics and chats running. No command does that.
+Once the epic has stopped, its [host](daemon.md) stays only while an app, a terminal or a command is attached to it. Otherwise it closes by itself within a second, and `hmz run status` then prints that no runs are held in the folder and exits with status 1.
+
+`hmz run quit` closes the host whoever is attached, stopping the epic or chat it runs. In the web app and in the terminal interface, a folder's menu offers the same as **Stop host**, for every host of that folder. **Let clients go**, beside it, stops nothing: it lets go every app, terminal and command following those hosts and leaves their epics and chats running. No command does that.
 
 ## What a stop leaves {#what-a-stop-leaves}
 

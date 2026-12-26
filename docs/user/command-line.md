@@ -165,9 +165,9 @@ Signals already ignored at startup stay ignored, such as SIGHUP under `nohup`. I
 | Status | `hmz run` | `hmz chat` / other commands |
 | --- | --- | --- |
 | 0 | The flow returned, or its budget ran out. | The command finished. |
-| 1 | The flow failed, or the daemon was unreachable. | The turn failed, the daemon refused the request, or a delete was not confirmed. |
+| 1 | The flow failed. | The turn failed, the daemon refused the request, or a delete was not confirmed. |
 | 2 | The command was refused before starting. | The command line could not be read. |
-| 3 | | The daemon was unreachable. |
+| 3 | The daemon was unreachable. | The daemon was unreachable. |
 | 4 | | Something the command needs is not installed: the extra `hmz[tui]` or `hmz[web]`, `hmz-daemon`, or [`hmz-connector`](install.md#install-the-connector). |
 | 128 + N | Signal N stopped it. | Signal N ended it. |
 

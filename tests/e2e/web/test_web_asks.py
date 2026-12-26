@@ -7,7 +7,7 @@ a schema with context would ask it -- `schema` and `context` on its `asked` reco
 take it, as JSON text. So the page is driven as a person drives it: reading what is shown,
 filling the form, sending a misfit and fixing it, leaving and coming back to a draft.
 
-Run it by naming it: `uv run pytest e2e/web/test_web_asks.py`. Set `HMZ_ASKS_SHOTS`
+Run it by naming it: `uv run pytest tests/e2e/web/test_web_asks.py`. Set `HMZ_ASKS_SHOTS`
 to a directory to keep the screenshots of the card it takes.
 """
 
@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.web.doubles_browser import ENGINES, again, go, opened
+from tests.e2e.web.doubles_browser import ENGINES, again, go, opened, settled
 from tests.support.doubles_core import install, write_flow
 from tests.support.doubles_web import served
 
@@ -373,10 +373,8 @@ def test_a_schema_is_asked_as_one_form_under_what_it_shows(engine: str) -> None:
         expect(card).to_be_visible()
         # Long as the form is, the graph over it keeps its floor and the box under it
         # stays whole in the window: the form scrolls between them.
-        graph = page.locator(".epic-main").bounding_box()
-        box = page.locator("[data-hmz=say]").bounding_box()
-        assert graph is not None
-        assert box is not None
+        graph = settled(page.locator(".epic-main"))
+        box = settled(page.locator("[data-hmz=say]"))
         assert graph["height"] >= 260
         assert box["y"] + box["height"] <= 860
         # Read, then decide: the question, what it shows, then the form.
@@ -461,10 +459,10 @@ def test_a_schema_is_asked_as_one_form_under_what_it_shows(engine: str) -> None:
 
         notes.fill("Rename the greeting.")
         send.click()
-        settled = page.locator(
+        closed = page.locator(
             "[data-hmz=asked-settled] [data-hmz=ask-closed-said]"
         ).first
-        expect(settled).to_have_text(
+        expect(closed).to_have_text(
             "You answered: request changes · \u2018Rename the greeting.\u2019 · tests: yes"
             " · reviewers: 1"
         )
@@ -488,6 +486,11 @@ def test_a_draft_outlives_a_reload_and_a_list_is_added_to() -> None:
         labels.get_by_role("button", name="+ Add label").click()
         labels.locator("[data-hmz=ask-item] input").fill("ui")
         expect(card.locator("[data-hmz=ask-draft]")).to_have_text("Draft kept")
+        # Said since the first of it was kept: what was added after it is waited for by itself.
+        page.wait_for_function(
+            "() => Object.values(localStorage).some((kept) => kept.includes('half a thought')"
+            " && kept.includes('\"ui\"'))"
+        )
 
         again(page)
         card = _card(page)

@@ -608,6 +608,51 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     );
 }
 
+/// openrpc.json, `hosts.status`: a slot no host holds is 404. The host of an epic stopped with nobody
+/// attached goes in its own time once the epic has ended: until then it says that it is idle, and
+/// from then on it is not found, while the epic is listed all along.
+#[test]
+fn a_host_nobody_is_attached_to_goes_once_its_epic_is_stopped() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace, "slot": ""});
+    let runner = client.does("hosts.open", at.clone())["pid"].as_i64();
+    let runner = i32::try_from(runner.unwrap()).unwrap();
+    let sub = client.does("epic.attach", at.clone())["sub"].clone();
+    client.does("epic.start", tasked(&env, &sub, "wait"));
+    waits(&env);
+    let epic = begun(&mut client, "");
+    client.does("epic.stop", json!({"sub": sub}));
+    client.does("epic.detach", json!({"sub": sub}));
+
+    let (mut seen, until) = (Vec::new(), Instant::now() + Duration::from_secs(60));
+    while seen.last().is_none_or(|one| one != "gone") || is_there(runner) {
+        assert!(Instant::now() < until, "{seen:?}");
+        let runs = client.does("runs.list", json!({"workspace": env.workspace}))["runs"].clone();
+        assert_eq!(runs[0]["name"], json!(epic), "{seen:?}: {runs}");
+        let said = client.call("hosts.status", at.clone());
+        let state = if let Some(status) = said.get("result") {
+            if status["state"] == "idle" {
+                assert_eq!(status["ended"]["how"], "stopped", "{status}");
+            }
+            // One that is going says nothing of itself any more.
+            status["state"].as_str().unwrap_or("silent").to_owned()
+        } else {
+            assert_eq!(said["error"]["code"], 404, "{said}");
+            "gone".to_owned()
+        };
+        if seen.last() != Some(&state) {
+            seen.push(state);
+        }
+    }
+    let order = ["running", "stopping", "idle", "silent", "gone"];
+    let met = seen.iter().map(|one| order.iter().position(|is| is == one));
+    assert!(met.is_sorted(), "{seen:?}");
+    assert_eq!(record(&env, &epic).pop().unwrap()["how"], "stopped");
+}
+
 /// Stops a process of this test's, and waits until it stands still: every thread of it, where the
 /// system says how each is.
 fn halts(pid: i32) {
