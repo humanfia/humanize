@@ -52,8 +52,7 @@ impl Home {
         }
     }
 
-    /// The code and words a call is refused with. Past the check of the errors `openrpc.json`
-    /// lists, as `epic.start` lists no 400 and has always answered one.
+    /// The code and words a call is refused with.
     fn refused(&mut self, method: &str, given: &Value) -> (i64, String) {
         let asked = json!({"jsonrpc": "2.0", "id": 999, "method": method, "params": given});
         self.client.send_raw(&asked.to_string());
@@ -78,8 +77,13 @@ impl Home {
         );
         assert!(why.contains(&tried), "{method} {given}: {why}");
         assert!(!why.contains("unknown CLI"), "{method} {given}: {why}");
-        assert_eq!(code, 400, "{method} {given}: {why}");
+        assert_eq!(code, refusing(method), "{method} {given}: {why}");
     }
+}
+
+/// The code `openrpc.json` lists for an agent a method will not have.
+fn refusing(method: &str) -> i64 {
+    if method == "epic.start" { 409 } else { 400 }
 }
 
 const SETTINGS: &str = "[nous.through]\ngraph = \"claude/m:high\"\n\
@@ -127,7 +131,7 @@ fn req_daemon_018_an_agent_that_needs_a_python_says_which_were_tried() {
     ] {
         let (code, why) = home.refused(method, &given);
         assert!(why.contains(&unknown("claud")), "{method}: {why}");
-        assert_eq!(code, 400);
+        assert_eq!(code, refusing(method));
     }
     // So is a machine whose driver is one of Humanize's own.
     let mut away = chats("double/m");
@@ -152,8 +156,8 @@ fn a_driver_that_cannot_be_started_is_not_an_unknown_one() {
     assert!(why.contains("broken"), "{why}");
 }
 
-/// REQ-DAEMON-018: what is made for such a harness, an account or a nous, is refused so too, and an
-/// agent kept for the chats of a workspace is kept, for a Python that is there again.
+/// REQ-DAEMON-018: what is made for such a harness, an account, a nous or the agent of a
+/// workspace's chats, is refused so too.
 #[test]
 fn req_daemon_018_what_is_made_for_a_harness_says_so_too() {
     let mut home = Home::new(SETTINGS);
@@ -166,11 +170,9 @@ fn req_daemon_018_what_is_made_for_a_harness_says_so_too() {
     home.lacks("nous.set", &json!({"name": "v", "graph": "claude/m"}));
     let (_, why) = home.refused("nous.set", &json!({"name": "claud/m", "tries": 1}));
     assert!(why.contains("claud/m is not a nous"), "{why}");
-
-    let kept = home.client.does(
-        "settings.set",
-        json!({"workspace": here, "chat": "claude/m:high", "ai_chan": "claude/m:low"}),
-    );
-    assert_eq!(kept["chat"], "claude/m:high");
-    assert_eq!(kept["ai_chan"], "claude/m:low");
+    for of in ["chat", "ai_chan"] {
+        home.lacks("settings.set", &json!({"workspace": here, of: "claude/m"}));
+        let (_, why) = home.refused("settings.set", &json!({"workspace": here, of: "claud/m"}));
+        assert!(!why.contains("tried"), "{why}");
+    }
 }
