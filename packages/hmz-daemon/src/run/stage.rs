@@ -18,7 +18,8 @@ use crate::seam::Failure;
 use crate::seam::flow::{Engine, Launch};
 use crate::seam::money::Usage;
 use crate::seam::run::{
-    ChatSpec, Chatting, EpicSpec, HeldEnv, Outcome, Outworlder, Person, Running, Runs, Told, apart,
+    ChatSpec, Chatting, EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Person, Running, Runs,
+    Told, apart,
 };
 use crate::session::lock;
 
@@ -35,6 +36,8 @@ pub struct Acting {
     pub asked: Mutex<Vec<&'static str>>,
     /// The environments it holds.
     pub held: Mutex<Vec<HeldEnv>>,
+    /// The flow calls going in it.
+    pub calling: Mutex<Vec<LiveCall>>,
 }
 
 impl Acting {
@@ -83,6 +86,9 @@ impl Running for Acting {
     }
     fn envs(&self) -> Vec<HeldEnv> {
         lock(&self.held).clone()
+    }
+    fn calls(&self) -> Vec<LiveCall> {
+        lock(&self.calling).clone()
     }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
@@ -136,6 +142,7 @@ impl Engine for Stage {
             at: Mutex::default(),
             asked: Mutex::default(),
             held: Mutex::default(),
+            calling: Mutex::default(),
         });
         lock(&self.loaded).push(run.clone());
         Ok(run)

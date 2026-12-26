@@ -337,6 +337,27 @@ mod tests {
         assert!(brings(vec!["none".into()]).await.is_err());
     }
 
+    /// What installing a flow fetched into it is brought by its URL, which need not be there any
+    /// more, and is no skill of the flow's own.
+    #[tokio::test]
+    async fn what_an_install_fetched_is_read_from_the_flow() {
+        let home = tempfile::tempdir().unwrap();
+        let [flow, cache] = ["flow", "cache"].map(|name| home.path().join(name));
+        holds(&flow, &["own", "theirs"]);
+        let url = format!("file://{}#theirs", home.path().join("gone").display());
+        let record = json!({"id": "f", "skills": {&url: ["theirs"]}});
+        std::fs::write(flow.join(INSTALLED), record.to_string()).unwrap();
+        let brings =
+            async |skills: &[&str]| brought("local/top:FLOW", &flow, &role(skills), &cache).await;
+        let found = brings(&["own", &url]).await.unwrap();
+        assert_eq!(names(&found, "own"), ["own"]);
+        assert_eq!(names(&found, &url), ["theirs"]);
+        assert!(found[&url][0].at.starts_with(&flow));
+        let why = brings(&["theirs"]).await.unwrap_err();
+        assert!(why.message.contains("the skill 'theirs'"), "{why}");
+        assert!(!cache.exists(), "nothing is fetched");
+    }
+
     #[test]
     fn a_skill_linked_from_out_of_the_flow_is_none_of_its() {
         let home = tempfile::tempdir().unwrap();

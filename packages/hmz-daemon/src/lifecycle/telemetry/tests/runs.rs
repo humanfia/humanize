@@ -9,7 +9,7 @@ use crate::run::stage::{Acting, House, Stage, bench};
 use crate::seam::agent::{AgentDriver, Opening, Said};
 use crate::seam::fake::{FakeAgent, FakeRecord, placed};
 use crate::seam::flow::Engine;
-use crate::seam::run::{Ask, Checks, EpicSpec, Face, Outcome, Outworlder, Running};
+use crate::seam::run::{Ask, Checks, EpicSpec, Face, LiveCall, Outcome, Outworlder, Running, mono};
 
 /// Somebody outside a flow, who answers once told to.
 #[derive(Default)]
@@ -194,6 +194,15 @@ impl crate::seam::run::Told for Hush {
 #[tokio::test]
 async fn an_epic_that_stands_still_is_reported() {
     let going = Going::new("claude@work/opus:high").await;
+    let call = |number: u64, name: &str| LiveCall {
+        number,
+        parent: number.checked_sub(1),
+        canonical: format!("team/{name}:F"),
+        depth: u32::try_from(number).unwrap(),
+        since: mono(),
+        ..LiveCall::default()
+    };
+    *lock(&going.run.calling) = vec![call(0, "one"), call(1, "inner")];
     going.passes(HALT - Duration::from_secs(1)).await;
     going.says().await;
     going.passes(HALT - Duration::from_secs(1)).await;
@@ -204,10 +213,18 @@ async fn an_epic_that_stands_still_is_reported() {
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0][2]["message"], "halt: no progress");
     assert_eq!(sent[0][2]["tags"]["doing"], "a flow");
+    let mut said = flow(&sent);
+    for one in said["running"].as_array_mut().unwrap() {
+        // As this machine counts, which is little.
+        assert!(one["for"].take().as_i64().unwrap() < 60);
+    }
     assert_eq!(
-        flow(&sent),
+        said,
         json!({
-            "flow": "team/one:F", "calls": 0, "running": [],
+            "flow": "team/one:F", "calls": 2, "running": [
+                {"flow": "team/one:F", "deep": 0, "under": "", "for": null},
+                {"flow": "team/inner:F", "deep": 1, "under": "team/one:F", "for": null},
+            ],
             "agents": [{
                 "flow": "team/one:F", "called": "coder", "cli": "claude", "model": "opus",
                 "effort": "high", "account": "work",

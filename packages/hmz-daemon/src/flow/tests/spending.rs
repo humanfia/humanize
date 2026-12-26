@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use hmz_wire::harness::Strictness;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -103,21 +104,30 @@ async fn a_cost_is_not_uncounted_for_what_no_limit_was_over() {
     assert_eq!(ran.await.unwrap(), Outcome::Done(Value::Null));
 }
 
-/// A finite cost no spend could be counted against refuses the epic, whatever the flow made of
-/// it.
+/// A finite cost no spend could be counted against, as well as the epic was admitted to count it,
+/// refuses the epic, whatever the flow made of it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cost_that_cannot_be_counted_ends_a_strictly_capped_epic() {
-    let unknown = Usage {
-        cost: 0.0,
-        output_tokens: 1,
-        counting: Counting::Unknown,
-        ..Usage::default()
+    let turns = |counting: Counting| {
+        let spent = Usage {
+            cost: 0.0,
+            output_tokens: 1,
+            counting,
+            ..Usage::default()
+        };
+        [Takes::Answers("ok".into(), spent)]
     };
-    let turns = || [Takes::Answers("ok".into(), unknown)];
     let flow = json!({"agents": [agent("worker", json!(null))]});
-    for strict in [true, false] {
-        let mut bench = Bench::with(flow.clone(), FakeAgent::new("Fake1", turns()));
-        bench.launch.strictly_capped = strict;
+    for (level, counting, strict) in [
+        (Some(Strictness::Exact), Counting::Unknown, true),
+        (Some(Strictness::Exact), Counting::Accounted, true),
+        (Some(Strictness::Accounted), Counting::Unknown, true),
+        (Some(Strictness::Accounted), Counting::Accounted, false),
+        (None, Counting::Unknown, false),
+    ] {
+        let mut bench = Bench::with(flow.clone(), FakeAgent::new("Fake1", turns(counting)));
+        bench.launch.strictly_capped = level.is_some();
+        bench.launch.admitted.cap.level = level.unwrap_or(Strictness::Exact);
         bench.launch.budget.cost = limit(2.5, true);
         let spec = bench.launch.spec.clone();
         let ran = bench.runs(|wire: Wire| async move {
