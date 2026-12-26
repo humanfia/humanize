@@ -12,7 +12,7 @@ use serde_json::json;
 use super::holds::{self, Claim};
 use super::machine::{self, Machine, Running, script, text};
 use super::trouble::{error, kind, leads_out, unavailable};
-use super::work::{Work, Works};
+use super::work::{Begun, Work, Works};
 use super::{names, paths, scripts, words};
 use crate::seam::Failure;
 use crate::seam::env::{Command, Entry, EntryKind, EnvDriver, Hardware, Placement, Pty, Ran};
@@ -54,20 +54,22 @@ pub struct Env {
     root: bool,
     /// The commands and the terminals of this one alone.
     works: Arc<Works>,
+    /// What is being done for this one, last, and for each it is derived from.
+    asked: Vec<Arc<Works>>,
     /// Whether the workdir was there when it was last looked for.
     seen: Mutex<Option<bool>>,
 }
 
 impl Env {
     pub fn new(machine: Arc<dyn Machine>, workdir: String, seen: Option<bool>) -> Arc<Self> {
-        Self::make(machine, workdir, None, true, seen)
+        Self::make(machine, workdir, None, &[], seen)
     }
 
     fn make(
         machine: Arc<dyn Machine>,
         workdir: String,
         workspace: Option<String>,
-        root: bool,
+        above: &[Arc<Works>],
         seen: Option<bool>,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -75,14 +77,16 @@ impl Env {
             own: workspace.is_none(),
             workspace: workspace.unwrap_or_else(|| workdir.clone()),
             workdir,
-            root,
+            root: above.is_empty(),
             works: Arc::default(),
+            asked: above.iter().cloned().chain([Arc::default()]).collect(),
             seen: Mutex::new(seen),
         })
     }
 
     fn derived(&self, workdir: String, workspace: Option<String>) -> Arc<dyn EnvDriver> {
-        Self::make(self.machine.clone(), workdir, workspace, false, Some(true))
+        let machine = self.machine.clone();
+        Self::make(machine, workdir, workspace, &self.asked, Some(true))
     }
 
     /// The machine, while it may still be asked for something.
@@ -93,11 +97,23 @@ impl Env {
         Ok(&self.machine)
     }
 
-    /// The machine, once what was given up on it is dead: whoever gives up a command and goes on
-    /// finds it gone, as where giving up is waiting for that.
+    /// The machine, once what was given up here, or where this is derived from, is dead: whoever
+    /// gives up a command and goes on finds it gone, as where giving up is waiting for that. Not
+    /// what was given up in another environment of the machine, which holds up nobody here.
     async fn ready(&self) -> Result<&Arc<dyn Machine>, Failure> {
-        self.open()?.shared().works.buries().await;
+        self.open()?;
+        for one in &self.asked {
+            one.buries().await;
+        }
         self.open()
+    }
+
+    /// Begins something done for this one, which its closing ends where it `ends` with it.
+    fn begins(&self, ends: bool) -> Begun {
+        let own = ends.then_some(&self.works);
+        self.machine
+            .shared()
+            .begins(self.asked.last().into_iter().chain(own))
     }
 
     fn closed(&self) -> Failure {
@@ -164,7 +180,7 @@ impl Env {
         let machine = self.ready().await?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
         let argv = script(git, &[given]);
-        let begun = machine.shared().begins(None);
+        let begun = self.begins(false);
         let ran =
             begun.does(|work| async move { machine::runs(&*machine, &work, &argv, &cwd).await });
         let (status, out, err) = ran.await?;
@@ -308,7 +324,7 @@ impl EnvDriver for Env {
         let cwd = machine.absolute(&self.workdir).await?;
         let (env, workdir) = (env.to_vec(), self.workdir.clone());
         let limit = limit.filter(|one| !one.is_zero());
-        let begun = machine.shared().begins(Some(&self.works));
+        let begun = self.begins(true);
         let ran = begun.does(|work| async move {
             let running = machine::starts(&*machine, &work, &argv, &cwd, &env, &shown).await?;
             waited(&work, &*running, &shown, &workdir, limit).await
@@ -388,7 +404,7 @@ impl EnvDriver for Env {
             return Err(error(why));
         }
         machine.stat(&target).await?;
-        let (machine, begun) = (machine.clone(), machine.shared().begins(None));
+        let (machine, begun) = (machine.clone(), self.begins(false));
         let done = begun.does(|work| async move { machine.remove(&work, &target).await });
         done.await
     }
@@ -413,7 +429,7 @@ impl EnvDriver for Env {
         let cwd = machine.absolute(&self.workdir).await?;
         // Killed with this environment and with its machine until it ends, and where whoever opens
         // it is gone before it is theirs.
-        let begun = machine.shared().begins(Some(&self.works));
+        let begun = self.begins(true);
         let given_up = begun.given_up();
         let (ready, opened) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
@@ -471,7 +487,7 @@ impl EnvDriver for Env {
             Some(dir) => paths::normal(&self.at(&machine, dir).await?),
         };
         let (at, git_ref) = (target.clone(), git_ref.map(str::to_owned));
-        let added = machine.shared().begins(None).does(|work| async move {
+        let added = self.begins(false).does(|work| async move {
             machine::adds_worktree(&*machine, &work, &source, &at, git_ref.as_deref()).await
         });
         added.await?;
@@ -498,7 +514,7 @@ impl EnvDriver for Env {
             return Ok(self.derived(target, None));
         }
         let (at, holder) = (target.clone(), holder.to_owned());
-        let made = machine.shared().begins(None).does(|work| async move {
+        let made = self.begins(false).does(|work| async move {
             let turn = turn;
             let claim = machine.claim(&at).await?;
             holds::takes(&key, &holder, machine.shared(), claim);
@@ -519,7 +535,7 @@ impl EnvDriver for Env {
         let key = (machine.identity(), target.clone());
         let turn = holds::turn(&key).await;
         self.open()?;
-        let done = machine.shared().begins(None).does(|work| async move {
+        let done = self.begins(false).does(|work| async move {
             let _turn = turn;
             let claim: Option<Claim> = match holds::drops(&key) {
                 Some(claim) => claim,
@@ -547,7 +563,7 @@ impl EnvDriver for Env {
         let turn = holds::turn(&(machine.identity(), target.clone())).await;
         self.open()?;
         let at = target.clone();
-        let made = machine.shared().begins(None).does(|work| async move {
+        let made = self.begins(false).does(|work| async move {
             let _turn = turn;
             // Reached first, which may take long and is not to be waited for once it is given up.
             work.while_wanted(machine.state()).await?;
@@ -566,7 +582,7 @@ impl EnvDriver for Env {
         let turn = holds::turn(&(machine.identity(), target.clone())).await;
         self.open()?;
         let at = target.clone();
-        let done = machine.shared().begins(None).does(|work| async move {
+        let done = self.begins(false).does(|work| async move {
             let _turn = turn;
             machine.remove(&work, &at).await
         });

@@ -366,8 +366,10 @@ async fn a_command_given_up_is_dead_before_anything_else_is_done() {
         git(&work, &["add", "."]);
         git(&work, &["commit", "-qm", "one"]);
         let sub = soon(env.subdir(".")).await.unwrap();
-        let pid = gives_up(sub.exec(lasting(), None, &[]), home.pid("pid")).await;
+        let pid = gives_up(env.exec(lasting(), None, &[]), home.pid("pid")).await;
 
+        // Here, or in one that is derived from it.
+        let env = if what == "write" { sub } else { env };
         let done = async {
             match what {
                 "exec" => env
@@ -385,6 +387,41 @@ async fn a_command_given_up_is_dead_before_anything_else_is_done() {
 
         assert!(is_gone(pid), "{what}");
     }
+}
+
+/// It is dead, but not known to be until what it left running lets go of what it wrote to: that
+/// holds up the environment it was given up in, and no other of the machine.
+#[tokio::test]
+async fn a_command_given_up_holds_up_no_other_environment() {
+    let (home, env, _double) = there().await;
+    let (one, other) = (
+        soon(env.subdir("one")).await,
+        soon(env.subdir("other")).await,
+    );
+    let (one, other) = (one.unwrap(), other.unwrap());
+    let said = "setsid sh -c 'echo $$ >pid; exec sleep 60' & wait";
+    let left = gives_up(
+        one.exec(Command::Script(said.to_owned()), None, &[]),
+        home.pid("one/pid"),
+    );
+    let left = left.await;
+    let mut held = one.read("pid");
+    assert!(poll_fn(|cx| Poll::Ready(held.as_mut().poll(cx).is_pending())).await);
+
+    let began = std::time::Instant::now();
+    for free in [&other, &env] {
+        soon(free.write("file", b"held")).await.unwrap();
+        let ran = soon(free.exec(Command::Script(":".into()), None, &[])).await;
+        assert_eq!(ran.unwrap().status, 0);
+    }
+    let took = began.elapsed();
+    let waits = poll_fn(|cx| Poll::Ready(held.as_mut().poll(cx).is_pending())).await;
+
+    let left = nix::unistd::Pid::from_raw(left);
+    nix::sys::signal::kill(left, nix::sys::signal::Signal::SIGKILL).unwrap();
+    assert!(took < Duration::from_secs(3), "{took:?}");
+    assert!(waits);
+    soon(held).await.unwrap();
 }
 
 /// Neither a command that is still wanted, nor one that was given up as it was being started and
