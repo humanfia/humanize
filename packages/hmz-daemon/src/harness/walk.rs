@@ -258,7 +258,8 @@ impl Talk {
                 Seat::new(plan, rung, From::Nothing, self.weak())
             }
         };
-        if seat.opens().await.is_err_and(|why| bars(&why)) {
+        // A fork that comes too late is refused as one, and goes on nowhere else.
+        if seat.opens().await.is_err_and(|why| bars(&why)) && !seat.is_outrun() {
             return None;
         }
         if !self.seats().iter().any(|one| Arc::ptr_eq(one, &seat)) {

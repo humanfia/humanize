@@ -31,9 +31,17 @@ pub(super) const CLOSING: Duration = Duration::from_secs(30);
 /// What a conversation goes on from, before its CLI has named it.
 pub(super) enum From {
     Nothing,
-    /// The conversation of another session of the same agent.
-    Fork(Arc<Seat>),
+    /// The conversation of another session of the same agent, as it stood once it had been asked
+    /// for that many turns.
+    Fork(Arc<Seat>, u64),
     Kept(Kept),
+}
+
+impl From {
+    pub fn fork(of: Arc<Seat>) -> Self {
+        let sent = lock(&of.state).sent;
+        Self::Fork(of, sent)
+    }
 }
 
 /// The session of a driver's process a conversation is had in.
@@ -55,6 +63,8 @@ struct State {
     parent: String,
     model: String,
     effort: String,
+    /// How many attempts of a turn it was asked for.
+    sent: u64,
 }
 
 pub(super) struct Seat {
@@ -85,7 +95,7 @@ impl Seat {
     pub fn new(plan: Arc<Plan>, effort: String, from: From, talk: Weak<Talk>) -> Arc<Self> {
         let parent = match &from {
             From::Nothing => String::new(),
-            From::Fork(of) => of.ident().unwrap_or_default(),
+            From::Fork(of, _) => of.ident().unwrap_or_default(),
             From::Kept(kept) => kept.id.clone(),
         };
         let state = State {
@@ -97,6 +107,7 @@ impl Seat {
             parent,
             model: plan.model.clone(),
             effort,
+            sent: 0,
         };
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
@@ -127,9 +138,24 @@ impl Seat {
         self.talk.upgrade().ok_or_else(gone)
     }
 
+    /// Whether it is a fork, with no turn of its own yet, of a conversation that has gone on.
+    pub fn is_outrun(&self) -> bool {
+        match &lock(&self.state).from {
+            From::Fork(of, sent) => lock(&of.state).sent != *sent,
+            _ => false,
+        }
+    }
+
     /// What a new session of a process goes on from: the conversation it had, however its process
     /// went, or what it was to begin with.
     fn goes_on(&self, driving: &Arc<Driving>) -> Result<(Option<String>, Option<Kept>), Failure> {
+        if self.is_outrun() {
+            return Err(session_error(format!(
+                "{}: the conversation this one was forked from has taken a turn since; fork it \
+                 again to branch from where it is now",
+                self.plan.harness
+            )));
+        }
         let state = lock(&self.state);
         let kept = |of: &Seat, id: String| -> Result<Kept, Failure> {
             let sessions = self.talk()?.sessions().join(&of.plan.harness);
@@ -145,7 +171,7 @@ impl Seat {
         match &state.from {
             From::Nothing => Ok((None, None)),
             From::Kept(kept) => Ok((None, Some(kept.clone()))),
-            From::Fork(of) => {
+            From::Fork(of, _) => {
                 let (live, named) = {
                     let of = lock(&of.state);
                     (of.live.clone(), of.named)
@@ -237,6 +263,7 @@ impl Seat {
         flight.attempts(turn_id);
         let driving = &live.driving;
         let mut asked = driving.ask(method::TURN_START, &asked).await?;
+        lock(&self.state).sent += 1;
         flight.runs(Some(Running {
             live: live.clone(),
             turn_id: turn_id.to_owned(),

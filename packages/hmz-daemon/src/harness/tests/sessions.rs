@@ -256,3 +256,54 @@ async fn an_agent_closes_its_sessions() {
     let closed = agent.open(bench.opening()).await.err().unwrap();
     assert_eq!(closed.message, "the agent's driver is closed");
 }
+
+/// REQ-HRNDRV-017: a fork whose original went on before it did is refused, in whatever process it
+/// is opened again, and one whose original did not is not.
+#[tokio::test]
+async fn req_hrndrv_017_a_fork_is_refused_what_came_after_it() {
+    let here = "double/m:high";
+    let mut roots = HashMap::new();
+    roots.insert(here, vec![take(here), take("other/n:low")]);
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.installs("other", |said| said);
+    let agent = bench.agent(here).await;
+    let last = agent.open(bench.opening()).await.unwrap();
+    for (id, script) in [
+        ("double", json!([{"say": "there"}])),
+        (
+            "other",
+            json!({"double": [failing("refused")], "other": [{"say": "there"}]}),
+        ),
+    ] {
+        let session = agent.open(bench.opening()).await.unwrap();
+        let forks = || Opening {
+            fork_of: Some(session.clone()),
+            ..bench.opening()
+        };
+        assert_eq!(
+            bench.turn(&session, &does(script.clone())).await,
+            text("there")
+        );
+        let (early, late) = (forks(), forks());
+        let early = agent.open(early).await.unwrap();
+        let ends = does(json!({"double": [failing("refused")], "other": [{"die": 1}]}));
+        let ends = if id == "double" { "die" } else { ends.as_str() };
+        assert!(bench.turn(&last, ends).await.is_err());
+        assert_eq!(bench.turn(&early, "echo a").await, text("a"));
+
+        let late = agent.open(late).await.unwrap();
+        assert!(bench.turn(&last, ends).await.is_err());
+        assert_eq!(bench.turn(&session, &does(script)).await, text("there"));
+        let before = bench.prompts(id).len();
+        let refused = why(bench.turn(&late, "echo b").await);
+        let said = format!(
+            "{id}: the conversation this one was forked from has taken a turn since; fork it \
+             again to branch from where it is now"
+        );
+        assert_eq!(refused, ("SessionError".into(), said));
+        assert_eq!(bench.prompts(id).len(), before);
+    }
+}

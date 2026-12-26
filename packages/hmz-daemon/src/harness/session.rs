@@ -87,14 +87,14 @@ impl Talk {
                 of => (None, of),
             };
             let from = kept.map_or(From::Nothing, From::Kept);
-            let from = here.map_or(from, From::Fork);
+            let from = here.map_or(from, From::fork);
             let own = Seat::new(who.own.clone(), who.own.effort.clone(), from, me.clone());
             let mut seats = vec![own.clone()];
             let (mut current, mut carried) = (own, None);
             if let Some(of) = elsewhere {
                 carried = Some(answers::spelled(&of.plan.route()));
                 let (plan, (_, effort)) = (of.plan.clone(), of.runs_at());
-                current = Seat::new(plan, effort, From::Fork(of), me.clone());
+                current = Seat::new(plan, effort, From::fork(of), me.clone());
                 seats.push(current.clone());
             }
             Self {
