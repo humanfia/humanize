@@ -3,8 +3,7 @@
 # temporary directory as Python's tempfile finds it (TMPDIR, TEMP or TMP, else /tmp, /var/tmp or
 # /usr/tmp).
 # {source:name} is a value known only at run time: {arg:...} what the calling program passes a
-# member or a function of `hmz`, {arg:at:ancestor} each directory above the one it passes
-# `hmz.scratch`, {flow:dir} the directory of a flow it passes or names, {route:...} a route of a
+# member, {flow:dir} the directory of a flow it passes or names, {route:...} a route of a
 # daemon of `daemons` that `Client.named` reaches, {route:tmp} each temporary directory the host
 # of an ssh route may name (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp).
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
@@ -21,10 +20,9 @@ filesystem:
     - ${HOME}/.ssh/config  # and the files it includes
     - "{arg:archive}"  # a .hmzepic to import
     - "{flow:dir}/hmz.toml"  # resolving a Flow or module passed to Hmz.run/Hmz.runner to <where>:<key>
-    - ${XDG_RUNTIME_DIR}/  # `hmz.machine()` and `hmz.location_environment()`: whether it is a directory of this user's
-    - ${XDG_RUNTIME_DIR}/hmz/  # `hmz.machine()`: whether the machine directory is a directory of this user's that nobody else can write
+    - ${XDG_RUNTIME_DIR}/  # whether it is a directory of this user's, as the machine directory is looked for
+    - ${XDG_RUNTIME_DIR}/hmz/  # whether the machine directory is a directory of this user's that nobody else can write
     - ${TMPDIR}/hmz-{uid}/  # the same, where XDG_RUNTIME_DIR names no directory of this user's
-    - "{arg:at}/"  # `hmz.scratch(at)`: whether it is there already
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
     - ${TMPDIR}/hmz-ssh-{uid}/  # the same
     - /tmp/hmz-ssh-{uid}/  # the same
@@ -45,10 +43,6 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
-    - ${TMPDIR}/hmz.*/  # a directory `hmz.scratch()` makes, which its caller removes
-    - "{arg:at}/"  # `hmz.scratch(at)`: `at`, of mode 0700, where it is not there
-    - "{arg:at:ancestor}/"  # each directory missing above it, of the default mode, as mkdir -p makes them
-    - "{arg:at}/hmz.*/"  # `hmz.scratch(at)`, of mode 0700, in `at`
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
     - "{arg:destination}/"  # the directories an `output` of `Epics.bundled` or `Epics.traced` is in
     - ${SSLKEYLOGFILE}
@@ -67,11 +61,10 @@ network:
 env:
   read:
     - HUMANIZE_AICHAN_LINK
-    - HUMANIZE_HOME  # `hmz.former_homes()` and `hmz.location_environment()`
+    - HMZ_PYTHON  # where it is set already, handed on as it is
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME
-    - XDG_CACHE_HOME
     - XDG_RUNTIME_DIR
     - TMPDIR
     - TEMP
@@ -81,19 +74,21 @@ env:
     - SSLKEYLOGFILE  # by Python's ssl
   write:
     - TMPDIR  # on the daemon it starts
+    - HMZ_PYTHON  # on the daemon it starts, where that daemon is installed beside this Python and nothing set it
     - UV_NO_MODIFY_PATH  # on the replacement of an hmz of another version on an ssh host
     - PATH  # on an ssh host, for its probe and a replacement there: ~/.local/bin and ~/.cargo/bin first
 
 subprocess:
   exec:
-    - "{python}"  # this machine's daemon, where none is present; a sign-in's supervisor
+    - hmz-daemon  # this machine's daemon, where none is present
+    - hmz-connector  # a `p2p` route; and `--version`
     - "{harness:sign-in}"  # Accounts.sign_in: what accounts.login says the sign-in runs
     - /bin/sh  # Accounts.sign_in: a key a sign-in reads off its standard input, piped; on an ssh host: probing it, replacing an hmz of another version with curl or wget and uv
     - ssh
     - wsl.exe
     - git
   ipc:
-    - "stdio://{ssh,wsl.exe}"  # destination login and connect: protocol/daemon/effects.yaml
+    - "stdio://{ssh,wsl.exe,hmz-connector}"  # destination login and connect: protocol/daemon/effects.yaml; and a `p2p` route
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
     - unix://${HUMANIZE_AICHAN_LINK}  # a session of kind `ai-chan`

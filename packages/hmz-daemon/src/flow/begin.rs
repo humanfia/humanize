@@ -289,7 +289,7 @@ impl Epic {
     }
 
     /// Where an environment role works, with what it is granted there.
-    fn places(
+    pub(super) fn places(
         &self,
         canonical: &str,
         role: &EnvRole,

@@ -49,6 +49,10 @@ impl Epic {
             return Err(failure(ErrorKind::Conflict, why));
         };
         if !self.ended(&call) {
+            if self.ending.is_cancelled() {
+                // Ended for the flow, as the run was: it is as the worker asks.
+                return Ok(());
+            }
             let why = format!("{}: the call has ended already", flow.canonical);
             return Err(failure(ErrorKind::Conflict, why));
         }

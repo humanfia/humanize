@@ -163,7 +163,7 @@ A line longer than 33 554 432 bytes closes the session. A line that is not JSON 
 
 Python flows and drivers need a Python that has `hmz-flowrt` and `hmz-drivers`, which installing `hmz` installs beside `hmz-daemon`. The daemon uses the first that has both:
 
-1. The interpreter `HMZ_PYTHON` names. Where it is set, no other is tried.
+1. The interpreter `HMZ_PYTHON` names. Where it is set, no other is tried. A command, an app or a program of the Python SDK that starts the `hmz-daemon` installed with it sets it to its own Python, unless it is set already.
 2. `python3` in the directory `hmz-daemon` is in.
 3. `python3` in the directory `hmz` is in, following symbolic links, where `hmz` is on `PATH`.
 

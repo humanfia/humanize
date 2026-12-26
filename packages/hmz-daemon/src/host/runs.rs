@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use async_trait::async_trait;
+use hmz_wire::flow::Num;
 use serde_json::{Map, Value, json};
 use tokio::time::Instant;
 
@@ -529,7 +530,7 @@ impl Watch for Telling {
             "cli": seat.about.cli,
             "model": if model.is_empty() { &seat.about.model } else { &model },
             "ident": ident, "kind": said.kind, "text": said.text, "whose": said.whose,
-            "tokens": said.tokens, "spent": said.spent, "cost": said.cost,
+            "tokens": said.tokens, "spent": said.spent, "cost": said.cost.map(Num),
             "money": said.money, "at": wall(), "mono": mono(),
         });
         state.records("event", said_so);

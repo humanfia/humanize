@@ -105,7 +105,7 @@ and both survive *hmz ctl* restarts.
 
 # ENVIRONMENT
 
-*HUMANIZE_HOME*, *XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*
+*XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*
 	Select this machine's configuration directory _CONFIG_, data directory
 	_DATA_, and machine directory _MDIR_.
 

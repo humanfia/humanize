@@ -1575,6 +1575,39 @@ async fn a_flow_is_set_up_and_remembered() {
     assert_eq!(said["remembered"]["agents"], json!({"coder": "smart"}));
 }
 
+/// settings.schema.json: "applies one change to the file as it then is": what a file holds and no
+/// answer has room for stays through a set-up, and a date where a table goes is no table.
+#[tokio::test]
+async fn a_set_up_keeps_what_no_answer_has_room_for() {
+    let served = Served::new();
+    served.installs();
+    let at = served.home.env.settings_toml();
+    let good = |params: Value| {
+        json!({"flow": "@user/goal", "agents": {"coder": "double/m:high"},
+            "budget": {"cost": 2}, "params": params})
+    };
+    writes(&at, "workspaces = 1979-05-27\n");
+    served.sets(good(json!({"seed": 7}))).await.unwrap();
+    let kept = fs::read_to_string(&at).unwrap();
+    assert!(kept.contains("seed = 7\n"), "{kept}");
+    let target = "[[backup.targets]]\nname = \"far\"\nurl = \"u\"\nevery = 9223372036854775808\n";
+    let kept = kept.replace("seed = 7\n", "seed = 18446744073709551616\n");
+    writes(&at, &format!("{kept}\n{target}"));
+    let params = json!({"seed": "18446744073709551616", "next": u64::MAX, "n": 1});
+    let mut sent = good(params.clone());
+    sent["backup"] = json!(["far"]);
+    let said = served.sets(sent).await.unwrap();
+    assert_eq!(said["remembered"]["params"], params);
+    assert_eq!(said["remembered"]["backup"], json!(["far"]));
+    let kept = fs::read_to_string(&at).unwrap();
+    for line in [
+        "seed = 18446744073709551616\n",
+        "next = 18446744073709551615\n",
+    ] {
+        assert!(kept.contains(line), "{kept}");
+    }
+}
+
 /// REQ-DAEMON-001: a flow a flowverse lists and nobody installed is told of before the
 /// workspace's own of that name, as Python tells it (`flows-not-installed` of the goldens).
 #[tokio::test]
