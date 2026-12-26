@@ -696,8 +696,8 @@ fn shown_to_others(at: &Path, says: &str) -> Vec<PathBuf> {
 
 /// `effects.yaml`, `filesystem.write`: how a user signs in to a repository, which its URL may say,
 /// is kept where nobody else of this machine reads it, in a home others may look into: of a
-/// flowverse, of what it refers to and of a skill a flow names. What an earlier release left open
-/// is closed once it is fetched again.
+/// flowverse, of what it refers to, of a skill a flow names and of a driver. What an earlier release
+/// left open is closed once it is fetched or installed again.
 #[test]
 fn what_signs_a_url_is_read_by_nobody_else() {
     const SECRET: &str = "s3cret-token";
@@ -715,10 +715,18 @@ fn what_signs_a_url_is_read_by_nobody_else() {
     flow(&pinned, "y", &[skill]);
     commits(&pinned);
     git(&pinned, &["tag", "v1.0.0"]);
+    let driver = home.at("srv/one");
+    let text = "format = \"1\"\ntype = \"env-driver\"\nid = \"one\"\nname = \"One\"\n[exec]\ncommand = [\"x\"]\n";
+    put(&driver.join("hmz.toml"), text);
+    commits(&driver);
+    git(&driver, &["tag", "v1.0.0"]);
     put(&verse.join("hmz.toml"), VERSE);
     let url = format!("git+{signed}y");
     let points = format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flow\"\nurl = \"{url}\"\n");
     put(&verse.join("y/hmz.toml"), &points);
+    let points = points.replace("\"flow\"", "\"env-driver\"");
+    let points = points.replace(&url, &format!("git+{signed}one"));
+    put(&verse.join("one/hmz.toml"), &points);
     commits(&verse);
 
     let homes = ["config", "data", "state", "cache"].map(|one| home.at(one).join("hmz"));
@@ -749,9 +757,27 @@ fn what_signs_a_url_is_read_by_nobody_else() {
     client.does("flowverses.install", json!({ "flow": "@named/y" }));
     is_hidden("a flow of it was installed");
 
-    let clone = home.clone_of("named");
-    std::fs::set_permissions(&clone, std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(!shown_to_others(&clone, SECRET).is_empty());
+    for source in [format!("git+{signed}one"), "@named/one".to_owned()] {
+        client.does("envdrivers.install", json!({ "source": source }));
+        is_hidden("a driver was installed");
+    }
+
+    let opens = |at: &Path| {
+        std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!shown_to_others(at, SECRET).is_empty());
+    };
+    let kept = home.env.data.join("hmz/flowverses/named");
+    let installed = kept.join("installed/y");
+    opens(&installed);
+    client.does("flowverses.install", json!({ "flow": "@named/y" }));
+    is_hidden("the flow was installed again");
+    for at in [
+        home.clone_of("named"),
+        installed,
+        kept.join("envdrivers/one"),
+    ] {
+        opens(&at);
+    }
     client.does("flowverses.fetch", json!({ "name": "named" }));
     is_hidden("it was fetched again");
 }

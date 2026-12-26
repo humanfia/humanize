@@ -13,12 +13,13 @@ use super::index::tags;
 use super::installing::STALE;
 use super::manifest::{FILE, Flowverse as Described, Manifest, read};
 use super::names::{LOCAL, MINE, OFFICIAL, USER, check_name, is_name, plain, quoted, tilded};
-use super::placing::{Holding, Turn, private, unmoved};
+use super::placing::{Holding, Turn, keeps_private, private, unmoved};
 use super::program::{cancelled, during};
 use super::scan::Skipped;
 use super::source::{Source, archived, expanded, kept_at, located, name_of, stem};
 use crate::epic::whole;
 use crate::lifecycle::logs;
+use crate::plugins::Kind;
 
 /// Humanize's own flowverse, listed whether or not it was ever fetched.
 const OFFICIAL_URL: &str = "git+https://github.com/humanfia/flowverse";
@@ -344,6 +345,12 @@ impl Catalog {
                 "a flowverse nothing names any more; remove it".to_owned()
             };
             return Err(format!("{name} is {why}; there is nothing to fetch"));
+        }
+        // What an earlier release installed out of it is as the umask had it.
+        for installed in [INSTALLED, Kind::Env.dir()] {
+            for one in directories(&self.kept(name).join(installed)) {
+                let _ = keeps_private(&one);
+            }
         }
         let tags = self.kept(name).join(TAGS);
         if is_asked {
