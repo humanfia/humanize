@@ -120,7 +120,7 @@ impl Backed {
         );
         // Named by where it is, which is how it is told from what other tests run.
         let said = format!(
-            "#!/bin/sh\nwaits='touch \"$0\"; while [ ! -e \"$1\" ]; do sleep 0.05; done'\n\
+            "#!/bin/sh\nwaits='touch \"$0\"; while [ -e \"$0\" ] && [ ! -e \"$1\" ]; do sleep 0.05; done'\n\
              /bin/sh -c \"$waits\" {more} {go} &\nexec /bin/sh -c \"$waits\" {asked} {go}\n",
             more = self.at(&format!("{name}-more")).display(),
             asked = asked.display(),

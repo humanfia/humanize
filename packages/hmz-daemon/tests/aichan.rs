@@ -293,7 +293,10 @@ fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
         (&chats["total"], &chats["chats"][0]["id"]),
         (&json!(1), &json!(ours))
     );
-    let mut going = Chat::start(&home, "!while [ ! -e landed ]; do sleep 0.05; done");
+    let mut going = Chat::start(
+        &home,
+        "!while [ -d \"$PWD\" ] && [ ! -e landed ]; do sleep 0.05; done",
+    );
     let all = home.client().does("hosts.list", json!({}));
     assert!(all["held"].as_array().unwrap().len() >= 2);
     // The host of the chat that ended there may be up still, and is hers to see.
