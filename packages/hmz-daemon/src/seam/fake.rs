@@ -362,9 +362,8 @@ impl AgentSession for FakeSession {
             },
             Takes::Waits => self.waits().await,
         };
-        match &answered {
-            Ok(answer) => self.says("result", &answer.clone().text()),
-            Err(why) => self.says("failed", &why.message),
+        if let Ok(answer) = &answered {
+            self.says("result", &answer.clone().text());
         }
         answered
     }
