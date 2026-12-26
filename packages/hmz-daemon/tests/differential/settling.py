@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import itertools
+import os
 import re
 import socket
 import subprocess
@@ -38,6 +39,7 @@ _KINDS = (
     ("hex", r"(?<![0-9A-Za-z])(?=[a-f]*[0-9])[0-9a-f]{8,64}(?![0-9A-Za-z])"),
     ("folder", r"(?<=nofolder/)tmp\w{8}|(?<=nofolder-)tmp\w{8}"),
     ("home", r"(?<=homes/)hmz\.\w{8}|(?<=/)hmz\.\w{8}(?= away)|(?<=')hmz\.\w{8}(?=')"),
+    # A budget of whole minutes, which somebody set, says no seconds and stays as it is.
     ("lasting", r"PT(?:\d+H)?(?:\d+M)?\d+(?:\.\d+)?S"),
 )
 #: How long something worked, as a list of chats or runs says it.
@@ -104,6 +106,9 @@ class _Settles:
         runs_on = PYTHON if on.side == "rust" else ORACLE / ".venv/bin/python"
         self._version = _version(runs_on)
         self._own.append((str(REPO), "<repo>"))
+        here = os.uname()
+        machine = f"{here.sysname}-{here.release}-{here.machine}"
+        self._own.append((machine, "<machine>"))
         self._own.sort(key=lambda one: -len(one[0]))
         self._named = [
             *(("agent", one) for one in names),

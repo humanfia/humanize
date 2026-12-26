@@ -24,7 +24,7 @@ from sides import Side
 from . import case
 from .chat import AGENT, listens, standin
 from .epic import attached, flows, going, rests
-from .runs import DONE, MEANT, ONE, SPENT, THREE, TWO, fetched, held
+from .runs import BUNDLED, DONE, KEPT, ONE, SPENT, THREE, TWO, fetched, held, made_by
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -39,9 +39,14 @@ RAN = (
     "epic-ends", "epic-picked-up", "epic-remembered", "epic-stopped-once-named",
     "runners-taken-over", "worked-derives", "worked-gives-up",
 )  # fmt: skip
+#: Those of them that keep chats alone.
+CHATS = (
+    "btw-beside-a-chat", "chat-adopted", "chat-two-turns", "env-of-a-chat", "runners-taken-over",
+)  # fmt: skip
 
 #: A bundle says who made it, which is no Python, wherever it is told.
-MADE = {**MEANT, r"/calls/\d+/result/manifest/(python|machine)": "who made it, too"}
+TOLD = made_by(r"/calls/\d+/result/manifest")
+MADE = BUNDLED | KEPT | TOLD
 
 _SETTLED = re.compile(r"<([a-z]+)(?: (\d+))?>")
 
@@ -201,7 +206,8 @@ def ran(golden: str) -> Callable[[Side], None]:
 
 
 for _golden in RAN:
-    case(differs=MADE, reads=_golden)(ran(_golden))
+    # Nothing is made of a chat that says what made it.
+    case(differs={} if _golden in CHATS else MADE, reads=_golden)(ran(_golden))
 
 
 # Chats that are damaged, that say what this one knows nothing of, and older ones.
@@ -322,7 +328,7 @@ def damaged_epics(on: Side) -> None:
 # What a file that may not be read, or another process, keeps from being done.
 
 
-@case(differs=MADE)
+@case(differs=TOLD)
 def unreadable(on: Side) -> None:
     """A record, a journal and a directory nobody may read, and all three again once one may."""
     first = {**CHAT, "workspace": str(on.project)}
@@ -416,7 +422,7 @@ def unreadable_to_all(on: Side) -> None:
                 at.chmod(mode)
 
 
-@case(differs=MADE)
+@case(differs=TOLD)
 def held_elsewhere(on: Side) -> None:
     """An epic and a chat another process holds, and both again once it has let go."""
     first = {**CHAT, "workspace": str(on.project)}

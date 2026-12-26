@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from . import case
+from . import case, puts
 from .flowverses import commit, put, ref, verse
 
 if TYPE_CHECKING:
@@ -12,18 +12,25 @@ if TYPE_CHECKING:
 
     from sides import Side
 
+#: Where a driver of Humanize's own is, in the package Rust has it of.
+ITS_PACKAGE = puts(("^<daemon>/packages/hmz-daemon/", "<repo>/packages/hmz-drivers/"))
 #: Each side has Humanize's own drivers where its own Python has them, among those a call answers.
 _OWN = {
-    r"/calls/\d+/result/(env_drivers/\d+|harness_drivers/\d+|shadowed/\d+)/at": (
-        "Humanize's own drivers are in the package of each side"
+    r"/calls/\d+/result/(env|harness)_drivers/\d+/at": (
+        "Humanize's own drivers are in the package of each side",
+        ITS_PACKAGE,
     ),
 }
 #: What the listings of harness drivers differ in besides.
 _LOADED = _OWN | {
     r"/calls/\d+/result/((harness_drivers/\d+|touched)/)?error": (
-        "why a driver does not load is said by its process, which has no exception's name first"
+        "why a driver does not load is said by its process, which has no exception's name first",
+        puts((r"^ValueError: ", "the harness driver one cannot be loaded: ")),
     ),
-    r"/calls/3/result/at": "one of Humanize's own is asked for by its id",
+    r"/calls/3/result/at": (
+        "one of Humanize's own is asked for by its id",
+        ITS_PACKAGE,
+    ),
 }
 
 
@@ -64,7 +71,7 @@ def env(on: Side) -> None:
     client.call("envdrivers.remove", id="mine", **where)
 
 
-@case(drives=True, differs=_OWN)
+@case(drives=True)
 def refusals(on: Side) -> None:
     one = on.root / "one"
     package(one, "env", "one")

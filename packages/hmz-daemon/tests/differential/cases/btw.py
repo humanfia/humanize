@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from . import case
 from .chat import AGENT, codex, ended, listens, standin, talker
 from .epic import attached, going, rests
+from .routes import one_name
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -209,7 +210,7 @@ def answered_nothing(on: Side) -> None:
     differs={
         r"/files/data/hmz/chats/[^/]+/[^/]+/chat\.jsonl/text": (
             "one agent went on with codex, where Python names a stand-in nothing else knows",
-            r'(?s).*"opened", "at": "<time>", "agent": "<agent 1>", "backend": "codex".*',
+            one_name,
         ),
     },
 )
@@ -273,8 +274,8 @@ def an_answer_the_flow_refuses(on: Side) -> None:
     drives=True,
     differs={
         r"/files/data/hmz/epics/[^/]+/[^/]+/sessions/claude/projects/[^/]+/<uuid [356]>\.jsonl": (
-            "openrpc.json, epic.aside: a side conversation writes nothing, and is seen by no epic; "
-            "Python keeps its forks with an epic that is over"
+            "openrpc.json, epic.aside: it writes nothing; Python keeps its fork with an epic over",
+            "<absent>",
         )
     },
 )

@@ -34,7 +34,16 @@ TWICE: tuple[tuple[str, dict[str, Any]], ...] = (
 LENGTH = "REQ-DAEMON-003: an idem key is of 1 to 64 characters"
 
 
-@case(drives=True, differs={r"/calls/(54|56)/(error|result)": LENGTH})
+@case(
+    drives=True,
+    differs={
+        r"/calls/(54|56)/result": (LENGTH, "<absent>"),
+        r"/calls/(54|56)/error": (
+            LENGTH,
+            r'\{"code": -32602, "message": "workspaces\.add takes idem as 1 to 64 characters\."\}',
+        ),
+    },
+)
 def twice(on: Side) -> None:
     """Each is carried out once, answered the same, and refused as another call."""
     client, other = on.start(), on.session("other")

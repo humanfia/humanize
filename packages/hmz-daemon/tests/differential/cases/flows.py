@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from . import case
+from . import case, puts
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from sides import Side
+
+#: What is said of params refused, without what pydantic adds to it.
+NO_VALUES = puts(
+    (r" \[type=\w+, input_value=\S+, input_type=\w+\]", ""),
+    (r"\n +For further information visit \S+", ""),
+)
 
 LOADED = '''\
 """A flow that is loaded, and never run."""
@@ -125,11 +131,23 @@ def forked(on: Side) -> None:
     client.call("flows.list", workspace=str(on.project))
 
 
+#: Why a link out of a flow is not followed.
+FOLLOWS = (
+    "a fork follows a link within the flow and into the workspace alone ({flow:dir}/** and "
+    "{workspace}/** of effects.yaml), where Python copies whatever one leads to"
+)
+
+
 @case(
     differs={
-        r"/calls/1/(result|error)": "a fork follows a link within the flow and into the "
-        "workspace alone ({flow:dir}/** and {workspace}/** of effects.yaml), where Python "
-        "copies whatever one leads to"
+        "/calls/1/result": (FOLLOWS, "<absent>"),
+        "/calls/1/error": (
+            FOLLOWS,
+            (
+                r'\{"code": 400, "message": '
+                r'"<root>/data/hmz/flows/links/linked is a link out of the flow"\}'
+            ),
+        ),
     }
 )
 def forked_link_out(on: Side) -> None:
@@ -200,8 +218,13 @@ def loaded(on: Side) -> None:
 @case(
     drives=True,
     differs={
-        r"/calls/5/error/message": "the runtime of a flow says which value it refuses "
-        "and why, and leaves out what pydantic adds: the value and a link to its site"
+        r"/calls/5/error/message": (
+            (
+                "REQ-FLOW-027: params refused are told by path and message, without the values, "
+                "which may be secrets"
+            ),
+            NO_VALUES,
+        )
     },
 )
 def checked(on: Side) -> None:
@@ -228,8 +251,14 @@ def checked(on: Side) -> None:
 @case(
     drives=True,
     differs={
-        r"/calls/\d+/result/adding/(dsh|kimi|litellm)": "nothing of it is missing "
-        "(`missing` of install.check), where Python says so whether or not it is"
+        rf"/calls/\d+/result/adding/{one}": (
+            (
+                "nothing of it is missing (`missing` of install.check), where Python says so "
+                "whether or not it is"
+            ),
+            f"install {one}, then reopen Humanize",
+        )
+        for one in ("dsh", "kimi", "litellm")
     },
 )
 def backends(on: Side) -> None:

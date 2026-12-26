@@ -9,6 +9,7 @@ import gzip
 import hashlib
 import io
 import json
+import platform
 import random
 import shutil
 import tarfile
@@ -18,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from records import Record, began, journal, odd
 from sides import Side
 
-from . import case
+from . import Meant, case, puts
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -127,9 +128,8 @@ def shown(on: Side) -> None:
         client.call("runs.get", name=one)
 
 
-@case()
+@case(unrecorded="it is counted back from today")
 def used(on: Side) -> None:
-    """Counted back from today, so there is no golden of it."""
     written(on)
     client = on.start()
     for days in (0, 366):
@@ -271,13 +271,40 @@ def bundling(on: Side) -> str:
     return ONE
 
 
-MEANT = {
-    r".*/said/(python|machine)": "who made it, which is no Python",
-    r"/files/.*/manifest\.json/text": "the same, as it is kept",
+NO_PYTHON = (
+    "who made it, which is no Python and has none of its C library's version to say"
+)
+
+
+#: What Python says of the machine besides.
+LIBC = f"-with-{''.join(platform.libc_ver())}"
+
+
+def by_the_other(said: str) -> object:
+    """What one of the two says made it, where the other did."""
+    turned = {"<version>": "", f"<machine>{LIBC}": "<machine>"}
+    return {**turned, **{to: of for of, to in turned.items()}}.get(said)
+
+
+def made_by(at: str) -> dict[str, Meant]:
+    """What a manifest told at a place says of what made it."""
+    return {f"{at}/python": (NO_PYTHON, ""), f"{at}/machine": (NO_PYTHON, "<machine>")}
+
+
+BUNDLED = made_by(r"/calls/\d+/found/(files/)?<stamp \d+>/manifest\.json/said")
+#: The same, as it is kept.
+KEPT: dict[str, Meant] = {
+    r"/files/data/hmz/(epics|chats)/<root>-project/<stamp \d+>/manifest\.json/text": (
+        NO_PYTHON,
+        puts(
+            (r'"python": "<version>"', '"python": ""'),
+            (r'"machine": "<machine>-with-glibc[\d.]+"', '"machine": "<machine>"'),
+        ),
+    )
 }
 
 
-@case(drives=True, differs=MEANT)
+@case(drives=True, differs=BUNDLED)
 def bundled(on: Side) -> None:
     name = bundling(on)
     client = on.start()
@@ -300,7 +327,22 @@ def bundled(on: Side) -> None:
     client.call("runs.bundle", name="none")
 
 
-@case(drives=True, differs=MEANT)
+@case(
+    drives=True,
+    unrecorded="needs both daemons",
+    differs={
+        r"/files/data/hmz/epics/<root>-project/<stamp \d+>/manifest\.json/text": (
+            "each is brought what the other made, and keeps who made it",
+            puts(
+                (r'"python": ""', '"python": "<version>"'),
+                (
+                    r'"machine": "<machine>"',
+                    f'"machine": "<machine>{LIBC}"',
+                ),
+            ),
+        )
+    },
+)
 def crossed(on: Side) -> None:
     """A bundle the other daemon made is brought in here."""
     with Side("rust" if on.side == "python" else "python") as other:
@@ -393,7 +435,10 @@ def imported(on: Side) -> None:
 
 @case(
     differs={
-        r"/calls/\d+/error/message": "said in the words of what read the archive",
+        "/calls/[2-5]/error/message": (
+            "said in the words of what read the archive",
+            r"x\.hmzepic is not a bundle Humanize can read: [a-z ]+\.",
+        ),
     }
 )
 def refused(on: Side) -> None:

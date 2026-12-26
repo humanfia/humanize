@@ -269,10 +269,20 @@ def kept(on: Side) -> None:
     client.call("chat.list", workspace=where)
 
 
+#: What a backup nowhere is refused with.
+UNTARGETED = (
+    "REQ-DAEMON-037: 409 where no target is set, whichever is named, where Python has 400 for "
+    "the name"
+)
+
+
 @case(
     differs={
-        r"/calls/34/error/(code|message)": "409 where no target is set, whichever is named "
-        "(REQ-DAEMON-037), where Python has 400 for the name"
+        "/calls/34/error/code": (UNTARGETED, "409"),
+        "/calls/34/error/message": (
+            UNTARGETED,
+            r"There is no backup target: add one in Settings\.",
+        ),
     }
 )
 def refused(on: Side) -> None:

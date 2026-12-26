@@ -21,8 +21,9 @@ def coded(said: bytes) -> str:
 
 @case(
     differs={
-        r"/calls/\d+/error/(code|message)": (
-            "REQ-DAEMON-002: bytes that are no base64 are bad params"
+        "/calls/8/error/code": (
+            "REQ-DAEMON-002: bytes that are no base64 are bad params",
+            "-32602",
         )
     }
 )

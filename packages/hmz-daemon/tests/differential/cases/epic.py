@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING, Any
 
 from sides import PATIENCE
 
-from . import case
+from . import case, puts
 from .chat import AGENT, holds, standin
+from .flows import NO_VALUES
 
 if TYPE_CHECKING:
     from sides import Session, Side
@@ -203,8 +204,13 @@ def of_a_chat(on: Side) -> None:
 
 @case(
     differs={
-        r"/calls/8/error/message": "REQ-FLOW-027: params refused are told by path and "
-        "message, without the values, which may be secrets"
+        r"/calls/8/error/message": (
+            (
+                "REQ-FLOW-027: params refused are told by path and message, without the values, "
+                "which may be secrets"
+            ),
+            NO_VALUES,
+        )
     }
 )
 def refused(on: Side) -> None:
@@ -264,7 +270,12 @@ async def means(task, *, agents, envs, params, ctx):
     differs={
         r"/calls/2/error/message": (
             "REQ-DAEMON-012: the refusal names the agent the flow's author suggests",
-            r".* its author suggests -a coder=claude/opus:high -a 'judge=codex/m;n'",
+            puts(
+                (
+                    "$",
+                    "; its author suggests -a coder=claude/opus:high -a 'judge=codex/m;n'",
+                )
+            ),
         )
     }
 )
@@ -441,7 +452,8 @@ def told_everything(on: Side) -> None:
 @case(
     differs={
         r"/calls/\d+/found": (
-            "REQ-DAEMON-010: a flow runs where its `flow_env` is, and in Python where the epic is"
+            "REQ-DAEMON-010: a flow runs where its `flow_env` is, and in Python where the epic is",
+            r'\["beside"\]',
         )
     }
 )
@@ -477,11 +489,7 @@ def of_no_folder(on: Side) -> None:
     client.until(lambda one: one["type"] == "gone")
 
 
-#: What is told until the flow is called.
-UNSAID = "nothing says whether a flow is imported before or after `started`; Python says before"
-
-
-@case(differs={r"/told/0/records/[0-3]/\w+": UNSAID})
+@case()
 def printing(on: Side) -> None:
     """A flow that prints as it is imported and as it runs, to both of what it may print to."""
     client = on.start()

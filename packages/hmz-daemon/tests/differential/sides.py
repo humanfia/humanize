@@ -52,8 +52,9 @@ scan_harnesses = false
 chat.titles = false
 """
 
-#: How long anything here waits for what should come.
-PATIENCE = 15.0
+#: How long anything here waits for what should come: as long as a machine takes that has too
+#: much to do, whose every turn of an agent starts half a dozen programs.
+PATIENCE = 60.0
 
 #: What each side starts under, and writes its files' modes by, whoever runs this.
 UMASK = 0o022
