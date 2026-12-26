@@ -55,6 +55,7 @@ mod told;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Waker};
 use std::time::{Duration, Instant};
 
 use hmz_wire::peer::CallError;
@@ -259,13 +260,13 @@ impl Serve for Carried {
             return call.settled(answer);
         }
         let giving = Giving::new(&self.0);
-        tokio::spawn(async move {
+        let is_ready = call.method == "ready";
+        let mut goes = Box::pin(async move {
             let carrier = &giving.0;
             if call.method == "close" {
                 return carrier.host.close().await;
             }
             let given_up = call.cancelled.clone();
-            let is_ready = call.method == "ready";
             let answer = tokio::select! {
                 answer = carrier.answers(&mut call) => answer,
                 // Any other is carried out all the same.
@@ -273,6 +274,12 @@ impl Serve for Carried {
             };
             call.settled(answer);
         });
+        // Begun here and now, so that the start that follows finds it: tasks run in no order.
+        let mut begins = Context::from_waker(Waker::noop());
+        if is_ready && goes.as_mut().poll(&mut begins).is_ready() {
+            return;
+        }
+        tokio::spawn(goes);
     }
 }
 

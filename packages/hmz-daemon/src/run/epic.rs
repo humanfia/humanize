@@ -36,6 +36,8 @@ impl Epics {
     /// checks it: tried here meanwhile, it would be tried twice.
     pub async fn readies(&self, spec: EpicSpec) {
         let admits = async {
+            // Whoever has this begun at once waits for no more of it than that it is kept.
+            tokio::task::yield_now().await;
             // Asked in here, where a start that comes meanwhile waits for it.
             if self.grounds.is_unprepared(&spec.said) {
                 let why = "what a driver depends on is still to be installed";
