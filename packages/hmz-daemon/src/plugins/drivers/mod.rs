@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use hmz_wire::harness::{ErrorKind, Owner, method};
+use hmz_wire::harness::{DriverInfo, ErrorKind, Owner, method};
 use hmz_wire::peer::CallError;
 use hmz_wire::{Call, Fault, Serve};
 use serde::Serialize;
@@ -25,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use telling::{Answer, Telling};
 
+use super::finding::Driver;
 use super::{DiscoveredPlugin, Process};
 use crate::api::{DaemonApp, Part};
 use crate::catalog::manifest::FILE;
@@ -39,7 +40,7 @@ use crate::store::secrets::utc_stamp;
 const HELLO: Duration = Duration::from_secs(60);
 /// How long installing what a driver depends on is given: wheels of a few hundred megabytes over
 /// a slow link. One asked what it is may install that first.
-const PREPARING: Duration = Duration::from_secs(900);
+pub(super) const PREPARING: Duration = Duration::from_secs(900);
 /// How long one that was told to give a call up is given to answer it.
 const GIVING_UP: Duration = Duration::from_secs(5);
 /// How long a process nobody asks anything is kept.
@@ -67,8 +68,12 @@ pub struct Drivers(Arc<Pool>);
 struct Pool {
     owner: Owner,
     held: Mutex<HashMap<PathBuf, Arc<Slot>>>,
+    /// Every process that was started and may not have ended, held in a slot or not.
+    started: Mutex<Vec<Arc<Process>>>,
     /// What each driver says it is, or is still asked.
     told: Mutex<HashMap<PathBuf, Telling>>,
+    /// What each that was usable said it is, whatever became of its package since.
+    kept: Mutex<HashMap<PathBuf, Arc<DriverInfo>>>,
     /// What those edited where they are say they are.
     edited: tokio::sync::Mutex<HashMap<PathBuf, Answer>>,
     /// The packages another was driven in place of, and why.
@@ -78,6 +83,15 @@ struct Pool {
     idle: Option<Duration>,
     /// Whether they were closed: none is started any more, and one that starts is given up.
     over: CancellationToken,
+}
+
+impl Pool {
+    /// Has a process that was started be seen to its end.
+    fn follows(&self, process: Arc<Process>) {
+        let mut started = lock(&self.started);
+        started.retain(|one| !one.has_ended());
+        started.push(process);
+    }
 }
 
 /// What tells a package from itself as it was: which directory is there, and when its manifest was
@@ -245,7 +259,9 @@ impl Drivers {
         Self(Arc::new(Pool {
             owner,
             held: Mutex::default(),
+            started: Mutex::default(),
             told: Mutex::default(),
+            kept: Mutex::default(),
             edited: tokio::sync::Mutex::default(),
             passed: Mutex::default(),
             // Loading one keeps a core busy, and waits for nothing else.
@@ -299,6 +315,7 @@ impl Drivers {
                     }
                     process = Driving::start(plugin, &self.0.owner) => Arc::new(process?),
                 };
+                self.0.follows(process.process());
                 *held = Some((now, process.clone()));
                 process
             }
@@ -365,6 +382,16 @@ impl Drivers {
         lock(&self.0.passed).insert((root.to_owned(), why.to_owned()))
     }
 
+    /// What the driver of a package said it is when it last was usable in this process.
+    pub fn kept(&self, one: &Driver) -> Option<Arc<DriverInfo>> {
+        let kept = lock(&self.0.kept).get(&one.plugin.root).cloned();
+        kept.filter(|info| info.profile.name == one.id())
+    }
+
+    pub(super) fn keeps(&self, one: &Driver, info: &Arc<DriverInfo>) {
+        lock(&self.0.kept).insert(one.plugin.root.clone(), info.clone());
+    }
+
     /// Has what is asked of a package from now on asked in a fresh process. Whoever uses the one
     /// there is goes on with it.
     pub async fn renews(&self, plugin: &DiscoveredPlugin) {
@@ -394,9 +421,14 @@ impl Drivers {
         }
     }
 
-    /// Ends every process, whoever uses it, and starts none after.
+    /// Ends every process, whoever uses it, and starts none after. It waits as well for those that
+    /// were ending already, which nobody would kill once this process is gone.
     pub async fn close(&self) {
         self.0.over.cancel();
+        let started = std::mem::take(&mut *lock(&self.0.started));
+        let started = started.iter().map(|one| one.close_within(Process::ENDING));
+        futures_util::future::join_all(started).await;
+        // One that said hello just then is in its slot.
         let held: Vec<_> = lock(&self.0.held).drain().map(|one| one.1).collect();
         let ending = held.into_iter().map(|slot| async move {
             let process = slot.process.lock().await.take();

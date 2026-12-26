@@ -161,6 +161,26 @@ mod tests {
         until("it was ended", || held.path().join("closed").exists()).await;
     }
 
+    /// REQ-DAEMON-016: a driver that does not say what it is in thirty seconds is told of without
+    /// a schema and with why, and nobody waits for it any longer.
+    #[tokio::test]
+    async fn one_that_does_not_say_what_it_is_is_waited_for_thirty_seconds() {
+        let (held, plugin) = double(&["silent"]);
+        let heard = || std::fs::read_to_string(held.path().join("heard.jsonl")).unwrap_or_default();
+        let told = tokio::spawn(super::super::described(plugin));
+        until("it was not asked", || heard().contains("driver.info")).await;
+
+        passes(Duration::from_secs(28)).await;
+        assert!(!told.is_finished());
+        passes(Duration::from_secs(3)).await;
+        until("it is waited for still", || told.is_finished()).await;
+
+        let said = told.await.unwrap();
+        assert_eq!(said["schema"], Value::Null);
+        assert_eq!(said["error"], "it did not answer within 30s");
+        until("it was not given up", || heard().contains("rpc.cancel")).await;
+    }
+
     /// REQ-DAEMON-008: one that never said hello is not left behind by who no longer waits.
     #[tokio::test]
     async fn one_that_says_no_hello_is_ended() {

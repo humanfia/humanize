@@ -2,6 +2,7 @@
 //! found, and what is to run handed to what runs it.
 
 pub mod admission;
+pub mod asked;
 pub mod budget;
 pub mod drivers;
 pub mod duration;
@@ -30,7 +31,7 @@ mod bench;
 #[cfg(test)]
 mod checking;
 #[cfg(test)]
-mod doubles;
+pub mod doubles;
 #[cfg(test)]
 mod hosted;
 #[cfg(test)]

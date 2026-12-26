@@ -117,12 +117,16 @@ async fn req_hrndrv_017_a_conversation_is_forked() {
     let refused = other.open(forks(&session)).await.err().unwrap();
     let mine = "a session is forked only by the agent it is a session of";
     assert_eq!(refused.message, mine);
-    // Past the process it was had in, a fork goes on from what was kept.
+    // Past the process it was had in, a fork is of the session that goes on with it in another.
     assert!(bench.turn(&session, "die").await.is_err());
     let fork = agent.open(forks(&session)).await.unwrap();
-    let opened = bench.asked("double", "session.open").pop().unwrap();
-    assert_eq!(opened["carry_on"]["id"], session.id().unwrap());
-    assert_eq!(opened.get("fork_of"), None);
+    let opened = bench.asked("double", "session.open");
+    let [.., again, last] = &opened[..] else {
+        panic!("{opened:?}");
+    };
+    assert_eq!(again["carry_on"]["id"], session.id().unwrap());
+    assert_eq!(again["regain"], json!(true));
+    assert_eq!(last["fork_of"], again["session_id"]);
     session.close().await;
     assert_eq!(bench.turn(&fork, "echo c").await, text("c"));
     let refused = agent.open(forks(&session)).await.err().unwrap();

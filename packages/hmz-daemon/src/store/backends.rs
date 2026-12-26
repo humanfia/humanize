@@ -33,13 +33,21 @@ impl Harnesses for Backends {
     fn named(&self, name: &str) -> Result<Option<Harness>, String> {
         let (found, python) = found(&self.places, Kind::Harness);
         let said = self.runtime.block_on(async {
+            let nearest = found.find(name)?;
             let driven = self.drivers.driven(&self.places, &found, name, &python);
             let (driver, said) = driven.await?;
+            // One that was usable still logs where it did, whatever its package was edited into, and
+            // where no driver is started any more.
+            let usable = said.is_ok() && std::ptr::eq(driver, nearest);
+            if !usable && let Some(kept) = self.drivers.kept(nearest) {
+                return Some(Ok(kept));
+            }
             let said = match said {
-                Ok(said) => self.drivers.as_it_is(&driver.plugin, said).await,
+                Ok(said) => said,
                 Err(why) => return Some(Err(why.to_string())),
             };
-            Some(said.map_err(|why| why.message))
+            let now = self.drivers.as_it_is(&driver.plugin, said.clone()).await;
+            Some(Ok(now.unwrap_or(said)))
         });
         let Some(info) = said.transpose()? else {
             return Ok(None);

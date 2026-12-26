@@ -1,7 +1,7 @@
 //! The repositories flows, drivers and skills are fetched from, by the `git` on `PATH`.
 
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use super::manifest::reason;
 use super::names::{plain, quoted};
 use super::placing::{Holding, Turn, put};
 use super::program::{run, told};
+use super::source::host_of;
 use crate::epic::whole;
 
 /// How long one command is given. A repository of text files takes seconds.
@@ -20,10 +21,14 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// How long one is given that has a checkout made, for which a repository is cloned with all it was.
 const CHECKING_OUT: Duration = Duration::from_secs(120);
 
-/// All that git is told of this process's environment: where it and what it runs are, where its
+/// What a repository is fetched over, also where its host sends git on to elsewhere.
+const ROADS: &str = "https:ssh:file";
+
+/// What every git is told of this process's environment: where it and what it runs are, where its
 /// settings are, and how it reaches a host: by which ssh, with the keys of which agent, through
-/// which proxy, and trusting whom.
-const TOLD: [&str; 15] = [
+/// which proxy, and trusting whom; and what leads it, and the helpers its user set up for it, to a
+/// sign-in kept for that host.
+const TOLD: [&str; 28] = [
     "PATH",
     "HOME",
     "XDG_CONFIG_HOME",
@@ -37,16 +42,96 @@ const TOLD: [&str; 15] = [
     "HTTPS_PROXY",
     "ALL_PROXY",
     "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
+    "GIT_SSL_CAINFO",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "XDG_RUNTIME_DIR",
+    "XDG_CACHE_HOME",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "GNUPGHOME",
+    "PASSWORD_STORE_DIR",
+    "GH_CONFIG_DIR",
 ];
+/// A token of GitHub's own, told for a skill only where GitHub has the repository.
+const GITHUB: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
+/// What answers whatever host asks, and what it needs to ask its user: told for a repository the
+/// user named, and never for one the author of a flow did.
+const ANSWERS: [&str; 7] = [
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GIT_ASKPASS",
+    "SSH_ASKPASS",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XAUTHORITY",
+];
+/// How many settings of git's own are given by variables, and what each is and is set to, before
+/// its number. They too are told for a repository the user named alone, as one may be a password.
+const SETTINGS: &str = "GIT_CONFIG_COUNT";
+const SETTING: [&str; 2] = ["GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"];
 
-/// A `git`, told no more of this process's environment than it may be.
+/// Who named the repository a git is started for, which says how much of a sign-in it is told.
+#[derive(Clone, Copy)]
+enum By<'a> {
+    User,
+    /// The author of a flow, for its skills, by this URL.
+    Flow(&'a str),
+}
+
+impl By<'_> {
+    fn git(self) -> Command {
+        let mut command = Command::new("git");
+        let mut names = TOLD.to_vec();
+        match self {
+            Self::User => names.extend(GITHUB.iter().chain(&ANSWERS)),
+            Self::Flow(url) if is_github(url) => names.extend(GITHUB),
+            Self::Flow(_) => {}
+        }
+        // Never a prompt for a password nobody is there to type.
+        told(&mut command, &names).env("GIT_TERMINAL_PROMPT", "0");
+        match self {
+            Self::User => command.envs(settings()),
+            // A program to ask that the user's settings name answers whatever host asks as well.
+            Self::Flow(_) => command.args(["-c", "core.askPass="]),
+        };
+        command
+    }
+}
+
+/// The settings given by variables: of so many as there are said to be, and how many that is.
+fn settings() -> Vec<(OsString, OsString)> {
+    let Some(said) = std::env::var_os(SETTINGS) else {
+        return Vec::new();
+    };
+    let count = said.to_str().and_then(|one| one.trim().parse().ok());
+    let is_one = |name: &OsString| {
+        let name = name.to_str().unwrap_or("");
+        let mut numbers = SETTING.iter().filter_map(|under| name.strip_prefix(under));
+        numbers.any(|one| one.parse::<u32>().is_ok_and(|one| Some(one) < count))
+    };
+    let mut all: Vec<_> = std::env::vars_os()
+        .filter(|(name, _)| is_one(name))
+        .collect();
+    all.push((SETTINGS.into(), said));
+    all
+}
+
+/// Whether a repository is on GitHub's own hosts, which a token of GitHub's is for.
+fn is_github(url: &str) -> bool {
+    let host = host_of(url);
+    host == "github.com" || host.ends_with(".ghe.com")
+}
+
+/// A `git` for a repository the user named, or for one here, told no more of this process's
+/// environment than it may be.
 pub fn git_told() -> Command {
-    let mut command = Command::new("git");
-    // Never a prompt for a password nobody is there to type.
-    told(&mut command, &TOLD).env("GIT_TERMINAL_PROMPT", "0");
-    command
+    By::User.git()
 }
 
 fn git(words: &[&OsStr]) -> Result<String, String> {
@@ -54,9 +139,15 @@ fn git(words: &[&OsStr]) -> Result<String, String> {
 }
 
 fn within(patience: Duration, words: &[&OsStr]) -> Result<String, String> {
+    said(By::User, patience, words)
+}
+
+fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, String> {
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
-    let ran = run(git_told().args(words), patience).map_err(|why| match why.kind() {
+    let mut command = by.git();
+    let command = command.args(words).env("GIT_ALLOW_PROTOCOL", ROADS);
+    let ran = run(command, patience).map_err(|why| match why.kind() {
         ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
         _ => format!("git could not be run: {}", reason(&why)),
     })?;
@@ -114,42 +205,69 @@ pub fn is_edited(clone: &Path) -> bool {
     is_clone(clone) && git(&at(clone, &said)).is_ok_and(|said| !said.trim().is_empty())
 }
 
-/// Whether a clone is known to be as it was fetched: with nothing written into it, and nothing
-/// committed or checked out there since.
+/// How the log of a clone says that [`refresh`] took it to what was fetched.
+const TAKEN: &str = "reset: moving to FETCH_HEAD";
+
+/// Whether a clone is known to be as it was fetched: with nothing written into it, and at the
+/// commit it was last taken to, by whatever way it came back there.
 pub fn is_untouched(clone: &Path) -> bool {
     let said = ["status", "--porcelain", "--untracked-files=no"];
-    let last = ["log", "--walk-reflogs", "--max-count=1", "--format=%gs"];
+    // Not with what gpg says of each, which the user's settings may ask for.
+    let log = ["log", "--walk-reflogs", "--no-show-signature"];
+    let log = [&log[..], &["--format=%H %gs"]].concat();
     is_clone(clone)
         && git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty())
-        && git(&at(clone, &last)).is_ok_and(|said| {
-            let said = said.trim();
-            said.is_empty() || said.starts_with("clone:") || said == "reset: moving to FETCH_HEAD"
+        && git(&at(clone, &log)).is_ok_and(|said| {
+            let mut all = said.lines().filter_map(|line| line.split_once(' '));
+            let fetches = |how: &str| how.starts_with("clone:") || how == TAKEN;
+            let stands = all.clone().next().map(|(commit, _)| commit);
+            stands == all.find(|(_, how)| fetches(how)).map(|(commit, _)| commit)
         })
 }
 
 /// Takes what a repository says now into a clone of it, whatever is in that.
 pub fn refresh(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    refreshed(By::User, clone, url, to)
+}
+
+fn refreshed(by: By<'_>, clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
     let to = to.unwrap_or("HEAD");
-    git(&at(clone, &["fetch", "--depth", "1", "--", url, to]))?;
-    git(&at(clone, &["reset", "--hard", "FETCH_HEAD"])).map(|_| ())
+    let fetches = ["fetch", "--depth", "1", "--", url, to];
+    said(by, PATIENCE, &at(clone, &fetches))?;
+    said(by, PATIENCE, &at(clone, &["reset", "--hard", "FETCH_HEAD"])).map(|_| ())
 }
 
 /// Clones a repository to a path, whole or not at all.
 pub fn clone(url: &str, to: &Path, of: Option<&str>) -> Result<(), String> {
+    cloned(By::User, url, to, of)
+}
+
+/// Has the clone of a repository of skills that a flow names at a path, taken on to what it says
+/// now where it can be reached.
+pub fn skills(url: &str, to: &Path) -> Result<(), String> {
+    if is_clone(to) {
+        // One here already is what a flow works by where the repository cannot be reached.
+        let _ = refreshed(By::Flow(url), to, "origin", None);
+        return Ok(());
+    }
+    cloned(By::Flow(url), url, to, None)
+}
+
+fn cloned(by: By<'_>, url: &str, to: &Path, of: Option<&str>) -> Result<(), String> {
     let holding = Holding::beside(to, PATIENCE * 2)?;
     let made = holding.0.join("clone");
     // A branch or a tag is said by its short name alone: another is fetched once cloned.
     let direct = of.filter(|of| of.starts_with("refs/") || is_commit(of));
-    let mut said = vec!["clone", "--depth", "1"];
+    let mut asked = vec!["clone", "--depth", "1"];
     if let Some(of) = of.filter(|_| direct.is_none()) {
-        said.extend(["--branch", of]);
+        asked.extend(["--branch", of]);
     }
-    said.extend(["--", url]);
-    let mut said = words(&said);
-    said.push(made.as_os_str());
-    git(&said)?;
+    asked.extend(["--", url]);
+    let mut asked = words(&asked);
+    asked.push(made.as_os_str());
+    said(by, PATIENCE, &asked)?;
     if direct.is_some() {
-        refresh(&made, url, direct)?;
+        refreshed(by, &made, url, direct)?;
     }
     if !standing(to).is_empty() {
         return Ok(());
@@ -344,6 +462,51 @@ pub mod tests {
         assert_eq!(standing(root.path()), "");
     }
 
+    /// REQ-DAEMON-045: a clone is somebody's once they wrote into it or committed there, and not for
+    /// what they took back, nor for what gpg says of what was fetched.
+    #[test]
+    fn a_clone_is_untouched_while_it_stands_as_it_was_fetched() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        theirs.write("a", "1");
+        theirs.commit();
+        // Signed, as what is merged on GitHub is.
+        let said = theirs.git(&["cat-file", "commit", "HEAD"]);
+        let (head, why) = said.split_once("\n\n").unwrap();
+        let signed = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----";
+        let whole = theirs.0.join("signed");
+        fs::write(&whole, format!("{head}\n{signed}\n\n{why}\n")).unwrap();
+        let signed = theirs.git(&["hash-object", "-t", "commit", "-w", "signed"]);
+        fs::remove_file(&whole).unwrap();
+        theirs.git(&["reset", "--quiet", "--hard", &signed]);
+
+        let to = root.path().join("clone");
+        clone(&theirs.url(), &to, None).unwrap();
+        let mine = Repository(to.clone());
+        let gpg = root.path().join("gpg");
+        fs::write(&gpg, "#!/bin/sh\necho 'gpg: whose is it?' >&2\nexit 2\n").unwrap();
+        let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        fs::set_permissions(&gpg, runs).unwrap();
+        mine.git(&["config", "gpg.program", gpg.to_str().unwrap()]);
+        mine.git(&["config", "log.showSignature", "true"]);
+        assert!(mine.git(&["log", "-1"]).contains("whose is it?"));
+        assert!(is_untouched(&to), "as it was cloned");
+
+        for back in [&["reset", "--hard"][..], &["stash"]] {
+            mine.write("a", "mine");
+            assert!(!is_untouched(&to), "written into");
+            mine.git(back);
+            assert!(is_untouched(&to), "taken back by {back:?}");
+        }
+        mine.write("a", "mine");
+        mine.commit();
+        assert!(!is_untouched(&to), "committed");
+        mine.git(&["reset", "--hard"]);
+        assert!(!is_untouched(&to), "a commit that is there still");
+        refresh(&to, &theirs.url(), None).unwrap();
+        assert!(is_untouched(&to), "taken to what is fetched");
+    }
+
     #[test]
     fn what_cannot_be_cloned_leaves_nothing() {
         let root = tempfile::tempdir().unwrap();
@@ -474,7 +637,7 @@ pub mod tests {
         let root = tempfile::tempdir().unwrap();
         // It takes connections, and never says a word.
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("git://{}/x", silent.local_addr().unwrap());
+        let url = format!("https://{}/x", silent.local_addr().unwrap());
         let commit = "a".repeat(40);
         for (of, slow) in [(None, "ls-remote"), (Some(commit.as_str()), "clone")] {
             let given = (root.path(), url.as_str(), of);

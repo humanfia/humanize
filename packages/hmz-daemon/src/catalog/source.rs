@@ -319,6 +319,40 @@ pub fn name_of(at: &Path) -> String {
         .into_owned()
 }
 
+/// Refuses a repository of skills that is named by any scheme but those a flow may be fetched by.
+/// `<user>@<host>:<path>` is of ssh, and a path is one of this machine.
+pub fn protects_skills(url: &str) -> Result<(), String> {
+    let is_named = |one: char| one.is_ascii_alphanumeric() || "+-.".contains(one);
+    let (scheme, rest) = url.split_at(url.find(|one| !is_named(one)).unwrap_or(url.len()));
+    // What is before `::` is a program git hands the rest to, which may be of any scheme.
+    let refused = match rest {
+        _ if rest.starts_with("::") => format!("{scheme}::"),
+        _ if rest.starts_with("://") => match scheme.to_ascii_lowercase() {
+            scheme if ["https", "ssh", "file"].contains(&scheme.as_str()) => return Ok(()),
+            scheme => scheme,
+        },
+        _ => return Ok(()),
+    };
+    let url = shown(url);
+    Err(format!(
+        "{url}: {refused} is refused, as nothing protects it on the way: https, ssh or file"
+    ))
+}
+
+/// The host a repository is asked of, as git reads its URL, in small letters: "" for a path, and
+/// where another reading of the URL could come to another host.
+pub fn host_of(url: &str) -> String {
+    let split = Split::of(url);
+    let said = match url.split_once(':') {
+        _ if split.path.starts_with('/') && !split.netloc.is_empty() => split.netloc.as_str(),
+        // `<user>@<host>:<path>`: a path whose first `:` is after a `/` is one of this machine.
+        Some((said, _)) if !url.contains("://") && !said.contains('/') => said,
+        _ => "",
+    };
+    let host = said.split_once('@').map_or(said, |(_, host)| host);
+    host.split(':').next().unwrap_or("").to_ascii_lowercase()
+}
+
 /// A path as a `file://` URL writes it.
 fn escaped(at: &Path) -> String {
     const KEPT: &AsciiSet = &NON_ALPHANUMERIC

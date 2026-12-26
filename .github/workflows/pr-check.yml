@@ -111,6 +111,7 @@ jobs:
               - packages/hmz-cli/src/hmz/cli/**
               - packages/hmz-cli/tests/unit/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
+              - protocol/cli/schemas/**
             unit-hmz-coganchor:
               - *unit
               - packages/hmz-coganchor/src/hmz/**
@@ -135,6 +136,8 @@ jobs:
               - protocol/harnessdriver/openrpc.json
               - tests/support/harness_owner.py
               - tests/support/harness_talk.py
+              - tests/support/doubles_agents.py
+              - tests/support/harness_here.py
               - tests/support/harnessdrivers/**
               - tests/support/daemon/**
               - tests/support/coganchor/**
@@ -142,6 +145,7 @@ jobs:
               - *unit
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - packages/hmz-sdk-python/tests/unit/**
+              - protocol/daemon/openrpc.json
               - tests/support/core/doubles_trust.py
               - tests/support/core/memory.py
             unit-hmz-tui:
@@ -165,6 +169,7 @@ jobs:
               - Cargo.toml
               - Cargo.lock
               - protocol/coganchor/openrpc.json
+              - protocol/coganchor/schemas/**
               - tests/support/doubles_anchor.py
             pkg-hmz-drivers:
               - *shared
@@ -182,6 +187,8 @@ jobs:
               - tests/support/doubles_daemon.py
               - tests/support/harness_owner.py
               - tests/support/harness_talk.py
+              - tests/support/doubles_agents.py
+              - tests/support/harness_here.py
               - tests/support/harnessdrivers/**
               - tests/support/doubles_core.py
               - tests/support/records.py
@@ -231,8 +238,9 @@ jobs:
               - *blackbox
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
-              - tests/support/core/**
-              - tests/integration/*_core*.py
+              - packages/hmz*/tests/**
+              - tests/**
+              - protocol/*/behavior.md
               - protocol/cli/**
               - protocol/daemon/schemas/settings.schema.json
               - protocol/daemon/schemas/epic-record.schema.json
@@ -242,7 +250,6 @@ jobs:
               - protocol/sdk/**
               - protocol/envdriver/**
               - protocol/harnessdriver/**
-              - tests/integration/stubtest_allowlist_*.txt
               - packages/hmz-coganchor/src/**
               - packages/hmz-connector/src/**
               - packages/hmz-desktop/src-tauri/src/**
@@ -294,6 +301,7 @@ jobs:
             js-hmz-sdk-javascript:
               - packages/hmz-sdk-javascript/**
               - protocol/daemon/openrpc.json
+              - protocol/sdk-js/**
             rust-hmz-coganchor:
               - packages/hmz-coganchor/**
               - Cargo.toml

@@ -57,6 +57,70 @@ fn turns(repository: &Path, beside: &Path) -> PathBuf {
     mark
 }
 
+/// REQ-DAEMON-034: a rewind puts the commit, the index and the files back as the snapshot has them,
+/// and touches neither what git ignores nor `.hmz/`.
+#[tokio::test]
+async fn req_daemon_034_a_rewind_leaves_what_is_ignored_and_hmz_alone() {
+    let home = Home::new("");
+    let work = home.work();
+    repository(&work);
+    let says = |name: &str, said: &str| fs::write(work.join(name), said).unwrap();
+    let reads = |name: &str| fs::read_to_string(work.join(name)).ok();
+    let asks = |args: &[&str]| {
+        let said = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&work)
+            .output()
+            .unwrap();
+        assert!(said.status.success(), "{args:?}: {said:?}");
+        String::from_utf8(said.stdout).unwrap()
+    };
+    says(".gitignore", "*.log\n");
+    says("staged", "one\n");
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "two"]);
+    says("staged", "two\n");
+    git(&work, &["add", "staged"]);
+    says("staged", "three\n");
+    says("a", "changed\n");
+    says("loose", "loose\n");
+    let stands = || {
+        let index = asks(&["ls-files", "-s"]);
+        (
+            asks(&["rev-parse", "HEAD"]),
+            index,
+            asks(&["status", "--porcelain"]),
+        )
+    };
+    let env = home.envs.local(&work).await.unwrap();
+    let kept = env.snapshot(Some("kept")).await.unwrap();
+    let stood = stands();
+
+    fs::create_dir(work.join(".hmz")).unwrap();
+    says(".hmz/flow", "a flow\n");
+    says("a.log", "a log\n");
+    says("a", "worse\n");
+    says("new", "new\n");
+    fs::remove_file(work.join("loose")).unwrap();
+    git(&work, &["add", "a", "new", "staged"]);
+    git(&work, &["commit", "-qm", "three"]);
+    env.rewind(&kept).await.unwrap();
+    env.close().await;
+
+    assert_eq!(reads(".hmz/flow").as_deref(), Some("a flow\n"));
+    assert_eq!(reads("a.log").as_deref(), Some("a log\n"));
+    fs::remove_dir_all(work.join(".hmz")).unwrap();
+    assert_eq!(stands(), stood);
+    for (name, said) in [
+        ("a", "changed\n"),
+        ("staged", "three\n"),
+        ("loose", "loose\n"),
+    ] {
+        assert_eq!(reads(name).as_deref(), Some(said), "{name}");
+    }
+    assert_eq!(reads("new"), None);
+}
+
 #[tokio::test]
 async fn no_program_a_repository_names_is_run() {
     let home = Home::new("");

@@ -977,6 +977,8 @@ class Worker:
             "HOME": str(home),
             "PATH": "/usr/bin:/bin",
             "LANG": "C.UTF-8",
+            # As it was for the daemon, which starts this elsewhere.
+            "PWD": "/",
         }
         with self._printed.open("wb") as printed, self._raw.open("wb") as raw:
             self.process = subprocess.Popen(

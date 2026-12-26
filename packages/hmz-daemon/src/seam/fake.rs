@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
-use hmz_wire::flow::Moment;
+use hmz_wire::flow::{Hook, Moment};
 use hmz_wire::harness::{self, Kept, NativeCommand};
 use serde_json::{Map, Value};
 use tokio::sync::Notify;
@@ -68,11 +68,15 @@ struct Script {
     /// Every turn asked for, with the session it was asked of.
     asked: Mutex<Vec<(String, TurnRequest)>>,
     opened: Mutex<Vec<String>>,
+    /// Where each later turn was to work.
+    relocated: Mutex<Vec<Placement>>,
     closed: Mutex<Vec<String>>,
     /// Every turn at an effort of its own it was asked about.
     rungs: Mutex<Vec<Rung>>,
     /// Whether its sessions can be kept by nobody.
     unkept: AtomicBool,
+    /// Whether its sessions fire their `session_end` as they close.
+    tells: AtomicBool,
     over: AtomicBool,
     /// The commands of the harness's own that each session lists.
     natives: Mutex<Vec<NativeCommand>>,
@@ -129,6 +133,11 @@ impl FakeAgent {
         self.script.unkept.store(true, Ordering::SeqCst);
     }
 
+    /// Has its sessions fire their `session_end` as they close, and wait for its answer.
+    pub fn tells_its_end(&self) {
+        self.script.tells.store(true, Ordering::SeqCst);
+    }
+
     pub fn is_closed(&self) -> bool {
         self.script.over.load(Ordering::SeqCst)
     }
@@ -143,6 +152,10 @@ impl FakeAgent {
     }
 
     /// Every turn as it was asked for.
+    pub fn relocated(&self) -> Vec<Placement> {
+        lock(&self.script.relocated).clone()
+    }
+
     pub fn requests(&self) -> Vec<TurnRequest> {
         lock(&self.script.asked)
             .iter()
@@ -380,6 +393,10 @@ impl AgentSession for FakeSession {
         Ok(())
     }
 
+    async fn interject(&self, text: &str) -> Result<(), Failure> {
+        self.steer(text, true).await
+    }
+
     async fn keep(&self, sessions: &Path) -> Result<Kept, Failure> {
         if self.script.unkept.load(Ordering::SeqCst) {
             return Err(Failure::new("UnsupportedOperation", "it keeps none"));
@@ -391,7 +408,8 @@ impl AgentSession for FakeSession {
         })
     }
 
-    async fn relocate(&self, _placement: Placement) -> Result<bool, Failure> {
+    async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {
+        lock(&self.script.relocated).push(placement);
         Ok(false)
     }
 
@@ -403,6 +421,10 @@ impl AgentSession for FakeSession {
         ("model".to_owned(), String::new())
     }
 
+    fn set_to(&self) -> String {
+        self.runs_at().0
+    }
+
     fn forks(&self) -> bool {
         self.capabilities.contains("fork")
     }
@@ -410,6 +432,11 @@ impl AgentSession for FakeSession {
     fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
         let able: Vec<&str> = self.capabilities.iter().map(String::as_str).collect();
         FakeAgent::serving(name, &able, Vec::new())
+    }
+
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let why = "what holds this session cannot be said";
+        Err(Failure::new("UnsupportedOperation", why))
     }
 
     fn interrupt(&self) {
@@ -425,6 +452,11 @@ impl AgentSession for FakeSession {
             lock(&self.script.closed).push(self.ident.clone());
             if let Some(me) = self.me.upgrade() {
                 let me: Arc<dyn AgentSession> = me;
+                if self.script.tells.load(Ordering::SeqCst)
+                    && let Some(hook) = self.opening.hooks.get(Hook::SessionEnd)
+                {
+                    let _ = hook.fire(me.clone(), Moment::SessionEnd {}).await;
+                }
                 self.opening.watch.closed(&me);
             }
         }
@@ -625,6 +657,8 @@ pub struct FakeClock {
     began: (Instant, SystemTime),
     passed: Mutex<Duration>,
     moved: Notify,
+    /// How long each who waits on it is to wait.
+    waited: Mutex<Vec<Duration>>,
     /// Whether a wait is over at once, the clock moving on by it.
     pub skips: bool,
 }
@@ -635,6 +669,7 @@ impl FakeClock {
             began: (Instant::now(), SystemTime::UNIX_EPOCH),
             passed: Mutex::default(),
             moved: Notify::new(),
+            waited: Mutex::default(),
             skips,
         })
     }
@@ -648,6 +683,11 @@ impl FakeClock {
     /// How long it has moved since it was made.
     pub fn passed(&self) -> Duration {
         *lock(&self.passed)
+    }
+
+    /// Whether somebody waits on it for just so long.
+    pub fn is_waited(&self, lasting: Duration) -> bool {
+        lock(&self.waited).contains(&lasting)
     }
 }
 
@@ -665,6 +705,7 @@ impl Clock for FakeClock {
             return tokio::task::yield_now().await;
         }
         let until = self.passed() + lasting;
+        let _waits = Waits::on(self, lasting);
         loop {
             let moved = self.moved.notified();
             if self.passed() >= until {
@@ -672,6 +713,24 @@ impl Clock for FakeClock {
             }
             moved.await;
         }
+    }
+}
+
+/// One who waits on a clock.
+struct Waits<'a>(&'a FakeClock, Duration);
+
+impl<'a> Waits<'a> {
+    fn on(clock: &'a FakeClock, lasting: Duration) -> Self {
+        lock(&clock.waited).push(lasting);
+        Self(clock, lasting)
+    }
+}
+
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        let mut waited = lock(&self.0.waited);
+        let at = waited.iter().position(|one| *one == self.1);
+        waited.swap_remove(at.expect("it waits"));
     }
 }
 

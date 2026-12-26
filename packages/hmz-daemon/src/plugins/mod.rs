@@ -16,11 +16,11 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use driven::Unusable;
+pub use driven::{Unusable, Wanted};
 pub use process::Process;
 pub use programs::{WORKS, started};
 pub use python::{NAMED, Python, find as python};
-pub use shipped::lacks;
+pub use shipped::{lacks, missing_envs};
 
 use crate::catalog::manifest::{self, Manifest, ORDERLESS};
 use crate::catalog::scan::children;

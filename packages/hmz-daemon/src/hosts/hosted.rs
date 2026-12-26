@@ -202,9 +202,7 @@ impl Hosted {
         if !self.slot.is_empty() {
             stop.push_str(&format!(" --slot {}", quoted(&self.slot)));
         }
-        let machine = nix::unistd::gethostname().unwrap_or_default();
-        let machine = machine.to_string_lossy();
-        let machine = machine.split('.').next().unwrap_or("");
+        let machine = crate::places::machine_name();
         Err(RpcError::conflict(format!(
             "The host (pid {}) runs an earlier release of hmz, so once its runs end, run \
              `{stop}` on the daemon's machine ({machine}) and retry.",

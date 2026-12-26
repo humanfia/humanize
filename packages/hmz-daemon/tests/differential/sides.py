@@ -208,6 +208,8 @@ class Side:
             (self.root / one).mkdir(parents=True)
         self.runtime.mkdir(mode=0o700)
         self.settings("")
+        # What a case put there itself, which is told by its text only once a daemon changed it.
+        self.laid: dict[Path, bytes] = {}
         # Humanize's own flowverse, which a daemon fetches as it starts, is nowhere.
         self.gits = self.config / "git/config"
         self.gits.parent.mkdir()
@@ -311,6 +313,12 @@ class Side:
                 raise AssertionError((self.root / "daemon.out").read_text())
             time.sleep(0.02)
 
+    def swaps(self) -> Session:
+        """Puts the other daemon in place of the one there, in this very home, and starts it."""
+        self.stop()
+        self.side = "rust" if self.side == "python" else "python"
+        return self.start()
+
     def stop(self) -> None:
         """Ends the daemon as a service manager does, leaving its runners."""
         for one in self._sessions:
@@ -395,6 +403,8 @@ class Side:
     def _read(self, at: Path) -> object:
         if at.is_symlink():
             return {"link": str(at.readlink())}
+        if at in self.laid and at.read_bytes() == self.laid[at]:
+            return {"mode": oct(at.stat().st_mode & 0o777), "text": "<as it was put>"}
         try:
             text = at.read_text()
         except UnicodeDecodeError:

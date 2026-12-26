@@ -21,6 +21,7 @@ use super::steps::Steps;
 use super::tree::Call;
 use super::worker::Worker;
 use super::workers::Workers;
+use crate::host::Board;
 use crate::lifecycle::logs;
 use crate::run::ending::ending;
 use crate::seam::Failure;
@@ -173,7 +174,15 @@ impl Flowing {
             let agents = epic.loaded.agents.iter().flat_map(|one| &one.1);
             join_all(agents.map(|one| one.close())).await;
             let brought = std::mem::take(&mut *lock(&epic.brought));
-            join_all(brought.iter().rev().map(|one| one.close())).await;
+            let brought = join_all(brought.iter().rev().map(|one| one.close()));
+            // One that ended as it was brought up may be closing what fell short still: what
+            // had begun has waited for all that already.
+            let fell_short = async {
+                if epic.root.get().is_none() {
+                    epic.are_reaped(|| true).await;
+                }
+            };
+            tokio::join!(brought, fell_short);
         };
         self.waits(closes, "closing what a run was given").await;
     }
@@ -421,6 +430,10 @@ impl Running for Flowing {
             .iter()
             .filter_map(|one| live(one))
             .collect()
+    }
+
+    fn board(&self) -> Option<Arc<Board>> {
+        None
     }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
