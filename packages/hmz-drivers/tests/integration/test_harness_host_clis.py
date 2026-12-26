@@ -102,26 +102,63 @@ def test_the_work_of_a_first_turn_cut_down_is_gone_on_with(
     assert one["session"] != two["session"]
 
 
+def _dies(tmp_path: Path, once: Path) -> str:
+    """What kills Claude Code once it has answered in part, and the next time says `again`."""
+    answered = {
+        "type": "assistant",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "half"}]},
+    }
+    logs = f"{tmp_path}/claude/projects/*/*.jsonl"
+    return (
+        f"test -e {once} && exec echo again; touch {once};"
+        f"echo '{json.dumps(answered)}' >> $(ls -t {logs} | head -n 1);"
+        " kill -9 $PPID"
+    )
+
+
 def test_a_new_turn_says_its_prompt_whatever_the_one_before_it_said(
     owner: Owner, work: Path, tmp_path: Path
 ) -> None:
     """REQ-HRNDRV-011."""
     talk = Talk(owner, work, agent=claude())
-    answered = {
-        "type": "assistant",
-        "message": {"role": "assistant", "content": [{"type": "text", "text": "half"}]},
-    }
-    logs, once = f"{tmp_path}/claude/projects/*/*.jsonl", tmp_path / "once"
-    dies = (
-        f"test -e {once} && exec echo again; touch {once};"
-        f"echo '{json.dumps(answered)}' >> $(ls -t {logs} | head -n 1);"
-        " kill -9 $PPID"
-    )
+    dies = _dies(tmp_path, tmp_path / "once")
     prompt = f"run: {json.dumps([['/bin/sh', '-c', dies]])}"
     assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
     assert json.loads(talk.turn(prompt=prompt)["text"]) == [[0, "again\n", ""]]
     first, again = doubles_core.started(tmp_path)
     assert again["session"] == first["session"]
+
+
+@pytest.mark.parametrize("fails", ["before it is asked", "as it is asked"])
+def test_a_new_turn_not_said_yet_is_said_as_it_is_tried_again(
+    work: Path, tmp_path: Path, fails: str
+) -> None:
+    """REQ-HRNDRV-011, REQ-HRNDRV-010."""
+    once, gone = tmp_path / "once", tmp_path / "gone"
+    before = (
+        "import pathlib\n"
+        "from hmz.drivers.harnessdriving import turn\n"
+        "from hmz.drivers.harnessdriving.faults import told\n"
+        "crossed = turn.crossed\n"
+        "def reads(*asked):\n"
+        f"    if pathlib.Path({str(gone)!r}).exists():\n"
+        "        raise told('HarnessDropped', 'the machine is away')\n"
+        "    crossed(*asked)\n"
+        "turn.crossed = reads\n"
+    )
+    prompt = f"run: {json.dumps([['/bin/sh', '-c', _dies(tmp_path, once)]])}"
+    with Owner(BUILTIN / "claude", before=before) as owner:
+        talk = Talk(owner, work, agent=claude())
+        assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
+        if fails == "before it is asked":
+            gone.touch()
+            assert talk.start(prompt=prompt).refused().kind == "HarnessDropped"
+            gone.unlink()
+        else:
+            asked = talk.start(prompt=prompt, effort="no-such")
+            assert asked.refused().kind == "HarnessMissing"
+        said = talk.turn(prompt=prompt, onward=True)["text"]
+        assert json.loads(said) == [[0, "again\n", ""]]
 
 
 def test_a_session_moved_to_other_variables_is_fenced_for_them(

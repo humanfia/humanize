@@ -181,10 +181,21 @@ INSTALLS = "pathlib.Path(sys.argv[sys.argv.index('--target') + 1]).mkdir(parents
 def test_an_install_runs_for_as_long_as_anything_waits_for_it(work: Path) -> None:
     """REQ-HRNDRV-014."""
     package = changed(work, "PROFILE = Profile(", "PROFILE = Profile(", NEEDS)
-    starts = installer(work, "time.sleep(600)")
-    with Owner(package) as owner:
+    starts, joined = installer(work, "time.sleep(600)"), work.parent / "joined"
+    # Each call says that it waits, which it does as one of those the install runs for.
+    before = (
+        "from hmz.drivers.harnessdriving import served\n"
+        "waited = served.waited\n"
+        "def waits(*asked):\n"
+        f"    with open({str(joined)!r}, 'a') as at:\n"
+        "        at.write('.')\n"
+        "    return waited(*asked)\n"
+        "served.waited = waits\n"
+    )
+    with Owner(package, before=before) as owner:
         prepares = owner.start("driver.prepare")
         opens = owner.start("session.open", **opening(work))
+        owner.waits(lambda: joined.exists() and joined.read_text() == "..")
         owner.waits(starts.exists)
         owner.waits(starts.read_text)
         (pid,) = map(int, starts.read_text().split())
@@ -199,6 +210,22 @@ def test_an_install_runs_for_as_long_as_anything_waits_for_it(work: Path) -> Non
         assert owner.call("driver.prepare") == {}
         assert owner.call("driver.info")["profile"]["name"] == "scripted"
         assert len(starts.read_text().split()) == 2
+
+
+def test_a_driver_that_is_loaded_needs_nothing_installed_again(work: Path) -> None:
+    """REQ-HRNDRV-008."""
+    package = changed(work, "PROFILE = Profile(", "PROFILE = Profile(", NEEDS)
+    starts = installer(work, INSTALLS)
+    with Owner(package) as owner:
+        assert owner.call("driver.info")["profile"]["name"] == "scripted"
+        (site,) = (work.parent).rglob("site")
+        shutil.rmtree(site)
+        installer(work, "sys.exit('there is no toy-needs')")
+        assert owner.call("driver.prepare") == {}
+        assert owner.call("driver.info")["profile"]["name"] == "scripted"
+        assert owner.call("agent.check", **CHECKING)["counting"] == "exact"
+        assert Talk(owner, work).turn(prompt="hi")["text"] == "did: hi"
+        assert len(starts.read_text().split()) == 1
 
 
 def test_an_install_that_fails_says_why(work: Path) -> None:

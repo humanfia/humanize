@@ -66,6 +66,8 @@ class Turn:
           Fault: How it failed; Cancelled, where the owner gave it up.
         """
         channel = self._session.turns(self.id)
+        if not asked.onward:
+            self._session.unasked = True
         # Before the CLI is stopped: a tool that waits on the owner is refused at once.
         taken_back = [
             self._cancelled.then(channel.gives_up),
@@ -162,12 +164,14 @@ class Turn:
             if self._cancelled:
                 raise Fault.cancelled()
             self._running = self._sent = True
+            onward = asked.onward and not session.unasked
+            session.unasked = False
         try:
             for event in conversation.attempt(
                 asked.prompt,
                 schema=_schema(asked.output_schema),
                 native=asked.native and not asked.goal,
-                onward=asked.onward,
+                onward=onward,
                 effort=AUTO if asked.effort == "" else asked.effort,
                 goal=asked.goal,
             ):

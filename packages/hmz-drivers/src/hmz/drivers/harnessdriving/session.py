@@ -50,6 +50,8 @@ class Session:
       hung: The hooks that decide how the CLI is started, as they are hung.
       placement: Where it works.
       steering: Held while a word is put into the CLI, and for a turn to begin.
+      unasked: Whether a new turn was taken that no attempt has got as far as the engine with:
+        one that goes on with it is its first there.
     """
 
     engine: AgentBase
@@ -95,6 +97,7 @@ class Session:
         self._epic = Record(peer, id_, Path(asked.sessions) if asked.sessions else None)
         self._moments = Moments(self)
         self.steering = threading.Lock()
+        self.unasked = False
         #: Set once the attempt that opened last is over.
         self._attempted = threading.Event()
         self._attempted.set()
