@@ -13,8 +13,6 @@ from .chat import AGENT, standin
 if TYPE_CHECKING:
     from sides import Session, Side
 
-UNWRITTEN = "flows found, described and run"
-
 #: A flow of each way an epic ends, and one that is picked up.
 WORKS = '''
 import asyncio
@@ -197,7 +195,12 @@ def of_a_chat(on: Side) -> None:
     client.call("epic.start", sub=sub, flow_env="://invalid")
 
 
-@case(due="the values a flow's params refuse, which its worker leaves out")
+@case(
+    differs={
+        r"/calls/8/error/message": "REQ-FLOW-027: params refused are told by path and "
+        "message, without the values, which may be secrets"
+    }
+)
 def refused(on: Side) -> None:
     client = on.start()
     where, one = str(on.project), flows(on)
@@ -278,7 +281,7 @@ def remembered(on: Side) -> None:
     rests(client, sub)
 
 
-@case(due="the mode of `resume.jsonl`")
+@case()
 def picked_up(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()
@@ -318,7 +321,7 @@ def unimportable(on: Side) -> None:
     client.call("runs.list", workspace=where)
 
 
-@case(due=UNWRITTEN)
+@case()
 def stopped_once_named(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()
