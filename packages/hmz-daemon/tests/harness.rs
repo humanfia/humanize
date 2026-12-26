@@ -527,7 +527,7 @@ fn dies_once(env: &IsolatedEnv) {
 /// still asked for, in a new process.
 #[test]
 fn req_hrndrv_027_a_driver_that_died_installing_is_asked_again() {
-    let (env, _daemon, mut client) = uninstallable();
+    let (env, _daemon, mut client) = uninstallable("needs");
     dies_once(&env);
     let given = json!({"workspace": env.workspace, "agent": "needs/m", "task": "echo a"});
     let said = client.call("chat.start", given);
@@ -540,7 +540,7 @@ fn req_hrndrv_027_a_driver_that_died_installing_is_asked_again() {
 /// what it depends on is still tried there, in a new process.
 #[test]
 fn req_daemon_043_a_turn_is_tried_where_a_driver_died_installing() {
-    let (env, daemon, client) = uninstallable();
+    let (env, daemon, client) = uninstallable("needs");
     let behind =
         "[chat]\ntitles = false\n[nous.\"double/m:high\"]\nthen = [\"needs/m\", \"double/n\"]\n";
     std::fs::write(env.settings_toml(), behind).unwrap();

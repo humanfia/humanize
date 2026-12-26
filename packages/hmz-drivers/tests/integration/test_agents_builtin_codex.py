@@ -1761,21 +1761,6 @@ def test_stopping_the_agent_takes_its_server_down(
     assert _servers(spawner)[0].returncode is not None
 
 
-def _met(proc: Process, thread: str, turn: str) -> None:
-    """Takes a turn that meets the goal it is of."""
-    proc.say(
-        _item("completed", thread, turn, **_message("met it")),
-        {
-            "method": "thread/goal/updated",
-            "params": {"threadId": thread, "goal": {"status": "complete"}},
-        },
-        {
-            "method": "thread/status/changed",
-            "params": {"threadId": thread, "status": {"type": "idle"}},
-        },
-    )
-
-
 @pytest.mark.parametrize(
     ("override", "configured"), [(False, None), (True, "low"), (True, None)]
 )
