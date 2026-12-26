@@ -121,6 +121,7 @@ impl Flowing {
             backup: launch.backup.clone(),
             ai: false,
             resumes: launch.resume.clone(),
+            cap: launch.admitted.cap.clone(),
         }
     }
 

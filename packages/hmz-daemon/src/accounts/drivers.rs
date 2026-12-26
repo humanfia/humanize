@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime};
 
@@ -63,7 +64,8 @@ type Stamp = (std::path::PathBuf, Option<u64>, Option<SystemTime>);
 #[derive(Default)]
 struct Held {
     said: Option<(Stamp, Instant, Result<Arc<DriverInfo>, Failure>)>,
-    installed: Option<(Instant, bool)>,
+    /// What it needs beside its program, by the workspace it was asked of.
+    installs: HashMap<String, (Instant, InstallCheckResult)>,
 }
 
 /// The processes questions are asked of now.
@@ -194,7 +196,7 @@ impl Drivers {
         // The process that runs is of the package as it was.
         if held.said.as_ref().is_some_and(|(was, ..)| *was != stamp) {
             self.renews(&mut lock(&self.processes));
-            held.installed = None;
+            held.installs.clear();
         }
         let params = Nothing {};
         let said = self.ask::<DriverInfo>(plugin, method::DRIVER_INFO, &params, ANSWERING);
@@ -227,37 +229,53 @@ impl Drivers {
         stream::iter(all).buffered(AT_ONCE).collect().await
     }
 
+    /// Whether the program of a harness is on this machine, or it starts none.
+    pub fn is_here(&self, one: &Told) -> bool {
+        match (&one.harness.source, &one.info) {
+            (Source::Added(command), _) => command.first().is_some_and(|one| here(one)),
+            (Source::Driver(_), None) => false,
+            (Source::Driver(_), Some(info)) => {
+                info.install.as_ref().is_some_and(|one| one.programless) || here(one.id())
+            }
+        }
+    }
+
     /// Whether the program of a harness is on this machine, and all its driver needs with it.
     pub async fn installed(&self, one: &Told) -> bool {
-        let Some(info) = &one.info else { return false };
-        let command = match &one.harness.source {
-            Source::Added(command) => return command.first().is_some_and(|one| here(one)),
-            Source::Driver(_) => one.id(),
-        };
-        let Some(install) = &info.install else {
-            return here(command);
-        };
-        if !install.programless && !here(command) {
-            return false;
-        }
+        self.is_here(one)
+            && self
+                .install(one, Path::new("/"))
+                .await
+                .is_none_or(|one| one.installed)
+    }
+
+    /// What the driver of a harness says there is of what it needs beside its program, and
+    /// whether it may be chosen in a workspace by nobody. None for one that needs nothing more;
+    /// one that cannot say has nothing.
+    pub async fn install(&self, one: &Told, workspace: &Path) -> Option<InstallCheckResult> {
         let Source::Driver(plugin) = &one.harness.source else {
-            return true;
+            return None;
         };
+        one.info.as_ref()?.install.as_ref()?;
+        let workspace = workspace.to_string_lossy().into_owned();
         let slot = self.slot(one.id());
         let mut held = slot.lock().await;
-        if let Some((at, said)) = held.installed
-            && at.elapsed() < INSTALLED
-        {
-            return said;
+        held.installs.retain(|_, (at, _)| at.elapsed() < INSTALLED);
+        if let Some((_, said)) = held.installs.get(&workspace) {
+            return Some(said.clone());
         }
         let params = InstallCheckParams {
-            workspace: "/".to_owned(),
+            workspace: workspace.clone(),
         };
-        let said =
-            self.ask::<InstallCheckResult>(plugin, method::INSTALL_CHECK, &params, ANSWERING);
-        let said = said.await.is_ok_and(|one| one.installed);
-        held.installed = Some((Instant::now(), said));
-        said
+        let said = self.ask(plugin, method::INSTALL_CHECK, &params, ANSWERING);
+        let said = said.await.unwrap_or_else(|_| InstallCheckResult {
+            installed: false,
+            missing: String::new(),
+            ready: false,
+        });
+        held.installs
+            .insert(workspace, (Instant::now(), said.clone()));
+        Some(said)
     }
 
     /// Whether a turn runs under an account, as the driver says: false where it cannot say.

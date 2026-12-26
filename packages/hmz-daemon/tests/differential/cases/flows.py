@@ -177,11 +177,15 @@ def parsed(on: Side) -> None:
     client.call("flows.parse", workspace=str(on.root / "gone"), agents=["claude"])
 
 
-@case(drives=True, due="a worker to load a flow, and the checks of a start")
-def loaded(on: Side) -> None:
+def loadable(on: Side) -> None:
     writes(
         package(on.project / ".hmz/flows/one", "one", main="") / "__init__.py", LOADED
     )
+
+
+@case(drives=True)
+def loaded(on: Side) -> None:
+    loadable(on)
     client = on.start()
     there = {"workspace": str(on.project)}
     package(on.project / ".hmz/flows/hollow", "hollow", main="")
@@ -190,20 +194,35 @@ def loaded(on: Side) -> None:
     client.call("flows.params", **there, flow="@local/one", params={"rounds": 2})
     client.call("flows.params", **there, flow="@local/one", params={"rounds": 0})
     client.call("flows.setup", **there, flow="@local/one")
+
+
+@case(
+    drives=True, due="the accounts, the nous book and the price list a start is held to"
+)
+def checked(on: Side) -> None:
+    loadable(on)
+    client = on.start()
+    there = {"workspace": str(on.project)}
     client.call("flows.check", **there, flow="@local/one", task="t")
     client.call(
         "flows.check", **there, flow="@local/one", task="t", agents=["x=claude"]
     )
 
 
-@case(due="what is known of the CLIs and accounts there are")
+@case(
+    drives=True,
+    differs={
+        r"/calls/\d+/result/adding/(dsh|kimi|litellm)": "nothing of it is missing "
+        "(`missing` of install.check), where Python says so whether or not it is"
+    },
+)
 def backends(on: Side) -> None:
     client = on.start()
     client.call("flows.backends")
     client.call("flows.backends", workspace=str(on.project))
 
 
-@case(due="what a flowverse lists that is not installed")
+@case()
 def not_installed(on: Side) -> None:
     """A flow a flowverse offers and nobody installed, or that is named without its place."""
     own = shelved(on)

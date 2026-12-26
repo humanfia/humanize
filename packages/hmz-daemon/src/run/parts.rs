@@ -15,12 +15,13 @@ use super::admission::{Books, Check, Checks, Grounds, Listings};
 use super::drivers::Installed;
 use super::epic::Epics;
 use crate::api::{DaemonApp, Part};
+use crate::flow_names::finding::Finding;
 use crate::harness::{Asking, Harnesses};
 use crate::places::Places;
 use crate::plugins::{Kind, discover_plugins};
 use crate::rpc::RpcError;
 use crate::seam::Failure;
-use crate::seam::flow::{Declares, Engine, Flows, Found, Launch};
+use crate::seam::flow::{Declares, Engine, Found, Launch};
 use crate::seam::reach::{Accounts, Nous, Prices};
 use crate::seam::run::{Outworlder, Running};
 use crate::session::lock;
@@ -31,7 +32,7 @@ pub fn grounds(places: &Places, workspace: &Path, harnesses: &Arc<Harnesses>) ->
     let accounts: Arc<dyn Accounts> = Arc::new(Unwritten);
     Grounds {
         places: places.clone(),
-        flows: Arc::new(Unwritten),
+        flows: Arc::new(Finding::new(places)),
         declares: Arc::new(Unwritten),
         drivers: Arc::new(Installed {
             places: places.clone(),
@@ -150,16 +151,6 @@ struct Unwritten;
 
 fn unwritten() -> Failure {
     RpcError::unfinished("epic.start").into()
-}
-
-#[async_trait]
-impl Flows for Unwritten {
-    async fn find(&self, _: &Path, _: &str, _: Option<&Path>) -> Result<Found, Failure> {
-        Err(unwritten())
-    }
-    async fn offered(&self, _: &Path) -> Vec<(String, String)> {
-        Vec::new()
-    }
 }
 
 #[async_trait]

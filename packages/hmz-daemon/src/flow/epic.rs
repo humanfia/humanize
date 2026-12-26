@@ -472,7 +472,7 @@ impl Agent {
 /// The epic's own call, above the flow's first, which its budget is of.
 pub fn above(epic: &Epic) -> Arc<Call> {
     let since = epic.parts.clock.now();
-    let own = epic.launch.budget;
+    let own = epic.launch.may_spend();
     Arc::new(Call {
         number: 0,
         parent: None,
