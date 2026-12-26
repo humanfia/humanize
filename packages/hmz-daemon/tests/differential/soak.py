@@ -34,7 +34,6 @@ import shutil
 import signal
 import socket
 import statistics
-import struct
 import sys
 import threading
 import time
@@ -318,11 +317,19 @@ def looks(on: Side, client: Session, n: int) -> None:
     client.call("files.write", handle=made, offset=0, data="YWJjZA==")
 
 
-def cut(session: Session) -> None:
-    """Cuts a session off as a machine that is gone does, whatever is on its way still."""
-    raw = session._socket  # noqa: SLF001 -- no session cuts itself off
-    raw.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+def leaves(session: Session) -> None:
+    """Closes a session now, and not once nothing reads it any longer."""
+    session._lines.close()  # noqa: SLF001 -- what holds its socket open
     session.close()
+
+
+def cut(session: Session) -> None:
+    """Cuts a session off as one that is killed is, with what it was told unread."""
+    session.says(
+        {"jsonrpc": "2.0", "id": "last", "method": "rpc.discover", "params": {}}
+    )
+    time.sleep(0.01)
+    leaves(session)
 
 
 def clients(on: Side, client: Session, n: int) -> None:
@@ -333,7 +340,7 @@ def clients(on: Side, client: Session, n: int) -> None:
         one = on.session("comes and goes")
         epic.attached(one, where, slot=f"exec:{n:04x}d")
         one.call("notices.subscribe")
-        one.close()
+        leaves(one)
     for _ in range(6):
         one = on.session("asks and is gone")
         for number, method in enumerate(("chat.list", "flows.list", "runs.list")):
@@ -349,11 +356,11 @@ def clients(on: Side, client: Session, n: int) -> None:
         cut(one)
         one = on.session("half a line")
         one._socket.sendall(b'{"jsonrpc": "2.0", "id": 1, "met')  # noqa: SLF001
-        cut(one)
-        on.session("no hello", hello=False).close()
+        leaves(one)
+        leaves(on.session("no hello", hello=False))
         made = Session(on.runtime / "hmz/ingress.sock", "untrusted", [])
         made.says("no preamble")
-        made.close()
+        leaves(made)
 
 
 #: Each row by somebody of its own, all at once, as the pages and terminals of one user are.
@@ -573,7 +580,7 @@ class Page:
         with contextlib.suppress(OSError):
             self._on._socket.shutdown(socket.SHUT_RDWR)  # noqa: SLF001
         self._reads.join()
-        self._on.close()
+        leaves(self._on)
 
 
 def lays(on: Side) -> None:
@@ -665,7 +672,7 @@ def soak(on: Side, asked: argparse.Namespace) -> int:
                     failed[name] += 1
                     why = traceback.format_exc()[-1500:]
                     print(f"round {n}: {name} failed:\n{why}", flush=True)
-                one.close()
+                leaves(one)
                 took[name] = round(time.monotonic() - since, 1)
 
         for _ in pool.map(goes, AT_ONCE):
@@ -735,6 +742,8 @@ def main() -> int:
         parser.error("give --minutes or --rounds")
     asked.rounds = asked.rounds or sys.maxsize
     os.umask(UMASK)
+    # Ended from outside, it still ends what it started.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     # A machine that does nothing else but this may still be a slow one.
     sides.PATIENCE = 60.0
     with Side(asked.side) as on:
