@@ -192,9 +192,9 @@ Clones and scratch directories stay until the flow call that created them and al
 
 A [resumable flow](resumable.md) keeps its clones and scratch directories when the epic ends. A resumed run that asks for the same id gets the same directory, so destroy unneeded directories yourself.
 
-## Test without git
+## Test it
 
-Use `FakeEnvDriver` with `run_fake` to keep worktrees, clones, scratch directories, and snapshots in memory without a git repository. See [Test a flow](testing.md).
+Put what the flow does with the directories in a function that takes the environment, and call it with a stand-in whose `derive_worktree` returns another stand-in: [Fan out agents across git worktrees](../tutorials/parallel-worktrees.md#_4-test-it-without-an-agent) tests one that way, without git. What Humanize derives is real only in an epic: to test that, run the flow in a copy of the project you can throw away. See [Test a flow](testing.md).
 
 ## Good to know
 

@@ -70,7 +70,7 @@ class Attempt(NamedTuple):
 
 ## 2. Give each attempt a worktree and a turn
 
-Add the `best_of` flow and the `attempt` helper below the classes:
+Below the classes, add the `best_of` flow, and `kept_of`, which does the work with the roles the flow hands it:
 
 ```python
 @flow(agents=Agents, envs=Envs, params=Params)
@@ -78,7 +78,13 @@ async def best_of(
     task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
 ) -> int | None:
     """Several attempts at one task, each in its own worktree. The best is kept."""
-    coder, workspace = agents["coder"], envs["workspace"]
+    return await kept_of(task, agents["coder"], envs["workspace"], params)
+
+
+async def kept_of(
+    task: str, coder: Agent, workspace: Workspace, params: Params
+) -> int | None:
+    """Has every attempt made, keeps the best, and says which it was."""
     trees: list[Workspace] = []
 
     async def attempt(number: int) -> Attempt | None:
@@ -120,7 +126,7 @@ Each call to `attempt` runs six steps:
 
 ## 3. Run them at once, keep the best, clean up
 
-Finish `best_of` after `attempt`:
+Finish `kept_of` after `attempt`:
 
 ```python
     try:
@@ -147,50 +153,88 @@ Finish `best_of` after `attempt`:
 
 ## 4. Test it without an agent
 
-Save this test as `tests/test_best_of.py` to run the flow against an in-memory fake agent and project with `run_fake`:
+`kept_of` needs a few methods of its roles, so small classes with those methods can stand in for the agent, the project and its worktrees. Save this test as `tests/test_best_of.py`:
 
 ```python
 import asyncio
 
-from hmz.sdk import fakes
+from best_of import Params, kept_of
 
-CHANGED = {"1": 40, "2": 9, "3": 12}  # lines each attempt changes
-FAILS = "2"  # the attempt whose check fails
+CHANGED = {1: 40, 2: 9, 3: 12}  # lines each attempt changes
+FAILS = 2  # the attempt whose check fails
+
+
+class Coder:
+    """Stands in for the agent, and counts the turns under way at once."""
+
+    def __init__(self) -> None:
+        self.now = self.peak = 0
+
+    async def spawn(self) -> object:
+        return object()
+
+    async def run(self, prompt: str, *, session: object, budget: object) -> str:
+        self.now += 1
+        self.peak = max(self.peak, self.now)
+        await asyncio.sleep(0.01)  # long enough for the turns to overlap
+        self.now -= 1
+        return "done"
+
+
+class Tree:
+    """Stands in for a worktree, and answers the commands run in it."""
+
+    def __init__(self, number: int) -> None:
+        self.number, self.workdir = number, f"/trees/{number}"
+
+    def __enter__(self) -> "Tree":
+        return self
+
+    def __exit__(self, *_: object) -> None: ...
+
+    async def exec(self, argv: list[str]) -> tuple[int, str, str]:
+        if "pytest" in argv:
+            return int(self.number == FAILS), "", ""
+        if "--numstat" in argv:
+            return 0, f"{CHANGED[self.number]}\t0\tshop/checkout.py\n", ""
+        return 0, "", ""
+
+
+class Workspace:
+    """Stands in for the project, and keeps the commands run in it."""
+
+    def __init__(self) -> None:
+        self.trees = 0
+        self.commands: list[list[str]] = []
+
+    async def derive_worktree(self) -> Tree:
+        self.trees += 1
+        return Tree(self.trees)
+
+    async def exec(self, argv: list[str]) -> tuple[int, str, str]:
+        self.commands.append(argv)
+        return 0, "", ""
 
 
 def test_the_smallest_passing_attempt_is_kept() -> None:
-    attempts: dict[str, str] = {}  # worktree -> attempt number
+    coder, project = Coder(), Workspace()
 
-    async def reply(prompt: str, *, session: fakes.FakeSession, **_: object) -> str:
-        number = prompt.split("attempt ")[1][0]
-        attempts[str(session.placement.workdir)] = number
-        await asyncio.sleep(0.01)  # long enough for the turns to overlap
-        return "done"
-
-    def run(command: tuple[str, ...], env: fakes.FakeEnvDriver) -> tuple[int, str, str]:
-        number = attempts.get(str(env.workdir), "")
-        if command == ("python3", "-m", "pytest", "-q"):
-            return int(number == FAILS), "", ""
-        if command == ("git", "diff", "--cached", "--numstat"):
-            return 0, f"{CHANGED[number]}\t0\tshop/checkout.py\n", ""
-        return 0, "", ""
-
-    project = fakes.FakeEnvDriver({"shop/checkout.py": b""}, run=run)
-    coder = fakes.FakeAgentDriver(reply=reply)
-
-    kept = asyncio.run(
-        fakes.run_fake(
-            "@local/best_of", "add a discount code", agents={"coder": coder}, local=project
-        )
-    )
+    kept = asyncio.run(kept_of("add a discount code", coder, project, Params()))
 
     assert kept == 3  # attempt 2 is smaller, but its check failed
     assert coder.peak == 3  # three turns at once
-    removed = sum(one[:3] == ("git", "worktree", "remove") for one in project.commands)
-    assert removed == 3  # every worktree is gone
+    removed = [one[-1] for one in project.commands if one[:3] == ["git", "worktree", "remove"]]
+    assert removed == ["/trees/1", "/trees/2", "/trees/3"]  # every worktree is gone
 ```
 
-The `run` function intercepts the flow's `exec` calls so attempt 2 fails the check and each attempt reports its own line count. Run the test from your project folder, where `run_fake` finds the flow by name, in a Python environment with `hmz` and `pytest` installed:
+`Tree.exec` answers the flow's commands so attempt 2 fails the check and each attempt reports its own line count. Have pytest find your flows by name, in `pyproject.toml`:
+
+```toml
+[tool.pytest.ini_options]
+pythonpath = [".hmz/flows"]
+```
+
+Run the test from your project folder, in a Python environment with `hmz` and `pytest` installed:
 
 ```sh
 python3 -m pytest -q tests/test_best_of.py
@@ -250,11 +294,11 @@ Press <kbd>←</kbd> on the empty prompt to open the monitor, press <kbd>space</
 - Ran three parallel agent sessions with `asyncio.gather` under per-turn time limits.
 - Kept the smallest change that passed your check.
 - Cleaned up the worktrees.
-- Verified the flow with fakes and in the UI.
+- Tested what the flow decides without an agent, and watched it run in the UI.
 
 ## Next
 
 - [Worktrees, clones and scratch](../builder/worktrees.md): other isolated environments a flow can create.
 - [Concurrent turns](../builder/async.md): more patterns for running turns in parallel.
 - [Budgets in a flow](../builder/budgets.md): limits for a run, a call, and a turn.
-- [Test a flow](../builder/testing.md): full reference for testing with fakes.
+- [Test a flow](../builder/testing.md): more on stand-ins, and on running the whole of a flow in a test.
