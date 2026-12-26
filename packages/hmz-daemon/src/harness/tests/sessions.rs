@@ -182,6 +182,58 @@ async fn req_hrndrv_017_a_fork_is_of_what_answered_last() {
     assert_eq!((own.get("fork_of"), own.get("carry_on")), (None, None));
 }
 
+/// REQ-HRNDRV-017, REQ-DAEMON-034: another agent like the one of a session that moved goes on
+/// from where that answered last, by its own fork while it is open and from what was kept once
+/// it has closed.
+#[tokio::test]
+async fn req_hrndrv_017_an_agent_like_one_that_moved_forks_where_it_answered() {
+    let here = "double/m:high";
+    let there = "other/n:low";
+    let mut roots = HashMap::new();
+    roots.insert(here, vec![take(here), take(there)]);
+    let bench = Bench::new().walked(Book {
+        roots,
+        ..Book::default()
+    });
+    bench.installs("other", |said| said);
+    let agent = bench.agent(here).await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    let script = json!({"double": [failing("refused")], "other": [{"say": "there"}]});
+    assert_eq!(bench.turn(&session, &does(script)).await, text("there"));
+    assert!(session.forks());
+
+    for closed in [false, true] {
+        if closed {
+            session.close().await;
+        }
+        let copy = session.copies("beside");
+        let own = (copy.name(), copy.harness(), copy.model(), copy.effort());
+        assert_eq!(own, ("beside", "double", "m", "high"));
+        let fork = Opening {
+            fork_of: Some(session.clone()),
+            ..bench.opening()
+        };
+        let fork = copy.open(fork).await.unwrap();
+        let opened = bench.asked("other", "session.open");
+        let (first, last) = (&opened[0], opened.last().unwrap());
+        assert_eq!(opened.len(), 2 + usize::from(closed));
+        assert_eq!(last["agent"]["model"], "n");
+        assert_eq!(last["agent"]["effort"], "low");
+        if closed {
+            assert_eq!(last.get("fork_of"), None);
+            assert_eq!(last["carry_on"]["harness"], "other");
+            assert_eq!(last["carry_on"]["id"], session.id().unwrap());
+        } else {
+            assert_eq!(last["fork_of"], first["session_id"]);
+        }
+        let had = bench.prompts("double").len();
+        assert_eq!(bench.turn(&fork, "echo a").await, text("a"));
+        assert_eq!(bench.prompts("double").len(), had);
+        assert_eq!(bench.turn(&fork, "echo b").await, text("b"));
+        assert_eq!(bench.prompts("double").len(), had + 1);
+    }
+}
+
 /// REQ-HRNDRV-017, REQ-HRNDRV-018: a conversation kept is gone on with, and written down again
 /// only as something new.
 #[tokio::test]

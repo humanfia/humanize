@@ -41,7 +41,12 @@ pub(super) enum From {
 }
 
 impl From {
+    /// What a fork of a conversation goes on from: where its session is closed, what was kept.
     pub fn fork(of: Arc<Seat>) -> Self {
+        let closed = of.talk.upgrade().filter(|one| one.is_closed());
+        if let (Some(talk), Some(id)) = (closed, of.ident()) {
+            return Self::Kept(of.kept(talk.sessions(), id));
+        }
         let sent = lock(&of.state).sent;
         Self::Fork(of, sent)
     }
@@ -200,6 +205,16 @@ impl Seat {
         self.ident().filter(|_| goes_on)
     }
 
+    /// The conversation, as it is kept with others of its harness.
+    fn kept(&self, sessions: &Path, id: String) -> Kept {
+        let harness = self.plan.harness.clone();
+        Kept {
+            at: said(&sessions.join(&harness)),
+            harness,
+            id,
+        }
+    }
+
     pub fn runs_at(&self) -> (String, String) {
         let state = lock(&self.state);
         (state.model.clone(), state.effort.clone())
@@ -235,12 +250,7 @@ impl Seat {
         }
         let state = lock(&self.state);
         let kept = |of: &Seat, id: String| -> Result<Kept, Failure> {
-            let sessions = self.talk()?.sessions().join(&of.plan.harness);
-            Ok(Kept {
-                harness: of.plan.harness.clone(),
-                id,
-                at: said(&sessions),
-            })
+            Ok(of.kept(self.talk()?.sessions(), id))
         };
         if let Some(ident) = &state.ident {
             return Ok((None, Some(kept(self, ident.clone())?)));

@@ -405,11 +405,11 @@ impl Host {
                 state.closed = true;
                 state.wakes();
             }
-            state.asides.lets_go(None);
+            let sides = state.asides.ends();
             let until = *state
                 .letting_go
                 .get_or_insert_with(|| Instant::now() + LETTING_GO);
-            (runs, until, state.asides.closed())
+            (runs, until, sides)
         };
         for one in runs {
             one.force();

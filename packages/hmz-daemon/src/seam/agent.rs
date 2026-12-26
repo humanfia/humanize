@@ -289,6 +289,14 @@ pub trait AgentSession: Send + Sync {
         self.runs_at().0
     }
 
+    /// Whether it can be forked as it stands now: the harness that answered it last copies a
+    /// conversation.
+    fn forks(&self) -> bool;
+
+    /// Another agent like the one this is a session of, called `name`, at the model and rung it
+    /// has got to there: one that may fork this session, closed or not.
+    fn copies(&self, name: &str) -> Arc<dyn AgentDriver>;
+
     /// What confines what this session runs, as the coganchor controller takes it, or None where
     /// it is held to nothing. A session that cannot say refuses, which is never no fence.
     async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
