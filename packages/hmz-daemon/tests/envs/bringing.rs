@@ -356,6 +356,27 @@ async fn closing_ends_the_processes_of_the_drivers() {
     assert_eq!(gone, Err(nix::errno::Errno::ESRCH));
 }
 
+/// A workdir under `~` is where the sandbox says that is, which need not be a home of this machine.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_home_is_where_the_sandbox_says_it_is() {
+    let home = Home::new("");
+    let work = home.work();
+    let machine = format!("[runtimes.double.a.sandbox]\nworkdir = {work:?}\n");
+    std::fs::write(home.places.settings_toml(), machine).unwrap();
+    std::fs::create_dir(work.join("sub")).unwrap();
+
+    let env = home.envs.open("double@a/~/repo").await.unwrap();
+    env.write("sub/file", b"held").await.unwrap();
+    let sub = env.subdir("sub").await.unwrap();
+
+    assert_eq!(home.heard("env.open")[0]["request"]["workdir"], "~/repo");
+    assert_eq!(std::fs::read(work.join("sub/file")).unwrap(), b"held");
+    assert_eq!(sub.read("file").await.unwrap(), b"held");
+    let pwd = Command::Argv(vec!["pwd".to_owned()]);
+    let ran = sub.exec(pwd, None, &[]).await.unwrap();
+    assert_eq!(ran.stdout.trim(), work.join("sub").to_str().unwrap());
+}
+
 /// A machine nobody saved, whose settings its driver reads its address as.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_address_in_brackets_is_read_by_the_driver() {
