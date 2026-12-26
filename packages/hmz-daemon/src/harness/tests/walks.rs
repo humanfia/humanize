@@ -251,8 +251,13 @@ async fn req_daemon_043_a_wait_ends_with_the_time_there_was() {
     };
     let taken = bench.takes(&session, asked, "notice").await;
     bench.clock.passes(Duration::from_secs(59));
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    assert!(!taken.is_finished());
+    // Nor by what the time of day is set to, which is no time that passed.
+    for wall in [400, 0] {
+        let wall = Duration::from_secs(wall * 86400);
+        bench.clock.sets(std::time::UNIX_EPOCH + wall);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(!taken.is_finished());
+    }
     bench.clock.passes(Duration::from_secs(1));
     let ended = tokio::time::timeout(Duration::from_secs(20), taken).await;
     let ended = ended.expect("it waits no longer than it may").unwrap();
