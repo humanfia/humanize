@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -354,6 +355,26 @@ def test_one_installed_half_way_is_started_anew_by_the_next_install(
 
     assert login.service("install", PATH=path).returncode == 0
     assert login.main() == now
+
+
+def test_installed_by_several_at_once_it_runs_as_it_is_written(login: Login) -> None:
+    """hmz-service(1): each says it is installed, and the last of them is what there is."""
+    assert login.service("install").returncode == 0
+    login.main()
+    paths = [f"{'/of/another' * n}:{os.environ['PATH']}" for n in (1, 9, 3, 14)]
+    with ThreadPoolExecutor() as pool:
+        said = list(pool.map(lambda one: login.service("install", PATH=one), paths))
+    assert [(one.returncode, one.stderr) for one in said] == [(0, "")] * len(paths)
+
+    written = login.unit.read_text()
+    (path,) = [one for one in paths if f'Environment="PATH={one}"' in written]
+    now = Path(f"/proc/{login.main()}/environ").read_text().split("\0")
+    assert f"PATH={path}" in now
+    # As a whole: the same install once more finds nothing to do.
+    was = login.main()
+    assert login.service("install", PATH=path).returncode == 0
+    assert login.main() == was
+    assert login.unit.read_text() == written
 
 
 def test_one_that_is_masked_is_not_installed(login: Login) -> None:
