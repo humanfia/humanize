@@ -200,3 +200,87 @@ async fn a_word_put_into_a_second_turn_holds_later_lines_back_anew() {
     assert_eq!(words, ["one"]);
     assert_eq!(ended.elapsed().as_secs(), 2);
 }
+
+/// REQ-DAEMON-030: a word still being written into a turn that has ended holds back a later line
+/// though the conversation has begun another turn since, and not for longer than any other.
+#[tokio::test(start_paused = true)]
+async fn a_word_of_a_turn_before_the_one_going_is_waited_for_no_longer() {
+    for lands_at in [Some(2), None] {
+        let held = Held::new(Flows::default());
+        let alice = held.client("alice");
+        let run = held.started(&alice).await;
+        let seat = run.opens("A").await;
+        let (one, two) = (run.opens("B").await, run.opens("B").await);
+        run.begins(&seat).await;
+        said(&alice, "line 1", "").await;
+        run.begins(&one).await;
+        said(&alice, "line 2", "").await;
+        said(&alice, "line 3", "B").await;
+        run.says(&one, "ends", "").await;
+        run.says(&seat, "ends", "").await;
+        let ended = Instant::now();
+        said(&alice, "line 4", "").await;
+        landing(&seat).1.send(Err(unsent())).unwrap();
+        settles().await;
+        // Ahead of the word still being written into its last turn.
+        assert_eq!(run.begins(&one).await, ["line 1"]);
+        let lands = async {
+            if let Some(after) = lands_at {
+                tokio::time::sleep(Duration::from_secs(after)).await;
+                landing(&one).1.send(Err(unsent())).unwrap();
+            }
+        };
+        let (words, ()) = tokio::join!(run.begins(&two), lands);
+        let came = if lands_at.is_some() {
+            "line 3"
+        } else {
+            "line 2"
+        };
+        assert_eq!(words, [came]);
+        assert_eq!(ended.elapsed().as_secs(), lands_at.unwrap_or(5));
+    }
+}
+
+/// REQ-DAEMON-030: once a write that does not return holds nothing back any more, the next line
+/// is the turn's that waited for it, and not that of one going meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_line_held_back_a_while_is_the_turns_that_waited_for_it() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let seat = run.opens("A").await;
+    let (other, next) = (run.opens("B").await, run.opens("C").await);
+    run.begins(&seat).await;
+    run.begins(&other).await;
+    said(&alice, "one", "").await;
+    said(&alice, "two", "").await;
+    run.says(&seat, "ends", "").await;
+    let said_meanwhile = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        said(&alice, "for B/1", "B/1").await;
+        said(&alice, "three", "").await;
+    };
+    let (words, ()) = tokio::join!(run.begins(&next), said_meanwhile);
+    assert_eq!(words, ["two"]);
+    settles().await;
+    assert_eq!(landing(&other).0, "for B/1");
+}
+
+/// REQ-DAEMON-030: a turn that no longer waits to begin keeps no line from another.
+#[tokio::test(start_paused = true)]
+async fn a_turn_given_up_as_it_waits_leaves_its_line() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let seat = run.opens("A").await;
+    let (other, next) = (run.opens("B").await, run.opens("C").await);
+    run.begins(&seat).await;
+    run.begins(&other).await;
+    said(&alice, "one", "").await;
+    run.says(&seat, "ends", "").await;
+    let waits = tokio::time::timeout(Duration::from_secs(1), run.begins(&next));
+    assert!(waits.await.is_err());
+    landing(&seat).1.send(Err(unsent())).unwrap();
+    settles().await;
+    assert_eq!(landing(&other).0, "one");
+}
