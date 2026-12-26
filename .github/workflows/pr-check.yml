@@ -175,11 +175,9 @@ jobs:
               - packages/hmz-wire/**
               - packages/hmz*/src/hmz/**
               - packages/hmz-sdk-javascript/**
-              - tests/support/fakes.py
-              - tests/support/doubles_core.py
-              - tests/support/doubles_daemon.py
-              - tests/support/core/**
-              - tests/integration/*_core*.py
+              - packages/hmz*/tests/**
+              - tests/**
+              - protocol/*/behavior.md
               - protocol/cli/**
               - protocol/daemon/schemas/settings.schema.json
               - protocol/daemon/schemas/epic-record.schema.json
@@ -189,7 +187,6 @@ jobs:
               - protocol/sdk/**
               - protocol/envdriver/**
               - protocol/harnessdriver/**
-              - tests/integration/stubtest_allowlist_*.txt
               - packages/hmz-coganchor/src/**
               - packages/hmz-connector/src/**
               - packages/hmz-desktop/src-tauri/src/**

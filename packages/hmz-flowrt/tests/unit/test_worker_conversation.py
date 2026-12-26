@@ -563,27 +563,46 @@ for start in range(0, 100, 5):
 
 
 def test_a_blob_that_is_not_what_it_is_called_is_refused(tmp_path: Path) -> None:
-    """INV-FLOW-009."""
+    """INV-FLOW-009: 150 blobs, most of them not the bytes their names state."""
+    seed, dice = seeded()
     at = flow(
         tmp_path,
         """
-try:
-    await work.read("f")
-except FlowRuntimeError as error:
-    return "refused"
+said = []
+for at in range(150):
+    try:
+        said.append((await work.read(str(at))).hex())
+    except FlowRuntimeError as error:
+        said.append(type(error).__name__)
+return said
 """,
     )
+    wanted: list[str] = []
 
-    def torn(ask: Ask) -> Any:
+    def reads(ask: Ask) -> Any:
         del ask
-        name = daemon.keeps(b"x" * 1000)
-        daemon.blobs[name["id"]]["data"][500] = 0
+        data = dice.randbytes(dice.randint(1, 400))
+        name = daemon.keeps(data)
+        held = daemon.blobs[name["id"]]["data"]
+        wrong = dice.choice(["", "byte", "short", "long", "size", "sha256"])
+        if wrong == "byte":
+            held[dice.randrange(len(data))] ^= 1 << dice.randrange(8)
+        elif wrong == "short":
+            del held[dice.randrange(len(data)) :]
+        elif wrong == "long":
+            held += b"x"
+            name["size"] += 1
+        elif wrong == "size":
+            name["size"] += dice.choice([-1, 1])
+        elif wrong == "sha256":
+            name["sha256"] = dice.randbytes(32).hex()
+        wanted.append("FlowRuntimeError" if wrong else data.hex())
         return {"data": {"$blob": name}}
 
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
-        daemon.on["env.read"] = torn
+        daemon.on["env.read"] = reads
         run = started(daemon, at, agents={"coder": "a0"})
-        assert run.result() == {"value": "refused"}
+        assert run.result(120) == {"value": wanted}, seed
         daemon.wrong = [one for one in daemon.wrong if "env.read" not in one]
 
 

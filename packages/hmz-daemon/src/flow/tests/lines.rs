@@ -296,4 +296,55 @@ proptest! {
             assert!(junk.is_none_or(|one| one.len() <= 65536));
         });
     }
+
+    /// INV-FLOW-009: a blob stands for its bytes only where their number and their SHA-256 are
+    /// those it was made with and named by, and a call that names another does nothing.
+    #[test]
+    fn a_blob_is_used_only_as_the_bytes_it_is_named_for(
+        text in "(?s).{1,300}",
+        wrong in 0usize..8,
+        at in any::<proptest::sample::Index>(),
+        bit in 0u32..8,
+    ) {
+        use base64::Engine as _;
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let said = runtime.block_on(async {
+            let talk = crate::flow::talk::Talk::new();
+            let speaker = crate::flow::talk::Speaker::default();
+            let asks = async |method: &str, params: Value| {
+                let line = json!({"jsonrpc": "2.0", "id": "b", "method": method, "params": params});
+                let said = talk.answer(line.to_string().as_bytes(), &speaker, &Nobody).await;
+                serde_json::from_slice::<Value>(&said.unwrap()).unwrap()
+            };
+            let whole = serde_json::to_vec(&json!(text)).unwrap();
+            let (size, sha256) = (whole.len(), hex::encode(Sha256::digest(&whole)));
+            let other = hex::encode(Sha256::digest(b"other"));
+            let mut written = whole.clone();
+            let mut made = json!({"size": size, "sha256": sha256});
+            let mut named = made.clone();
+            match wrong {
+                0 => written[at.index(size)] ^= 1 << bit,
+                1 => written.truncate(at.index(size)),
+                2 => named["size"] = json!(size + 1 + at.index(9)),
+                3 => named["sha256"] = json!(other),
+                4 => {
+                    made["sha256"] = json!(other);
+                    named["sha256"] = json!(other);
+                }
+                _ => (),
+            }
+            let blob = asks("blob.create", made).await["result"]["id"].clone();
+            let data = base64::engine::general_purpose::STANDARD.encode(&written);
+            let piece = json!({"blob": blob, "offset": 0, "data": data});
+            asks("blob.write", piece).await;
+            named["id"] = blob;
+            asks("echo", json!({"text": {"$blob": named}})).await
+        });
+        if wrong < 5 {
+            prop_assert_eq!(&said["error"]["code"], &json!(409), "{}: {}", wrong, said);
+            prop_assert_eq!(&said["error"]["data"]["kind"], &json!("Conflict"));
+        } else {
+            prop_assert_eq!(&said["result"]["text"], &json!(text));
+        }
+    }
 }

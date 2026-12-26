@@ -7,6 +7,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use hmz_connector::net::Secret;
+use rand::rngs::StdRng;
+use rand::{RngExt, SeedableRng};
 use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader as TokioBufReader};
 use tokio::net::{TcpStream, UnixListener};
@@ -557,48 +559,57 @@ async fn req_con_005_006_p2p_connector_lifecycle_and_sigterm() {
     assert_eq!(status.code(), Some(0));
 }
 
-/// INV-CON-003 (PBT, >= 100 randomized trials): Signal sealing and secret derivation integrity.
+/// INV-CON-003: a signal opens for the key, the kind and the data it was sealed with alone, 200
+/// times over at random.
 #[test]
 fn inv_con_003_pbt_signal_sealing_and_secret_derivation_integrity() {
     use hmz_connector::p2p::signals;
 
-    for trial in 0..120u64 {
-        let secret = Secret::generate();
-        let other_secret = Secret::generate();
-        let key = secret.signal_key();
-        let other_key = other_secret.signal_key();
-        let room = secret.room(490_000 + trial);
-        let sdp = format!("v=0\r\no=- {trial} 2 IN IP4 127.0.0.1\r\ns=-\r\n");
+    let seed: u64 = rand::random();
+    let mut rng = StdRng::seed_from_u64(seed);
+    for trial in 0..200u64 {
+        let (secret, other) = (Secret::generate(), Secret::generate());
+        let (key, other) = (secret.signal_key(), other.signal_key());
+        let window = rng.random_range(0..u64::from(u32::MAX));
+        let (room, next) = (secret.room(window), secret.room(window + 1));
+        let length = rng.random_range(0..2000);
+        let sdp: String = (0..length).map(|_| rng.random::<char>()).collect();
+        let kinds = ["offer", "answer"];
+        let kind = rng.random_range(0..2);
+        let (kind, wrong_kind) = (kinds[kind], kinds[1 - kind]);
 
-        let sealed = signals::seal(&key, "offer", &sdp, &room);
+        let sealed = signals::seal(&key, kind, &sdp, &room);
+        let opens = |key, sealed: &[u8], kind, aad| signals::signal(key, sealed, kind, aad);
         assert_eq!(
-            signals::signal(&key, &sealed, "offer", &room),
-            Some(sdp.clone())
+            opens(&key, &sealed, kind, &room),
+            Some(sdp),
+            "seed {seed}, trial {trial}"
         );
-
-        // Wrong kind rejected
-        assert_eq!(signals::signal(&key, &sealed, "answer", &room), None);
-
-        // Wrong key rejected
-        assert_eq!(signals::signal(&other_key, &sealed, "offer", &room), None);
-
-        // Wrong AAD rejected
-        let wrong_room = secret.room(490_001 + trial);
-        assert_eq!(signals::signal(&key, &sealed, "offer", &wrong_room), None);
-
-        // Tampered ciphertext rejected
+        assert_eq!(opens(&key, &sealed, wrong_kind, &room), None);
+        assert_eq!(opens(&other, &sealed, kind, &room), None);
+        assert_eq!(opens(&key, &sealed, kind, &next), None);
+        // Nor by one bit of it other, wherever that is: its nonce, what is sealed, or its tag.
         let mut tampered = sealed.clone();
-        let last = tampered.len() - 1;
-        tampered[last] ^= 0x01;
-        assert_eq!(signals::signal(&key, &tampered, "offer", &room), None);
-
-        // Offer ID is deterministic 16-byte SHA-256 prefix and binds answer AAD
-        let id = signals::offer_id(&sealed);
-        let ans_sdp = format!("v=0\r\no=- ans-{trial} 2 IN IP4 127.0.0.1\r\n");
-        let ans_sealed = signals::seal(&key, "answer", &ans_sdp, &id);
+        tampered[rng.random_range(0..sealed.len())] ^= 1 << rng.random_range(0..8);
         assert_eq!(
-            signals::signal(&key, &ans_sealed, "answer", &id),
-            Some(ans_sdp)
+            opens(&key, &tampered, kind, &room),
+            None,
+            "seed {seed}, trial {trial}"
+        );
+        let cut = rng.random_range(0..sealed.len());
+        assert_eq!(
+            opens(&key, &sealed[..cut], kind, &room),
+            None,
+            "seed {seed}, trial {trial}"
+        );
+        // An answer is bound to the offer it answers.
+        let id = signals::offer_id(&sealed);
+        let answer = signals::seal(&key, "answer", "v=0", &id);
+        let opened = opens(&key, &answer, "answer", &id);
+        assert_eq!(opened.as_deref(), Some("v=0"));
+        assert_eq!(
+            opens(&key, &answer, "answer", &signals::offer_id(&tampered)),
+            None
         );
     }
 }
