@@ -1,4 +1,4 @@
-//! How a count of tokens, a length of time and a bill are written.
+//! How a count of tokens and a length of time are written.
 
 /// A count of tokens, short enough for a status line.
 pub fn thousands(count: f64) -> String {
@@ -18,30 +18,6 @@ pub fn lasting(seconds: f64) -> String {
         0..60 => format!("{whole}s"),
         60..3600 => format!("{}m{:02}s", whole / 60, whole % 60),
         _ => format!("{}h{:02}m", whole / 3600, whole % 3600 / 60),
-    }
-}
-
-/// A bill: to four places under a cent, since a run that cost a tenth of one still cost
-/// something, and `$?` where it is no number.
-pub fn money(dollars: f64) -> String {
-    if !dollars.is_finite() {
-        "$?".to_owned()
-    } else if dollars >= 100.0 {
-        let whole = format!("{dollars:.0}");
-        let mut said = String::from("$");
-        for (at, digit) in whole.chars().enumerate() {
-            if at > 0 && (whole.len() - at).is_multiple_of(3) {
-                said.push(',');
-            }
-            said.push(digit);
-        }
-        said
-    } else if dollars >= 0.01 {
-        format!("${dollars:.2}")
-    } else if dollars > 0.0 {
-        format!("${dollars:.4}")
-    } else {
-        "$0.00".to_owned()
     }
 }
 
@@ -79,18 +55,6 @@ mod tests {
             (90_061.0, "25h01m"),
         ] {
             assert_eq!(lasting(seconds), said);
-        }
-        for (dollars, said) in [
-            (0.0, "$0.00"),
-            (0.00123, "$0.0012"),
-            (0.01, "$0.01"),
-            (1.005, "$1.00"),
-            (99.999, "$100.00"),
-            (100.0, "$100"),
-            (1_234_567.5, "$1,234,568"),
-            (f64::INFINITY, "$?"),
-        ] {
-            assert_eq!(money(dollars), said);
         }
         assert_eq!([tenths(0.25), tenths(0.35), tenths(7.0)], [0.2, 0.3, 7.0]);
     }

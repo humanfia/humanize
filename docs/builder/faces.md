@@ -220,39 +220,47 @@ Programmatic callers answer the schema directly without running the face.
 
 ## Test it
 
-Run the flow with `run_fake` and `FakeOutworlder` to script answers and inspect the face hash on each recorded ask in `asks`.
+Run the flow with an outworlder driver of your own in the person's place: it answers each question, and keeps the hash of the face it was asked in.
 
 ```python
 # tests/test_gate.py
-import asyncio
-
 from hmz.flows import Face
-from hmz.sdk import fakes
+from hmz.sdk import Ask, Hmz
+
+
+class Reviews:
+    """Answers for the person: sends the change back once, then approves it."""
+
+    def __init__(self) -> None:
+        self.asks: list[Ask] = []
+
+    def away_for(self, role: str) -> bool:
+        return False
+
+    async def run(self, ask: Ask, role: str) -> dict[str, str]:
+        self.asks.append(ask)
+        if len(self.asks) == 1:
+            return {"verdict": "request changes", "notes": "add a test"}
+        return {"verdict": "approve"}
 
 
 def test_asked_in_the_face_and_sent_back_once() -> None:
-    you = fakes.FakeOutworlder(
-        reply=[
-            {"verdict": "request changes", "notes": "add a test"},
-            {"verdict": "approve"},
-        ]
+    you = Reviews()
+    run = Hmz().run(
+        "@local/gate",
+        "Add a discount code to checkout",
+        agents={"coder": "claude/claude-haiku-4-5"},
+        budget={"output_tokens": 20000, "duration": 600},
+        outworlder=you,
     )
-    coder = fakes.FakeAgentDriver(reply=["done", "added a test"])
-    result = asyncio.run(
-        fakes.run_fake(
-            "@local/gate", "add a discount code", agents={"coder": coder}, outworlder=you
-        )
-    )
-    assert result == "approved"
-    assert coder.prompts == ["add a discount code", "add a test"]
+
+    assert run.run() == "approved"
     face = Face.file("../.hmz/flows/gate/review.html")
     assert [ask.face for ask in you.asks] == [face.hash, face.hash]
     assert you.asks[0].context[0]["kind"] == "diff"
 ```
 
-![pytest runs tests/test_gate.py: 1 passed](/shots/builder-faces-test.svg)
-
-See [Test a flow](testing.md) for more on fakes.
+This starts a real agent. It tests the flow and not the page: open the face in the app to try its buttons. See [Test a flow](testing.md).
 
 ## Good to know
 

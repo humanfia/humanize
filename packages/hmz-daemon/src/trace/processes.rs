@@ -1,0 +1,265 @@
+//! The processes of this machine, as a run's profile looks at them.
+
+/// One process there is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Running {
+    pub pid: i32,
+    pub ppid: i32,
+    /// When it started, by a count of the system's own: a pid is given out again, and the two
+    /// together never are.
+    pub started: u64,
+}
+
+/// What one of them is.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct About {
+    pub name: String,
+    /// Empty where it cannot be read, as of one that has ended and is not waited for yet.
+    pub argv: Vec<String>,
+    /// When it started, in epoch seconds.
+    pub began: f64,
+    /// The seconds of processor time each thread has used, by its id. Empty where the platform
+    /// does not say.
+    pub threads: Vec<(i32, f64)>,
+}
+
+/// What says which processes there are.
+pub trait Table: Send {
+    fn running(&mut self) -> Vec<Running>;
+    /// What one is, or None where it has gone.
+    fn about(&mut self, one: &Running) -> Option<About>;
+}
+
+/// The table of this machine.
+#[cfg(target_os = "linux")]
+pub use linux::Proc as Machine;
+#[cfg(not(target_os = "linux"))]
+pub use portable::System as Machine;
+
+/// Read out of `/proc`.
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::fs;
+    use std::path::Path;
+
+    use nix::unistd::{SysconfVar, sysconf};
+
+    use super::{About, Running, Table};
+
+    /// The longest name the kernel keeps of a process.
+    const NAMED: usize = 15;
+
+    pub struct Proc {
+        /// How many of what the kernel counts a second in there are to one.
+        ticks: f64,
+        /// When the machine booted, in epoch seconds.
+        booted: f64,
+    }
+
+    impl Default for Proc {
+        fn default() -> Self {
+            let said = fs::read_to_string("/proc/stat").unwrap_or_default();
+            let booted = said.lines().find_map(|one| one.strip_prefix("btime "));
+            let ticks = sysconf(SysconfVar::CLK_TCK).ok().flatten().unwrap_or(100);
+            Self {
+                ticks: ticks as f64,
+                booted: booted
+                    .and_then(|one| one.trim().parse().ok())
+                    .unwrap_or(0.0),
+            }
+        }
+    }
+
+    /// The name in a `stat`, and what follows it from the state on. The name may hold anything,
+    /// parentheses too.
+    fn stat(at: &Path) -> Option<(String, Vec<u64>, i32)> {
+        let said = fs::read(at.join("stat")).ok()?;
+        let said = String::from_utf8_lossy(&said).into_owned();
+        let (_, rest) = said.split_once('(')?;
+        let (name, rest) = rest.rsplit_once(") ")?;
+        let mut rest = rest.split_ascii_whitespace().skip(1);
+        let ppid = rest.next()?.parse().ok()?;
+        let numbers = rest.map(|one| one.parse().unwrap_or(0));
+        Some((name.to_owned(), numbers.collect(), ppid))
+    }
+
+    /// Where in what follows a `ppid` some of the numbers of a `stat` are.
+    const UTIME: usize = 9;
+    const STIME: usize = 10;
+    const STARTED: usize = 17;
+
+    fn argv(at: &Path) -> Vec<String> {
+        let said = fs::read(at.join("cmdline")).unwrap_or_default();
+        let said = String::from_utf8_lossy(&said).into_owned();
+        let whole = said.strip_suffix('\0').unwrap_or(&said);
+        if whole.is_empty() {
+            return Vec::new();
+        }
+        // One that wrote over its arguments, as some do to say what they are at, may leave them
+        // as one line.
+        let by = if whole.contains('\0') { '\0' } else { ' ' };
+        whole.split(by).map(str::to_owned).collect()
+    }
+
+    impl Table for Proc {
+        fn running(&mut self) -> Vec<Running> {
+            let held = fs::read_dir("/proc").into_iter().flatten().flatten();
+            let held = held.filter_map(|one| {
+                let pid = one.file_name().to_str()?.parse().ok()?;
+                let (_, numbers, ppid) = stat(&one.path())?;
+                let started = *numbers.get(STARTED)?;
+                Some(Running { pid, ppid, started })
+            });
+            held.collect()
+        }
+
+        fn about(&mut self, one: &Running) -> Option<About> {
+            let at = Path::new("/proc").join(one.pid.to_string());
+            let (mut name, numbers, _) = stat(&at)?;
+            if numbers.get(STARTED) != Some(&one.started) {
+                return None;
+            }
+            let argv = argv(&at);
+            if name.len() >= NAMED {
+                let whole = argv.first().and_then(|one| one.rsplit('/').next());
+                let whole = whole.filter(|one| one.starts_with(&name));
+                name = whole.map_or(name.clone(), str::to_owned);
+            }
+            let tasks = fs::read_dir(at.join("task"))
+                .into_iter()
+                .flatten()
+                .flatten();
+            let tasks = tasks.filter_map(|one| {
+                let tid = one.file_name().to_str()?.parse().ok()?;
+                let (_, numbers, _) = stat(&one.path())?;
+                let used = numbers.get(UTIME)? + numbers.get(STIME)?;
+                Some((tid, used as f64 / self.ticks))
+            });
+            let mut threads: Vec<(i32, f64)> = tasks.collect();
+            threads.sort_by_key(|one| one.0);
+            Some(About {
+                name,
+                argv,
+                began: self.booted + one.started as f64 / self.ticks,
+                threads,
+            })
+        }
+    }
+}
+
+/// As any system says it, to the second. It says nothing of threads: macOS lets another program's
+/// be read only through a port that a hardened system can leave waiting for good.
+#[cfg(any(test, not(target_os = "linux")))]
+mod portable {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+
+    use super::{About, Running, Table};
+
+    #[derive(Default)]
+    pub struct System(sysinfo::System);
+
+    impl Table for System {
+        fn running(&mut self) -> Vec<Running> {
+            let how = ProcessRefreshKind::nothing().without_tasks();
+            self.0
+                .refresh_processes_specifics(ProcessesToUpdate::All, true, how);
+            let held = self.0.processes().iter().filter_map(|(pid, one)| {
+                Some(Running {
+                    pid: i32::try_from(pid.as_u32()).ok()?,
+                    ppid: one.parent().map_or(0, |one| one.as_u32() as i32),
+                    started: one.start_time(),
+                })
+            });
+            held.collect()
+        }
+
+        fn about(&mut self, one: &Running) -> Option<About> {
+            let pid = Pid::from_u32(one.pid as u32);
+            let how = ProcessRefreshKind::nothing()
+                .without_tasks()
+                .with_cmd(UpdateKind::Always);
+            self.0
+                .refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, how);
+            let held = self.0.process(pid)?;
+            if held.start_time() != one.started {
+                return None;
+            }
+            let text = |one: &std::ffi::OsStr| one.to_string_lossy().into_owned();
+            Some(About {
+                name: text(held.name()),
+                argv: held.cmd().iter().map(|one| text(one)).collect(),
+                began: one.started as f64,
+                threads: Vec::new(),
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::{Child, Command};
+    use std::time::SystemTime;
+
+    use super::*;
+
+    struct Ended(Child);
+
+    impl Drop for Ended {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn sleeping() -> Ended {
+        Ended(Command::new("sleep").arg("30").spawn().unwrap())
+    }
+
+    fn found(table: &mut dyn Table, of: &Ended) -> (Running, About) {
+        let me = std::process::id() as i32;
+        let running = table.running();
+        let mut all = running.iter();
+        let one = *all.find(|one| one.pid == of.0.id() as i32).unwrap();
+        assert_eq!(one.ppid, me);
+        // Between its fork and its exec it is still a copy of this program.
+        for _ in 0..200 {
+            let about = table.about(&one).unwrap();
+            if about.name == "sleep" {
+                return (one, about);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("it never was `sleep`");
+    }
+
+    fn holds(table: &mut dyn Table, threads: usize) {
+        let mut child = sleeping();
+        let (one, about) = found(table, &child);
+        assert_eq!(about.argv, ["sleep", "30"]);
+        assert_eq!(about.threads.len(), threads);
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        assert!((now.unwrap().as_secs_f64() - about.began).abs() < 5.0);
+        let other = Running {
+            started: one.started + 1,
+            ..one
+        };
+        assert_eq!(table.about(&other), None);
+        child.0.kill().unwrap();
+        child.0.wait().unwrap();
+        assert_eq!(table.about(&one), None);
+        assert!(!table.running().contains(&one));
+    }
+
+    #[test]
+    fn this_machines_processes_are_read() {
+        holds(
+            &mut Machine::default(),
+            usize::from(cfg!(target_os = "linux")),
+        );
+    }
+
+    #[test]
+    fn any_systems_processes_are_read() {
+        holds(&mut portable::System::default(), 0);
+    }
+}

@@ -5,9 +5,9 @@ use std::path::Path;
 use hmz_wire::harness::Strictness;
 
 use super::{Spent, name_of};
-use crate::run::figures::{general, money};
+use crate::run::figures::general;
 use crate::seam::Failure;
-use crate::seam::money::{Budget, Cap, Counting};
+use crate::seam::money::{Budget, Cap, Counting, spelled};
 
 impl Cap {
     /// What a run going on from an epic may spend: its cost cap is its line's, so what the line
@@ -51,7 +51,7 @@ impl Cap {
         if spent.cost >= cost.most {
             return because(format!(
                 "its line has spent {} of cost={most} already; raise budget.cost to go on",
-                money(spent.cost)
+                spelled(spent.cost, true)
             ));
         }
         cost.most -= spent.cost;
