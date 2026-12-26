@@ -636,7 +636,12 @@ impl Host {
             let Some((_, key)) = state.whose(number, session) else {
                 return;
             };
-            for line in state.takes_folded(number, &key) {
+            let folded = state.takes_folded(number, &key);
+            if folded.is_empty() {
+                // Nothing waited for them, and a line it refused would be put to it again.
+                return;
+            }
+            for line in folded {
                 state.taken(number, line, &key);
             }
         }

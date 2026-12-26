@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use super::{came_to, early, said, texts, unsent};
+use super::{came_to, early, landing, said, texts, unsent};
 use crate::host::lines::doubles::{Client, Flow, Flows, Held, Seated, paused, settles};
 use crate::seam::Failure;
 use crate::session::lock;
@@ -385,4 +385,25 @@ proptest! {
     ) {
         paused(comes_out(all))?;
     }
+}
+
+/// REQ-DAEMON-030, "A harness that refuses a line": what becomes of it is recorded once, and not
+/// again as the agent is first heard in the same turn.
+#[tokio::test(start_paused = true)]
+async fn a_line_refused_is_not_put_into_the_same_turn_again() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let seat = run.opens("A").await;
+    assert!(run.folds(&seat).await.is_empty());
+    said(&alice, "a word", "").await;
+    let why = Failure::new("UnsupportedOperation", "it takes no word");
+    landing(&seat).1.send(Err(why)).unwrap();
+    settles().await;
+    run.gives(&seat).await;
+    settles().await;
+    assert!(lock(&seat.landing).is_empty(), "it is asked again");
+    assert_eq!(alice.of("refused").len(), 1);
+    run.says(&seat, "ends", "").await;
+    assert_eq!(run.begins(&seat).await, ["a word"]);
 }
