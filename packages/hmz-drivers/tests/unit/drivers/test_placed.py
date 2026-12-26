@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import controller, crossing
+from hmz.drivers._internal.model.budget import Counting
 from tests.support.harness_here import (
     AFAR,
     AUTO,
@@ -212,6 +213,18 @@ def test_a_turn_of_a_harness_that_cannot_say_what_it_spends_is_known_of_nothing(
         assert told[-1]["models"] == {"small": {"kinds": {"output": 3}}}
         # Said before any of it was spent, for a limit that must not be passed unseen.
         assert bool(told[0]["models"]) is (counting == "exact")
+
+
+def test_a_report_says_no_better_than_its_harness_can(
+    host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-029: one that accounts for its tokens calls none of them exact."""
+    session = host.opens(None, workdir=str(tmp_path))
+    accounts = property(lambda _: Counting.ACCOUNTED)
+    monkeypatch.setattr(type(session.engine), "counting", accounts)
+    host.turn(session, steps(["spend", "small", {"output": 3}]))
+    told = [said for one, said in host.peer.told if one == "turn.usage"]
+    assert {one["counting"] for one in told} == {"accounted"}
 
 
 def test_a_turn_started_onward_is_told_to_its_engine_as_going_on(
