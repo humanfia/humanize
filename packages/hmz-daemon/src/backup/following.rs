@@ -64,11 +64,11 @@ impl Watch for Following {
             keeping.closed();
         }
     }
-    async fn waiting(&self, session: &Arc<dyn AgentSession>) -> Vec<String> {
-        self.told.waiting(session).await
+    async fn may_begin(&self, session: &Arc<dyn AgentSession>, takes: bool) -> Vec<String> {
+        self.told.may_begin(session, takes).await
     }
-    async fn may_begin(&self, session: &Arc<dyn AgentSession>) {
-        self.told.may_begin(session).await;
+    fn given(&self, session: &Arc<dyn AgentSession>) {
+        self.told.given(session);
     }
 }
 

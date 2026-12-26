@@ -2,7 +2,6 @@
 //! real controller, whose `ssh` is a stand-in that runs what it is told under another home here.
 //!
 //! It runs on the interpreter `HMZ_PYTHON`, or the one of this repository's virtual environment.
-#![cfg(target_os = "linux")]
 
 mod common;
 #[path = "coganchor/far.rs"]
@@ -13,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{IsolatedEnv, RpcClient};
+use common::{IsolatedEnv, RpcClient, processes};
 use far::{Home, PATIENCE};
 use hmz_daemon::coganchor::CogAnchorClient;
 use hmz_daemon::envs::Environments;
@@ -40,7 +39,7 @@ echo "$$ $said" >>"$LOG"
 case "$host" in
   *nowhere) echo 'ssh: Could not resolve hostname nowhere: Name or service not known' >&2; exit 255 ;;
 esac
-exec env -i PATH=/usr/bin:/bin HOME="$FAR" TMPDIR="$FAR" XDG_RUNTIME_DIR="$FAR" SHELL=/bin/sh /bin/sh -c "$*""#;
+exec env -i PATH=/usr/bin:/bin HOME="$FAR" TMPDIR="$FAR" XDG_RUNTIME_DIR="$FAR" SHELL=/bin/sh /bin/sh -c "$*" "$FAR""#;
 
 struct Lab {
     home: Home,
@@ -117,9 +116,8 @@ impl Lab {
     fn cuts(&self) {
         for line in self.logged().lines() {
             let pid = line.split(' ').next().unwrap().parse().unwrap();
-            let said = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
             // Its number may be another's by now.
-            if String::from_utf8_lossy(&said).contains(self.far.to_str().unwrap()) {
+            if processes::is_of(pid, self.far.to_str().unwrap()) {
                 // SAFETY: a plain system call.
                 unsafe { libc::kill(pid, libc::SIGKILL) };
             }
@@ -157,7 +155,8 @@ async fn works(lab: &Lab, env: &Arc<dyn EnvDriver>, work: &Path, target: &str) {
     assert_eq!(anchor.workspace.as_deref(), work.to_str());
 
     let far = lab.far.to_str().unwrap();
-    let ran = runs(env, "echo $HOME; pwd; echo no >&2; exit 3").await;
+    // By no link: that a Mac's `/tmp` is one is left out of where a program is told it is.
+    let ran = runs(env, "echo $HOME; pwd -P; echo no >&2; exit 3").await;
     let whole = format!("{far}\n{}\n", work.display());
     assert_eq!(ran, (3, whole, "no\n".to_owned()));
     let argv = Command::Argv(vec!["printenv".into(), "NAMED".into()]);
@@ -227,10 +226,9 @@ async fn loses(lab: &Lab, env: &Arc<dyn EnvDriver>, work: &Path) {
     }
     assert_eq!(runs(env, "echo back").await.1, "back\n");
     let pid = std::fs::read_to_string(work.join("began")).unwrap();
-    let there = PathBuf::from(format!("/proc/{}/stat", pid.trim()));
-    let is_gone = || std::fs::read_to_string(&there).map_or(true, |one| one.contains(") Z "));
+    let pid = pid.trim().parse().unwrap();
     within(async {
-        while !is_gone() {
+        while processes::runs(pid) {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })

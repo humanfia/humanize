@@ -358,14 +358,23 @@ impl Catalog {
         }
     }
 
-    /// Fetches every flowverse, but for one whose clone somebody changed, which nobody asked to
-    /// have taken back. One that cannot be reached stays as it is, and so does what was known of
-    /// the repositories its refs name. Nobody waits for it: one that somebody fetches or removes
-    /// meanwhile is left to them. What stays so until its user sees to it is logged.
+    /// Fetches every flowverse, but for one whose clone somebody changed, or may have, which nobody
+    /// asked to have taken back: that is logged. One that cannot be reached stays as it is, and so
+    /// does what was known of the repositories its refs name. Nobody waits for it: one that
+    /// somebody fetches or removes meanwhile is left to them. What stays so until its user sees to
+    /// it is logged.
     pub fn fetch_every(&self) {
         for one in self.flowverses() {
-            let changed = one.fetched && one.kind() == "git" && !git::is_untouched(&one.at);
-            if one.source.is_some() && !changed {
+            if one.fetched && one.kind() == "git" && !git::is_untouched(&one.at) {
+                logs(format_args!(
+                    "{} is not fetched as the daemon starts: something may have been changed or \
+                     committed in {}, which fetching it by hand takes back",
+                    one.name,
+                    one.at.display()
+                ));
+                continue;
+            }
+            if one.source.is_some() {
                 let done = during(cancelled().child_token(), || {
                     let turn = Turn::unasked(&self.kept(&one.name))?;
                     self.takes(&one.name, turn, tags::renews)

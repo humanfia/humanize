@@ -173,7 +173,7 @@ Signals already ignored at startup stay ignored, such as SIGHUP under `nohup`. I
 
 Exhausting the budget is a normal exit. `hmz run` prints `hmz run: stopped -- <reason>` to stderr and exits 0.
 
-Pass `-t` / `--target` to any command to target a remote daemon instead of this machine's local controller.
+Pass `-t` / `--target` to a command to target a remote daemon instead of this machine's local controller. `hmz run -f` takes none: start an epic elsewhere with `hmz run start FLOW TASK -t NAME`, and add `--follow` to stay with it.
 
 ## Let an agent use the command line
 

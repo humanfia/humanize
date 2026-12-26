@@ -258,6 +258,7 @@ impl EnvDriver for Dir {
         .into_iter();
         let mut child = tokio::process::Command::new(argv.next().unwrap());
         child.args(argv).current_dir(&self.at).kill_on_drop(true);
+        crate::lifecycle::apart(child.as_std_mut());
         // A machine of its own has a home of its own.
         if self.target.is_some() {
             child

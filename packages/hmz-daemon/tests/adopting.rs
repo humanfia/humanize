@@ -169,6 +169,37 @@ fn req_daemon_001_the_sessions_of_every_harness_are_listed_together() {
     assert_eq!(listed(&home), [second]);
 }
 
+/// REQ-DAEMON-001: the sessions a harness had are told a page at a time, with how many there are of
+/// all; and one made a chat is no longer among them.
+#[test]
+fn req_daemon_001_the_sessions_of_harnesses_are_listed_a_page_at_a_time() {
+    let home = Home::new();
+    let now = SystemTime::now();
+    for (ident, ago) in [("own-1", 30), ("own-2", 20), ("own-3", 10)] {
+        let log = home.logs("talker", ident, json!({"model": "m"}), &["echo before"]);
+        let log = std::fs::File::options().write(true).open(log).unwrap();
+        log.set_modified(now - Duration::from_secs(ago)).unwrap();
+    }
+    let page = |more: Value| {
+        let mut of = json!({"workspace": home.workspace()});
+        for (name, one) in more.as_object().unwrap() {
+            of[name] = one.clone();
+        }
+        let said = home.client().does("chat.harness.list", of);
+        let rows = said["sessions"].as_array().unwrap().iter();
+        let ids: Vec<Value> = rows.map(|one| one["id"].clone()).collect();
+        json!([ids, said["total"], said["offset"], said["limit"]])
+    };
+    let all = json!([["own-3", "own-2", "own-1"], 3, 0, 50]);
+    assert_eq!(page(json!({})), all);
+    assert_eq!(
+        page(json!({"offset": 1, "limit": 1})),
+        json!([["own-2"], 3, 1, 1])
+    );
+    assert!(adopts(&home, "own-2", "")["result"]["chat"].is_string());
+    assert_eq!(page(json!({})), json!([["own-3", "own-1"], 2, 0, 50]));
+}
+
 /// REQ-DAEMON-001: a harness of a package has no program to look for, and its sessions are listed
 /// until what it needs is gone.
 #[test]

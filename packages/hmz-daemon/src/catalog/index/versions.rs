@@ -147,6 +147,14 @@ mod tests {
         assert_eq!(default(&[]), None);
     }
 
+    /// Of a repository that is one flow, every tag is its own.
+    #[test]
+    fn a_flow_of_no_directory_has_every_tag() {
+        let all = tagged(&["a-v1.0.0", "b-v2.0.0"]);
+        assert_eq!(names(&listed(&all, "")), ["a-v1.0.0", "b-v2.0.0"]);
+        assert_eq!(names(&listed(&all, "a")), ["a-v1.0.0"]);
+    }
+
     #[test]
     fn an_update_is_newer_and_a_prerelease_only_for_one_on_one() {
         let all = listed(

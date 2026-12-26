@@ -282,25 +282,22 @@ hmz run -f @local/ask-parrot -a coder=parrot/parrot-small -p budget.duration=5m 
 
 ```text
 ⏺ Nammou320 is working
-Squawk! Add a discount code to checkout
-session 31a5c6e3
 ⏺ Squawk! Add a discount code to checkout
 ⏺ session(31a5c6e3)
 Squawk! Add a discount code to checkout
 ✻ Worked for 1s · Nammou320
 ⏺ Nammou320 is working
-session 31a5c6e3
-Squawk! Again!
 ⏺ session(31a5c6e3)
 ⏺ Squawk! Again!
 Squawk! Again!
 ✻ Worked for 0s · Nammou320
 ```
 
-Each turn is one run of `parrot`. What it prints comes through as it is printed, then as the
-agent's lines -- stdout as what it says, stderr as what it is doing -- and the turn ends on its
-answer. The second turn carries the same session id: the driver read it from the first turn
-and passed it back with `--resume`.
+Each turn is one run of `parrot`. What it prints comes through as the agent's lines -- stdout as
+what it says, stderr as what it is doing -- and the turn ends on its answer. `hmz run` writes the
+answers on standard output and the rest on standard error, and the lines just as `parrot` printed
+them are in the epic's `host.log`. The second turn carries the same session id: the driver read
+it from the first turn and passed it back with `--resume`.
 
 The role is bound to `parrot`, so naming another harness is refused before anything starts:
 

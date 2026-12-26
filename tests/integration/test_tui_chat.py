@@ -256,6 +256,10 @@ async def test_clear_starts_another_chat_and_the_first_goes_on_to_go_back_to(
     assert heard(workspace) == ["wait for it", "again", "now"]
 
 
+@pytest.mark.skipif(
+    sys.platform == "darwin",
+    reason="Ai-chan runs on Linux, under bubblewrap, and not yet on macOS",
+)
 async def test_an_ai_chan_conversation_is_not_among_the_chats_to_resume(
     workspace: Path,
 ) -> None:

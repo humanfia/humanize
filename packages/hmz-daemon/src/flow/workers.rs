@@ -11,22 +11,35 @@ use crate::api::{DaemonApp, Part};
 use crate::going::{Going, Held};
 use crate::seam::Failure;
 
+/// Whose the sockets of the daemon's own workers are, which no runner's are named by.
+pub const DAEMON: &str = "daemon";
+
 /// The workers that are not gone yet: asked what a flow declares, kept for an epic, or running one.
 #[derive(Default)]
 pub struct Workers {
     there: Going,
     over: CancellationToken,
+    /// What the sockets they call back on are named by, so that those of a process that was killed
+    /// are known for its own.
+    pub whose: String,
     /// What those that are gone said of a flow whose epic may start next.
     pub checked: Checked,
 }
 
 impl Part for Workers {
     fn new(_app: &DaemonApp) -> Self {
-        Self::default()
+        Self::of(DAEMON)
     }
 }
 
 impl Workers {
+    pub fn of(whose: &str) -> Self {
+        Self {
+            whose: whose.to_owned(),
+            ..Self::default()
+        }
+    }
+
     /// Counts one, for as long as this is held: refused once they are over.
     pub fn hold(&self) -> Result<Held, Failure> {
         // Counted first, so that whoever ends them waits for it or this sees that they are over.

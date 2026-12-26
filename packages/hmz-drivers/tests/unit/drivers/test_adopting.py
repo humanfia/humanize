@@ -368,6 +368,11 @@ def test_a_harness_that_keeps_its_sessions_in_files_alone_lists_them(
     # Asked for, no database is made of there being none.
     assert not (at / "sessions.db").exists()
 
+    # Renamed since, it is listed as it is called now.
+    written(at / "sessions" / "d-1" / "meta.json", [kept("d-1", "renamed", 10)])
+    assert homes.titles("devin") == [("d-1", "renamed", "swe-2-1-low")]
+    written(at / "sessions" / "d-1" / "meta.json", [kept("d-1", "of its file", 10)])
+
     # A session both say is listed once, as the one of them written to last says it.
     database(
         at / "sessions.db",

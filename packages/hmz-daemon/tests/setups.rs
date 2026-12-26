@@ -347,7 +347,7 @@ fn a_setup_that_names_python_has_the_one_on_path() {
     script(&on_path.join("python3"), ": > ran");
     let mut command = installed(&bin, &env.cmd());
     command.env("PATH", format!("{}:/usr/bin:/bin", on_path.display()));
-    command.env("SHELL", "/bin/false");
+    command.env("SHELL", "/usr/bin/false");
     let asked = sets_up(&env, command, r#"["python3"]"#);
     assert!(asked["result"].is_object(), "{asked}");
     assert!(env.data.join("hmz/envdrivers/one/ran").exists());

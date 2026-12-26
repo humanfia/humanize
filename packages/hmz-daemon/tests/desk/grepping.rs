@@ -16,6 +16,7 @@ async fn a_grep_of_short_options_finds_the_same() {
         ("sub/b:c.txt", "a needle\n"),
         ("lib.rs", "// needle\n"),
         ("picture", "\0needle\n"),
+        ("braces.js", "return {:}{}\n"),
         (".git/HEAD", "needle\n"),
         ("node_modules/dep.js", "needle\n"),
     ] {
@@ -50,6 +51,15 @@ async fn a_grep_of_short_options_finds_the_same() {
             vec![every[1]],
         ),
         (json!({"query": "n.+dle: [0-9]"}), vec![]),
+        // What find itself reads in the words of a command it runs is a query as any other.
+        (
+            json!({"query": "{}"}),
+            vec![("braces.js", 1, 11, "return {:}{}")],
+        ),
+        (
+            json!({"query": "{:}{"}),
+            vec![("braces.js", 1, 8, "return {:}{}")],
+        ),
     ] {
         let answer = client.asks("env.search", said.clone()).await;
         let wanted: Vec<_> = wanted

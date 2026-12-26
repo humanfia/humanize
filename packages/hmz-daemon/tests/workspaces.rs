@@ -266,6 +266,7 @@ fn paths_list_a_directory_of_a_machine() {
     let env = IsolatedEnv::new();
     let there = env.tmp.path().join("there");
     std::fs::create_dir_all(there.join("sub")).unwrap();
+    std::fs::create_dir(there.join(".kept")).unwrap();
     std::fs::write(there.join("file"), "").unwrap();
     let driver = ssh(&env);
     std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
@@ -284,6 +285,22 @@ fn paths_list_a_directory_of_a_machine() {
     let missing = json!({ "at": format!("{at}/none"), "env": "ssh@box" });
     let refused = client.call("paths.list", missing);
     assert_eq!(refused["error"]["code"], 404, "{refused}");
+    // Which leaves it no more brought up than one that was listed.
+    let heard = std::fs::read_to_string(driver.join("heard.jsonl")).unwrap();
+    assert_eq!(heard.matches("\"env.close\"").count(), 2, "{heard}");
+    // Its files and its hidden ones are left out where they are not asked for, as this one's are.
+    let mut names = |more: Value| {
+        let mut asked = json!({ "at": at, "env": "ssh@box" });
+        for (key, value) in more.as_object().unwrap() {
+            asked[key] = value.clone();
+        }
+        let said = client.does("paths.list", asked)["entries"].clone();
+        let all = said.as_array().unwrap().iter();
+        all.map(|one| one["name"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(json!({})), ["sub"]);
+    assert_eq!(names(json!({ "hidden": true })), [".kept", "sub"]);
 }
 
 /// openrpc.json `paths.list` with `env`: "`~` expanded": a directory under the home there is

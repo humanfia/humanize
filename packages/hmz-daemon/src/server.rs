@@ -14,7 +14,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::api::{BEGUN, DaemonApp};
-use crate::flow::Workers;
+use crate::flow::{self, Workers};
 use crate::going::Going;
 use crate::hosts;
 use crate::ingress;
@@ -66,6 +66,10 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
         lock = alone(&places) => lock?,
     };
     let bound = Bound::new(&places);
+    // Those of a daemon that was killed: this is the only one there is.
+    for one in flow::sockets_left(&places.machine, flow::DAEMON) {
+        let _ = fs::remove_file(one);
+    }
     let (own, untrusted) = (
         bound.listen(&places.daemon_sock())?,
         bound.listen(&places.ingress_sock())?,
@@ -141,10 +145,11 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
 
 /// Takes the one daemon of this machine, refused at once where another serves. One that is there
 /// and does not is waited for, as whoever had this one started has nobody else to ask. The lock of
-/// one that was killed is held by what it was starting, until that is exec'd: waited for a while
-/// where nobody says it is theirs.
+/// one that has gone is held by what it was starting, until that is exec'd: waited for a while
+/// from when somebody last said it was theirs.
 async fn alone(places: &Places) -> anyhow::Result<FileLock> {
     let since = Instant::now();
+    let mut owned = since;
     let at = places.daemon_lock();
     loop {
         if let Some(lock) = FileLock::try_exclusive(&at)? {
@@ -156,8 +161,14 @@ async fn alone(places: &Places) -> anyhow::Result<FileLock> {
             true => FileLock::owner(&at),
             false => recorded(places).filter(|pid| is_there(*pid)),
         };
-        let patience = if pid.is_some() { GOING } else { LEFT };
-        if pid.is_some() && is_served(places).await || since.elapsed() > patience {
+        let is_over = match pid {
+            Some(_) => {
+                owned = Instant::now();
+                since.elapsed() > GOING || is_served(places).await
+            }
+            None => owned.elapsed() > LEFT,
+        };
+        if is_over {
             let pid = pid.map_or("None".to_owned(), |pid| pid.to_string());
             bail!("a daemon is already running (pid {pid})");
         }
@@ -235,6 +246,15 @@ impl Drop for Bound {
     }
 }
 
+/// Whose process is at the other end of a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Whose {
+    Ours,
+    Others,
+    /// Nobody can tell any more: macOS does not say it of one that has closed its end.
+    Gone,
+}
+
 /// Whether this user's own process is at the other end of a socket.
 pub fn is_own(stream: &UnixStream) -> std::io::Result<bool> {
     let peer = stream.peer_cred()?.uid();
@@ -243,13 +263,22 @@ pub fn is_own(stream: &UnixStream) -> std::io::Result<bool> {
     Ok(peer == nix::unistd::getuid().as_raw())
 }
 
-/// Whether a connection is of this user's own process. One that is not is logged.
+/// Whose a connection is, as the system says it.
+pub fn whose(stream: &UnixStream) -> Whose {
+    match is_own(stream) {
+        Ok(true) => Whose::Ours,
+        Err(why) if why.raw_os_error() == Some(libc::ENOTCONN) => Whose::Gone,
+        _ => Whose::Others,
+    }
+}
+
+/// Whether a connection is of this user's own process. One of another's is logged.
 pub fn is_ours(stream: &UnixStream, log: &Log) -> bool {
-    let ours = is_own(stream).unwrap_or(false);
-    if !ours {
+    let whose = whose(stream);
+    if whose == Whose::Others {
         log.turns_away();
     }
-    ours
+    whose == Whose::Ours
 }
 
 /// Takes the clients of this machine, until the daemon has nothing left to stay for.
