@@ -103,15 +103,19 @@ where
         return Ok(());
     };
     // Looked at again once the session is held: a secret changed before that is seen here, and
-    // one changed after it finds the session to close. It is written down as used while the
-    // session is held and not yet served, off the threads that serve.
+    // one changed after it finds the session to close, which refuses it where it is not served
+    // yet. That it is used, which one that is gone never is, and that it was admitted are written
+    // down off the threads that serve, and before it is served: what is left for after that is
+    // never done where the daemon stops.
     let admits = {
         let app = app.clone();
+        let says = format!("{device} was admitted over ingress.sock");
         move || {
             Sessions::admit(&app, taken, carried, || {
+                secrets.used(&identity, OffsetDateTime::now_utc());
                 let holds = asks().as_ref() == Some(&identity);
                 if holds {
-                    secrets.used(&identity, OffsetDateTime::now_utc());
+                    app.part::<Log>().says(says);
                 }
                 holds
             })
@@ -119,10 +123,7 @@ where
         }
     };
     let held = tokio::task::spawn_blocking(admits).await;
-    held.unwrap_or(false).then_some(()).ok_or_else(unknown)?;
-    app.part::<Log>()
-        .says(format!("{device} was admitted over ingress.sock"));
-    Ok(())
+    held.unwrap_or(false).then_some(()).ok_or_else(unknown)
 }
 
 /// The device a connector names in the line it writes first, which is that line alone: compact
@@ -234,22 +235,30 @@ mod tests {
         );
     }
 
+    /// Has nobody write the secrets until told to go on.
+    async fn stalled(
+        app: &DaemonApp,
+    ) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+        let secrets = app.part::<Secrets>();
+        let (stalls, stalled) = tokio::sync::oneshot::channel();
+        let (frees, freed) = std::sync::mpsc::channel::<()>();
+        let stalling = std::thread::spawn(move || {
+            secrets.stalled(|| {
+                stalls.send(()).unwrap();
+                let _ = freed.recv();
+            });
+        });
+        stalled.await.unwrap();
+        (frees, stalling)
+    }
+
     /// openrpc.json `secrets.list`: a session is answered only once its secret is written down as
     /// used.
     #[tokio::test]
     async fn req_daemon_004_a_secret_is_used_before_its_session_is_served() {
         let (app, _root) = daemon();
         let secrets = app.part::<Secrets>();
-        let (stalls, stalled) = tokio::sync::oneshot::channel();
-        let (frees, freed) = std::sync::mpsc::channel::<()>();
-        let writes = secrets.clone();
-        let stalling = std::thread::spawn(move || {
-            writes.stalled(|| {
-                stalls.send(()).unwrap();
-                let _ = freed.recv();
-            });
-        });
-        stalled.await.unwrap();
+        let (frees, stalling) = stalled(&app).await;
         let (mut ours, theirs) = tokio::io::duplex(1 << 16);
         ours.write_all(greeting("phone").as_bytes()).await.unwrap();
         let admits = {
@@ -267,6 +276,96 @@ mod tests {
         assert!(listed[0]["used"].is_string(), "{listed}");
         admits.await.unwrap().unwrap();
         stalling.join().unwrap();
+    }
+
+    /// What a log wrote.
+    #[derive(Clone, Default)]
+    struct Written(Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Written {
+        fn write(&mut self, some: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend(some);
+            Ok(some.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// asyncapi.yaml, server `ingress`: an admission is logged. It is by the time the session is
+    /// served, as whatever is left to do once that is may never be done where the daemon stops.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn req_daemon_004_an_admission_is_logged_before_its_session_is_served() {
+        let (app, _root) = daemon();
+        let written = Written::default();
+        app.keeps(Log::to(written.clone()));
+        let (frees, stalling) = stalled(&app).await;
+        let (mut ours, theirs) = tokio::io::duplex(1 << 16);
+        ours.write_all(greeting("phone").as_bytes()).await.unwrap();
+        let mut pipe = Some(tokio::io::split(theirs));
+        let mut admits = std::pin::pin!(admitted(&app, &mut pipe));
+        while app.sessions.listed().is_empty() {
+            let turn = tokio::time::timeout(Duration::from_millis(1), &mut admits).await;
+            assert!(turn.is_err(), "let in before the secret was used");
+        }
+        // From here on it is given no turn.
+        frees.send(()).unwrap();
+        stalling.join().unwrap();
+        assert_eq!(ours.read_u8().await.unwrap(), b'{');
+        app.part::<Log>().closes();
+        let said = String::from_utf8(written.0.lock().unwrap().clone()).unwrap();
+        assert!(
+            said.contains("phone was admitted over ingress.sock"),
+            "{said:?}"
+        );
+    }
+
+    /// asyncapi.yaml, server `ingress`: a device refused does not stand in the log as admitted. One
+    /// whose secret goes while its session is held is refused alone; where only its session is
+    /// found to be closed, once it was admitted and before it is served, that it was refused is
+    /// said after that.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn req_daemon_023_a_device_that_is_not_served_is_logged_as_refused() {
+        const ADMITTED: &str = "phone was admitted over ingress.sock";
+        const REFUSED: &str = "a client of an untrusted carrier was refused: \
+                               unknown or revoked secret phone (ingress.sock)";
+        for (goes, expected) in [(true, vec![REFUSED]), (false, vec![ADMITTED, REFUSED])] {
+            let (app, _root) = daemon();
+            let written = Written::default();
+            app.keeps(Log::to(written.clone()));
+            let identity = app.part::<Secrets>().identity("phone").unwrap();
+            let (frees, stalling) = stalled(&app).await;
+            let (mut ours, theirs) = tokio::io::duplex(1024);
+            ours.write_all(greeting("phone").as_bytes()).await.unwrap();
+            let admits = {
+                let app = app.clone();
+                tokio::spawn(
+                    async move { refused(&app, &mut Some(tokio::io::split(theirs))).await },
+                )
+            };
+            while app.sessions.listed().is_empty() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            if goes {
+                std::fs::remove_file(app.places.secrets_json()).unwrap();
+            } else {
+                app.sessions.rekeyed(&identity);
+            }
+            frees.send(()).unwrap();
+            stalling.join().unwrap();
+            let log = app.part::<Log>();
+            log.refuses(admits.await.unwrap().expect("it is not served"));
+            let mut answered = String::new();
+            ours.read_to_string(&mut answered).await.unwrap();
+            assert_eq!(answered, "");
+            log.closes();
+            let said = String::from_utf8(written.0.lock().unwrap().clone()).unwrap();
+            let said = said
+                .lines()
+                .map(|one| one.split_once("hmz-daemon: ").unwrap().1);
+            assert_eq!(said.collect::<Vec<_>>(), expected);
+        }
     }
 
     /// REQ-DAEMON-023: a secret changed as a client is let in under it leaves no session of it.
