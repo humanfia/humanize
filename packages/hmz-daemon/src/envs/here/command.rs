@@ -150,6 +150,6 @@ async fn drains(from: Option<impl AsyncRead + Unpin>, into: &mut Vec<u8>) {
 }
 
 /// Whether a process has this number now, whoever's it is.
-fn is_taken(pid: Pid) -> bool {
+pub(super) fn is_taken(pid: Pid) -> bool {
     nix::sys::signal::kill(pid, None) != Err(Errno::ESRCH)
 }
