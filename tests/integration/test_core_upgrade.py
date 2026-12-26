@@ -129,7 +129,7 @@ def _ours(into: Path, version: str) -> None:
             for extra, brings in project.get("optional-dependencies", {}).items()
             for one in brings
         ]
-        needs = []
+        needs: list[str] = []
         for one, marker in wants:
             if named := re.fullmatch(r"(hmz[a-z-]*)(\[.*\])?", one):
                 pin = "" if named[1] == project["name"] else f"=={version}"
