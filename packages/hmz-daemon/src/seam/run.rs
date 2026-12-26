@@ -87,6 +87,19 @@ pub struct Derived {
     pub declared: BTreeSet<String>,
 }
 
+/// The first environment of each name.
+pub fn named(
+    all: impl IntoIterator<Item = (String, Arc<dyn EnvDriver>)>,
+) -> Vec<(String, Arc<dyn EnvDriver>)> {
+    let mut named: Vec<(String, Arc<dyn EnvDriver>)> = Vec::new();
+    for one in all {
+        if !named.iter().any(|had| had.0 == one.0) {
+            named.push(one);
+        }
+    }
+    named
+}
+
 /// One run: loaded, and driven once.
 #[async_trait]
 pub trait Running: Send + Sync {
@@ -110,6 +123,13 @@ pub trait Running: Send + Sync {
     /// The environments it holds, the oldest first: two roles of one driver each of its own.
     /// It answers them as they last stood until `run` returns.
     fn envs(&self) -> Vec<HeldEnv>;
+    /// The environments it holds at its root by the names they are asked for by, the first of
+    /// each name: what a derived one is known by is none. Two roles may name one.
+    fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+        let held = self.envs().into_iter();
+        let roots = held.filter(|one| one.derived.parent.is_none());
+        named(roots.map(|one| (one.role, one.driver)))
+    }
     /// The flow calls going, the oldest first.
     fn calls(&self) -> Vec<LiveCall> {
         Vec::new()
@@ -131,6 +151,18 @@ pub trait Running: Send + Sync {
     fn force(&self) {
         self.stop();
     }
+}
+
+/// Carries a run out on a task of its own, which goes on to its end where whoever waits for it is
+/// gone. One that panics is a panic of whoever waits for it too: told of once, by its hook.
+pub async fn apart(
+    run: impl Future<Output = Result<Outcome, Failure>> + Send + 'static,
+) -> Result<Outcome, Failure> {
+    let ran = tokio::spawn(run).await;
+    ran.unwrap_or_else(|why| match why.try_into_panic() {
+        Ok(panic) => std::panic::resume_unwind(panic),
+        Err(why) => Err(Failure::new("InternalError", why.to_string())),
+    })
 }
 
 /// How a chat is changed between its turns.

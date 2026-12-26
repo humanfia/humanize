@@ -135,17 +135,30 @@ async fn a_run_is_picked_up_from_the_records_of_this_machine() {
     assert_eq!(again.unwrap_err().code, Some(409));
     assert_eq!(none, PathBuf::new());
 
-    // One refused before its flow was called holds all that it was to go on from.
-    bench.launch.resume = Some(next.clone());
-    lock(&bench.envs.capabilities).clear();
-    let (refused, held) = ran(&bench, |_| async { panic!("never run") }).await;
-    assert_eq!(refused.unwrap_err().kind, "CapabilityMissing");
-    let how = said(&held, "ended");
-    assert_eq!(
-        (&how["how"], &how["error"]),
-        (&json!("failed"), &json!("CapabilityMissing"))
-    );
-    assert!(!picks_up(&bench.places(), &next) && picks_up(&bench.places(), &held));
+    // One refused before its flow was called holds all that it was to go on from, and so does one
+    // that was to pick that up.
+    let serves = std::mem::take(&mut *lock(&bench.envs.capabilities));
+    let mut last = next;
+    for _ in 0..2 {
+        bench.launch.resume = Some(last.clone());
+        let (refused, held) = ran(&bench, |_| async { panic!("never run") }).await;
+        assert_eq!(refused.unwrap_err().kind, "CapabilityMissing");
+        let how = said(&held, "ended");
+        assert_eq!(
+            (&how["how"], &how["error"]),
+            (&json!("failed"), &json!("CapabilityMissing"))
+        );
+        assert!(!picks_up(&bench.places(), &last) && picks_up(&bench.places(), &held));
+        last = held;
+    }
+    *lock(&bench.envs.capabilities) = serves;
+    bench.launch.resume = Some(last);
+    let top = bench.launch.spec.clone();
+    let (ended, _) = ran(&bench, |wire: Wire| async move {
+        Ok(json!({"value": wire.begins(&top).await?["state"]}))
+    })
+    .await;
+    assert_eq!(ended.unwrap(), Outcome::Done(json!({"n": "NaN"})));
 }
 
 /// REQ-DAEMON-014: the record of an epic says what it was asked for, and the run what is left.

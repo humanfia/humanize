@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn book(roots: &[(&'static str, &[Step])]) -> Book {
+pub(super) fn book(roots: &[(&'static str, &[Step])]) -> Book {
     let roots = roots.iter().map(|(root, steps)| (*root, steps.to_vec()));
     Book {
         roots: roots.collect(),

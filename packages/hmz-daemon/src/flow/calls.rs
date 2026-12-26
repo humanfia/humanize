@@ -34,7 +34,7 @@ pub async fn away<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, Failure> {
     let done = tokio::task::spawn_blocking(work).await;
-    done.map_err(|why| failure(ErrorKind::InternalError, why.to_string()))
+    done.map_err(|why| Failure::unanswered(&why))
 }
 
 /// How deep a value kept may be nested: within the line that holds it, no deeper than whoever
@@ -49,6 +49,10 @@ impl Epic {
             return Err(failure(ErrorKind::Conflict, why));
         };
         if !self.ended(&call) {
+            if self.ending.is_cancelled() {
+                // Ended for the flow, as the run was: it is as the worker asks.
+                return Ok(());
+            }
             let why = format!("{}: the call has ended already", flow.canonical);
             return Err(failure(ErrorKind::Conflict, why));
         }

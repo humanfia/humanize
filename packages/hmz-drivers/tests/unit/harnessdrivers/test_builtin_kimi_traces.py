@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hmz.harnessdrivers import engine
 from hmz.harnessdrivers.builtin.kimi import kimi_traces as kimi
 from tests.support.daemon.logs import ALL, jsonl
 
@@ -148,7 +149,7 @@ def test_a_wire_saved_under_the_live_home_s_linked_spelling_is_read(
     def told(_name: str) -> Told:
         return Told(linked)
 
-    monkeypatch.setattr(kimi, "named", told)
+    monkeypatch.setattr(engine, "named", told)
     state(home, {"main": {"homedir": str(linked / "agent" / "main")}})
     jsonl(home / "agent" / "main" / "wire.jsonl", [rec(1, "turn.prompt", input="x")])
 

@@ -2,6 +2,7 @@
 
 mod agents;
 mod books;
+mod efforts;
 mod given_up;
 mod limits;
 mod lost;
@@ -114,6 +115,15 @@ impl Nous for Book {
         });
         let first = taken.next();
         first.ok_or_else(|| bad(format!("there is no nous {root}")))
+    }
+    fn candidates(&self, root: &str) -> Result<Vec<Route>, Failure> {
+        let routes = self.reaches(root)?.into_iter().map(|one| one.route);
+        let routes: Vec<_> = routes.collect();
+        Ok(if routes.is_empty() {
+            vec![route(root)]
+        } else {
+            routes
+        })
     }
 }
 

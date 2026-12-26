@@ -350,3 +350,67 @@ async fn req_daemon_034_nothing_is_rewound_under_a_working_agent() {
     let no = client.refused("env.git.rewind", json!({"ref": ""})).await;
     assert_eq!(no, "what to rewind to is said");
 }
+
+/// Of a directory, what is tracked is put back as the index has it, and what git knows nothing of
+/// is removed; but nothing git ignores, and nothing beside it.
+#[tokio::test]
+async fn a_directory_discarded_is_put_back_and_cleared_of_what_is_new() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    repository(work);
+    put(work, ".gitignore", "*.env\n");
+    for name in ["dir/changed", "dir/deep/gone", "dir/staged", "beside"] {
+        put(work, name, "kept\n");
+    }
+    git(work, &["add", "-A"]);
+    git(work, &["commit", "-qm", "first"]);
+    put(work, "dir/staged", "staged\n");
+    git(work, &["add", "dir/staged"]);
+    for name in ["dir/changed", "dir/staged", "beside"] {
+        put(work, name, "lost\n");
+    }
+    std::fs::remove_dir_all(work.join("dir/deep")).unwrap();
+    for name in ["dir/fresh/deep/x", "dir/new", "dir/my.env", "dirt/new"] {
+        put(work, name, "mine\n");
+    }
+    let (_doing, client) = going(Machine::at(work)).await;
+    client
+        .asks("env.git.discard", json!({"paths": ["dir"]}))
+        .await;
+    let held = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+    for (name, holds) in [
+        ("dir/changed", "kept\n"),
+        ("dir/deep/gone", "kept\n"),
+        ("dir/staged", "staged\n"),
+        ("dir/my.env", "mine\n"),
+        ("dirt/new", "mine\n"),
+        ("beside", "lost\n"),
+    ] {
+        assert_eq!(held(name), holds, "{name}");
+    }
+    assert!(!work.join("dir/fresh").exists() && !work.join("dir/new").exists());
+}
+
+#[tokio::test]
+async fn a_status_says_how_far_a_branch_is_from_its_upstream() {
+    let root = tempfile::tempdir().unwrap();
+    let (theirs, ours) = (root.path().join("theirs"), root.path().join("ours"));
+    std::fs::create_dir(&theirs).unwrap();
+    repository(&theirs);
+    let commits = |at: &std::path::Path, whose: &str, n: usize| {
+        for _ in 0..n {
+            git(at, &["commit", "-q", "--allow-empty", "-m", whose]);
+        }
+    };
+    commits(&theirs, "first", 1);
+    git(root.path(), &["clone", "-q", "theirs", "ours"]);
+    commits(&theirs, "theirs", 3);
+    commits(&ours, "ours", 2);
+    git(&ours, &["fetch", "-q"]);
+    let (_doing, client) = going(Machine::at(&ours)).await;
+    let said = client.asks("env.git.status", json!({})).await;
+    assert_eq!(
+        (&said["upstream"], &said["ahead"], &said["behind"]),
+        (&json!("origin/main"), &json!(2), &json!(3))
+    );
+}
