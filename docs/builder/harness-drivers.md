@@ -300,6 +300,9 @@ agent-mixins = ["fork", "steering"]
 It has no `object`, `dependencies` or `requires-python`: what the driver is, its profile among
 it, it says in answer to `driver.info`.
 
+Where `command` is a script that starts the real driver, end it with `exec`. `hmz run
+--profile-environment` may otherwise record the driver itself as a program of the run.
+
 ## Bind a role to one driver
 
 A role that only makes sense on your harness is typed as a `HarnessAgent` subclass setting

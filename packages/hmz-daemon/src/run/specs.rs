@@ -9,7 +9,8 @@ use regex::Regex;
 
 use super::drivers::{Drivers, EnvKind, Harness, Machines};
 use super::items::{is_identifier, role_items};
-use crate::harness::spec::{AUTO, Spec, parted};
+use crate::harness::spec::Spec;
+use crate::nous::names::spec;
 use crate::seam::reach::Nous;
 
 /// One agent, as `-a` names it.
@@ -51,21 +52,7 @@ impl AgentSpec {
 /// One concrete nous as the nous book spells it: no effort is left off, but for a model whose own
 /// name would be read as ending in one.
 pub fn nous(harness: &str, provider: &str, model: &str, effort: &str) -> String {
-    let account = if provider.is_empty() {
-        String::new()
-    } else {
-        format!("@{provider}")
-    };
-    let mut effort = if effort == AUTO { "" } else { effort };
-    if effort.is_empty() && !parted(model).1.is_empty() {
-        effort = AUTO;
-    }
-    let rung = if effort.is_empty() {
-        String::new()
-    } else {
-        format!(":{effort}")
-    };
-    format!("{harness}{account}/{model}{rung}")
+    spec(harness, model, provider, effort)
 }
 
 /// Whether a text can name a virtual nous: a word that is no harness's name.

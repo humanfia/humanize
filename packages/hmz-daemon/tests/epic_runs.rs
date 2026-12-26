@@ -77,6 +77,57 @@ fn req_daemon_028_an_epic_ends_as_its_flow_does() {
     leaves(&env, &mut client);
 }
 
+/// REQ-DAEMON-028: each client is told once how an epic ended: as one whose budget is used up, or
+/// as one that is done where its flow returns as it is stopped.
+#[test]
+fn req_daemon_028_each_client_is_told_once_how_an_epic_ended() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let workspace = env.workspace.to_string_lossy().into_owned();
+    let mut clients = [(); 2].map(|()| {
+        let mut client = RpcClient::connect(&env.sock());
+        client.hello();
+        let sub = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
+        (client, sub)
+    });
+    let caught = json!("caught");
+    for (task, seconds, how, kept, result) in [
+        ("wait", 4, "budget", "stopped", &json!(null)),
+        ("catch", 60, "done", "done", &caught),
+    ] {
+        let (client, sub) = &mut clients[0];
+        let mut start = tasked(&env, sub, task);
+        let _ = std::fs::remove_file(env.workspace.join("tasked/waiting"));
+        start["budget"] = json!({"duration": seconds});
+        let number = client.does("epic.start", start)["run"].clone();
+        if task == "catch" {
+            waits(&env);
+            client.does("epic.stop", json!({"sub": sub}));
+        }
+        for (client, _) in &mut clients {
+            let ended = hears(client, "ended");
+            // Told twice, the one before would be the next.
+            assert_eq!(ended["run"], number, "{task}: {ended}");
+            assert_eq!(ended["how"], how, "{task}: {ended}");
+            assert_eq!(&ended["result"], result, "{task}: {ended}");
+        }
+        let epics = env.data.join("hmz/epics");
+        let all = walkdir::WalkDir::new(epics).into_iter().flatten();
+        let all = all.filter(|one| one.file_name() == "epic.jsonl");
+        let ends = all.map(|one| {
+            let all = std::fs::read_to_string(one.path()).unwrap();
+            serde_json::from_str::<Value>(all.lines().last().unwrap()).unwrap()
+        });
+        let ends: Vec<_> = ends.filter(|one| one["how"] == kept).collect();
+        assert_eq!(ends.len(), 1, "{task}: {ends:?}");
+    }
+    let (client, _) = &mut clients[0];
+    let more = std::iter::from_fn(|| client.next());
+    let more = more.filter(|one| one["params"]["message"]["type"] == "ended");
+    assert_eq!(more.count(), 0);
+    leaves(&env, client);
+}
+
 /// REQ-DAEMON-028: what a flow prints is told as it is, a line at a time, and what it or a program
 /// it starts writes straight to its standard error is only kept, in the log beside the record of
 /// its epic.

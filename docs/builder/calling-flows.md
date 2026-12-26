@@ -140,7 +140,7 @@ For a bare name, `load` first checks the calling flow's own location. A project 
 
 A ref without `:<key>` selects the one entry point its flow declares; naming a flow that declares several without a key raises `FlowNotFound`, listing the keys.
 
-Use a `git+` ref to run a flow without installing it. Supported URL schemes are `https`, `http`, `ssh`, `file`, and `git`. Omitting `@<rev>` uses the default branch, and omitting `#<subdir>` uses the repository's root. The directory after `#` must hold an `hmz.toml`, or name an archive holding one. `load` does not fetch the repository; Humanize clones it when you first call the flow or read a property like `expected_params`.
+Use a `git+` ref to run a flow without installing it. Supported URL schemes are `https`, `ssh`, and `file`; `http` and `git` are refused, since nothing protects what is fetched over them. Omitting `@<rev>` uses the default branch, and omitting `#<subdir>` uses the repository's root. The directory after `#` must hold an `hmz.toml`, or name an archive holding one. `load` does not fetch the repository; Humanize clones it when you first call the flow or read a property like `expected_params`.
 
 `load` raises these exceptions:
 

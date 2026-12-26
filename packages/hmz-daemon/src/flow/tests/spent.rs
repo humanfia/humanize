@@ -127,6 +127,51 @@ async fn a_called_flow_that_ran_out_is_recorded_as_stopped() {
     assert_eq!(called[1].calls()[0].ended(), Some(Ending::Stopped));
 }
 
+/// REQ-FLOW-030: what a worker says a called flow ended by is what its record does, whatever was
+/// spent under it, and says nothing of the flow around it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_called_flow_is_recorded_by_what_its_worker_says_it_ended_by() {
+    let bench = takes((0..4).map(|_| Takes::Spends(vec![usage(0.5, 10)])));
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let worker = &top["agents"]["worker"]["agent"];
+        for is_spent in [false, true] {
+            for cause in ["spent", "cancelled", "raised"] {
+                let flow = || json!({"agents": [agent("a", json!(null))]});
+                let given = json!({"agents": {"a": worker}});
+                let outer = wire.call("call.begin", begins(&top, flow(), given)).await?;
+                let own = &outer["agents"]["a"]["agent"];
+                let most = if is_spent { json!(0) } else { json!(100) };
+                let given = json!({"agents": {"a": own}, "budget": {"output_tokens": most}});
+                let inner = wire
+                    .call("call.begin", begins(&outer, flow(), given))
+                    .await?;
+                let checked = wire
+                    .call("call.check", json!({"call": inner["call"]}))
+                    .await;
+                assert_eq!(checked.is_err(), is_spent);
+                let ends = json!({"call": inner["call"], "ok": false, "cause": cause});
+                wire.call("call.end", ends).await?;
+                let ends = json!({"call": outer["call"], "ok": false, "cause": "raised"});
+                wire.call("call.end", ends).await?;
+            }
+        }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let failed = || Ending::Failed(String::new());
+    for (at, outer) in bench.record().calls().iter().enumerate() {
+        assert_eq!(outer.ended(), Some(failed()), "{at}");
+        let ended = if at % 3 == 2 {
+            failed()
+        } else {
+            Ending::Stopped
+        };
+        assert_eq!(outer.calls()[0].ended(), Some(ended), "{at}");
+    }
+}
+
 /// A budget reached is spent for good, though the harness then says less was, and its flow is told
 /// that it has no more than it spent; of one never reached, there is left what the corrected sum
 /// leaves.

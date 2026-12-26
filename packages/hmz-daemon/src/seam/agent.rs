@@ -284,6 +284,11 @@ pub trait AgentSession: Send + Sync {
     /// The model and effort it now runs at, which a native command may have changed.
     fn runs_at(&self) -> (String, String);
 
+    /// The model its agent is set to, wherever its last turn went.
+    fn set_to(&self) -> String {
+        self.runs_at().0
+    }
+
     /// What confines what this session runs, as the coganchor controller takes it, or None where
     /// it is held to nothing. A session that cannot say refuses, which is never no fence.
     async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {

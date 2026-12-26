@@ -78,7 +78,6 @@ jobs:
               - packages/hmz-drivers/src/hmz/envdrivers/**
               - packages/hmz-flowrt/src/hmz/flows/**
               - packages/hmz-coganchor/src/hmz/coganchor/**
-              - packages/hmz-coganchor/src/hmz/harnessdrivers/**
               - packages/hmz-drivers/src/hmz/harnessdrivers/**
             unit: &unit
               - *shared
