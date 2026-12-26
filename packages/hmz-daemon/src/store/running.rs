@@ -171,8 +171,11 @@ mod tests {
         std::thread::sleep(Duration::from_secs(3));
         assert!(!late.exists(), "it went on");
         // One that ended is not waited for by what it left running.
-        let left = sh("echo yes; sleep 60 &").runs(long);
+        let pid = own.path().join("pid");
+        let left = sh(&format!("echo yes; sleep 60 & echo $! >{}", pid.display())).runs(long);
         assert_eq!(left.unwrap(), Ended::Done(b"yes\n".to_vec(), Vec::new()));
         assert!(began.elapsed() < Duration::from_secs(20));
+        let ends = format!("kill $(cat {})", pid.display());
+        assert!(matches!(sh(&ends).runs(long).unwrap(), Ended::Done(..)));
     }
 }

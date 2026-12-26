@@ -572,7 +572,10 @@ fn req_daemon_015_a_long_way_to_its_sockets() {
     client.hello();
     let workspace = env.workspace.to_string_lossy().into_owned();
     client.does("hosts.open", json!({"workspace": workspace}));
+    let held = client.does("hosts.list", json!({}));
+    let runner = held["held"][0]["pid"].as_i64().unwrap();
     client.does("hosts.stop", json!({"workspace": workspace}));
+    eventually("the runner goes", 10, || !runs(runner));
 }
 
 /// REQ-DAEMON-027: 2 seconds after its last session went it goes, its files with it.

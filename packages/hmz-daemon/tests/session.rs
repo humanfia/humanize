@@ -23,7 +23,7 @@ fn local(env: &IsolatedEnv) -> RpcClient {
 
 /// A daemon whose Python says it is none once the pipe given with it is let go of, and so
 /// `machines.drivers` is answered no sooner. It is started as often as it is looked for.
-fn slow(env: &IsolatedEnv) -> (DaemonGuard, PathBuf) {
+fn slow(env: &IsolatedEnv) -> (Slow, PathBuf) {
     let (python, waits) = (env.tmp.path().join("python3"), env.tmp.path().join("waits"));
     nix::unistd::mkfifo(&waits, nix::sys::stat::Mode::S_IRWXU).unwrap();
     let text = format!("#!/bin/sh\nread -r _ < '{}'\nexit 1\n", waits.display());
@@ -35,7 +35,23 @@ fn slow(env: &IsolatedEnv) -> (DaemonGuard, PathBuf) {
         command.stdout(Stdio::null()).stderr(Stdio::null());
         command
     };
-    (started(env, child), waits)
+    let daemon = started(env, child);
+    (Slow(daemon, waits.clone()), waits)
+}
+
+/// A daemon whose Python may be waiting still as the test ends.
+struct Slow(DaemonGuard, PathBuf);
+
+impl Drop for Slow {
+    fn drop(&mut self) {
+        self.0.kill();
+        // Opened and closed, the pipe has come to its end for whoever reads it, if anybody does.
+        let mut pipe = File::options();
+        let _ = pipe
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&self.1);
+    }
 }
 
 /// Opens a pipe once somebody reads it, who waits until it is written to and closed.
