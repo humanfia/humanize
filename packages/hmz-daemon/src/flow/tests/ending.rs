@@ -18,7 +18,7 @@ fn is_none_left(bench: &Bench) -> bool {
     left.next().is_none()
 }
 
-fn none_is_left(bench: &Bench) {
+pub fn none_is_left(bench: &Bench) {
     assert!(is_none_left(bench), "no socket is left");
 }
 
@@ -122,10 +122,6 @@ async fn what_does_not_meet_the_declaration_never_starts() {
         why,
         "local/top:FLOW: 'big' needs 64 CPUs, and the environment given has 0"
     );
-
-    let bench = Bench::with(spec.clone(), steers());
-    lock(&bench.envs.capabilities).retain(|one| !matches!(*one, "ShellEnvMixin" | "BashEnvMixin"));
-    assert_eq!(refused(&bench).await.0, "CapabilityMissing");
 
     let mut bench = Bench::with(spec.clone(), steers());
     bench.launch.agents.clear();

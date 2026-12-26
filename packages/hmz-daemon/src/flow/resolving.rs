@@ -109,14 +109,16 @@ impl Epic {
         spec: &str,
         role: &EnvRole,
     ) -> Result<Arc<dyn EnvDriver>, Failure> {
-        let told = self.told.get().cloned();
-        let moved = move |line: String| {
-            if let Some(told) = &told {
-                told.noticed(&line);
-            }
-        };
+        let moved = |line: String| self.notices(&line);
         let need = need(canonical, role);
         self.parts.envs.open_for(spec, &need, &moved).await
+    }
+
+    /// Tells whoever watches something of the run itself.
+    pub fn notices(&self, line: &str) {
+        if let Some(told) = self.told.get() {
+            told.noticed(line);
+        }
     }
 }
 
