@@ -268,6 +268,7 @@ def searched_in_no_repository(on: Side) -> None:
 
 @case(drives=True)
 def searched_with_rg(on: Side) -> None:
+    """Never recorded: what `rg` says is its version's, and a machine may have none."""
     if (rg := shutil.which("rg")) is not None:
         (on.bin / "rg").symlink_to(rg)
     repository(on)

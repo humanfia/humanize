@@ -120,8 +120,12 @@ def main() -> int:
             (GOLDEN / f"{one.name}.json").write_text(said + "\n")
             print(f"recorded {one.name}")
         return 0
+    unrecorded = []
     if asked.left == "golden":
-        chosen = [one for one in chosen if (GOLDEN / f"{one.name}.json").exists()]
+        unrecorded = [
+            one.name for one in chosen if not (GOLDEN / f"{one.name}.json").exists()
+        ]
+        chosen = [one for one in chosen if one.name not in unrecorded]
     skipped = [one.name for one in chosen if one.drives and not HAS_PYTHON]
     chosen = [one for one in chosen if one.name not in skipped]
     status = {"same": 0, "DIFFERS": 1, "broke": 2}
@@ -141,6 +145,8 @@ def main() -> int:
                 print(said)
     for name in skipped:
         print(f"skipped {name}: no Python with hmz-drivers")
+    for name in unrecorded:
+        print(f"skipped {name}: it is not recorded")
     return worst
 
 
