@@ -963,11 +963,14 @@ fn req_daemon_001_a_chat_is_got_with_what_was_said_in_it() {
     again.between();
     again.ends();
     let said = got(json!({"chat": chat, "trace": true}));
-    let prompts = |at: usize| asked(&said["trace"])[at].2.clone();
-    assert_eq!(asked(&said["trace"]).len(), 2);
-    // The harness goes on in a conversation that begins with what was said in the last one.
-    assert_eq!(prompts(0), ["echo one", "echo two"]);
-    assert_eq!(prompts(1), ["echo one", "echo two", "echo three"]);
+    let mut sessions = asked(&said["trace"]);
+    assert_eq!(sessions.len(), 2);
+    // The harness goes on in a conversation that begins with what was said in the last one, so
+    // both begin at one moment: they come by their keys, which the harness makes up.
+    assert!(sessions[0].0 < sessions[1].0, "{sessions:?}");
+    sessions.sort_by_key(|one| one.2.len());
+    assert_eq!(sessions[0].2, ["echo one", "echo two"]);
+    assert_eq!(sessions[1].2, ["echo one", "echo two", "echo three"]);
     let none = home
         .client()
         .call("chat.get", json!({"chat": "none", "trace": true}));

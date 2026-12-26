@@ -10,8 +10,9 @@ use crate::nous::reading::Reader;
 const BOTH: &str = "[nous.both.graph]\nstart = \"a\"\n[nous.both.graph.nodes.a]\n\
                     balance = \"usage\"\namong = { \"double/m\" = 1, \"other/m\" = 1 }\n";
 
-fn reader(places: Places) -> Reader {
-    Reader::over(Arc::new(Accounts::over(places)), Arc::new(SystemClock))
+fn reader(places: Places, bench: &Bench) -> Reader {
+    let accounts = Accounts::over(places, bench.drivers.clone());
+    Reader::over(Arc::new(accounts), Arc::new(SystemClock))
 }
 
 /// A bench with the drivers `double` and `other`, driven by what is written in its home.
@@ -21,14 +22,13 @@ fn written(settings: &str) -> Bench {
     let places = Places::under(bench.home.path());
     std::fs::create_dir_all(&places.config).unwrap();
     std::fs::write(places.settings_toml(), settings).unwrap();
-    let reader = Arc::new(self::reader(places));
+    let reader = Arc::new(self::reader(places, &bench));
     let (prices, clock) = (bench.means.prices.clone(), bench.means.clock.clone());
     bench.means = Means {
         prices,
         clock,
         ..reader.means()
     };
-    reader.asks(&bench.harnesses());
     bench
 }
 
@@ -86,7 +86,7 @@ async fn req_daemon_043_a_conversation_stays_where_it_landed() {
 async fn req_daemon_043_an_agent_runs_as_a_saved_account() {
     let bench = written("");
     let places = Places::under(bench.home.path());
-    let accounts = crate::accounts::Accounts::over(places);
+    let accounts = crate::accounts::Accounts::over(places, bench.drivers.clone());
     let saved = Saved {
         cli: "double".into(),
         name: "work".into(),
@@ -128,7 +128,7 @@ async fn an_agent_starts_one_process_of_each_driver_it_needs() {
 async fn req_daemon_043_each_turn_is_walked_by_the_book_as_it_stands() {
     let to = |id: &str| format!("[nous.v]\ngraph = \"{id}/m\"\n");
     let bench = written(&to("double"));
-    let reader = self::reader(Places::under(bench.home.path()));
+    let reader = self::reader(Places::under(bench.home.path()), &bench);
     let run = How {
         nous: Some(Books::read(&reader, &["v".to_owned()]).await.unwrap()),
         ..How::default()
