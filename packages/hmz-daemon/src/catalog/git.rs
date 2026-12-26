@@ -1,10 +1,11 @@
 //! The repositories flows, drivers and skills are fetched from, by the `git` on `PATH`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -280,8 +281,8 @@ pub fn is_edited(clone: &Path) -> bool {
 const TAKEN: &str = "reset: moving to FETCH_HEAD";
 
 /// Whether a clone is known to be as it was fetched: with nothing written into it or added there,
-/// but for what its repository ignores, and at the commit it was last taken to, by whatever way it
-/// came back there.
+/// but for what its repository ignores or a reset that was cut short, and at the commit it was last
+/// taken to, by whatever way it came back there.
 pub fn is_untouched(clone: &Path) -> bool {
     let said = ["status", "--porcelain", "--untracked-files=all"];
     // Not with what gpg says of each, which the user's settings may ask for.
@@ -297,8 +298,93 @@ pub fn is_untouched(clone: &Path) -> bool {
             .is_some_and(|(commit, _)| commit == stands)
     };
     is_clone(clone)
-        && git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty())
         && git(&at(clone, &log)).is_ok_and(stands_so)
+        && (git(&at(clone, &said)).is_ok_and(|said| said.trim().is_empty()) || is_cut_short(clone))
+}
+
+/// Whether taking a clone to what was fetched was cut short, and nobody wrote into it since: git
+/// writes the files first, then its index, and then where the clone stands. Each file is as it was
+/// or as it was fetched, and what is neither is taken for somebody's.
+fn is_cut_short(clone: &Path) -> bool {
+    cut_short(clone).is_ok_and(|is_so| is_so)
+}
+
+fn cut_short(clone: &Path) -> Result<bool, String> {
+    let asks = |all: &[&str]| git(&at(clone, all));
+    let is_index_of =
+        |of: &str| asks(&["diff", "--cached", "--name-only", of]).map(|said| said.is_empty());
+    if !is_index_of("HEAD")? && !is_index_of("FETCH_HEAD")? {
+        return Ok(false);
+    }
+    let said = asks(&["ls-tree", "-r", "-z", "FETCH_HEAD"])?;
+    let entries = said
+        .split_terminator('\0')
+        .filter_map(|line| line.split_once('\t'));
+    let theirs: BTreeMap<&str, &str> = entries.map(|(what, name)| (name, what)).collect();
+    let how = [
+        "status",
+        "--porcelain",
+        "-z",
+        "--no-renames",
+        "--ignored",
+        "--untracked-files=all",
+    ];
+    let said = asks(&how)?;
+    let (mut written, mut is_so) = (Vec::new(), false);
+    for line in said.split_terminator('\0') {
+        let (Some(how), Some(name)) = (line.get(1..2), line.get(3..)) else {
+            return Ok(false);
+        };
+        is_so |= how != "!";
+        match how {
+            " " => {}
+            "D" if !theirs.contains_key(name) => {}
+            "!" if !meets(&theirs, name) => {}
+            "M" | "T" | "?" | "!" if theirs.contains_key(name) => written.push(name),
+            _ => return Ok(false),
+        }
+    }
+    if !is_so || written.is_empty() {
+        return Ok(is_so);
+    }
+    let is_file = |name: &&str| {
+        let found = clone.join(name).symlink_metadata();
+        found
+            .ok()
+            .filter(fs::Metadata::is_file)
+            .map(|found| found.permissions().mode() & 0o100 != 0)
+    };
+    let asked = [&["hash-object", "--"], &written[..]].concat();
+    let said = asks(&asked)?;
+    let is_theirs = |(name, held): (&&str, &str)| {
+        let mode = match is_file(name) {
+            Some(true) => "100755",
+            Some(false) => "100644",
+            None => return false,
+        };
+        theirs[name] == format!("{mode} blob {held}")
+    };
+    Ok(said.lines().count() == written.len() && written.iter().zip(said.lines()).all(is_theirs))
+}
+
+/// Whether a file would be written over, or something put in its place or above it, by one of these.
+fn meets<T>(theirs: &BTreeMap<&str, T>, name: &str) -> bool {
+    let name = name.trim_end_matches('/');
+    let above = name.match_indices('/').map(|(end, _)| &name[..end]);
+    let within = format!("{name}/");
+    let first = theirs.range(within.as_str()..).next();
+    theirs.contains_key(name)
+        || above.into_iter().any(|above| theirs.contains_key(above))
+        || first.is_some_and(|(first, _)| first.starts_with(&within))
+}
+
+/// Makes an end of taking a clone to what was fetched, where that was cut short: once another is
+/// fetched, nothing tells it from an edit.
+fn finishes(clone: &Path) -> Result<(), String> {
+    match is_cut_short(clone) {
+        true => takes(By::User, clone),
+        false => Ok(()),
+    }
 }
 
 /// Whether a clone without a log of where it stood, as an earlier release left one where the user's
@@ -338,12 +424,14 @@ fn is_at_fetched(clone: &Path) -> bool {
 /// Takes what a repository says now into a clone of it, whatever is in that.
 pub fn refresh(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
     unlocks(clone, OVER);
+    finishes(clone)?;
     refreshed(By::User, clone, url, to)
 }
 
 /// As [`refresh`], where nobody asked for it: a file that somebody has there is not written over.
 pub fn refresh_unasked(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
     unlocks(clone, OVER);
+    finishes(clone)?;
     fetches(By::User, clone, url, to)?;
     if let Some(one) = in_the_way(clone)? {
         return Err(format!("{IN_THE_WAY}{}", clone.join(one).display()));
@@ -359,19 +447,12 @@ const IN_THE_WAY: &str = "there is a file of your own at ";
 fn in_the_way(clone: &Path) -> Result<Option<String>, String> {
     let said = ["ls-tree", "-r", "-z", "--name-only", "FETCH_HEAD"];
     let theirs = git(&at(clone, &said))?;
-    let theirs: BTreeSet<&str> = theirs.split_terminator('\0').collect();
+    let theirs = theirs.split_terminator('\0').map(|name| (name, ()));
+    let theirs = theirs.collect();
     // Also those that are ignored, which git writes over without a word.
     let own = git(&at(clone, &["ls-files", "--others", "-z"]))?;
-    let meets = |one: &&str| {
-        let one = one.trim_end_matches('/');
-        let above = one.match_indices('/').map(|(end, _)| &one[..end]);
-        let within = format!("{one}/");
-        let first = theirs.range(within.as_str()..).next();
-        theirs.contains(one)
-            || above.into_iter().any(|above| theirs.contains(above))
-            || first.is_some_and(|first| first.starts_with(&within))
-    };
-    Ok(own.split_terminator('\0').find(meets).map(str::to_owned))
+    let mut own = own.split_terminator('\0');
+    Ok(own.find(|one| meets(&theirs, one)).map(str::to_owned))
 }
 
 fn refreshed(by: By<'_>, clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
@@ -697,6 +778,119 @@ pub mod tests {
         assert!(!is_untouched(&to), "a commit that is there still");
         refresh(&to, &theirs.url(), None).unwrap();
         assert!(is_untouched(&to), "taken to what is fetched");
+    }
+
+    /// Files, each with what is written there, or "" for one that is taken away.
+    type Written<'a> = &'a [(&'a str, &'a str)];
+
+    /// REQ-DAEMON-045: what a reset that was cut short leaves is nobody's edit, however far it came,
+    /// and what somebody wrote besides is theirs. It is known also after a fetch that fails.
+    #[test]
+    fn a_reset_cut_short_is_told_from_an_edit() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        for (name, text) in [
+            (".gitignore", "*.own"),
+            ("a", "1"),
+            ("gone", "1"),
+            ("same", "1"),
+        ] {
+            theirs.write(name, text);
+        }
+        theirs.commit();
+        let old = root.path().join("old");
+        clone(&theirs.url(), &old, None).unwrap();
+        for (name, text) in [("a", "2"), ("in/new", "2"), ("x.own", "2")] {
+            theirs.write(name, text);
+        }
+        fs::remove_file(theirs.0.join("gone")).unwrap();
+        theirs.git(&["add", "--force", "x.own"]);
+        let second = theirs.commit();
+        let fetches = ["fetch", "--depth", "1", "--", &theirs.url(), "HEAD"];
+        Repository(old.clone()).git(&fetches);
+
+        // What is written, whether the index is too, and whether that is nobody's edit.
+        let half = [("a", "2"), ("gone", ""), ("x.own", "2")];
+        let whole = [&half[..], &[("in/new", "2")]].concat();
+        let cases: [(&str, Written, bool, bool); 14] = [
+            ("nothing yet", &[], false, true),
+            ("a file", &half[..1], false, true),
+            ("some files", &half, false, true),
+            ("every file", &whole, false, true),
+            ("the index", &whole, true, true),
+            (
+                "one ignored beside",
+                &[("a", "2"), ("y.own", "mine")],
+                false,
+                true,
+            ),
+            (
+                "another text",
+                &[("a", "2"), ("in/new", "mine")],
+                false,
+                false,
+            ),
+            (
+                "another where it is ignored",
+                &[("a", "2"), ("x.own", "mine")],
+                false,
+                false,
+            ),
+            (
+                "another in the place of it",
+                &[("a", "2"), ("x.own/y", "mine")],
+                false,
+                false,
+            ),
+            (
+                "one that is the same",
+                &[("a", "2"), ("same", "mine")],
+                false,
+                false,
+            ),
+            ("one of none", &[("a", "2"), ("own", "mine")], false, false),
+            (
+                "one that is there taken away",
+                &[("a", "2"), ("same", "")],
+                false,
+                false,
+            ),
+            ("the index and one since", &[("a", "mine")], true, false),
+            ("the index and one taken back", &[("a", "1")], true, false),
+        ];
+        for (what, written, is_index, is_nobodys) in cases {
+            let to = root.path().join(what);
+            let mine = Repository(to.clone());
+            let copies = Command::new("cp").arg("-a").args([&old, &to]).status();
+            assert!(copies.unwrap().success());
+            if is_index {
+                // Its index says when each file was made, and these are copies.
+                mine.git(&["update-index", "--refresh"]);
+                mine.git(&["read-tree", "-m", "-u", "HEAD", "FETCH_HEAD"]);
+            }
+            for (name, text) in written {
+                match text.is_empty() {
+                    true => drop(fs::remove_file(to.join(name))),
+                    false => mine.write(name, text),
+                }
+            }
+            assert_eq!(is_untouched(&to), is_nobodys, "{what}");
+            if is_nobodys && !written.is_empty() {
+                refresh_unasked(&to, "file:///nowhere/at-all", None).unwrap_err();
+                assert_eq!(standing(&to), second, "{what}");
+                assert!(is_untouched(&to), "{what}: after a fetch that failed");
+                assert_eq!(to.join("y.own").exists(), what.contains("beside"));
+            }
+        }
+        // One that may be run is not one that may not.
+        let to = root.path().join("a file");
+        let mine = Repository(to.clone());
+        mine.git(&["reset", "--quiet", "--hard", "HEAD@{1}"]);
+        mine.git(&fetches);
+        mine.write("a", "2");
+        assert!(is_cut_short(&to));
+        fs::set_permissions(to.join("a"), PermissionsExt::from_mode(0o755)).unwrap();
+        assert!(!is_cut_short(&to));
     }
 
     /// REQ-DAEMON-045: a file somebody has in a clone, which its repository ignores, is not written
