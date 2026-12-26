@@ -1,0 +1,302 @@
+"""What a harness driver's process is asked beside its sessions, over the wire.
+
+What its driver is, what is wrong with a package that will not load, and what each capability
+answers, of Humanize's own drivers and of a format 0 package of somebody else's.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from hmz.drivers.manifest import HarnessDriver, read
+from tests.support.harness_owner import BUILTIN, ROOT, SCRIPTED, Owner
+from tests.support.harness_talk import Talk, agent, allowed, homed
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+#: Humanize's own.
+IDS = sorted(one.parent.name for one in BUILTIN.glob("*/hmz.toml"))
+ECHO = ROOT / "tests" / "e2e" / "harnessdrivers" / "echo-cli"
+
+
+@pytest.fixture
+def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    return homed(tmp_path, monkeypatch, "scripted", "claude", "echo-cli")
+
+
+def checking(**over: Any) -> dict[str, Any]:
+    return {
+        "agent": agent(),
+        "permission": allowed(),
+        "dirs": [],
+        "elsewhere": False,
+        "fenceless": False,
+        "probe": False,
+        **over,
+    }
+
+
+# ----------------------------------------------------------------------- what a driver is
+
+
+@pytest.mark.parametrize("name", IDS)
+def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> None:
+    """REQ-HRNDRV-008, REQ-HRNDRV-021."""
+    manifest = read(BUILTIN / name)
+    assert isinstance(manifest, HarnessDriver)
+    with Owner(BUILTIN / name) as owner:
+        owner.call("driver.prepare")
+        said = owner.call("driver.info")
+        assert set(said["profile"]["aliases"]) <= set(manifest.names)
+        # What it says it lacks is refused, and what it has answers.
+        window = {"home": str(work), "workspace": None, "sessions": None}
+        asked: dict[str, tuple[Any, dict[str, Any]]] = {
+            "traces.collect": (said["traces"], {**window, "window": [0, 0]}),
+            "skills.list": (said["skills"], {"workspace": str(work)}),
+            "install.check": (said["install"], {"workspace": str(work)}),
+            "mirror.programs": (said["mirror"], {"program": "x", "shebang": []}),
+            "tally.parse": (said["tally"], {"rows": []}),
+            "sessions.adopt.list": (
+                said["adoption"],
+                {"home": str(work), "workspace": str(work)},
+            ),
+        }
+        for method, (has, params) in asked.items():
+            call = owner.start(method, **params)
+            if has:
+                assert isinstance(call.result(), dict)
+            else:
+                assert call.refused().kind == "UnsupportedOperation"
+
+
+def test_a_package_of_another_format_is_served_as_it_was_written(work: Path) -> None:
+    """REQ-HRNDRV-008."""
+    del work
+    with Owner(ECHO) as owner:
+        assert owner.call("driver.info")["profile"]["name"] == "echo-cli"
+
+
+def test_what_will_not_load_says_why_and_is_tried_again_once_changed(
+    work: Path,
+) -> None:
+    """REQ-HRNDRV-008."""
+    package = work.parent / "package"
+    shutil.copytree(SCRIPTED, package)
+    source = package / "scripted.py"
+    whole = source.read_text(encoding="utf-8")
+    source.write_text(whole.replace("PROFILE = Profile(", "PROFILE = profile("))
+    with Owner(package) as owner:
+        why = owner.refused("driver.info")
+        assert why.kind == "HarnessUnrecoverable"
+        assert why.message.startswith("the harness driver scripted cannot be loaded: ")
+        assert "profile" in why.message
+        manifest = package / "hmz.toml"
+        kept = manifest.read_text(encoding="utf-8")
+        manifest.write_text("type = 3\n")
+        os.utime(manifest, (1, 1))
+        assert owner.refused("driver.info").kind == "HarnessUnrecoverable"
+        source.write_text(whole)
+        manifest.write_text(kept)
+        os.utime(manifest, (2, 2))
+        assert owner.call("driver.info")["profile"]["name"] == "scripted"
+    assert not list(package.rglob("__pycache__"))
+
+
+# ------------------------------------------------------------------------------ admission
+
+
+def test_an_agent_is_checked_with_no_session_and_no_prompt(work: Path) -> None:
+    """REQ-HRNDRV-020."""
+    del work
+    with Owner(SCRIPTED) as owner:
+        said = owner.call("agent.check", **checking())
+        assert said == {
+            "counting": "exact",
+            "uncounted": "",
+            "unheld": "",
+            "prediction": {"holder": "none", "why": ""},
+        }
+        vague = checking(agent=agent(model="vague"))
+        assert owner.call("agent.check", **vague)["counting"] == "unknown"
+        listed = [{"name": "vague", "efforts": ["high"]}]
+        somebody = checking(agent=agent(harness="somebody"))
+        assert owner.refused("agent.check", **somebody).kind == "InvalidParams"
+        for wrong in (
+            {"effort": "ludicrous"},
+            {"model": "vague", "offered": listed, "effort": "low"},
+        ):
+            why = owner.refused("agent.check", **checking(agent=agent(**wrong)))
+            assert why.kind == "HarnessUnrecoverable"
+        assert not owner.of("turn.event")
+
+
+def test_a_grant_nothing_here_could_hold(work: Path) -> None:
+    """REQ-HRNDRV-020."""
+    grant = {"preset": "workspace-write", "network": False}
+    pi = agent(harness="pi", model="m", effort="")
+    asked = checking(agent=pi, permission=grant, dirs=[str(work)], probe=True)
+    with Owner(BUILTIN / "pi") as owner:
+        assert owner.call("agent.check", **asked)["unheld"] == ""
+    unfenced = (
+        "from hmz.coganchor.agents import AgentBase\n"
+        "AgentBase.unenforceable = lambda *_: 'nothing here fences'"
+    )
+    with Owner(BUILTIN / "pi", before=unfenced) as owner:
+        said = owner.call("agent.check", **asked)
+        assert "nothing here fences" in said["unheld"]
+        unasked = {**asked, "probe": False}
+        assert owner.call("agent.check", **unasked)["unheld"] == ""
+
+
+def test_an_account_is_never_said_back(work: Path) -> None:
+    """REQ-HRNDRV-008."""
+    del work
+    account = {"cli": "scripted", "name": "mine", "env": {"KEY": 7}}
+    with Owner(SCRIPTED) as owner:
+        wrong = checking(agent=agent(account=account))
+        wrong["agent"]["account"]["env"] = {"KEY": ["hush-hush"]}
+        why = owner.raw("agent.check", wrong).refused()
+        assert why.kind == "InvalidParams"
+        assert "hush-hush" not in why.message
+        assert b"hush-hush" not in owner.log
+
+
+# ------------------------------------------------------------------------------- listings
+
+
+class _Gateway(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        del format, args
+
+    def do_GET(self) -> None:
+        body = json.dumps({"data": [{"id": "gated-one"}, {"id": "gated-two"}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture
+def gateway() -> Iterator[str]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Gateway)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def test_the_models_of_an_account(work: Path, gateway: str) -> None:
+    """REQ-HRNDRV-026."""
+    del work
+    with Owner(BUILTIN / "claude") as owner:
+        profile = owner.call("driver.info")["profile"]
+        account: dict[str, Any] = {
+            "cli": "claude",
+            "name": "gate",
+            "env": {profile["endpoint"]: gateway, "ANTHROPIC_AUTH_TOKEN": "t"},
+        }
+        found = owner.call("models.list", account=account)["models"]
+        assert [one["name"] for one in found] == ["gated-one", "gated-two"]
+        assert all(one["efforts"] == profile["efforts"] for one in found)
+        account["env"][profile["endpoint"]] = "http://127.0.0.1:9"
+        down = owner.call("models.list", account=account, kept=True)
+        assert down == {"models": None}
+    with Owner(SCRIPTED) as owner:
+        found = owner.call("models.list", account=None)["models"]
+        assert found == [
+            {"name": "small", "efforts": ["high", "low"], "swarms": False},
+            {"name": "large", "efforts": ["high"], "swarms": False},
+        ]
+
+
+def _logged(home: Path, work: Path) -> Path:
+    """One session as Claude Code logs it."""
+    at = home / "projects" / "".join(c if c.isalnum() else "-" for c in str(work))
+    at.mkdir(parents=True)
+    log = at / "0b1c.jsonl"
+    common = {"sessionId": "0b1c", "cwd": str(work)}
+    said = {"role": "user", "content": "mend the roof"}
+    usage = {"input_tokens": 3, "output_tokens": 4}
+    answered = {
+        "id": "m1",
+        "model": "claude-haiku-4-5",
+        "role": "assistant",
+        "content": [{"type": "text", "text": "mended"}],
+        "usage": usage,
+    }
+    rows = [
+        {"type": "user", "timestamp": "2026-12-01T10:00:00Z", "message": said},
+        {"type": "assistant", "timestamp": "2026-12-01T10:00:09Z", "message": answered},
+    ]
+    log.write_text("".join(json.dumps({**common, **row}) + "\n" for row in rows))
+    return log
+
+
+def test_what_claude_code_logged_is_read_back(work: Path) -> None:
+    """REQ-HRNDRV-008."""
+    home = work.parent / "claude"
+    log = _logged(home, work)
+    asked = {"home": str(home), "workspace": str(work)}
+    with Owner(BUILTIN / "claude") as owner:
+        window = [0, 4_000_000_000]
+        (trace,) = owner.call("traces.collect", **asked, sessions=None, window=window)[
+            "sessions"
+        ]
+        assert trace["ident"] == "0b1c"
+        assert trace["actions"]
+        none = owner.call("traces.collect", **asked, sessions=["x"], window=window)
+        assert none == {"sessions": []}
+        # A log nothing can be read of hides no other.
+        torn = log.with_name("torn.jsonl")
+        torn.write_text('{"type": "user", "cwd": "' + str(work) + '\\q"}\n')
+        (mine,) = owner.call("sessions.adopt.list", **asked)["sessions"]
+        torn.unlink()
+        assert (mine["ident"], mine["title"]) == ("0b1c", "mend the roof")
+        assert (mine["model"], mine["log"]) == ("claude-haiku-4-5", str(log))
+        assert mine["began"] == 1_796_119_200.0
+        rows = [json.loads(line) for line in log.read_text().splitlines()]
+        (entry,) = owner.call("tally.parse", rows=rows[1:])["entries"]
+        assert (entry["model"], entry["tokens"]) == ("claude-haiku-4-5", 7)
+        # A row is the CLI's own, and any of it may be missing.
+        assert len(owner.call("tally.parse", rows=[{}, rows[0]])["entries"]) == 2
+
+
+def test_the_skills_of_a_workspace(work: Path) -> None:
+    """REQ-HRNDRV-008."""
+    at = work / ".agents" / "skills" / "roofing"
+    at.mkdir(parents=True)
+    (at / "SKILL.md").write_text(
+        "---\nname: roofing\ndescription: Mends\n  roofs.\n---\nHow.\n"
+    )
+    with Owner(BUILTIN / "dsh") as owner:
+        found = owner.call("skills.list", workspace=str(work))["skills"]
+        assert {"name": "roofing", "about": "Mends roofs."}.items() <= found[0].items()
+
+
+def test_an_account_a_harness_cannot_use(work: Path) -> None:
+    """REQ-HRNDRV-008."""
+    del work
+    with Owner(BUILTIN / "dsh") as owner:
+        other = {"cli": "codex", "name": "mine"}
+        assert owner.refused("account.check", account=other).kind == (
+            "HarnessUnrecoverable"
+        )
+
+
+# -------------------------------------------------------------------- a harness not here
+
+
+def test_a_harness_that_is_not_installed(work: Path) -> None:
+    """REQ-HRNDRV-008."""
+    (work.parent / "bin" / "scripted").unlink()
+    with Owner(SCRIPTED) as owner, pytest.raises(Exception, match="not installed here"):
+        Talk(owner, work)

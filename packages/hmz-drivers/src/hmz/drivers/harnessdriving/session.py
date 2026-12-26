@@ -1,0 +1,472 @@
+"""One session of the owner's: its engine agent, its conversation and where both work."""
+
+from __future__ import annotations
+
+import contextlib
+import shutil
+import threading
+import uuid
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from hmz.flows.wire import Fault
+
+from . import landing
+from .channel import Channel
+from .cutting import Origin
+from .faults import session_error, told, unsupported
+from .moments import Moments, Program, Tool
+from .placing import apart, runs_at
+from .recorded import Record
+from .waiting import waited
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    from hmz.coganchor.agents import AgentBase, AgentConfig, Event, SessionBase, Usage
+    from hmz.coganchor.machines import MachineConfig
+    from hmz.coganchor.prices import Listing
+    from hmz.coganchor.types import Billing, Counting
+    from hmz.drivers._internal.peer import Cancelled, Peer
+    from hmz.flows import Permission
+
+    from . import params
+    from .asking import Machines
+    from .configuring import Agent
+    from .placing import Placement
+
+__all__ = ["Session"]
+
+
+class Session:
+    """A session, whose calls that change it the host makes one at a time.
+
+    Attributes:
+      id: What the owner calls it.
+      agent: What it was opened as.
+      engine: The engine's agent, which is this session's alone.
+      conversation: The engine's conversation.
+      channel: The wire of the turn in flight, or else of the last one, or None before any.
+      hung: The hooks that decide how the CLI is started, as they are hung.
+      placement: Where it works.
+      steering: Held while a word is put into the CLI, and for a turn to begin.
+    """
+
+    engine: AgentBase
+    conversation: SessionBase
+
+    def __init__(
+        self,
+        id_: str,
+        agent: Agent,
+        peer: Peer,
+        machines: Machines,
+        *,
+        placement: Placement,
+        permission: Permission,
+        prices: Listing,
+        asked: params.SessionOpen,
+        origin: Origin | None,
+    ) -> None:
+        self.id = id_
+        self.agent = agent
+        self.placement = placement
+        self.hung = frozenset[str](asked.hooks)
+        self.channel: Channel | None = None
+        self.sessions = asked.sessions
+        self._peer = peer
+        self._machines = machines
+        self._permission = permission
+        self._prices = prices
+        self._skills = [(one.name, Path(one.at)) for one in asked.skills]
+        self._tools = [
+            Tool(one.name, one.about, one.takes, self) for one in asked.tools
+        ]
+        self._programs = [Program(one, self) for one in asked.clis]
+        #: The kept conversation it carries on, until a turn has cut one of its own from it: a
+        #: session moved before that is cut from it again, wherever it moves to.
+        self._carries = asked.carry_on
+        #: What its conversation is to be cut from, until a turn has: the session it is a fork
+        #: of, or itself before it moved.
+        self._origin = origin
+        #: What it has moved on from, kept until it closes: a conversation moved is a fork, cut
+        #: from the one before by the turn after.
+        self._left: list[tuple[AgentBase, SessionBase]] = []
+        self._epic = Record(peer, id_, Path(asked.sessions) if asked.sessions else None)
+        self._moments = Moments(self)
+        self.steering = threading.Lock()
+        #: Set once the attempt that opened last is over.
+        self._attempted = threading.Event()
+        self._attempted.set()
+
+    @property
+    def offers(self) -> bool:
+        """Whether its agent is offered tools of the flow's own."""
+        return bool(self._tools)
+
+    # ---------------------------------------------------------------------- opening
+
+    def opens(self, cancelled: Cancelled) -> None:
+        """Makes its agent and its conversation, which starts no CLI until its first turn.
+
+        Raises:
+          Fault: What refuses it.
+        """
+        origin, kept = self._origin, self._carries
+        if origin is not None:
+            origin.reaches(self.agent, self.placement, doing="fork")
+        if kept is not None:
+            self._keeps_to(kept)
+        self.engine, self.conversation = self._built(
+            self.placement, cancelled, origin=origin, kept=kept
+        )
+        self._listens()
+
+    def _keeps_to(self, kept: params.Kept) -> None:
+        """Refuses a kept conversation the harness cannot carry on, wherever it works."""
+        agent = self.agent
+        same = kept.harness == agent.said.harness or (
+            agent.served.id != "acp" and agent.served.answers(kept.harness)
+        )
+        if not same:
+            raise unsupported(
+                f"{agent.harness} cannot carry on a conversation {kept.harness} kept"
+            )
+        if agent.profile is None or not agent.profile.forks:
+            raise unsupported(f"{agent.harness} cannot fork a session")
+
+    def _built(
+        self,
+        placement: Placement,
+        cancelled: Cancelled,
+        *,
+        origin: Origin | None,
+        kept: params.Kept | None,
+    ) -> tuple[AgentBase, SessionBase]:
+        """An agent of its own where it works, and its conversation there."""
+        agent = self.agent
+        cwd = placement.opened_at()
+        config = waited(
+            lambda: agent.settled(
+                self._permission, placement, self.hung, placement.machine
+            ),
+            cancelled,
+        )
+        machine = landing.landed(
+            agent,
+            placement,
+            config,
+            self._machines,
+            cancelled,
+            hung=self.hung,
+            was=None if origin is None else origin.machine,
+            follows=origin is not None,
+            carrying=kept is not None,
+        )
+        if machine is None and (why := waited(agent.missing, cancelled)):
+            raise told("HarnessNotInstalled", why)
+        # Its fence drawn again for the machine it was put on: around the mirror of the work
+        # here, for a CLI run here in one.
+        return waited(
+            lambda: self._made(
+                agent.settled(self._permission, placement, self.hung, machine),
+                placement,
+                cwd,
+                origin,
+                kept,
+            ),
+            cancelled,
+            undo=lambda made: _stopped(*made),
+        )
+
+    def _made(
+        self,
+        config: AgentConfig,
+        placement: Placement,
+        cwd: str | None,
+        origin: Origin | None,
+        kept: params.Kept | None,
+    ) -> tuple[AgentBase, SessionBase]:
+        from hmz.coganchor.agents.skills import Loaded
+
+        landing.crossed(self.agent, config.machine, cwd)
+        engine = self.agent.builds(
+            config, prices=self._prices, env_vars=placement.harness.env_vars
+        )
+        engine.loads(Loaded(name=name, at=at) for name, at in self._skills)
+        engine.epic = self._epic
+        try:
+            if kept is not None:
+                held = engine.recall(kept.id, Path(kept.at), cwd)
+                self._mirrored(held, config.machine)
+                return engine, held.fork()
+            if origin is not None:
+                return engine, origin.conversation.fork(into=engine, cwd=cwd)
+            return engine, engine.new(cwd)
+        except BaseException as why:
+            with contextlib.suppress(Exception):
+                engine.stop()
+            if isinstance(why, NotImplementedError):
+                raise unsupported(str(why)) from why
+            if isinstance(why, (RuntimeError, ValueError, OSError)):
+                said = f"the session cannot be forked: {why}"
+                raise session_error(said) from why
+            raise
+
+    def _mirrored(self, held: SessionBase, machine: MachineConfig | None) -> None:
+        """Refuses to carry a conversation on in a mirror its CLI would not find it in.
+
+        One that forks only in the directory a conversation was had in, in a mirror named for
+        this run's environment.
+        """
+        if not type(held).forks_elsewhere and apart(machine):
+            held.close()
+            raise unsupported(
+                f"{self.agent.harness} cannot carry a kept conversation into a mirror of "
+                "another machine's work"
+            )
+
+    def _listens(self) -> None:
+        """Has what its agent says, spends and asks reach the owner."""
+        self._moments.hangs(self.hung)
+        self.engine.watch(self._heard)
+        self.conversation.bills(self._bills)
+        # A fork comes with its original's, which are the original's owner's to answer.
+        if self._tools or self.conversation.tools:
+            self.conversation.offers(self._tools)
+        if self._programs or self.conversation.clis:
+            self.conversation.shelves(self._programs)
+
+    def _heard(
+        self, agent: AgentBase, session: SessionBase | None, event: Event
+    ) -> None:
+        del session
+        if agent is self.engine and self.channel is not None:
+            self.channel.tells(event)
+
+    def _bills(
+        self, agent: AgentBase
+    ) -> Callable[[Mapping[str, Usage], Counting, Billing], None]:
+        # Bound as the attempt opens: what it reports after its turn is still that turn's.
+        channel = self.channel
+        return _unbilled if channel is None else channel.attempts(agent.counting)
+
+    # ------------------------------------------------------------------------ a turn
+
+    @property
+    def machine(self) -> MachineConfig | None:
+        """Where its CLI's turns land."""
+        return self.engine.config.machine
+
+    def turns(self, turn_id: str) -> Channel:
+        """The wire of a turn, which its attempt is to open on."""
+        return Channel(self._peer, self.id, turn_id)
+
+    def attempts(
+        self, channel: Channel, over: threading.Event, cancelled: Cancelled
+    ) -> None:
+        """Has what the CLI says and asks go to a turn's wire from now on.
+
+        Once the attempt before is over: one that was interrupted may outlive its turn, and
+        what its CLI still says and reaches for is of that turn.
+
+        Raises:
+          Fault: Cancelled, where the turn was given up first.
+        """
+        before = self._attempted
+        if not before.is_set():
+            waited(before.wait, cancelled)
+        self._attempted, self.channel = over, channel
+
+    def follows(self) -> None:
+        """Refuses a first turn whose conversation can no longer be cut as it was asked for.
+
+        Raises:
+          Fault: SessionError.
+        """
+        if self._origin is not None and self.conversation.named is None:
+            self._origin.follows()
+
+    def settles(self, hung: frozenset[str]) -> None:
+        """Sets the CLI up for the hooks hung now, started again where that takes it.
+
+        Raises:
+          Fault: UnsupportedOperation, where one would gate the tools of a CLI driven on
+            another machine.
+        """
+        agent, was = self.agent, self.engine.config
+        if runs_at(was.machine)[0]:
+            try:
+                landing.ungated(agent, hung)
+            except Fault as why:
+                raise landing.refused(agent, self.placement, why) from why
+        self._moments.gates(hung)
+        if hung == self.hung:
+            return
+        now = agent.settled(
+            self._permission, self.placement, hung, was.machine, base=was
+        )
+        if now != was:
+            if getattr(now, "features", ()) != getattr(was, "features", ()):
+                # An argument of the server its turns run on.
+                self.conversation.starts_again()
+            self.engine.reconfigure(now)
+        self.hung = hung
+
+    def cut_loose(self) -> None:
+        """Lets go of what its first turn cut its conversation from."""
+        self._origin = self._carries = None
+
+    # ----------------------------------------------------------------------- between
+
+    def origin(self) -> Origin:
+        """What a copy of its conversation asked for now is cut from.
+
+        Which is what its own is still to be cut from, where no turn has yet.
+        """
+        conversation = self.conversation
+        if self._origin is not None and conversation.named is None:
+            return self._origin
+        try:
+            landed = bool(conversation.id)
+        except RuntimeError:
+            landed = False
+        return Origin(
+            agent=self.agent,
+            conversation=conversation,
+            placement=self.placement,
+            machine=self.machine,
+            sessions=self.sessions,
+            landed=landed,
+            sent=conversation.sent,
+        )
+
+    def moves(self, placement: Placement, cancelled: Cancelled) -> bool:
+        """Has its next turns work somewhere else, and says whether in a new conversation.
+
+        In the same place nothing moves, but for a harness asked to run elsewhere before its
+        first turn. Anywhere else the conversation carries on as a fork of itself, from an
+        agent of its own built there; one that has taken no turn starts afresh there.
+
+        Raises:
+          Fault: What refuses it, which leaves it where it was.
+        """
+        was, agent = self.placement, self.agent
+        named = self.conversation.named is not None
+        there = was.harness.kind, was.harness.on
+        same = was.machine == placement.machine and was.workdir == placement.workdir
+        if same and (named or there == (placement.harness.kind, placement.harness.on)):
+            now = waited(
+                lambda: agent.settled(
+                    self._permission,
+                    placement,
+                    self.hung,
+                    self.machine,
+                    base=self.engine.config,
+                ),
+                cancelled,
+            )
+            if there != (placement.harness.kind, placement.harness.on):
+                landing.landed(
+                    agent,
+                    placement,
+                    now,
+                    self._machines,
+                    cancelled,
+                    hung=self.hung,
+                    was=self.machine,
+                    follows=True,
+                )
+            if was.harness.env_vars != placement.harness.env_vars:
+                # Where its account is reached, which its fence lets it to, may be one of them.
+                self.engine.reconfigure(now)
+                self.engine.env_vars = dict(placement.harness.env_vars)
+                self.conversation.starts_again()
+            self.placement = placement
+            return False
+        origin = self.origin() if named else self._origin
+        if origin is not None:
+            origin.reaches(agent, placement, doing="move")
+        engine, conversation = self._built(
+            placement, cancelled, origin=origin, kept=None if named else self._carries
+        )
+        self._left.append((self.engine, self.conversation))
+        self._moments.lets_go()
+        self.engine, self.conversation = engine, conversation
+        self.placement, self._origin = placement, origin
+        self._listens()
+        return True
+
+    def keeps(self, sessions: Path) -> dict[str, str]:
+        """Copies its conversation as it stands, for another session to carry on.
+
+        Raises:
+          Fault: UnsupportedOperation, where it cannot be kept here; SessionError, where there
+            is nothing to keep.
+        """
+        from hmz.coganchor.agents.base import KEPT, afar
+
+        harness = self.agent.harness
+        if afar(self.machine):
+            raise unsupported(
+                f"{harness} keeps a conversation on another machine, not here"
+            )
+        named = self.conversation.named
+        if named is None:
+            raise session_error(f"{harness}: the session has not been named yet")
+        cli = self.engine.backend if self.agent.profile is None else self.agent.named
+        into = sessions / cli / KEPT / uuid.uuid4().hex
+        try:
+            self.conversation.keep(into)
+        except BaseException as why:
+            shutil.rmtree(into, ignore_errors=True)
+            if isinstance(why, NotImplementedError):
+                raise unsupported(str(why)) from why
+            if isinstance(why, (RuntimeError, OSError, ValueError)):
+                raise session_error(f"the session cannot be kept: {why}") from why
+            raise
+        return {"harness": self.agent.said.harness, "id": named, "at": str(into)}
+
+    def natives(self) -> list[dict[str, str]]:
+        """The native input its harness takes in a chat."""
+        return [
+            {
+                "sigil": one.sigil,
+                "name": one.name,
+                "about": one.about,
+                "how": one.how,
+            }
+            for one in self.conversation.natives()
+        ]
+
+    def fence(self) -> dict[str, Any] | None:
+        """What a command run beside it is held to, or None for nothing."""
+        from hmz.coganchor.launch import Launch
+
+        fence = self.engine.fenced()
+        if fence is None or fence.open:
+            return None
+        backend = self.engine.config.fence_backend
+        return Launch(()).fenced(fence, sandbox=backend).fence
+
+    def closes(self) -> None:
+        """Lets go of its conversations and of the CLIs serving them."""
+        for made in [(self.engine, self.conversation), *self._left]:
+            _stopped(*made)
+        self._left = []
+        self.cut_loose()
+
+
+def _unbilled(
+    charged: Mapping[str, Usage], counting: Counting, billing: Billing
+) -> None:
+    """Charges nobody, for an attempt opened before any turn, which nothing was sent for."""
+    del charged, counting, billing
+
+
+def _stopped(engine: AgentBase, conversation: SessionBase) -> None:
+    """Lets go of one conversation and of the CLI serving it, whatever either raises."""
+    with contextlib.suppress(Exception):
+        conversation.close()
+    with contextlib.suppress(Exception):
+        engine.stop()

@@ -1,0 +1,174 @@
+"""What a call that failed is answered with: the kinds of `hmz.flows` an owner raises again."""
+
+from __future__ import annotations
+
+import subprocess
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, Final
+
+from hmz.flows.wire import CONFLICT, INVALID_PARAMS, Fault
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+__all__ = [
+    "FAULTS",
+    "conflict",
+    "invalid",
+    "missing",
+    "raised",
+    "session_error",
+    "told",
+    "unknown",
+    "unrecoverable",
+    "unsupported",
+]
+
+#: The kind each fault of a turn is.
+FAULTS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "contended": "HarnessContended",
+        "throttled": "HarnessThrottled",
+        "spent": "HarnessThrottled",
+        "refused": "HarnessRefused",
+        "unlisted": "ModelUnavailable",
+        "retired": "ModelUnavailable",
+        "missing": "HarnessMissing",
+        "sandboxed": "HarnessSandboxed",
+        "killed": "HarnessKilled",
+        "dropped": "HarnessDropped",
+        "unmirrored": "HarnessUnrecoverable",
+        "fenced": "HarnessUnrecoverable",
+    }
+)
+
+#: The code each kind is answered under.
+_CODES: Final[Mapping[str, int]] = MappingProxyType(
+    {
+        "HarnessError": 502,
+        "HarnessNotInstalled": 502,
+        "HarnessContended": 409,
+        "HarnessThrottled": 503,
+        "HarnessRefused": 403,
+        "ModelUnavailable": 404,
+        "HarnessMissing": 502,
+        "HarnessSandboxed": 409,
+        "HarnessKilled": 502,
+        "HarnessDropped": 502,
+        "HarnessUnrecoverable": 502,
+        "SessionError": 409,
+        "UnsupportedOperation": 409,
+    }
+)
+
+#: What a CLI that is not there exits with, as a shell says it.
+_NOTHING_TO_RUN: Final = 127
+
+
+def told(kind: str, message: str, **fields: object) -> Fault:
+    """A refusal of a kind of `hmz.flows`."""
+    return Fault(_CODES[kind], kind, message, **fields)
+
+
+def unrecoverable(message: str) -> Fault:
+    """A failure no other attempt at the same route gets past, unclassified."""
+    return told("HarnessUnrecoverable", message)
+
+
+def unsupported(message: str) -> Fault:
+    """The refusal of what the harness cannot do."""
+    return told("UnsupportedOperation", message)
+
+
+def session_error(message: str, **fields: object) -> Fault:
+    """The refusal of what the session is in no state for."""
+    return told("SessionError", message, **fields)
+
+
+def missing(message: str) -> Fault:
+    """A model, or a rung of one, that the harness has none of."""
+    return told("HarnessMissing", message, fault="missing")
+
+
+def invalid(message: str) -> Fault:
+    """The refusal of parameters the contract does not allow."""
+    return Fault(INVALID_PARAMS, "InvalidParams", message)
+
+
+def conflict(message: str) -> Fault:
+    """The refusal of an id in use, or of a second turn at once."""
+    return Fault(CONFLICT, "Conflict", message)
+
+
+def unknown(what: str, id_: str) -> Fault:
+    """The refusal of a call naming a session or a turn there is none of."""
+    return Fault(404, "NotFound", f"There is no {what} {id_}.")
+
+
+def raised(error: BaseException, harness: str) -> Fault:
+    """What a call that raised something is answered with.
+
+    Args:
+      error: What it raised.
+      harness: The CLI, for reading a failure the engine did not classify.
+    """
+    from hmz.coganchor.agents import Failed, Stopped, Unfenced
+    from hmz.coganchor.anchor import NotInstalled
+
+    if isinstance(error, Fault):
+        return error
+    said = str(error) or type(error).__name__
+    if isinstance(error, NotInstalled):
+        return told("HarnessNotInstalled", said)
+    if isinstance(error, Unfenced):
+        return told("HarnessSandboxed", said)
+    if isinstance(error, Stopped):
+        return session_error(said)
+    if isinstance(error, subprocess.CalledProcessError):
+        if isinstance(error, Failed):
+            if error.fault == "unlisted":
+                # Worded by the owner, which keeps the catalogue the fix would name.
+                error.fix = ""
+            return _failed(error, error.fault, error.fix)
+        return _failed(error, _classified(error, harness), "")
+    if isinstance(error, OSError):
+        return told("HarnessDropped", said)
+    if isinstance(error, NotImplementedError):
+        return unsupported(said)
+    if isinstance(error, RuntimeError):
+        return session_error(said)
+    if isinstance(error, ValueError):
+        return unrecoverable(said)
+    return unrecoverable(f"{type(error).__name__}: {said}")
+
+
+def _failed(error: subprocess.CalledProcessError, fault: str, fix: str) -> Fault:
+    """A turn whose CLI failed, by what kind of failure it was read as."""
+    from hmz.coganchor.agents import Unrecoverable
+
+    kind = FAULTS.get(fault, "HarnessUnrecoverable")
+    if fault == "missing" and error.returncode == _NOTHING_TO_RUN:
+        kind = "HarnessNotInstalled"
+    fields: dict[str, Any] = {"returncode": error.returncode}
+    if fault in FAULTS:
+        fields["fault"] = fault
+    if fix:
+        fields["fix"] = " ".join(fix.split())
+    if isinstance(error, Unrecoverable):
+        fields["final"] = True
+    return told(kind, str(error), **fields)
+
+
+def _classified(error: subprocess.CalledProcessError, harness: str) -> str:
+    """Which kind of failure a failed process nobody classified reads as."""
+    from hmz.coganchor import backends
+
+    return backends.trouble(
+        harness, _text(error.stderr), _text(error.output), status=error.returncode
+    )
+
+
+def _text(said: object) -> str:
+    if isinstance(said, bytes):
+        return said.decode("utf-8", "replace")
+    return said if isinstance(said, str) else ""
