@@ -1,7 +1,7 @@
 //! Figures, against what Python said of the same.
 
-use crate::hosts::figures::words::{lasting, thousands};
 use crate::seam::money::spelled;
+use crate::watch::said::{lasting, thousands};
 
 /// What Python's `hmz.model.figures` said of the same numbers: a kind, a number, and it.
 #[test]

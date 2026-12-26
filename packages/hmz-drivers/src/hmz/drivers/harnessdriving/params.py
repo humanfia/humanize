@@ -6,6 +6,7 @@ where it allows none are each refused.
 
 from __future__ import annotations
 
+import threading
 from typing import Annotated, Any, ClassVar, Literal, Self, cast
 
 from pydantic import (
@@ -65,10 +66,20 @@ type Hooks = Annotated[
 ]
 
 
-class Said(BaseModel):
-    """An object of the document's: what it names and nothing else."""
+#: Held while a shape is built, which is as the first call of its kind is read (:func:`read`): two
+#: threads building one, or one that another holds, find it half made.
+_BUILDS = threading.Lock()
 
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+class Said(BaseModel):
+    """An object of the document's: what it names and nothing else.
+
+    Built the first time it is read, since most processes read none but the first few.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid", strict=True, frozen=True, defer_build=True
+    )
 
     #: The members that may be left out and may not be null.
     absent: ClassVar[tuple[str, ...]] = ()
@@ -351,6 +362,9 @@ def read[T: Said](shape: type[T], params: dict[str, Any]) -> T:
     Raises:
       Fault: InvalidParams, saying what is wrong where, and never what an account holds.
     """
+    if not shape.__pydantic_complete__:
+        with _BUILDS:
+            shape.model_rebuild()
     try:
         return shape.model_validate(params)
     except ValidationError as why:

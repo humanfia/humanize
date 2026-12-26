@@ -1,0 +1,870 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "writer": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "<root>/flows/worked:worked",
+    "params": {
+     "does": "waits"
+    },
+    "sub": "s1",
+    "task": "it"
+   },
+   "result": {
+    "attempt": "<attempt 1>",
+    "run": 1,
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.list",
+   "params": {
+    "env": "1:local@<root>/project",
+    "path": ".",
+    "sub": "s1"
+   },
+   "result": {
+    "entries": [
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": ".git",
+      "size": "int"
+     },
+     {
+      "kind": "dir",
+      "mtime": "<float>",
+      "name": "sub",
+      "size": "int"
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": ".gitignore",
+      "size": 8
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "a.txt",
+      "size": 4
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "up",
+      "size": 0
+     }
+    ],
+    "path": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.git.status",
+   "params": {
+    "env": "1:local@<root>/project",
+    "sub": "s1"
+   },
+   "result": {
+    "ahead": 0,
+    "behind": 0,
+    "branch": "main",
+    "files": [
+     {
+      "index": "?",
+      "path": "up",
+      "state": "untracked",
+      "worktree": "?"
+     }
+    ],
+    "head": "<hex 2>",
+    "root": "<root>/project",
+    "upstream": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.term.open",
+   "params": {
+    "cols": 90,
+    "env": "1:local@<root>/project",
+    "rows": 25,
+    "sub": "s1"
+   },
+   "result": {
+    "replay": "",
+    "shell": null,
+    "term": "t1"
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.term.input",
+   "params": {
+    "data": "ZWNobyAiPCQocHdkKXwkKHN0dHkgc2l6ZSl8JFRFUk18JCh0dHkgfCBjdXQgLWMxLTgpPiI7IGV4aXQgNw0=",
+    "sub": "s1",
+    "term": "t1"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "env.term.list",
+   "params": {
+    "env": "1:local@<root>/project",
+    "sub": "s1"
+   },
+   "result": {
+    "terms": [
+     {
+      "alive": false,
+      "cols": 90,
+      "env": "1:local@<root>/project",
+      "rows": 25,
+      "term": "t1",
+      "title": "shell"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.list",
+   "params": {
+    "env": "1:local@<root>/project#worktree(,../tree)",
+    "path": ".",
+    "sub": "s1"
+   },
+   "result": {
+    "entries": [
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": ".git",
+      "size": 68
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": ".gitignore",
+      "size": 8
+     },
+     {
+      "kind": "file",
+      "mtime": "<float>",
+      "name": "a.txt",
+      "size": 4
+     }
+    ],
+    "path": "<root>/tree"
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.git.status",
+   "params": {
+    "env": "1:local@<root>/project#worktree(,../tree)",
+    "sub": "s1"
+   },
+   "result": {
+    "ahead": 0,
+    "behind": 0,
+    "branch": null,
+    "files": [],
+    "head": "<hex 2>",
+    "root": "<root>/tree",
+    "upstream": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.term.open",
+   "params": {
+    "cols": 90,
+    "env": "1:local@<root>/project#worktree(,../tree)",
+    "rows": 25,
+    "sub": "s1"
+   },
+   "result": {
+    "replay": "",
+    "shell": null,
+    "term": "t2"
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.term.input",
+   "params": {
+    "data": "ZWNobyAiPCQocHdkKXwkKHN0dHkgc2l6ZSl8JFRFUk18JCh0dHkgfCBjdXQgLWMxLTgpPiI7IGV4aXQgNw0=",
+    "sub": "s1",
+    "term": "t2"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "env.term.list",
+   "params": {
+    "env": "1:local@<root>/project#worktree(,../tree)",
+    "sub": "s1"
+   },
+   "result": {
+    "terms": [
+     {
+      "alive": false,
+      "cols": 90,
+      "env": "1:local@<root>/project#worktree(,../tree)",
+      "rows": 25,
+      "term": "t2",
+      "title": "shell"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.list",
+   "params": {
+    "env": "1:local@<root>/project#subdir(sub)",
+    "path": ".",
+    "sub": "s1"
+   },
+   "result": {
+    "entries": [],
+    "path": "<root>/project/sub"
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.git.status",
+   "params": {
+    "env": "1:local@<root>/project#subdir(sub)",
+    "sub": "s1"
+   },
+   "result": {
+    "ahead": 0,
+    "behind": 0,
+    "branch": "main",
+    "files": [
+     {
+      "index": "?",
+      "path": "up",
+      "state": "untracked",
+      "worktree": "?"
+     }
+    ],
+    "head": "<hex 2>",
+    "root": "<root>/project",
+    "upstream": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.term.open",
+   "params": {
+    "cols": 90,
+    "env": "1:local@<root>/project#subdir(sub)",
+    "rows": 25,
+    "sub": "s1"
+   },
+   "result": {
+    "replay": "",
+    "shell": null,
+    "term": "t3"
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.term.input",
+   "params": {
+    "data": "ZWNobyAiPCQocHdkKXwkKHN0dHkgc2l6ZSl8JFRFUk18JCh0dHkgfCBjdXQgLWMxLTgpPiI7IGV4aXQgNw0=",
+    "sub": "s1",
+    "term": "t3"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "env.term.list",
+   "params": {
+    "env": "1:local@<root>/project#subdir(sub)",
+    "sub": "s1"
+   },
+   "result": {
+    "terms": [
+     {
+      "alive": false,
+      "cols": 90,
+      "env": "1:local@<root>/project#subdir(sub)",
+      "rows": 25,
+      "term": "t3",
+      "title": "shell"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.term.open",
+   "params": {
+    "cols": 80,
+    "env": "1:local@<root>/project",
+    "rows": 24,
+    "sub": "s1"
+   },
+   "result": {
+    "replay": "",
+    "shell": null,
+    "term": "t4"
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.term.resize",
+   "params": {
+    "cols": 100,
+    "rows": 30,
+    "sub": "s1",
+    "term": "t4"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "env.term.list",
+   "params": {
+    "env": "1:local@<root>/project",
+    "sub": "s1"
+   },
+   "result": {
+    "terms": [
+     {
+      "alive": false,
+      "cols": 90,
+      "env": "1:local@<root>/project",
+      "rows": 25,
+      "term": "t1",
+      "title": "shell"
+     },
+     {
+      "alive": true,
+      "cols": 100,
+      "env": "1:local@<root>/project",
+      "rows": 30,
+      "term": "t4",
+      "title": "shell"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "env.term.close",
+   "params": {
+    "sub": "s1",
+    "term": "t4"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "case": "screens",
+   "found": [
+    [],
+    [],
+    []
+   ]
+  },
+  {
+   "method": "hosts.env.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "envs": [
+     {
+      "can": [
+       "read",
+       "write",
+       "exec",
+       "grep"
+      ],
+      "kind": "local",
+      "name": "workspace",
+      "workdir": "<root>/project"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "",
+     "epic": "<stamp 1>",
+     "error": "",
+     "fields": {},
+     "flow": "<root>/flows/worked:worked",
+     "how": "done",
+     "kind": "flow",
+     "run": 1,
+     "task": "it",
+     "why": ""
+    },
+    "epic": "<stamp 1>",
+    "epic_kind": "flow",
+    "flow": "<root>/flows/worked:worked",
+    "flows": [],
+    "pending": [],
+    "run": 1,
+    "slot": "",
+    "starting": [],
+    "state": "idle",
+    "task": "it",
+    "usage": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "That environment has closed."
+   },
+   "method": "env.term.open",
+   "params": {
+    "cols": 80,
+    "env": "1:local@<root>/project",
+    "rows": 24,
+    "sub": "s1"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"<root>/flows/worked:worked\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"worked:worked\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"writer\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"does\": \"waits\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"129:<hex 4>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 3>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "agents": {
+      "writer": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 1>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": null,
+      "duration": "PT2M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "client": "c1",
+     "envs": {},
+     "flow": "<root>/flows/worked:worked",
+     "kind": "flow",
+     "names": {
+      "writer": "<agent 1>"
+     },
+     "outworlders": [],
+     "params": {
+      "does": "waits"
+     },
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "worked:worked",
+     "resume": "",
+     "roles": [
+      "writer",
+      "reader",
+      "offline",
+      "ruled"
+     ],
+     "run": 1,
+     "seq": 1,
+     "task": "it",
+     "type": "started"
+    },
+    {
+     "by": "test",
+     "env": "1:local@<root>/project",
+     "run": 1,
+     "seq": 2,
+     "type": "env_used",
+     "what": "opened a terminal"
+    },
+    {
+     "status": 7,
+     "term": "t1",
+     "type": "term_exit"
+    },
+    {
+     "by": "test",
+     "env": "1:local@<root>/project#worktree(,../tree)",
+     "run": 1,
+     "seq": 3,
+     "type": "env_used",
+     "what": "opened a terminal"
+    },
+    {
+     "status": 7,
+     "term": "t2",
+     "type": "term_exit"
+    },
+    {
+     "by": "test",
+     "env": "1:local@<root>/project#subdir(sub)",
+     "run": 1,
+     "seq": 4,
+     "type": "env_used",
+     "what": "opened a terminal"
+    },
+    {
+     "status": 7,
+     "term": "t3",
+     "type": "term_exit"
+    },
+    {
+     "by": "test",
+     "env": "1:local@<root>/project",
+     "run": 1,
+     "seq": 5,
+     "type": "env_used",
+     "what": "opened a terminal"
+    },
+    {
+     "status": 137,
+     "term": "t4",
+     "type": "term_exit"
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "done",
+     "mono": "<float>",
+     "result": [
+      "<root>/tree",
+      "<root>/project/sub"
+     ],
+     "run": 1,
+     "seq": 6,
+     "type": "ended",
+     "why": ""
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [
+      {
+       "available": true,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace",
+       "declared": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "1:local@<root>/project",
+       "open": true,
+       "parent": null,
+       "provider": "",
+       "role": "workspace",
+       "run": 1,
+       "workdir": "<root>/project"
+      },
+      {
+       "available": true,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace#worktree(,../tree)",
+       "declared": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "1:local@<root>/project#worktree(,../tree)",
+       "open": true,
+       "parent": "1:local@<root>/project",
+       "provider": "",
+       "role": "workspace",
+       "run": 1,
+       "workdir": "<root>/tree"
+      },
+      {
+       "available": true,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace#subdir(sub)",
+       "declared": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "1:local@<root>/project#subdir(sub)",
+       "open": true,
+       "parent": "1:local@<root>/project",
+       "provider": "",
+       "role": "workspace",
+       "run": 1,
+       "workdir": "<root>/project/sub"
+      }
+     ],
+     "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "agents": {
+      "writer": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 1>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": null,
+      "duration": "PT2M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "chat": "",
+     "client": "c1",
+     "envs": {},
+     "epic": "<stamp 1>",
+     "flow": "<root>/flows/worked:worked",
+     "kind": "flow",
+     "names": {
+      "writer": "<agent 1>"
+     },
+     "outworlders": [],
+     "params": {
+      "does": "waits"
+     },
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "worked:worked",
+     "resume": "",
+     "roles": [
+      "writer",
+      "reader",
+      "offline",
+      "ruled"
+     ],
+     "run": 1,
+     "slot": "",
+     "state": "running",
+     "stopping": null,
+     "task": "it",
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 1,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": 0.0,
+     "budget": {
+      "cost": null,
+      "duration": "PT2M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "cost_accounted": true,
+     "cost_complete": true,
+     "run": 1,
+     "type": "usage",
+     "usage": {
+      "cost": 0.0,
+      "duration": "<lasting>",
+      "output_tokens": 0
+     }
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}

@@ -47,7 +47,7 @@ from hmz.envdrivers import (
     hints,
     sharing,
 )
-from hmz.envdrivers._leaving import LeftUpError
+from hmz.envdrivers._leaving import Names, taken_down
 from hmz.envdrivers._threads import over, to_its_end
 
 if TYPE_CHECKING:
@@ -178,6 +178,8 @@ class AppleContainerDriver:
         self._up: dict[str, tuple[AppleContainer, Sandbox]] = {}
         #: Who is bringing up the one of each name, so that two asks of one name bring up one.
         self._bringing: dict[str, asyncio.Lock] = {}
+        #: The containers being brought up and taken down, by name.
+        self._names = Names()
 
     # --- bringing one up
 
@@ -195,7 +197,8 @@ class AppleContainerDriver:
             up = self._up.get(req.name)
             if up is not None:
                 return up[1]
-            container, box = await self._brought_up(config, req)
+            async with self._names.opening(_called(config.name or LOCAL, req)):
+                container, box = await self._brought_up(config, req)
             self._up[req.name] = (container, box)
             return box
 
@@ -273,11 +276,11 @@ class AppleContainerDriver:
                 # Given up on while it starts: it is taken down once it has, never left up
                 # for nobody.
                 await over(starting)
-                await _undone(container, left, error)
+                await taken_down(container.stop, lambda: left, error)
                 raise
             except Exception as error:
                 told = _worded(error, where)
-                await _undone(container, left, told)
+                await taken_down(container.stop, lambda: left, told)
                 if told is error:
                     raise
                 raise told from error
@@ -294,7 +297,7 @@ class AppleContainerDriver:
             )
         except BaseException as error:
             # Given up on once it is up: taken down, never left up for nobody.
-            await _undone(container, left, error)
+            await taken_down(container.stop, lambda: left, error)
             raise
         return container, box
 
@@ -306,11 +309,12 @@ class AppleContainerDriver:
         Raises:
           EnvConnectionError: If it may still be up. It may be closed again.
         """
-        why = await self._closed(sandbox)
+        async with self._names.closing(sandbox.handle):
+            why = await self._taken_down(sandbox)
         if why is not None:
             raise EnvConnectionError(f"{sandbox.handle} may still be up: {why}")
 
-    async def _closed(self, sandbox: Sandbox) -> str | None:
+    async def _taken_down(self, sandbox: Sandbox) -> str | None:
         """Takes a container down, and says why it may still be up where it may."""
         for key, (container, box) in list(self._up.items()):
             if box.handle == sandbox.handle:
@@ -377,19 +381,6 @@ class AppleContainerDriver:
                 ok=False, message="; ".join(short), resources=has, details=details
             )
         return Check(ok=True, message=version, resources=has, details=details)
-
-
-async def _undone(
-    container: AppleContainer, box: Sandbox, error: BaseException
-) -> None:
-    """Takes down a container nobody is answered.
-
-    Raises:
-      LeftUpError: If it may still be up.
-    """
-    why = await asyncio.to_thread(container.stop)
-    if why is not None:
-        raise LeftUpError(box, why, error) from error
 
 
 def _worded(error: Exception, where: str) -> Exception:

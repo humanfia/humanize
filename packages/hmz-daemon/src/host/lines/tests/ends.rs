@@ -284,3 +284,106 @@ async fn a_turn_given_up_as_it_waits_leaves_its_line() {
     settles().await;
     assert_eq!(landing(&other).0, "one");
 }
+
+/// REQ-DAEMON-030: a turn that waits for a word of its agent's own keeps no line said since from
+/// a turn that may have it now.
+#[tokio::test(start_paused = true)]
+async fn a_line_said_as_a_turn_waits_goes_at_once_where_nothing_holds_it() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let (going, seat) = (run.opens("A").await, run.opens("B").await);
+    run.begins(&going).await;
+    run.begins(&seat).await;
+    said(&alice, "for B", "B").await;
+    run.says(&seat, "ends", "").await;
+    let said_meanwhile = async {
+        settles().await;
+        said(&alice, "to anybody", "").await;
+        settles().await;
+        assert_eq!(landing(&going).0, "to anybody");
+        landing(&seat).1.send(Err(unsent())).unwrap();
+    };
+    let (words, ()) = tokio::join!(run.begins(&seat), said_meanwhile);
+    assert_eq!(words, ["for B"]);
+}
+
+/// REQ-DAEMON-030: a line said as a turn waits is that turn's where what it waits for held it
+/// back from the one going too.
+#[tokio::test(start_paused = true)]
+async fn a_line_held_back_from_both_is_the_turns_that_waited() {
+    for lands in [true, false] {
+        let held = Held::new(Flows::default());
+        let alice = held.client("alice");
+        let run = held.started(&alice).await;
+        let seat = run.opens("A").await;
+        let (other, next) = (run.opens("B").await, run.opens("C").await);
+        run.begins(&seat).await;
+        run.begins(&other).await;
+        said(&alice, "one", "").await;
+        run.says(&seat, "ends", "").await;
+        let said_meanwhile = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            said(&alice, "two", "").await;
+            if lands {
+                landing(&seat).1.send(Ok(())).unwrap();
+            }
+        };
+        let (words, ()) = tokio::join!(run.begins(&next), said_meanwhile);
+        assert_eq!(words, ["two"], "lands: {lands}");
+        settles().await;
+        assert!(lock(&other.landing).is_empty());
+    }
+}
+
+/// REQ-DAEMON-030: nor does it keep one said before, where another turn's agent is ready for it.
+#[tokio::test(start_paused = true)]
+async fn a_line_said_before_a_turn_waits_goes_as_soon_as_a_turn_may_have_it() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let (going, seat) = (run.opens("A").await, run.opens("B").await);
+    run.begins(&going).await;
+    run.begins(&seat).await;
+    said(&alice, "for A", "A").await;
+    landing(&going).1.send(Ok(())).unwrap();
+    said(&alice, "for B", "B").await;
+    said(&alice, "to anybody", "").await;
+    run.says(&seat, "ends", "").await;
+    let taken_meanwhile = async {
+        settles().await;
+        assert!(lock(&going.landing).is_empty());
+        run.says(&going, "took", "for A").await;
+        settles().await;
+        assert_eq!(landing(&going).0, "to anybody");
+        landing(&seat).1.send(Err(unsent())).unwrap();
+    };
+    let (words, ()) = tokio::join!(run.begins(&seat), taken_meanwhile);
+    assert_eq!(words, ["for B"]);
+}
+
+/// REQ-DAEMON-030: a word that comes to hold a turn back as that waits already is waited for as
+/// what it waited for first: given back, it is that turn's.
+#[tokio::test(start_paused = true)]
+async fn a_word_held_as_a_turn_waits_is_waited_for_too() {
+    let held = Held::new(Flows::default());
+    let alice = held.client("alice");
+    let run = held.started(&alice).await;
+    let (first, seat) = (run.opens("A").await, run.opens("B").await);
+    let going = run.opens("C").await;
+    for one in [&first, &seat, &going] {
+        run.begins(one).await;
+    }
+    said(&alice, "to anybody", "").await;
+    said(&alice, "for B", "B").await;
+    run.says(&seat, "ends", "").await;
+    let ends_meanwhile = async {
+        settles().await;
+        run.says(&first, "ends", "").await;
+        landing(&first).1.send(Err(unsent())).unwrap();
+        settles().await;
+        assert!(lock(&going.landing).is_empty());
+    };
+    let (words, ()) = tokio::join!(run.begins(&seat), ends_meanwhile);
+    assert_eq!(words, ["to anybody"]);
+}

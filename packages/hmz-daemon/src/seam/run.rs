@@ -172,6 +172,9 @@ pub trait Person: Send + Sync {
     async fn next(&self, answered: &str) -> String;
     /// Puts a question the assistant asked mid-turn; None where nobody answers it.
     async fn ask(&self, question: &str, options: &[String]) -> Option<String>;
+    /// Has the message last answered with begin a turn once more, the one it began having come to
+    /// nothing.
+    fn again(&self) {}
     /// Shows a `!` command run for the chat, with what it printed.
     fn shell(&self, command: &str, out: &str, err: &str, status: i32);
 }
@@ -287,4 +290,8 @@ pub trait Runs: Send + Sync {
         spec: EpicSpec,
         outworlder: Arc<dyn Outworlder>,
     ) -> Result<Arc<dyn Running>, Failure>;
+    /// Drives one it made to its end, as [`Running::run`] does.
+    async fn drives(&self, run: Arc<dyn Running>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
+        run.run(told).await
+    }
 }

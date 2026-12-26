@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use async_trait::async_trait;
+use hmz_wire::flow::Num;
 use serde_json::{Map, Value, json};
 use tokio::time::Instant;
 
@@ -307,7 +308,8 @@ impl Host {
             run: number,
         });
         // On a task of its own, so that one that panics has ended too.
-        let said = tokio::spawn(run.clone().run(telling)).await;
+        let (runs, driven) = (self.runs.clone(), run.clone());
+        let said = tokio::spawn(async move { runs.drives(driven, telling).await }).await;
         let said = said.unwrap_or_else(|why| Err(Failure::new("InternalError", why.to_string())));
         let failed = said.as_ref().err().cloned();
         let End {
@@ -518,7 +520,7 @@ impl Watch for Telling {
             "cli": seat.about.cli,
             "model": if model.is_empty() { &seat.about.model } else { &model },
             "ident": ident, "kind": said.kind, "text": said.text, "whose": said.whose,
-            "tokens": said.tokens, "spent": said.spent, "cost": said.cost,
+            "tokens": said.tokens, "spent": said.spent, "cost": said.cost.map(Num),
             "money": said.money, "at": wall(), "mono": mono(),
         });
         state.records("event", said_so);

@@ -227,3 +227,42 @@ async fn req_hrndrv_013_a_strict_cap_is_told() {
         assert_eq!(told["strictly_capped"], capped, "{cost:?}");
     }
 }
+
+/// Its driver, told to stop and not what for, says that it was interrupted: what it was cut off for
+/// is told instead.
+#[tokio::test]
+async fn a_turn_cut_off_here_is_told_of_with_what_it_was_for() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let says = [
+        "cutting the turn off: interrupted",
+        "turn cut off: interrupted",
+    ];
+    let holds = json!([{"say": "at it"}, wrote(3), {"wait": 1, "notices": says}]);
+    let told = |why: &str| {
+        [
+            format!("cutting the turn off: {why}"),
+            format!("turn cut off: {why}"),
+        ]
+    };
+
+    let taken = bench
+        .takes(&session, asks(&does(holds.clone())), "text")
+        .await;
+    session.steer("echo turned", false).await.unwrap();
+    assert_eq!(taken.await.unwrap(), text("turned"));
+    assert_eq!(bench.said("notice"), told("steered"));
+
+    let limits = Limits {
+        output_tokens: Some(3),
+        ..hard()
+    };
+    let spent = session.turn(within(limits, &does(holds.clone())), bench.spent.clone());
+    spent.await.unwrap_err();
+    assert_eq!(bench.said("notice")[2..], told("its budget is spent"));
+
+    let taken = bench.takes(&session, asks(&does(holds)), "text").await;
+    session.interrupt();
+    taken.await.unwrap().unwrap_err();
+    assert_eq!(bench.said("notice")[4..], told("interrupted"));
+}

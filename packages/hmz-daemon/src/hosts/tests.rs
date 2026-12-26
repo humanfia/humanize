@@ -652,7 +652,7 @@ async fn req_daemon_019_another_epic_ends_a_scoped_subscription() {
         ..Reach::default()
     };
     let (session, _far, mut told) = daemon.session(Some(reach));
-    let sub = Subscription::new(daemon.hosts(), session, hosted, false);
+    let sub = Subscription::new(session, hosted, None);
     let run = |epic: &str| json!({"type": "run", "state": "running", "run": 1, "epic": epic});
     sub.opened();
     for epic in ["hers", "", "another", "hers"] {
@@ -682,7 +682,7 @@ async fn req_daemon_019_a_reservation_goes_with_its_subscription() {
     let hosted = hosts.get("/work", "").unwrap();
     assert_eq!(hosted.record, record);
     let (session, _far, _told) = daemon.session(None);
-    let subscribes = || Subscription::new(hosts, session.clone(), hosted.clone(), false);
+    let subscribes = || Subscription::new(session.clone(), hosted.clone(), None);
 
     let (one, two) = (subscribes(), subscribes());
     hosts.reserves("attempt-1", &one).await.unwrap();
@@ -712,7 +712,7 @@ async fn req_daemon_019_a_reservation_is_its_own_subscriptions() {
     daemon.record("", &json!({"data": daemon.app.places.data}));
     let hosted = hosts.get("/work", "").unwrap();
     let (session, _far, _told) = daemon.session(None);
-    let subscribes = || Subscription::new(hosts, session.clone(), hosted.clone(), false);
+    let subscribes = || Subscription::new(session.clone(), hosted.clone(), None);
     let (one, two) = (subscribes(), subscribes());
     hosts.reserves("attempt-1", &one).await.unwrap();
     drop(hosts.handing("/work", "attempt-1", &one).unwrap());
@@ -809,7 +809,7 @@ async fn req_daemon_019_an_end_waits_for_the_answer() {
     let (_runner, _asked) = daemon.dials("", "9999.0");
     let hosted = daemon.hosts().get("/work", "").unwrap();
     let (session, _far, mut told) = daemon.session(None);
-    let sub = Subscription::new(daemon.hosts(), session.clone(), hosted, false);
+    let sub = Subscription::new(session.clone(), hosted, None);
     sub.told(json!({"type": "welcome"}));
     sub.end("the host went away");
     sub.told(json!({"type": "live"}));
@@ -839,7 +839,7 @@ async fn req_daemon_019_a_host_ends_one_not_answered_yet_once() {
         let (_runner, _asked) = daemon.dials("", "9999.0");
         let hosted = daemon.hosts().get("/work", "").unwrap();
         let (session, _far, mut told) = daemon.session(None);
-        let sub = Subscription::new(daemon.hosts(), session.clone(), hosted, false);
+        let sub = Subscription::new(session.clone(), hosted, None);
         sub.told(json!({"type": "welcome"}));
         if host_first {
             sub.told(gone("let go"));
@@ -916,6 +916,28 @@ impl Serve for Closing {
         } else {
             call.answer(json!({}));
         }
+    }
+}
+
+/// REQ-DAEMON-026: once a stop of a host is answered, nobody attaches to it any more, though it
+/// has yet to hear of it.
+#[tokio::test]
+async fn req_daemon_026_nobody_attaches_to_a_host_told_to_stop() {
+    let daemon = Daemon::new();
+    let (_runner, mut asked) = daemon.dials("", "9999.0");
+    let (_session, client, _told) = daemon.session(None);
+    let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+    client.call("session.hello", hello).await.unwrap();
+    let at = json!({"workspace": "/work", "slot": ""});
+    client.call("hosts.stop", at.clone()).await.unwrap();
+    match client.call("epic.attach", at).await {
+        Err(hmz_wire::peer::CallError::Refused(why)) => {
+            assert_eq!((why.code, &*why.message), (409, "this host has closed"));
+        }
+        said => panic!("it is refused, not {said:?}"),
+    }
+    while let Ok((method, _)) = asked.try_recv() {
+        assert_ne!(method, "attach");
     }
 }
 

@@ -327,6 +327,10 @@ pub trait AgentDriver: Send + Sync {
     fn name(&self) -> &str;
     /// The harness, by its driver's id.
     fn harness(&self) -> &str;
+    /// The name its CLI is known by: its harness's own, or the one it was added by hand under.
+    fn cli(&self) -> &str {
+        self.harness()
+    }
     fn model(&self) -> &str;
     /// The effort in the harness's own words, or "" for its default.
     fn effort(&self) -> &str;
@@ -351,6 +355,12 @@ pub trait AgentDriver: Send + Sync {
     async fn check(&self, _asked: &Admission) -> Result<Vec<Admitted>, Failure> {
         let why = format!("{} says nothing before it is started.", self.harness());
         Err(Failure::new("UnsupportedOperation", why))
+    }
+
+    /// The same of where its first turn is taken alone, which waits for no other harness.
+    async fn starts(&self, asked: &Admission) -> Result<Admitted, Failure> {
+        let first = self.check(asked).await?.into_iter().next();
+        first.ok_or_else(|| Failure::new("InternalError", "An agent has a route of its own."))
     }
 
     /// Opens a conversation. The leaf of `HarnessError` says why one cannot be.

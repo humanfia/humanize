@@ -697,7 +697,8 @@ fn an_account_that_cannot_be_used_is_still_listed() {
     std::fs::remove_file(home.one.0.join("info.json")).unwrap();
     home.restarts();
     let listed = home.client().does("accounts.list", json!({}));
-    assert_eq!(account(&listed, "one", "ok")["usable"], false);
+    // Its driver says nothing against it.
+    assert_eq!(account(&listed, "one", "ok")["usable"], true);
     let clis = listed["backends"].as_array().unwrap();
     assert!(clis.iter().all(|one| one["cli"] != "one"));
     assert!(home.two.asked("account.check").is_empty());

@@ -148,9 +148,37 @@ impl State {
         is_for(&line.to, agent, key) && !(self.handed && line.to.is_empty())
     }
 
+    /// Whether a line is kept from a conversation for a turn that waits to begin: what is waited
+    /// for is the line, or held it back from that conversation too.
+    fn is_kept(&self, line: &Line, agent: &str, key: &str) -> bool {
+        let holds = |word: &Line| !line.is_before(word) && is_for(&word.to, agent, key);
+        self.folding.iter().any(|one| {
+            self.is_wanted(line, &one.whose.0, &one.whose.1) && one.words.iter().any(holds)
+        })
+    }
+
+    /// Takes down that a turn of a conversation waits to begin, and for which words. Whether it
+    /// waits for fewer than it did, and so may keep less from the turns going.
+    fn waits(&mut self, whose: &Whose) -> bool {
+        let now = Instant::now();
+        let held = self.given.iter().filter(|one| {
+            one.holds.is_some_and(|until| now < until)
+                && self.is_wanted(&one.line, &whose.0, &whose.1)
+        });
+        let words: Vec<_> = held.map(|one| one.line.clone()).collect();
+        let Some(one) = self.folding.iter_mut().find(|one| one.whose == *whose) else {
+            let whose = whose.clone();
+            self.folding.push(Waiting { whose, words });
+            return false;
+        };
+        let is_left = |was: &Line| words.iter().any(|one| one.id == was.id);
+        let fewer = !one.words.iter().all(is_left);
+        one.words = words;
+        fewer
+    }
+
     /// The next line to put into a turn: the oldest for each target whose agent has none it has
-    /// yet to say it has, nor has been handed one this time round. One that a turn waiting to
-    /// begin may have is that turn's.
+    /// yet to say it has, nor has been handed one this time round, and that is no waiting turn's.
     fn picks(&mut self, handed: &mut Vec<String>) -> Option<(String, Arc<dyn AgentSession>)> {
         let run = self.going()?;
         let mut tried: Vec<&str> = Vec::new();
@@ -163,10 +191,7 @@ impl State {
             if let Some((agent, key, session)) = Self::target(run, &line.to)
                 && !handed.iter().any(|one| one == agent)
                 && !self.given.iter().any(|one| one.agent == agent)
-                && !self
-                    .folding
-                    .iter()
-                    .any(|(agent, key)| self.is_wanted(line, agent, key))
+                && !self.is_kept(line, agent, key)
                 && !self.is_held_back(Some(line), |one| is_for(&one.to, agent, key))
             {
                 picked = Some((at, agent.to_owned(), key.to_owned(), session));
@@ -271,13 +296,22 @@ impl State {
     pub fn unholds(&mut self, run: u64, agent: &str, key: &str) -> Option<Instant> {
         let until = Instant::now() + LANDING;
         let mut holding = None;
+        let mut words = Vec::new();
         for one in &mut self.given {
             if one.agent == agent && one.key == key && !one.ended {
                 one.ended = true;
                 one.holds = one.landing.then_some(until);
                 holding = holding.or(one.holds);
+                words.extend(one.landing.then(|| one.line.clone()));
             }
         }
+        // A turn that waits already waits for these too.
+        let mut folding = std::mem::take(&mut self.folding);
+        for one in &mut folding {
+            let wanted = |word: &&Line| self.is_wanted(word, &one.whose.0, &one.whose.1);
+            one.words.extend(words.iter().filter(wanted).cloned());
+        }
+        self.folding = folding;
         self.unheld(run, agent, |one| one.ended && !one.landing);
         holding
     }
@@ -344,23 +378,23 @@ impl State {
 }
 
 /// An agent, and one of its conversations.
-pub(super) type Whose = (String, String);
+type Whose = (String, String);
 
-/// A turn of a conversation that waits to begin, for as long as it does.
-struct Folding<'a>(&'a Arc<Host>, &'a Whose);
-
-impl<'a> Folding<'a> {
-    fn new(host: &'a Arc<Host>, whose: &'a Whose) -> Self {
-        lock(&host.state).folding.push(whose.clone());
-        Self(host, whose)
-    }
+/// A turn of a conversation that waits to begin.
+pub(super) struct Waiting {
+    whose: Whose,
+    /// What it waits for: words still being written into turns that have ended.
+    words: Vec<Line>,
 }
+
+/// Has a turn waiting to begin forgotten once it is dropped.
+struct Folding<'a>(&'a Arc<Host>, &'a Whose);
 
 impl Drop for Folding<'_> {
     fn drop(&mut self) {
         {
             let mut state = lock(&self.0.state);
-            let at = state.folding.iter().position(|one| one == self.1);
+            let at = state.folding.iter().position(|one| one.whose == *self.1);
             at.map(|at| state.folding.swap_remove(at));
         }
         // What it was to have and did not take.
@@ -484,11 +518,18 @@ impl Host {
         };
         let mut waits = None;
         loop {
-            let folded = lock(&self.state).words_for(number, &whose);
-            if let Some(words) = folded {
-                return words;
+            let fewer = {
+                let mut state = lock(&self.state);
+                if let Some(words) = state.words_for(number, &whose) {
+                    return words;
+                }
+                let fewer = state.waits(&whose);
+                waits.get_or_insert_with(|| Folding(self, &whose));
+                fewer
+            };
+            if fewer {
+                self.hands_over();
             }
-            waits.get_or_insert_with(|| Folding::new(self, &whose));
             if spoke.changed().await.is_err() {
                 return Vec::new();
             }

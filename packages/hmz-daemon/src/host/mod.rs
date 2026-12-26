@@ -55,6 +55,9 @@ const LETTING_GO: Duration = Duration::from_secs(15);
 /// How long after it was first told to close its runs are waited for at most: a runner is given
 /// 40 s before it is killed, and closes its environments after them.
 const SETTLING: Duration = Duration::from_secs(35);
+/// How long they are waited for at least, once their workers went: one may have been slow to go
+/// where nothing kills the runner.
+const RECORDING: Duration = Duration::from_secs(5);
 
 /// What a frontend may ask, beside what `env.` and `chat.` begin.
 const ASKED: [&str; 16] = [
@@ -197,8 +200,8 @@ struct State {
     claimed_lines: HashSet<String>,
     /// Whether the turn about to start is a line's own, and takes none said to the run at large.
     handed: bool,
-    /// The conversations whose turn waits to begin for a line that may be given back yet.
-    folding: Vec<lines::Whose>,
+    /// The turns that wait to begin for a line that may be given back yet.
+    folding: Vec<lines::Waiting>,
 
     asides: Asides,
 
@@ -420,7 +423,8 @@ impl Host {
     /// writes down how it ended after.
     pub async fn settles(&self) {
         let given_up = lock(&self.state).letting_go;
-        let until = given_up.map_or_else(Instant::now, |at| at + (SETTLING - LETTING_GO));
+        let least = Instant::now() + RECORDING;
+        let until = given_up.map_or(least, |at| least.max(at + (SETTLING - LETTING_GO)));
         let _ = tokio::time::timeout_at(until, self.runs_ended()).await;
     }
 

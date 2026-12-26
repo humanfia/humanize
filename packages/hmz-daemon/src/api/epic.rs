@@ -1,11 +1,16 @@
 //! `epic.*`: an attached frontend, and what it asks.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 
-use super::{Ask, workspace};
+use super::{Ask, DaemonApp, workspace};
 use crate::hosts::{CLOSED, Subscription, checked};
 use crate::rpc::{RpcError, RpcResult};
+use crate::run::parts::Shelf;
 use crate::session::lock;
+use crate::trace::drivers::Drivers;
+use crate::watch::following::Following;
 
 methods! {
     "epic.attach" => attach,
@@ -27,34 +32,53 @@ methods! {
     "epic.quit" => asks,
 }
 
+/// What an epic's figures are worked out of: the logs its harnesses keep, and the prices this
+/// machine does.
+fn figuring(app: &DaemonApp) -> Following {
+    let logs = Arc::new(app.part::<Drivers>().reading());
+    Following::new(logs, app.part::<Shelf>().prices.clone())
+}
+
 async fn attach(ask: Ask) -> RpcResult {
     let app = &ask.app;
-    let slot = workspace::slot(ask.said("slot"), true)?;
+    let since = ask.params.get("since").filter(|one| one.is_object());
+    let whole = |one: &Value| one["epoch"].is_string() && one["seq"].as_i64().is_some();
+    if !since.is_none_or(whole) {
+        let why = "epic.attach takes since as {epoch, seq}.";
+        return Err(RpcError::invalid_params(why));
+    }
+    let slotted = || workspace::slot(ask.said("slot"), true);
+    let named = if ask.flag("scratch") {
+        None
+    } else if ask.params.get("workspace").is_none() {
+        return Err(RpcError::invalid_params("epic.attach needs workspace."));
+    } else {
+        // One already held is attached to whatever became of its directory.
+        let named = workspace::named(&ask, true)?;
+        Some(match app.hosts.get(&named, &slotted()?) {
+            Some(_) => named,
+            None => workspace::named(&ask, false)?,
+        })
+    };
+    let slot = slotted()?;
     let attempt = ask.said("attempt");
     if let Some(attempt) = attempt {
-        // Before any host is opened, or any workspace made, for it.
         let flows = !slot.starts_with("chat:") && !slot.starts_with("ai:");
         checked(attempt, flows, || app.places.daemon_id())?;
     }
-    let workspace = if ask.flag("scratch") {
-        let made = app.places.nofolder();
-        made.map_err(|why| RpcError::new(503, why.to_string()))?
-    } else if ask.params.get("workspace").is_some() {
-        // One already held is attached to whatever became of its directory.
-        let named = workspace::named(&ask, true)?;
-        match app.hosts.get(&named, &slot) {
-            Some(_) => named,
-            None => workspace::named(&ask, false)?,
+    let workspace = match named {
+        Some(named) => named,
+        // Once nothing is left to refuse, which would leave it behind.
+        None => {
+            let made = app.places.nofolder();
+            made.map_err(|why| RpcError::new(503, why.to_string()))?
         }
-    } else {
-        return Err(RpcError::invalid_params("epic.attach needs workspace."));
     };
     let sub = loop {
         let hosted = app.hosts.opened(&workspace, &slot).await?;
-        let figures = ask.flag("figures");
-        let sub = Subscription::new(&app.hosts, ask.session.clone(), hosted.clone(), figures);
+        let figures = ask.flag("figures").then(|| figuring(app));
+        let sub = Subscription::new(ask.session.clone(), hosted.clone(), figures);
         let replay = ask.params.get("replay") != Some(&json!(false));
-        let since = ask.params.get("since").filter(|one| one.is_object());
         let Err(why) = hosted.attach(&sub, replay, since, &app.places.user()).await else {
             break sub;
         };

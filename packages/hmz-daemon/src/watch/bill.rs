@@ -1,6 +1,7 @@
 //! What each model of a run has cost, as the harnesses report it and as their logs do.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use hmz_wire::harness::Usage;
 
@@ -22,8 +23,14 @@ const CACHE_WRITE: &str = "cache_write";
 /// What a price list calls a cache write kept for an hour.
 const HOUR: &str = "cache_write_1h";
 
-/// What puts a price on tokens.
+/// Where the prices are kept.
 pub trait Pricing: Send + Sync {
+    /// The prices as they stand now, which many requests are priced by at once.
+    fn now(&self) -> Arc<dyn Priced>;
+}
+
+/// The prices of one moment.
+pub trait Priced: Send + Sync {
     /// Which of one request's tokens the list prices at another tier than the standard one, by
     /// the names it gives them: `<kind>><tier>`, or `<kind>><line>` past a long-context line.
     fn tiered(&self, request: &Kinds, model: &str, hour: f64, tier: &str) -> Kinds;
@@ -36,6 +43,12 @@ pub trait Pricing: Send + Sync {
 pub struct Unpriced;
 
 impl Pricing for Unpriced {
+    fn now(&self) -> Arc<dyn Priced> {
+        Arc::new(Unpriced)
+    }
+}
+
+impl Priced for Unpriced {
     fn tiered(&self, _request: &Kinds, _model: &str, _hour: f64, _tier: &str) -> Kinds {
         Kinds::new()
     }
@@ -114,7 +127,7 @@ impl Model {
 
     /// What it came to. An hour's writes and a tier's tokens are the most any source said, and no
     /// more than the tokens priced.
-    fn priced(&self, prices: &dyn Pricing) -> Option<f64> {
+    fn priced(&self, prices: &dyn Priced) -> Option<f64> {
         let kinds = self.parts.as_ref().filter(|one| !one.is_empty())?;
         let most = self.said.iter().map(|one| one.1.hour);
         let writes = kinds.get(CACHE_WRITE).copied().unwrap_or(0.0);
@@ -279,12 +292,13 @@ impl Bill {
         let stale = self.figured.is_none_or(|at| now - at >= FIGURED);
         if aged || stale || self.astir {
             let over = WINDOW.min(now - self.began);
+            let prices = prices.now();
             for model in &mut self.models {
                 let recent = self.recent.iter().filter(|one| one.1 == model.name);
                 // Not `sum`, which makes a negative nought of nothing.
                 let lately = recent.fold(0.0, |all, one| all + one.2);
                 model.rate = if over > 0.0 { lately / over } else { 0.0 };
-                model.dollars = model.priced(prices);
+                model.dollars = model.priced(&*prices);
             }
             self.figured = Some(now);
             self.astir = false;
@@ -330,5 +344,92 @@ impl Bill {
             whole: every(kind) && !unnamed,
         });
         each.collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::session::lock;
+
+    fn kinds(of: &[(&str, f64)]) -> Kinds {
+        of.iter().map(|one| (one.0.to_owned(), one.1)).collect()
+    }
+
+    fn said(tokens: u64, of: &[(&str, f64)]) -> Total {
+        Total {
+            tokens,
+            kinds: Some(kinds(of)),
+            ..Total::default()
+        }
+    }
+
+    #[test]
+    fn no_tokens_and_what_a_division_leaves_over_are_no_spending() {
+        let mut bill = Bill::new(0.0);
+        bill.told("m", 0, Some(&kinds(&[("input", 3.0)])), 1.0);
+        assert!(bill.spending(1.0, &Unpriced).is_empty());
+
+        bill.reports("ada", ["input".to_owned(), "output".to_owned()].into());
+        bill.told(
+            "m",
+            10,
+            Some(&kinds(&[("input", 4.6), ("output", 4.6)])),
+            2.0,
+        );
+        let spending = bill.spending(2.0, &Unpriced);
+        assert_eq!((spending.len(), spending[0].tokens), (1, 10));
+        assert!(!spending[0].kinds.contains_key(""));
+        // None of it a floor: a token of no kind would make every one so.
+        assert!(bill.reckoning(&spending).iter().all(|one| one.whole));
+        bill.told("m", 10, Some(&kinds(&[("input", 9.0)])), 3.0);
+        let spending = bill.spending(3.0, &Unpriced);
+        assert_eq!(spending[0].kinds[""], 1.0);
+        assert!(!bill.reckoning(&spending).iter().any(|one| one.whole));
+    }
+
+    #[test]
+    fn a_log_that_got_shorter_takes_nothing_back() {
+        let mut bill = Bill::new(0.0);
+        bill.counts(Source::Read, "m", said(100, &[("output", 100.0)]), 1.0);
+        bill.counts(Source::Read, "m", said(40, &[("output", 40.0)]), 2.0);
+        assert_eq!(bill.spending(2.0, &Unpriced)[0].tokens, 100);
+    }
+
+    /// What it was asked the price of.
+    #[derive(Clone, Default)]
+    struct Asked(Arc<Mutex<Vec<Usage>>>);
+
+    impl Pricing for Asked {
+        fn now(&self) -> Arc<dyn Priced> {
+            Arc::new(self.clone())
+        }
+    }
+
+    impl Priced for Asked {
+        fn tiered(&self, _request: &Kinds, _model: &str, _hour: f64, _tier: &str) -> Kinds {
+            Kinds::new()
+        }
+        fn cost(&self, _model: &str, tokens: &Usage) -> Option<f64> {
+            lock(&self.0).push(tokens.clone());
+            None
+        }
+    }
+
+    #[test]
+    fn no_more_is_priced_apart_than_was_spent() {
+        let mut bill = Bill::new(0.0);
+        let mut total = said(15, &[("input", 5.0), ("cache_write", 10.0)]);
+        total.hour = 25.0;
+        total.tiered = kinds(&[("input>fast", 9.0), ("cache_write_1h>272000", 30.0)]);
+        bill.counts(Source::Read, "m", total, 1.0);
+        let asked = Asked::default();
+        bill.spending(1.0, &asked);
+        let asked = lock(&asked.0);
+        assert_eq!(asked[0].hour, Some(10.0));
+        let marks = kinds(&[("input>fast", 5.0), ("cache_write_1h>272000", 10.0)]);
+        assert_eq!(asked[0].tiered, Some(marks));
     }
 }

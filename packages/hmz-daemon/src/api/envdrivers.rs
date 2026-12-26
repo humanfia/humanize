@@ -178,6 +178,8 @@ async fn described(app: &DaemonApp, one: &Driver, python: &Result<Python, String
     let mut said = declared(&app.places, one, python);
     if one.plugin.manifest.kind == Kind::Harness.as_str() {
         let pool = app.part::<Drivers>();
+        // Whoever mended it looks here for whether that was enough.
+        pool.retries(&one.plugin.root);
         let loaded = pool.profiled(&app.places, one, python).await;
         said["loads"] = json!(loaded.is_ok());
         said["error"] = json!(loaded.err().map(|why| why.to_string()).unwrap_or_default());

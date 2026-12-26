@@ -37,6 +37,8 @@ struct State {
     waiting: Vec<Arc<Flight>>,
     /// What the agent said in the round going.
     sofar: Vec<String>,
+    /// Whether the driver has said by itself that the round going was cut off.
+    told_cut: bool,
     turns: u64,
     started: bool,
     closed: bool,
@@ -56,6 +58,13 @@ pub(super) struct Talk {
     turning: Arc<tokio::sync::Mutex<()>>,
     state: Mutex<State>,
 }
+
+/// What a round cut off is said as, before why.
+const CUT_OFF: &str = "turn cut off: ";
+/// What one is said as while it is being cut off.
+const CUTTING: &str = "cutting the turn off: ";
+/// Why it is, as a driver says it that was told to stop and not what for.
+const TOLD_TO: &str = "interrupted";
 
 /// Interrupts a turn whoever asked for it no longer waits for.
 struct Waits(Arc<Flight>);
@@ -123,6 +132,7 @@ impl Talk {
                     flight: None,
                     waiting: Vec::new(),
                     sofar: Vec::new(),
+                    told_cut: false,
                     turns: 0,
                     started: false,
                     closed: false,
@@ -154,9 +164,17 @@ impl Talk {
         });
     }
 
-    /// Says a step of a recovery, or of a turn cut off, to whoever follows it.
+    /// Says a step of a recovery to whoever follows it.
     pub fn narrates(&self, text: impl Into<String>) {
         self.tells("notice", text);
+    }
+
+    /// Says that the round going was cut off, once: a driver on Humanize's own Python engine has
+    /// said so by itself.
+    pub fn cut_off(&self, why: &str) {
+        if !lock(&self.state).told_cut {
+            self.narrates(format!("{CUT_OFF}{why}"));
+        }
     }
 
     pub fn is_closed(&self) -> bool {
@@ -238,7 +256,9 @@ impl Talk {
     }
 
     pub fn unsays(&self) {
-        lock(&self.state).sofar.clear();
+        let mut state = lock(&self.state);
+        state.sofar.clear();
+        state.told_cut = false;
     }
 
     /// The id of an attempt no other has.
@@ -248,9 +268,26 @@ impl Talk {
         format!("{}-{}", self.id, state.turns)
     }
 
-    pub fn heard(&self, event: Event) {
+    /// A notice of a driver's, saying why a round was cut off here where that was what it was.
+    fn reasoned(&self, said: &mut String) {
+        for one in [CUTTING, CUT_OFF] {
+            if said.strip_prefix(one) == Some(TOLD_TO)
+                && let Some(why) = self.flight().and_then(|flight| flight.why())
+            {
+                *said = format!("{one}{why}");
+            }
+        }
+        if said.starts_with(CUT_OFF) {
+            lock(&self.state).told_cut = true;
+        }
+    }
+
+    pub fn heard(&self, mut event: Event) {
         if event.kind == EventKind::Text {
             lock(&self.state).sofar.push(event.text.clone());
+        }
+        if event.kind == EventKind::Notice {
+            self.reasoned(&mut event.text);
         }
         self.says(&Said {
             kind: event.kind.as_str().to_owned(),
@@ -347,7 +384,7 @@ impl Talk {
         if own.capabilities().contains("steering") {
             return Ok(());
         }
-        let why = format!("{} cannot be steered", own.harness);
+        let why = format!("{} cannot be steered", own.id());
         Err(Failure::new(ErrorKind::UnsupportedOperation.as_str(), why))
     }
 
@@ -428,7 +465,7 @@ impl AgentSession for Talk {
         self.open()?;
         let seat = self.current();
         if seat.ident().is_none() {
-            let harness = &seat.plan.harness;
+            let harness = seat.plan.id();
             let why = format!("{harness}: the session has not been named yet");
             return Err(session_error(why));
         }
@@ -437,7 +474,11 @@ impl AgentSession for Talk {
             session_id: live.id,
             sessions: super::said(sessions),
         };
-        live.driving.call(method::SESSION_KEEP, &asked).await
+        let kept = live.driving.call(method::SESSION_KEEP, &asked).await;
+        kept.map(|kept: Kept| Kept {
+            harness: seat.plan.id().to_owned(),
+            ..kept
+        })
     }
 
     async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {
