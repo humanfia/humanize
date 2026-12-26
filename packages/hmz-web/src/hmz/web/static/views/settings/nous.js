@@ -13,7 +13,7 @@ import { nousNamed } from '../../chips/agent.js'
 import { modelChip } from '../../chips/model.js'
 import { acting, fill, h, iconButton, lasting, problem } from '../../dom.js'
 import { pieces, t } from '../../i18n.js'
-import { effortName, harnessName, modelName } from '../../names.js'
+import { effortName, harnessName, modelName, naming } from '../../names.js'
 import { batched, found, freshId, graphSaid, held, removed, renamed, wayName, written } from '../../nous.js'
 import { anyCli, parted, readBackends } from '../../pickers.js'
 
@@ -200,7 +200,7 @@ export function draw(holder, query, parts, scope) {
     return h(
       'details',
       { class: 'fold nous-harness', 'data-hmz': 'nous-harness', 'data-cli': group.cli, 'data-open': String(open), open },
-      h('summary', {}, h('b', {}, harnessName(group.cli)), h('span', { class: 'dim' }, group.rows.length ? t('{n} models', { n: group.rows.length }) : asked ? t('No models listed') : t('Not asked yet'))),
+      h('summary', {}, naming(h('b'), (el) => fill(el, harnessName(group.cli))), h('span', { class: 'dim' }, group.rows.length ? t('{n} models', { n: group.rows.length }) : asked ? t('No models listed') : t('Not asked yet'))),
       group.rows.length
         ? h(
             'div',

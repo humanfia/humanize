@@ -2,6 +2,8 @@
 // few methods over one, a provider that opens pipes to it, the desktop app's internals that open
 // its pipes to it, and an IndexedDB held in memory.
 
+import { after } from 'node:test'
+
 import { Peer, Pipe, RpcError } from '../src/hmz/web/static/rpc/index.js'
 import { toBase64 } from '../src/hmz/web/static/rpc/pipe.js'
 
@@ -24,6 +26,12 @@ export function duplex() {
 
 /** Resolves after `ms` milliseconds. */
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Ends the process of a test file whose page goes on reading, which keeps node up: once the runner
+ * has said how the tests went, for one ended before that is taken to have passed.
+ */
+export const ends = () => after(() => void setTimeout(() => process.exit(), 200))
 
 /** Resolves once `check` holds, looking every few milliseconds, or rejects after `ms`. */
 export async function until(check, ms = 5000) {
