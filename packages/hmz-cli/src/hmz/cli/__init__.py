@@ -723,6 +723,16 @@ def _on_this_python() -> None:
         os.environ["HMZ_PYTHON"] = sys.executable
 
 
+def _until_interrupted(command: Callable[[list[str]], int], argv: list[str]) -> int:
+    """Runs a command that reads its own line; an interrupt ends it with 130 and no traceback."""
+    from .tree import INTERRUPTED
+
+    try:
+        return int(command(argv))
+    except KeyboardInterrupt:
+        return INTERRUPTED
+
+
 def main(argv: list[str] | None = None) -> int:
     """Runs the command named on the command line, or prints help if none is given.
 
@@ -765,11 +775,11 @@ def main(argv: list[str] | None = None) -> int:
                 pkg, extra = OPTIONAL_COMMANDS[head]
                 return missing_plugin(head, pkg, extra, as_json="--json" in rest)
             raise
-        return int(handler(rest))
+        return _until_interrupted(handler, rest)
 
     # 2. Built-in commands that read their own line.
     if head in COMMANDS:
-        return COMMANDS[head][0](rest)
+        return _until_interrupted(COMMANDS[head][0], rest)
 
     # 3. Declared domain resource commands (`hmz.cli.commands`).
     from . import tree

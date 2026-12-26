@@ -577,6 +577,43 @@ fn req_daemon_004_a_crowd_awaiting_admission_is_turned_away() {
     );
 }
 
+/// asyncapi.yaml, server `ingress`: nobody waits on the log. While nothing takes what the daemon
+/// writes there, a device is let in, its own socket answers, and who says nothing is still closed
+/// in time.
+#[test]
+fn req_daemon_004_a_log_that_is_stuck_holds_nobody_up() {
+    let env = IsolatedEnv::new();
+    let (_held, log) = std::io::pipe().unwrap();
+    let mut filled = std::fs::File::from(std::os::fd::OwnedFd::from(log.try_clone().unwrap()));
+    let _daemon = env.spawn_logging(env.cmd(), Stdio::from(log));
+    let mut client = local(&env);
+    client.does("secrets.generate", json!({"name": "phone"}));
+    let waits = |waits: bool| {
+        let flag = if waits { 0 } else { libc::O_NONBLOCK };
+        // SAFETY: sets a flag of a pipe held here.
+        let set = unsafe { libc::fcntl(filled.as_raw_fd(), libc::F_SETFL, flag) };
+        assert_eq!(set, 0);
+    };
+    waits(false);
+    while (&filled).write(b".").is_ok() {}
+    waits(true);
+
+    let mut silent = UnixStream::connect(env.ingress_sock()).unwrap();
+    let since = Instant::now();
+    for _ in 0..8 {
+        assert!(closed(&mut preamble(&env, "no preamble")));
+        assert!(device_says_hello(&env, "phone"));
+    }
+    local(&env).does("hosts.list", json!({}));
+    assert!(since.elapsed() < Duration::from_secs(10));
+    silent
+        .set_read_timeout(Some(Duration::from_secs(60)))
+        .unwrap();
+    assert_eq!(silent.read(&mut [0; 8]).unwrap(), 0, "it was answered");
+    assert!(since.elapsed() >= Duration::from_secs(25));
+    filled.flush().unwrap();
+}
+
 /// REQ-DAEMON-004: no first line but the preamble of a held secret is ever answered.
 #[test]
 fn req_daemon_004_no_other_line_admits() {

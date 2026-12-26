@@ -310,6 +310,11 @@ class Side:
         self._sessions: list[Session] = []
         self._daemon: subprocess.Popen[bytes] | None = None
         self._confined = True
+        if sys.platform == "darwin":
+            # A login shell there has the system's own programs before any other, and so before
+            # what a case puts in their place.
+            for one in (".profile", ".zprofile"):
+                (self.home / one).write_text(f'PATH="{self.bin}:$PATH"\n')
         self.env = {
             "HOME": str(self.home),
             "PATH": f"{self.bin}:/usr/bin:/bin",

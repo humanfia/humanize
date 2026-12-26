@@ -243,12 +243,15 @@ async def _budgeted(pilot: Pilot[None]) -> None:
 def test_the_flow_is_tested_with_a_driver_of_its_person(world: World) -> None:
     """The page's own test, on the stand-in agent. No picture is of it."""
     _own(world)
-    world.says(_WORK)
+    # Written by whoever is told what the person sent the change back with.
+    wrote = {"tests/test_codes.py": "def test_codes() -> None: ...\n"}
+    world.says({**_WORK, "add a test": {"text": "Added a test.", "writes": wrote}})
     (world.workspace / "tests" / "test_gate.py").write_text(
         printed("builder/faces", "# tests/test_gate.py")
     )
     said = pytested(world, "tests/test_gate.py")
     assert "1 passed" in said, said
+    assert (world.workspace / "tests" / "test_codes.py").exists()
 
 
 def test_the_face_asks_in_the_app(world: World) -> None:

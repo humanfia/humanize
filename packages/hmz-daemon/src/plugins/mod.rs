@@ -47,7 +47,7 @@ impl Kind {
     }
 
     /// The directory packages of it are kept in, of the data directory and of a flowverse.
-    fn dir(self) -> &'static str {
+    pub fn dir(self) -> &'static str {
         match self {
             Self::Flow => "flows",
             Self::Env => "envdrivers",

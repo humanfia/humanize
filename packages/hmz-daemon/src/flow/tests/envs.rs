@@ -755,7 +755,7 @@ async fn a_subflow_whose_flow_env_lacks_what_it_needs_is_no_call() {
     let served = &SERVED[..4];
     lock(&bench.envs.capabilities).clear();
     lock(&bench.envs.capabilities).extend(served);
-    lock(&bench.envs.hardware).cpus = 2;
+    *lock(&bench.envs.hardware) = machine([2; 4]);
     let spec = bench.launch.spec.clone();
     let running = bench.loads().await.unwrap();
     let live = running.clone();
@@ -764,23 +764,25 @@ async fn a_subflow_whose_flow_env_lacks_what_it_needs_is_no_call() {
         let mut runner = proptest::test_runner::TestRunner::deterministic();
         let needs = (
             proptest::sample::subsequence(&SERVED, 0..=SERVED.len()),
-            0u32..4,
+            asked(),
         );
-        for _ in 0..128 {
-            let (needs, cpus): (Vec<&str>, u32) = needs.new_tree(&mut runner).unwrap().current();
-            let role = env("", &needs, json!({"amounts": {"cpu_count": cpus}}));
+        for _ in 0..256 {
+            let (needs, most): (Vec<&str>, [u32; 4]) =
+                needs.new_tree(&mut runner).unwrap().current();
+            let role = env("", &needs, amounts(most));
             let begin = json!({
                 "parent": top["call"], "flow": spec_of(json!({"flow_env": role})), "task": "",
                 "digest": "d", "agents": {}, "envs": {}, "pools": {},
                 "flow_env": top["envs"]["at"]["env"],
                 "default_env": top["default_env"]["env"],
             });
-            let met = needs.iter().all(|one| served.contains(one)) && cpus <= 2;
+            let met =
+                needs.iter().all(|one| served.contains(one)) && most.iter().all(|one| *one <= 2);
             let begun = wire.call("call.begin", begin).await;
             assert_eq!(
                 live.calls().len(),
                 1 + usize::from(met),
-                "{needs:?} {cpus}: {begun:?}"
+                "{needs:?} {most:?}: {begun:?}"
             );
             match begun {
                 Ok(begun) => {
@@ -810,6 +812,29 @@ const SERVED: [&str; 6] = [
     "ScratchDirEnvMixin",
 ];
 
+/// A machine of so many CPUs, bytes of memory, GPUs and bytes of memory on each of them.
+fn machine([cpus, memory, gpus, gpu_memory]: [u32; 4]) -> Hardware {
+    Hardware {
+        cpus,
+        memory: memory.into(),
+        gpus,
+        gpu_memory: gpu_memory.into(),
+    }
+}
+
+/// What a role asks for of such a machine.
+fn amounts([cpus, memory, gpus, gpu_memory]: [u32; 4]) -> Value {
+    json!({"amounts": {
+        "cpu_count": cpus, "memory": memory, "gpu_count": gpus, "gpu_memory": gpu_memory,
+    }})
+}
+
+/// Mostly so little of each that one alone decides.
+fn asked() -> impl Strategy<Value = [u32; 4]> {
+    let one = || prop_oneof![3 => 0u32..3, 1 => 3u32..5];
+    [one(), one(), one(), one()]
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
@@ -819,24 +844,30 @@ proptest! {
     fn a_flow_env_that_lacks_what_the_flow_needs_is_refused(
         serves in proptest::sample::subsequence(&SERVED, 0..=SERVED.len()),
         needs in proptest::sample::subsequence(&SERVED, 0..=SERVED.len()),
-        cpus in (0u32..4, 0u32..4),
+        most in asked(),
     ) {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
-            let amounts = json!({"amounts": {"cpu_count": cpus.0}});
-            let mut bench = Bench::new(json!({"flow_env": env("", &needs, amounts)}));
+            let mut bench = Bench::new(json!({"flow_env": env("", &needs, amounts(most))}));
             bench.launch.flow_env = Some("base".into());
             lock(&bench.envs.capabilities).clone_from(&serves);
-            lock(&bench.envs.hardware).cpus = cpus.1;
+            *lock(&bench.envs.hardware) = machine([2; 4]);
             // What copies a directory makes one in it too.
             let makes = ["TemporaryClonedDirEnvMixin", "ScratchDirEnvMixin"];
             let subdir = serves.iter().any(|one| makes.contains(one));
             let has = |one: &&str| serves.contains(one) || (subdir && *one == "SubdirEnvMixin");
-            let met = needs.iter().all(has) && cpus.0 <= cpus.1;
+            let able = needs.iter().all(has);
+            let fits = most.iter().all(|one| *one <= 2);
+            let met = able && fits;
             let engine = bench.engine();
             let loaded = engine.loads(bench.launch.clone(), bench.person.clone()).await;
             let up = loaded.unwrap().epic.brings_all_up().await;
-            assert_eq!(up.is_ok(), met, "{needs:?} of {serves:?}, {cpus:?}");
+            assert_eq!(up.is_ok(), met, "{needs:?} of {serves:?}, {most:?}");
+            if let Err(why) = up {
+                // Either, where both are wanting.
+                let kinds = [("CapabilityMissing", !able), ("ResourceUnmet", !fits)];
+                assert!(kinds.contains(&(&*why.kind, true)), "{why:?}");
+            }
         });
     }
 

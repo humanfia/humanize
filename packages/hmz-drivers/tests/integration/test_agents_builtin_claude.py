@@ -1843,10 +1843,14 @@ def test_a_native_model_before_any_turn_is_the_model_the_first_turn_starts_on(
     agent = _agent()
     session = agent.new(tmp_path)
     assert _natively(session, "/model claude-y") == "Set model to claude-y"
+    # A line of its own is all there is of it, and nothing is started for that.
+    said = session.stream("/effort low", native=True)
+    assert [(one.kind, one.text) for one in said] == [("result", "Set effort to low")]
     assert spawner.started == []
     session("one")
     (proc,) = spawner.started
     assert _flag(proc.args, "--model") == "claude-y"
+    assert _flag(proc.args, "--effort") == "low"
     assert _users(proc) == ["one"]
     assert _controls(proc) == []
     assert agent.config.model == "claude-y"
