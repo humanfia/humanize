@@ -261,18 +261,13 @@ def test_with_no_command_they_change_nothing(
     assert capsys.readouterr().out.startswith("Usage: hmz")
 
 
-def test_an_unknown_command_is_said_in_a_document_under_json(
-    capsys: pytest.CaptureFixture[str], conforms: Callable[[Any, str], None]
+@pytest.mark.usefixtures("small")
+@pytest.mark.parametrize("path", [("nosuch",), ("greet", "nosuch")], ids=" ".join)
+def test_an_unknown_command_is_a_line_that_cannot_be_read(
+    path: tuple[str, ...], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for line in (["--json", "nosuch"], ["nosuch", "--json"]):
-        assert _ends(line) == 2
-        said = capsys.readouterr()
-        assert (said.out.count("\n"), said.err) == (1, "")
-        conforms(json.loads(said.out), "error")
-        error = json.loads(said.out)["error"]
-        assert error["code"] == 400
-        assert "nosuch" in error["message"]
-    for line in (["-q", "nosuch"], ["nosuch", "--", "--json"]):
+    """hmz(1) has a document only of what is found wrong once the line is read."""
+    for line in (path, ("--json", *path), (*path, "--json"), ("-q", *path)):
         assert _ends(line) == 2
         said = capsys.readouterr()
         assert said.out == ""

@@ -30,7 +30,7 @@ import contextlib
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser
@@ -543,24 +543,15 @@ def discovered_commands() -> dict[str, Any]:
     return {ep.name: ep for ep in importlib.metadata.entry_points(group="hmz.commands")}
 
 
-def _line(*, plain: bool = False, as_json: bool = False) -> ArgumentParser:
-    """The line `hmz` itself takes, which says in a document why it refuses, where asked to."""
+def _line(*, plain: bool = False) -> ArgumentParser:
+    """The line `hmz` itself takes."""
     from .parsing import Parser
-    from .tree import UNREAD
 
     class Line(Parser):
         def format_help(self) -> str:
             from .commands.help import top
 
             return top(colour=False if plain else None)
-
-        def error(self, message: str) -> NoReturn:
-            if as_json:
-                import json
-
-                print(json.dumps({"error": {"code": 400, "message": message}}))
-                raise SystemExit(UNREAD)
-            super().error(message)
 
     return Line(prog="hmz", allow_abbrev=False)
 
@@ -849,7 +840,7 @@ def main(argv: list[str] | None = None) -> int:
         return tree.missing_plugin(head, pkg, extra, as_json=as_json)
 
     # 5. Anything else: argparse reports the usage error and exits with status 2.
-    parser = _line(plain=plain, as_json=as_json)
+    parser = _line(plain=plain)
     commands = parser.add_subparsers(metavar="COMMAND", required=True)
     for name in summaries():
         commands.add_parser(name, add_help=False)
