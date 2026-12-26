@@ -330,12 +330,10 @@ fn told_by(at: &Path, events: &[Event], spelled: &dyn Fn(&str) -> String) -> Opt
         params: table("params").unwrap_or_default(),
         budget: table("budget"),
         picked_up: said("picked_up"),
-        spent_before: if began.contains_key("spent_before") {
-            let exact = before(began).filter(|one| one.counting == Counting::Exact);
-            exact.map(|one| one.cost)
-        } else {
-            (!says(began, "picked_up")).then_some(0.0)
-        },
+        spent_before: before(began)
+            .filter(|one| one.counting == Counting::Exact)
+            .map(|one| one.cost)
+            .or_else(|| (!says(began, "picked_up")).then_some(0.0)),
         profile_flow: says(began, "profile_flow"),
         profile_environment: says(began, "profile_environment"),
         spent: spent.iter().any(Option::is_some).then(|| tallied(&spent)),

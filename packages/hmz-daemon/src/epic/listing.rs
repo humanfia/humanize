@@ -128,10 +128,18 @@ pub fn found(had: &Had, went: &str, how: &str, flow: &str, text: &str) -> bool {
 fn folded(said: &str) -> String {
     let mut folded = String::new();
     for one in said.chars() {
-        // Its upper case is that of the dotted one, which it is no case of.
-        if one == 'ı' {
-            folded.push(one);
-            continue;
+        match one {
+            // Its upper case is that of the dotted one, which it is no case of.
+            'ı' => {
+                folded.push(one);
+                continue;
+            }
+            // Already an upper case, and so never written out by it.
+            'ẞ' => {
+                folded.push_str("ss");
+                continue;
+            }
+            _ => {}
         }
         let lower = one.to_uppercase().flat_map(char::to_lowercase);
         folded.extend(lower.map(|one| if one == 'ς' { 'σ' } else { one }));

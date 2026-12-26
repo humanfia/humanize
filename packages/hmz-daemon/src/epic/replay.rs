@@ -110,9 +110,12 @@ impl Past {
         self.at.get(&id).map(|at| &self.calls[*at])
     }
 
-    /// The first id no call of the earlier run had.
-    pub fn next_id(&self) -> u64 {
-        self.at.keys().max().map_or(1, |most| most + 1)
+    /// The first id after those of the earlier run's calls. None where no id is left.
+    pub fn next_id(&self) -> Option<u64> {
+        self.at
+            .keys()
+            .max()
+            .map_or(Some(1), |most| most.checked_add(1))
     }
 
     /// The earlier call under `parent` with this digest, the `seq`th of them, if there was one.

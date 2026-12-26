@@ -5,10 +5,12 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+#[cfg(target_os = "linux")]
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hmz_daemon::epic::{self, Check, Liveness, Making, Uncarried};
 use hmz_daemon::places::Places;
@@ -354,6 +356,61 @@ fn an_epic_is_read_still_while_another_would_pick_it_up() {
     });
 }
 
+/// An epic that picked none up had nothing spent before it, whatever its record says of that.
+#[test]
+fn what_was_spent_before_an_epic_that_picked_none_up_is_nothing() {
+    let machine = Machine::new();
+    let epic = machine.epic(machine.begins()).unwrap();
+    let record = epic.path().join("epic.jsonl");
+    let whole = fs::read_to_string(&record).unwrap();
+    for (said, before) in [
+        (r#""spent_before": null"#, Some(0.0)),
+        (r#""spent_before": -1"#, Some(0.0)),
+        (
+            r#""spent_before": null, "spent_before_accounted": 2.0"#,
+            Some(0.0),
+        ),
+        (r#""spent_before": 2.0"#, Some(2.0)),
+        (r#""spent_before": null, "picked_up": "a""#, None),
+        (r#""picked_up": "a""#, None),
+    ] {
+        fs::write(&record, whole.replacen('{', &format!("{{{said}, "), 1)).unwrap();
+        let had = epic::read(&machine.places, epic.path()).unwrap().unwrap();
+        assert_eq!(had.spent_before, before, "{said}");
+    }
+}
+
+/// A search finds a sharp s, of either case, as the two letters it stands for, and as itself.
+#[test]
+fn a_search_finds_text_in_any_case() {
+    let machine = Machine::new();
+    for task in ["STRA\u{1e9e}E", "Stra\u{df}e", "strasse"] {
+        let task = task.to_owned();
+        let begins = machine.begins();
+        let epic = machine.epic(EpicBegins { task, ..begins }).unwrap();
+        let had = epic::read(&machine.places, epic.path()).unwrap().unwrap();
+        for text in ["STRASSE", "stra\u{df}e", "STRA\u{1e9e}E"] {
+            assert!(
+                epic::found(&had, "", "", "", text),
+                "{text} in {}",
+                had.task
+            );
+        }
+        assert!(!epic::found(&had, "", "", "", "strase"));
+    }
+}
+
+/// A journal whose last call has the last id there is leaves none for another.
+#[test]
+fn a_journal_may_leave_no_id_for_another_call() {
+    let of = |id: u64| {
+        let call = CALL.replace("\"id\":1", &format!("\"id\":{id}"));
+        epic::replayable(format!("{HEADER}{call}").as_bytes()).unwrap()
+    };
+    assert_eq!(of(7).next_id(), Some(8));
+    assert_eq!(of(u64::MAX).next_id(), None);
+}
+
 // ------------------------------------------------------- in processes of their own
 
 /// What a process of a test's own is to do, and on which machine.
@@ -392,6 +449,47 @@ fn says(what: &str) {
 }
 
 /// What a process of a test's own runs, and no test by itself.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const RENAMES: &[i64] = &[libc::SYS_rename, libc::SYS_renameat, libc::SYS_renameat2];
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const LINKS: &[i64] = &[libc::SYS_link, libc::SYS_linkat];
+#[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
+const RENAMES: &[i64] = &[libc::SYS_renameat2];
+#[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
+const LINKS: &[i64] = &[libc::SYS_linkat];
+
+/// Has the kernel kill this process as this thread first makes one of these calls, before the
+/// call does anything.
+#[cfg(target_os = "linux")]
+fn goes_at(calls: &[i64]) {
+    let does = |code: u32, jt: usize, k: u32| libc::sock_filter {
+        code: code as u16,
+        jt: jt as u8,
+        jf: 0,
+        k,
+    };
+    // Which call it is comes first of what a filter is given.
+    let mut filter = vec![does(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS, 0, 0)];
+    for (at, call) in calls.iter().enumerate() {
+        let equal = libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K;
+        filter.push(does(equal, calls.len() - at, *call as u32));
+    }
+    for answer in [libc::SECCOMP_RET_ALLOW, libc::SECCOMP_RET_KILL_PROCESS] {
+        filter.push(does(libc::BPF_RET | libc::BPF_K, 0, answer));
+    }
+    let program = libc::sock_fprog {
+        len: filter.len() as u16,
+        filter: filter.as_mut_ptr(),
+    };
+    let mode = libc::SECCOMP_MODE_FILTER;
+    // SAFETY: the kernel copies the filter, which outlives both calls.
+    let set = unsafe {
+        libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0
+            && libc::prctl(libc::PR_SET_SECCOMP, mode, &raw const program) == 0
+    };
+    assert!(set, "{}", std::io::Error::last_os_error());
+}
+
 #[test]
 #[ignore = "what other tests start as processes of their own"]
 fn does_as_told() {
@@ -417,6 +515,12 @@ fn does_as_told() {
         }
         "resume" => {
             says("ready");
+            let made = machine.resumes(of);
+            says(&made.map_or_else(|why| why.to_string(), |one| name(one.path())));
+        }
+        #[cfg(target_os = "linux")]
+        "rename" | "link" => {
+            goes_at(if does == "rename" { RENAMES } else { LINKS });
             let made = machine.resumes(of);
             says(&made.map_or_else(|why| why.to_string(), |one| name(one.path())));
         }
@@ -510,23 +614,69 @@ fn of_processes_racing_to_pick_an_epic_up_one_does() {
     assert_eq!(epic::line(&epic), [epic, made]);
 }
 
-/// REQ-DAEMON-029: a process that goes as it picks an epic up leaves an epic going on from it,
-/// or that epic as it was; and one run at most goes on from it after.
+/// REQ-DAEMON-029: a process that goes just before its epic is in place leaves none, and one that
+/// goes just before it claims leaves the epic going on, which alone is picked up after.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pick_up_cut_at_either_side_of_its_epic_in_place_leaves_it_or_none() {
+    for cut in ["rename", "link"] {
+        let machine = Machine::new();
+        let epic = machine.saved();
+        let mut going = told(&machine, &format!("{cut} {}", epic.display()));
+        let went = going.wait().unwrap();
+        assert_eq!(went.signal(), Some(libc::SIGSYS), "{cut}: {went}");
+        assert!(!epic.join(".taken").exists(), "{cut}");
+
+        // What it was made in is no epic, whatever is left in it.
+        let beside = fs::read_dir(epic.parent().unwrap()).unwrap().flatten();
+        let staged = beside.filter(|one| one.file_name().as_encoded_bytes()[0] == b'.');
+        let staged: Vec<PathBuf> = staged
+            .filter(|one| one.path().is_dir())
+            .flat_map(|one| fs::read_dir(one.path()).unwrap().flatten())
+            .map(|one| one.path().join("epic.jsonl"))
+            .collect();
+        let successor = other(&machine, &[&epic]);
+        if cut == "rename" {
+            assert!(staged.len() == 1 && staged[0].is_file(), "{staged:?}");
+            assert_eq!(successor, None);
+            machine.resumes(&epic).unwrap();
+            continue;
+        }
+        assert!(staged.is_empty(), "{staged:?}");
+        let successor = successor.unwrap();
+        let why = refused(machine.resumes(&epic));
+        let taken = format!("picked up already by {}", name(&successor));
+        assert!(why.message.contains(&taken), "{why:?}");
+        assert_eq!(epic::line(&epic), [epic, successor.clone()]);
+        machine.resumes(&successor).unwrap();
+    }
+}
+
+/// REQ-DAEMON-029: a process that goes as it picks an epic up, whenever that is, leaves an epic
+/// going on from it, or that epic as it was; and one run at most goes on from it after.
 #[test]
 fn a_pick_up_cut_short_leaves_an_epic_in_place_or_none() {
     let machine = Machine::new();
-    let mut placed = 0;
-    for at in 0..100 {
+    let (mut placed, mut none) = (0, 0);
+    let mut waits = Duration::from_micros(200);
+    let until = Instant::now() + Duration::from_secs(60);
+    // Of each some, however fast this machine is: waiting less after one in place, else more.
+    while placed + none < 100 || placed.min(none) < 10 {
+        assert!(
+            Instant::now() < until,
+            "{placed} in place, {none} not, {waits:?}"
+        );
         let epic = machine.saved();
         let kept = epic.parent().unwrap().to_owned();
         let mut going = told(&machine, &format!("resume {}", epic.display()));
         said_by(&mut going);
-        std::thread::sleep(Duration::from_micros(at * rand::random_range(1..60)));
+        std::thread::sleep(waits.mul_f64(rand::random_range(0.5..1.5)));
         going.kill().unwrap();
         going.wait().unwrap();
         let claim = fs::read_to_string(epic.join(".taken"));
         if let Some(successor) = &other(&machine, &[&epic]) {
             placed += 1;
+            waits = waits.mul_f64(0.8);
             // Whether or not it had claimed it.
             assert!(claim.is_err() || claim.unwrap() == format!("{}\n", name(successor)));
             let why = epic::checked(&machine.places, &epic, &Check::default()).unwrap_err();
@@ -537,13 +687,14 @@ fn a_pick_up_cut_short_leaves_an_epic_in_place_or_none() {
             assert_eq!(epic::liveness(successor), Liveness::Stopped);
             machine.resumes(successor).unwrap();
         } else {
+            none += 1;
+            waits = (waits + Duration::from_micros(10)).mul_f64(1.25);
             assert!(claim.is_err());
             machine.resumes(&epic).unwrap();
         }
         assert!(recorded(epic.as_path()).len() == 3);
         fs::remove_dir_all(kept).unwrap();
     }
-    eprintln!("{placed} of 100 in place");
 }
 
 /// Lines written by the run itself and by several processes beside it are each whole.

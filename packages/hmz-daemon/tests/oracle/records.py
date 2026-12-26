@@ -219,6 +219,7 @@ class Making:
             "",
             " \u00e9t\u00e9\r\nmore",
             "Stra\u00dfe\u2028x",
+            "STRA\u1e9eE",
             "\ud83d\ude00",
             "a'b",
             "\x1c x",
@@ -385,6 +386,10 @@ class Making:
             if self.often(0.8):
                 said["spent_before"] = self.money() if self.often(0.8) else None
             if self.often(0.2):
+                said["spent_before_accounted"] = self.money()
+        elif self.often(0.2):
+            said["spent_before"] = self.money() if self.often(0.5) else None
+            if self.often(0.4):
                 said["spent_before_accounted"] = self.money()
         if self.often(0.9):
             said["cost_accounting"] = self.one(4, 4, 4, 4, 4, 3, 4.0, "4", True)
