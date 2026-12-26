@@ -275,7 +275,7 @@ impl AgentDriver for Driver {
         let home = match (at, profile) {
             (Some(at), Some(said)) => {
                 let (sessions, ran) = (&about.sessions, &*about.harness);
-                harnesses.looks(said, sessions, ran).await;
+                harnesses.looks(said, sessions, (at, ran)).await;
                 harnesses.homes(own, profile, sessions, (at, ran))
             }
             _ => None,
