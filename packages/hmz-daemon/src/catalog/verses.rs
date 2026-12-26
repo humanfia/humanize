@@ -11,11 +11,12 @@ use super::download::download;
 use super::git;
 use super::index::tags;
 use super::installing::STALE;
-use super::manifest::{FILE, Flowverse as Described, Manifest, read, reason};
+use super::manifest::{FILE, Flowverse as Described, Manifest, read};
 use super::names::{LOCAL, MINE, OFFICIAL, USER, check_name, is_name, plain, quoted, tilded};
-use super::placing::{Holding, Turn};
+use super::placing::{Holding, Turn, unmoved};
 use super::scan::Skipped;
 use super::source::{Source, archived, expanded, kept_at, located, name_of, stem};
+use crate::epic::whole;
 
 /// Humanize's own flowverse, listed whether or not it was ever fetched.
 const OFFICIAL_URL: &str = "git+https://github.com/humanfia/flowverse";
@@ -382,8 +383,7 @@ impl Catalog {
             };
             match fs::remove_file(&file) {
                 Err(why) if why.kind() != io::ErrorKind::NotFound => {
-                    let why = reason(&why);
-                    return Err(format!("{} could not be removed: {why}", file.display()));
+                    return Err(whole(&why, &file));
                 }
                 // What else is in its directory is somebody's own.
                 _ => drop(fs::remove_dir(by)),
@@ -399,8 +399,8 @@ impl Catalog {
 /// Moves a directory out of its place in one rename, and only then takes it away.
 pub fn away(place: &Path) -> Result<(), String> {
     let holding = Holding::beside(place, STALE)?;
-    fs::rename(place, holding.0.join("gone"))
-        .map_err(|why| format!("{} could not be removed: {}", place.display(), reason(&why)))
+    let gone = holding.0.join("gone");
+    fs::rename(place, &gone).map_err(|why| unmoved(&why, place, &gone))
 }
 
 /// Writes a ref to a flowverse, whole or not at all.
@@ -410,10 +410,10 @@ fn refers(by: &Path, url: &str) -> Result<(), String> {
     let url = toml_edit::Value::from(url);
     let text =
         format!("format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = {url}\n");
-    fs::create_dir(&made)
-        .and_then(|()| fs::write(made.join(FILE), text))
-        .and_then(|()| fs::rename(&made, by))
-        .map_err(|why| format!("{} could not be written: {}", by.display(), reason(&why)))
+    let file = made.join(FILE);
+    fs::create_dir(&made).map_err(|why| whole(&why, &made))?;
+    fs::write(&file, text).map_err(|why| whole(&why, &file))?;
+    fs::rename(&made, by).map_err(|why| unmoved(&why, &made, by))
 }
 
 /// Every directory directly inside one that is not hidden, by name.

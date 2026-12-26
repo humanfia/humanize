@@ -154,6 +154,54 @@ fn req_daemon_042_the_newest_release_is_installed_where_none_is_named() {
     assert!(!at.exists());
 }
 
+/// REQ-DAEMON-042: where nothing can be written what is installed stays, and is told of as the
+/// system says it.
+#[test]
+fn req_daemon_042_what_cannot_be_written_leaves_what_was_there() {
+    use std::os::unix::fs::PermissionsExt;
+    if nix::unistd::geteuid().is_root() {
+        return; // Who may write everywhere.
+    }
+    let home = Home::new();
+    let at = home.pointing(&["v1.0.0", "v2.0.0"]);
+    let within = at.parent().unwrap();
+    let mut client = home.client();
+    let mut asks = |method: &str, version: Option<&str>| {
+        let mut given = json!({ "flow": "@theirs/x" });
+        if let Some(version) = version {
+            given["version"] = version.into();
+        }
+        client.call(method, given)
+    };
+    assert!(
+        asks("flowverses.install", Some("v1.0.0"))
+            .get("result")
+            .is_some()
+    );
+    let may = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(within, mode).unwrap();
+    };
+    may(0o555);
+    let begins = format!("[Errno 13] Permission denied: '{}/.x.", within.display());
+    for (method, version) in [
+        ("flowverses.install", Some("v2.0.0")),
+        ("flowverses.uninstall", None),
+    ] {
+        let said = asks(method, version);
+        let message = said["error"]["message"].as_str().unwrap();
+        assert!(message.starts_with(&begins), "{message}");
+        let held = std::fs::read_to_string(at.join("version")).unwrap();
+        assert_eq!(
+            (said["error"]["code"].as_i64(), &*held),
+            (Some(400), "v1.0.0")
+        );
+    }
+    may(0o755);
+    assert!(asks("flowverses.uninstall", None).get("result").is_some());
+    assert!(!at.exists());
+}
+
 /// REQ-DAEMON-042: one rename puts a version in place of another, so that whoever looks finds one
 /// of them whole; and what cannot be installed leaves the one there is.
 #[test]

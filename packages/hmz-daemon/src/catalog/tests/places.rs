@@ -332,7 +332,11 @@ fn an_archive_is_downloaded_again_as_it_is_fetched() {
     assert!(named(&held, "team").fetched);
     has(
         held.catalog.fetch("team"),
-        "https://***@localhost:1/v.tar could not be downloaded: ",
+        &format!(
+            "https://***@localhost:1/v.tar could not be downloaded: <urlopen error [Errno {}] \
+             Connection refused>",
+            libc::ECONNREFUSED
+        ),
     );
     assert_eq!(fs::read_to_string(&at).unwrap(), "before");
 }
