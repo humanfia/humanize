@@ -18,7 +18,7 @@ use crate::session::lock;
 /// does the connection it shares, may hold its output open for good.
 const LEFT: Duration = Duration::from_secs(2);
 /// How long one told to end is given to, as git does to take its locks away.
-const ENDING: Duration = Duration::from_secs(1);
+pub const ENDING: Duration = Duration::from_secs(1);
 
 /// What one says that is not done as its call was given up.
 pub const GIVEN_UP: &str = "the call was given up";

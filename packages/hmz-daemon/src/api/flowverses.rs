@@ -3,12 +3,14 @@
 use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::{Ask, DaemonApp, workspace};
 use crate::catalog::index::Listed;
 use crate::catalog::index::versions::default;
 use crate::catalog::installing::Installed;
 use crate::catalog::names::{called, plain};
+use crate::catalog::program::{during, wanted};
 use crate::catalog::scan::Skipped;
 use crate::catalog::verses::Flowverse;
 use crate::catalog::{Catalog, offloaded};
@@ -132,26 +134,43 @@ async fn changed(
         let Value::Object(mut said) = does(&catalog)? else {
             unreachable!("every change says an object");
         };
-        said.extend(listed(&catalog));
+        // The change is made, so that it is answered in full, whoever gave the call up by now.
+        said.extend(during(CancellationToken::new(), || listed(&catalog)));
         Ok(Value::Object(said))
     });
     done.await.map_err(|why| unmade(ask, why))
 }
 
+/// Answers what `does` finds. What a call given up had not seen by then is no answer.
+async fn looked<T: Send + 'static>(
+    ask: &Ask,
+    does: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, RpcError> {
+    let found = offloaded(&ask.cancelled, move || {
+        let found = does();
+        wanted().map(|()| found)
+    });
+    found
+        .await
+        .map_err(|why| match ask.cancelled.is_cancelled() {
+            true => RpcError::cancelled(),
+            false => RpcError::internal(why),
+        })
+}
+
 async fn list(ask: Ask) -> RpcResult {
     let catalog = catalog(&ask)?;
-    let done = offloaded(&ask.cancelled, move || Ok(Value::Object(listed(&catalog))));
-    done.await.map_err(RpcError::internal)
+    looked(&ask, move || Value::Object(listed(&catalog))).await
 }
 
 async fn get(ask: Ask) -> RpcResult {
     let catalog = catalog(&ask)?;
     let name = ask.text("name").to_owned();
-    let found = offloaded(&ask.cancelled, move || {
+    let found = looked(&ask, move || {
         let one = catalog.flowverse(&name);
-        Ok(one.map(|one| described(&catalog, &one)))
+        one.map(|one| described(&catalog, &one))
     });
-    let found = found.await.map_err(RpcError::internal)?;
+    let found = found.await?;
     found.ok_or_else(|| RpcError::not_found(format!("There is no flowverse {}.", ask.text("name"))))
 }
 

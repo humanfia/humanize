@@ -18,7 +18,6 @@ use crate::catalog::installing::{RECORD, STALE, setup, written};
 use crate::catalog::manifest::{Manifest, read};
 use crate::catalog::names::quoted;
 use crate::catalog::placing::{Holding, Links, Turn, copied, put};
-use crate::catalog::program::GIVEN_UP;
 use crate::catalog::source::{Source, downloaded, is_within, located, name_of};
 use crate::catalog::verses::away;
 use crate::catalog::{Catalog, offloaded};
@@ -53,10 +52,7 @@ pub async fn install(
     let manifest = &staged.plugin.manifest;
     let pool = app.part::<Drivers>();
     if manifest.format == "0" && !manifest.dependencies.is_empty() {
-        tokio::select! {
-            prepared = pool.prepare(&staged.plugin) => prepared?,
-            () = cancelled.cancelled() => return Err(GIVEN_UP.to_owned()),
-        }
+        pool.prepare(&staged.plugin, cancelled).await?;
     }
     let driver = offloaded(cancelled, move || staged.placed()).await?;
     pool.forget(&driver.at).await;
