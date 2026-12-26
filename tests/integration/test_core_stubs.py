@@ -12,6 +12,8 @@ What the runtime has and the stubs do not state is listed, each with why, in
 
 from __future__ import annotations
 
+import ast
+import importlib
 import os
 import shutil
 import subprocess
@@ -54,6 +56,20 @@ def test_the_runtime_is_what_its_stub_states(package: str, tmp_path: Path) -> No
         f"stubtest_allowlist_{package.removeprefix('hmz.')}.txt"
     )
     _held(package, tmp_path, allowlist if allowlist.exists() else None)
+
+
+@pytest.mark.parametrize("module", ["__init__", "engine", "profile"])
+def test_a_harness_driver_is_handed_the_names_its_stub_lists(module: str) -> None:
+    """REQ-HRNDRV-001: the allowlist says nothing of the engine's names to stubtest."""
+    package = "hmz/harnessdrivers"
+    stub = ROOT / "protocol" / "harnessdriver" / "sdk" / package / f"{module}.pyi"
+    (listed,) = (
+        ast.literal_eval(one.value)
+        for one in ast.parse(stub.read_text(encoding="utf-8")).body
+        if isinstance(one, ast.Assign) and ast.unparse(one.targets[0]) == "__all__"
+    )
+    named = "hmz.harnessdrivers" + f".{module}".removesuffix(".__init__")
+    assert sorted(importlib.import_module(named).__all__) == sorted(listed)
 
 
 def test_hmz_is_a_pep_420_namespace_package() -> None:

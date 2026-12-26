@@ -149,7 +149,6 @@ if TYPE_CHECKING:
     from hmz.coganchor.machines import AnchoredConfig
     from hmz.coganchor.providers.redirect import supervises
     from hmz.coganchor.statepaths import programs
-    from hmz.coganchor.types import ReflectiveToolProtocol
     from hmz.drivers._internal import settings
     from hmz.drivers._internal.model.budget import Counting, Strictness
     from hmz.drivers._internal.model.reflective import ReflectiveCommand, ReflectiveTool
@@ -219,7 +218,6 @@ __all__ = [
     "Question",
     "ReflectiveCommand",
     "ReflectiveTool",
-    "ReflectiveToolProtocol",
     "Saying",
     "Session",
     "SessionBase",
@@ -335,7 +333,6 @@ _WRITTEN = {
     "Question": "hmz.coganchor.agents.event",
     "ReflectiveCommand": "hmz.drivers._internal.model.reflective",
     "ReflectiveTool": "hmz.drivers._internal.model.reflective",
-    "ReflectiveToolProtocol": "hmz.coganchor.types",
     "SERVICE_TIERS": "hmz.coganchor.agents.config",
     "SKILLS": "hmz.coganchor.agents.skills",
     "SUBAGENTS": "hmz.coganchor.agents.hooks",
