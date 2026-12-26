@@ -363,7 +363,7 @@ async fn a_graceful_deadline_waits_for_the_turn_under_way() {
     });
     let why = ran.await.unwrap_err();
     assert_eq!((why.kind.as_str(), why.code), ("DurationExceeded", None));
-    assert_eq!(bench.agent.requests()[0].limits.deadline_graceful, true);
+    assert!(bench.agent.requests()[0].limits.deadline_graceful);
 }
 
 /// Every budget over a turn holds it, the least of what each leaves.

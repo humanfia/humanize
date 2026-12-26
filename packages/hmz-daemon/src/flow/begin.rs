@@ -118,10 +118,9 @@ impl Epic {
             (Some(_), Some(_)) => {
                 let above = self.written_in(&parent);
                 let called = above.map(|one| one.called(canonical, &said.task, spec.resumable));
-                let called = called.transpose().map_err(|why| {
+                called.transpose().map_err(|why| {
                     failure(ErrorKind::FlowRuntimeError, format!("{canonical}: {why}"))
-                })?;
-                called
+                })?
             }
         };
         let since = self.parts.clock.now();

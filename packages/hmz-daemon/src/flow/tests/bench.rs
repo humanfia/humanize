@@ -234,10 +234,6 @@ impl Bench {
         tokio::time::sleep(Duration::from_millis(100)).await;
         self.clock.passes(Duration::from_secs(seconds));
     }
-
-    pub fn now(&self) -> std::time::Instant {
-        self.clock.now()
-    }
 }
 
 /// The worker's end of the wire.
