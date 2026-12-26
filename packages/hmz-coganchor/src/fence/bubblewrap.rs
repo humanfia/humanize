@@ -1386,9 +1386,7 @@ pub(crate) fn put_up(
     let child = match spawned {
         Ok(child) => child,
         Err(why) => {
-            for bridge in bridges {
-                bridge.stop();
-            }
+            relay::part(bridges);
             return Err(spelled(&why));
         }
     };
@@ -1410,9 +1408,7 @@ pub(crate) fn put_up(
         settle();
         waited_in(seat, pid)
     };
-    for bridge in bridges {
-        bridge.stop();
-    }
+    relay::part(bridges);
     drop(proxy);
     drop(through);
     // A relay that started nothing said why: no fence was put up, and whoever asked says so.

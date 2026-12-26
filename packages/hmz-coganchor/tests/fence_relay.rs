@@ -1,0 +1,170 @@
+//! `coganchor internal fence --relay` run for real, handed connections as the wrapper outside a
+//! bubblewrap fence hands them: what a caller hears of the program at the port it listens on.
+//! Run in this machine's own network namespace, which the relay cannot tell from one of its own.
+#![cfg(target_os = "linux")]
+
+use std::io::{BufRead, BufReader, IoSlice, Read, Write};
+use std::net::{Shutdown, TcpListener};
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use coganchor::fence::relay;
+use nix::sys::socket::{ControlMessage, MsgFlags, sendmsg};
+
+/// More than a socket pair holds with nobody reading, and less than what the program's own
+/// connection holds with it: the program can say it all and end, and some is still on its way.
+const LONG: usize = 400_000;
+
+struct Fenced {
+    relay: Child,
+    said: BufReader<ChildStdout>,
+    inward: OwnedFd,
+    port: u16,
+}
+
+impl Fenced {
+    /// The relay, running a Python `script` that finds `port` and `long` set. It says its pid.
+    fn runs(script: &str) -> Fenced {
+        let port = TcpListener::bind(("127.0.0.1", 0))
+            .and_then(|one| one.local_addr())
+            .unwrap()
+            .port();
+        let (inward, theirs) = relay::channel().unwrap();
+        let (_heard, report) = nix::unistd::pipe().unwrap();
+        let script = format!(
+            "import os, socket, sys, time\n\
+             port, long = {port}, {LONG}\n\
+             print(os.getpid(), flush=True)\n\
+             def listens():\n\
+             \x20   s = socket.socket()\n\
+             \x20   s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n\
+             \x20   s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 2 * long)\n\
+             \x20   s.bind(('127.0.0.1', port)); s.listen()\n\
+             \x20   return s\n\
+             {script}"
+        );
+        let mut command = Command::new(env!("CARGO_BIN_EXE_coganchor"));
+        command
+            .args(["internal", "fence", "--relay"])
+            .args(["--report", &report.as_raw_fd().to_string()])
+            .args(["--inward", &theirs.as_raw_fd().to_string()])
+            .args(["--", "python3", "-I", "-c", &script])
+            .stdout(Stdio::piped());
+        let theirs_fd = theirs.as_raw_fd();
+        // SAFETY: fcntl is async-signal-safe, and the descriptor is open until after the spawn.
+        unsafe {
+            command.pre_exec(move || match libc::fcntl(theirs_fd, libc::F_SETFD, 0) {
+                -1 => Err(std::io::Error::last_os_error()),
+                _ => Ok(()),
+            });
+        }
+        let mut relay = command.spawn().expect("coganchor runs");
+        let said = BufReader::new(relay.stdout.take().unwrap());
+        Fenced {
+            relay,
+            said,
+            inward,
+            port,
+        }
+    }
+
+    /// The next number the program says.
+    fn says(&mut self) -> i32 {
+        let mut line = String::new();
+        self.said.read_line(&mut line).unwrap();
+        line.trim().parse().expect(&line)
+    }
+
+    /// A connection to the port the program listens on, which has sent `ping`.
+    fn dialled(&self) -> UnixStream {
+        let (mut near, far) = UnixStream::pair().unwrap();
+        let named = self.port.to_be_bytes();
+        sendmsg::<()>(
+            self.inward.as_raw_fd(),
+            &[IoSlice::new(&named)],
+            &[ControlMessage::ScmRights(&[far.as_raw_fd()])],
+            MsgFlags::MSG_NOSIGNAL,
+            None,
+        )
+        .unwrap();
+        near.set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        near.write_all(b"ping").unwrap();
+        near.shutdown(Shutdown::Write).unwrap();
+        near
+    }
+
+    fn ended(mut self) -> i32 {
+        self.relay.wait().unwrap().code().unwrap()
+    }
+}
+
+/// Waits until a process has gone, reaped and all.
+fn gone(pid: i32) {
+    let until = Instant::now() + Duration::from_secs(30);
+    while std::path::Path::new(&format!("/proc/{pid}")).exists() {
+        assert!(Instant::now() < until, "{pid} is still there");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn heard(mut from: UnixStream) -> usize {
+    let mut held = Vec::new();
+    from.read_to_end(&mut held).unwrap();
+    held.len()
+}
+
+/// A connection handed in before the program listens waits for it, and is answered.
+#[test]
+fn a_program_slow_to_listen_is_waited_for() {
+    let mut fenced = Fenced::runs(
+        "time.sleep(1)\n\
+         c, _ = listens().accept(); c.sendall(c.recv(4)); c.close(); sys.exit(3)\n",
+    );
+    fenced.says();
+    let dialled = fenced.dialled();
+    assert_eq!(heard(dialled), 4);
+    assert_eq!(fenced.ended(), 3);
+}
+
+/// What a program said before it ended is heard whole, as it is of one that no fence holds.
+#[test]
+fn the_last_words_of_a_program_that_ended_are_heard() {
+    let mut fenced = Fenced::runs(
+        "c, _ = listens().accept(); c.recv(4); c.sendall(b'x' * long); c.close(); sys.exit(3)\n",
+    );
+    let program = fenced.says();
+    let dialled = fenced.dialled();
+    gone(program);
+    // Not read before the program is gone: what the pair does not hold is still inside.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(heard(dialled), LONG);
+    assert_eq!(fenced.ended(), 3);
+}
+
+/// A connection that something the program left behind still holds does not keep the fence up.
+#[test]
+fn a_connection_left_open_does_not_keep_the_relay() {
+    let mut fenced = Fenced::runs(
+        "c, _ = listens().accept(); c.recv(4)\n\
+         left = os.fork()\n\
+         if not left:\n\
+         \x20   os.close(1); time.sleep(20); os._exit(0)\n\
+         print(left, flush=True); os._exit(3)\n",
+    );
+    let program = fenced.says();
+    let dialled = fenced.dialled();
+    let left = fenced.says();
+    gone(program);
+    let since = Instant::now();
+    assert_eq!(fenced.ended(), 3);
+    let took = since.elapsed();
+    // Its namespace would have taken it along.
+    // SAFETY: a process this test's own program started, asleep for as long as this runs.
+    unsafe { libc::kill(left, libc::SIGKILL) };
+    assert!(took < Duration::from_secs(10), "{took:?}");
+    drop(dialled);
+}
