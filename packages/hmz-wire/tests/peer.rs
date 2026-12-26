@@ -361,14 +361,14 @@ async fn what_is_too_large_is_refused_in_words_and_the_session_goes_on() {
     assert_eq!(why, refused("That is more than a call here may carry."));
     asks.notify("large", large()).unwrap();
 
-    let asked = asks.request("one", json!({})).unwrap();
+    let mut asked = asks.request("one", json!({})).unwrap();
     let call = timeout(SOON, handed.recv()).await.unwrap().unwrap();
     assert_eq!(call.method, "one", "nothing too large was sent");
     call.answer(large());
     let why = timeout(SOON, asked.wait()).await.unwrap().unwrap_err();
     assert_eq!(why, refused("That is more than an answer here may carry."));
 
-    let asked = asks.request("two", json!({})).unwrap();
+    let mut asked = asks.request("two", json!({})).unwrap();
     handed.recv().await.unwrap().answer(json!(2));
     assert_eq!(timeout(SOON, asked.wait()).await.unwrap(), Ok(json!(2)));
 }
@@ -385,7 +385,7 @@ async fn an_answer_out_of_shape_still_settles_its_call() {
             Fault::new(code::INTERNAL, ""),
         ),
     ] {
-        let asked = peer.request("a", json!({"name": "日本"})).unwrap();
+        let mut asked = peer.request("a", json!({"name": "日本"})).unwrap();
         let mut line = String::new();
         test.read_line(&mut line).await.unwrap();
         assert!(line.contains("日本"), "{line}");

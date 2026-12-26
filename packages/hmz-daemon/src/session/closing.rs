@@ -196,7 +196,7 @@ async fn req_daemon_003_a_write_that_breaks_off_is_answered_and_kept() {
     let asks = Peer::new(from, to, PeerConfig::SESSION, nothing);
     let mut answered = async |key: &str, does: Handler| {
         let said = json!({"name": "made", "idem": key});
-        let asked = asks.request("secrets.generate", said).unwrap();
+        let mut asked = asks.request("secrets.generate", said).unwrap();
         let call = handed.recv().await.unwrap();
         session.answers(daemon.app.clone(), does, call).await;
         asked.wait().await
