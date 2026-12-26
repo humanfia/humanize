@@ -235,7 +235,9 @@ def daemon(monkeypatch: pytest.MonkeyPatch) -> type[_Made]:
             )
         ]
 
-    def usable(endpoint: str, image: str, devices: Any, *, seconds: float) -> Any:
+    def usable(
+        endpoint: str, image: str, devices: Any, *, seconds: float, labels: Any
+    ) -> Any:
         return tuple((one, f"GPU-{one}") for one in devices)
 
     monkeypatch.setattr(shutil, "which", which)

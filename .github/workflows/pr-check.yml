@@ -163,6 +163,8 @@ jobs:
               - tests/support/daemon/**
               - tests/support/doubles_agents.py
               - tests/support/doubles_anchor.py
+              - tests/support/envdriver_process.py
+              - protocol/envdriver/openrpc.json
               - tests/e2e/harnessdrivers/**
               - docs/builder/harness-drivers.md
             integration-core:
@@ -411,7 +413,8 @@ jobs:
                   else [] end)
               + (if hit("rust-hmz-daemon") then
                    [item("hmz-daemon"; "hmz-daemon"; {
-                     timeout: 30, needs_rust: true, rust_cache_key: "daemon-native"
+                     timeout: 30, needs_rust: true, rust_cache_key: "daemon-native",
+                     needs_debug_bins: true, needs_bwrap: true
                    })]
                  else [] end)
               + ( (hit("unit-hmz-drivers")) as $u

@@ -8,6 +8,7 @@ use hmz_wire::pyjson::quoted;
 use regex::Regex;
 use serde_json::Value;
 
+use crate::flow_names::known::taken;
 use crate::placement::Machine;
 use crate::places::Places;
 use crate::plugins::{
@@ -151,7 +152,7 @@ impl Drivers for Installed {
             let kind = EnvKind {
                 id: id.clone(),
                 here_default: said["here-default"] == Value::Bool(true),
-                address: address.and_then(|one| Regex::new(&format!(r"\A(?:{one})\z")).ok()),
+                address: address.map(taken),
                 builtin: one.origin == "builtin",
                 grants: one
                     .manifest
@@ -261,5 +262,49 @@ pub fn roles<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
         "none".to_owned()
     } else {
         said.join(", ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::run::specs::parse_envs;
+
+    /// REQ-ENVDRV-002: the pattern is Python's, and not every one of those is one here. The driver
+    /// holds an address to it.
+    #[test]
+    fn an_address_no_pattern_here_can_hold_is_left_to_its_driver() {
+        let root = tempfile::tempdir().unwrap();
+        let at = |name: &str| root.path().join(name).join("hmz");
+        let places = Places {
+            config: at("config"),
+            data: at("data"),
+            state: at("state"),
+            cache: at("cache"),
+            machine: at("run"),
+        };
+        for (id, takes) in [("odd", "address = '(?!-)[a-z]+'"), ("none", "")] {
+            let package = places.data.join("envdrivers").join(id);
+            std::fs::create_dir_all(&package).unwrap();
+            let said = format!(
+                "format = '1'\ntype = 'env-driver'\nid = '{id}'\nname = 'A'\ndescription = 'A'\n\
+                 [exec]\ncommand = ['none']\n[driver]\nenv-mixins = ['cpu']\npool = 'compute'\n\
+                 here-default = false\n{takes}\n"
+            );
+            std::fs::write(package.join("hmz.toml"), said).unwrap();
+        }
+        let known = Installed {
+            places,
+            workspace: root.path().to_owned(),
+        };
+        let read = |said: &str| parse_envs(&[format!("a={said}")], &known, &Machines::default());
+
+        let taken = read("odd@[north]/w").unwrap();
+        assert_eq!(
+            (taken[0].provider.as_str(), taken[0].workdir.as_str()),
+            ("[north]", "/w")
+        );
+        let why = read("none@[north]/w").unwrap_err();
+        assert!(why.contains("none takes no machine nobody saved"), "{why}");
     }
 }

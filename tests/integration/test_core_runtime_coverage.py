@@ -118,6 +118,8 @@ NOT_CONNECTED = {
     "cli.devin.ai": "the install command of `devin`, shown to the user",
     # A link to the docs shown to the user or copied with diagnostics, which hmz never fetches.
     "humanfia.ai": "the documentation link shown to the user in daemon failure diagnostics",
+    # What pydantic ends its words with, which a refused budget is answered in.
+    "errors.pydantic.dev": "the help an error of validation names, shown to the user",
 }
 
 

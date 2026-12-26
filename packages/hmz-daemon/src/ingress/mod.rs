@@ -45,7 +45,7 @@ pub async fn takes(app: Arc<DaemonApp>, listener: UnixListener) {
         let (app, log) = (app.clone(), log.clone());
         tokio::spawn(async move {
             let mut pipe = Some(stream.into_split());
-            if let Err(why) = admitted(&app, &mut pipe).await {
+            if let Some(why) = refused(&app, &mut pipe).await {
                 // Before it is closed, so that the refusals are logged in the order seen.
                 log.refuses(why);
             }
@@ -53,6 +53,17 @@ pub async fn takes(app: Arc<DaemonApp>, listener: UnixListener) {
             drop(place);
         });
     }
+}
+
+/// Admits a client, or says why it is refused: None too where the daemon stops, which is nothing
+/// the client did.
+async fn refused<R, W>(app: &Arc<DaemonApp>, pipe: &mut Option<(R, W)>) -> Option<String>
+where
+    R: AsyncRead + Send + Unpin + 'static,
+    W: AsyncWrite + Send + Unpin + 'static,
+{
+    let why = admitted(app, pipe).await.err()?;
+    (!app.sessions.is_closed()).then_some(why)
 }
 
 /// Takes a client on as the device its carrier vouched for, and its pipe with it, or says why
@@ -128,6 +139,7 @@ async fn preamble(from: &mut (impl AsyncRead + Unpin)) -> Result<String, &'stati
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     use tokio::io::AsyncWriteExt;
 
     use super::*;
@@ -162,6 +174,37 @@ mod tests {
             let late = Err("not admitted within 30 seconds".to_owned());
             assert_eq!(said, if admits { Ok(()) } else { late });
             writes.abort();
+        }
+    }
+
+    /// REQ-DAEMON-015, REQ-DAEMON-023: a client that comes as the daemon stops is let go of, and
+    /// not said to have a secret that is unknown.
+    #[tokio::test]
+    async fn req_daemon_015_a_client_that_comes_as_the_daemon_stops_is_not_refused() {
+        let (app, _root) = daemon();
+        for (stops, device, said) in [
+            (false, "tablet", Some("unknown or revoked secret tablet")),
+            (true, "tablet", None),
+            (true, "phone", None),
+        ] {
+            if stops {
+                app.sessions.closes();
+            }
+            let (mut ours, theirs) = tokio::io::duplex(1024);
+            let line = PHONE.replace("phone", device);
+            let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}});
+            let hello =
+                json!({"jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": hello});
+            let line = format!("{line}{hello}\n");
+            ours.write_all(line.as_bytes()).await.unwrap();
+            let why = refused(&app, &mut Some(tokio::io::split(theirs))).await;
+            let whole = said.map(|said| format!("{said} (ingress.sock)"));
+            assert_eq!(why, whole, "{device}, as it stops: {stops}");
+            let mut answered = String::new();
+            let reads = ours.read_to_string(&mut answered);
+            let closed = tokio::time::timeout(Duration::from_secs(5), reads).await;
+            assert!(closed.is_ok(), "{device} is still connected");
+            assert_eq!(answered, "");
         }
     }
 

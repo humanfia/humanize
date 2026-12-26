@@ -21,7 +21,7 @@ use tokio::time::Instant;
 
 use super::known::{Harness, Known, Source};
 use super::profile::{UNSAID, program};
-use crate::harness::Harnesses;
+use crate::harness::{Harnesses, Means};
 use crate::places::Places;
 use crate::plugins::DiscoveredPlugin;
 use crate::seam::Failure;
@@ -79,7 +79,7 @@ struct Processes {
 impl Processes {
     fn new(places: &Places, owner: &Owner) -> Self {
         Self {
-            held: Harnesses::new(places.clone(), owner.clone(), None),
+            held: Harnesses::new(places.clone(), owner.clone(), Means::default()),
             used: Arc::default(),
         }
     }

@@ -39,7 +39,7 @@ regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "stream"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 serde_yaml_ng = "0.10"
 sha2 = "0.11"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }

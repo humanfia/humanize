@@ -1,62 +1,164 @@
 //! The coding agents: each a session in the process of its harness driver.
 
+mod added;
+mod answers;
 mod check;
+mod driver;
+mod hooks;
+mod meter;
 mod names;
+mod plan;
 mod process;
+mod rounds;
+mod seat;
 mod session;
 pub mod spec;
+#[cfg(test)]
+mod tests;
+mod tools;
+mod turn;
+mod walk;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use hmz_wire::harness::{
-    Agent, GivenSkill, Nothing, Owner, SessionOpenParams, Strictness, ToolOffer, method,
-};
+use hmz_wire::harness::{Account, ErrorKind, Owner, Permission, Preset};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Map, Value};
 
 use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Kind, find_plugin};
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Opened, Opening};
-use crate::seam::reach::{Agents, Driving as How, Prices};
-use crate::seam::record::SessionLine;
+use crate::seam::agent::AgentDriver;
+use crate::seam::reach::{
+    Accounts, Agents, Clock, Driving as How, Models, Nous, Prices, Route, SystemClock,
+};
 use crate::session::lock;
 
 pub use check::Asking;
+use driver::Driver;
 pub use names::codename;
+use plan::{Plan, Who};
 use process::Driving;
-use session::{Made, Talk};
 use spec::Spec;
+
+/// A harness as a name finds it: the package that drives it, the command of one that was added,
+/// and what it is called.
+type Found = (DiscoveredPlugin, Option<Vec<String>>, String);
+
+fn finds(places: &Places, name: &str) -> Result<Option<Found>, String> {
+    if let Some(plugin) = find_plugin(places, Kind::Harness, name) {
+        let harness = plugin.manifest.id.clone();
+        return Ok(Some((plugin, None, harness)));
+    }
+    let Some(command) = added::added(places, name)? else {
+        return Ok(None);
+    };
+    let plugin = find_plugin(places, Kind::Harness, added::DRIVER);
+    let none = || format!("no harness driver named {} runs {name}", added::DRIVER);
+    let plugin = plugin.ok_or_else(none)?;
+    Ok(Some((plugin, Some(command), name.to_owned())))
+}
 
 /// Whether there is a harness of a name, or an alias; or why the driver of one cannot be used.
 pub fn known(places: &Places, name: &str) -> Result<bool, String> {
-    Ok(find_plugin(places, Kind::Harness, name).is_some())
+    Ok(finds(places, name)?.is_some())
+}
+
+/// Reads what an agent is opened with as it stands then, which it keeps from there on.
+pub type Reads<T> = Arc<dyn Fn() -> Result<Arc<T>, Failure> + Send + Sync>;
+
+/// What agents are driven by beyond their harness drivers. Without a book, an agent has its own
+/// route alone; without accounts, only whoever this machine's CLI is signed in as.
+#[derive(Clone)]
+pub struct Means {
+    pub prices: Option<Reads<dyn Prices>>,
+    pub nous: Option<Reads<dyn Nous>>,
+    pub accounts: Option<Arc<dyn Accounts>>,
+    pub models: Option<Arc<dyn Models>>,
+    pub clock: Arc<dyn Clock>,
+}
+
+impl Default for Means {
+    fn default() -> Self {
+        Self {
+            prices: None,
+            nous: None,
+            accounts: None,
+            models: None,
+            clock: Arc::new(SystemClock),
+        }
+    }
 }
 
 /// The processes of the harness drivers in use, one to a package.
 pub struct Harnesses {
     places: Places,
     owner: Owner,
-    prices: Option<Arc<dyn Prices>>,
+    means: Means,
     held: Mutex<HashMap<String, Slot>>,
 }
 
 /// Where the process of one package is held, which whoever needs it started waits at.
 type Slot = Arc<tokio::sync::Mutex<Option<Arc<Driving>>>>;
 
+fn bad(why: impl Into<String>) -> Failure {
+    Failure::refused(400, why)
+}
+
 impl Harnesses {
     /// Drives agents for `owner`, which is this process.
-    pub fn new(places: Places, owner: Owner, prices: Option<Arc<dyn Prices>>) -> Arc<Self> {
+    pub fn new(places: Places, owner: Owner, means: Means) -> Arc<Self> {
         Arc::new(Self {
             places,
             owner,
-            prices,
+            means,
             held: Mutex::default(),
         })
+    }
+
+    fn finds(&self, name: &str) -> Result<Option<Found>, String> {
+        finds(&self.places, name)
+    }
+
+    /// The account a route is taken as: None for whoever this machine's CLI is signed in as.
+    fn account(&self, harness: &str, name: &str) -> Result<Option<Account>, Failure> {
+        let found = match &self.means.accounts {
+            Some(accounts) => accounts.find(harness, name)?,
+            None if name.is_empty() => None,
+            None => {
+                let why = "an agent on a saved account is not implemented yet.";
+                return Err(Failure::refused(-32603, why));
+            }
+        };
+        if found.is_none() && !name.is_empty() {
+            return Err(bad(format!("{harness} has no account called {name}.")));
+        }
+        Ok(found)
+    }
+
+    /// The route an agent takes its own turns at, and the nous it is walked from, by the name of
+    /// one a person wrote or as `-a` spells an agent.
+    fn entry(&self, spec: &str, nous: Option<&dyn Nous>) -> Result<(Route, bool), Failure> {
+        let named = spec.trim();
+        let cli = named.split([':', '@']).next().unwrap_or_default().trim();
+        if let Some(nous) = nous
+            && !named.contains('/')
+            && !known(&self.places, cli).map_err(bad)?
+        {
+            return Ok((nous.entry(named)?, true));
+        }
+        let read = Spec::read(spec, &|name| known(&self.places, name)).map_err(bad)?;
+        let route = Route {
+            nous: String::new(),
+            harness: read.harness,
+            provider: read.provider,
+            model: read.model,
+            effort: read.effort,
+        };
+        Ok((route, false))
     }
 
     /// The process of a package, started where it does not run.
@@ -101,231 +203,74 @@ impl Harnesses {
 #[async_trait]
 impl Agents for Arc<Harnesses> {
     async fn open(&self, spec: &str, how: How) -> Result<Arc<dyn AgentDriver>, Failure> {
-        let bad = |why: String| Failure::refused(400, why);
-        let read = Spec::read(spec, &|name| known(&self.places, name)).map_err(bad)?;
-        if !read.provider.is_empty() {
-            let why = format!("{spec}: an agent on a saved account is not implemented yet.");
-            return Err(Failure::refused(-32603, why));
-        }
-        let plugin = find_plugin(&self.places, Kind::Harness, &read.harness);
-        let plugin = plugin.ok_or_else(|| bad(format!("{} is no harness.", read.harness)))?;
+        let prices = self.means.prices.as_ref().map(|one| one()).transpose()?;
+        let nous = self.means.nous.as_ref().map(|one| one()).transpose()?;
+        let (route, named) = self.entry(spec, nous.as_deref())?;
+        let none = || bad(format!("{} is no harness.", route.harness));
+        let found = self.finds(&route.harness).map_err(bad)?;
+        let (plugin, command, harness) = found.ok_or_else(none)?;
+        let account = self.account(&harness, &route.provider).map_err(|mut why| {
+            why.message = format!("{spec}: {}", why.message);
+            why
+        })?;
+        let own = Plan {
+            plugin,
+            harness,
+            command,
+            provider: route.provider,
+            account,
+            model: route.model,
+            effort: Some(route.effort)
+                .filter(|one| one != spec::AUTO)
+                .unwrap_or_default(),
+        };
         let name = if how.name.is_empty() {
             codename()
         } else {
             how.name.clone()
         };
-        Ok(Arc::new(Driver {
+        let who = Who {
             harnesses: self.clone(),
-            plugin,
-            read,
             name,
             how,
-            open: Mutex::default(),
-        }))
-    }
-}
-
-/// One agent: a harness, a model and an effort.
-struct Driver {
-    harnesses: Arc<Harnesses>,
-    plugin: DiscoveredPlugin,
-    read: Spec,
-    name: String,
-    how: How,
-    open: Mutex<Vec<Weak<Talk>>>,
-}
-
-impl Driver {
-    fn words(&self, name: &str) -> Option<BTreeSet<String>> {
-        let said = self.plugin.manifest.words(name)?;
-        Some(said.into_iter().map(str::to_owned).collect())
-    }
-
-    fn forks(&self) -> bool {
-        let serves = self.capabilities();
-        serves.contains("fork") || serves.contains("fork-in-place")
-    }
-
-    fn agent(&self, opening: &Opening) -> Result<Agent, Failure> {
-        let fence = Some(self.how.fence.as_str()).filter(|one| !one.is_empty());
-        let fence = fence.map(|one| {
-            one.parse()
-                .map_err(|_| Failure::refused(400, format!("{one} puts up no fence.")))
+            root: if named {
+                spec.trim().to_owned()
+            } else {
+                own.route().nous
+            },
+            written: named,
+            // The rung a book gives its entry is that entry's alone.
+            effort: if named {
+                String::new()
+            } else {
+                own.effort.clone()
+            },
+            own: Arc::new(own),
+            nous,
+            prices,
+        };
+        let plainly = walk::plainly(Permission {
+            preset: Preset::WorkspaceWrite,
+            network: true,
+            granular: None,
         });
-        Ok(Agent {
-            name: self.name.clone(),
-            harness: self.plugin.manifest.id.clone(),
-            command: None,
-            model: self.read.model.clone(),
-            effort: self.read.effort.clone(),
-            service_tier: None,
-            account: None,
-            goals: None,
-            memory: Some(self.how.memory),
-            memory_dir: opening.memory.as_deref().map(said),
-            fence_backend: fence.transpose()?,
-            strictness: Strictness::Off,
-            offered: None,
-        })
+        let told = walk::admits(&who, &who.own, (&who.own.model, &who.own.effort), &plainly).await;
+        told.map_err(|why| {
+            let drives = why.kind == ErrorKind::HarnessUnrecoverable.as_str();
+            let message = format!("{spec}: {}", why.message);
+            if drives {
+                Failure { message, ..why }
+            } else {
+                why
+            }
+        })?;
+        Ok(Arc::new(Driver {
+            who: Arc::new(who),
+            open: Mutex::new(Some(Vec::new())),
+        }))
     }
 }
 
 fn said(at: &Path) -> String {
     at.to_string_lossy().into_owned()
-}
-
-/// Lets go of what a session was being opened in, where it did not come to be.
-struct Opens<'a>(&'a Driving, Option<&'a str>);
-
-impl Drop for Opens<'_> {
-    fn drop(&mut self) {
-        if let Some(id) = self.1 {
-            self.0.unroutes(id);
-        }
-    }
-}
-
-#[async_trait]
-impl AgentDriver for Driver {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn harness(&self) -> &str {
-        &self.plugin.manifest.id
-    }
-
-    fn model(&self) -> &str {
-        &self.read.model
-    }
-
-    fn effort(&self) -> &str {
-        &self.read.effort
-    }
-
-    fn provider(&self) -> &str {
-        &self.read.provider
-    }
-
-    fn capabilities(&self) -> BTreeSet<String> {
-        self.words("agent-mixins").unwrap_or_default()
-    }
-
-    fn reflective(&self) -> BTreeSet<String> {
-        let both = || ["cli", "mcp"].map(str::to_owned).into();
-        self.words("reflective").unwrap_or_else(both)
-    }
-
-    fn needs_environment(&self) -> bool {
-        self.plugin.manifest.driver["environment"] != Value::Bool(false)
-    }
-
-    async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
-        let driving = self.harnesses.driving(&self.plugin).await?;
-        let fork_of = match &opening.fork_of {
-            None => None,
-            Some(of) => {
-                let open = lock(&self.open)
-                    .iter()
-                    .filter_map(Weak::upgrade)
-                    .collect::<Vec<_>>();
-                let same = |one: &&Arc<Talk>| {
-                    std::ptr::addr_eq(Arc::as_ptr(one), Arc::as_ptr(of)) && one.is_of(&driving)
-                };
-                let Some(of) = open.iter().find(same) else {
-                    let why = "The session it is a fork of is not open.";
-                    return Err(Failure::new("SessionError", why));
-                };
-                Some(of.id().to_owned())
-            }
-        };
-        let session_id = uuid::Uuid::new_v4().simple().to_string();
-        let harness = self.plugin.manifest.id.clone();
-        let (clis, tools): (Vec<_>, Vec<_>) = opening.tools.iter().partition(|one| one.cli);
-        let offers = tools.into_iter().map(|one| ToolOffer {
-            name: one.name.clone(),
-            about: one.description.clone(),
-            takes: one.parameters.as_object().cloned().unwrap_or_default(),
-        });
-        let skills = opening.skills.iter().map(|one| GivenSkill {
-            name: one.name.clone(),
-            at: said(&one.at),
-        });
-        let sheet = self.harnesses.prices.as_ref().map(|one| one.sheet());
-        let asked = SessionOpenParams {
-            session_id: session_id.clone(),
-            agent: self.agent(&opening)?,
-            placement: opening.placement.wire.clone(),
-            permission: opening.permission.clone(),
-            skills: skills.collect(),
-            hooks: session::hung(&opening.hooks),
-            tools: offers.collect(),
-            clis: clis.into_iter().map(|one| one.name.clone()).collect(),
-            sessions: Some(said(&opening.sessions)),
-            prices: match sheet {
-                Some(Value::Object(sheet)) => sheet,
-                _ => Map::new(),
-            },
-            fork_of,
-            carry_on: opening.carry_on.clone(),
-        };
-        let parent = opening.fork_of.as_ref().and_then(|one| one.id());
-        let line = SessionLine {
-            agent: self.name.clone(),
-            backend: harness.clone(),
-            provider: self.read.provider.clone(),
-            parent: parent.unwrap_or_default(),
-            ..SessionLine::default()
-        };
-        let talk = Talk::new(Made {
-            id: session_id.clone(),
-            driving: driving.clone(),
-            prices: self.harnesses.prices.clone(),
-            hooks: opening.hooks.clone(),
-            tools: opening.tools.clone(),
-            watch: opening.watch.clone(),
-            record: opening.record.clone(),
-            line,
-            model: self.read.model.clone(),
-            effort: self.read.effort.clone(),
-        });
-        // Before it is asked for: what the driver says of it may come ahead of the answer.
-        let route: Arc<dyn process::Route> = talk.clone();
-        driving.routes(&session_id, Arc::downgrade(&route));
-        let mut opens = Opens(&driving, Some(&session_id));
-        driving
-            .call::<Nothing>(method::SESSION_OPEN, &asked)
-            .await?;
-        opens.1 = None;
-        {
-            let mut open = lock(&self.open);
-            open.retain(|one| one.strong_count() > 0);
-            open.push(Arc::downgrade(&talk));
-        }
-        let session: Arc<dyn AgentSession> = talk;
-        opening.watch.opened(
-            &session,
-            &Opened {
-                role: opening.role.clone(),
-                agent: self.name.clone(),
-                cli: harness.clone(),
-                model: self.read.model.clone(),
-                provider: self.read.provider.clone(),
-                // The contract has no driver say which kinds of token its CLI counts.
-                counts: Vec::new(),
-                forks: self.forks(),
-                kept: said(&opening.sessions.join(harness)),
-                placement: Some(opening.placement.clone()),
-                harness: String::new(),
-            },
-        );
-        Ok(session)
-    }
-
-    async fn close(&self) {
-        let open = std::mem::take(&mut *lock(&self.open));
-        for one in open.iter().filter_map(Weak::upgrade) {
-            one.close().await;
-        }
-    }
 }

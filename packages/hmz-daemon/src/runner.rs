@@ -17,9 +17,9 @@ use serde_json::{Value, json};
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::chat::Chat;
-use crate::envs::LocalEnvs;
+use crate::envs::Environments;
 use crate::epic::Making;
-use crate::harness::Harnesses;
+use crate::harness::{Harnesses, Means};
 use crate::host::Host;
 use crate::hosts::{holding, recorded};
 use crate::places::{Places, atomic_write, ensure_own_dir, ensure_private_dir};
@@ -153,12 +153,19 @@ async fn carries(
         started: started.clone(),
         run: None,
     };
-    let harnesses = Harnesses::new(places.clone(), owner, None);
+    let harnesses = Harnesses::new(places.clone(), owner, Means::default());
+    let env_owner = hmz_wire::env::Owner {
+        pid: std::process::id().into(),
+        started: started.clone(),
+        run: None,
+    };
+    // Other machines are reached through the controller, which nothing here opens yet.
+    let envs = Environments::new(places.clone(), env_owner, None);
     let runs = Runner {
         places: places.clone(),
         parts: Parts {
             agents: Arc::new(harnesses.clone()),
-            envs: Arc::new(LocalEnvs),
+            envs: Arc::new(envs.clone()),
             records: Arc::new(Making(places.clone())),
             clock: Arc::new(SystemClock),
         },
@@ -201,6 +208,7 @@ async fn carries(
     // Closed by whoever asked it to, and here once more, which waits for the runs to let go.
     host.close().await;
     harnesses.close().await;
+    envs.close().await;
     // How it stood as it goes, which nobody can ask of it after.
     if let Some(peer) = link.taken() {
         let _ = peer.notify("went", carrier.status());

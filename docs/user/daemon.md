@@ -87,11 +87,11 @@ hmz-daemon: a daemon is already running (pid 48213)
 hmz service install
 ```
 
-Run `hmz service install` to write and start a user service. The service runs `hmz serve` at login and restarts it if it exits. Use this on a machine that other machines need to reach before anyone opens Humanize on it. Check its state with `hmz service status`.
+Run `hmz service install` to write and start a user service. The service runs `hmz serve` at login and restarts it if it exits. If a daemon is running already, `hmz serve` leaves it alone and starts one when it ends. Use this on a machine that other machines need to reach before anyone opens Humanize on it. Check its state with `hmz service status`.
 
 Hosts, and their runs, go on when the service restarts or you uninstall it, and the next daemon takes them over.
 
-**A Linux service installed by 0.5.0-beta.1 or earlier stops its hosts when it stops.** Let their runs finish, then uninstall and install it again with this release.
+**If 0.5.0-beta.1 or earlier installed the service, uninstall it and install it again**, on Linux and macOS. It recorded no `PATH`, so it may not find [`hmz-connector`](install.md#install-the-connector), and then opens no listener. On Linux, let runs finish first: the older service stops its hosts when it stops.
 
 ```sh
 hmz service uninstall
@@ -158,7 +158,7 @@ Until it restarts, the old daemon can still start new epics on its existing host
 
 - An on-demand daemon steps aside once no interface is connected and it holds no Ai-chan conversation.
 - If you run `hmz serve` in a terminal or use the login service, restart the daemon to switch versions. Its hosts keep running.
-- If 0.5.0-beta.1 or earlier installed your Linux login service, let runs finish first, then [install it again](#run-it-at-login): the older service stops its hosts.
+- If 0.5.0-beta.1 or earlier installed your login service, [install it again](#run-it-at-login). On Linux, let runs finish first: the older service stops its hosts.
 
 If the new `hmz` reaches a 0.4.0 daemon, the daemon refuses the newer protocol (error 426). `hmz tui` exits with status 1 and prints this message. Commands declared to exit with status 3 when the daemon cannot be reached, such as `hmz workspace list`, exit with status 3 and print it prefixed with their name; others exit with status 1.
 

@@ -1,8 +1,8 @@
 """An env driver, loaded into this process: its object imported, checked and kept.
 
-An env driver is imported into the process that opens its environments -- the daemon, a run,
-a worker -- exactly as a harness driver is into the process that drives its CLI
-(:mod:`hmz.drivers.harnessdriving.loaded`), and the same way (:mod:`.importing`): after
+An env driver is imported into the process it is served from (:mod:`.serving`) exactly as a
+harness driver is into its own (:mod:`hmz.drivers.harnessdriving.loaded`), and the same way
+(:mod:`.importing`): after
 Humanize on the module path, its directory and the site what it depends on is installed into
 added at the end of `sys.path`, and one whose top-level module is already imported from
 somewhere else refused. Humanize's own are modules of `hmz.envdrivers.builtin`, each named
@@ -16,9 +16,9 @@ is an :class:`hmz.envdrivers.EnvDriver`.
 A driver that loaded is kept for as long as the process runs: its classes are what every
 config and sandbox made of it are instances of, so its modules are never imported afresh
 beneath them, and a driver edited or installed again is called as it was until Humanize is
-restarted (said once in the log). One that would not load is kept refused per content of its
-`hmz.toml`: it is not tried again until that is edited, and then its modules -- which nothing
-holds -- are imported afresh.
+restarted (said once in the log). One that would not load, or of which none could ever be made,
+is kept refused per content of its `hmz.toml`: it is not tried again until that is edited, and
+then its modules -- which nothing holds -- are imported afresh.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz.drivers.manifest import FILE
 from hmz.envdrivers import EnvDriver
 
+from .failing import worded
 from .importing import forget_modules, imported
 from .sites import prepared
 from .sites import site as where_installed
@@ -55,6 +56,9 @@ _told: set[tuple[Path, int]] = set()
 #: Every driver loaded or refused, by its root: the stamp of the `hmz.toml` it was loaded
 #: from, and what it names -- a class or an object -- or why it would not load.
 _held: dict[Path, tuple[int, object]] = {}
+
+#: The drivers one was made of, by their root: something holds their classes.
+_made: set[Path] = set()
 
 
 class _Refused:
@@ -111,13 +115,11 @@ def loaded(driver: Driver, *, prepare: bool = True) -> object:
             found = imported(
                 said.driver, root, site_at, builtin=driver.origin == "builtin"
             )
-        except Exception as why:
+        except (Exception, SystemExit) as why:
             refused = (
                 why
                 if isinstance(why, ValueError | OSError)
-                else ValueError(
-                    f"{said.driver.object} will not load: {type(why).__name__}: {why}"
-                )
+                else ValueError(f"{said.driver.object} will not load: {worded(why)}")
             )
             _held[root] = (stamp, _Refused(refused))
             raise refused from why
@@ -140,20 +142,33 @@ def made(driver: Driver, *, prepare: bool = True) -> EnvDriver[Any]:
       OSError: If what it depends on cannot be installed, or with `prepare` False, is not.
     """
     found = loaded(driver, prepare=prepare)
+    named = driver.manifest.driver.object
     if isinstance(found, type):
         try:
             found = cast("object", found())
-        except Exception as why:
-            raise ValueError(
-                f"{driver.manifest.driver.object} cannot be made: "
-                f"{type(why).__name__}: {why}"
-            ) from why
+        except (Exception, SystemExit) as why:
+            refused = ValueError(f"{named} cannot be made: {worded(why)}")
+            raise _refused(driver, refused) from why
     if not isinstance(found, EnvDriver):
-        raise ValueError(  # noqa: TRY004 -- what a package says, not a type
-            f"{driver.manifest.driver.object} is no env driver: it needs config, open, "
-            "close and check"
+        raise _refused(
+            driver,
+            ValueError(
+                f"{named} is no env driver: it needs config, open, close and check"
+            ),
         )
+    with _lock:
+        _made.add(driver.root.absolute())
     return cast("EnvDriver[Any]", found)
+
+
+def _refused(driver: Driver, why: ValueError) -> ValueError:
+    """Keeps why no driver could be made, unless one was before."""
+    root = driver.root.absolute()
+    with _lock:
+        held = _held.get(root)
+        if held is not None and root not in _made:
+            _held[root] = (held[0], _Refused(why))
+    return why
 
 
 def _stamp(driver: Driver, root: Path) -> int:
@@ -171,4 +186,5 @@ def forget() -> None:
     with _lock:
         _held.clear()
         _told.clear()
+        _made.clear()
         _loading.clear()

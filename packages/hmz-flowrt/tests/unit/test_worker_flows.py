@@ -171,6 +171,22 @@ def test_the_manifest_says_what_a_flow_is_shown_as(tmp_path: Path) -> None:
             "FlowDefinitionError",
             "conflicts",
         ),
+        (
+            "main",
+            (
+                "class P(EnvPoolCollection): ...\n@flow(agents=AgentCollection, "
+                "envs=EnvCollection, params=FlowParams, pools=P)\n"
+                "async def main(task, *, agents, envs, params, ctx): ..."
+            ),
+            "FlowDefinitionError",
+            "`pools`",
+        ),
+        (
+            "main",
+            "@flow(pools=dict)\nasync def main(task: str, *, pools): ...",
+            "FlowDefinitionError",
+            "not an EnvPoolCollection",
+        ),
     ],
 )
 def test_a_flow_that_is_none_is_refused(
@@ -435,7 +451,8 @@ async def inner(task, *, {NOTHING}):
 
 CALLS = """
 class Coder(Agent, SteeringAgentMixin):
-    permission = Permission(preset="read-only")
+    permission = Permission(preset="read-only",
+                            granular=(deny("~/.ssh/"), allow("./out")))
     skills = ("a", "b")
 class Agents(AgentCollection):
     coder: Coder
@@ -506,7 +523,9 @@ def test_a_call_is_told_from_others_by_what_it_is_given(tmp_path: Path) -> None:
         )
         begun = daemon.seen("call.begin")[1:]
     open_ = '{"preset":"workspace-write","network":true,"granular":[]}'
-    tight = '{"preset":"read-only","network":true,"granular":[]}'
+    # The rules in the order they were said, tidied, and never those the preset comes to.
+    rules = '[["~/.ssh","none"],["./out","write"]]'
+    tight = f'{{"preset":"read-only","network":true,"granular":{rules}}}'
     opus = "claude@acct/opus:high"
     agents = [
         f"coder={opus}|{tight}|a,b",

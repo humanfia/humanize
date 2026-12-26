@@ -376,7 +376,7 @@ fn a_fork_reads_nothing_out_of_the_flow() {
     }
 }
 
-/// REQ-DAEMON-001: the links of a virtual environment are kept as they are, wherever they lead,
+/// REQ-DAEMON-001: the links a virtual environment has to its interpreter are kept as they are,
 /// and nothing they lead to is read. A flow that holds one is held to its own links as any is.
 #[test]
 fn a_flow_with_an_environment_in_it_is_forked() {
@@ -432,41 +432,189 @@ fn a_flow_with_an_environment_in_it_is_forked() {
     }
 }
 
-/// REQ-DAEMON-001: a file that turns into a link while it is copied is not read through.
+/// REQ-DAEMON-001: only what its `bin` runs is kept as a link where it leads out of the flow: an
+/// environment made in the flow's own directory exempts none of the flow's other links.
 #[test]
-fn a_file_swapped_for_a_link_is_not_read_by_a_fork() {
+fn a_fork_keeps_no_link_but_those_to_interpreters() {
+    use std::os::unix::fs::symlink;
+    let home = Home::new();
+    let _daemon = home.env.spawn_foreground();
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let secret = home.env.tmp.path().join("secrets/key");
+    writes(&secret, "secret");
+    let theirs = home.data.join("flowverses/theirs/installed");
+    let mut fork = |name: &str, env: &str, link: Option<&str>| {
+        let at = theirs.join(name);
+        flow(&at, name, &[("main", "")]);
+        writes(&at.join("skills/a/SKILL.md"), "how");
+        writes(&at.join(env).join("pyvenv.cfg"), "home = /usr/bin\n");
+        writes(&at.join(env).join("lib/x.py"), "x");
+        fs::create_dir(at.join(env).join("bin")).unwrap();
+        symlink(&secret, at.join(env).join("bin/python")).unwrap();
+        if let Some(link) = link {
+            symlink(&secret, at.join(link)).unwrap();
+        }
+        let asked = json!({"workspace": home.workspace(), "flow": format!("@theirs/{name}")});
+        called(&mut client, "flows.fork", asked)
+    };
+    fork("rooted", "", None).unwrap();
+    let kept = fs::read_link(home.own.join("rooted/bin/python"));
+    assert_eq!(kept.unwrap(), secret);
+    for (name, env, link) in [
+        ("asset", "", "note.md"),
+        ("skill", "", "skills/a/key"),
+        ("package", ".venv", ".venv/lib/key"),
+        ("binned", ".venv", "skills/bin"),
+    ] {
+        let (code, why) = fork(name, env, Some(link)).unwrap_err();
+        assert_eq!(code, 400);
+        let said = format!("/{name}/{link} is a link out of the flow");
+        assert!(why.ends_with(&said), "{why}");
+        assert!(!home.own.join(name).exists());
+    }
+}
+
+/// REQ-DAEMON-001: a fork shares nothing with what it is a copy of: a link of an environment is
+/// kept only where it leads to the same in the copy. And an environment is one however it is
+/// come to.
+#[test]
+fn a_forked_environment_leads_nowhere_into_the_original() {
+    use std::os::unix::fs::symlink;
+    let home = Home::new();
+    let _daemon = home.env.spawn_foreground();
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let root = home.env.tmp.path().canonicalize().unwrap();
+    let python = root.join("pythons/python");
+    writes(&python, "python");
+    let at = root.join("workspace/tools/one");
+    assert!(at.starts_with(home.env.workspace.canonicalize().unwrap()));
+    flow(&at, "one", &[("main", "")]);
+    writes(&at.join("src/mine.py"), "mine");
+    let venv = at.join(".venv");
+    writes(&venv.join("pyvenv.cfg"), "home = /usr/bin\n");
+    writes(&venv.join("lib/x.py"), "x");
+    fs::create_dir(venv.join("bin")).unwrap();
+    for (link, to) in [
+        (".venv/lib64", venv.join("lib")),
+        (".venv/lib/mine", at.join("src")),
+        (".venv/lib/again.py", "x.py".into()),
+        (".venv/lib/round", "../../../one/src".into()),
+        (".venv/bin/python", python.clone()),
+        (".venv/bin/python3", "python".into()),
+        (".venv/bin/python3.12", venv.join("bin/python")),
+        (".venv/bin/pypy", "../../../../../pythons/python".into()),
+        (".venv/bin/x.py", "../lib/x.py".into()),
+        ("bin", ".venv/bin".into()),
+    ] {
+        symlink(to, at.join(link)).unwrap();
+    }
+    let asked = json!({"workspace": home.workspace(), "flow": "./tools/one"});
+    called(&mut client, "flows.fork", asked).unwrap();
+    let copied = home.own.join("one");
+    let kept = |link: &str| fs::read_link(copied.join(link)).ok();
+    for (link, to) in [
+        (".venv/lib64", None),
+        (".venv/lib/mine", None),
+        (".venv/lib/again.py", Some("x.py".into())),
+        (".venv/lib/round", None),
+        (".venv/bin/python", Some(python.clone())),
+        (".venv/bin/python3", Some("python".into())),
+        (".venv/bin/python3.12", Some(python.clone())),
+        (".venv/bin/pypy", Some(python.clone())),
+        (".venv/bin/x.py", Some("../lib/x.py".into())),
+        ("bin", None),
+        ("bin/python", Some(python.clone())),
+        ("bin/python3", Some("python".into())),
+        ("bin/x.py", None),
+    ] {
+        assert_eq!(kept(link), to, "{link}");
+    }
+    fs::remove_dir_all(&at).unwrap();
+    for (file, said) in [
+        (".venv/lib64/x.py", "x"),
+        (".venv/lib64/mine/mine.py", "mine"),
+        (".venv/lib/mine/mine.py", "mine"),
+        (".venv/lib/round/mine.py", "mine"),
+        (".venv/bin/python3.12", "python"),
+        (".venv/bin/pypy", "python"),
+        ("bin/python3", "python"),
+        ("bin/x.py", "x"),
+    ] {
+        let found = fs::read_to_string(copied.join(file));
+        assert_eq!(found.ok().as_deref(), Some(said), "{file}");
+    }
+}
+
+/// Whether a file under a directory says `secret`.
+fn is_told(at: &Path) -> bool {
+    let Ok(all) = fs::read_dir(at) else {
+        return fs::read_to_string(at).unwrap() == "secret";
+    };
+    all.flatten().any(|one| is_told(&one.path()))
+}
+
+/// REQ-DAEMON-001: nothing that turns into a link while a flow is copied is read through: a file
+/// of it, a directory, one on the way to where a link of it leads, nor the flow's own directory.
+#[test]
+fn what_is_swapped_for_a_link_is_not_read_by_a_fork() {
     let home = Home::new();
     let _daemon = home.env.spawn_foreground();
     let mut client = RpcClient::connect(&home.env.sock());
     client.hello();
     let root = home.env.tmp.path();
-    let secret = root.join("secrets/key");
-    writes(&secret, "secret");
-    let note = home.data.join("flowverses/theirs/installed/review/note.md");
-    writes(&note, "how");
-    let (link, file) = (root.join("link"), root.join("file"));
-    let forked = std::thread::scope(|scope| {
-        let forking = scope.spawn(|| {
-            let asked = json!({"workspace": home.workspace(), "flow": "@theirs/review"});
-            let forked = (0..400).filter_map(|_| {
-                called(&mut client, "flows.fork", asked.clone()).ok()?;
-                let copied = home.own.join("review");
-                let said = fs::read_to_string(copied.join("note.md")).unwrap();
-                fs::remove_dir_all(copied).unwrap();
-                Some(said)
-            });
-            forked.collect::<Vec<String>>()
-        });
-        while !forking.is_finished() {
-            std::os::unix::fs::symlink(&secret, &link).unwrap();
-            fs::rename(&link, &note).unwrap();
-            fs::write(&file, "how").unwrap();
-            fs::rename(&file, &note).unwrap();
+    let secrets = root.join("secrets");
+    writes(&secrets.join("a.md"), "secret");
+    let review = home.env.workspace.join("tools/review");
+    flow(&review, "review", &[("main", "")]);
+    for file in ["note.md", "skills/a.md", "deep/er/a.md"] {
+        writes(&review.join(file), "how");
+    }
+    std::os::unix::fs::symlink("deep/er/a.md", review.join("led.md")).unwrap();
+    let (link, away) = (root.join("link"), root.join("away"));
+    for (swapped, to) in [
+        ("note.md", secrets.join("a.md")),
+        ("skills", secrets.clone()),
+        ("deep/er", secrets.clone()),
+        ("", secrets.clone()),
+    ] {
+        let mut at = review.join(swapped);
+        if swapped.is_empty() {
+            at.clone_from(&review);
+            // Looked through between the flow being found and its being copied.
+            for one in 0..40 {
+                let id = format!("other{one}");
+                flow(&home.own.join(&id), &id, &[("main", "")]);
+            }
         }
-        forking.join().unwrap()
-    });
-    assert!(!forked.is_empty());
-    assert!(forked.iter().all(|said| said == "how"), "{forked:?}");
+        let (forked, told) = std::thread::scope(|scope| {
+            let forking = scope.spawn(|| {
+                let asked = json!({"workspace": home.workspace(), "flow": "./tools/review"});
+                let (mut forked, mut told) = (0, 0);
+                for _ in 0..200 {
+                    if called(&mut client, "flows.fork", asked.clone()).is_ok() {
+                        let copied = home.own.join("review");
+                        forked += 1;
+                        told += usize::from(is_told(&copied));
+                        fs::remove_dir_all(copied).unwrap();
+                    }
+                }
+                (forked, told)
+            });
+            while !forking.is_finished() {
+                std::os::unix::fs::symlink(&to, &link).unwrap();
+                fs::rename(&at, &away).unwrap();
+                fs::rename(&link, &at).unwrap();
+                fs::remove_file(&at).unwrap();
+                fs::rename(&away, &at).unwrap();
+                std::thread::sleep(std::time::Duration::from_micros(500));
+            }
+            forking.join().unwrap()
+        });
+        assert!(forked > 0, "{swapped:?} was never there to copy");
+        assert_eq!(told, 0, "{swapped:?}, of {forked}");
+    }
 }
 
 /// REQ-DAEMON-001: a flow whose directory holds the workspace's own flows is copied without the

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use async_trait::async_trait;
-use hmz_wire::harness::{Account, Model, Usage as Tokens};
+use hmz_wire::harness::{Account, Model, Strictness, Usage as Tokens};
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -25,6 +25,9 @@ pub struct Driving {
     pub memory: bool,
     /// What puts its fence up, or "" for what the settings choose.
     pub fence: String,
+    /// How well what its turns spend is to be counted, for the finite cost limits of its run to
+    /// hold them; None where any counting will do.
+    pub strictness: Option<Strictness>,
 }
 
 /// Opens agents.
@@ -195,7 +198,8 @@ pub trait ControllerSession: Send + Sync {
     async fn call(&self, method: &str, params: Value) -> Result<Value, Failure>;
     /// The notifications for one id of this session: a turn, an exec, a tunnel, a worker.
     ///
-    /// From its first to its last; `closed` instead of the rest where the session goes first.
+    /// From its first to its last; `closed` instead of the rest where the session goes first, or
+    /// a worker is stopped.
     fn follow(&self, id: &str) -> mpsc::UnboundedReceiver<(String, Value)>;
     /// Opens a callbacks handle, whose every line is answered by this until the handle is
     /// closed by `callbacks.close`, or the session is.

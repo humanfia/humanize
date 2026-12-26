@@ -1,0 +1,15 @@
+format = "1"
+type = "env-driver"
+id = "double"
+name = "Double"
+description = "Machines that are directories of this one, for tests."
+
+[exec]
+command = ["python3", "env_driver.py"]
+exec-command = ["python3", "env_exec.py", "within"]
+
+[driver]
+env-mixins = ["cpu", "memory", "gpu", "image"]
+pool = "compute"
+here-default = true
+address = "[a-z]+"
