@@ -229,3 +229,124 @@ async fn git(said: &[&str]) -> Result<(), String> {
         said_so
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// A git here that reads nothing of whoever runs the test.
+    fn does(at: &Path, said: &[&str]) {
+        let done = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(said)
+            .current_dir(at)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+    }
+
+    fn holds(at: &Path, skills: &[&str]) {
+        for one in skills {
+            let at = at.join(SKILLS).join(one);
+            std::fs::create_dir_all(&at).unwrap();
+            std::fs::write(at.join(CARD), *one).unwrap();
+        }
+    }
+
+    fn role(skills: &[&str]) -> AgentRole {
+        serde_json::from_value(json!({
+            "name": "worker", "required": true, "multiple": false, "outworlder": false,
+            "capabilities": [], "skills": skills, "tools": [],
+            "permission": {"preset": "read-only", "network": false, "granular": []},
+        }))
+        .unwrap()
+    }
+
+    fn names(found: &Brought, said: &str) -> Vec<String> {
+        found[said].iter().map(|one| one.name.clone()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_repository_brings_what_is_asked_of_it_and_is_kept() {
+        let home = tempfile::tempdir().unwrap();
+        let [flow, theirs, cache] = ["flow", "theirs", "cache"].map(|name| home.path().join(name));
+        holds(&flow, &["own", "both"]);
+        holds(&theirs, &["both", "one", "two"]);
+        does(&theirs, &["init", "-q"]);
+        does(&theirs, &["add", "."]);
+        does(&theirs, &["commit", "-qm", "skills"]);
+        let url = format!("file://{}", theirs.display());
+        let brings = |skills: Vec<String>| {
+            let (flow, cache) = (flow.clone(), cache.clone());
+            async move {
+                let skills: Vec<&str> = skills.iter().map(String::as_str).collect();
+                brought("local/top:FLOW", &flow, &role(&skills), &cache).await
+            }
+        };
+        // All of them, but for one whose name the flow has a skill of: its own wins.
+        let found = brings(vec!["own".into(), url.clone(), url.clone()])
+            .await
+            .unwrap();
+        assert_eq!(names(&found, "own"), ["own"]);
+        assert_eq!(names(&found, &url), ["one", "two"]);
+        assert!(found[&url][0].at.starts_with(&cache));
+
+        let one = format!("{url}#two");
+        assert_eq!(
+            names(&brings(vec![one.clone()]).await.unwrap(), &one),
+            ["two"]
+        );
+        let both = format!("{url}#both");
+        let found = brings(vec![both.clone()]).await.unwrap();
+        assert!(found[&both][0].at.starts_with(&flow));
+
+        let why = brings(vec![format!("{url}#none")]).await.unwrap_err();
+        assert_eq!(why.kind, "FlowDefinitionError");
+        assert!(
+            why.message
+                .ends_with("holds no skill called 'none'; it holds both, one, two"),
+            "{why}"
+        );
+
+        // Brought up to date, and worked by as it is once it cannot be reached.
+        holds(&theirs, &["three"]);
+        does(&theirs, &["add", "."]);
+        does(&theirs, &["commit", "-qm", "another"]);
+        let after = ["one", "three", "two"];
+        assert_eq!(
+            names(&brings(vec![url.clone()]).await.unwrap(), &url),
+            after
+        );
+        std::fs::remove_dir_all(&theirs).unwrap();
+        assert_eq!(
+            names(&brings(vec![url.clone()]).await.unwrap(), &url),
+            after
+        );
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1);
+
+        let lost = brings(vec![format!("{url}-that-is-not")])
+            .await
+            .unwrap_err();
+        assert!(
+            lost.message.contains("a skill that cannot be fetched"),
+            "{lost}"
+        );
+        assert!(brings(vec!["none".into()]).await.is_err());
+    }
+
+    #[test]
+    fn a_skill_linked_from_out_of_the_flow_is_none_of_its() {
+        let home = tempfile::tempdir().unwrap();
+        let [flow, other] = ["flow", "other"].map(|name| home.path().join(name));
+        holds(&flow, &["own"]);
+        holds(&other, &["theirs"]);
+        std::os::unix::fs::symlink(other.join("skills/theirs"), flow.join("skills/theirs"))
+            .unwrap();
+        let found = inside(&flow.join(SKILLS));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "own");
+    }
+}
