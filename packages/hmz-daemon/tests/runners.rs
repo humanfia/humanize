@@ -502,6 +502,20 @@ fn req_daemon_019_the_order_of_attaching() {
         )
     };
     let (epoch, records, live) = arrives(json!({}));
+    // The answer comes before anything of the subscription it names.
+    for _ in 0..5 {
+        let mut raw = home.client();
+        let asked = json!({
+            "jsonrpc": "2.0", "id": "first", "method": "epic.attach", "params": at(json!({})),
+        });
+        raw.send_raw(&asked.to_string());
+        let said = raw.read_json();
+        assert_eq!(said["id"], "first", "{said}");
+        let sub = said["result"]["sub"].clone();
+        let said = raw.read_json();
+        assert_eq!(said["params"]["sub"], sub, "{said}");
+        assert_eq!(said["params"]["message"]["type"], "welcome", "{said}");
+    }
     let numbered = seqs(&records);
     assert_eq!(
         numbered,
@@ -559,13 +573,19 @@ fn req_daemon_020_a_client_that_stops_reading() {
     )
     .unwrap();
     let at = json!({"workspace": home.workspace()});
-    let (mut reads, mut idles) = (home.client(), home.client());
-    let slow = idles.does("epic.attach", at.clone())["sub"].clone();
-    let sub = reads.does("epic.attach", at.clone())["sub"].clone();
+    let (mut reads, mut idles, mut late) = (home.client(), home.client(), home.client());
+    let attaches = |by: &mut RpcClient| by.does("epic.attach", at.clone())["sub"].clone();
+    let behind = attaches(&mut late);
+    let slow = [attaches(&mut idles), attaches(&mut idles)];
+    let sub = attaches(&mut reads);
     let tags = tag.lock().unwrap().clone();
+    // Answered all the same, however much of the rest is let go of.
+    let kept = json!({"jsonrpc": "2.0", "id": "kept", "method": "rpc.discover"});
+    idles.send_raw(&kept.to_string());
     let text = "x".repeat(1 << 20);
     for seq in 1..=80 {
-        for tag in &tags {
+        // What waits for `late` stays under the limit.
+        for tag in &tags[usize::from(seq > 60)..] {
             let said = json!({"type": "printed", "seq": seq, "text": text});
             _runner.tells(tag, said);
         }
@@ -573,17 +593,33 @@ fn req_daemon_020_a_client_that_stops_reading() {
         let said = until(&mut reads, &sub, is("printed"));
         assert_eq!(said.last().unwrap()["seq"], json!(seq));
     }
-    let said = until(&mut idles, &slow, is("gone"));
-    let gone = said.last().unwrap();
-    assert_eq!(gone["why"], json!("too far behind; attach again"));
-    assert!(said.len() < 80, "{}", said.len());
-    // Its answers still arrive, and it attaches again.
-    idles.does("epic.attach", at);
-    refused(
-        &idles.call("epic.status", json!({"sub": slow})),
-        410,
-        &format!("There is no subscription {}.", slow.as_str().unwrap()),
-    );
+    let said = until(&mut late, &behind, |one| {
+        one["type"] == "gone" || one["seq"] == 60
+    });
+    let printed = said.iter().filter(|one| one["type"] == "printed");
+    assert_eq!(printed.count(), 60, "it was let go of before its time");
+    let (mut gone, mut answered, mut heard) = (Vec::new(), false, 0);
+    while gone.len() < slow.len() || !answered {
+        let mut said = idles.read_json();
+        answered |= said["id"] == "kept";
+        heard += 1;
+        let said = said["params"].take();
+        if said["message"]["type"] == "gone" {
+            assert_eq!(said["message"]["why"], "too far behind; attach again");
+            gone.push(said["sub"].clone());
+        }
+    }
+    assert!(slow.iter().all(|one| gone.contains(one)), "{gone:?}");
+    assert!(heard < 80, "{heard}");
+    // It attaches again.
+    attaches(&mut idles);
+    for one in &slow {
+        refused(
+            &idles.call("epic.status", json!({"sub": one})),
+            410,
+            &format!("There is no subscription {}.", one.as_str().unwrap()),
+        );
+    }
 }
 
 /// REQ-DAEMON-025: a second runner is refused, and the first keeps its host.

@@ -374,6 +374,23 @@ fn req_daemon_023_a_secret_changed_closes_its_sessions() {
     assert!(closed(&mut device(&env, "phone")));
 }
 
+/// REQ-DAEMON-023: by the time a secret's revoking is answered, nothing its device asks is.
+#[test]
+fn req_daemon_023_a_device_revoked_is_served_no_more_once_that_is_answered() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    let call = json!({"jsonrpc": "2.0", "id": 7, "method": "hosts.list"}).to_string();
+    for round in 0..50 {
+        client.does("secrets.generate", json!({"name": "phone"}));
+        let mut phone = device(&env, "phone");
+        phone.hello();
+        client.does("secrets.revoke", json!({"name": "phone"}));
+        phone.send_unless_closed(&call);
+        assert!(closed(&mut phone), "it was answered in round {round}");
+    }
+}
+
 /// How long a secret's revoking is answered in, whose device has had an answer begun that it
 /// does not read. The device is closed, and served no more.
 fn revoked_unread(env: &IsolatedEnv, client: &mut RpcClient) -> Duration {

@@ -120,6 +120,57 @@ async def main(task, *, agents: Agents, envs: Envs, params: Params, pools: Pools
     assert said["flow_env"]["local"] is True
 
 
+def test_what_a_flow_wants_and_prefers_of_its_machines_is_described(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-010: of the machine it runs on, of each of its own and of an agent."""
+    at = package(
+        tmp_path / "demo",
+        """
+class Gpu(LocalEnv, GPUEnvMixin):
+    default_env = "ssh@big"
+    _gpu_count = 2
+class Desk(LocalEnv, ShellEnvMixin):
+    default_env = "local/desk"
+class Box(Env, ShellEnvMixin):
+    default_env = "docker@one/w"
+class Envs(EnvCollection):
+    box: Box
+    plain: Env
+class Coder(Agent):
+    default_agent = "claude/opus:high"
+class Agents(AgentCollection):
+    coder: Coder
+@flow(env=Gpu)
+async def main(task, *, agents: Agents, envs: Envs, params: FlowParams):
+    wants = load(":main").expected_flow_env
+    return [wants.__name__, GPUEnvMixin in wants.__mro__, wants._gpu_count,
+            wants.default_env]
+class Desks(EnvCollection):
+    desk: Desk
+@flow
+async def desk(task, *, agents: AgentCollection, envs: Desks, params: FlowParams): ...
+""",
+        main="__init__:main",
+        desk="__init__:desk",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        said = daemon.call("flow.describe", at=str(at), entry="main").result()
+        desk = daemon.call("flow.describe", at=str(at), entry="desk").result()
+        run = started(
+            daemon, at, agents={"coder": "a0"}, envs={"box": "e1", "plain": "e2"}
+        )
+        assert run.result() == {"value": ["Gpu", True, 2, "ssh@big"]}
+    wants = said["flow_env"]
+    assert (wants["local"], wants["default_env"]) == (True, "ssh@big")
+    assert wants["amounts"] == {"gpu_count": 2}
+    box, plain = said["envs"]
+    assert box["default_env"] == "docker@one/w"
+    assert plain.get("default_env") is None
+    assert said["agents"][0]["default_agent"] == "claude/opus:high"
+    assert desk["envs"][0]["default_env"] == "local/desk"
+
+
 def test_the_manifest_says_what_a_flow_is_shown_as(tmp_path: Path) -> None:
     """REQ-FLOW-013."""
     at = package(tmp_path / "demo", f"@flow\nasync def main(task, *, {NOTHING}): ...")
@@ -486,6 +537,15 @@ async def inner(task, *, agents: Agents, envs: Envs, params: Params):
 """
 
 
+#: What hmz at 3c92922b0 journaled for the calls `CALLS` makes: its epics are resumed by them.
+JOURNALED = [
+    "67c9781984155c8b0247a467fa617244",
+    "80cf08c10eb3f95a91046921887179d1",
+    "f5507284f7760d72458be644ef52ed2c",
+    "05be11c787481cc329faf53ff1060477",
+]
+
+
 def digest(ref: str, task: str, lines: list[str], params: str) -> str:
     """REQ-FLOW-022, as it is written there."""
     said = "\0".join((ref, task, *lines)).encode(errors="surrogatepass")
@@ -549,6 +609,7 @@ def test_a_call_is_told_from_others_by_what_it_is_given(tmp_path: Path) -> None:
         digest("demo:inner", "t", [*agents, "work=local:/work"], plain),
         digest("demo:inner", "t", [*agents, f"work={box}/subdir"], plain),
     ]
+    assert [one["digest"] for one in begun] == JOURNALED
     assert begun[0]["default_env"] == begun[1]["default_env"]
     assert begun[1]["flow_env"] == begun[2]["default_env"]
     assert begun[1]["agents"]["person"] == {"made": True}

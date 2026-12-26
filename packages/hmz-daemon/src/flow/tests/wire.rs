@@ -300,7 +300,7 @@ impl Wire {
                 if method == "rpc.cancel" && params["id"] == running {
                     cancels.take().map(|one| one.send(()));
                 }
-                let held = |id| lock(&self.0.unanswered).iter().any(|one| one.0 == *id);
+                let held = |id: &Value| lock(&self.0.unanswered).iter().any(|one| one.0 == *id);
                 if method == "rpc.cancel" && held(&params["id"]) {
                     self.done(&params["id"], Err(Fault::cancelled())).await;
                 }

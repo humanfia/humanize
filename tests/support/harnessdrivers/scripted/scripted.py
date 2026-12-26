@@ -197,7 +197,8 @@ class Conversation(SessionBase):
             case ["childs-end", line]:
                 yield Event(kind="subagent-ends", text=line, whose="child-1")
             case ["spend", model, kinds, *dear]:
-                spent = Usage(kinds, **(dear[0] if dear else {}))
+                also: dict[str, Any] = dear[0] if dear else {}
+                spent = Usage(kinds, **also)
                 trying.spends(spent, model)
                 self.charged[model] = self.charged.get(model, Usage()) + spent
             case ["state", models]:

@@ -291,6 +291,17 @@ def test_a_harness_is_here_where_the_machine_has_none(
     assert runs(host.opens(SHADOW)) == IN_MIRROR
 
 
+def test_a_harness_is_here_where_the_machine_cannot_fence(
+    host: _Host, asking: _Asking, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-FLOW-004: a session held to nothing is driven there all the same."""
+    monkeypatch.setattr("hmz.coganchor.check", always({}))
+    monkeypatch.setattr("hmz.coganchor.paths.hello_fences", always(said=False))
+
+    assert runs(host.opens(SHADOW, permission=FENCED)) == IN_MIRROR
+    assert runs(host.opens(SHADOW)) == NATIVE
+
+
 @pytest.mark.parametrize("hook", ["permission_request", "pre_tool_use"])
 def test_a_harness_is_here_for_a_hook_that_gates_tools(
     host: _Host, asking: _Asking, hook: str
@@ -466,6 +477,41 @@ def test_a_question_given_up_on_is_taken_down_once_it_has_started(
     while not asked.sent and time.monotonic() < ends:
         time.sleep(0.01)
     assert asked.sent == [signal.SIGKILL]
+
+
+#: A machine as itself, whatever the way there, and whoever works on it.
+ONE = {"machine_id": "4f1c", "uid": 1000}
+
+
+@pytest.mark.parametrize("known", [{}, ONE])
+def test_a_harness_asked_for_where_the_work_is_runs_there_or_not_at_all(
+    host: _Host, asking: _Asking, known: dict[str, Any]
+) -> None:
+    """REQ-FLOW-005: named as the daemon names it, by the environment itself."""
+    named = {"kind": "env", "on": {**there(SHADOW), **known}}
+
+    assert runs(host.opens(SHADOW, named, where=known)) == NATIVE
+
+    # A machine is asked once, and this is another daemon's process.
+    host.machines, asking.returncode = Machines(), 69
+    refusal(lambda: host.opens(SHADOW, named, where=known), "HarnessNotInstalled")
+
+
+@pytest.mark.parametrize(
+    ("other", "landed"),
+    [
+        (ONE, NATIVE),
+        ({**ONE, "uid": 1001}, AFAR),
+        ({**ONE, "machine_id": "77ab"}, AFAR),
+    ],
+)
+def test_a_workspace_is_mirrored_unless_both_are_one_machine(
+    host: _Host, asking: _Asking, other: dict[str, Any], landed: object
+) -> None:
+    """REQ-FLOW-007: by the machine's own identity, not by the way it is reached."""
+    named = {**GPU, "on": {**GPU["on"], **other}}
+
+    assert runs(host.opens(SHADOW, named, where=ONE)) == landed
 
 
 def test_a_harness_is_put_on_another_environment_s_machine(host: _Host) -> None:

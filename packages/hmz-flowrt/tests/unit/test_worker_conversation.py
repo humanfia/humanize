@@ -1116,8 +1116,15 @@ if {raises}: raise ValueError
 def test_a_profile_not_asked_for_or_not_kept_changes_nothing(
     tmp_path: Path, *, asked: bool
 ) -> None:
-    """REQ-FLOW-031."""
-    at = flow(tmp_path, "await asyncio.sleep(0.05)\nreturn 1")
+    """REQ-FLOW-031: nor is a run sampled that nobody asked a profile of."""
+    at = flow(
+        tmp_path,
+        """
+import threading
+await asyncio.sleep(0.05)
+return sorted(one.name for one in threading.enumerate())
+""",
+    )
 
     def refuses(ask: Ask) -> Any:
         raise Refused("InternalError", ask.method)
@@ -1125,7 +1132,8 @@ def test_a_profile_not_asked_for_or_not_kept_changes_nothing(
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         daemon.on["profile.write"] = refuses
         run = started(daemon, at, agents={"coder": "a0"}, profile=asked)
-        assert run.result() == {"value": 1}
+        threads = run.result()["value"]
+        assert any("profile" in name for name in threads) == asked, threads
         assert len(daemon.seen("profile.write")) == asked
 
 

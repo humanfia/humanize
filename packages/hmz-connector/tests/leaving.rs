@@ -220,7 +220,8 @@ async fn req_con_005_a_peer_with_another_secret_reaches_no_daemon() {
     )
     .await
     .unwrap();
-    let shaken = tokio::time::timeout(within, psk::dial(channel, &Secret::generate()));
+    let another = Secret::generate();
+    let shaken = tokio::time::timeout(within, psk::dial(channel, &another));
     assert!(shaken.await.expect("it is told").is_err());
     assert_eq!(listener.taken.load(Ordering::SeqCst), 0);
 

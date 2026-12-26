@@ -75,13 +75,11 @@ def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> N
             ),
         }
         # Asked only where there is none: what there is reaches for its CLI.
-        account = {"cli": manifest.id, "name": "mine", "env": {}}
-        for method, field, params in (
-            ("account.check", "accounts", {"account": account}),
-            ("models.list", "models", {"account": None}),
-        ):
-            if not said[field]:
-                asked[method] = (None, params)
+        if not said["accounts"]:
+            account: dict[str, Any] = {"cli": manifest.id, "name": "mine", "env": {}}
+            asked["account.check"] = (None, {"account": account})
+        if not said["models"]:
+            asked["models.list"] = (None, {"account": None})
         for method, (has, params) in asked.items():
             call = owner.start(method, **params)
             if has:

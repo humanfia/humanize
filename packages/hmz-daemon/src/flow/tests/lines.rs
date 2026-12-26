@@ -147,9 +147,10 @@ async fn a_take_with_nothing_to_take_is_answered_as_its_time_is_up() {
     let line = json!({
         "jsonrpc": "2.0", "id": "1", "method": "worker.take",
         "params": {"protocol": "1", "wait": 1},
-    });
+    })
+    .to_string();
     let began = std::time::Instant::now();
-    let said = talk.answer(line.to_string().as_bytes(), &speaker, &Nobody);
+    let said = talk.answer(line.as_bytes(), &speaker, &Nobody);
     let said = tokio::time::timeout(Duration::from_secs(20), said).await;
     let said: Value = serde_json::from_slice(&said.unwrap().unwrap()).unwrap();
     assert_eq!(said["result"], json!({"calls": [], "stop": false}));

@@ -176,11 +176,15 @@ def test_what_json_asks_for_is_one_document_as_its_schema_states(
         flags = {one["flags"][-1] for one in commands[words]}
         if words[0] in OWN or not {"--json", "--target"} <= flags:
             continue
-        # A value for whatever has to have one, and nobody there to be asked it.
-        needed = [
-            "1" if one["positional"] else f"{one['flags'][-1]}=1"
+        # A value it takes for whatever has to have one, and nobody there to be asked it.
+        given = [
+            (one, (one["choices"] or ["1"])[0])
             for one in commands[words]
             if one["required"]
+        ]
+        needed = [
+            value if one["positional"] else f"{one['flags'][-1]}={value}"
+            for one, value in given
         ]
         yes = ["--yes"] if "--yes" in flags else []
         said = runs(*words, *needed, *yes, "-t", "gone", "--json")
@@ -188,7 +192,9 @@ def test_what_json_asks_for_is_one_document_as_its_schema_states(
             # Of this machine alone, whichever controller is named.
             json.loads(said.out)
             continue
-        assert said.err == "", (words, said)
+        # hmz-runtime(1) has a line of its own there, which names what it stands for.
+        renamed = said.err.count("\n") == 1 and "hmz machine" in said.err
+        assert renamed if words[0] == "runtime" else not said.err, (words, said)
         document = json.loads(said.out)
         conforms(document, "error")
         refused.add(document["error"]["code"])
@@ -346,8 +352,8 @@ def machine(tmp_path: Path) -> Iterator[Machine]:
 
 def _opened(
     machine: Machine, *argv: str, cwd: Path
-) -> tuple[subprocess.Popen[bytes], int]:
-    """`hmz tui` at a terminal of its own, whose other end is answered with."""
+) -> tuple[subprocess.Popen[bytes], int, bytearray]:
+    """`hmz tui` at a terminal of its own: its other end, and what is drawn there."""
     here, there = pty.openpty()
     opened = subprocess.Popen(
         [sys.executable, "-m", "hmz", "tui", *argv],
@@ -361,14 +367,16 @@ def _opened(
     os.close(there)
     machine.started.append(opened)
 
+    drawn = bytearray()
+
     def reads() -> None:
-        # What it draws, taken for it never to wait on a terminal nobody reads.
+        # Taken for it never to wait on a terminal nobody reads.
         with contextlib.suppress(OSError):
-            while os.read(here, 65536):
-                pass
+            while part := os.read(here, 65536):
+                drawn.extend(part)
 
     threading.Thread(target=reads, daemon=True).start()
-    return opened, here
+    return opened, here, drawn
 
 
 @pytest.mark.skipif(daemon_bin.found() is None, reason="needs hmz-daemon built")
@@ -385,6 +393,10 @@ def test_a_terminal_interface_opens_the_workspace_named_and_starts_nothing(
     typed.mkdir()
     for name, value in machine.env.items():
         monkeypatch.setenv(name, value)
+    # Which it would ask of whoever has not said.
+    settings = Path(machine.env["XDG_CONFIG_HOME"], "hmz/settings.toml")
+    settings.parent.mkdir(parents=True)
+    settings.write_text("enable_sentry = false\n")
     if target:
         # Another controller, which this machine knows by its socket.
         machine.controls()
@@ -392,7 +404,7 @@ def test_a_terminal_interface_opens_the_workspace_named_and_starts_nothing(
         socket = f"unix:{machine.run}/hmz/daemon.sock"
         assert machine.starts("remote", "add", "lab", socket).wait(PATIENCE) == 0
 
-    opened, terminal = _opened(machine, *target, "-w", str(asked), cwd=typed)
+    opened, terminal, drawn = _opened(machine, *target, "-w", str(asked), cwd=typed)
     machine.daemon()
 
     def workspaces() -> set[str] | None:
@@ -410,7 +422,13 @@ def test_a_terminal_interface_opens_the_workspace_named_and_starts_nothing(
         assert client.hosts.running() == []
         assert client.runs.list().total == 0
 
-    os.write(terminal, b"\x11")
-    assert opened.wait(PATIENCE) == 0
+    # Pressed until it is taken: a terminal is not read yet as its interface attaches.
+    def left() -> int | None:
+        os.write(terminal, b"\x11")
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            return opened.wait(0.5)
+        return None
+
+    assert until(left, "the interface to end") == 0, bytes(drawn[-4000:])
     with Client.local() as client:
         assert client.runs.list().total == 0

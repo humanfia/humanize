@@ -179,7 +179,7 @@ def test_the_environment_of_a_flow_is_checked_and_started_as_it_was_given(
     """REQ-CLI-009: as `flow_env`, and with no such member where none was given."""
     session = mock.MagicMock(daemon={}, call=daemon.call)
     session.__enter__.return_value = session
-    monkeypatch.setattr(Runner, "client", lambda _runner: session)
+    monkeypatch.setattr(Runner, "client", mock.Mock(return_value=session))
     runner = Hmz("/w").runner("asks", agents={"coder": "claude/m"}, flow_env=given)
     runner.checked = dict(_CHECKED)
     Run(runner, "do it").start()

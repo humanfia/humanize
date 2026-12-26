@@ -320,11 +320,15 @@ async fn the_end_of_a_call_waits_for_what_it_made_thirty_seconds_at_most() {
         scratch(&sub, "slow").await;
         scratch(&top, "slower").await;
         let holds = envs.holds();
-        let (ended, ()) = tokio::join!(wire.ends(&sub, true), async {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            clock.passes(Duration::from_secs(31));
-        });
-        ended?;
+        let ends = wire.ends(&sub, true);
+        tokio::pin!(ends);
+        let early = tokio::time::timeout(Duration::from_millis(100), &mut ends);
+        assert!(early.await.is_err(), "it waits for what is let go of");
+        clock.passes(Duration::from_secs(29));
+        let early = tokio::time::timeout(Duration::from_millis(100), &mut ends);
+        assert!(early.await.is_err(), "for thirty seconds");
+        clock.passes(Duration::from_secs(2));
+        ends.await?;
         assert!(!envs.log().contains(&"destroyed scratch slow".to_owned()));
         // Given up, it is answered, and what it lets go of goes all the same.
         let end = json!({"call": top["call"], "ok": true});
