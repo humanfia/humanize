@@ -3,16 +3,22 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use regex::Regex;
 use serde_json::Value;
 
 use super::here::LOCAL;
 use super::trouble::unavailable;
 use super::{drivers, paths, words};
-use crate::placement::parse_env_spec;
+use crate::placement::{EnvSpec, parse_env_spec};
 use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Kind, find_plugin};
+use crate::rpc::RpcError;
 use crate::seam::Failure;
 use crate::store::settings::{effective_machines, read_settings_json};
+
+const HOME: &str = "~";
+/// What an environment is spelled as, as a refusal says it.
+const SPELLING: &str = "<driver>[@<provider>][/<workdir>]";
 
 /// Which machine of which driver, and the directory there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,9 +42,20 @@ pub enum Chosen {
 }
 
 impl Spec {
-    /// Reads an `-e`, in the workdir its machine was saved with where it names none.
+    /// Reads an `-e`, in the workdir its machine was saved with where it names none, and held to
+    /// what its driver takes.
     pub fn read(places: &Places, said: &str) -> Result<Self, Failure> {
         let read = parse_env_spec(said)?;
+        let is_unsaid = read.path == HOME && said.trim() != HOME;
+        let refused = |why: String| {
+            let said = words::repr(said.trim());
+            Failure::from(RpcError::bad_request(format!("-e {said}: {why}")))
+        };
+        let rest = match is_unsaid {
+            true => "/<workdir>",
+            false => &read.path,
+        };
+        takes(places, &read, rest).map_err(refused)?;
         let provider = match (read.machine, read.address) {
             (Some(machine), _) => machine,
             (None, Some(address)) => format!("[{}]", address.trim()),
@@ -54,14 +71,24 @@ impl Spec {
             provider,
             workdir: named,
         };
-        if spec.workdir == "~" && !said.trim_end().ends_with('~') {
+        if is_unsaid {
             let saved = spec.saved(places)?;
-            let saved = saved.as_ref().and_then(|one| one["workdir"].as_str());
-            if let Some(saved) = saved.filter(|one| !one.is_empty()) {
-                spec.workdir = saved.to_owned();
+            let workdir = saved.as_ref().and_then(|one| one["workdir"].as_str());
+            if let Some(workdir) = workdir.filter(|one| !one.is_empty()) {
+                spec.workdir = workdir.to_owned();
+            } else if spec.names_nobody() || saved.is_some_and(|one| one.is_object()) {
+                return Err(refused(format!(
+                    "expected {SPELLING}; /<workdir> may be left off only for a runtime saved \
+                     with one"
+                )));
             }
         }
         Ok(spec)
+    }
+
+    /// Whether it names no saved machine: none at all, or one by its address.
+    fn names_nobody(&self) -> bool {
+        self.provider.is_empty() || self.provider.starts_with('[')
     }
 
     /// The machine as a fallback list names one.
@@ -71,7 +98,7 @@ impl Spec {
 
     /// What is saved of the machine it names, or None where nothing is.
     fn saved(&self, places: &Places) -> Result<Option<Value>, Failure> {
-        if self.provider.is_empty() || self.provider.starts_with('[') {
+        if self.names_nobody() {
             return Ok(None);
         }
         let saved = effective_machines(&read_settings_json(&places.settings_toml())?);
@@ -82,8 +109,10 @@ impl Spec {
     /// What it may move to where its machine cannot hold it: each of the machine's fallback
     /// list, whose own lists are not walked on, in the workdir that one was saved with where it
     /// has one. A name of `local` is the driver's default here where nothing is saved as that.
+    /// None where the list names this machine, which nothing falls back to: such a machine is not
+    /// opened either.
     pub fn fallbacks(&self, places: &Places) -> Result<Vec<Self>, Failure> {
-        let saved = self.saved(places)?.unwrap_or_default();
+        let saved = self.saved(places)?.filter(is_sound).unwrap_or_default();
         let named = saved["fallback"].as_array().into_iter().flatten();
         let mut onward = Vec::new();
         for one in named.filter_map(Value::as_str) {
@@ -135,7 +164,7 @@ impl Spec {
             );
             let named = words::repr(provider);
             match saved {
-                Some(saved) if saved.is_object() => drivers::config(provider, &saved),
+                Some(saved) if is_sound(&saved) => drivers::config(provider, &saved),
                 Some(_) => {
                     return Err(unavailable(format!(
                         "the {driver} runtime {named} cannot be read; fix or remove it: {kept}"
@@ -166,4 +195,60 @@ impl Spec {
             address,
         })
     }
+}
+
+/// Whether what is saved of a machine can be read: a table, whose fallback list does not name the
+/// machine this runs on.
+fn is_sound(saved: &Value) -> bool {
+    let mut onward = saved["fallback"].as_array().into_iter().flatten();
+    let is_here = |one: &Value| {
+        let driver = one.as_str().and_then(|one| one.split_once(':'));
+        driver.is_some_and(|one| one.0 == LOCAL)
+    };
+    saved.is_object() && !onward.any(is_here)
+}
+
+/// Refuses a machine its driver does not take, saying how to write it. `rest` is its workdir as
+/// it was written, or a word standing for one.
+fn takes(places: &Places, read: &EnvSpec, rest: &str) -> Result<(), String> {
+    let driver = &read.driver;
+    if driver == LOCAL {
+        return match (&read.machine, &read.address) {
+            (None, None) => Ok(()),
+            _ => Err(format!("local takes no provider; write local{rest}")),
+        };
+    }
+    // One there is no driver for is refused as it is opened.
+    let Some(plugin) = find_plugin(places, Kind::Env, driver) else {
+        return Ok(());
+    };
+    let takes = &plugin.manifest.driver;
+    let pattern = takes["address"].as_str();
+    let pattern = pattern.and_then(|one| Regex::new(&format!("^(?:{one})$")).ok());
+    if let Some(address) = read.address.as_deref().map(str::trim) {
+        return match pattern {
+            None => Err(format!(
+                "{driver} takes no machine nobody saved; {driver}@<name> names a {driver} \
+                 runtime saved on the runtimes page of /settings"
+            )),
+            Some(one) if !one.is_match(address) => {
+                let address = words::repr(address);
+                Err(format!(
+                    "{address} is not an address {driver} takes in brackets"
+                ))
+            }
+            Some(_) => Ok(()),
+        };
+    }
+    if read.machine.is_none() && takes["here-default"] != true {
+        let unsaved = match pattern {
+            Some(_) => format!(", or {driver}@[<address>]{rest} for one not saved"),
+            None => String::new(),
+        };
+        return Err(format!(
+            "{driver} has nothing on this machine; name a runtime saved for it: write \
+             {driver}@<name>{rest}{unsaved}"
+        ));
+    }
+    Ok(())
 }

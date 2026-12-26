@@ -11,3 +11,4 @@ mod far;
 mod given_up;
 mod home;
 mod local;
+mod spelled;
