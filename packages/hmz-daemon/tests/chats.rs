@@ -1074,6 +1074,10 @@ fn req_daemon_016_a_title_is_generated_beside_the_chat() {
 fn req_daemon_001_a_harness_that_is_not_here_has_no_sessions_to_go_on_with() {
     let home = Home::new();
     home.told("cli");
+    // Asked anew of what it is, as a driver that was changed is.
+    let driver = home.env.data.join("hmz/harnessdrivers/talker/hmz.toml");
+    let said = std::fs::read_to_string(&driver).unwrap();
+    std::fs::write(&driver, said + "\n").unwrap();
     let of = home.env.tmp.path();
     let logs = of.join(".talker/logs");
     std::fs::create_dir_all(&logs).unwrap();
