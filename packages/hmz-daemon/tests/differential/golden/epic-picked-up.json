@@ -447,18 +447,7 @@
      "type": "board"
     },
     "calls": {
-     "calls": [
-      {
-       "depth": 1,
-       "done": null,
-       "id": 1,
-       "name": "carries",
-       "parent": null,
-       "ref": "works:carries",
-       "since": "<float>",
-       "total": null
-      }
-     ],
+     "calls": [],
      "type": "calls"
     },
     "claims": {
@@ -476,7 +465,42 @@
      "type": "clients"
     },
     "envs": {
-     "envs": [],
+     "envs": [
+      {
+       "available": false,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace",
+       "declared": [
+        "files",
+        "shell",
+        "scratch",
+        "temp_clone"
+       ],
+       "driver": "local",
+       "facts": {
+        "cpu": 16,
+        "gpu_count": 0,
+        "gpu_memory": 0,
+        "memory": "<int>"
+       },
+       "id": "2:local@<root>/project",
+       "open": false,
+       "parent": null,
+       "provider": "",
+       "role": "workspace",
+       "run": 2,
+       "workdir": "<root>/project"
+      }
+     ],
      "type": "envs"
     },
     "live": {
@@ -506,7 +530,7 @@
      "chat": "",
      "client": "c1",
      "envs": {},
-     "epic": "",
+     "epic": "<stamp 2>",
      "flow": "./works:carries",
      "kind": "flow",
      "names": {
@@ -523,7 +547,7 @@
      ],
      "run": 2,
      "slot": "",
-     "state": "running",
+     "state": "idle",
      "stopping": null,
      "task": "two",
      "type": "run"

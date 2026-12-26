@@ -134,10 +134,27 @@ def saves(on: Side) -> None:
         time.sleep(0.02)
 
 
+def holds(client: Session, run: int) -> None:
+    """Waits until it is told what a run holds, with what its flow was handed of it.
+
+    A host looks at that twice a second. Of a run over before it did, nothing is ever told.
+    """
+    client.until(
+        lambda told: (
+            told["type"] == "envs"
+            and any(one["run"] == run and one["declared"] for one in told["envs"])
+        )
+    )
+
+
 def rests(client: Session, sub: str) -> None:
-    """Waits until what a host looks at twice a second has been looked at."""
+    """Waits until what a host looks at twice a second has been looked at, and is told of it.
+
+    What stands before that is what the host happened to have looked at as the run ended.
+    """
     time.sleep(1.2)
     client.call("epic.status", sub=sub)
+    client.catches_up()
 
 
 @case()
@@ -219,7 +236,7 @@ def ends(on: Side) -> None:
         client.call(f"epic.{does}", sub=sub)
         client.until(ended)
         client.call("epic.stop", sub=sub)
-    waits = {**good, "budget": {"duration": 0.5}}
+    waits = {**good, "budget": {"duration": 1.5}}
     client.call("epic.start", sub=sub, task="hi", params={"how": "waits"}, **waits)
     client.until(ended)
     rests(client, sub)
@@ -238,10 +255,12 @@ def remembered(on: Side) -> None:
     sub = attached(client, where)
     good: dict[str, Any] = {
         "flow": "@local/works:works", "agents": {"worker": AGENT}, "budget": {"duration": 60},
-        "params": {"how": "returns"}, "remember": True,
+        "params": {"how": "waits"}, "remember": True,
     }  # fmt: skip
     client.call("epic.start", sub=sub, task="hi", **{**good, "budget": {}})
-    client.call("epic.start", sub=sub, task="hi", **good)
+    started = client.call("epic.start", sub=sub, task="hi", **good)
+    holds(client, started["run"])
+    client.call("epic.stop", sub=sub)
     client.until(lambda one: one["type"] == "ended")
     rests(client, sub)
 
@@ -262,8 +281,9 @@ def picked_up(on: Side) -> None:
     client.call("epic.start", sub=sub, task="two", resume=True, **good)
     client.call("epic.stop", sub=sub)
     client.until(lambda one: one["type"] == "ended")
+    started = client.call("epic.start", sub=sub, task="two", resume=True, **good)
+    holds(client, started["run"])
     (on.project / "go").touch()
-    client.call("epic.start", sub=sub, task="two", resume=True, **good)
     first = client.until(lambda one: one["type"] == "ended")
     rests(client, sub)
     client.call("runs.list", workspace=where)
