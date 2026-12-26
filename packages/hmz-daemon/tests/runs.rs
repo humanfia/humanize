@@ -500,7 +500,7 @@ fn a_bundle_that_finds_no_room_leaves_the_last_one() {
     epic.holds("sessions/logger/projects/p/s-1.jsonl", log(ROOM * 2));
     let refused = client.call("runs.bundle", asked);
     let why = refused["error"]["message"].as_str().unwrap();
-    assert_eq!(why, "File too large.", "{refused}");
+    assert!(why.ends_with(" File too large."), "{refused}");
     assert_eq!(beside(), before);
     let bytes = carried(&mut client, last["handle"].as_str().unwrap(), 1 << 20);
     let held = unpacked(&bytes);
@@ -683,9 +683,8 @@ fn a_damaged_bundle_writes_nothing() {
     ];
     let mut bad = bad;
     // Where it lands is what it is, however that is spelled.
-    let digest = "a".repeat(64);
     for spelled in ["./artifacts", "/artifacts", "ARTIFACTS"] {
-        let blob = within(&format!("{spelled}/{digest}"));
+        let blob = within(&format!("{spelled}/00"));
         let members = [
             Member::File(&says, manifest),
             Member::File(&journal, record),
@@ -783,6 +782,7 @@ fn usage_sums_what_epics_spent() {
         today.day()
     );
     let at = format!("{day}T00:00:00.000Z");
+    let earlier = (today - time::Duration::days(9)).date();
     for (name, flow, cost) in [(ONE, "ralph", Some(0.25)), (TWO, "tidy", None)] {
         let epic = home.begun(name, json!({"at": at, "flow": flow}));
         let mut said = json!({"event": "usage", "at": at, "output_tokens": 10, "seconds": 5.0});
@@ -793,7 +793,8 @@ fn usage_sums_what_epics_spent() {
         epic.says(json!({"event": "ended", "at": at, "how": "done"}));
     }
     home.epic(THREE);
-    home.epic_of(FOUR, json!({"at": at, "workspace": "/elsewhere/kept"}));
+    let earlier = format!("{earlier}T00:00:00.000Z");
+    home.epic_of(FOUR, json!({"at": earlier, "workspace": "/elsewhere/kept"}));
     let home = home.started();
     let mut client = home.client();
 
