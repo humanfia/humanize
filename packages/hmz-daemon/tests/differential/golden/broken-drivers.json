@@ -1,0 +1,325 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "code": 404,
+    "message": "There is no env driver one."
+   }
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 2>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 2>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/envdrivers/one/version": "1"
+   }
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "uv could not install what one depends on: error: no version of some>=2"
+   }
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 2>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 3>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": "<root>/cache/hmz/envdrivers/one/<hex 4>/site"
+   }
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 3>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": "<root>/cache/hmz/envdrivers/one/<hex 4>/site"
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "cache/hmz/envdrivers/one/<hex 4>/site/whole.py": "some>=2\n"
+   }
+  },
+  {
+   "case": "envdrivers.remove",
+   "found": {
+    "removed": true
+   }
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "code": 404,
+    "message": "There is no env driver one."
+   }
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "code": 404,
+    "message": "There is no harness driver one."
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 5>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 5>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "data/hmz/harnessdrivers/one/version": "1"
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "code": 400,
+    "message": "uv could not install what one depends on: error: no version of some>=2"
+   }
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 5>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": ""
+   }
+  },
+  {
+   "case": "harnessdrivers.install",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 6>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": "<root>/cache/hmz/harnessdrivers/one/<hex 4>/site"
+   }
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 6>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": "<root>/cache/hmz/harnessdrivers/one/<hex 4>/site"
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "cache/hmz/envdrivers/one/<hex 4>/site/whole.py": "some>=2\n",
+    "cache/hmz/harnessdrivers/one/<hex 4>/site/whole.py": "some>=2\n"
+   }
+  },
+  {
+   "case": "harnessdrivers.remove",
+   "found": {
+    "removed": true
+   }
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "code": 404,
+    "message": "There is no harness driver one."
+   }
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

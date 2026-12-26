@@ -1,0 +1,151 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "other"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "other"
+  },
+  {
+   "method": "envdrivers.install",
+   "params": {
+    "source": "git+file://<root>/srv/env"
+   },
+   "result": "installed one current",
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.install",
+   "params": {
+    "source": "git+file://<root>/srv/env"
+   },
+   "result": "installed one current",
+   "session": "other"
+  },
+  {
+   "case": "envdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 2>",
+     "path": "",
+     "url": "git+file://<root>/srv/env",
+     "version": "current"
+    },
+    "site": "<root>/cache/hmz/envdrivers/one/<hex 3>/site"
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "cache/hmz/envdrivers/one/<hex 3>/site/whole.py": "some\n"
+   }
+  },
+  {
+   "method": "harnessdrivers.install",
+   "params": {
+    "source": "git+file://<root>/srv/harness"
+   },
+   "result": "installed one",
+   "session": "test"
+  },
+  {
+   "method": "harnessdrivers.install",
+   "params": {
+    "source": "git+file://<root>/srv/harness"
+   },
+   "result": "installed one",
+   "session": "other"
+  },
+  {
+   "case": "harnessdrivers.get",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "<hex 4>",
+     "path": "",
+     "url": "git+file://<root>/srv/harness",
+     "version": "current"
+    },
+    "loads": false,
+    "site": "<root>/cache/hmz/harnessdrivers/one/<hex 3>/site"
+   }
+  },
+  {
+   "case": "held",
+   "found": {
+    "cache/hmz/envdrivers/one/<hex 3>/site/whole.py": "some\n",
+    "cache/hmz/harnessdrivers/one/<hex 3>/site/whole.py": "some\n"
+   }
+  },
+  {
+   "case": "left beside",
+   "found": []
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/envdrivers/one/.installed.json": {
+   "mode": "0o644",
+   "text": "{\n  \"id\": \"one\",\n  \"verse\": \"\",\n  \"version\": \"current\",\n  \"commit\": \"<hex 2>\",\n  \"url\": \"git+file://<root>/srv/env\",\n  \"path\": \"\"\n}"
+  },
+  "data/hmz/envdrivers/one/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"env-driver\"\nid = \"one\"\nname = \"The one\"\ndescription = \"About one\"\ndependencies = [\"some\"]\n[driver]\nobject = \"one_driver:Driver\"\n"
+  },
+  "data/hmz/envdrivers/one/one_driver.py": {
+   "mode": "0o644",
+   "text": "raise RuntimeError('not to be run')\n"
+  },
+  "data/hmz/harnessdrivers/one/.installed.json": {
+   "mode": "0o644",
+   "text": "{\n  \"id\": \"one\",\n  \"verse\": \"\",\n  \"version\": \"current\",\n  \"commit\": \"<hex 4>\",\n  \"url\": \"git+file://<root>/srv/harness\",\n  \"path\": \"\"\n}"
+  },
+  "data/hmz/harnessdrivers/one/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"harness-driver\"\nid = \"one\"\nname = \"The one\"\ndescription = \"About one\"\ndependencies = [\"some\"]\n[driver]\nobject = \"one_driver:Driver\"\n"
+  },
+  "data/hmz/harnessdrivers/one/one_driver.py": {
+   "mode": "0o644",
+   "text": "raise RuntimeError('not to be run')\n"
+  }
+ },
+ "told": []
+}
