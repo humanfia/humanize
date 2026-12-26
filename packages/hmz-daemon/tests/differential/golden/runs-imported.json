@@ -69,10 +69,10 @@
     "backed": {},
     "backup": [],
     "barred": "",
-    "began": "<time 1>",
+    "began": "<time>",
     "budget": null,
     "calls": [],
-    "ended": "<time 2>",
+    "ended": "<time>",
     "envs": [
      "box=local/x"
     ],
@@ -166,10 +166,10 @@
     "backed": {},
     "backup": [],
     "barred": "",
-    "began": "<time 1>",
+    "began": "<time>",
     "budget": null,
     "calls": [],
-    "ended": "<time 2>",
+    "ended": "<time>",
     "envs": [
      "box=local/x"
     ],
@@ -244,10 +244,10 @@
     "backed": {},
     "backup": [],
     "barred": "",
-    "began": "<time 1>",
+    "began": "<time>",
     "budget": null,
     "calls": [],
-    "ended": "<time 2>",
+    "ended": "<time>",
     "envs": [
      "box=local/x"
     ],
@@ -316,7 +316,7 @@
   },
   "data/hmz/chats/<root>-project/<stamp 4>/chat.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"kind\": \"chat\", \"flow\": \"\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time 2>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time 3>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"chat\", \"flow\": \"\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
   },
   "data/hmz/chats/<root>-project/<stamp 4>/manifest.json": {
    "mode": "0o644",
@@ -332,7 +332,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time 2>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time 4>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/manifest.json": {
    "mode": "0o644",
@@ -340,7 +340,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"picked_up\": \"<stamp 1>\"}\n{\"event\": \"ended\", \"at\": \"<time 2>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time 5>\", \"from\": \"two.hmzepic\", \"head\": \"abc\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"picked_up\": \"<stamp 1>\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"two.hmzepic\", \"head\": \"abc\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 2>/manifest.json": {
    "mode": "0o644",
@@ -352,7 +352,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 3>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time 1>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"opened\", \"agent\": \"a\", \"backend\": \"claude\", \"session\": \"s\", \"name\": \"a-s\", \"provider\": \"\", \"where\": \"sessions/claude\"}\n{\"event\": \"ended\", \"at\": \"<time 2>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time 6>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"opened\", \"agent\": \"a\", \"backend\": \"claude\", \"session\": \"s\", \"name\": \"a-s\", \"provider\": \"\", \"where\": \"sessions/claude\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 3>/manifest.json": {
    "mode": "0o644",

@@ -27,6 +27,11 @@ const RECORD_MOST: u64 = 512 << 20;
 /// The most of an archive that is read before a member's own bytes: its header, a name too long
 /// for that, and whatever else is said of it.
 const SAID_MOST: u64 = 1 << 20;
+/// The longest name in an archive, which is what a path here may be, and the most of all of them
+/// that is held at once, each with what is kept beside it.
+const NAME_MOST: usize = libc::PATH_MAX as usize;
+const NAMES_MOST: usize = 16 << 20;
+const BESIDE_NAME: usize = 64;
 
 /// Reads one bundle in as an epic of the workspace it says it ran in: where it is now.
 pub fn imported(places_: &Places, archive: &Path) -> Result<PathBuf, Refused> {
@@ -168,13 +173,19 @@ fn each<E>(
         left: left.clone(),
     });
     let mut entries = reading.entries().map_err(&bad)?;
+    let mut names = 0;
     loop {
-        // Held in memory by what reads it.
+        // Held in memory by what reads it, until a member is told from what is said of one.
         left.set(SAID_MOST);
         let Some(entry) = entries.next() else { break };
-        left.set(u64::MAX);
         let mut entry = entry.map_err(&bad)?;
         let (named, kind) = member(&mut entry).map_err(&bad)?;
+        left.set(u64::MAX);
+        names += named.len() + BESIDE_NAME;
+        if names > NAMES_MOST {
+            let why = "it holds more files than an epic has";
+            return Err(bad(io::Error::other(why)));
+        }
         visit(&mut entry, named, kind)?;
         io::copy(&mut entry, &mut io::sink()).map_err(&bad)?;
     }
@@ -211,10 +222,26 @@ fn lands(name: &str) -> String {
     first.into_iter().chain(parts).collect::<Vec<_>>().join("/")
 }
 
+/// What a member is called, and what it is, none of it read.
 fn member(entry: &mut Entry<'_>) -> io::Result<(String, Member)> {
-    let named = String::from_utf8(entry.path_bytes().into_owned())
+    let named = entry.path_bytes();
+    if named.len() > NAME_MOST {
+        return Err(io::Error::other("a name in it is longer than any path"));
+    }
+    let named = String::from_utf8(named.into_owned())
         .map_err(|_| io::Error::other("a name in it is no text"))?;
     let kind = entry.header().entry_type();
+    // Before it is asked what is said of it: of one of these, that is all it holds.
+    if matches!(
+        kind,
+        EntryType::XGlobalHeader
+            | EntryType::XHeader
+            | EntryType::GNULongName
+            | EntryType::GNULongLink
+    ) {
+        let why = format!("{named} is no member, but says something of others");
+        return Err(io::Error::other(why));
+    }
     let mut holes = kind == EntryType::GNUSparse;
     for one in entry.pax_extensions()?.into_iter().flatten() {
         holes |= one?.key_bytes().starts_with(b"GNU.sparse.");
