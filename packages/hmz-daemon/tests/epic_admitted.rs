@@ -182,7 +182,9 @@ impl Home {
         let root = self.env.tmp.path();
         let all = walkdir::WalkDir::new(root).into_iter().flatten();
         let all = all.filter_map(|one| {
-            let at = one.path().strip_prefix(root).ok()?.to_str()?.to_owned();
+            let at = one.path().strip_prefix(root).ok()?.to_str()?;
+            // First, since it holds what the home is called by chance.
+            let at = at.replace(&self.workspace_key(), "<workspace>");
             let ours = ["held", "pids", "__pycache__", "heard.jsonl", "workers"];
             let named = |part: &str| {
                 let is_epic = part.len() > 20 && part.contains("Z-") && part.contains('T');
@@ -201,7 +203,6 @@ impl Home {
                 Some(one) => format!("runtime/hmz/hosts/<host>{}", &one[one.find('.').unwrap()..]),
                 None => at,
             };
-            let at = at.replace(&self.workspace_key(), "<workspace>");
             (!ours.iter().any(|one| at.contains(one))).then_some(at)
         });
         all.collect()
