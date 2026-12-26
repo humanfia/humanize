@@ -167,6 +167,18 @@ impl Session {
         if let Err(why) = validate_params(spec, &call.params) {
             return Some(why);
         }
+        if !call.exact {
+            // There is no telling it from the float nearest to it.
+            let (least, most) = (i64::MIN, u64::MAX);
+            let why = format!(
+                "{} takes no whole number past {least} or {most}.",
+                call.method
+            );
+            return Some(match spec.refuses {
+                true => RpcError::bad_request(why),
+                false => RpcError::invalid_params(why),
+            });
+        }
         let idem = call.params.get("idem").and_then(Value::as_str);
         if idem.is_some_and(|key| !(1..=IDEM_MOST).contains(&key.chars().count())) {
             return Some(RpcError::invalid_params(format!(
@@ -248,7 +260,6 @@ impl Session {
             session: self.clone(),
             method: call.method.clone(),
             params: Value::Object(call.params.clone()),
-            exact: call.exact,
             cancelled: call.cancelled.clone(),
             answered: answered.clone(),
         };

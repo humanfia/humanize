@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 use tokio::runtime::Handle;
 
 use super::bench::{Bench, STANDS, Wire, spec};
+use crate::flow::mixins::declared;
 use crate::flow::{Declaring, Workers};
 use crate::seam::flow::Declares;
 use crate::seam::reach::SystemClock;
@@ -285,4 +286,21 @@ async fn a_start_is_told_what_its_check_was_told_where_nothing_has_changed() {
             .is_none(),
         "in another workspace"
     );
+}
+
+/// Whoever may have a directory made of one may have one made in it.
+#[test]
+fn each_mixin_that_makes_a_directory_brings_those_in_it() {
+    for one in [
+        "ScratchDirEnvMixin",
+        "TemporaryClonedDirEnvMixin",
+        "GitWorktreeEnvMixin",
+    ] {
+        let all = declared(&[one.to_owned()]);
+        assert!(
+            all.contains("SubdirEnvMixin") && all.contains(one),
+            "{all:?}"
+        );
+    }
+    assert!(!declared(&["ShellEnvMixin".to_owned()]).contains("SubdirEnvMixin"));
 }

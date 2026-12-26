@@ -7,12 +7,13 @@ use hmz_wire::harness::{Model, Usage};
 
 use super::*;
 use crate::accounts::store::{Saved, Variables};
+use crate::catalogue::PriceList;
 use crate::catalogue::models::keep;
 use crate::nous::reading::Reader;
 use crate::nous::routes::starts;
 use crate::seam::Failure;
 use crate::seam::money::Counting;
-use crate::seam::reach::{self, Offered, Prices, Quote};
+use crate::seam::reach::{self, Offered, Prices, Quote, SystemClock};
 
 /// A home with three drivers, each with another name: mostly `one`, which is `uno` too, `two` and
 /// `three`.
@@ -156,6 +157,38 @@ async fn a_reading_prices_what_it_balances_by_cost() {
         taken(&reading, "v", None),
         ["one/m", "two/half", "two/n:high"]
     );
+}
+
+/// The list this machine keeps prices the cheapest too, for an agent no epic drives: as it stands
+/// when a turn begins.
+#[tokio::test]
+async fn the_kept_price_list_balances_by_cost() {
+    let home = Home::new("");
+    let places = Places::under(home.root.path());
+    let source = home.root.path().join("source.json");
+    let list = |one: u32, two: u32| {
+        let model = |id: &str, price: u32| {
+            let items = ["input_tokens", "output_tokens"]
+                .map(|kind| json!({"category": kind, "price": price}));
+            json!({"id": id, "name": id, "provider": "anthropic", "pricingItems": items})
+        };
+        json!({
+            "currency": "USD", "unit": "per 1M tokens",
+            "versions": [{"date": "2026-09-01", "models": [model("m", one), model("n", two)]}],
+        })
+        .to_string()
+    };
+    let at = toml::Value::from(source.to_str().unwrap());
+    let settings = format!("prices = {at}\n{CHEAPEST}");
+    std::fs::write(places.settings_toml(), settings).unwrap();
+    std::fs::create_dir_all(&places.machine).unwrap();
+    let kept = PriceList::new(places, Arc::new(SystemClock));
+    // Nothing is kept yet: nothing is known to be cheaper.
+    let reading = home.reads();
+    assert_eq!(taken(&reading, "v", Some(kept.clone()))[0], "one/m");
+    std::fs::write(&source, list(9, 1)).unwrap();
+    assert!(kept.fetched().await);
+    assert_eq!(taken(&reading, "v", Some(kept))[0], "two/n:high");
 }
 
 /// Only the drivers of what a root comes to are asked, whatever name it calls one by, and none for
@@ -346,4 +379,85 @@ fn a_word_names_the_nous_written_under_it() {
         let why = format!("'{word}' is no nous written down");
         assert_eq!(starts(places, word), Err(why));
     }
+}
+
+/// Every route but the last that would take a turn, whatever each is kept for: each member of a
+/// balance node once, no try made again, and only the edges of a harness that is missing.
+#[test]
+fn a_nous_is_looked_through_for_a_route_that_would_do() {
+    let home = Home::new(
+        r#"
+        [nous.v]
+        then = ["one/last"]
+        [nous.v.graph]
+        start = "a"
+        [nous.v.graph.nodes.a]
+        use = "w"
+        on = { refused = "lost", missing = "b" }
+        [nous.v.graph.nodes.lost]
+        use = "one/lost"
+        [nous.v.graph.nodes.b]
+        balance = "cost"
+        among = { "one/m" = 1, "two/n:high" = 1 }
+        spread = 1
+        next = "c"
+        [nous.v.graph.nodes.c]
+        use = "back"
+        next = "d"
+        [nous.v.graph.nodes.d]
+        use = "one/z"
+        on = { throttled = "lost" }
+        [nous.back]
+        graph = ["gone", "one/x"]
+        [nous.w]
+        graph = ["one/w", "two/w"]
+        tries = 3
+        then = ["three/t"]
+        [nous."one/m"]
+        then = ["two/m", "one/w"]
+        "#,
+    );
+    let reading = home.reads();
+    let reading: &dyn reach::Nous = &reading;
+    let found = |root: &str| {
+        let found = reading.candidates(root).unwrap().into_iter();
+        found.map(|one| one.nous).collect::<Vec<_>>()
+    };
+    let whole = [
+        "one/w",
+        "two/w",
+        "three/t",
+        "one/m",
+        "two/m",
+        "two/n:high",
+        "one/x",
+        "one/z",
+        "one/last",
+    ];
+    assert_eq!(found("v"), whole);
+    // Any effort of a route goes on as what is written of it without one does.
+    assert_eq!(found("uno/m:high"), ["one/m:high", "two/m", "one/w"]);
+    assert!(found("nobody").is_empty());
+    assert!(!home.was_asked("one") && !home.was_asked("two"));
+    let last = reading.candidates("v").unwrap().remove(5);
+    assert_eq!(
+        [&*last.harness, &last.model, &last.effort],
+        ["two", "n", "high"]
+    );
+}
+
+/// Nous that name each other twice over are looked through once each.
+#[test]
+fn a_nous_named_by_many_is_looked_through_once() {
+    let mut book = String::from("[nous.v0]\ngraph = \"one/m\"\n");
+    for at in 1..30 {
+        let below = at - 1;
+        book += &format!("[nous.v{at}]\ngraph = [\"v{below}\", \"two/n{at}\", \"v{below}\"]\n");
+    }
+    let reading = Home::new(&book).reads();
+    let found = reach::Nous::candidates(&reading, "v29").unwrap();
+    assert_eq!(
+        (found.len(), &*found[0].nous, &*found[29].nous),
+        (30, "one/m", "two/n29")
+    );
 }

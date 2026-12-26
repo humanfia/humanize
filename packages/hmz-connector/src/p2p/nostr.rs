@@ -13,22 +13,22 @@ use sha2::{Digest, Sha256};
 use tokio::task::JoinSet;
 use tokio_tungstenite::tungstenite::Message;
 
+use crate::p2p::dialing::{dialed, dialed_at_last};
 use crate::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
 
 pub const RELAYS: &[&str] = &[
     "wss://relay.damus.io",
     "wss://nos.lol",
     "wss://relay.primal.net",
-    "wss://relay.nostr.band",
     "wss://nostr.mom",
     "wss://relay.snort.social",
-    "wss://nostr.bitcoiner.social",
-    "wss://purplepag.es",
     "wss://offchain.pub",
+    "wss://relay.nostr.net",
+    "wss://relay.nos.social",
+    "wss://relay.coinos.io",
 ];
 
 pub const KIND: u64 = 29333;
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct Nostr {
     relays: Vec<String>,
@@ -115,12 +115,7 @@ async fn serve_relay(url: String, room: [u8; 20], answer: AnswerFn, seed: SeedFn
     let pubkey = hex::encode(key.verifying_key().to_bytes());
     let tag = hex::encode(room);
     loop {
-        let Ok(Ok((ws, _))) =
-            tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(&url)).await
-        else {
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            continue;
-        };
+        let ws = dialed_at_last(&url).await;
         let (mut tx, mut rx) = ws.split();
         let sub_id = hex::encode(rand::random::<[u8; 8]>());
         let req = json!(["REQ", sub_id, {"kinds": [KIND], "#t": [tag]}]);
@@ -179,9 +174,7 @@ async fn ask_relay(
     let key = signing_key(&seed);
     let pubkey = hex::encode(key.verifying_key().to_bytes());
     let tag = hex::encode(room);
-    let (ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(&url))
-        .await
-        .map_err(|_| anyhow::anyhow!("{url}: timed out connecting"))??;
+    let ws = dialed(&url).await?;
     let (mut tx, mut rx) = ws.split();
     let offer_event = build_event(&key, json!([["t", tag]]), &BASE64.encode(&offer));
     let offer_event_id = offer_event["id"].as_str().unwrap_or_default().to_owned();
@@ -253,7 +246,7 @@ impl Medium for Nostr {
                     set.abort_all();
                     return Ok(blob);
                 }
-                Ok(Err(e)) => errors.push(e.to_string()),
+                Ok(Err(e)) => errors.push(format!("{e:#}")),
                 Err(e) => errors.push(e.to_string()),
             }
         }

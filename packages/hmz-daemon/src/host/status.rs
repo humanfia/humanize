@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use hmz_wire::flow::Num;
 use serde_json::{Map, Value, json};
 use tokio::time::Instant;
 
@@ -18,7 +19,7 @@ const SPENDING: Duration = Duration::from_secs(1);
 fn call(one: &LiveCall, parent: Option<usize>, now: Option<f64>) -> Value {
     let mut said = members(json!({
         "ref": one.canonical, "name": one.name, "depth": one.depth, "id": one.id,
-        "parent": parent, "done": one.done, "total": one.total,
+        "parent": parent, "done": one.done.map(Num), "total": one.total.map(Num),
     }));
     match now {
         None => said.insert("since".into(), json!(one.since)),

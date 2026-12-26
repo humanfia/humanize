@@ -134,6 +134,14 @@ impl Env {
         Ok(())
     }
 
+    /// The workdir, absolute as the machine says it, and what is in it.
+    pub async fn listed(&self) -> Result<(String, Vec<Entry>), Failure> {
+        let machine = self.ready().await?;
+        let whole = machine.absolute(&self.workdir).await?;
+        let found = machine.list(&whole).await?;
+        Ok((whole, found))
+    }
+
     /// Marks the workdir gone where that is why something failed.
     fn unseen(&self, why: Failure) -> Failure {
         if why.kind == kind::UNAVAILABLE {
