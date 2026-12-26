@@ -155,12 +155,21 @@ def test_an_agent_is_checked_with_no_session_and_no_prompt(work: Path) -> None:
         listed = [{"name": "vague", "efforts": ["high"]}]
         somebody = checking(agent=agent(harness="somebody"))
         assert owner.refused("agent.check", **somebody).kind == "InvalidParams"
-        for wrong in (
-            {"effort": "ludicrous"},
-            {"model": "vague", "offered": listed, "effort": "low"},
+        at_work = {"cli": "scripted", "name": "work"}
+        for wrong, spelled in (
+            ({"effort": "ludicrous"}, "scripted/counted-one:ludicrous"),
+            (
+                {"effort": "ludicrous", "account": at_work},
+                "scripted@work/counted-one:ludicrous",
+            ),
+            (
+                {"model": "vague", "offered": listed, "effort": "low"},
+                "scripted/vague:low",
+            ),
         ):
             why = owner.refused("agent.check", **checking(agent=agent(**wrong)))
             assert why.kind == "HarnessUnrecoverable"
+            assert why.message.startswith(f"worker={spelled}: ")
         assert not owner.of("turn.event")
 
 

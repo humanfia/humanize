@@ -12,7 +12,11 @@ from __future__ import annotations
 from hmz.drivers._internal.model.accounts import Asked, Way
 from hmz.harnessdrivers import Bundled, Launcher, Profile
 
-__all__ = ["KEYS", "PROFILE", "VARIANTS", "opencoded"]
+__all__ = ["DATABASE", "KEYS", "PROFILE", "VARIANTS", "opencoded"]
+
+#: What the database is called under opencode's share directory: the one name every turn is
+#: told to keep its session in (`OpencodeSession.database`), whatever channel the build is of.
+DATABASE = "opencode.db"
 
 #: What opencode and mimocode call a reasoning effort: a variant of the model, given as
 #: `--variant`, and model-specific -- each model's own are in its catalogue entry, from

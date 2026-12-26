@@ -1,7 +1,7 @@
 # Humanize's own harness driver for litellm: `-a <role>=litellm/<provider>/<model>` calls a
 # model directly through the litellm SDK, in the process driving the run -- no CLI, no shell,
 # no filesystem. What it depends on is Humanize's own `[litellm]` extra (`LITELLM_SDK` in
-# `litellm_agent.py`), installed with Humanize rather than beside the driver: so it lists no
+# `litellm_models.py`), installed with Humanize rather than beside the driver: so it lists no
 # `dependencies`, which would be installed into a cache of their own.
 format = "0"
 type = "harness-driver"
