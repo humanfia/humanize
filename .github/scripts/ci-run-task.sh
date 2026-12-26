@@ -4,12 +4,10 @@
 # Usage:
 #   .github/scripts/ci-run-task.sh sync
 #   .github/scripts/ci-run-task.sh run <task>
-#   .github/scripts/ci-run-task.sh build <task>
 #   .github/scripts/ci-run-task.sh report --runtime <id> --os <os> --out <json> <task>...
 #
 # In `sync` mode, makes `.venv` as `uv.lock` pins it, with every module in it compiled.
 # In `run` mode, executes one atomic task and exits with its exit code.
-# In `build` mode, does what of a task needs no static musl debug binary, for `run` to find done.
 # In `report` mode, executes every task in order WITHOUT stopping on failure (`set +e`),
 # emits a structured JSON report at `--out`, and exits non-zero only after every task finishes
 # if at least one task failed.
@@ -260,34 +258,36 @@ LONGEST=(hmz-daemon/lib hmz-daemon/epic_backups hmz-daemon/envs hmz-daemon/epic_
 # Those that need the machine for themselves.
 ALONE=()
 
-# All of the task that needs no other program of the workspace.
-build_pkg_daemon() {
+task_daemon_lint() {
   cargo fmt --check -p hmz-wire -p hmz-daemon
   cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
-  cargo test --locked --no-run -p hmz-wire -p hmz-daemon
 }
 
-# Every test but the golden records, which are half of the work: `hmz-daemon/golden` is for them.
+# Every test but those that are scripts of `tests/differential`, which `hmz-daemon/differential` runs.
 task_pkg_daemon() {
   trap restore_musl_debug_bins RETURN
-  build_pkg_daemon
   # Its tests run the `coganchor` beside the daemon, whichever build of it is there.
   [[ -x target/debug/coganchor ]] || cargo build --locked -p coganchor
   ensure_linux_userns_open
   # They mostly wait for processes, so several executables run beside each other.
   leaving_nothing python3 .github/scripts/side_by_side.py --jobs "$SIDE_BY_SIDE" \
-    "${LONGEST[@]/#/--first=}" "${ALONE[@]/#/--alone=}" --without hmz-daemon/golden \
-    hmz-wire hmz-daemon
+    "${LONGEST[@]/#/--first=}" "${ALONE[@]/#/--alone=}" \
+    --without hmz-daemon/golden --without hmz-daemon/chance hmz-wire hmz-daemon
 }
 
-# What `cargo test --test golden` does, of the daemon that is there: nothing is compiled.
-task_daemon_golden() {
+# What `cargo test --test golden --test chance` does, of the daemon that is there: nothing is compiled.
+task_daemon_differential() {
+  local scripts=packages/hmz-daemon/tests/differential status=0
+  export PYTHONDONTWRITEBYTECODE=1 HMZ_DAEMON="$PWD/target/debug/hmz-daemon"
   [[ -x target/debug/coganchor && -x target/debug/hmz-daemon ]]
   # The records were made where bubblewrap works: without it a permission that Landlock alone cannot
   # hold is refused, as Python's daemon refuses it too.
   ensure_linux_userns_open
-  leaving_nothing env PYTHONDONTWRITEBYTECODE=1 HMZ_DAEMON="$PWD/target/debug/hmz-daemon" \
-    python3 packages/hmz-daemon/tests/differential --left golden --jobs 4
+  leaving_nothing python3 "$scripts" --left golden --jobs 4 || status=1
+  leaving_nothing .venv/bin/python3 "$scripts/chance" || status=1
+  if ((status != 0)); then
+    return 1
+  fi
   # Some want the machine changed for them, which is done to none but a runner.
   if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
     searches_without_rg
@@ -495,7 +495,8 @@ dispatch_task() {
     hmz-coganchor) task_pkg_coganchor ;;
     hmz-coganchor-py) task_pkg_coganchor_py ;;
     hmz-daemon) task_pkg_daemon ;;
-    hmz-daemon/golden) task_daemon_golden ;;
+    hmz-daemon/lint) task_daemon_lint ;;
+    hmz-daemon/differential) task_daemon_differential ;;
     hmz-drivers) task_pkg_drivers ;;
     integration/*) task_topic "${task#integration/}" ;;
     runtime/linux-landlock) task_runtime_linux_landlock ;;
@@ -641,18 +642,11 @@ main() {
       fi
       dispatch_task "$1"
       ;;
-    build)
-      if [[ $# != 1 || "$1" != hmz-daemon ]]; then
-        echo "Usage: $0 build hmz-daemon" >&2
-        exit 2
-      fi
-      build_pkg_daemon
-      ;;
     report)
       cmd_report "$@"
       ;;
     *)
-      echo "Usage: $0 <sync|run|build|report> ..." >&2
+      echo "Usage: $0 <sync|run|report> ..." >&2
       exit 2
       ;;
   esac

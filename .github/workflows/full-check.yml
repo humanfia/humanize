@@ -122,8 +122,9 @@ jobs:
               needs_landlock_kernels: true
               run_musl_release: false
               tasks:
+                - hmz-daemon/lint
                 - hmz-daemon
-                - hmz-daemon/golden
+                - hmz-daemon/differential
                 - integration/daemon
                 - integration/tui
                 - runtime/linux-landlock

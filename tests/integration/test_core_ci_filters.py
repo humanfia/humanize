@@ -414,40 +414,36 @@ def test_every_package_and_topic_belongs_to_pr_inventory() -> None:
     assert sorted(topics) == sorted(TOPICS)
 
 
-def test_only_the_checks_that_need_the_debug_binaries_first_wait_for_them() -> None:
+def test_only_the_checks_that_run_the_debug_binaries_wait_for_them() -> None:
     jobs = yaml.safe_load(PR_CHECK.read_text())["jobs"]
     assert list(jobs) == ["dispatch", "debug-bins", "run", "run-built", "merge-ready"]
     assert jobs["run"]["needs"] == "dispatch"
     assert jobs["debug-bins"]["needs"] == "dispatch"
     assert jobs["run-built"]["needs"] == ["dispatch", "debug-bins"]
 
+    def matrix(job: str) -> str:
+        return jobs[job]["strategy"]["matrix"]["include"]
+
     # Every other key of the two is one: no check is told apart by which of them it is in.
-    apart = {"needs", "if", "strategy"}
+    apart = {"needs", "strategy"}
     run, built = (
         {key: value for key, value in jobs[job].items() if key not in apart}
         for job in ("run", "run-built")
     )
     assert run == built
     assert run["name"] == "${{ matrix.id }}"
-    for job, matrix in (("run", "matrix"), ("run-built", "built_matrix")):
-        included = jobs[job]["strategy"]["matrix"]["include"]
-        assert included == f"${{{{ fromJSON(needs.dispatch.outputs.{matrix}) }}}}"
+    assert matrix("run") == "${{ fromJSON(needs.dispatch.outputs.matrix) }}"
+    assert matrix("run-built") == "${{ fromJSON(needs.dispatch.outputs.built_matrix) }}"
 
     plan = next(s for s in jobs["dispatch"]["steps"] if s.get("id") == "plan")["run"]
-    assert "def waits: .needs_debug_bins and (.builds_first | not);" in plan
-    assert r'"matrix=\($matrix | map(select(waits | not)) | tojson)"' in plan
-    assert r'"built_matrix=\($matrix | map(select(waits)) | tojson)"' in plan
+    whole = r'"matrix=\($matrix | map(select(.needs_debug_bins | not)) | tojson)"'
+    assert whole in plan
+    assert (
+        r'"built_matrix=\($matrix | map(select(.needs_debug_bins)) | tojson)"' in plan
+    )
     # A change to any of them runs every check.
     for job in ('.jobs["debug-bins"]', ".jobs.run", '.jobs["run-built"]'):
         assert f"same '{job}'" in plan
-
-
-def test_what_builds_first_takes_the_debug_binaries_after() -> None:
-    steps = yaml.safe_load(PR_CHECK.read_text())["jobs"]["run"]["steps"]
-    built = [step.get("if") for step in steps].index("${{ matrix.builds_first }}")
-    taken = [step.get("id") for step in steps].index("coganchor-built")
-    assert steps[built]["run"] == '.github/scripts/ci-run-task.sh build "$TASK"'
-    assert built < taken
 
 
 def test_what_is_compiled_into_a_debug_binary_is_in_the_key_of_their_cache() -> None:
@@ -484,18 +480,20 @@ def test_what_the_tests_import_is_compiled_before_any_is_run() -> None:
     assert "uv sync --frozen --all-extras --compile-bytecode" in CI_RUN_TASK.read_text()
 
 
-def test_the_golden_records_are_a_check_beside_the_daemon_s() -> None:
-    """`hmz-daemon` leaves them out: whatever selects it selects what they are run by."""
+def test_what_the_daemon_s_check_leaves_out_is_a_check_beside_it() -> None:
+    """Whatever selects `hmz-daemon` selects all that its tests and its lint are."""
     steps = yaml.safe_load(PR_CHECK.read_text())["jobs"]["dispatch"]["steps"]
     plan = next(step for step in steps if step.get("id") == "plan")["run"]
     after = plan.split('hit("rust-hmz-daemon")', 1)[1].split("else []", 1)[0]
-    assert 'item("hmz-daemon"; "hmz-daemon"; {' in after
-    assert 'item("hmz-daemon/golden"; "hmz-daemon/golden"; {' in after
+    for check in ("hmz-daemon", "hmz-daemon/lint", "hmz-daemon/differential"):
+        assert f'item("{check}"; "{check}"; {{' in after
 
     run = CI_RUN_TASK.read_text()
-    assert run.count("--without") == 1
-    assert "--without hmz-daemon/golden" in run
-    assert "hmz-daemon/golden) task_daemon_golden ;;" in run
+    left = re.findall(r"--without hmz-daemon/(\w+)", run)
+    assert left == ["golden", "chance"]
+    body = run.split("task_daemon_differential() {", 1)[1].split("\n}\n", 1)[0]
+    assert '"$scripts" --left golden' in body
+    assert '"$scripts/chance"' in body
 
 
 def test_no_check_is_merged_without() -> None:
@@ -503,14 +501,14 @@ def test_no_check_is_merged_without() -> None:
     gate = jobs["merge-ready"]
     assert gate["if"] == "always()"
     assert set(gate["needs"]) == set(jobs) - {"merge-ready"}
-    # Each may be skipped just where it is not asked for anything: one skipped as what it waits
-    # for failed is no check that passed.
-    asked = "needs.dispatch.outputs."
-    assert jobs["debug-bins"]["if"] == f"${{{{ {asked}debug_bins == 'true' }}}}"
-    assert jobs["run-built"]["if"] == f"${{{{ {asked}built_matrix != '[]' }}}}"
-    assert gate["steps"][0]["with"]["allowed-skips"] == (
-        f"${{{{ {asked}debug_bins == 'false' && 'debug-bins' || '' }}}},"
-        f" ${{{{ {asked}built_matrix == '[]' && 'run-built' || '' }}}}"
+    skips = gate["steps"][0]["with"]["allowed-skips"]
+    # One skipped as what it waits for failed is no check that passed.
+    assert skips == (
+        "${{ needs.dispatch.outputs.debug_bins == 'false'"
+        " && 'debug-bins, run-built' || '' }}"
+    )
+    assert jobs["debug-bins"]["if"] == (
+        "${{ needs.dispatch.outputs.debug_bins == 'true' }}"
     )
 
 
@@ -584,7 +582,7 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     ):
         assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
     # `runtime/macos-rust` runs all that `hmz-daemon` does, on Linux a task of its own.
-    for required in ("hmz-daemon", "hmz-daemon/golden"):
+    for required in ("hmz-daemon", "hmz-daemon/lint", "hmz-daemon/differential"):
         assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
     for required in ("runtime/macos-rust", "runtime/macos-desktop"):
         assert required in macos_tasks, f"{required} missing from macos runtimes"

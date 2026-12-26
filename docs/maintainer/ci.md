@@ -28,25 +28,26 @@ every matched item 1-to-1, each a check of the name below:
 | `hmz-sdk-javascript` | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/`, `protocol/sdk-js/**` or `protocol/daemon/openrpc.json` |
 | `hmz-connector` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-connector` | `packages/hmz-connector/`, `Cargo.toml`/`Cargo.lock`, or `protocol/connector/**` |
 | `hmz-coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals), Python unit tests, and Python integration tests (Landlock without userns + AppArmor bubblewrap) | `packages/hmz-coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
-| `hmz-daemon` | `cargo fmt`, `clippy`, and the tests of `hmz-wire` and `hmz-daemon` but its golden records, several test executables at once | `packages/hmz-daemon/`, `packages/hmz-wire/`, `packages/hmz-flowrt/src/`, `Cargo.toml`/`Cargo.lock`, or `protocol/{daemon,envdriver,flow,harnessdriver}/**` |
-| `hmz-daemon/golden` | the golden records of `packages/hmz-daemon/tests/differential`, against the static musl debug `hmz-daemon` | the same as `hmz-daemon` |
+| `hmz-daemon` | the tests of `hmz-wire` and `hmz-daemon` but for those next, several test executables at once | `packages/hmz-daemon/`, `packages/hmz-wire/`, `packages/hmz-flowrt/src/`, `Cargo.toml`/`Cargo.lock`, or `protocol/{daemon,envdriver,flow,harnessdriver}/**` |
+| `hmz-daemon/differential` | the golden records and the requests by chance of `packages/hmz-daemon/tests/differential`, asked of the static musl debug `hmz-daemon` | the same as `hmz-daemon` |
+| `hmz-daemon/lint` | `cargo fmt` and `clippy` for `hmz-wire` and `hmz-daemon` | the same as `hmz-daemon` |
 | `hmz-drivers` | `hmz-drivers` unit and package-integration tests | `packages/hmz-drivers/`, its runtime dependencies, or the daemon's crates |
 | `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
 Those that run the static musl debug `coganchor`, `hmz-connector` and `hmz-daemon` (every
-`integration/*`, `hmz-daemon/golden`, and the integration tests of `hmz-coganchor` and
-`hmz-drivers`) are in the matrix of `run-built`, which waits for the job `debug-bins`: Python/JS/docs PRs hit `main`'s cache in seconds,
-while Rust-touching PRs build the binaries there once, and the checks restore them without compiling
-Rust in parallel. Every other check is in the matrix of `run` and starts as soon as `dispatch` has
-ended. So does `hmz-daemon`, whose tests run that `coganchor`: it builds what it tests first
-(`ci-run-task.sh build hmz-daemon`), and by then `debug-bins` has ended; where it has not,
-`hmz-daemon` builds a `coganchor` itself. `run` and `run-built` are one definition of steps. `debug-bins`
-and `run-built` are skipped where no check needs them, and `merge-ready` passes; it fails where they
-are skipped for any other reason.
+`integration/*`, `hmz-daemon/differential`, and the integration tests of `hmz-coganchor` and
+`hmz-drivers`) are in the matrix of `run-built`, which waits for the job `debug-bins`: Python/JS/docs
+PRs hit `main`'s cache in seconds, while Rust-touching PRs build the binaries there once, and the
+checks restore them without compiling Rust in parallel. Every other check is in the matrix of `run`
+and starts as soon as `dispatch` has ended, `hmz-daemon` among them: its tests run a `coganchor` it
+builds itself, and keeps in a cache for as long as its sources stay. Both jobs are one definition of
+steps. Where no check needs the binaries, `debug-bins` and `run-built` are skipped, and `merge-ready`
+passes; it fails where they are skipped for any other reason.
 
 A check that needs Python has its `.venv` from `ci-run-task.sh sync`, which compiles every module
 in it, of `packages/` and of Python's own library once: uv does not, and most of what the tests start
-are Python processes that keep nothing of what they compile.
+are Python processes that keep nothing of what they compile. So a cache keyed by what is in
+`packages/` leaves `__pycache__` out of its key.
 
 `pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`, `tests/support/homes.py`,
 `tests/support/integration.py`, or root `conftest.py` run every package and topic. A change to
@@ -78,7 +79,7 @@ runtimes (`ubuntu-latest`, self-hosted `hmz-macos`, and `windows-latest`):
 | Runtime | Runner | Assigned tasks |
 | --- | --- | --- |
 | `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `hmz-drivers`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
-| `ubuntu-1` | `ubuntu-latest` | `hmz-daemon`, `hmz-daemon/golden`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
+| `ubuntu-1` | `ubuntu-latest` | `hmz-daemon/lint`, `hmz-daemon`, `hmz-daemon/differential`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
 | `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`, whose tests run in a home of their own), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
 | `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
 
@@ -132,7 +133,7 @@ built from, and a run that hits a cache writes nothing:
   or reproduce the exact CI command with `.github/scripts/ci-run-task.sh run <task>`.
 - `static` prints the diff each hook wants: run `uv run pre-commit run --all-files`, commit
   what it changed, and push.
-- `hmz-daemon` and `hmz-daemon/golden` run between them what `cargo test -p hmz-wire -p hmz-daemon`
+- `hmz-daemon` and `hmz-daemon/differential` run between them what `cargo test -p hmz-wire -p hmz-daemon`
   runs. The first goes through `.github/scripts/side_by_side.py`: most of its test executables wait
   for processes, so several run at once, and each is printed whole once it has ended, after a line
   `Ran hmz-daemon/<target>`. What failed is named in the last lines. Run one alone with
