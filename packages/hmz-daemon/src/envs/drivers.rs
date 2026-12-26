@@ -34,6 +34,9 @@ const HELLO: Duration = Duration::from_secs(60);
 /// How long sandboxes answered after they were given up are waited for before the processes that
 /// close them are ended, which closes what they opened too.
 const LATE: Duration = Duration::from_secs(20);
+/// How long the processes are waited for as they close what they opened. One that takes longer goes
+/// on with it for nobody.
+const ENDING: Duration = Duration::from_secs(20);
 /// The target of a sandbox whose driver runs commands there itself.
 const BRIDGED: &str = "exec";
 
@@ -271,7 +274,10 @@ impl Drivers {
                 }
             });
         }
-        while ending.join_next().await.is_some() {}
+        let ended = async { while ending.join_next().await.is_some() {} };
+        if tokio::time::timeout(ENDING, ended).await.is_err() {
+            logs("env drivers are still closing what they opened");
+        }
     }
 }
 

@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use hmz_wire::env::{OpenRequest, Owner};
 use serde_json::json;
@@ -87,4 +88,35 @@ async fn one_that_cannot_be_asked_says_nothing_of_fences() {
     std::fs::remove_file(held.path().join("env_driver.py")).unwrap();
 
     assert_eq!(host.unfenced(&fences).await, None);
+}
+
+/// REQ-ENVDRV-020: one that is long in closing what it opened is waited for only for a while, and
+/// is let finish.
+#[tokio::test]
+async fn one_that_is_long_in_closing_its_machines_is_let_finish() {
+    let held = TempDir::new().unwrap();
+    let host = double(&held);
+    let fences = config("a", &json!({"unfenced": true}));
+    assert_eq!(host.unfenced(&fences).await, Some(true));
+    let closing = held.path().join("closing");
+    std::fs::write(&closing, "").unwrap();
+
+    // Whatever is waited for from here on is over as soon as nothing else is to be done.
+    tokio::time::pause();
+    let hour = Duration::from_secs(3600);
+    let closes = tokio::time::timeout(hour, host.drivers.close()).await;
+    assert!(closes.is_ok(), "whoever closes it waits for it for good");
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    while !held.path().join("began").exists() {
+        assert!(std::time::Instant::now() < until, "it was not told to end");
+        tokio::task::yield_now().await;
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    tokio::time::sleep(hour).await;
+
+    std::fs::remove_file(closing).unwrap();
+    while !held.path().join("closed").exists() {
+        assert!(std::time::Instant::now() < until, "it was ended");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
