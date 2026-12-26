@@ -51,6 +51,7 @@ from hmz.envdrivers import (
     hints,
     sharing,
 )
+from hmz.envdrivers._threads import to_its_end
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -271,7 +272,7 @@ class SlurmDriver:
                     raise EnvConnectionError(
                         f"could not connect to {where}: {error}"
                     ) from error
-                live = await _swept(held)
+                live = await to_its_end(_swept(held))
                 share = _shared(config, req, live, where=where, role=role)
                 cpus = math.ceil(share.cpus) if share.cpus else None
                 try:
@@ -330,7 +331,7 @@ class SlurmDriver:
         del name
         if job.isdigit():
             with contextlib.suppress(OSError):
-                await asyncio.to_thread(_cancelled, job)
+                await to_its_end(asyncio.to_thread(_cancelled, job))
 
     async def sweep(self, config: ClusterConfig) -> None:
         """Cancels every job of this user's runs on the runtime whose run is gone.
@@ -349,7 +350,7 @@ class SlurmDriver:
                 )
             except OSError:
                 return  # what cannot be asked now is swept by the next run
-            await _swept(held)
+            await to_its_end(_swept(held))
 
     # --- saying whether one is usable
 
@@ -360,7 +361,7 @@ class SlurmDriver:
         runtime's partition -- the cluster's default where it names none -- and what each has
         are then held up against what it was written down as handing out.
         """
-        return await asyncio.to_thread(_checked, config, _CHECKING)
+        return await to_its_end(asyncio.to_thread(_checked, config, _CHECKING))
 
 
 def _expanded(path: str) -> str:

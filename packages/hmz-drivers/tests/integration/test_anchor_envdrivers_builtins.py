@@ -30,7 +30,9 @@ if TYPE_CHECKING:
 BUILTINS = ("apple-container", "docker", "local", "slurm", "ssh", "swarm")
 
 #: Goes before the `docker` of :func:`doubles.fakes`, whose containers it lists: `ps`, and
-#: `inspect` of several. While a test holds the daemon, `run --detach` makes no container.
+#: `inspect` of several. While a test holds the daemon, `run --detach` makes no container and
+#: `rm` removes none. Where a test has its GPUs stuck, a `run` of `nvidia-smi` is a container
+#: there from a moment after it is asked for until it is removed.
 DAEMON = """#!{python}
 import json, os, pathlib, sys, time
 kept = pathlib.Path(os.environ["FAKE_CONTAINERS"])
@@ -58,8 +60,21 @@ if args[0] == "ps":
 if args[0] == "inspect" and args[1] != "--type":
     print(json.dumps([made[one] for one in args[1:] if one in made]))
     sys.exit(0)
-if args[:2] == ["run", "--detach"]:
-    pathlib.Path(os.environ["FAKE_HELD"] + ".seen").touch()
+stuck = os.path.exists(os.environ["FAKE_HELD"] + ".stuck")
+if stuck and args[0] == "run" and "nvidia-smi" in args:
+    name = args[args.index("--name") + 1]
+    at = kept / (name + ".json")
+    time.sleep(0.1)
+    whole = pathlib.Path(f"{{os.environ['FAKE_HELD']}}.{{name}}")
+    said = {{"Id": name, "Name": "/" + name, "Config": {{"Labels": {{}}}}}}
+    whole.write_text(json.dumps(said))
+    whole.rename(at)
+    while at.exists():
+        time.sleep(0.01)
+    sys.exit(137)
+if args[:2] == ["run", "--detach"] or args[0] == "rm":
+    with open(os.environ["FAKE_HELD"] + ".seen", "a") as seen:
+        print(args[0], file=seen)
     while os.path.exists(os.environ["FAKE_HELD"]):
         time.sleep(0.01)
 os.execv({real!r}, ["docker", *sys.argv[1:]])
@@ -473,6 +488,65 @@ def test_a_docker_machine_is_checked_and_its_settings_held_to(
         assert refused.kind == "EnvUnavailable"
         assert "duplicate GPU specified" in refused.message
     assert not Path(f"{daemon.hold}.seen").exists()
+
+
+@pytest.mark.parametrize("ends", ["cancel", "end of input"])
+def test_a_check_given_up_leaves_no_container_on_a_gpu(
+    daemon: Daemon, starts: Starts, ends: str
+) -> None:
+    """REQ-ENVDRV-012."""
+    listed = [{"Source": "cdi", "ID": f"nvidia.com/gpu={one}"} for one in range(2)]
+    said = {"ServerVersion": "27.0", "NCPU": 8, "MemTotal": 16 << 30}
+    daemon.fakes.answer("info", json.dumps({**said, "DiscoveredDevices": listed}))
+    Path(f"{daemon.hold}.stuck").touch()
+    with starts("docker") as owner:
+        checking = owner.asks("env.check", config={"name": "m"})
+        until(lambda: len(daemon.names()) == 2)
+        if ends == "cancel":
+            checking.cancel()
+            # Long before the containers would be given up on by themselves.
+            assert checking.refusal(10).kind == "Cancelled"
+            assert daemon.names() == []
+        else:
+            owner.ends_input()
+            assert owner.process.wait(10) == 0
+    assert daemon.names() == []
+
+
+@pytest.mark.parametrize("ends", ["cancel", "end of input"])
+def test_a_sweep_given_up_is_over_before_it_is_answered(
+    tmp_path: Path, daemon: Daemon, starts: Starts, dead: int, ends: str
+) -> None:
+    """REQ-ENVDRV-012, REQ-ENVDRV-016."""
+    marks = {
+        "humanize": str(os.getuid()),
+        "humanize.host": socket.gethostname(),
+        "humanize.pid": str(dead),
+        "humanize.provider": "m",
+    }
+    for name in ("one", "two"):
+        daemon.runs(name, marks)
+    daemon.hold.touch()
+    with starts("docker") as owner, starts("docker") as other:
+        sweeping = owner.asks("env.sweep", config={"name": "m"})
+        until(lambda: Path(f"{daemon.hold}.seen").exists())
+        if ends == "cancel":
+            sweeping.cancel()
+        else:
+            owner.ends_input()
+        # The machine is held still by what is being removed of it.
+        opening = other.asks(
+            "env.open", config={"name": "m"}, request=request(workdir=_work(tmp_path))
+        )
+        assert not sweeping.answered.wait(0.5)
+        assert owner.process.poll() is None
+        assert "run" not in Path(f"{daemon.hold}.seen").read_text()
+        daemon.hold.unlink()
+        if ends == "cancel":
+            assert sweeping.refusal().kind == "Cancelled"
+        else:
+            assert owner.process.wait(30) == 0
+        assert opening.answer()["target"].startswith("docker://humanize-m-box-")
 
 
 # ------------------------------------------------------- a swarm, a cluster and a Mac

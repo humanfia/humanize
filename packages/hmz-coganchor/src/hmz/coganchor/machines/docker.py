@@ -42,6 +42,7 @@ from hmz.coganchor.transport import Endpoint, Target, idling
 from .base import MachineBase, MachineConfig
 
 if TYPE_CHECKING:
+    import threading
     from collections.abc import Callable, Mapping, Sequence
 
 #: Asking a container whose the directory it was given is, in its shell, the image holding no
@@ -337,6 +338,13 @@ _NO_DEVICES = 6
 #: already waited as long as it was allowed to.
 _REMOVING = 10.0
 
+#: How often a question that can be given up looks whether it was.
+_LOOKS = 0.05
+
+#: How long a container that was not there to remove is given to come up, before it is
+#: removed again.
+_AGAIN = 0.2
+
 #: How long a daemon is given to answer what takes it no time -- what it is, removing a
 #: container: one that has stopped answering is a daemon not answering, not one still busy.
 _ASKING = 60.0
@@ -354,6 +362,7 @@ def gpus_usable(
     *,
     seconds: float | None = None,
     fresh: bool = False,
+    given_up: threading.Event | None = None,
 ) -> tuple[tuple[str, str], ...] | None:
     """The GPUs of a daemon's host that answer, asked of containers given them.
 
@@ -377,6 +386,7 @@ def gpus_usable(
       seconds: How long each container may take, or None for as long as it does.
       fresh: Whether to ask even where an answer is kept -- as somebody checking a daemon
         does, who may have just seen to the GPU it said had failed.
+      given_up: Takes the containers down, once it is set, and answers None.
 
     Returns:
       Each GPU that answers, as `(name, uuid)` -- `name` the CDI name it is handed out by, or
@@ -409,7 +419,7 @@ def gpus_usable(
                 "--env",
                 "NVIDIA_VISIBLE_DEVICES=void",
             ]
-            said = _gpus_in(where, image, given, seconds)
+            said = _gpus_in(where, image, given, seconds, given_up)
             # One GPU, or none: anything else is not an answer about the one it was given.
             return said if said is None or len(said) <= 1 else None
 
@@ -423,7 +433,9 @@ def gpus_usable(
             )
         )
     else:
-        answered = _gpus_in(where, image, ["--gpus", "all"], seconds)
+        answered = _gpus_in(where, image, ["--gpus", "all"], seconds, given_up)
+    if given_up is not None and given_up.is_set():
+        return None  # What some of them said is no answer about the others.
     # Only an answer is kept: no answer -- an image still being pulled, a daemon slow to
     # start one -- is asked again by the next container that wants a GPU.
     if answered is not None:
@@ -432,13 +444,17 @@ def gpus_usable(
 
 
 def _gpus_in(
-    where: Endpoint, image: str, given: Sequence[str], seconds: float | None
+    where: Endpoint,
+    image: str,
+    given: Sequence[str],
+    seconds: float | None,
+    given_up: threading.Event | None = None,
 ) -> tuple[tuple[str, str], ...] | None:
     """What `nvidia-smi` says of the GPUs a container is given, as `(index, uuid)`.
 
-    None where it said nothing to read, or did not answer in time -- when its container,
-    which may be stuck on a GPU that has stopped answering, is taken down rather than left
-    holding it.
+    None where it said nothing to read, or did not answer in time or before it was given up
+    -- when its container, which may be stuck on a GPU that has stopped answering, is taken
+    down rather than left holding it.
     """
     import secrets
 
@@ -457,11 +473,16 @@ def _gpus_in(
         image,
         *_QUERIED,
     )
+    removing = where.docker("rm", "--force", name)
     try:
-        said = _asked(argv, seconds)
+        said = (
+            _asked(argv, seconds)
+            if given_up is None
+            else _asked_until(given_up, argv, seconds, removing)
+        )
     except OSError:
         with contextlib.suppress(OSError):
-            _asked(where.docker("rm", "--force", name), _REMOVING)
+            _asked(removing, _REMOVING)
         return None
     return _answered(said.returncode, said.stdout + said.stderr)
 
@@ -505,6 +526,51 @@ def _asked(argv: list[str], seconds: float | None) -> subprocess.CompletedProces
         raise TimeoutError(
             errno.ETIMEDOUT, f"{argv[0]} did not answer within {seconds:g}s"
         ) from error
+
+
+def _asked_until(
+    given_up: threading.Event,
+    argv: list[str],
+    seconds: float | None,
+    undoing: list[str],
+) -> subprocess.CompletedProcess[str]:
+    """Runs one question for a daemon as :func:`_asked` does, until it is given up.
+
+    It is then undone, again and again until the question ends by itself: a daemon still
+    making a container has none to remove yet, and starts it whoever has gone since.
+
+    Raises:
+      TimeoutError: If it did not answer in time, or was given up: an `OSError`.
+      OSError: If it could not be run.
+    """
+    ends = None if seconds is None else time.monotonic() + seconds
+    with subprocess.Popen(
+        argv,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as process:
+        try:
+            while not given_up.is_set():
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    out, err = process.communicate(timeout=_LOOKS)
+                    return subprocess.CompletedProcess(
+                        argv, process.returncode, out, err
+                    )
+                if ends is not None and time.monotonic() >= ends:
+                    raise TimeoutError(
+                        errno.ETIMEDOUT, f"{argv[0]} did not answer within {seconds:g}s"
+                    )
+            ends = time.monotonic() + _REMOVING
+            while process.poll() is None and time.monotonic() < ends:
+                with contextlib.suppress(OSError):
+                    _asked(undoing, _REMOVING)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(_AGAIN)
+            raise TimeoutError(errno.ETIMEDOUT, f"{argv[0]} was given up")
+        finally:
+            process.kill()
 
 
 def _allocation(inspected: Mapping[str, Any]) -> Allocation:

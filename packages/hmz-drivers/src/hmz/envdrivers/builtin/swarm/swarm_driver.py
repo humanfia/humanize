@@ -60,6 +60,7 @@ from hmz.envdrivers import (
     hints,
 )
 from hmz.envdrivers._owner import owner
+from hmz.envdrivers._threads import on_thread, to_its_end
 from hmz.envdrivers.sharing import (
     HOST,
     PID,
@@ -574,7 +575,7 @@ class SwarmDriver:
         for key, up in list(self._up.items()):
             if up.box.handle == sandbox.handle:
                 del self._up[key]
-                await asyncio.to_thread(up.swarm.stop)
+                await to_its_end(asyncio.to_thread(up.swarm.stop))
                 return
         try:
             said = cast("dict[str, Any]", json.loads(sandbox.handle))
@@ -585,7 +586,7 @@ class SwarmDriver:
         except (ValueError, KeyError, TypeError):
             return  # no handle of this driver's: nothing of it to take down
         with contextlib.suppress(OSError):
-            await asyncio.to_thread(_removed, endpoint, service)
+            await to_its_end(asyncio.to_thread(_removed, endpoint, service))
 
     async def sweep(self, config: SwarmConfig) -> None:
         """Removes the services runs on this host left on a runtime whose process is gone.
@@ -601,7 +602,7 @@ class SwarmDriver:
             return
         provider = config.name or LOCAL
 
-        def swept() -> None:
+        def swept(given_up: threading.Event) -> None:
             if shutil.which("docker") is None:
                 return
             try:
@@ -609,12 +610,14 @@ class SwarmDriver:
             except OSError:
                 return
             for one in held:
+                if given_up.is_set():
+                    return
                 if stale(allocation(one.name, one.labels)):
                     with contextlib.suppress(OSError):
                         _removed(endpoint, one.name)
 
         async with held_async(SWARM, provider):
-            await asyncio.to_thread(swept)
+            await on_thread(swept)
 
     # --- checking
 
@@ -627,7 +630,7 @@ class SwarmDriver:
         what it has not got is why it is not usable, its resources being what was found.
         """
         try:
-            return await asyncio.to_thread(_checked, config, _CHECKING)
+            return await to_its_end(asyncio.to_thread(_checked, config, _CHECKING))
         except (ValueError, OSError, RuntimeError) as error:
             return Check(ok=False, message=str(error))
 

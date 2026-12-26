@@ -67,9 +67,11 @@ from hmz.envdrivers import (
     sharing,
 )
 from hmz.envdrivers._owner import owner
+from hmz.envdrivers._threads import on_thread, to_its_end
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping, Sequence
+    from threading import Event
 
     from hmz.coganchor.machines import Docker
     from hmz.coganchor.transport import Endpoint
@@ -743,7 +745,7 @@ class DockerDriver:
             return
         docker = self._made.pop(sandbox.handle, None)
         if docker is not None:
-            await asyncio.to_thread(docker.stop)
+            await to_its_end(asyncio.to_thread(docker.stop))
             return
         # Brought up by another process of this driver's: found by its name, and removed
         # where it is this user's, from this host.
@@ -755,7 +757,7 @@ class DockerDriver:
             name = said["name"]
         except (ValueError, KeyError, TypeError):
             return
-        await asyncio.to_thread(_removed, endpoint, name, mine=False)
+        await to_its_end(asyncio.to_thread(_removed, endpoint, name, mine=False))
 
     async def sweep(self, config: DockerConfig) -> None:
         """Takes down the containers on a runtime whose run's process is gone.
@@ -770,7 +772,9 @@ class DockerDriver:
         endpoint = _endpoint(config)
         provider = config.name or LOCAL
         async with sharing.held_async(DRIVER, provider):
-            await asyncio.to_thread(_swept, endpoint, _spelled(config), provider)
+            await on_thread(
+                lambda given_up: _swept(endpoint, _spelled(config), provider, given_up)
+            )
 
     async def check(self, config: DockerConfig) -> Check:
         """Asks the daemon `docker info`, and holds it up against what the runtime says.
@@ -782,7 +786,9 @@ class DockerDriver:
         whether that container is running.
         """
         try:
-            return await asyncio.to_thread(_checked, config, _CHECKING)
+            return await on_thread(
+                lambda given_up: _checked(config, _CHECKING, given_up)
+            )
         except (ValueError, OSError, RuntimeError) as error:
             return Check(ok=False, message=str(error))
 
@@ -861,10 +867,12 @@ def _brought_up(
     return docker, share
 
 
-def _swept(endpoint: Endpoint, where: str, provider: str) -> None:
+def _swept(endpoint: Endpoint, where: str, provider: str, given_up: Event) -> None:
     """Removes every container of the runtime a process that is gone left."""
     _info(endpoint, where)
     for one in _held(endpoint, where, provider):
+        if given_up.is_set():
+            return
         if sharing.stale(one):
             _taken_down(endpoint, one.name)
 
@@ -918,7 +926,7 @@ def _last(said: str, status: int) -> str:
     return lines[-1].strip() if lines else f"exit status {status}"
 
 
-def _checked(config: DockerConfig, seconds: float) -> Check:
+def _checked(config: DockerConfig, seconds: float, given_up: Event) -> Check:
     """A daemon, asked `docker info`, and held up against what the runtime says.
 
     Raises:
@@ -955,7 +963,12 @@ def _checked(config: DockerConfig, seconds: float) -> Check:
     # Asked afresh: somebody checking may have just seen to a GPU a run was told had failed.
     answered = (
         machines.gpus_usable(
-            str(daemon), config.image or IMAGE, devices, seconds=left, fresh=True
+            str(daemon),
+            config.image or IMAGE,
+            devices,
+            seconds=left,
+            fresh=True,
+            given_up=given_up,
         )
         if gpus
         else None

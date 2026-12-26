@@ -47,6 +47,7 @@ from hmz.envdrivers import (
     hints,
     sharing,
 )
+from hmz.envdrivers._threads import to_its_end
 
 if TYPE_CHECKING:
     from hmz.coganchor.machines import AppleContainer
@@ -299,11 +300,11 @@ class AppleContainerDriver:
             if box.handle == sandbox.handle:
                 del self._up[key]
                 self._bringing.pop(key, None)
-                await asyncio.to_thread(container.stop)
+                await to_its_end(asyncio.to_thread(container.stop))
                 return
         if sandbox.handle.startswith(_PREFIX):
             # Another host's: by its name, which only this driver's containers are called.
-            await asyncio.to_thread(_deleted, sandbox.handle)
+            await to_its_end(asyncio.to_thread(_deleted, sandbox.handle))
 
     async def sweep(self, config: ContainerConfig) -> None:
         """Takes down every container a run on this runtime left when it died.
@@ -317,7 +318,7 @@ class AppleContainerDriver:
         provider = config.name or LOCAL
         async with sharing.held_async(ID, provider):
             with contextlib.suppress(OSError):
-                await asyncio.to_thread(_swept, provider, sweeping=True)
+                await to_its_end(asyncio.to_thread(_swept, provider, sweeping=True))
 
     # --- checking a runtime
 
@@ -335,7 +336,7 @@ class AppleContainerDriver:
                 ok=False, message="Apple's container was not found on this machine"
             )
         try:
-            said = await asyncio.to_thread(status, _CHECKING)
+            said = await to_its_end(asyncio.to_thread(status, _CHECKING))
         except OSError as error:
             return Check(ok=False, message=str(error))
         cpus, memory = capacity(said)
