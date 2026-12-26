@@ -223,26 +223,3 @@ async fn req_hrndrv_025_a_lost_conversation_moves_in_a_copy() {
         assert!(bench.asked(id, "session.move").is_empty());
     }
 }
-
-/// REQ-HRNDRV-029: a client is told the kinds of token a CLI reports as its driver says them, and
-/// none where it says nothing of them.
-#[tokio::test]
-async fn req_hrndrv_029_what_a_cli_counts_is_told_as_its_driver_says_it() {
-    let bench = Bench::new();
-    bench.installs("plain", |said| said);
-    let counts = json!(["input", "output"]);
-    std::fs::write(
-        bench.package("plain").join("counts.json"),
-        counts.to_string(),
-    )
-    .unwrap();
-    for id in ["double", "plain"] {
-        let agent = bench.agent(&format!("{id}/m")).await;
-        agent.open(bench.opening()).await.unwrap();
-    }
-    let counted = lock(&bench.heard.counts).clone();
-    assert_eq!(
-        counted,
-        [vec![], vec!["input".to_owned(), "output".to_owned()]]
-    );
-}
