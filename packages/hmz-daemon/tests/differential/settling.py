@@ -138,7 +138,7 @@ class _Settles:
     def value(self, said: Any, key: str = "") -> Any:
         match said:
             case dict() if key == "facts":
-                # What a machine has, which another has more or less of; what a flow asks for is not here.
+                # What a machine has, which another has more or less of.
                 return {one: f"<{type(said[one]).__name__}>" for one in sorted(said)}
             case dict():
                 return {
