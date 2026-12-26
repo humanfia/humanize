@@ -1,5 +1,5 @@
-//! What a worker on this machine started, told from all else in the process group it shares with
-//! this process: settling a runner that died kills the group, and the worker with it.
+//! What a worker or a `git` on this machine started, told from all else in the process group it
+//! shares with this process: settling a runner that died kills the group, and that with it.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -111,10 +111,10 @@ pub fn is_running(pid: i32) -> bool {
     processes().iter().any(|one| one.pid == pid)
 }
 
-/// Kills a worker that this process started and has not waited for, whichever process group it is
-/// in, and all it started that is in the group of either. `token` is what the environment of the
-/// worker alone says.
-pub fn kills(worker: i32, token: &str) {
+/// Kills a program that this process started and has not waited for, whichever process group it is
+/// in, and all it started that is in the group of either. `token` is what the environment of a
+/// worker alone says; without one, what lost its parent is let be.
+pub fn kills(worker: i32, token: Option<&str>) {
     // SAFETY: plain system calls.
     let (own, group) = unsafe { (libc::getpid(), libc::getpgid(0)) };
     let mut groups = HashSet::from([group]);
@@ -136,7 +136,8 @@ pub fn kills(worker: i32, token: &str) {
                 groups.contains(&one.group)
                     && one.pid != own
                     && !found.contains(&one.pid)
-                    && (its.contains(&one.parent) || says(one.pid, token))
+                    && (its.contains(&one.parent)
+                        || token.is_some_and(|token| says(one.pid, token)))
             });
             let more: Vec<i32> = more.map(|one| one.pid).collect();
             if more.is_empty() {

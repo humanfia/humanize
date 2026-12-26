@@ -221,7 +221,8 @@ impl Worker {
             match &self.process {
                 Process::Here(pid, token) => {
                     let (pid, token) = (*pid, token.clone());
-                    let killed = tokio::task::spawn_blocking(move || descent::kills(pid, &token));
+                    let killed =
+                        tokio::task::spawn_blocking(move || descent::kills(pid, Some(&token)));
                     let _ = killed.await;
                 }
                 Process::There(there) => {
