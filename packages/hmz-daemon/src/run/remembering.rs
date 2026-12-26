@@ -3,7 +3,7 @@
 use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 
-use super::admission::Grounds;
+use super::admission::{Grounds, roots};
 use super::budget;
 use super::drivers::Drivers;
 use super::setting::missing;
@@ -107,7 +107,7 @@ pub async fn remembers(
     let found = found.map_err(|why| unset(why.message))?;
     let spec = grounds.declares.describe(&found).await;
     let roles = spec.map_err(|why| unset(why.message))?.agents;
-    let book = grounds.books.read()?;
+    let book = grounds.books.read(&roots(said.get("agents"))).await?;
     let one = |role: &str, said: &Value| {
         let read = said
             .as_str()

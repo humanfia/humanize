@@ -1,5 +1,8 @@
 //! What is spent, and what may be.
 
+use std::sync::{Arc, OnceLock};
+
+use hmz_wire::harness::Strictness;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -112,6 +115,36 @@ pub fn spelled(dollars: f64, whole: bool) -> String {
     let small = dollars > 0.0 && dollars < 0.01;
     let places = if small { 4 } else { 2 };
     format!("${:.places$}{more}", dollars.max(0.0))
+}
+
+/// How the budget of a run that picks an epic up is held: its cost limit is its line's, so that
+/// what the line spent before it counts against it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cap {
+    /// As it was asked for.
+    pub budget: Budget,
+    /// How well the cost has to be known.
+    pub level: Strictness,
+    /// What is left of the budget, set as the epic is picked up: its line may have spent more
+    /// since the run was admitted.
+    pub left: Arc<OnceLock<Budget>>,
+}
+
+impl Cap {
+    pub fn new(budget: Budget, level: Strictness) -> Self {
+        Self {
+            budget,
+            level,
+            left: Arc::default(),
+        }
+    }
+}
+
+/// Holds nothing back.
+impl Default for Cap {
+    fn default() -> Self {
+        Self::new(Budget::default(), Strictness::Off)
+    }
 }
 
 /// A duration as pydantic writes a `timedelta`: ISO 8601, a year being 365 days.

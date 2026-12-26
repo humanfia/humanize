@@ -16,7 +16,7 @@ use crate::flow::journal::{Journal, Past, RESUME};
 use crate::flow::scan;
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
-use crate::seam::money::{Budget, Counting, Limit, Usage};
+use crate::seam::money::{Budget, Cap, Counting, Limit, Usage};
 use crate::seam::run::Outcome;
 use crate::session::lock;
 
@@ -140,7 +140,7 @@ async fn a_record_says_what_the_epic_was_admitted_with() {
     };
     bench.launch.budget = of(60.0);
     let admitted = &mut bench.launch.admitted;
-    admitted.asked = of(90.0);
+    admitted.cap = Cap::new(of(90.0), Strictness::Off);
     admitted.budgets = [of(90.0).to_json(), of(60.0).to_json()];
     admitted.ai = true;
     admitted.concrete = vec![("worker".into(), vec!["codex@work/m:high".into()])];
@@ -180,11 +180,16 @@ async fn a_strict_cap_is_held_by_an_accounted_cost_where_that_is_enough() {
         let takes = [Takes::Answers("ok".into(), spent)];
         let mut bench = Bench::with(flow, FakeAgent::new("Fake1", takes));
         bench.launch.strictly_capped = true;
-        bench.launch.admitted.accounted = accounted;
         bench.launch.budget.cost = Some(Limit {
             most: 2.5,
             graceful: true,
         });
+        let level = if accounted {
+            Strictness::Accounted
+        } else {
+            Strictness::Exact
+        };
+        bench.launch.admitted.cap.level = level;
         let spec = bench.launch.spec.clone();
         let ran = bench.runs(|wire: Wire| async move {
             let call = wire.begins(&spec).await?;
@@ -196,11 +201,6 @@ async fn a_strict_cap_is_held_by_an_accounted_cost_where_that_is_enough() {
         });
         let ran = ran.await;
         assert_eq!(ran.is_ok(), accounted, "{ran:?}");
-        let level = if accounted {
-            Strictness::Accounted
-        } else {
-            Strictness::Exact
-        };
         assert_eq!(lock(&bench.driven)[0].strictness, Some(level));
     }
 }

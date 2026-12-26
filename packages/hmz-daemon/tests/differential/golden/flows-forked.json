@@ -168,11 +168,11 @@
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
   },
   "data/hmz/flows/deep/er/goal/__init__.py": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "# never run here\n"
   },
   "data/hmz/flows/deep/er/goal/hmz.toml": {
-   "mode": "0o664",
+   "mode": "0o644",
    "text": "format = \"0\"\ntype = \"flow\"\nid = \"goal\"\nname = \"goal\"\ndescription = \"all of goal\"\n[entries.main]\nfunction = \"__init__:main\"\ndescription = \"the user's\"\n"
   }
  },

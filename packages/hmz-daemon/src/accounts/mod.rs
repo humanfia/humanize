@@ -10,11 +10,12 @@ pub mod store;
 
 use std::sync::Arc;
 
-use hmz_wire::harness::{Model, Way};
+use hmz_wire::harness::{Account, Model, Way};
 
 use crate::api::{DaemonApp, Part};
 use crate::places::Places;
 use crate::rpc::RpcError;
+use crate::seam::{Failure, reach};
 
 use drivers::{Drivers, Told};
 use known::Known;
@@ -35,6 +36,18 @@ pub struct Accounts {
 impl Part for Accounts {
     fn new(app: &DaemonApp) -> Self {
         Self::over(app.places.clone())
+    }
+}
+
+impl reach::Accounts for Accounts {
+    fn find(&self, harness: &str, name: &str) -> Result<Option<Account>, Failure> {
+        reach::Accounts::find(&self.store, harness, name)
+    }
+}
+
+impl reach::Models for Accounts {
+    fn offered(&self, harness: &str, account: &str) -> Option<reach::Offered> {
+        reach::Models::offered(&self.catalogue, harness, account)
     }
 }
 

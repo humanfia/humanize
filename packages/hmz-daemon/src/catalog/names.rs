@@ -40,10 +40,11 @@ pub fn called(verse: &str, flow: &str) -> String {
     format!("@{verse}/{flow}")
 }
 
-/// A URL without the user and password in it, as it may be shown.
+/// Text without the user and password signed into a URL of it, up to the last `@` before its
+/// path: a password may hold one.
 pub fn plain(url: &str) -> String {
-    static SIGNED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"//[^/@]+@").expect("a pattern"));
-    SIGNED.replace(url, "//***@").into_owned()
+    static SIGNED: LazyLock<Regex> = LazyLock::new(|| Regex::new("//[^/]+@").expect("a pattern"));
+    SIGNED.replace_all(url, "//***@").into_owned()
 }
 
 /// A path as a person writes one: `~/x` under the home directory.
