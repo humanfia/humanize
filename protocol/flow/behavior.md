@@ -570,6 +570,16 @@ WHEN a flow call and every call under it have ended, the daemon SHALL close the 
 - **WHEN** `env.exec` names it
 - **THEN** it is answered with `data.kind` `FlowCancelled`
 
+#### Scenario: Subflow its caller cancelled
+- **GIVEN** a flow that cancels the task in which it called another
+- **WHEN** the called flow ends by that and `call.end` is received with `ok` false and `cause` `cancelled`
+- **THEN** its record says it ended `stopped`
+
+#### Scenario: Subflow that fails after its budget ran out
+- **GIVEN** a subflow that catches `CostExceeded` and then raises an error of its own
+- **WHEN** `call.end` is received with `ok` false and `cause` `raised`
+- **THEN** its record says it ended `failed`
+
 ### Requirement: REQ-FLOW-031 Profile of a flow
 
 WHERE `flow.run` carries `profile` true, the worker SHALL sample the run and send the samples with `profile.write` before answering `flow.run`.
@@ -614,6 +624,32 @@ IF no turn of the session is under way when `agent.steer` is received, THEN the 
 - **GIVEN** a turn under way that is not cancelled and spends no budget out
 - **WHEN** `agent.steer` with `queued` true is answered without an error
 - **THEN** the harness is given the prompt before that `agent.run` is answered
+
+### Requirement: REQ-FLOW-034 Refusal a flow ends by
+
+IF a flow ends by an exception that is an `hmz.sdk.Refused`, THEN the flow worker SHALL answer `flow.run` with an error whose `data.refused` names the class of `hmz.flows` outside `BudgetExceeded` it was raised from, or is empty where there is none.
+
+#### Scenario: A refusal that is a spent budget too
+- **GIVEN** a flow raising its own `class Stop(Refused, CostExceeded)`
+- **WHEN** `flow.run` is answered
+- **THEN** `data.kind` is `CostExceeded` and `data.refused` is empty
+- **AND** the epic ends `refused` with an empty `error`
+
+#### Scenario: A refusal raised from a throttled harness
+- **GIVEN** a flow that runs `raise Refused("try again later") from HarnessThrottled("busy")`
+- **WHEN** `flow.run` is answered
+- **THEN** `data.kind` is `Raised` and `data.refused` is `HarnessThrottled`
+- **AND** the epic ends `refused` with the `error` `HarnessThrottled`
+
+#### Scenario: A refusal raised from a spent budget
+- **GIVEN** a flow that runs `raise Refused("declined") from CostExceeded("over")`
+- **WHEN** `flow.run` is answered
+- **THEN** `data.refused` is empty
+
+#### Scenario: A worker that does not say it
+- **GIVEN** a flow worker that answers `flow.run` with `data` `{"kind": "CostExceeded", "own": false}`
+- **WHEN** the epic ends
+- **THEN** it ends `budget` with the `error` `CostExceeded`, as it did before
 
 ## Invariants
 

@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize Flow Worker Wire Protocol",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "JSON-RPC 2.0 between the process a flow runs in (the worker) and hmz-daemon, over the socket HMZ_FLOW_CALLBACK names (transport: asyncapi.yaml). The worker is the only side that asks: `methods` are served by the daemon, and `x-calls` are the daemon's own calls, which worker.take hands out and worker.done answers. The process is hmz's Python host (python -Pm hmz.flows.worker) for a format 0 flow, and [exec].command for a format 1 flow.\n\nLines: at most 65536 bytes with the LF, both ways; each side checks before it sends. Any string or JSON value within params, result or error.data, at any depth, may be replaced by a Blob: the schemas here describe the message with every blob put back. The blob of a string holds its UTF-8 text, of Bytes the bytes themselves, of any other value its JSON text, which is not searched for further blobs. A value of the flow's that is itself an object whose one key is $blob goes as a blob. One blob may be named by many messages. A call naming a blob that is not whole, or is not what its hash says, is refused as Conflict and does nothing. A lone surrogate in a string travels as U+FFFD. An infinity or NaN travels as the string Infinity, -Infinity or NaN, also in the value a flow returns, a Schema and a Block.\n\nThe worker uses an id once in its life, whatever the connection. rpc.cancel may overtake the call it names, which goes on another connection: the daemon keeps one whose id it has not seen, and gives that call up as it arrives. The worker undoes what it gave up and got all the same: a pool.acquire by env.release, a session.open by session.close, a call.begin by call.end. A method with x-sync backs a member of hmz.flows that is no coroutine, or carries a blob of one: the daemon answers it without waiting for a call to the worker.\n\nEvery error is {code, message, data: ErrorData}. The receiver decides by data.kind. x-kinds lists the kinds of a method beyond InvalidRequest, InvalidParams, MethodNotFound, InternalError, TooLarge and Cancelled, which any may answer, NotFound, for an id the daemon did not make, and Conflict, for a blob. x-codes gives the code of each kind.",
     "license": {
       "name": "Apache-2.0"
@@ -672,6 +672,18 @@
           "schema": {
             "type": "boolean",
             "description": "Whether it returned."
+          }
+        },
+        {
+          "name": "cause",
+          "required": false,
+          "schema": {
+            "enum": [
+              "spent",
+              "cancelled",
+              "raised"
+            ],
+            "description": "Only beside ok false, what the function ended by: spent for a BudgetExceeded, cancelled for a CancelledError or GeneratorExit, which its caller's giving the call up raises there, raised for anything else. A call that ended spent or cancelled is recorded as stopped, one that raised as failed. Absent, the daemon goes by what it knows of the call."
           }
         }
       ],
@@ -3154,9 +3166,13 @@
             "type": "boolean",
             "description": "Of BudgetExceeded and its three subclasses."
           },
+          "refused": {
+            "type": "string",
+            "description": "Of flow.run failing by an exception that is an hmz.sdk.Refused, whatever its kind: the class of hmz.flows outside BudgetExceeded it was raised from (its __cause__), named as ErrorKind names one, or `` where it was raised from none. Absent of any other exception."
+          },
           "returncode": {
             "type": "integer",
-            "description": "Of EnvCommandFailed."
+            "description": "Of EnvCommandFailed. Where refused is EnvCommandFailed, that of the exception refused names."
           },
           "stdout": {
             "type": "string",
@@ -3510,7 +3526,8 @@
             }
           },
           "default_agent": {
-            "type": "string"
+            "type": "string",
+            "description": "The agent the flow's author proposes for the role, as `-a` takes one. Shown to whoever starts the flow; no role is filled with it unasked."
           }
         }
       },

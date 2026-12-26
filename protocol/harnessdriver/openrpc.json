@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize HarnessDriver Wire Protocol",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "JSON-RPC 2.0, one object per line, that hmz and a harness-driver process speak over the process's standard input and output (transport: asyncapi.yaml). The owner -- the hmz process that drives agents of the harness -- starts the process. `x-direction` says who calls each method: `owner-to-driver`, or `driver-to-owner` for what a turn needs of the flow and the run. The process is the `[exec].command` of a format 1 package, or hmz's Python driver host for a format 0 package, and speaks this document alike in both cases. The driver starts the CLI itself through the coganchor controller (protocol/coganchor/openrpc.json). Every error is {code, message, data} with data.kind one of ErrorKind; a caller decides by kind and data, never by code or message.",
     "license": {
       "name": "Apache-2.0"
@@ -1013,7 +1013,16 @@
           "schema": {
             "$ref": "#/components/schemas/Kept"
           },
-          "description": "A conversation session.keep or an adoption copied, or one session.record named and no process has open any more -- an ended chat's, or that of a driver process that is gone. It is carried on in a copy its first turn makes; the kept one stays as it is. Another harness's is refused UnsupportedOperation, as is one a harness that forks only in place would carry on in a mirror of another machine's work, and one not at its place SessionError."
+          "description": "A conversation session.keep or an adoption copied, or one session.record named and no process has open any more -- an ended chat's, or that of a driver process that is gone. Without `regain` it is carried on in a copy its first turn makes; the kept one stays as it is. Another harness's is refused UnsupportedOperation, as is one a harness that forks only in place would carry on in a mirror of another machine's work, and one not at its place SessionError."
+        },
+        {
+          "name": "regain",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": "Only with carry_on, else InvalidParams: that conversation is this session's own, whose driver process is gone, and `placement` is the one it had. It is gone on with in its place, on whichever machine its CLI runs; no copy is made. SessionError where it is not at its place, or where the CLI of the lost process still has it open."
         }
       ],
       "result": {
@@ -2947,6 +2956,14 @@
         ],
         "additionalProperties": false,
         "properties": {
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true,
+            "description": "The kinds of token the CLI reports, sorted: what is not among them is in no figure of its usage. Empty or absent where that is not known."
+          },
           "profile": {
             "$ref": "#/components/schemas/Profile"
           },

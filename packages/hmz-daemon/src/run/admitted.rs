@@ -197,6 +197,9 @@ impl Nous for Counted {
     fn entry(&self, root: &str) -> Result<Route, Failure> {
         self.0.entry(root)
     }
+    fn candidates(&self, root: &str) -> Result<Vec<Route>, Failure> {
+        self.0.candidates(root)
+    }
 }
 
 impl Books for Counted {

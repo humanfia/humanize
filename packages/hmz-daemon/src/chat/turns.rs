@@ -20,6 +20,7 @@ use super::titling::{self, Untitled};
 use super::{ASSISTANT, Kind, canonical, preferred, remember, resolve, runs, shell};
 use crate::epic::{Had, SESSIONS, read_chat, where_kept};
 use crate::harness::known;
+use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Hook, HookTable, Opening, TurnRequest};
 use crate::seam::record::Record;
@@ -256,20 +257,30 @@ impl Chat {
 
     /// Writes the assistant down again where a `/model` or `/effort` changed it, as the chat's
     /// from then on and as the workspace's next chat's.
-    fn changed(&self, session: &Arc<dyn AgentSession>) {
+    async fn changed(&self, session: &Arc<dyn AgentSession>) {
         let (model, effort) = runs_at(session);
-        let mut state = lock(&self.state);
-        if runs(&state.runs) == (&model, &effort) {
-            return;
+        let now = {
+            let mut state = lock(&self.state);
+            if runs(&state.runs) == (&model, &effort) {
+                return;
+            }
+            let mut now = state.runs.clone();
+            (now.model, now.effort) = (model, effort);
+            state.runs = now.clone();
+            state.agent = now.clone();
+            let mut said = Map::new();
+            said.insert("agents".into(), json!([now.to_json()]));
+            self.sets(state, said);
+            now
+        };
+        let kept = remember(&self.places, &self.spec.workspace, &now.spec()).await;
+        // The turn it was changed in has ended: no call is left to refuse.
+        if let Err(why) = kept {
+            let at = self.spec.workspace.display();
+            logs(format_args!(
+                "the agent of {at} cannot be remembered: {why}"
+            ));
         }
-        let mut now = state.runs.clone();
-        (now.model, now.effort) = (model, effort);
-        state.runs = now.clone();
-        state.agent = now.clone();
-        let mut said = Map::new();
-        said.insert("agents".into(), json!([now.to_json()]));
-        self.sets(state, said);
-        let _ = remember(&self.places, &self.spec.workspace, &now.spec());
     }
 
     /// Has a new chat's title asked for beside it, which no turn of it waits on.
@@ -446,7 +457,7 @@ impl Chat {
             let answered = match taken {
                 Ok(answered) => {
                     if sets {
-                        self.changed(&session);
+                        self.changed(&session).await;
                     } else {
                         // Not by one of those, which a harness lists nothing for.
                         lock(&self.state).taken = true;

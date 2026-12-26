@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::book::Book;
 use super::names::{parts, reads};
-use super::routes::{Profiles, entry, harnesses, reachable};
+use super::routes::{Profiles, entry, harnesses, passed, reachable};
 use super::seen::Seen;
 use super::turn::Turn;
 use super::walk::{Means, Walk};
@@ -227,5 +227,10 @@ impl reach::Nous for Reading {
     fn entry(&self, root: &str) -> Result<Route, Failure> {
         let first = entry(&self.book, &self.known, root).map_err(refused)?;
         Ok(route(&first))
+    }
+
+    fn candidates(&self, root: &str) -> Result<Vec<Route>, Failure> {
+        let found = passed(&self.book, &self.known, root);
+        Ok(found.iter().map(|name| route(name)).collect())
     }
 }
