@@ -13,16 +13,27 @@ fn golden(name: &str) -> Vec<Value> {
     all
 }
 
-/// What the Python daemon made of the same words.
+/// What the Python daemon made of the same words, but that it took a repository over a connection
+/// nothing protects (REQ-DAEMON-047).
 #[test]
 fn flows_are_named_as_they_were() {
     for case in golden("refs") {
         let said = case[0].as_str().unwrap();
-        assert_eq!(
-            refs::check(said).err().as_deref(),
-            case[1].as_str(),
-            "{said:?}"
-        );
+        let open = ["http", "git"].iter().find(|scheme| {
+            let named = said.trim().strip_prefix("git+");
+            named.is_some_and(|url| url.starts_with(&format!("{scheme}:")))
+        });
+        let why = refs::check(said).err();
+        if let Some(scheme) = open {
+            let refused = format!(
+                "{}: git+{scheme} is refused, as nothing protects it on the way: git+https, \
+                 git+ssh or git+file",
+                hmz_wire::pyjson::quoted(said.trim())
+            );
+            assert_eq!(why, Some(refused));
+        } else {
+            assert_eq!(why.as_deref(), case[1].as_str(), "{said:?}");
+        }
         assert_eq!(refs::placed(said), case[2], "{said:?}");
     }
 }

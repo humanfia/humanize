@@ -96,7 +96,6 @@ PROFILE = Profile(
     # it kept -- traced through a turn, another and a `--fork`. The snapshots it takes of
     # a workspace are a cache of the workspace rather than of the session.
     sessions=("opencode.db*", "storage"),
-    counts=("cache_read", "cache_write", "input", "output", "reasoning"),
     efforts=VARIANTS,
     # Its own are under the configuration home rather than the data home this backend is
     # otherwise kept under -- `~/.config/opencode`, where its `opencode.json` is, not

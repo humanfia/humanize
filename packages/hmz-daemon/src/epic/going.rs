@@ -155,11 +155,16 @@ pub fn settled(at: &Path, how: &str, pid: u32, workspace: &str) -> bool {
 
 /// As [`settled`], failing where whether it is that process's to end cannot be told now, or its
 /// end cannot be written.
-fn ends(at: &Path, how: &str, pid: u32, workspace: &str) -> io::Result<bool> {
+fn ends(at: &Path, how: &str, pid: u32, workspace: &str) -> Result<bool, Unsettled> {
     // Read before it is held too: nothing that is not that process's may stand in the way.
-    if !left_by(at, pid, workspace)? {
+    if !left_by(at, pid, workspace).map_err(Unsettled::Unread)? {
         return Ok(false);
     }
+    ends_own(at, how, pid, workspace).map_err(Unsettled::Own)
+}
+
+/// As [`ends`], of one that was that process's to end as it was last read.
+fn ends_own(at: &Path, how: &str, pid: u32, workspace: &str) -> io::Result<bool> {
     let Some(_only) = held_alone(at)? else {
         return Ok(false);
     };
@@ -192,32 +197,58 @@ fn left_by(at: &Path, pid: u32, workspace: &str) -> io::Result<bool> {
             .any(|one| is(one, "ended") || is(one, "imported")))
 }
 
-/// Whether an error stays as long as nobody changes a file's mode, owner or kind. Any other, as
-/// that of a full disk, may pass by itself.
-pub fn lasting(why: &io::Error) -> bool {
-    use ErrorKind::{IsADirectory, NotADirectory, PermissionDenied};
-    matches!(why.kind(), PermissionDenied | IsADirectory | NotADirectory)
+/// Why not everything a dead runner left is settled.
+#[derive(Debug)]
+pub enum Unsettled {
+    /// One of its own could not be ended.
+    Own(io::Error),
+    /// One could not be read, which says of nobody that it is theirs.
+    Unread(io::Error),
 }
+
+impl Unsettled {
+    /// Whether it stays as long as nobody changes a file's mode, owner or kind. Any other, as that
+    /// of a full disk, may pass by itself.
+    pub fn lasts(&self) -> bool {
+        use ErrorKind::{IsADirectory, NotADirectory, PermissionDenied};
+        let (Self::Own(why) | Self::Unread(why)) = self;
+        matches!(why.kind(), PermissionDenied | IsADirectory | NotADirectory)
+    }
+
+    /// Which of several is told: what may pass, which is worth another try whatever else is not,
+    /// and then what is the runner's own.
+    fn weight(&self) -> (bool, bool) {
+        (!self.lasts(), matches!(self, Self::Own(_)))
+    }
+}
+
+impl std::fmt::Display for Unsettled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::Own(why) | Self::Unread(why)) = self;
+        why.fmt(f)
+    }
+}
+
+impl std::error::Error for Unsettled {}
 
 /// Ends as failed every epic and chat of a workspace that a runner which died left without an
 /// end, each with a line saying so in its `host.log`.
 ///
 /// `started` is when the runner did, in seconds since 1970: a record not written since is none
 /// of its. `status` is what it exited with, or None where nobody saw it end. Fails with why one
-/// of them could not be ended, or not told of, once the others are: with what may pass where
-/// anything may (see [`lasting`]).
+/// of them could not be ended, or one could not be read, once the others are ended.
 pub fn settles(
     places: &Places,
     workspace: &str,
     pid: u32,
     started: f64,
     status: Option<i32>,
-) -> io::Result<()> {
-    let mut failed = Ok(());
+) -> Result<(), Unsettled> {
+    let mut failed: Option<Unsettled> = None;
     let how = status.map_or(String::new(), |status| format!(" (status {status})"));
     let at = Path::new(workspace);
     for one in every_record(places, at) {
-        let ended = one.map_err(|(at, why)| named(&at, &why));
+        let ended = one.map_err(|(at, why)| Unsettled::Unread(named(&at, &why)));
         let ended = ended.and_then(|(one, about)| {
             let written = about.mtime() as f64 + about.mtime_nsec() as f64 / 1e9;
             let ended = written >= started && ends(&one, "failed", pid, workspace)?;
@@ -227,9 +258,9 @@ pub fn settles(
             Ok(Some(one)) => one,
             Ok(None) => continue,
             Err(why) => {
-                // What will pass is worth another try, whatever else will not.
-                if failed.as_ref().err().is_none_or(lasting) {
-                    failed = Err(why);
+                let most = failed.as_ref().map(Unsettled::weight);
+                if most.is_none_or(|most| most < why.weight()) {
+                    failed = Some(why);
                 }
                 continue;
             }
@@ -241,5 +272,5 @@ pub fn settles(
         let said = format!("the runner running this died{how}\n");
         let _ = log.and_then(|mut log| log.write_all(said.as_bytes()));
     }
-    failed
+    failed.map_or(Ok(()), Err)
 }

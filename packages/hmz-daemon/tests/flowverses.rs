@@ -14,7 +14,7 @@ use common::flows::{hears, leaves, tasked, waits};
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 struct Home {
-    _daemon: DaemonGuard,
+    daemon: DaemonGuard,
     env: IsolatedEnv,
 }
 
@@ -22,13 +22,18 @@ impl Home {
     fn new() -> Self {
         let env = IsolatedEnv::new();
         Self {
-            _daemon: env.spawn_foreground(),
+            daemon: env.spawn_foreground(),
             env,
         }
     }
 
     fn at(&self, name: &str) -> PathBuf {
         self.env.tmp.path().canonicalize().unwrap().join(name)
+    }
+
+    fn starts_again(&mut self) {
+        self.daemon.kill();
+        self.daemon = self.env.spawn_foreground();
     }
 
     fn client(&self) -> RpcClient {
@@ -506,7 +511,7 @@ impl Waiting {
         put(
             &bin.join("git"),
             &format!(
-                "#!/bin/sh\ncase \"$*\" in *{word}*) for i in $(seq 1000); do [ -e {1} ] && \
+                "#!/bin/sh\ncase \"$*\" in *github.com*) ;; *{word}*) for i in $(seq 1000); do [ -e {1} ] && \
                  break; touch {0}; sleep 0.02; done ;; esac\nPATH=${{PATH#*:}}; exec git \"$@\"\n",
                 asked.display(),
                 goes.display()
@@ -620,6 +625,88 @@ fn req_daemon_022_a_stop_ends_the_list_after_a_change() {
     assert!(!home.asked.exists(), "a git was left behind");
 }
 
+/// The ids of the flows a flowverse lists.
+fn lists(client: &mut RpcClient, name: &str) -> Vec<Value> {
+    let said = client.does("flowverses.get", json!({ "name": name }));
+    let flows = said["flows"].as_array().unwrap().iter();
+    flows.map(|one| one["id"].clone()).collect()
+}
+
+/// REQ-DAEMON-045 (A flow has a newer version, No network): what is newer since is told of once the
+/// daemon has started, with nobody asking for it, and what was known of a repository that is not
+/// to be reached stays.
+#[test]
+fn req_daemon_045_a_newer_version_is_told_of_as_the_daemon_starts() {
+    let mut home = Home::new();
+    home.pointing(&["v1.0.0"]);
+    let last = home.at("last");
+    put(&last.join("hmz.toml"), VERSE);
+    commit(&last);
+    let url = format!("git+file://{}", last.display());
+    let mut client = home.client();
+    client.does("flowverses.add", json!({ "url": url, "name": "zlast" }));
+    client.does("flowverses.install", json!({ "flow": "@theirs/x" }));
+    let repository = home.at("repository");
+    git(
+        &repository,
+        &["commit", "--quiet", "--allow-empty", "-m", "y"],
+    );
+    git(&repository, &["tag", "v1.1.0"]);
+    let updates = |home: &Home| {
+        let said = home.client().does("flowverses.list", json!({}));
+        said["updates"].clone()
+    };
+    assert_eq!(updates(&home), json!([]));
+
+    home.starts_again();
+    let newer = json!([{ "flow": "@theirs/x", "from": "v1.0.0", "to": "v1.1.0" }]);
+    until("v1.1.0 is not told of", || updates(&home) == newer);
+
+    std::fs::rename(&repository, home.at("elsewhere")).unwrap();
+    flow(&last.join("y"), "y");
+    commit(&last);
+    home.starts_again();
+    // The flowverses are fetched by name.
+    until("the last was not fetched", || {
+        lists(&mut home.client(), "zlast") == ["y"]
+    });
+    assert_eq!(updates(&home), newer);
+}
+
+/// REQ-DAEMON-045 (No network, A flowverse somebody edited): calls are answered while flowverses
+/// are fetched, with what was fetched last; and one somebody wrote into is left as it is.
+#[test]
+fn req_daemon_045_the_fetch_of_a_start_is_waited_for_by_nobody() {
+    let home = Waiting::new("fetch");
+    let mut daemon = home.starts();
+    let mut client = home.client();
+    for name in ["edited", "theirs"] {
+        client.does("flowverses.add", json!({ "url": home.url, "name": name }));
+    }
+    let edited = manifest(&home.env.data.join("hmz/flowverses/edited"));
+    let mine = format!("{VERSE}# mine\n");
+    std::fs::write(&edited, &mine).unwrap();
+    let repository = home.env.tmp.path().join("repository");
+    flow(&repository.join("x"), "x");
+    commit(&repository);
+    daemon.kill();
+
+    let _daemon = home.starts();
+    let mut client = home.client();
+    until("nothing is fetched", || home.asked.exists());
+    let said = client.does("flowverses.list", json!({}));
+    let all = said["verses"].as_array().unwrap();
+    let one = all.iter().find(|one| one["name"] == "theirs").unwrap();
+    assert_eq!((&one["fetched"], &one["error"]), (&json!(true), &json!("")));
+    assert_eq!(lists(&mut client, "theirs"), [""; 0]);
+    std::fs::write(&home.goes, "").unwrap();
+    until("the new flow is not listed", || {
+        lists(&mut home.client(), "theirs") == ["x"]
+    });
+    assert_eq!(std::fs::read_to_string(&edited).unwrap(), mine);
+    assert_eq!(lists(&mut client, "edited"), [""; 0]);
+}
+
 /// The `hmz.toml` somewhere in a directory.
 fn manifest(at: &Path) -> PathBuf {
     let mut left = vec![at.to_owned()];
@@ -659,11 +746,11 @@ fn a_flowverse_is_named_before_it_is_fetched() {
     let not_yet = (json!(url), json!(false), json!(""));
     assert_eq!(named(&mut home.client()), not_yet);
     daemon.kill();
-    std::fs::write(&home.goes, "").unwrap();
 
     let _daemon = home.starts();
     let mut client = home.client();
     assert_eq!(named(&mut client), not_yet);
+    std::fs::write(&home.goes, "").unwrap();
     client.does("flowverses.fetch", json!({ "name": "theirs" }));
     assert_eq!(named(&mut client), (json!(url), json!(true), json!("")));
 
