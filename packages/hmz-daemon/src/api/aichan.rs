@@ -10,13 +10,15 @@ use crate::aichan::{self, Entry, Links, PRESETS, ROLE, SCOPES, preview, store, t
 use crate::chat::assistant;
 use crate::chat::rows::cut;
 use crate::chat::shelf::{Shelf, ran_in};
-use crate::epic::first_line;
+use crate::epic::{Kept, first_line};
+use crate::harness::known;
 use crate::hosts::Hosted;
 use crate::lifecycle::logs;
 use crate::places::ensure_private_dir;
 use crate::rpc::{RpcError, RpcResult};
 use crate::session::lock;
 use crate::store::settings::{read_settings_json, update_settings};
+use crate::trace::runs::Runs;
 
 /// How long a title taken from the task is, at most, and one given.
 const TITLE: usize = 80;
@@ -128,19 +130,53 @@ fn hosted(app: &DaemonApp, one: &Entry) -> Option<Arc<Hosted>> {
     app.hosts.get(of("workspace"), of("slot"))
 }
 
-/// Gives a conversation that an earlier hmz kept without either its `latest` and its `updated`.
-fn dated(app: &Arc<DaemonApp>, one: &mut Entry) {
+/// Gives a conversation that an earlier hmz kept without either its `latest` and its `updated`:
+/// what its chat last said is read out of its record, once, and written down.
+async fn dated(app: &Arc<DaemonApp>, one: &mut Entry) {
     if one.contains_key("latest") {
         return;
     }
+    let read = recorded(app, store::text(one, "record")).await;
+    let known = read.is_some();
+    let mut said = Entry::new();
+    said.insert("latest".into(), json!(read.unwrap_or_default()));
     let created = one.get("created").cloned().unwrap_or(Value::Null);
-    one.insert("updated".into(), created);
-    let record = store::text(one, "record").to_owned();
-    // What she last answered is in her harness's own transcript. What her chat began with is
-    // said in its place, and not written down as though it were that.
-    let story = app.part::<Shelf>().named(&record).ok();
-    let said = story.map_or(String::new(), |one| preview(&one.task));
-    one.insert("latest".into(), json!(said));
+    said.insert("updated".into(), created);
+    one.extend(said.clone());
+    if !known {
+        return;
+    }
+    if let Err(why) = aichan::kept(app).changed(store::text(one, "slot"), said) {
+        logs(format_args!(
+            "what was last said to Ai-chan cannot be kept: {why}"
+        ));
+    }
+}
+
+/// The last thing a chat's assistant said, read out of its record, or its task: "" for a
+/// conversation written in none, and None where the record cannot be read this time.
+async fn recorded(app: &Arc<DaemonApp>, record: &str) -> Option<String> {
+    if record.is_empty() {
+        return Some(String::new());
+    }
+    let story = app.part::<Shelf>().named(record).ok()?;
+    let (sessions, whole) = app.part::<Runs>().transcribed(&story).await.ok()?;
+    let here = |one: &Kept| known(&app.places, &one.backend).unwrap_or(false);
+    if !whole && story.sessions.iter().all(here) {
+        return None;
+    }
+    let actions = |one: &Value| one["actions"].as_array().cloned().unwrap_or_default();
+    let all = sessions.as_array().into_iter().flatten().flat_map(actions);
+    let last = all
+        .filter(|one| one["category"] == "message")
+        .map(|one| {
+            let text = one["args"]["text"].as_str().unwrap_or("").to_owned();
+            (one["start"].as_f64().unwrap_or(0.0), text)
+        })
+        .max_by(|one, other| one.0.total_cmp(&other.0).then_with(|| one.1.cmp(&other.1)));
+    Some(preview(
+        &last.map_or_else(|| story.task.clone(), |one| one.1),
+    ))
 }
 
 async fn list(ask: Ask) -> RpcResult {
@@ -151,7 +187,7 @@ async fn list(ask: Ask) -> RpcResult {
             Some(host) if turning(&host.status().await) => "running",
             Some(_) => "waiting",
         };
-        dated(&ask.app, &mut one);
+        dated(&ask.app, &mut one).await;
         let keys = [
             "id",
             "title",

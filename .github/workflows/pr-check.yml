@@ -95,6 +95,7 @@ jobs:
               - packages/hmz-coganchor/src/hmz/**
               - packages/hmz-coganchor/tests/unit/**
               - tests/support/coganchor/**
+              - tests/support/loopback.py
             unit-hmz-flowrt:
               - *unit
               - packages/hmz-flowrt/src/hmz/**
@@ -160,6 +161,7 @@ jobs:
               - tests/support/doubles_core.py
               - tests/support/standing.py
               - tests/support/coganchor/**
+              - tests/support/loopback.py
               - tests/support/daemon/**
               - tests/support/doubles_agents.py
               - tests/support/doubles_anchor.py
@@ -176,6 +178,7 @@ jobs:
               - tests/support/fakes.py
               - tests/support/doubles_core.py
               - tests/support/doubles_daemon.py
+              - tests/support/core/**
               - tests/integration/*_core*.py
               - protocol/cli/**
               - protocol/daemon/schemas/settings.schema.json

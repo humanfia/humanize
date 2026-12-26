@@ -1,8 +1,11 @@
 //! The harnesses a person added: programs that speak ACP, each under a name in `settings.toml`.
 
+use std::path::Path;
+
 use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value};
 
+use crate::flow_names::known::words;
 use crate::places::Places;
 use crate::store::settings::read_settings_json;
 
@@ -11,8 +14,8 @@ pub const DRIVER: &str = "acp";
 
 const KEYS: [&str; 3] = ["command", "hosts", "state"];
 
-/// The command an entry says, or what is wrong with it.
-fn command(entry: &Value) -> Result<Vec<String>, String> {
+/// The command an entry of `clis` says, or what is wrong with it.
+pub fn command(entry: &Value) -> Result<Vec<String>, String> {
     let bare;
     let said: &Map<String, Value> = match entry {
         Value::Array(_) => {
@@ -32,9 +35,16 @@ fn command(entry: &Value) -> Result<Vec<String>, String> {
             "unknown key {key}; expected command, hosts and state"
         ));
     }
-    let words = match said.get("command") {
-        Some(Value::String(_)) => return Err("command must be a list".into()),
-        Some(Value::Array(words)) if !words.is_empty() => words,
+    let argv = match said.get("command") {
+        Some(Value::String(line)) => {
+            let such = words(line).map(|words| {
+                let words: Vec<String> = words.iter().map(|one| quoted(one)).collect();
+                format!(", such as [{}]", words.join(", "))
+            });
+            let such = such.unwrap_or_default();
+            return Err(format!("command must be a list{such}"));
+        }
+        Some(Value::Array(argv)) if !argv.is_empty() => argv,
         _ => return Err("command must be a non-empty list".into()),
     };
     for key in ["hosts", "state"] {
@@ -42,11 +52,22 @@ fn command(entry: &Value) -> Result<Vec<String>, String> {
             return Err(format!("{key} must be a list"));
         }
     }
-    let words = words.iter().map(|one| match one {
+    let words = argv.iter().map(|one| match one {
         Value::String(word) => word.clone(),
         other => other.to_string(),
     });
     Ok(words.collect())
+}
+
+/// Every harness added to the settings, by name, with its command or what is wrong with its entry.
+pub fn all(settings: &Value) -> impl Iterator<Item = (&String, Result<Vec<String>, String>)> {
+    let all = settings["clis"].as_object().into_iter().flatten();
+    all.map(|(name, entry)| (name, command(entry)))
+}
+
+/// What is wrong with the entry of a name in the settings at `at`, as whoever asks for it is told.
+pub fn broken(name: &str, at: &Path, why: &str) -> String {
+    format!("clis.{name} in {}: {why}", at.display())
 }
 
 /// The command the harness added under a name is started with; None where none is, and why not
@@ -61,7 +82,7 @@ pub fn added(places: &Places, name: &str) -> Result<Option<Vec<String>>, String>
         return Ok(None);
     };
     let read = command(entry).map(Some);
-    read.map_err(|why| format!("clis.{name} in {}: {why}", at.display()))
+    read.map_err(|why| broken(name, &at, &why))
 }
 
 #[cfg(test)]
@@ -106,7 +127,10 @@ mod tests {
         // What has one obvious fix is read as fixed.
         assert_eq!(read("slip"), words(&["x"]));
         for (name, why) in [
-            ("word", "command must be a list"),
+            (
+                "word",
+                "command must be a list, such as ['my-agent', '--acp']",
+            ),
             ("none", "command must be a non-empty list"),
             (
                 "text",

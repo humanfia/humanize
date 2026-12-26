@@ -258,6 +258,18 @@ mod tests {
         // Seen before it started is a clock that went back: nothing to correct by.
         assert_eq!(starts(vec![one(1, 10.0, 9.0)]), [10.0]);
         assert_eq!(starts(vec![one(1, 10.0, 0.0)]), [10.0]);
+        // Nor is any moved past its own end, which for one never said to have ended is where it
+        // began.
+        let short = Program {
+            ended: 20.25,
+            ..one(2, 20.0, 20.5)
+        };
+        assert_eq!(starts(vec![one(1, 10.0, 10.75), short]), [10.5, 20.25]);
+        let epic = tempfile::tempdir().unwrap();
+        let line = json!({"pid": 1, "began": 10.0, "seen": 10.5});
+        wrote(epic.path(), PROFILE, &[line], "");
+        let held = programs(epic.path());
+        assert_eq!((held[0].began, held[0].ended), (10.0, 10.0));
     }
 
     #[test]

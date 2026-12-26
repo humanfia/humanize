@@ -10,9 +10,9 @@ use async_trait::async_trait;
 use hmz_wire::blob::{Blobs, names};
 use hmz_wire::harness::{
     BlobCloseParams, BlobCreateParams, BlobCreateResult, BlobReadParams, BlobReadResult,
-    BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, DriverInfo, ErrorData,
-    ErrorKind, Event, HookInvokeParams, Owner, Protocol, SessionRecordParams, ToolInvokeParams,
-    ToolInvokeResult, Verdict, method,
+    BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, ErrorData, ErrorKind, Event,
+    HookInvokeParams, Owner, Protocol, SessionRecordParams, ToolInvokeParams, ToolInvokeResult,
+    Verdict, method,
 };
 use hmz_wire::line::{self, longest};
 use hmz_wire::peer::{CallError, Pending};
@@ -33,9 +33,6 @@ const KEPT: u64 = 1 << 30;
 const AROUND: usize = 1024;
 /// How long a process is given to say hello.
 const HELLO: Duration = Duration::from_secs(60);
-/// How long one whose input ended may take to end the programs it runs, which outlive it where it is
-/// killed: each is in a session of its own.
-const ENDING: Duration = Duration::from_secs(12);
 
 /// One session, as what its driver says and asks of it reaches it. Told in the order the driver
 /// says things; what the driver waits for an answer to may take its time.
@@ -236,7 +233,6 @@ pub struct Driving {
     process: Process,
     blobs: Arc<Blobs>,
     routes: Arc<Routes>,
-    info: tokio::sync::OnceCell<DriverInfo>,
     /// Whether it said hello.
     greeted: AtomicBool,
 }
@@ -261,13 +257,18 @@ impl Driving {
             blobs: blobs.clone(),
             routes: routes.clone(),
         };
-        let process = Process::start(plugin, Arc::new(owning))
-            .map_err(|why| Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why))?;
+        let process = Process::start(plugin, Arc::new(owning)).map_err(|one| {
+            let kind = if one.passes {
+                ErrorKind::HarnessDropped
+            } else {
+                ErrorKind::HarnessUnrecoverable
+            };
+            Failure::new(kind.as_str(), one.why)
+        })?;
         let driving = Self {
             process,
             blobs,
             routes,
-            info: tokio::sync::OnceCell::new(),
             greeted: AtomicBool::new(false),
         };
         let plugin = serde_json::from_value(Process::plugin(plugin));
@@ -289,25 +290,20 @@ impl Driving {
         }
     }
 
-    /// What the driver says it is, asked once.
-    pub async fn info(&self) -> Result<&DriverInfo, Failure> {
-        let asks = async || self.call(method::DRIVER_INFO, &json!({})).await;
-        self.info.get_or_try_init(asks).await
-    }
-
     pub fn is_closed(&self) -> bool {
         self.process.peer.is_closed()
     }
 
     pub async fn close(&self) {
-        self.process.close().await;
+        self.process.close_within(Process::ENDING).await;
     }
 
-    /// Ends a process that does not do as it is asked: nothing more is asked of it, and it is killed
-    /// where the end of its input does not end it.
+    /// Ends a process that does not do as it is asked, and waits for that: nothing more is asked of
+    /// it. The programs it runs are each in a session of their own and outlive it where it is
+    /// killed, so it is left the whole time any process is to end them itself.
     pub async fn ends(&self) {
         self.process.peer.close();
-        self.process.close_within(ENDING).await;
+        self.process.close().await;
     }
 
     /// Has what the driver says of a session reach it, for as long as there is anybody to.

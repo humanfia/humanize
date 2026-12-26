@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use common::flows::{hears, leaves, tasked, waits};
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 struct Home {
@@ -48,8 +49,7 @@ impl Home {
         let verse = self.at("theirs");
         put(&verse.join("hmz.toml"), VERSE);
         let url = format!("git+file://{}#x", repository.display());
-        let to = format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flow\"\nurl = \"{url}\"\n");
-        put(&verse.join("x/hmz.toml"), &to);
+        refers(&verse.join("x"), "flow", &url);
         self.client()
             .does("flowverses.add", json!({ "url": verse }));
         self.env.data.join("hmz/flowverses/theirs/installed/x")
@@ -68,6 +68,11 @@ fn flow(at: &Path, id: &str) {
         "format = \"0\"\ntype = \"flow\"\nid = \"{id}\"\nname = \"The {id}\"\n\
          [entries.main]\nfunction = \"__init__:main\"\n"
     );
+    put(&at.join("hmz.toml"), &text);
+}
+
+fn refers(at: &Path, of: &str, url: &str) {
+    let text = format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"{of}\"\nurl = \"{url}\"\n");
     put(&at.join("hmz.toml"), &text);
 }
 
@@ -193,6 +198,218 @@ fn req_daemon_042_a_switch_is_never_seen_half_done() {
     assert_eq!(at.parent().unwrap().read_dir().unwrap().count(), 1);
 }
 
+/// REQ-DAEMON-042 (An epic is going): no flow is installed, uninstalled or taken away with its
+/// flowverse while an epic runs or is stopping. A flowverse is added and fetched all the same.
+#[test]
+fn req_daemon_042_flows_change_once_no_epic_is_going() {
+    let home = Home::new();
+    let at = home.pointing(&["v1.0.0", "v1.1.0"]);
+    let mut client = home.client();
+    let older = json!({ "flow": "@theirs/x", "version": "v1.0.0" });
+    client.does("flowverses.install", older);
+    let slot = json!({ "workspace": home.env.workspace, "slot": "" });
+    let sub = client.does("epic.attach", slot.clone())["sub"].clone();
+    let start = tasked(&home.env, &sub, "wait");
+    // It is stopping for as long as this is there.
+    let deaf = home.env.workspace.join("tasked/deaf");
+    put(&deaf, "");
+    client.does("epic.start", start);
+    waits(&home.env);
+
+    let state = || home.client().does("hosts.status", slot.clone())["state"].clone();
+    for going in ["running", "stopping"] {
+        until(going, || state() == going);
+        for (method, given) in [
+            ("flowverses.install", json!({ "flow": "@theirs/x" })),
+            ("flowverses.uninstall", json!({ "flow": "@theirs/x" })),
+            ("flowverses.remove", json!({ "name": "theirs" })),
+        ] {
+            let said = home.client().call(method, given);
+            let why = "An epic is running: flows change once none is.";
+            refused(&said, 409, why);
+        }
+        let more = home.at(going);
+        put(&more.join("hmz.toml"), VERSE);
+        let mut other = home.client();
+        other.does("flowverses.add", json!({ "url": more }));
+        let said = other.does("flowverses.fetch", json!({ "name": "theirs" }));
+        assert_eq!(said["installed"][0]["version"], "v1.0.0");
+        assert_eq!(
+            std::fs::read_to_string(at.join("version")).unwrap(),
+            "v1.0.0"
+        );
+        if going == "running" {
+            client.does("epic.stop", json!({ "sub": sub }));
+        }
+    }
+    std::fs::remove_file(deaf).unwrap();
+    hears(&mut client, "ended");
+    until("it is still going", || state() != "stopping");
+    let said = client.does("flowverses.remove", json!({ "name": "theirs" }));
+    assert_eq!(said["installed"], json!([]));
+    leaves(&home.env, &mut client);
+}
+
+/// REQ-DAEMON-042: a flowverse another workspace brings, of the name an installed flow is from,
+/// neither updates that nor takes its place. No answer tells who signs in anywhere.
+#[test]
+fn a_flowverse_of_another_workspace_changes_nothing_installed_and_no_login_is_said() {
+    let home = Home::new();
+    let repository = home.at("repository");
+    let releases = |tag: &str| {
+        flow(&repository.join("x"), "x");
+        put(&repository.join("x/version"), tag);
+        commit(&repository);
+        git(&repository, &["tag", tag]);
+    };
+    releases("v1.0.0");
+    let brings = |name: &str, url: &str| {
+        let verse = home.at(&format!("{name}-verse"));
+        put(&verse.join("hmz.toml"), VERSE);
+        refers(&verse.join("x"), "flow", url);
+        let workspace = home.at(name);
+        let by = workspace.join(".hmz/flows/theirs");
+        refers(&by, "flowverse", verse.to_str().unwrap());
+        workspace
+    };
+    let mine = brings("mine", &format!("git+file://{}#x", repository.display()));
+    let theirs = "git+https://me:secret@127.0.0.1:1/other@v9.0.0#x";
+    let theirs = brings("theirs", theirs);
+    let mut client = home.client();
+    let mut asks = |method: &str, workspace: &Path, more: Value| {
+        let mut given = json!({ "workspace": workspace });
+        let named = given.as_object_mut().unwrap();
+        named.extend(more.as_object().unwrap().clone());
+        let said = client.call(method, given);
+        let text = said.to_string();
+        let is_told = ["secret", "hidden", "me:", "you:"].map(|one| text.contains(one));
+        assert_eq!(is_told, [false; 4], "{text}");
+        said
+    };
+    asks("flowverses.install", &mine, json!({ "flow": "@theirs/x" }));
+    releases("v1.1.0");
+    let said = asks("flowverses.fetch", &mine, json!({ "name": "theirs" }));
+    let update = json!({ "flow": "@theirs/x", "from": "v1.0.0", "to": "v1.1.0" });
+    assert_eq!(said["result"]["updates"], json!([update]), "{said}");
+
+    // As an earlier release wrote where it came from, and a flowverse not fetched yet.
+    let kept = home.env.data.join("hmz");
+    let at = kept.join("flowverses/theirs/installed/x");
+    let record = std::fs::read_to_string(at.join(".installed.json")).unwrap();
+    let mut record: Value = serde_json::from_str(&record).unwrap();
+    record["url"] = json!("git+https://you:hidden@127.0.0.1:1/first#x");
+    put(&at.join(".installed.json"), &record.to_string());
+    let signed = "git+https://me:secret@127.0.0.1:1/signed";
+    refers(&kept.join("flows/signed"), "flowverse", signed);
+    let said = asks("flowverses.list", &theirs, json!({}));
+    let said = &said["result"];
+    assert_eq!(said["updates"], json!([]));
+    let was = "git+https://***@127.0.0.1:1/first#x";
+    assert_eq!(said["installed"][0]["url"], was);
+    let verses = said["verses"].as_array().unwrap().iter();
+    let mut signed = verses.filter(|one| one["name"] == "signed");
+    let signed = &signed.next().unwrap()["url"];
+    assert_eq!(signed, "git+https://***@127.0.0.1:1/signed");
+    let said = asks("flowverses.get", &theirs, json!({ "name": "theirs" }));
+    let is = "git+https://***@127.0.0.1:1/other@v9.0.0#x";
+    assert_eq!(said["result"]["flows"][0]["url"], is, "{said}");
+    let said = asks(
+        "flowverses.install",
+        &theirs,
+        json!({ "flow": "@theirs/x" }),
+    );
+    let why = format!(
+        "@theirs/x was installed from {was}. The flowverse now lists a different source, {is}. \
+         Verify the new source, then uninstall and reinstall the flow to switch."
+    );
+    refused(&said, 400, &why);
+    assert_eq!(
+        std::fs::read_to_string(at.join("version")).unwrap(),
+        "v1.0.0"
+    );
+}
+
+/// A flowverse is fetched again as its ref says to sign in now, into the clone there is of it.
+#[test]
+fn a_flowverse_is_fetched_by_the_login_its_ref_has_now() {
+    let home = Home::new();
+    let repository = home.at("repository");
+    put(&repository.join("hmz.toml"), VERSE);
+    commit(&repository);
+    let kept = home.env.data.join("hmz");
+    let signs = |who: &str| {
+        let url = format!("https://{who}:x@127.0.0.1:1/theirs");
+        let by = kept.join("flows/theirs");
+        refers(&by, "flowverse", &format!("git+{url}"));
+        // Git gets to the repository by this login, and to nothing by another.
+        let at = repository.display();
+        let to = format!("[url \"file://{at}\"]\n\tinsteadOf = {url}\n");
+        put(&home.at(".gitconfig"), &to);
+    };
+    let clones = || {
+        let all = kept.join("flowverses/theirs").read_dir().unwrap();
+        let mut all: Vec<_> = all.map(|one| one.unwrap().file_name()).collect();
+        all.sort();
+        all
+    };
+    let mut client = home.client();
+    signs("first");
+    client.does("flowverses.fetch", json!({ "name": "theirs" }));
+    let first = clones();
+    signs("second");
+    flow(&repository.join("x"), "x");
+    commit(&repository);
+    client.does("flowverses.fetch", json!({ "name": "theirs" }));
+    assert_eq!(clones(), first);
+    let said = client.does("flowverses.get", json!({ "name": "theirs" }));
+    assert_eq!(said["flows"][0]["id"], "x", "{said}");
+}
+
+/// openrpc.json `flowverses.get`: what signs a URL is in no answer about a flowverse, what it lists or what was
+/// installed out of it.
+#[test]
+fn no_answer_has_what_signs_a_url() {
+    let home = Home::new();
+    let refers = |at: &Path, of: &str, url: &str| {
+        let to = format!("format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"{of}\"\nurl = \"{url}\"\n");
+        put(&at.join("hmz.toml"), &to);
+    };
+    let data = home.env.data.join("hmz");
+    refers(
+        &data.join("flows/signed"),
+        "flowverse",
+        "git+https://me:key@x.test/r",
+    );
+    let verse = home.at("theirs");
+    put(&verse.join("hmz.toml"), VERSE);
+    let url = "git+https://me:key@x.test/r@v1.0.0#x";
+    refers(&verse.join("x"), "flow", url);
+    refers(&verse.join("bad"), "flow", "git+https://me:key@x.test/Bad");
+    let mut client = home.client();
+    client.does("flowverses.add", json!({ "url": verse }));
+    // As a release that kept what signs it wrote it down.
+    let installed = data.join("flowverses/theirs/installed/x");
+    flow(&installed, "x");
+    let record = json!({ "verse": "theirs", "id": "x", "version": "v1.0.0", "url": url });
+    put(&installed.join(".installed.json"), &record.to_string());
+
+    let shown = "git+https://***@x.test/r@v1.0.0#x";
+    let listed = client.does("flowverses.list", json!({}));
+    let mut verses = listed["verses"].as_array().unwrap().iter();
+    let signed = verses.find(|one| one["name"] == "signed").unwrap();
+    assert_eq!(signed["url"], "git+https://***@x.test/r");
+    assert_eq!(listed["installed"][0]["url"], shown);
+    let theirs = client.does("flowverses.get", json!({ "name": "theirs" }));
+    assert_eq!(theirs["flows"][0]["url"], shown);
+    let why = theirs["skipped"][0]["why"].as_str().unwrap();
+    assert!(why.starts_with("git+https://***@x.test/Bad "), "{why}");
+    let signed = client.does("flowverses.get", json!({ "name": "signed" }));
+    assert_eq!(signed["url"], "git+https://***@x.test/r");
+    for said in [listed, theirs, signed] {
+        assert!(!said.to_string().contains("key"), "{said}");
+    }
+}
+
 /// What a flowverse that is wrong is refused with, and that nothing of it is left.
 #[test]
 fn a_flowverse_that_is_none_is_refused_and_nothing_is_left() {
@@ -242,6 +459,11 @@ fn a_flowverse_that_is_none_is_refused_and_nothing_is_left() {
         &client.call("flowverses.fetch", json!({ "name": "local" })),
         400,
         "nothing to fetch",
+    );
+    refused(
+        &client.call("flowverses.fetch", json!({ "name": "user" })),
+        400,
+        "flows of your own, ~/data/hmz/flows; there is nothing to fetch",
     );
     refused(
         &client.call("flowverses.get", json!({ "name": "none" })),
@@ -366,6 +588,36 @@ fn req_daemon_022_a_list_given_up_is_no_answer() {
     let all = said["result"]["verses"].as_array().unwrap();
     let one = all.iter().find(|one| one["name"] == "theirs").unwrap();
     assert_eq!(one["edited"], true, "{said}");
+}
+
+/// REQ-DAEMON-022: a daemon that stops while it lists what there is after a change ends the git that
+/// asks, and does not wait for it.
+#[test]
+fn req_daemon_022_a_stop_ends_the_list_after_a_change() {
+    let home = Waiting::new("status");
+    std::fs::write(&home.goes, "").unwrap();
+    let mut daemon = home.starts();
+    let mut client = home.client();
+    client.does(
+        "flowverses.add",
+        json!({ "url": home.url, "name": "theirs" }),
+    );
+    std::fs::remove_file(&home.goes).unwrap();
+    home.asks(
+        &mut client,
+        "flowverses.remove",
+        json!({ "name": "nobodys" }),
+    );
+    let began = Instant::now();
+    let pid = nix::unistd::Pid::from_raw(daemon.0.id().cast_signed());
+    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+    daemon.0.wait().unwrap();
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(4), "it stopped after {took:?}");
+    // One that waits still touches this every so often.
+    std::fs::remove_file(&home.asked).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!home.asked.exists(), "a git was left behind");
 }
 
 /// The `hmz.toml` somewhere in a directory.

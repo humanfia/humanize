@@ -266,7 +266,10 @@ fn req_daemon_023_a_held_secret_is_served_as_its_device() {
         let listed = local(&env).does("secrets.list", json!({}));
         (listed[0]["used"].clone(), listed[1]["used"].clone())
     };
-    eventually("the phone's use is written down", || used().0.is_string());
+    assert!(
+        used().0.is_string(),
+        "its use is written down once it is answered"
+    );
     assert!(used().1.is_null(), "a secret nobody used is written used");
     eventually("the admission is logged", || {
         let log = log.lock().unwrap();

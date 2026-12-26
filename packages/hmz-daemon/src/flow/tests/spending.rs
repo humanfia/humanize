@@ -1,12 +1,16 @@
 //! What turns spend, held to every budget over them.
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::bench::{Bench, Wire, agent};
 use super::calls::{begins, limit};
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::money::{Budget, Counting, Usage};
 use crate::seam::run::Outcome;
+use crate::session::lock;
 
 /// Every budget over a turn holds it, the least of what each leaves.
 #[tokio::test(flavor = "multi_thread")]
@@ -142,4 +146,96 @@ async fn a_cost_that_cannot_be_counted_ends_a_strictly_capped_epic() {
         let usage = bench.record().lines().pop().unwrap().1;
         assert!(usage.get("cost").is_none(), "{usage:?}");
     }
+}
+
+/// What cannot be counted stops every turn under the same cost, and one that was let through before
+/// it was spent never reaches its agent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_let_through_is_not_sent_once_what_was_spent_cannot_be_counted() {
+    let unknown = Usage {
+        output_tokens: 1,
+        counting: Counting::Unknown,
+        ..Usage::default()
+    };
+    let flow = json!({"agents": [agent("worker", json!(null))]});
+    let turns = [Takes::Waits, Takes::Answers("ok".into(), unknown)];
+    let mut bench = Bench::with(flow, FakeAgent::new("Fake1", turns));
+    bench.launch.strictly_capped = true;
+    bench.launch.budget.cost = limit(2.5, true);
+    let spec = bench.launch.spec.clone();
+    let (asked, openings, opened) = (
+        bench.agent.clone(),
+        bench.openings.clone(),
+        bench.opened.clone(),
+    );
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let agent = &top["agents"]["worker"]["agent"];
+        let sessions = [
+            wire.opens(agent).await?,
+            wire.opens(agent).await?,
+            wire.opens(agent).await?,
+        ];
+        let turn = |of: usize| wire.turns(&top, (agent, &sessions[of]), json!({}));
+        let opens = CancellationToken::new();
+        let late = async {
+            while asked.requests().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            *lock(&opened.waits) = Some(opens.clone());
+            turn(1).await
+        };
+        let spends = async {
+            while lock(&openings).len() < 2 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            let said = turn(2).await;
+            opens.cancel();
+            said
+        };
+        let (under_way, late, spends) = tokio::join!(turn(0), late, spends);
+        let cost = "cannot be counted, so cost=2.5";
+        for (said, why) in [
+            (
+                under_way,
+                "worker: stopped, since what was spent under a cost limit over it cannot be counted"
+                    .to_owned(),
+            ),
+            (
+                late,
+                format!("local/top:FLOW: what has been spent {cost} can hold no further turn"),
+            ),
+            (
+                spends,
+                format!("worker: what its turn spent {cost} cannot hold it"),
+            ),
+        ] {
+            let said = said.unwrap_err();
+            assert_eq!((said.kind(), said.message.as_str()), ("CostUnknown", &*why));
+        }
+        Ok(json!({"value": null}))
+    });
+    assert_eq!(ran.await.unwrap_err().kind, "CostUnknown");
+    assert_eq!(bench.agent.requests().len(), 2);
+}
+
+/// No limit is said as none, which no harness has to take a number for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cost_without_end_is_no_limit_of_a_turn() {
+    let mut bench = Bench::new(json!({"agents": [agent("worker", json!(null))]}));
+    bench.launch.budget.cost = limit(f64::INFINITY, false);
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let agent = &top["agents"]["worker"]["agent"];
+        let session = wire.opens(agent).await?;
+        for own in [json!({}), json!({"budget": {"cost": "Infinity"}})] {
+            wire.turns(&top, (agent, &session), own).await?;
+        }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let asked = bench.agent.requests();
+    assert_eq!(asked.len(), 2);
+    assert!(asked.iter().all(|one| one.limits.cost.is_none()));
 }

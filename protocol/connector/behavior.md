@@ -91,6 +91,15 @@ WHEN `hmz-connector tcp` or `hmz-connector p2p` receives `SIGINT` or `SIGTERM`, 
 - **WHEN** `SIGTERM` is delivered to the process
 - **THEN** the connector closes its listeners and active carriers and exits with status `0`
 
+### Requirement: REQ-CON-007 Sockets with long paths
+
+WHERE the system is Linux, the connector SHALL reach a daemon's socket whatever the length of its path.
+
+#### Scenario: A deep machine directory
+- **GIVEN** a daemon whose socket has a path of 150 bytes
+- **WHEN** `hmz-connector stdio` is started with the same environment
+- **THEN** it reaches that daemon
+
 ## Invariants
 
 ### Invariant: INV-CON-001 Stdout framing integrity

@@ -131,3 +131,33 @@ fn read(at: &PathBuf) -> Kept {
     held.and_then(|held| serde_json::from_slice(&held).ok())
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::git::tests::Repository;
+
+    #[test]
+    fn what_is_found_while_a_listing_asks_is_kept_beside_what_that_learned() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        let commit = theirs.commit();
+        theirs.git(&["tag", "v1"]);
+        let (url, at) = (theirs.url(), root.path().join("kept/tags.json"));
+        let mut lists = Tags::new(at.clone());
+        let mut installs = Tags::new(at.clone());
+        let all = lists.of(&url, true).unwrap();
+        installs.mark(&url, &commit, "x", "it holds none");
+        installs.resolve(&url, "main", &commit);
+        installs.save();
+        lists.save();
+        // It is not asked again.
+        fs::remove_dir_all(&theirs.0).unwrap();
+        let mut kept = Tags::new(at);
+        assert_eq!(kept.of(&url, true).unwrap(), all);
+        assert_eq!(all, [("v1".to_owned(), commit.clone())]);
+        assert_eq!(kept.bad(&url, &commit, "x"), Some("it holds none"));
+        assert_eq!(kept.bad(&url, &commit, "y"), None);
+        assert_eq!(kept.resolved(&url, "main"), commit);
+    }
+}

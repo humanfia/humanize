@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 
 use super::bench::{Bench, Wire, agent, env, spec};
 use crate::flow::journal::{Journal, Past, RESUME};
-use crate::seam::record::{Ending, Record};
+use crate::seam::record::{Ending, Record, SessionLine};
 use crate::session::lock;
 
 fn begins(parent: &Value, digest: &str) -> Value {
@@ -63,6 +63,13 @@ async fn an_epic_picked_up_goes_on_from_what_its_calls_kept() {
     assert_eq!(ran.await.unwrap_err().kind, "Raised");
 
     bench.launch.resume = Some(bench.record().path().to_owned());
+    // Its last line was being written as its machine went.
+    let mut journal = std::fs::OpenOptions::new();
+    let journal = journal
+        .append(true)
+        .open(bench.record().path().join(RESUME));
+    let torn = br#"{"t":"set","id":1,"key":"n","va"#;
+    std::io::Write::write_all(&mut journal.unwrap(), torn).unwrap();
     let top = bench.launch.spec.clone();
     let ran = bench.runs(|wire: Wire| async move {
         let call = wire.begins(&top).await?;
@@ -150,6 +157,7 @@ async fn a_session_is_kept_and_carried_on() {
     let bench = Bench::new(json!({"agents": [agent("worker", json!(null))], "resumable": true}));
     let top = bench.launch.spec.clone();
     let openings = bench.openings.clone();
+    let agents = bench.agent.clone();
     let ran = bench.runs(|wire: Wire| async move {
         let call = wire.begins(&top).await?;
         let worker = &call["agents"]["worker"]["agent"];
@@ -191,11 +199,25 @@ async fn a_session_is_kept_and_carried_on() {
             wire.call("session.open", other).await.unwrap_err().kind(),
             "SessionError"
         );
+        // One of a harness that keeps no conversation is refused, and nothing is written of it.
+        agents.keeps_none();
+        let why = keep(&call, &session).await.unwrap_err();
+        assert_eq!(why.kind(), "StateNotSerializable");
+        assert_eq!(why.message, "worker: it keeps none");
+        // Its harness may call it by another name later on.
+        let anew = SessionLine {
+            ident: "anew".to_owned(),
+            ..SessionLine::default()
+        };
+        let record = lock(&openings)[0].record.clone();
+        record.session(&anew).unwrap();
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();
     let held = std::fs::read_to_string(bench.record().path().join(RESUME)).unwrap();
-    assert!(held.contains(r#""session":"Fake1-2""#), "{held}");
+    for name in ["Fake1-1", "Fake1-2", "anew"] {
+        assert!(held.contains(&format!(r#""session":"{name}""#)), "{held}");
+    }
 }
 
 /// A worker carries on no conversation but one kept by its own epic, or by one that goes on from.
