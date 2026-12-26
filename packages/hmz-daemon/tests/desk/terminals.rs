@@ -9,6 +9,9 @@ use crate::machine::Machine;
 use crate::running::going;
 use crate::{MIB, b64, bytes};
 
+/// How often what was printed is waited for: far more often than any of it takes.
+const ROUNDS: usize = 200;
+
 /// REQ-DAEMON-033: a terminal is told to whoever opened it and whoever came back to it.
 #[tokio::test(start_paused = true)]
 async fn req_daemon_033_a_terminal_is_shown_to_each_who_looks_at_it() {
@@ -131,6 +134,7 @@ async fn req_daemon_033_a_client_that_reads_slowly_is_sent_a_mebibyte() {
     }
     let (mut drawn, mut turns) = (0, 0);
     while drawn < whole.len() {
+        assert!(turns <= ROUNDS, "{drawn} of {} came", whole.len());
         tokio::time::sleep(Duration::from_secs(30)).await;
         let reads = *pty.reads.lock().unwrap();
         let got = alice.drew(&term).len();
@@ -155,6 +159,38 @@ async fn req_daemon_033_a_client_that_reads_slowly_is_sent_a_mebibyte() {
         .map(|one| bytes(&one["data"]).len())
         .max();
     assert_eq!(longest, Some(64 << 10));
+}
+
+/// REQ-DAEMON-033: of more than 1 MiB printed at once, none is lost to the only client there.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_033_a_burst_past_a_mebibyte_is_told_whole() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, alice) = going(Machine::typed(root.path())).await;
+    let term = alice
+        .asks("env.term.open", json!({"cols": 80, "rows": 24}))
+        .await["term"]
+        .clone();
+    let pty = doing.machine(0).pty_at(0);
+    let mut whole = Vec::new();
+    for size in [
+        173_431, 32_079, 79_176, 140_345, 135_075, 172_840, 175_756, 139_875, 1,
+    ] {
+        let piece: Vec<u8> = (0..size).map(|n| ((whole.len() + n) % 251) as u8).collect();
+        pty.prints(&piece);
+        whole.extend(piece);
+    }
+    assert_eq!(whole.len(), MIB + 2);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(alice.drew(&term).len(), MIB);
+    alice
+        .does("env.term.ack", json!({"term": term, "bytes": MIB}))
+        .await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        alice.drew(&term) == whole,
+        "{} came",
+        alice.drew(&term).len()
+    );
 }
 
 /// REQ-DAEMON-033: one who reads slowly holds up nobody else, and keeps the newest of what it
@@ -382,7 +418,10 @@ proptest! {
                 assert!(drew.len() - acked <= MIB);
                 assert!(printed[base..].starts_with(&drew));
             }
+            let mut rounds = 0;
             while viewer.drew(&term).len() < printed.len() - base {
+                rounds += 1;
+                assert!(rounds <= ROUNDS, "{} of {} came", viewer.drew(&term).len(), printed.len() - base);
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 let drew = viewer.drew(&term).len();
                 viewer.does("env.term.ack", json!({"term": term, "bytes": drew - acked})).await;

@@ -79,6 +79,19 @@ struct Viewer {
     told: bool,
 }
 
+impl Viewer {
+    fn has_room(&self) -> bool {
+        self.unacked + self.pending.len() < CREDIT
+    }
+
+    /// Takes what was printed. One with room is why it was read, and loses none of it, though it
+    /// comes to more than there was room for; one without is behind, and keeps the newest.
+    fn hears(&mut self, data: &[u8]) {
+        let most = if self.has_room() { usize::MAX } else { CREDIT };
+        keeps(&mut self.pending, data, most);
+    }
+}
+
 fn keeps(held: &mut VecDeque<u8>, more: &[u8], most: usize) {
     held.extend(more);
     held.drain(..held.len().saturating_sub(most));
@@ -86,8 +99,7 @@ fn keeps(held: &mut VecDeque<u8>, more: &[u8], most: usize) {
 
 impl Live {
     fn has_room(&self) -> bool {
-        let room = |one: &Viewer| one.unacked + one.pending.len() < CREDIT;
-        self.closed || self.viewers.is_empty() || self.viewers.values().any(room)
+        self.closed || self.viewers.is_empty() || self.viewers.values().any(Viewer::has_room)
     }
 
     /// What there is to say to each who looks at it now.
@@ -140,7 +152,7 @@ impl Term {
                 let mut live = lock(&self.live);
                 keeps(&mut live.replay, &data, REPLAYED);
                 for one in live.viewers.values_mut() {
-                    keeps(&mut one.pending, &data, CREDIT);
+                    one.hears(&data);
                 }
                 !std::mem::replace(&mut live.flushing, true)
             };

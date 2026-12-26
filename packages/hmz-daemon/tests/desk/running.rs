@@ -213,9 +213,13 @@ pub async fn going(machine: Machine) -> (Arc<Doing>, Client) {
         .await;
     assert_eq!(started["ok"], true, "{started}");
     alice.envs(|envs| !envs.is_empty()).await;
-    while doing.told().is_none() {
-        tokio::task::yield_now().await;
-    }
+    let told = async {
+        while doing.told().is_none() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let told = tokio::time::timeout(PATIENCE, told).await;
+    told.expect("the run is told whom to tell");
     (doing, alice)
 }
 

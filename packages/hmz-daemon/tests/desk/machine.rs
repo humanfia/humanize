@@ -553,7 +553,8 @@ impl Pty for Real {
         unsafe { libc::ioctl(self.master.get_ref().as_raw_fd(), libc::TIOCSWINSZ, &size) };
     }
     async fn wait(&self) -> i32 {
-        loop {
+        // Asked once it has nothing more to print: it is about to end.
+        for _ in 0..4000 {
             if let Ok(Some(ended)) = self.child.lock().unwrap().try_wait() {
                 return ended
                     .code()
@@ -561,6 +562,7 @@ impl Pty for Real {
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+        panic!("the program goes on with nothing on its terminal");
     }
     async fn kill(&self) {
         let _ = self.child.lock().unwrap().kill();
