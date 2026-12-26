@@ -134,16 +134,11 @@ impl Catalog {
         Ok(taken)
     }
 
-    /// The clone of a repository of skills, taken on to what it says now where it can be reached.
+    /// The clone of a repository of skills.
     fn repository(&self, url: &str) -> Result<PathBuf, String> {
         let at = self.places.machine.join(SKILLS).join(kept_as(url));
         let _turn = super::placing::Turn::at(&at)?;
-        if git::is_clone(&at) {
-            // One here already is what a flow works by where the repository cannot be reached.
-            let _ = git::refresh(&at, "origin", None);
-        } else {
-            git::clone(url, &at, None)?;
-        }
+        git::skills(url, &at)?;
         Ok(at)
     }
 }
