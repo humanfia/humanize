@@ -16,8 +16,10 @@ model `none`, or while there is a file `~/.talker/shut`; at the model `loose` ho
 `read-only`; and at the model `gone` takes no turn, as one that was retired. While there is a file
 `~/.talker/slow` it opens no conversation, and while there is one `~/.talker/mute` it lists no
 commands, until that is gone. While there is one `~/.talker/sole` it makes no copy of a
-conversation, and so carries none on, as a harness of Humanize's own that cannot is refused. While
-there is one `~/.talker/cli` it is a CLI, whose program is `talker`.
+conversation, and so carries none on, as a harness of Humanize's own that cannot is refused; and
+while there is one `~/.talker/stale` one carried on takes no first turn. While there is one
+`~/.talker/cli` it is a CLI, whose program is `talker`. What `~/.talker/named` says is a skill of
+its own as well.
 """
 
 import json
@@ -53,8 +55,11 @@ def natives() -> dict[str, Any]:
     def entry(sigil: str, name: str, how: str) -> dict[str, str]:
         return {"sigil": sigil, "name": name, "about": f"It is to {how}.", "how": how}
 
+    named = HOME / "named"
+    both = [entry("$", named.read_text(), "pass")] if named.exists() else []
     return {
         "commands": [
+            *both,
             entry("/", "echo", "pass"),
             entry("/", "model", "call"),
             entry("/", "effort", "call"),
@@ -196,6 +201,8 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
 
 
 def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> object:
+    if session["turns"] == 1 and session["said"] and (HOME / "stale").exists():
+        raise base.RefusedError("SessionError", "It is stale.")
     if session["agent"]["model"] == "gone":
         raise base.RefusedError("ModelUnavailable", "It was retired.")
     does, _, rest = prompt.partition(" ")
@@ -204,8 +211,9 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
             raise base.RefusedError("HarnessRefused", "It keeps its model.")
         if rest == "slow":
             base.turned(*whose, "wait", base.going[whose])
-        session["agent"][does[1:]] = rest
-        return f"now {rest}"
+        if rest:
+            session["agent"][does[1:]] = rest
+        return f"now {session['agent'][does[1:]]}"
     if does == "recall":
         return "\n".join(session["said"])
     if does == "leave":
