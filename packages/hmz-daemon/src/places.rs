@@ -333,14 +333,7 @@ pub fn ensure_own_dir(at: &Path) -> Result<()> {
 /// Makes a directory only this user can look into, where there is none, those above it as the
 /// umask has them. Who may look into one that is there is its user's to say: it is left as it is.
 pub fn make_private_dir(at: &Path) -> Result<()> {
-    let made = at
-        .parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::DirBuilder::new().mode(0o700).create(at));
-    match made {
-        Err(why) if why.kind() == ErrorKind::AlreadyExists && at.is_dir() => Ok(()),
-        made => made.map_err(|why| failed(&why, epic::whole(&why, at))),
-    }
+    Ok(epic::makes(at, 0o700)?)
 }
 
 /// Writes a file whole: beside it first, then in its place, so that whoever reads it finds the
@@ -349,7 +342,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("path has no parent: {}", path.display()))?;
-    fs::create_dir_all(parent).map_err(|why| failed(&why, epic::whole(&why, parent)))?;
+    epic::makes(parent, 0o777)?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let beside = parent.join(format!(".{name}.{}.hmz-tmp", uuid::Uuid::new_v4().simple()));
     let written = write_beside(&beside, bytes, mode).and_then(|()| {
@@ -715,6 +708,19 @@ mod tests {
         assert!(taken.ends_with("/taken'"), "{taken}");
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
         assert_eq!(fs::read_dir(&shut).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn of_directories_that_cannot_be_made_the_one_refused_is_named() {
+        let root = tempfile::tempdir().unwrap();
+        let shut = root.path().join("shut");
+        fs::create_dir(&shut).unwrap();
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o500)).unwrap();
+        let at = shut.join("one/two/three");
+        let said = format!("[Errno 13] Permission denied: '{}/one'", shut.display());
+        for tried in [make_private_dir(&at), atomic_write(&at, b"one", 0o600)] {
+            assert_eq!(tried.unwrap_err().to_string(), said);
+        }
     }
 
     #[test]

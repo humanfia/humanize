@@ -6,24 +6,47 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sides import Elsewhere
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
     from sides import Side
 
 #: How large a disk may be that is filled here: one made for it, and no other.
 _SMALL = 1 << 30
+#: And how many files one may take that is crowded here.
+_FEW = 1 << 16
 #: What the disk is given by in pieces, the last of a file among them.
 _PAGE = 4096
 _TRIES = 200
 #: How many looks in a row, a tenth of a second apart, find a disk full that stays so.
 _STAYS = 10
+
+
+def small(on: Side) -> os.statvfs_result:
+    """The disk the homes are on, where it is one that was made to be filled.
+
+    A tmpfs: its room is counted to the page, and one with none has none for the next file either.
+    Others keep back what they have yet to write down, so that which file fails is a matter of
+    chance.
+    """
+    root = on.root.resolve()
+    kinds = {}
+    with contextlib.suppress(FileNotFoundError):
+        for line in Path("/proc/self/mounts").read_text().splitlines():
+            _, at, kind, *_ = line.split()
+            kinds[Path(at)] = kind
+    under = next((kinds[one] for one in (root, *root.parents) if one in kinds), "")
+    disk = os.statvfs(root)
+    if under != "tmpfs" or disk.f_blocks * disk.f_frsize > _SMALL:
+        raise Elsewhere("the homes are on no small tmpfs of their own")
+    return disk
 
 
 class Shut:
@@ -51,9 +74,7 @@ class Shut:
     @contextlib.contextmanager
     def full(self, *records: Path) -> Iterator[None]:
         """The disk is full, to the end of the last piece of it these records have."""
-        disk = os.statvfs(self.on.root)
-        if disk.f_blocks * disk.f_frsize > _SMALL:
-            raise Elsewhere("the homes are on no small disk of their own")
+        small(self.on)
         filler = self.on.root / "filler"
         for one in records:
             left = -one.stat().st_size % _PAGE
@@ -83,6 +104,30 @@ class Shut:
             yield
         finally:
             filler.unlink()
+
+    @contextlib.contextmanager
+    def crowded(self) -> Iterator[None]:
+        """The disk takes no file more, though there is room for bytes in those there are."""
+        disk = os.statvfs(self.on.root)
+        if disk.f_blocks * disk.f_frsize > _SMALL or not 0 < disk.f_files <= _FEW:
+            raise Elsewhere(
+                "the homes are on no small disk of their own that takes few files"
+            )
+        crowd = self.on.root / "crowd"
+        crowd.mkdir()
+        made = stayed = 0
+        try:
+            while stayed < _STAYS:
+                try:
+                    (crowd / str(made)).touch()
+                except OSError:
+                    stayed += 1
+                    time.sleep(0.1)
+                else:
+                    made, stayed = made + 1, 0
+            yield
+        finally:
+            shutil.rmtree(crowd)
 
 
 #: What a file is called beside the one it is to be, before it is moved there, and a directory
