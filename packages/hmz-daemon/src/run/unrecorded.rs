@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 
 use super::ending::ending;
 use crate::chat::Chat;
-use crate::envs::LocalEnvs;
+use crate::envs::Environments;
 use crate::epic::Making;
 use crate::host::Host;
 use crate::places::Places;
@@ -52,9 +52,14 @@ impl Machine {
 
     /// How a chat of these agents answers its start, and how it is said to have ended.
     async fn chats(&self, agents: Arc<dyn Agents>) -> ((Option<i64>, String), Value) {
+        let owner = hmz_wire::env::Owner {
+            pid: std::process::id().into(),
+            started: String::new(),
+            run: None,
+        };
         let parts = Parts {
             agents,
-            envs: Arc::new(LocalEnvs),
+            envs: Arc::new(Environments::new(self.places.clone(), owner, None)),
             records: Arc::new(Making(self.places.clone())),
             clock: FakeClock::new(true),
         };
