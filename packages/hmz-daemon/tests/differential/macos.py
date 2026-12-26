@@ -123,8 +123,11 @@ def _unhandled(golden: Any) -> Any:
     return golden
 
 
-def recorded(golden: dict[str, Any]) -> dict[str, Any]:
-    """A golden, without what Linux alone says, and numbered as it is without."""
+def recorded(case: str, golden: dict[str, Any]) -> dict[str, Any]:
+    """A golden, without what Linux alone says, and numbered as it is without.
+
+    What an earlier hmz wrote was written on Linux, and is kept as it was.
+    """
     without: set[int] = set()
     for sub in golden["told"]:
         gone: set[int] = set()
@@ -148,7 +151,7 @@ def recorded(golden: dict[str, Any]) -> dict[str, Any]:
         since = call.get("params", {}).get("since")
         if isinstance(since, dict) and isinstance(since.get("seq"), int):
             since["seq"] -= sum(seq <= since["seq"] for seq in without)
-    said = json.dumps(_unhandled(golden))
+    said = json.dumps(golden if case.startswith("older-") else _unhandled(golden))
     # Those left are the first, the second and so on, as they were.
     left = sorted({int(one) for one in _HEX.findall(said)})
     return json.loads(

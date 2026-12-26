@@ -616,6 +616,8 @@ fn req_daemon_047_a_repository_sent_on_to_plain_http_is_not_fetched() {
     put(&verse.join("hmz.toml"), VERSE);
     commits(&verse);
     let host = Host::of(&home);
+    // A Mac's own settings have it ask the keychain, which waits for somebody to open it.
+    put(&home.env.config.join("git/config"), NOWHERE);
     let ask = home.at("ask");
     runnable(&ask, "#!/bin/sh\necho token\n");
     home.given = BTreeMap::from([

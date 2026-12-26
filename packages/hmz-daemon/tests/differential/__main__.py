@@ -48,7 +48,7 @@ def told(case: cases.Case, side: str) -> object:
     """What one side did, settled."""
     if side == "golden":
         recorded = json.loads((GOLDEN / f"{case.name}.json").read_text())
-        return macos.recorded(recorded) if macos.HERE else recorded
+        return macos.recorded(case.name, recorded) if macos.HERE else recorded
     with Side(side) as on:
         case.does(on)
         said = on.told()
