@@ -629,10 +629,10 @@ async fn req_daemon_025_an_earlier_build_keeps_its_slot() {
     assert_eq!((why.code, why.message.as_str()), (409, held));
 }
 
-/// REQ-DAEMON-026: a folderless workspace is removed with its last host, unless something of it
+/// A folderless workspace is removed with its last host, unless something of it
 /// is recorded; a folder that is somebody's never is.
 #[tokio::test]
-async fn req_daemon_026_a_folderless_workspace_is_swept() {
+async fn a_folderless_workspace_is_swept() {
     let daemon = Daemon::new();
     let places = &daemon.app.places;
     let made = |kept: Option<PathBuf>| {
@@ -1135,11 +1135,9 @@ async fn req_daemon_026_nobody_attaches_to_a_host_told_to_stop() {
     }
 }
 
-/// REQ-DAEMON-026: a host whose stop was answered closes though the daemon goes before it has told
-/// it so, and only that one. Its link stays until it has heard: it takes in nothing more once it
-/// cannot write.
-#[tokio::test]
-async fn req_daemon_026_a_daemon_that_goes_leaves_no_host_it_was_to_stop() {
+/// A daemon that goes right after `ends` one host of two leaves the other running, and keeps the
+/// link of that one until it has heard: it takes in nothing more once it cannot write.
+async fn goes_after(ends: impl FnOnce(&Arc<Hosted>)) {
     let daemon = Daemon::new();
     let (kept, mut others) = daemon.dials("", "9999.0");
     let (near, far) = tokio::io::duplex(1 << 20);
@@ -1150,7 +1148,7 @@ async fn req_daemon_026_a_daemon_that_goes_leaves_no_host_it_was_to_stop() {
         "version": "9999.0",
     });
     daemon.hosts().hello(&session, &said).unwrap();
-    daemon.hosts().get("/work", "exec:01").unwrap().closes();
+    ends(&daemon.hosts().get("/work", "exec:01").unwrap());
 
     let closing = daemon.hosts().release_all();
     kept.closed().await;
@@ -1176,6 +1174,20 @@ async fn req_daemon_026_a_daemon_that_goes_leaves_no_host_it_was_to_stop() {
         .unwrap();
     assert_eq!(lines.next_line().await.unwrap(), None);
     told.await.unwrap();
+}
+
+/// REQ-DAEMON-026: a host whose stop was answered closes though the daemon goes before it has told
+/// it so, and only that one.
+#[tokio::test]
+async fn req_daemon_026_a_daemon_that_goes_leaves_no_host_it_was_to_stop() {
+    goes_after(|host| host.closes()).await;
+}
+
+/// REQ-DAEMON-026: so does one stopped without that, as Ai-chan's is that is forgotten, or did
+/// not start.
+#[tokio::test]
+async fn req_daemon_026_a_daemon_that_goes_leaves_no_host_it_stopped() {
+    goes_after(Hosted::stop).await;
 }
 
 /// Whether a child has ended, having had the time to.

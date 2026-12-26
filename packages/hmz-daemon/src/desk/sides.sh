@@ -23,7 +23,7 @@ side() {
   @*)
     f=$root/${1#@}
     if [ -L "$f" ]; then
-      echo y; readlink "$f" | tr -d '\n' | base64
+      echo y; readlink "$f" | LC_ALL=C tr -d '\n' | base64
     elif [ -f "$f" ]; then
       if [ "$(wc -c <"$f" | tr -d ' ')" -gt "$most" ]; then echo big; else echo y; base64 <"$f"; fi
     else

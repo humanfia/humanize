@@ -331,6 +331,7 @@ impl Hosted {
 
     /// Closes the host, which then goes: by force, where it has not within a while.
     pub fn stop(self: &Arc<Self>) {
+        self.closes();
         self.tells_to_close();
         let hosted = self.clone();
         tokio::spawn(async move {

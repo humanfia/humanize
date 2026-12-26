@@ -67,16 +67,18 @@ async fn a_directory_is_listed_and_a_path_stated() {
 /// `env.list` and `env.stat` answer an absolute path of one under a home only its machine knows.
 #[tokio::test]
 async fn a_path_under_a_home_is_answered_as_an_absolute_one() {
-    let home = tempfile::tempdir().unwrap();
-    put(home.path(), "proj/src/a.py", "x = 1\n");
-    let (_doing, client) = going(Machine::homely(home.path(), "proj")).await;
-    let at = home.path().to_str().unwrap();
+    // What is beside it is listed too, and no other test's: that may go meanwhile.
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    put(&home, "proj/src/a.py", "x = 1\n");
+    let (_doing, client) = going(Machine::homely(&home, "proj")).await;
+    let at = home.to_str().unwrap();
     let envs = client.envs(|envs| envs.len() == 1).await;
     assert_eq!(envs[0]["workdir"], "~/proj");
     for (path, whole) in [
         ("~/proj", format!("{at}/proj")),
         (".", format!("{at}/proj")),
-        ("~/../", home.path().parent().unwrap().display().to_string()),
+        ("~/../", root.path().display().to_string()),
         ("src", format!("{at}/proj/src")),
         ("~", at.to_owned()),
     ] {
