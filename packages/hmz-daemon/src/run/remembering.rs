@@ -1,5 +1,6 @@
 //! What a workspace is set up to run a flow with: what its next epic opens on.
 
+use hmz_wire::flow::FlowSpec;
 use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 
@@ -83,11 +84,13 @@ fn saved(said: &Map<String, Value>) -> Map<String, Value> {
 }
 
 /// Checks what a workspace is to be set up to run a flow with, writing nothing down yet: a start
-/// that is refused leaves the set-up there was.
+/// that is refused leaves the set-up there was. The flow is asked what it declares where that is
+/// not known from the check of its start.
 pub async fn remembers(
     grounds: &Grounds,
     workspace: &Path,
     said: &Map<String, Value>,
+    declared: Option<FlowSpec>,
 ) -> Result<Setup, RpcError> {
     let bad = |why: String| Err(RpcError::bad_request(why));
     let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
@@ -103,9 +106,13 @@ pub async fn remembers(
         Some(_) => return bad("agents is an object of agents as -a spells them.".to_owned()),
     };
     let unset = |why: String| RpcError::not_found(format!("{flow} cannot be set up: {why}"));
-    let found = grounds.flows.find(workspace, flow, None).await;
-    let found = found.map_err(|why| unset(why.message))?;
-    let spec = grounds.declares.describe(&found).await;
+    let spec = match declared {
+        Some(spec) => Ok(spec),
+        None => match grounds.flows.find(workspace, flow, None).await {
+            Ok(found) => grounds.declares.describe(&found).await,
+            Err(why) => Err(why),
+        },
+    };
     let roles = spec.map_err(|why| unset(why.message))?.agents;
     let book = grounds.books.read(&roots(said.get("agents"))).await?;
     let one = |role: &str, said: &Value| {

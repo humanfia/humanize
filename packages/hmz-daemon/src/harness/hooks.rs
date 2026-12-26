@@ -7,6 +7,7 @@ use hmz_wire::Fault;
 use hmz_wire::flow::{self, Moment, Verdict};
 use hmz_wire::harness::{self, ErrorKind, HookKind};
 
+use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, HookTable};
 
@@ -126,7 +127,7 @@ pub async fn answers(
 
 /// Writes down what a hook failed with that was of no turn to fail with it.
 pub fn astray(why: &Failure) {
-    eprintln!("hmz-daemon: a hook failed outside of any turn: {why}");
+    logs(format_args!("a hook failed outside of any turn: {why}"));
 }
 
 /// What a driver whose hook failed is answered.

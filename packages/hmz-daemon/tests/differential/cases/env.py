@@ -49,7 +49,7 @@ def with_no_run(on: Side) -> None:
 
 @case(
     drives=True,
-    due="the environments of this machine, and the Python host of the drivers",
+    due="which tokens a chat counts, and `spent` told in floats",
 )
 def of_a_chat(on: Side) -> None:
     on.program("claude", standin())

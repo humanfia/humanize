@@ -21,6 +21,7 @@ use super::failing::failure;
 use super::talk::{Dispatch, Speaker, Talk};
 use super::there::{Opened, There, followed, opens};
 use super::worker::{PYTHON, Prints, STARTING, Worker, command, unstarted};
+use super::workers::Workers;
 use crate::seam::Failure;
 use crate::seam::env::{Command, EnvDriver};
 use crate::seam::flow::Found;
@@ -327,7 +328,9 @@ impl Worker {
         (controller, clock): (Arc<dyn Controller>, Arc<dyn Clock>),
         (talk, dispatch): (Arc<Talk>, Arc<dyn Dispatch>),
         prints: Prints,
+        workers: &Workers,
     ) -> Result<Self, Failure> {
+        let held = workers.hold()?;
         let placement = far.env.placement();
         let anchor = placement.wire.anchor.as_ref();
         let target = anchor.map(|one| one.target.clone()).ok_or_else(|| {
@@ -393,6 +396,6 @@ impl Worker {
             flow,
             callbacks,
         };
-        Ok(Self::there(there, went, talk, clock))
+        Ok(Self::there(there, went, talk, clock, held))
     }
 }

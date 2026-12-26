@@ -258,8 +258,7 @@ impl Chat {
         state.agent = now.clone();
         let mut said = Map::new();
         said.insert("agents".into(), json!([now.to_json()]));
-        self.sets(&state, said);
-        drop(state);
+        self.sets(state, said);
         let _ = remember(&self.places, &self.spec.workspace, &now.spec());
     }
 

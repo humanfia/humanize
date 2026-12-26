@@ -89,7 +89,7 @@ impl Chat {
                 state.moved = Some(opened);
                 let mut set = Map::new();
                 set.insert("env".into(), json!(said));
-                self.sets(&state, set);
+                self.sets(state, set);
                 return Ok(said);
             }
             Err(why) => why,
@@ -177,7 +177,7 @@ impl Chatting for Chat {
             said.insert("permission".into(), json!(permission));
             state.permission = permission;
         }
-        self.sets(&state, said);
+        self.sets(state, said);
         Ok(())
     }
 

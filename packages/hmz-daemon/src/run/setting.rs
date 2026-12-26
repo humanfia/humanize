@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::budget;
 use super::roles::refused;
+use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::store::settings::read_settings_json;
@@ -71,10 +72,10 @@ impl Strict {
             Some(Value::Bool(true)) => Strictness::Exact,
             Some(Value::String(said)) if said == "accounted" => Strictness::Accounted,
             Some(said) => {
-                eprintln!(
-                    "hmz-daemon: {STRICT} = {said} is none of true, false or \"accounted\": \
+                logs(format_args!(
+                    "{STRICT} = {said} is none of true, false or \"accounted\": \
                      finite cost limits are held exactly"
-                );
+                ));
                 Strictness::Exact
             }
         };
