@@ -629,10 +629,10 @@ async fn req_daemon_025_an_earlier_build_keeps_its_slot() {
     assert_eq!((why.code, why.message.as_str()), (409, held));
 }
 
-/// REQ-DAEMON-026: a folderless workspace is removed with its last host, unless something of it
+/// A folderless workspace is removed with its last host, unless something of it
 /// is recorded; a folder that is somebody's never is.
 #[tokio::test]
-async fn req_daemon_026_a_folderless_workspace_is_swept() {
+async fn a_folderless_workspace_is_swept() {
     let daemon = Daemon::new();
     let places = &daemon.app.places;
     let made = |kept: Option<PathBuf>| {
