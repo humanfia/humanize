@@ -20,7 +20,7 @@ async fn req_hrndrv_027_a_conversation_outlives_its_process() {
     assert_eq!(bench.turn(&session, "echo b").await, text("b"));
     assert_eq!(bench.asked("double", "driver.hello").len(), 2);
     let opened = bench.asked("double", "session.open");
-    let kept = json!({"harness": "double", "id": id, "at": "/run/sessions/double"});
+    let kept = json!({"harness": "double", "id": id, "at": bench.at("sessions/double")});
     assert_eq!(opened[0].get("carry_on"), None);
     assert_eq!(opened[1]["carry_on"], kept);
     assert_ne!(opened[0]["session_id"], opened[1]["session_id"]);
@@ -254,15 +254,17 @@ async fn req_hrndrv_017_an_agent_like_one_that_moved_forks_where_it_answered() {
 async fn req_hrndrv_017_a_conversation_is_kept_and_carried_on() {
     let bench = Bench::new();
     let session = bench.session().await;
-    let unnamed = session.keep(Path::new("/kept")).await.unwrap_err();
+    let unnamed = session
+        .keep(Path::new(&bench.at("kept")))
+        .await
+        .unwrap_err();
     let said = "double: the session has not been named yet";
     assert_eq!(unnamed.message, said);
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
-    let kept = session.keep(Path::new("/kept")).await.unwrap();
-    assert_eq!(
-        (kept.harness.as_str(), kept.at.as_str()),
-        ("double", "/kept/double")
-    );
+    let kept = session.keep(Path::new(&bench.at("kept"))).await.unwrap();
+    let under = bench.at("kept/double/.kept/");
+    assert_eq!(kept.harness, "double");
+    assert!(kept.at.starts_with(&under), "{}", kept.at);
 
     let agent = bench.agent("double/m:high").await;
     let carries = |kept| Opening {
@@ -351,7 +353,7 @@ async fn a_conversation_is_opened_as_asked() {
         opened["skills"],
         json!([{"name": "look", "at": "/skills/look"}])
     );
-    assert_eq!(opened["sessions"], "/run/sessions");
+    assert_eq!(opened["sessions"], bench.at("sessions"));
     assert_eq!(opened["prices"]["$blob"]["size"], 20);
 
     let nowhere = Opening {
@@ -559,11 +561,12 @@ async fn a_conversation_is_kept_once_its_turn_is_answered() {
     gate.asked_of(1).await;
     given_up.abort();
     assert!(given_up.await.unwrap_err().is_cancelled());
-    let mut keeping = Box::pin(session.keep(Path::new("/kept")));
+    let into = bench.at("kept");
+    let mut keeping = Box::pin(session.keep(Path::new(&into)));
     let early = tokio::time::timeout(Duration::from_millis(200), &mut keeping).await;
     assert!(early.is_err(), "{early:?}");
     gate.opens();
-    assert_eq!(keeping.await.unwrap().at, "/kept/double");
+    assert_eq!(keeping.await.unwrap().harness, "double");
 }
 
 /// REQ-DAEMON-016: a driver that takes no notice of a machine that cannot fence is not asked for a
@@ -580,6 +583,7 @@ async fn req_daemon_016_nothing_is_run_where_nothing_would_hold_it() {
         at.unfenced = Some(unfenced);
         at.anchor = anchored.then(|| Anchor {
             target: "ssh://lab".into(),
+            workspace: Some("/".into()),
             ..Anchor::default()
         });
         opening
