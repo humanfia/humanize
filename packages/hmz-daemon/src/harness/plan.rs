@@ -159,7 +159,8 @@ impl Who {
             effort,
             ..of.plan.route()
         };
-        Arc::ptr_eq(&of.plan, &self.own) || self.how.copies && self.owns(&at)
+        let opened = Some(&*self.own.effort);
+        Arc::ptr_eq(&of.plan, &self.own) || self.how.copies && self.owns(&at, opened)
     }
 
     /// The route made out: this agent's own, another, or None where nothing here can take a turn
