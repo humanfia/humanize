@@ -178,9 +178,11 @@ mod portable {
             let how = ProcessRefreshKind::nothing()
                 .without_tasks()
                 .with_cmd(UpdateKind::Always);
-            self.0
-                .refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, how);
-            let held = self.0.process(pid)?;
+            // Anew: of one it has seen before it says the name of what that was then, though it
+            // has become another program since.
+            let mut now = sysinfo::System::new();
+            now.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, how);
+            let held = now.process(pid)?;
             if held.start_time() != one.started {
                 return None;
             }
@@ -197,8 +199,8 @@ mod portable {
 
 #[cfg(test)]
 mod tests {
-    use std::process::{Child, Command};
-    use std::time::SystemTime;
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, Instant, SystemTime};
 
     use super::*;
 
@@ -227,7 +229,7 @@ mod tests {
             if about.name == "sleep" {
                 return (one, about);
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            std::thread::sleep(Duration::from_millis(10));
         }
         panic!("it never was `sleep`");
     }
@@ -248,6 +250,31 @@ mod tests {
         child.0.wait().unwrap();
         assert_eq!(table.about(&one), None);
         assert!(!table.running().contains(&one));
+    }
+
+    /// A process is told by the program it is, and not by the one it was as it was first seen.
+    #[test]
+    fn a_process_that_becomes_another_program_is_that_one() {
+        let tables: [&mut dyn Table; 2] =
+            [&mut Machine::default(), &mut portable::System::default()];
+        for table in tables {
+            let mut shell = Command::new("sh");
+            shell.args(["-c", "read -r line; exec sleep 30"]);
+            let mut child = Ended(shell.stdin(Stdio::piped()).spawn().unwrap());
+            let of = |all: Vec<Running>| {
+                let mut all = all.into_iter();
+                all.find(|one| one.pid == child.0.id() as i32).unwrap()
+            };
+            let one = of(table.running());
+            table.about(&one).unwrap();
+            drop(child.0.stdin.take());
+            let until = Instant::now() + Duration::from_secs(10);
+            while table.about(&one).unwrap().name != "sleep" {
+                assert!(Instant::now() < until, "it never was `sleep`");
+                std::thread::sleep(Duration::from_millis(10));
+                table.running();
+            }
+        }
     }
 
     #[test]
