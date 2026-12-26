@@ -12,8 +12,10 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 
 use super::bench::{Bench, Wire, agent, runs_out};
-use super::calls::begins;
+use super::calls::{begins, limit};
+use super::steps::{Moment, Stepped, Steps, Then};
 use crate::seam::fake::{FakeAgent, Takes};
+use crate::seam::money::Budget;
 use crate::session::lock;
 
 /// REQ-FLOW-029: the answer of the turn a graceful deadline waited for is on its way to the
@@ -194,6 +196,95 @@ async fn a_duration_passes_by_no_time_of_day() {
         let said = wire.takes("call.expire").await;
         assert_eq!(said["call"], sub["call"]);
         wire.ends(&sub, false).await?;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
+/// REQ-FLOW-029: a turn that finds the duration of a budget over it spent says that it is, in the
+/// words of the flow whose it is, whoever finds it first: the daemon as the turn is asked for, or
+/// the agent, as it takes the turn or while it works.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spent_duration_is_said_the_same_whoever_finds_it() {
+    const SPENT: &str = "local/top:FLOW: its budget's duration is spent";
+    // A graceful one lets the turn end that it passes in, so the next is what finds it.
+    for (graceful, passes) in [
+        (true, None),
+        (true, Some(Moment::Asked)),
+        (true, Some(Moment::UnderWay)),
+        (false, None),
+        (false, Some(Moment::Asked)),
+        (false, Some(Moment::UnderWay)),
+    ] {
+        let mut bench = Bench::new(json!({"agents": [agent("worker", json!(null))]}));
+        bench.launch.budget = Budget {
+            duration: limit(60.0, graceful),
+            ..Budget::default()
+        };
+        let clock = bench.clock.clone();
+        let steps = Steps::new(|_| 0.0);
+        steps.times(clock.clone());
+        let moves = clock.clone();
+        steps.at(move |moment, prompt| {
+            if prompt == "last" && Some(moment) == passes {
+                moves.passes(Duration::from_secs(61));
+            }
+            Then::GoesOn
+        });
+        bench.agents = Some(Arc::new(Stepped(steps)));
+        let spec = bench.launch.spec.clone();
+        let ran = bench.runs(|wire: Wire| async move {
+            let top = wire.begins(&spec).await?;
+            let worker = &top["agents"]["worker"]["agent"];
+            let session = wire.opens(worker).await?;
+            let on = (worker, &session);
+            wire.turns(&top, on, json!({"prompt": "first"})).await?;
+            if passes.is_none() {
+                clock.passes(Duration::from_secs(61));
+            }
+            let last = wire.turns(&top, on, json!({"prompt": "last"})).await;
+            if graceful && passes == Some(Moment::UnderWay) {
+                assert_eq!(last.unwrap()["text"], "did last");
+                return wire.turns(&top, on, json!({"prompt": "after"})).await;
+            }
+            last
+        });
+        let why = ran.await.unwrap_err();
+        let said = (why.kind.as_str(), why.message.as_str());
+        assert_eq!(said, ("DurationExceeded", SPENT), "{graceful} {passes:?}");
+        assert!(why.fields.is_empty(), "it is not of a budget of the turn's");
+    }
+}
+
+/// REQ-FLOW-029: a turn that ran out of the time it was itself given says so of itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_out_of_its_own_time_says_it_is_its_own() {
+    let mut bench = Bench::new(json!({"agents": [agent("worker", json!(null))]}));
+    bench.launch.budget = Budget {
+        duration: limit(600.0, true),
+        ..Budget::default()
+    };
+    let clock = bench.clock.clone();
+    let steps = Steps::new(|_| 0.0);
+    steps.times(clock.clone());
+    steps.at(move |moment, _| {
+        if moment == Moment::Asked {
+            clock.passes(Duration::from_secs(61));
+        }
+        Then::GoesOn
+    });
+    bench.agents = Some(Arc::new(Stepped(steps)));
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let worker = &top["agents"]["worker"]["agent"];
+        let session = wire.opens(worker).await?;
+        let own = json!({"budget": {"duration": 60.0}});
+        let why = wire.turns(&top, (worker, &session), own).await.unwrap_err();
+        assert_eq!(why.kind(), "DurationExceeded");
+        assert_eq!(why.message, "the turn's deadline has passed");
+        let data = why.data.unwrap();
+        assert!(data.to_string().contains(r#""own":true"#), "{data}");
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();

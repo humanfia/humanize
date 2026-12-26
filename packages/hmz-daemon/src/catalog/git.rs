@@ -644,7 +644,8 @@ fn checkout(patience: Duration, kept: &Path, url: &str, of: &str) -> Result<Path
     said.push(made.as_os_str());
     within(patience, &said)?;
     keeps_private(&made)?;
-    let said = ["checkout", "--quiet", "--detach", of, "--"];
+    // Forced, or git says by nothing but words that there was a file it could not write.
+    let said = ["checkout", "--quiet", "--force", "--detach", of, "--"];
     within(patience, &at(&made, &said))?;
     let commit = within(patience, &at(&made, &["rev-parse", "HEAD"]))?;
     let at = kept.join(commit.trim());
@@ -1404,6 +1405,82 @@ pub mod tests {
         let again = pinned(&under, &theirs.url(), Some(&first)).unwrap();
         assert!(again.join("mark").is_file());
         assert_eq!(kept(&under, &theirs.url(), "../x"), None);
+    }
+
+    /// What a test run again by itself is told, which is where the one that runs it is at work.
+    const CRAMPED: &str = "HMZ_TEST_CRAMPED";
+
+    /// Where a test is at work that [`cramped`] runs again.
+    pub fn cramped_at() -> Option<PathBuf> {
+        std::env::var_os(CRAMPED).map(PathBuf::from)
+    }
+
+    /// More than a file may hold where a test is [`cramped`].
+    pub fn large() -> String {
+        "a line of a large file\n".repeat(100_000)
+    }
+
+    /// Runs a test again by itself where no file grows past 1 MB: a write past it fails, as one to
+    /// a full disk does.
+    pub fn cramped(test: &str, at: &Path) {
+        let mut again = Command::new(std::env::current_exe().unwrap());
+        again.args(["--exact", test]).env(CRAMPED, at);
+        // SAFETY: two async-signal-safe calls between the fork and the exec.
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(&mut again, || {
+                let room = libc::rlimit {
+                    rlim_cur: 1 << 20,
+                    rlim_max: 1 << 20,
+                };
+                libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+                match libc::setrlimit(libc::RLIMIT_FSIZE, &raw const room) {
+                    0 => Ok(()),
+                    _ => Err(std::io::Error::last_os_error()),
+                }
+            });
+        }
+        let ran = again.output().unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout);
+        let is_run = said.contains("1 passed");
+        assert!(ran.status.success() && is_run, "{said}");
+    }
+
+    /// Git's own status says nothing of a file a plain checkout could not write.
+    #[test]
+    fn what_could_not_be_written_whole_is_not_kept() {
+        let of = |at: &Path| (at.join("pinned"), at.join("clone"), at.join("theirs"));
+        if let Some(at) = cramped_at() {
+            let (under, to, theirs) = of(&at);
+            let url = Repository(theirs).url();
+            for why in [
+                pinned(&under, &url, None).unwrap_err(),
+                clone(&url, &to, None).unwrap_err(),
+            ] {
+                assert!(why.contains("unable to write file large"), "{why}");
+            }
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let (under, to, theirs) = of(root.path());
+        let theirs = Repository::new(&theirs);
+        theirs.write("large", &large());
+        let commit = theirs.commit();
+        cramped(
+            "catalog::git::tests::what_could_not_be_written_whole_is_not_kept",
+            root.path(),
+        );
+        assert_eq!(kept(&under, &theirs.url(), &commit), None);
+        let left = fs::read_dir(pins(&under, &theirs.url())).unwrap();
+        let left: Vec<_> = left.flatten().map(|one| one.path()).collect();
+        assert!(!left.iter().any(|one| one.is_dir()), "{left:?}");
+        assert!(!to.exists());
+        // Once there is room, the same commit is checked out whole.
+        let at = pinned(&under, &theirs.url(), None).unwrap();
+        assert_eq!(at.file_name().unwrap().to_str(), Some(commit.as_str()));
+        assert_eq!(fs::read_to_string(at.join("large")).unwrap(), large());
+        let stands = Repository(at);
+        assert_eq!(stands.git(&["status", "--porcelain"]), "");
+        assert_eq!(stands.git(&["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD");
     }
 
     /// A checkout is given the 120 s Python gives each of its commands.

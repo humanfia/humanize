@@ -65,6 +65,19 @@ pub struct ExecSpec {
     pub setup: Option<Vec<String>>,
 }
 
+/// What of a machine an env driver may serve, as its manifest names it, and the class of each.
+pub const MACHINE_MIXINS: [(&str, &str); 4] = [
+    ("cpu", "CPUEnvMixin"),
+    ("memory", "MemoryEnvMixin"),
+    ("gpu", "GPUEnvMixin"),
+    ("image", "ImageEnvMixin"),
+];
+
+/// Whether an env mixin, by the name of its class, is one a driver's manifest tells of.
+pub fn is_of_a_machine(mixin: &str) -> bool {
+    MACHINE_MIXINS.iter().any(|one| one.1 == mixin)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginManifest {
     /// `0` for a Python driver, or `1` for a program that speaks the driver's contract.
@@ -102,6 +115,14 @@ impl PluginManifest {
     pub fn words(&self, name: &str) -> Option<Vec<&str>> {
         let all = self.driver.get(name)?.as_array()?;
         Some(all.iter().filter_map(Value::as_str).collect())
+    }
+
+    /// The machine mixins a role on it may be declared with, by the names of their classes, where
+    /// this is an env driver's.
+    pub fn machine_mixins(&self) -> Vec<String> {
+        let words = self.words("env-mixins").unwrap_or_default();
+        let known = MACHINE_MIXINS.iter().filter(|one| words.contains(&one.0));
+        known.map(|one| one.1.to_owned()).collect()
     }
 
     /// The entry points of a flow, by key.

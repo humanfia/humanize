@@ -101,13 +101,16 @@ fn takes_nowhere(agent: &Agent, said: &AgentRunParams) -> Result<(), Failure> {
 }
 
 /// Which budget a turn ran out of: one over it, which every later turn would run into too, or
-/// its own.
+/// its own. A duration over it is said as the flow says it, though the agent found it spent first:
+/// which of them does is a matter of a moment.
 fn whose(call: &Call, why: Failure, budget: Option<&Budget>, now: Instant) -> Failure {
-    if budget.is_none() {
+    let is_timed = why.kind == ErrorKind::DurationExceeded.as_str();
+    if budget.is_none() && !is_timed {
         return why;
     }
     match call.limits(None, now, Counting::Unknown) {
         Err(over) if is_spent(&over) => over,
+        _ if budget.is_none() => why,
         _ => why.with("own", json!(true)),
     }
 }
