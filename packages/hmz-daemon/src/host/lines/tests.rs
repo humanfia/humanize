@@ -8,6 +8,7 @@ use crate::seam::Failure;
 use crate::session::lock;
 
 mod ends;
+mod telling;
 
 fn texts(said: &Value) -> Vec<String> {
     let said = said.as_array().unwrap().iter();

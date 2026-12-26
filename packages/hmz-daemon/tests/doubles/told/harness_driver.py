@@ -6,11 +6,14 @@
   name is asked in vain. A `<name>.wait` beside it holds the answer back until it is gone.
 - `unusable.json`: the names of the accounts no turn runs under.
 - `missing`: there while what the driver needs is not installed.
+- `fails.json`: what each `install.check` to come does in place of answering, the first of them
+  taken off by it: `die`, `hang` until its input ends, or `refuse`.
 
 Every message heard is kept in `heard.jsonl`.
 """
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -29,6 +32,19 @@ class RefusedError(Exception):
         self.error = {"code": code, "message": why, "data": {"kind": kind}}
 
 
+def fails() -> None:
+    left = said("fails.json", [])
+    if not left:
+        return
+    how, *left = left
+    (HERE / "fails.json").write_text(json.dumps(left))
+    if how == "refuse":
+        raise RefusedError(502, "HarnessUnrecoverable", "It cannot be told.")
+    if how == "hang":
+        sys.stdin.buffer.read()
+    os._exit(3)
+
+
 def serve(method: str, params: dict) -> object:
     match method:
         case "driver.hello":
@@ -45,6 +61,7 @@ def serve(method: str, params: dict) -> object:
                 "usable": params["account"]["name"] not in said("unusable.json", [])
             }
         case "install.check":
+            fails()
             here = not (HERE / "missing").exists()
             return {"installed": here, "missing": "" if here else "it", "ready": here}
         case "agent.check":

@@ -4,6 +4,7 @@
 mod chatting;
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -70,6 +71,199 @@ fn req_daemon_032_a_conversation_lost_says_why_ahead_of_a_new_one() {
                 new one.\n\ntwo";
     assert_eq!(again.between(), lost);
     assert_eq!(again.answered("recall"), "echo two");
+}
+
+const NO_COPY: &str = "This conversation could not be carried on (talker cannot fork a session), \
+                       so this is a new one.";
+
+/// REQ-DAEMON-032: a chat whose harness goes in the middle of a turn, and can carry nothing on in
+/// another process, goes on in a new conversation, which that turn is not taken in again.
+#[test]
+fn req_daemon_032_a_conversation_lost_with_its_process_is_a_new_one() {
+    let home = Home::new();
+    home.told("sole");
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    chat.say("die");
+    let said = chat.between();
+    let lost = format!("{NO_COPY}\n\nThat turn could not be taken: ");
+    assert!(said.starts_with(&lost), "{said}");
+    assert!(!said[lost.len()..].contains("fork"), "{said}");
+    chat.say("echo two");
+    assert_eq!(chat.between(), "two");
+    chat.say("recall");
+    assert_eq!(chat.between(), "echo two");
+    let died = home.prompts().iter().filter(|one| *one == "die").count();
+    assert_eq!(died, 1);
+    chat.ends();
+    assert_eq!(count(&home.written(&chat.chat), "opened"), 2);
+}
+
+/// REQ-DAEMON-032: what is said once that process has gone is taken in the new conversation.
+#[test]
+fn req_daemon_032_a_conversation_lost_between_turns_takes_what_is_said() {
+    let home = Home::new();
+    home.told("sole");
+    let mut chat = Chat::start(&home, "leave");
+    assert_eq!(chat.between(), "gone");
+    left(&home);
+    chat.say("echo two");
+    assert_eq!(chat.between(), format!("{NO_COPY}\n\ntwo"));
+    assert_eq!(home.prompts(), ["leave", "echo two"]);
+}
+
+/// Has the chat's harness go once it has answered, and waits until it has.
+fn left(home: &Home) {
+    let pid = home.env.tmp.path().join(".talker/pid");
+    let pid = eventually("its pid", || std::fs::read_to_string(&pid).ok());
+    let process = Path::new("/proc").join(pid);
+    eventually("gone", || (!process.exists()).then_some(()));
+}
+
+/// REQ-DAEMON-032: the person may stop what they said while another conversation is being opened
+/// for it, and it is not said there.
+#[test]
+fn req_daemon_032_a_turn_is_stopped_while_another_conversation_is_opened() {
+    let home = Home::new();
+    home.told("sole");
+    let mut chat = Chat::start(&home, "leave");
+    chat.between();
+    left(&home);
+    let slow = home.told("slow");
+    chat.say("echo two");
+    eventually("another opened", || {
+        let heard = home.heard().into_iter();
+        let opens = heard.filter(|one| one["method"] == "session.open");
+        (opens.count() == 3).then_some(())
+    });
+    let status = chat.calls("hosts.status", json!({}));
+    assert_eq!(status["result"]["turn"], json!("running"), "{status}");
+    let stopped = chat.calls("chat.stop", json!({}));
+    assert!(stopped.get("result").is_some(), "{stopped}");
+    assert_eq!(chat.between(), "That turn was stopped.");
+    std::fs::remove_file(slow).unwrap();
+    chat.say("echo three");
+    assert_eq!(chat.between(), format!("{NO_COPY}\n\nthree"));
+    assert_eq!(home.prompts(), ["leave", "echo three"]);
+}
+
+/// REQ-DAEMON-032: a `!` command is run in the new conversation as well.
+#[test]
+fn req_daemon_032_a_command_is_run_though_the_conversation_is_lost() {
+    let home = Home::new();
+    home.told("sole");
+    let mut chat = Chat::start(&home, "leave");
+    chat.between();
+    left(&home);
+    chat.say("!echo printed");
+    let shell = chat.until("the command", |one| one["type"] == "shell");
+    assert_eq!(
+        (&shell["status"], &shell["out"]),
+        (&json!(0), &json!("printed\n")),
+        "{shell}"
+    );
+    chat.between();
+    chat.say("echo two");
+    let said = chat.between();
+    assert!(said.starts_with(NO_COPY), "{said}");
+    assert!(said.ends_with("echo two"), "{said}");
+}
+
+/// REQ-DAEMON-032: each line that waits is a turn of its own, whatever conversation it is said in.
+#[test]
+fn req_daemon_032_a_message_said_again_takes_no_other_with_it() {
+    let home = Home::new();
+    home.told("sole");
+    let busy = home.told("busy");
+    let mut chat = Chat::start(&home, "leave");
+    let deaf = busy.with_file_name("pid");
+    eventually("the turn that takes no word", || {
+        deaf.exists().then_some(())
+    });
+    chat.say("echo first");
+    chat.say("echo second");
+    // Nothing is taken from the lines until its commands are asked after, which is not before the
+    // process has gone.
+    let mute = home.told("mute");
+    std::fs::remove_file(busy).unwrap();
+    left(&home);
+    std::fs::remove_file(mute).unwrap();
+    let mut shown = Vec::new();
+    while shown.last().is_none_or(|one| one != "second") {
+        shown.push(chat.between());
+    }
+    let prompts = home.prompts();
+    assert_eq!(prompts, ["leave", "echo first", "echo second"], "{shown:?}");
+    assert!(shown.contains(&format!("{NO_COPY}\n\nfirst")), "{shown:?}");
+}
+
+/// REQ-DAEMON-032, REQ-DAEMON-041: so is one had at a route its nous went on to.
+#[test]
+fn req_daemon_032_a_conversation_lost_at_another_route_is_a_new_one() {
+    let home = Home::new();
+    let mut client = home.client();
+    client.does(
+        "harnessdrivers.install",
+        json!({"source": common::double("harness")}),
+    );
+    let package = home.env.data.join("hmz/harnessdrivers/double");
+    std::fs::write(package.join("sole"), "").unwrap();
+    let graph = json!(["talker/gone:high", "double/m:high"]);
+    client.does("nous.set", json!({"name": "smart", "graph": graph}));
+    let mut chat = Chat::with(&home, json!({"agent": "smart", "task": "echo one"}));
+    assert_eq!(chat.between(), "one");
+    chat.say("die");
+    let said = chat.between();
+    let lost = "This conversation could not be carried on (double cannot fork a session), so this \
+                is a new one.\n\nThat turn could not be taken: ";
+    assert!(said.starts_with(lost), "{said}");
+    chat.say("echo two");
+    assert_eq!(chat.between(), "two");
+}
+
+/// REQ-DAEMON-032: one whose log is not where it is carried on from is lost as well.
+#[test]
+fn req_daemon_032_a_conversation_lost_with_its_log_is_a_new_one() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let logs = home.record(&chat.chat).join("sessions/talker/logs");
+    std::fs::remove_dir_all(logs).unwrap();
+    chat.say("die");
+    let said = chat.between();
+    let lost = "This conversation could not be carried on (nothing of it is kept), so this is a \
+                new one.\n\nThat turn could not be taken: ";
+    assert!(said.starts_with(lost), "{said}");
+    chat.say("echo two");
+    assert_eq!(chat.between(), "two");
+}
+
+/// REQ-DAEMON-032: a turn that fails is no conversation lost, and nor is one that nothing can be
+/// opened in place of.
+#[test]
+fn req_daemon_032_a_conversation_is_kept_until_another_can_be_had() {
+    let home = Home::new();
+    home.told("sole");
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    chat.say("fail SessionError It is odd.");
+    assert_eq!(chat.between(), "That turn could not be taken: It is odd.");
+    chat.say("recall");
+    assert_eq!(chat.between(), "echo one");
+
+    let shut = home.told("shut");
+    chat.say("die");
+    let said = chat.between();
+    assert!(said.starts_with("That turn could not be taken: "), "{said}");
+    // What went, and what keeps another from being had.
+    assert!(said.ends_with("\nIt is shut."), "{said}");
+    assert!(!said.contains("fork"), "{said}");
+    chat.say("echo lost");
+    let why = "That turn could not be taken: It is shut.";
+    assert_eq!(chat.between(), why);
+    std::fs::remove_file(shut).unwrap();
+    chat.say("echo two");
+    assert_eq!(chat.between(), format!("{NO_COPY}\n\ntwo"));
 }
 
 /// REQ-DAEMON-032: carried on with nothing said, a chat stands by with nothing of it opened or
@@ -877,6 +1071,34 @@ fn req_daemon_016_a_title_is_generated_beside_the_chat() {
     assert_eq!(row["spent"]["output_tokens"], json!(6), "{row}");
 }
 
+/// REQ-DAEMON-001: the sessions a harness had of its own are listed where it is installed here, and
+/// not of one whose program is gone.
+#[test]
+fn req_daemon_001_a_harness_that_is_not_here_has_no_sessions_to_go_on_with() {
+    let home = Home::new();
+    home.told("cli");
+    // Asked anew of what it is, as a driver that was changed is.
+    let driver = home.env.data.join("hmz/harnessdrivers/talker/hmz.toml");
+    let said = std::fs::read_to_string(&driver).unwrap();
+    std::fs::write(&driver, said + "\n").unwrap();
+    let of = home.env.tmp.path();
+    let logs = of.join(".talker/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    let first = json!({"cwd": home.workspace(), "title": "Of its own", "model": "m"});
+    std::fs::write(logs.join("own-1.jsonl"), format!("{first}\n")).unwrap();
+    let listed = || {
+        let of = json!({"workspace": home.workspace()});
+        home.client().does("chat.harness.list", of)["total"].clone()
+    };
+    assert_eq!(listed(), json!(0));
+
+    let program = of.join(".local/bin/talker");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::write(&program, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(listed(), json!(1));
+}
+
 /// REQ-DAEMON-001: a session the harness had of its own is listed, and goes on in a chat made
 /// from a copy of it.
 #[test]
@@ -963,11 +1185,14 @@ fn req_daemon_001_a_chat_is_got_with_what_was_said_in_it() {
     again.between();
     again.ends();
     let said = got(json!({"chat": chat, "trace": true}));
-    let prompts = |at: usize| asked(&said["trace"])[at].2.clone();
-    assert_eq!(asked(&said["trace"]).len(), 2);
-    // The harness goes on in a conversation that begins with what was said in the last one.
-    assert_eq!(prompts(0), ["echo one", "echo two"]);
-    assert_eq!(prompts(1), ["echo one", "echo two", "echo three"]);
+    let mut sessions = asked(&said["trace"]);
+    assert_eq!(sessions.len(), 2);
+    // The harness goes on in a conversation that begins with what was said in the last one, so
+    // both begin at one moment: they come by their keys, which the harness makes up.
+    assert!(sessions[0].0 < sessions[1].0, "{sessions:?}");
+    sessions.sort_by_key(|one| one.2.len());
+    assert_eq!(sessions[0].2, ["echo one", "echo two"]);
+    assert_eq!(sessions[1].2, ["echo one", "echo two", "echo three"]);
     let none = home
         .client()
         .call("chat.get", json!({"chat": "none", "trace": true}));
@@ -1106,6 +1331,32 @@ fn req_daemon_016_a_command_that_runs_is_no_turn() {
     assert!(chat.answered("still here").ends_with("\nstill here"));
 }
 
+/// REQ-DAEMON-016: a chat begun with a `!` command has done with what it was asked only once what
+/// that printed is told, which whoever waits for it leaves after.
+#[test]
+fn req_daemon_016_a_chat_begun_with_a_command_is_done_once_it_is_told() {
+    let home = Home::new();
+    let line = "!touch began; while [ ! -e landed ]; do sleep 0.05; done; echo printed";
+    let mut chat = Chat::start(&home, line);
+    let began = home.env.workspace.join("began");
+    eventually("the command run", || began.exists().then_some(()));
+    let status = chat.calls("hosts.status", json!({}));
+    assert_eq!(status["result"]["turn"], json!("running"), "{status}");
+
+    std::fs::write(home.env.workspace.join("landed"), "").unwrap();
+    chat.between();
+    let done = |one: &Value| one.to_string().contains("\"turn\":\"done\"");
+    let (before, _) = chat.seen.split_at(
+        chat.seen
+            .iter()
+            .position(|one| one["type"] == "shell")
+            .unwrap(),
+    );
+    assert!(!before.iter().any(done), "{before:?}");
+    let status = chat.calls("hosts.status", json!({}));
+    assert_eq!(status["result"]["turn"], json!("done"), "{status}");
+}
+
 /// REQ-DAEMON-001: a move that cannot be says that the chat stays where it was.
 #[test]
 fn req_daemon_001_a_move_that_cannot_be_says_where_the_chat_is() {
@@ -1118,6 +1369,54 @@ fn req_daemon_001_a_move_that_cannot_be_says_where_the_chat_is() {
         assert_eq!(code, 409, "{why}");
         assert!(why.starts_with("The chat stays where it was: "), "{why}");
     }
+}
+
+/// REQ-DAEMON-016: an assistant is not put where the runtime says its machines cannot fence, held
+/// there to anything: refused before that machine is brought up, and nothing is kept of the chat.
+#[test]
+fn req_daemon_016_a_machine_that_cannot_fence_holds_no_permission() {
+    let home = Home::set("[chat]\ntitles = false\n[runtimes.double.a]\nunfenced = true\n");
+    let from = common::double("env");
+    let installed = json!({ "source": from });
+    home.client().does("envdrivers.install", installed);
+    let there = home.env.workspace.join("there");
+    std::fs::create_dir(&there).unwrap();
+    let env = format!("double@a{}", there.display());
+    let why = "double@a: talker cannot be held to its permission there: that runtime says its \
+               machines cannot fence";
+    let given = |permission: &str| {
+        json!({
+            "workspace": home.workspace(), "agent": "talker/m:high", "task": "echo one",
+            "env": env, "permission": permission,
+        })
+    };
+    let heard = home.env.data.join("hmz/envdrivers/double/heard.jsonl");
+    let opened = || {
+        let heard = std::fs::read_to_string(&heard).unwrap();
+        heard.contains("env.open")
+    };
+    for permission in ["read-only", "workspace-write"] {
+        let said = home.client().call("chat.start", given(permission));
+        assert_eq!(refused(&said), (400, why.to_owned()));
+    }
+    // A worktree made there is never `/`, where writing the workspace alone would hold nothing.
+    let mut made = given("workspace-write");
+    (made["env"], made["worktree"]) = (json!("double@a/"), json!(true));
+    let said = home.client().call("chat.start", made);
+    assert_eq!(refused(&said), (400, why.to_owned()));
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let moved = chat.calls("chat.move", json!({ "env": env }));
+    let stays = format!("The chat stays where it was: {why}");
+    assert_eq!(refused(&moved), (409, stays));
+    assert!(!opened());
+    let kept = home.client().does("chat.list", json!({}));
+    assert_eq!(kept["total"], json!(1), "{kept}");
+
+    // Held to nothing, it needs nothing of that machine.
+    let mut chat = Chat::with(&home, given("danger-full-access"));
+    assert_eq!(chat.between(), "one");
+    assert!(opened());
 }
 
 /// REQ-DAEMON-001: an account nobody saved is no account to carry a chat on as.

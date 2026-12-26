@@ -689,9 +689,9 @@ def test_a_fork_whose_original_went_on_is_refused(owner: Owner, work: Path) -> N
 def test_a_fork_is_of_its_original_as_it_was_asked_for(work: Path) -> None:
     """REQ-HRNDRV-017."""
     slow = (
-        "import time; from hmz.drivers.harnessdriving import serving; "
-        "opens = serving.opened; "
-        "serving.opened = lambda *said: (time.sleep(1), opens(*said))[1]"
+        "import time; from hmz.drivers.harnessdriving import opening; "
+        "opens = opening.opened; "
+        "opening.opened = lambda *said: (time.sleep(1), opens(*said))[1]"
     )
     with Owner(SCRIPTED, before=slow) as owner:
         talk = Talk(owner, work)

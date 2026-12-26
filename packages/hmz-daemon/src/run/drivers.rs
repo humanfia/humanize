@@ -3,15 +3,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use async_trait::async_trait;
 use hmz_wire::pyjson::quoted;
 use regex::Regex;
 use serde_json::Value;
 
 use crate::flow_names::known::taken;
+use crate::harness::Harnesses;
 use crate::placement::Machine;
 use crate::places::Places;
-use crate::plugins::{DiscoveredPlugin, Kind, PluginManifest, discover_plugins, load_manifest};
+use crate::plugins::{
+    DiscoveredPlugin, Kind, PluginManifest, discover_plugins, lacks, load_manifest,
+};
 use crate::store::settings::effective_machines;
 
 /// A harness, as far as what a role may ask of it.
@@ -26,6 +31,8 @@ pub struct Harness {
     pub capabilities: BTreeSet<String>,
     /// The modes of reflective tool it takes: `cli`, `mcp`.
     pub reflective: BTreeSet<String>,
+    /// Whether its turns work in no environment.
+    pub nowhere: bool,
 }
 
 impl Harness {
@@ -43,6 +50,7 @@ impl Harness {
             cli: said.id.clone(),
             capabilities,
             reflective: reflective.into_iter().map(str::to_owned).collect(),
+            nowhere: !said.environment(),
         }
     }
 }
@@ -62,9 +70,14 @@ pub struct EnvKind {
 }
 
 /// What harnesses and env drivers there are.
+#[async_trait]
 pub trait Drivers: Send + Sync {
     /// The harness a name or an alias means, or why one that is there cannot be used.
     fn harness(&self, name: &str) -> Result<Option<Harness>, String>;
+    /// That harness as the package it is driven by has it, where the nearest will not load.
+    async fn driven(&self, harness: Harness) -> Harness {
+        harness
+    }
     fn envs(&self) -> BTreeMap<String, EnvKind>;
     /// How to install an env driver only the workspace has, which runs from no workspace.
     fn uninstalled(&self, _env: &str) -> Option<String> {
@@ -101,6 +114,7 @@ pub struct Installed {
     pub places: Places,
     /// Whose own packages are named where they are not installed.
     pub workspace: PathBuf,
+    pub harnesses: Arc<Harnesses>,
 }
 
 impl Installed {
@@ -135,6 +149,7 @@ fn shell_quoted(said: &str) -> String {
     format!("'{}'", said.replace('\'', r#"'"'"'"#))
 }
 
+#[async_trait]
 impl Drivers for Installed {
     fn harness(&self, name: &str) -> Result<Option<Harness>, String> {
         let Some((plugin, _, cli)) = crate::harness::finds(&self.places, name)? else {
@@ -147,6 +162,15 @@ impl Drivers for Installed {
             cli,
             ..Harness::of(&plugin.manifest)
         }))
+    }
+
+    async fn driven(&self, harness: Harness) -> Harness {
+        let driven = self.harnesses.driver(&harness.id).await;
+        let Some(one) = driven else { return harness };
+        Harness {
+            cli: harness.cli,
+            ..Harness::of(&one.manifest)
+        }
     }
 
     fn envs(&self) -> BTreeMap<String, EnvKind> {
@@ -175,7 +199,8 @@ impl Drivers for Installed {
     }
 
     fn uninstalled(&self, env: &str) -> Option<String> {
-        self.project(Kind::Env, env)
+        let lacks = || lacks(Kind::Env, env);
+        self.project(Kind::Env, env).or_else(lacks)
     }
 }
 
@@ -271,7 +296,11 @@ pub fn roles<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+    use crate::harness::Means;
+    use crate::plugins::drivers::Drivers as Processes;
     use crate::run::specs::parse_envs;
 
     /// REQ-ENVDRV-002: the pattern is Python's, and not every one of those is one here. The driver
@@ -287,17 +316,24 @@ mod tests {
             cache: at("cache"),
             machine: at("run"),
         };
-        for (id, takes) in [("odd", "address = '(?!-)[a-z]+'"), ("none", "")] {
+        for (id, takes) in [
+            ("odd", "address = '(?!-)[a-z]+'"),
+            ("none", ""),
+            ("toy", ""),
+        ] {
             let package = places.data.join("envdrivers").join(id);
             std::fs::create_dir_all(&package).unwrap();
             let said = format!(
                 "format = '1'\ntype = 'env-driver'\nid = '{id}'\nname = 'A'\ndescription = 'A'\n\
                  [exec]\ncommand = ['none']\n[driver]\nenv-mixins = ['cpu']\npool = 'compute'\n\
-                 here-default = false\n{takes}\n"
+                 here-default = {}\n{takes}\n",
+                id == "toy"
             );
             std::fs::write(package.join("hmz.toml"), said).unwrap();
         }
+        let drivers = Processes::own();
         let known = Installed {
+            harnesses: Harnesses::new(places.clone(), drivers, Means::default()),
             places,
             workspace: root.path().to_owned(),
         };
@@ -310,5 +346,15 @@ mod tests {
         );
         let why = read("none@[north]/w").unwrap_err();
         assert!(why.contains("none takes no machine nobody saved"), "{why}");
+
+        // One that is on this machine unless said otherwise needs no provider named.
+        let here = read("toy/x").unwrap();
+        let here = (&*here[0].driver, &*here[0].provider, &*here[0].workdir);
+        assert_eq!(here, ("toy", "", "/x"));
+        // The directory a machine was saved with is one from its root, however it was written.
+        let saved = json!({"machines": {"odd": {"box": {"workdir": "srv"}}}});
+        let saved = Machines::of(&saved);
+        let read = parse_envs(&["a=odd@box".to_owned()], &known, &saved).unwrap();
+        assert_eq!(read[0].workdir, "/srv");
     }
 }

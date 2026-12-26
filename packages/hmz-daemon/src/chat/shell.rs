@@ -32,16 +32,23 @@ fn said(command: &str, ran: Result<Ran, Failure>, held: bool) -> Ran {
     }
 }
 
+/// What a command that nothing would hold is said as.
+pub fn unheld(command: &str, why: Failure) -> Ran {
+    said(command, Err(why), true)
+}
+
 /// Runs a command, never held to less than the assistant's own: one that cannot be confined, or
-/// whose confinement cannot be said, is not run.
+/// whose confinement cannot be said, is not run. It fails only where the conversation that would
+/// say is lost.
 pub async fn runs(
     command: &str,
     session: &Arc<dyn AgentSession>,
     local: &Arc<dyn EnvDriver>,
     controller: Option<&Arc<dyn Controller>>,
-) -> Ran {
-    match session.fence().await {
-        Err(why) => said(command, Err(why), true),
+) -> Result<Ran, Failure> {
+    Ok(match session.fence().await {
+        Err(why) if why.lost.is_some() => return Err(why),
+        Err(why) => unheld(command, why),
         Ok(None) => {
             let script = Command::Script(command.to_owned());
             said(command, local.exec(script, Some(LASTING), &[]).await, false)
@@ -60,7 +67,7 @@ pub async fn runs(
             };
             said(command, ran, true)
         }
-    }
+    })
 }
 
 /// Runs a command in a directory of this machine inside the fence its agent works in, as a turn of
@@ -154,7 +161,7 @@ mod tests {
         let ran = runs("ls", &session, &local, controller).await;
         let asked = far.calls().into_iter();
         let asked = asked.filter(|one| one.0 != "session.open");
-        (ran, here.ran(), asked.map(|one| one.1).collect())
+        (ran.unwrap(), here.ran(), asked.map(|one| one.1).collect())
     }
 
     /// REQ-DAEMON-016: what an assistant held to something is typed goes to the controller with

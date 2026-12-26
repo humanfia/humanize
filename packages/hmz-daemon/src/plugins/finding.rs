@@ -79,6 +79,11 @@ impl Found {
         let mut all = self.drivers.iter();
         all.find(|one| one.plugin.manifest.answers_to(name))
     }
+
+    /// Those of its id that one hides, the nearest first.
+    pub fn behind<'a>(&'a self, one: &'a Driver) -> impl Iterator<Item = &'a Driver> {
+        self.shadowed.iter().filter(|each| each.id() == one.id())
+    }
 }
 
 /// Where drivers of a kind given by a path or a URL are installed.
