@@ -16,7 +16,10 @@ it drives the real CLI. It answers a prompt as a model would be asked to:
   of `[status, stdout, stderr]`, one per argv -- asked bare, or as a side question's
   `<user_question>`;
 - a turn asked for a JSON schema answers `{"done": true, "notes": "reviewed"}`;
-- asked what it runs, before any session, it runs `claude-haiku-4-5` and `claude-opus-4-1`;
+- asked what it runs, before any session, it runs `claude-haiku-4-5` and `claude-opus-4-1`,
+  which it says it was in `models-asked` beside it, and only once `models-held` there is gone,
+  or ends without a word of them where `models-refused` is there;
+- a prompt that says `slowly` is answered after three seconds;
 - every prompt and every answer is logged to its transcript as Claude Code logs them, with when;
 - anything else is answered `did: <prompt>`, after writing the prompt into `landed.txt` in the
   directory it was started in -- the work, wherever the workspace is -- unless its `Write` tool
@@ -25,19 +28,23 @@ it drives the real CLI. It answers a prompt as a model would be asked to:
 Every turn reports 10 input and 7 output tokens. Each start is written as one JSON line to
 `standin.log` in its home -- the user's own, which `$CLAUDE_CONFIG_DIR` names a virtual copy
 of (:mod:`hmz.coganchor.homes`) -- its argv, its working directory and the
-session it opened -- since that is where the fence Humanize runs a CLI in lets it write.
+session it opened -- and each prompt to `heard.log` beside it, since that is where the fence
+Humanize runs a CLI in lets it write.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hmz.sdk._internal.places import machine
+from tests.support import daemons
+
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import pytest
 
 #: The model every line here runs the stand-in as.
@@ -53,7 +60,7 @@ TOKENS = 7
 RATES = {"input": 1.0, "output": 2.0}
 
 CLAUDE = r"""
-import datetime, json, os, pathlib, re, sys, uuid
+import datetime, json, os, pathlib, re, sys, time, uuid
 
 argv = sys.argv[1:]
 flags = {}
@@ -91,6 +98,14 @@ if "--session-id" not in flags and "--resume" not in flags:
         said = json.loads(line)
         asking = said.get("type") == "control_request"
         if asking and said["request"].get("subtype") == "list_models":
+            # Held back for as long as a test keeps `models-held` beside this, and refused
+            # while it keeps `models-refused`.
+            asked = pathlib.Path(sys.argv[0]).resolve().parent / "models-asked"
+            asked.touch()
+            while asked.with_name("models-held").exists():
+                time.sleep(0.02)
+            if asked.with_name("models-refused").exists():
+                sys.exit("claude is not answering")
             out({"type": "control_response", "response": {
                 "subtype": "success", "request_id": said["request_id"],
                 "response": {"models": [
@@ -184,13 +199,17 @@ for line in sys.stdin:
     if said.get("type") != "user":
         continue
     text = said["message"]["content"][0]["text"]
+    with (own / "heard.log").open("a") as log:
+        log.write(json.dumps({"session": session, "model": model, "said": text}) + "\n")
     out({"type": "system", "subtype": "init", "served_by_anthropic": True, "apiKeySource": "none",
-         "session_id": session, "model": model})
+         "session_id": session, "model": model, "slash_commands": ["compact"]})
     asked_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
     with transcript.open("a") as kept:
         kept.write(json.dumps({"type": "user", "sessionId": session, "cwd": os.getcwd(),
                                "timestamp": asked_at, "promptId": str(uuid.uuid4()),
                                "message": {"role": "user", "content": text}}) + "\n")
+    if "slowly" in text:
+        time.sleep(3)
     answered = answer(text)
     if answered is None:
         out({"type": "result", "subtype": "error_during_execution", "is_error": True,
@@ -249,7 +268,7 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake.chmod(0o755)
     # Only the system's own directories besides: a real coding agent installed for whoever
     # runs the suite is never on it, so nothing here can start one by mistake.
-    monkeypatch.setenv("PATH", os.pathsep.join((str(binaries), "/usr/bin", "/bin")))
+    monkeypatch.setenv("PATH", daemons.path(binaries, "/usr/bin", "/bin"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     unbilled(monkeypatch)
@@ -295,9 +314,7 @@ def priced(*models: str) -> None:
     Args:
       models: The models, the stand-in's own where none is named.
     """
-    cache_home = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
-    kept = cache_home / "hmz" / "prices.json"
-    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept = machine() / "prices.json"
     listed = {"provider": "anthropic", "name": "", "per_million": RATES}
     kept.write_text(
         json.dumps(
@@ -315,6 +332,14 @@ def priced(*models: str) -> None:
 def started(tmp_path: Path) -> list[dict[str, Any]]:
     """Every start of the stand-in `claude` under `tmp_path`, oldest first."""
     log = tmp_path / "claude" / "standin.log"
+    if not log.exists():
+        return []
+    return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+def heard(tmp_path: Path) -> list[dict[str, Any]]:
+    """Every prompt the stand-in was given, oldest first: `said`, in which `session`, by `model`."""
+    log = tmp_path / "claude" / "heard.log"
     if not log.exists():
         return []
     return [json.loads(line) for line in log.read_text().splitlines()]

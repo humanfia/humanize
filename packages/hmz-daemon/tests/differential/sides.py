@@ -191,6 +191,8 @@ class Side:
         self.config, self.data = self.root / "config", self.root / "data"
         self.runtime, self.bin = self.root / "run", self.root / "bin"
         self.kept: list[Any] = []
+        #: The names of agents a case found that nothing told says, which are made up too.
+        self.named: list[str] = []
         for one in (
             "home",
             "project",
@@ -383,8 +385,8 @@ class Side:
             for base in (self.config, self.data)
             for at in sorted(base.rglob("*"))
             if (at.is_file() or at.is_symlink())
-            and at.parent.name != "__pycache__"
             and at != self.gits
+            and at.parent.name != "__pycache__"
         }
         return {"calls": calls, "told": list(subs.values()), "files": files}
 
