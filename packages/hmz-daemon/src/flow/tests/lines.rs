@@ -1,6 +1,7 @@
 //! The socket and the lines over it: who is let in, what one connection carries, what is handed
 //! out and given up.
 
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
@@ -34,6 +35,28 @@ async fn only_the_holder_of_the_token_is_answered() {
         );
         let mut wrong = wire.connects(Some("not it")).await;
         assert_eq!(wrong.hears().await, None);
+        Ok(json!({"value": null}))
+    });
+    assert_eq!(ran.await.unwrap(), done(Value::Null));
+}
+
+/// REQ-FLOW-014, REQ-FLOW-017: a worker need not hold open the connection it gives a call up on.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_said_by_one_that_has_hung_up_is_heard() {
+    let bench = Bench::new(json!({}));
+    let ran = bench.runs(|wire: Wire| async move {
+        let ids: Vec<String> = (0..20).map(|n| format!("gone{n}")).collect();
+        for id in &ids {
+            let said = json!({"jsonrpc": "2.0", "method": "rpc.cancel", "params": {"id": id}});
+            let lines = format!("{}\n{said}\n", wire.hello());
+            let mut one = std::os::unix::net::UnixStream::connect(wire.socket()).unwrap();
+            one.write_all(lines.as_bytes()).unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        for id in &ids {
+            let why = wire.calls(id, "env.derive", json!({})).await.unwrap_err();
+            assert_eq!(why.kind(), "Cancelled", "{id}");
+        }
         Ok(json!({"value": null}))
     });
     assert_eq!(ran.await.unwrap(), done(Value::Null));

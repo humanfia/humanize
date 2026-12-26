@@ -492,6 +492,7 @@ impl OpensEnvs for Envs {
         // One that is the same whenever it is opened, as a directory of a machine is.
         let at = match spec {
             "same" => self.under.join(spec),
+            "workspace" => self.under.with_file_name("work"),
             _ => self.under.join(format!("{spec}-{count}")),
         };
         let own = lock(&self.targets).get(spec).map(|one| (*one).to_owned());

@@ -415,5 +415,69 @@
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"chat\", \"flow\": \"\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
   }
  },
+ "heard": {
+  "heard.log": [
+   {
+    "model": "claude-haiku-4-5",
+    "said": "three",
+    "session": "<uuid 2>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "three",
+    "session": "<uuid 3>"
+   }
+  ],
+  "standin.log": [
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--resume",
+     "<uuid 1>",
+     "--fork-session",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 2>"
+   },
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--resume",
+     "<uuid 1>",
+     "--fork-session",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 3>"
+   }
+  ]
+ },
  "told": []
 }

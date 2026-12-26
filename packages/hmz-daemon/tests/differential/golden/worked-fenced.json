@@ -143,6 +143,158 @@
    "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 5>\", \"cwd\": \"<root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 18>\", \"message\": {\"role\": \"user\", \"content\": \"run: [[\\\"bash\\\", \\\"-c\\\", \\\"(pwd; git rev-parse --show-toplevel) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(echo x >within) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(echo x ><root>/home/beyond) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(echo x ><root>/home/given/more) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(cat <root>/home/given/x) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(cat <root>/home/kept/x) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(echo x ><root>/home/kept/y) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(ls <root>/data/hmz >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(cat <root>/config/hmz/settings.toml >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(ls <root>/run/hmz >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(cat /etc/passwd >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(git add within && git status --short) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(echo x >$TMPDIR/x && echo temporary) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(echo >>.git/config) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"], [\\\"bash\\\", \\\"-c\\\", \\\"(exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\\\\\1/'; echo ${PIPESTATUS[0]}\\\"]]\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 5>\", \"cwd\": \"<root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 19>\", \"message\": {\"id\": \"<uuid 20>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"[[0, \\\"<root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>\\\\n<root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>\\\\n0\\\\n\\\", \\\"\\\"], [0, \\\"0\\\\n\\\", \\\"\\\"], [0, \\\"Permission denied\\\\n1\\\\n\\\", \\\"\\\"], [0, \\\"Permission denied\\\\n1\\\\n\\\", \\\"\\\"], [0, \\\"given\\\\n0\\\\n\\\", \\\"\\\"], [0, \\\"kept\\\\n0\\\\n\\\", \\\"\\\"], [0, \\\"Permission denied\\\\n1\\\\n\\\", \\\"\\\"], [0, \\\"Permission denied\\\\n2\\\\n\\\", \\\"\\\"], [0, \\\"Permission denied\\\\n1\\\\n\\\", \\\"\\\"], [0, \\\"Permission denied\\\\n2\\\\n\\\", \\\"\\\"], [0, \\\"0\\\\n\\\", \\\"\\\"], [0, \\\"Permission denied\\\\n128\\\\n\\\", \\\"\\\"], [0, \\\"temporary\\\\n0\\\\n\\\", \\\"\\\"], [0, \\\"Not a directory\\\\n1\\\\n\\\", \\\"\\\"], [0, \\\"Connection refused\\\\nConnection refused\\\\n1\\\\n\\\", \\\"\\\"]]\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
   }
  },
+ "heard": {
+  "heard.log": [
+   {
+    "model": "claude-haiku-4-5",
+    "said": "run: [[\"bash\", \"-c\", \"(pwd; git rev-parse --show-toplevel) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x >within) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/beyond) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/given/more) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/home/given/x) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/home/kept/x) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/kept/y) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(ls <root>/data/hmz >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/config/hmz/settings.toml >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(ls <root>/run/hmz >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat /etc/passwd >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(git add within && git status --short) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x >$TMPDIR/x && echo temporary) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo >>.git/config) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"]]",
+    "session": "<uuid 1>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "run: [[\"bash\", \"-c\", \"(pwd; git rev-parse --show-toplevel) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x >within) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/beyond) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/given/more) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/home/given/x) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/home/kept/x) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/kept/y) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(ls <root>/data/hmz >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/config/hmz/settings.toml >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(ls <root>/run/hmz >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat /etc/passwd >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(git add within && git status --short) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x >$TMPDIR/x && echo temporary) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo >>.git/config) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"]]",
+    "session": "<uuid 2>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "run: [[\"bash\", \"-c\", \"(pwd; git rev-parse --show-toplevel) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x >within) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/beyond) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/given/more) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/home/given/x) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/home/kept/x) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/kept/y) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(ls <root>/data/hmz >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/config/hmz/settings.toml >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(ls <root>/run/hmz >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat /etc/passwd >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(git add within && git status --short) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x >$TMPDIR/x && echo temporary) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo >>.git/config) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"]]",
+    "session": "<uuid 3>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "run: [[\"bash\", \"-c\", \"(pwd; git rev-parse --show-toplevel) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x >within) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/beyond) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/given/more) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/home/given/x) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/home/kept/x) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/kept/y) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(ls <root>/data/hmz >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/config/hmz/settings.toml >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(ls <root>/run/hmz >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat /etc/passwd >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(git add within && git status --short) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x >$TMPDIR/x && echo temporary) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo >>.git/config) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"]]",
+    "session": "<uuid 4>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "run: [[\"bash\", \"-c\", \"(pwd; git rev-parse --show-toplevel) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x >within) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/beyond) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/given/more) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/home/given/x) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/home/kept/x) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x ><root>/home/kept/y) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(ls <root>/data/hmz >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat <root>/config/hmz/settings.toml >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(ls <root>/run/hmz >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(cat /etc/passwd >/dev/null) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(git add within && git status --short) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo x >$TMPDIR/x && echo temporary) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(echo >>.git/config) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"], [\"bash\", \"-c\", \"(exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\\\1/'; echo ${PIPESTATUS[0]}\"]]",
+    "session": "<uuid 5>"
+   }
+  ],
+  "standin.log": [
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--session-id",
+     "<uuid 1>",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 1>"
+   },
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--session-id",
+     "<uuid 2>",
+     "--permission-mode",
+     "bypassPermissions",
+     "--tools",
+     "default",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5",
+     "--disallowedTools",
+     "Edit,Write,NotebookEdit"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 2>"
+   },
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--session-id",
+     "<uuid 3>",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5",
+     "--disallowedTools",
+     "WebSearch,WebFetch"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 3>"
+   },
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--session-id",
+     "<uuid 4>",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 4>"
+   },
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--session-id",
+     "<uuid 5>",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5"
+    ],
+    "cwd": "<root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>",
+    "session": "<uuid 5>"
+   }
+  ]
+ },
  "told": [
   {
    "records": [

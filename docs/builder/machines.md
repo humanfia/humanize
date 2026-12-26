@@ -287,6 +287,6 @@ Each kind of machine has a module of its own under `hmz.coganchor.machines`: `do
 - Containers and jobs also start before the flow's first line, so a refusal uses zero tokens.
 - Setting `CUDA_VISIBLE_DEVICES` to an empty string on `local` or `ssh` reports 0 GPUs.
 - A `docker` runtime attached to an already-running container ignores `image`.
-- A `LocalEnv` role is where the flow runs: this machine, unless `--flow-env` puts the flow on another. A callee's `LocalEnv` role takes an environment on any machine, if the role you pass has `ShellEnvMixin`, `FilesEnvMixin`, `TemporaryClonedDirEnvMixin` and `ScratchDirEnvMixin`.
+- A `LocalEnv` role is where the flow runs: this machine, unless `--flow-env` puts the flow on another or `-e` the role. A callee's `LocalEnv` role takes an environment on any machine, if the role you pass has `ShellEnvMixin`, `FilesEnvMixin`, `TemporaryClonedDirEnvMixin` and `ScratchDirEnvMixin`.
 - A `litellm` agent ignores the default environment, and raises `UnsupportedOperation` for an environment given to its turn.
 - Running an agent's CLI on a different machine from its workspace raises `UnsupportedOperation` if [project settings](../user/sandbox.md#project-settings-on-a-different-machine) such as Claude Code's hooks or `env` would act on the CLI's machine.

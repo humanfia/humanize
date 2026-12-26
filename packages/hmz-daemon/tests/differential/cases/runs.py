@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import datetime
 import gzip
 import hashlib
 import io
 import json
 import platform
 import random
+import shutil
 import tarfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -611,3 +613,45 @@ def attempts(on: Side) -> None:
     client.call("runs.attempt", workspace=where, attempt="attempt-five")
     client.call("runs.attempt", workspace=where, attempt="attempt-one")
     assert Path(where).is_dir()
+
+
+@case()
+def used_lately(on: Side) -> None:
+    """What was used of late, each day said by how many days ago it was."""
+    today = datetime.datetime.now(datetime.UTC)
+    for days, flow, cost, how in (
+        (0, "ralph", 0.25, "done"), (0, "ralph", None, "failed"), (1, "loop", 1.5, "stopped"),
+        (6, "@local/x:y", 0.0, "done"), (40, "ralph", 7.0, "done"),
+    ):  # fmt: skip
+        when = today - datetime.timedelta(days=days)
+        stamp, at = (
+            when.strftime("%Y%m%dT0000"),
+            when.strftime("%Y-%m-%dT00:00:09.000Z"),
+        )
+        name = f"{stamp}0{int(cost or 9)}.000Z-aaaaaa"
+        spent = {
+            "event": "usage",
+            "at": at,
+            "cost": cost,
+            "output_tokens": 10,
+            "seconds": 2.0,
+        }
+        first = {**began(on, flow=flow), "at": at}
+        Record(on, name, first, spent, {"event": "ended", "at": at, "how": how})
+    client = on.start()
+    ago = {
+        (today - datetime.timedelta(days=n)).strftime("%Y-%m-%d"): f"{n} days ago"
+        for n in range(-1, 366)
+    }
+    for said in (
+        {}, {"days": 1}, {"days": 7}, {"days": 90}, {"workspace": str(on.project)},
+        {"workspace": str(on.home)},
+    ):  # fmt: skip
+        answer = json.dumps(client.call("runs.usage", **said))
+        on.kept.pop()
+        for day, name in ago.items():
+            answer = answer.replace(day, name)
+        on.says(f"usage {said}", json.loads(answer))
+    on.stop()
+    # Named and dated by the day the case is run.
+    shutil.rmtree(on.data / "hmz/epics")

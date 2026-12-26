@@ -5,7 +5,7 @@
 // read.
 
 import { hash } from '../api.js'
-import { h, icon } from '../dom.js'
+import { h, icon, words } from '../dom.js'
 import { t } from '../i18n.js'
 import { choice, menu, section } from '../shell.js'
 
@@ -66,7 +66,7 @@ export function strip({ epic, agents, picked }) {
         else button.removeAttribute('aria-current')
       }
       read = now
-      label.textContent = name || t('Sessions')
+      words(label, name || t('Sessions'))
       if (now) sessions.setAttribute('aria-current', 'page')
       else sessions.removeAttribute('aria-current')
       sessions.setAttribute('aria-label', name ? t('Sessions: {name}', { name }) : t('Sessions'))

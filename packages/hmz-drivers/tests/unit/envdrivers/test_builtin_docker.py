@@ -228,7 +228,7 @@ def daemon(monkeypatch: pytest.MonkeyPatch) -> type[_Made]:
             "DiscoveredDevices": ["0", "1", "2", "3"],
         }
 
-    def allocations(endpoint: str, labels: Any, *, seconds: float) -> list[Allocation]:
+    def allocations(endpoint: str, labels: Any, **_: Any) -> list[Allocation]:
         return [
             Allocation(
                 "other", 4.0, None, (), {"humanize.pid": "42", "humanize.host": "h"}
@@ -637,6 +637,7 @@ async def test_a_running_container_that_is_not_is_unavailable(
 async def test_sweeping_takes_down_what_a_gone_process_left(
     daemon: type[_Made], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """REQ-ENVDRV-015: also one that runs no more, as after its host was started again."""
     gone = Allocation("left", None, None, (), _ours(**{sharing.PID: "999999999"}))
     live = Allocation("live", None, None, (), _ours())
     theirs = Allocation(
@@ -644,8 +645,10 @@ async def test_sweeping_takes_down_what_a_gone_process_left(
     )
     asked: list[Any] = []
 
-    def allocations(endpoint: str, labels: Any, *, seconds: float) -> list[Allocation]:
-        asked.append(labels)
+    def allocations(
+        endpoint: str, labels: Any, *, seconds: float, stopped: bool = False
+    ) -> list[Allocation]:
+        asked.append((labels, stopped))
         return [gone, live, theirs]
 
     def kill(pid: int, signal: int) -> None:
@@ -659,7 +662,7 @@ async def test_sweeping_takes_down_what_a_gone_process_left(
 
     await DockerDriver().sweep(DockerConfig(name="box"))
 
-    assert asked == [{sharing.PROVIDER: "box"}]
+    assert asked == [({sharing.PROVIDER: "box"}, True)]
     assert [one[-3:] for one in calls] == [["rm", "--force", "left"]]
 
 
@@ -668,7 +671,7 @@ async def test_what_a_dead_run_left_holds_nothing_when_a_container_is_brought_up
 ) -> None:
     gone = Allocation("left", 8.0, None, (), _ours(**{sharing.PID: "999999999"}))
 
-    def allocations(endpoint: str, labels: Any, *, seconds: float) -> list[Allocation]:
+    def allocations(endpoint: str, labels: Any, **_: Any) -> list[Allocation]:
         return [gone]
 
     def kill(pid: int, signal: int) -> None:

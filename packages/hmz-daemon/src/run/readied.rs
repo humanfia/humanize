@@ -8,7 +8,7 @@ use tokio::sync::oneshot;
 use super::admission::Admission;
 use super::grounds::Grounds;
 use super::setting::Settings;
-use crate::flow::Tree;
+use crate::flow::{Printed, Tree};
 use crate::seam::Failure;
 use crate::seam::run::EpicSpec;
 use crate::session::lock;
@@ -37,8 +37,8 @@ impl Stands {
     }
 }
 
-/// What came of admitting it, by what.
-type Admitted = (Option<Stands>, Result<Admission, Failure>);
+/// What came of admitting it, by what, and what its flow printed meanwhile.
+type Admitted = (Option<Stands>, Arc<Printed>, Result<Admission, Failure>);
 
 struct One {
     said: Map<String, Value>,
@@ -124,13 +124,13 @@ mod tests {
 
     async fn refuses(why: &str) -> Admitted {
         tokio::task::yield_now().await;
-        (None, Err(Failure::new("Refused", why)))
+        (None, Arc::default(), Err(Failure::new("Refused", why)))
     }
 
     /// What a start took, by the message of its refusal.
     async fn taken(readied: &Readied, task: &str) -> Option<String> {
         let admitted = readied.takes(&said(task)).await?;
-        Some(admitted.1.err().unwrap().message)
+        Some(admitted.2.err().unwrap().message)
     }
 
     /// One admitted ahead is for the start that says the same, and for that alone.

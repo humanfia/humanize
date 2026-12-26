@@ -114,6 +114,16 @@ def test_a_daemon_running_nothing_of_ours_holds_nothing(runs: Runs) -> None:
     (asked,) = runs.calls
     assert asked[:2] == ["docker", "ps"]
     assert after(asked, "--filter") == ["label=humanize", "label=team=a"]
+    assert "--all" not in asked
+
+
+def test_a_container_that_runs_no_more_is_listed_for_who_asks_for_it(
+    runs: Runs,
+) -> None:
+    assert allocations(labels={"team": "a"}, stopped=True) == []
+    (asked,) = runs.calls
+    assert asked[:3] == ["docker", "ps", "--all"]
+    assert after(asked, "--filter") == ["label=humanize", "label=team=a"]
 
 
 def test_what_each_container_holds_is_read_off_its_labels(runs: Runs) -> None:

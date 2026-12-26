@@ -131,7 +131,7 @@ async fn serves(
     speaker: &Speaker,
     dispatch: &dyn Dispatch,
 ) -> io::Result<()> {
-    if stream.peer_cred()?.uid() != nix::unistd::getuid().as_raw() {
+    if peer(&stream)? != nix::unistd::getuid().as_raw() {
         return Ok(());
     }
     let (from, mut to) = stream.into_split();
@@ -158,6 +158,20 @@ async fn serves(
             }
         }
     }
+}
+
+/// The uid of whoever connected. One that has hung up since is still told from another user's:
+/// what it said before is to be heard, a call it gave up among it.
+#[cfg(not(target_os = "macos"))]
+fn peer(stream: &UnixStream) -> io::Result<u32> {
+    Ok(stream.peer_cred()?.uid())
+}
+
+/// The same, of what macOS kept as it connected: `peer_cred` asks for its pid too, which macOS
+/// says of nobody that has hung up.
+#[cfg(target_os = "macos")]
+fn peer(stream: &UnixStream) -> io::Result<u32> {
+    Ok(nix::unistd::getpeereid(stream)?.0.as_raw())
 }
 
 /// Says that a line is too long, and reads the rest of it away: closed over what was not read,
@@ -202,5 +216,27 @@ async fn closes(from: &mut BufReader<OwnedReadHalf>) {
         // is not seen.
         Ok(some) if !some.is_empty() => std::future::pending().await,
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// REQ-FLOW-014: whose a connection is can be told of one that has hung up.
+    #[tokio::test]
+    async fn whoever_has_hung_up_is_still_told_from_another_user() {
+        let root = tempfile::tempdir().unwrap();
+        let at = root.path().join("s");
+        let listener = UnixListener::bind(&at).unwrap();
+        drop(std::os::unix::net::UnixStream::connect(&at).unwrap());
+        let (stream, _) = listener.accept().await.unwrap();
+        // Why `peer` asks otherwise there. Once this fails, `peer_cred` does on a Mac too.
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            stream.peer_cred().unwrap_err().raw_os_error(),
+            Some(libc::ENOTCONN)
+        );
+        assert_eq!(peer(&stream).unwrap(), nix::unistd::getuid().as_raw());
     }
 }

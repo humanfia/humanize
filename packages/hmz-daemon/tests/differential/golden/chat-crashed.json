@@ -103,6 +103,61 @@
     "workspace": "<root>/project"
    },
    "session": "test"
+  },
+  {
+   "method": "hosts.status",
+   "params": {
+    "slot": "chat:<hex 3>",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "<stamp 2>",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "<stamp 2>",
+     "epic": "",
+     "error": "HarnessUnrecoverable",
+     "fields": {},
+     "flow": "",
+     "how": "failed",
+     "kind": "chat",
+     "run": 1,
+     "task": "crash",
+     "why": "HarnessUnrecoverable: Command 'claude' returned non-zero exit status 9."
+    },
+    "env": "",
+    "epic": "",
+    "epic_kind": "chat",
+    "flow": "",
+    "flows": [],
+    "kind": "host",
+    "pending": [],
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "run": 1,
+    "slot": "chat:<hex 3>",
+    "started": "<time>",
+    "starting": [],
+    "state": "idle",
+    "task": "crash",
+    "turn": "done",
+    "usage": null,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
   }
  ],
  "files": {
@@ -134,6 +189,101 @@
    "mode": "0o644",
    "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 2>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 10>\", \"message\": {\"role\": \"user\", \"content\": \"crash\"}}\n"
   }
+ },
+ "heard": {
+  "heard.log": [
+   {
+    "model": "claude-haiku-4-5",
+    "said": "one",
+    "session": "<uuid 1>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "crash",
+    "session": "<uuid 1>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "two",
+    "session": "<uuid 1>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "crash",
+    "session": "<uuid 2>"
+   }
+  ],
+  "standin.log": [
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--session-id",
+     "<uuid 1>",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 1>"
+   },
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--resume",
+     "<uuid 1>",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 1>"
+   },
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--session-id",
+     "<uuid 2>",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 2>"
+   }
+  ]
  },
  "told": [
   {
@@ -847,7 +997,7 @@
     "envs": {
      "envs": [
       {
-       "available": true,
+       "available": false,
        "caps": [
         "files",
         "shell",
@@ -868,7 +1018,7 @@
         "memory": "<int>"
        },
        "id": "1:local@<root>/project",
-       "open": true,
+       "open": false,
        "parent": null,
        "provider": "",
        "role": "workspace",
@@ -915,10 +1065,10 @@
      ],
      "run": 1,
      "slot": "chat:<hex 3>",
-     "state": "running",
+     "state": "idle",
      "stopping": null,
      "task": "crash",
-     "turn": "running",
+     "turn": "done",
      "type": "run"
     },
     "sessions": {

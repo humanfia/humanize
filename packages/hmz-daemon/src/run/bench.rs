@@ -1,5 +1,6 @@
 //! What an admission turns on, as a test says it: flows, agents, prices and where they come from.
 
+use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,9 +14,10 @@ use serde_json::{Map, Value, json};
 
 use super::admission::{Books, Check, Checks, Grounds, Listings};
 use super::doubles::{Book, Own};
+use crate::flow::{Printed, Ready};
 use crate::places::Places;
 use crate::seam::Failure;
-use crate::seam::flow::{Declares, Flows, Found};
+use crate::seam::flow::{Both, Declares, Flows, Found};
 use crate::seam::money;
 use crate::seam::reach::{Accounts, Nous, Prices, Quote};
 use crate::session::lock;
@@ -38,6 +40,10 @@ pub struct Bench {
     pub slow: std::sync::atomic::AtomicBool,
     /// Whether bringing the price list up to date panics.
     pub breaks: std::sync::atomic::AtomicBool,
+    /// What has each worker a flow was asked in stay for its epic.
+    pub kept: Mutex<Vec<Box<dyn Any + Send + Sync>>>,
+    /// Whether such a worker goes before its epic starts.
+    pub leaves: std::sync::atomic::AtomicBool,
     /// How often the price list was waited for, and how often it was only asked for.
     pub fetched: [AtomicUsize; 2],
 }
@@ -92,6 +98,20 @@ impl Flows for Bench {
 
 #[async_trait]
 impl Declares for Bench {
+    async fn stays(
+        &self,
+        flow: &Found,
+        given: Map<String, Value>,
+        printed: &Arc<Printed>,
+    ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
+        printed.prints("loaded");
+        let both = self.both(flow, given).await?;
+        let (ready, asked) = Ready::new();
+        if !self.leaves.load(Ordering::Relaxed) {
+            lock(&self.kept).push(Box::new(asked));
+        }
+        Ok((both, Some(ready)))
+    }
     async fn describe(&self, flow: &Found) -> Result<FlowSpec, Failure> {
         let found = self.flows.iter().find(|one| one.name == flow.named);
         found

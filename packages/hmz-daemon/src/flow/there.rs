@@ -9,7 +9,7 @@ use base64::engine::general_purpose::STANDARD;
 use hmz_wire::flow::ErrorKind;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::failing::failure;
 use super::talk::Talk;
@@ -77,7 +77,7 @@ pub async fn followed(
 ) {
     // Read as what a worker here prints is.
     let (mut printing, from) = tokio::io::duplex(1 << 16);
-    let printed = tokio::spawn(passes(Some(from), prints));
+    let printed = tokio::spawn(passes(Some(from), prints, mpsc::unbounded_channel().1));
     let mut ends = true;
     let mut how = "as its machine was lost".to_owned();
     while let Some((method, said)) = heard.recv().await {

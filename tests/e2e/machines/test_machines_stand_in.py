@@ -10,12 +10,16 @@ not here: no docker daemon holding `python:3.12-slim`, or no swarm this machine 
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import socket
 import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz.envdrivers import sharing
 from hmz.envdrivers.builtin.docker.docker_driver import IMAGE
 from tests.e2e.doubles_machines import (
     contained,
@@ -154,6 +158,44 @@ def test_what_an_agent_runs_lands_in_a_docker_container(
     _done_there(workspace, _coded(tmp_path, workspace, f"docker@box{workspace}"))
 
     assert held("ps", "--all") == before, "the container was left behind"
+
+
+def test_containers_a_dead_run_left_go_with_the_next_run(
+    codes: None, workspace: Path, tmp_path: Path
+) -> None:
+    """REQ-ENVDRV-015: whether they run still or, as after a restart of their host, do not."""
+    holds_image()
+    before = held("ps", "--all")
+    runtimes = hmz(tmp_path / "here").runtimes
+    runtimes.add(runtimes.new("docker", "box"))
+    # A process that is gone, and one that is not.
+    with subprocess.Popen([sys.executable, "-c", ""]) as dead:
+        pass
+    made: dict[str, str] = {}
+    try:
+        for name, pid in (
+            ("runs", dead.pid),
+            ("stopped", dead.pid),
+            ("ours", os.getpid()),
+        ):
+            marks = {
+                sharing.OWNER: os.getuid(),
+                sharing.PROVIDER: "box",
+                sharing.HOST: socket.gethostname(),
+                sharing.PID: pid,
+            }
+            labels = [f"--label={key}={value}" for key, value in marks.items()]
+            sleeps = ("--init", *labels, IMAGE, "sleep", "600")
+            made[name] = docker("run", "--detach", *sleeps).strip()
+        docker("stop", "--time", "0", made["stopped"], made["ours"])
+
+        _done_there(workspace, _coded(tmp_path, workspace, f"docker@box{workspace}"))
+
+        there = docker("ps", "--all", "--quiet", "--no-trunc").split()
+        assert {name for name, one in made.items() if one in there} == {"ours"}
+    finally:
+        docker("rm", "--force", *made.values())
+    assert held("ps", "--all") == before
 
 
 def test_what_an_agent_runs_lands_in_a_swarm_task(

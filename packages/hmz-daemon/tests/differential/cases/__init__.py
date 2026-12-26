@@ -35,6 +35,8 @@ def puts(*changes: tuple[str, str]) -> Callable[[Any], object]:
     """What a text is with each pattern in it replaced; each of them has to be there."""
 
     def made(said: Any) -> object:
+        if not isinstance(said, str):
+            return None
         for pattern, put in changes:
             said, many = re.subn(pattern, put, said)
             if not many:
@@ -85,7 +87,7 @@ class Case:
             if not re.fullmatch(pattern, at):
                 continue
             if not isinstance(says, str):
-                made = says(mine) if isinstance(mine, str) else None
+                made = says(mine)
                 same = made is not None and made == theirs
             else:
                 same = re.fullmatch(says, _said(theirs)) is not None
