@@ -1168,7 +1168,10 @@ async fn a_clone_of_another_url_is_not_the_flowverses() {
     let (was, now) = (upstream("was"), upstream("now"));
     let points = |url: &str| {
         let text = "format = \"0\"\ntype = \"ref\"\n[ref]\nof = \"flowverse\"\nurl = ";
-        writes(&served.home.own.join("team/hmz.toml"), &format!("{text}\"{url}\"\n"));
+        writes(
+            &served.home.own.join("team/hmz.toml"),
+            &format!("{text}\"{url}\"\n"),
+        );
     };
     let asked = async || why(served.serving.got(served.whose(), "@team/sized").await).1;
     let unfetched = "@team/sized is not a flow on offer here -- the team flowverse has not been \
@@ -1430,7 +1433,7 @@ async fn a_ref_comes_to_a_flow() {
     let own = own.to_str().unwrap();
     writes(
         &served.home.own.join("off/hmz.toml"),
-        "type = \"flowverse\"\n",
+        "format = \"0\"\ntype = \"flowverse\"\nname = \"x\"\nflows = \".\"\n",
     );
     for (named, kind, message) in [
         ("", "FlowRefError", "'' is not a flow ref".to_owned()),
