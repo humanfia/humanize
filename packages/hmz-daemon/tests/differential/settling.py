@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 #: Members whose number is a time, a size of this machine, or the number of a process.
 NUMBERS = {
     "at", "mono", "wall", "began", "updated", "started", "ended", "mtime", "seconds", "pid",
-    "cpus", "memory", "fetched", "duration", "loads",
+    "cpus", "memory", "fetched", "duration", "loads", "ino", "since",
 }  # fmt: skip
 
 _KINDS = (
@@ -35,14 +35,17 @@ _WRITTEN = re.compile(rf'("(?:{"|".join(sorted(NUMBERS))})": ?)(-?\d+\.\d+|-?\d+
 
 
 class _Settles:
-    def __init__(self, on: Side, names: list[str]) -> None:
+    def __init__(self, on: Side, names: list[str], attempts: list[str]) -> None:
         self._seen: dict[str, str] = {}
         self._counts: dict[str, int] = {}
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
         self._own.sort(key=lambda one: -len(one[0]))
-        self._names = names
+        self._named = [
+            *(("agent", one) for one in names),
+            *(("attempt", one) for one in attempts),
+        ]
 
     def _label(self, kind: str, value: str) -> str:
         if value not in self._seen:
@@ -53,14 +56,16 @@ class _Settles:
     def text(self, said: str) -> str:
         for own, called in self._own:
             said = said.replace(own, called)
-        for name in self._names:
-            said = said.replace(name, self._label("agent", name))
+        for kind, name in self._named:
+            if name in said:
+                said = said.replace(name, self._label(kind, name))
         said = _WRITTEN.sub(lambda one: one[1] + _number(one[2]), said)
-        # A length of time is no name of anything.
+        # A length of time is no name of anything, nor is a time to the second: which two of a run
+        # are the same is chance.
         return _WORDS.sub(
             lambda one: (
-                "<lasting>"
-                if one.lastgroup == "lasting"
+                f"<{one.lastgroup}>"
+                if one.lastgroup in ("lasting", "time")
                 else self._label(str(one.lastgroup), one[0])
             ),
             said,
@@ -91,11 +96,18 @@ def _number(said: str) -> str:
 
 def settled(said: dict[str, Any], on: Side) -> Any:
     """What a side did, as it is compared."""
-    names = []
+    names: list[str] = []
+    attempts: list[str] = []
+    for one in said["calls"]:
+        result = one.get("result")
+        if isinstance(result, dict) and result.get("attempt"):
+            attempts.append(result["attempt"])
     for sub in said["told"]:
         for one in sub["records"]:
             if one.get("type") == "opened" and one["agent"] not in names:
                 names.append(one["agent"])
-    settles = _Settles(on, names)
+            if one.get("type") == "started":
+                names += [name for name in one["names"].values() if name not in names]
+    settles = _Settles(on, names, attempts)
     # The calls first: what is first named by an answer is numbered there.
     return {key: settles.value(said[key]) for key in ("calls", "told", "files")}

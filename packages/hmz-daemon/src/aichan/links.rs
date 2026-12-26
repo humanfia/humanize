@@ -2,10 +2,9 @@
 //! link, has her chat started there, and writes down what is said in it.
 
 use std::collections::HashMap;
-use std::fs::{File, Permissions};
-use std::os::fd::AsRawFd;
+use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -20,9 +19,10 @@ use super::{heard, kept};
 use crate::api::{DaemonApp, Part};
 use crate::chat::shelf::{Shelf, left};
 use crate::hosts::{Conversations as Keeps, Hosted};
-use crate::places::Places;
+use crate::lifecycle::Log;
+use crate::places::{Places, reached};
 use crate::rpc::RpcError;
-use crate::server::accepted;
+use crate::server::{TICK, is_ours};
 use crate::session::{Carried, Sessions, lock};
 use crate::store::secrets::utc_stamp;
 
@@ -34,9 +34,6 @@ const FOLLOWING: Duration = Duration::from_secs(1);
 /// The first question a host asks in its life, which a chat carried on with nothing said waits
 /// on as it comes up.
 const FIRST: &str = "q1";
-
-/// The longest path a socket may have.
-const LONGEST: usize = 100;
 
 pub struct Links {
     places: Places,
@@ -67,20 +64,6 @@ pub fn at(places: &Places, slot: &str) -> PathBuf {
     places.machine.join(format!("ai-{name}.sock"))
 }
 
-/// Does what needs a socket's path with one short enough for it: its own, or by way of its
-/// directory, held open meanwhile.
-pub fn reached<T>(at: &Path, does: impl FnOnce(&Path) -> std::io::Result<T>) -> std::io::Result<T> {
-    let (Some(within), Some(name)) = (at.parent(), at.file_name()) else {
-        return does(at);
-    };
-    if at.as_os_str().len() <= LONGEST || !cfg!(target_os = "linux") {
-        return does(at);
-    }
-    let within = File::open(within)?;
-    let through = format!("/proc/self/fd/{}", within.as_raw_fd());
-    does(&Path::new(&through).join(name))
-}
-
 fn missing(slot: &str) -> RpcError {
     RpcError::not_found(format!("There is no Ai-chan conversation {slot}."))
 }
@@ -108,11 +91,9 @@ impl Links {
         }
         let at = at(&self.places, slot);
         let _ = std::fs::remove_file(&at);
-        let listener = reached(&at, |at| {
-            let listener = UnixListener::bind(at)?;
-            std::fs::set_permissions(at, Permissions::from_mode(0o600))?;
-            Ok(listener)
-        })?;
+        let way = reached(&at)?;
+        let listener = UnixListener::bind(&way.at)?;
+        std::fs::set_permissions(&way.at, Permissions::from_mode(0o600))?;
         let reach = Reach::of(one);
         let ends = CancellationToken::new();
         open.insert(slot.to_owned(), ends.clone());
@@ -120,10 +101,17 @@ impl Links {
         tokio::spawn(async move {
             loop {
                 let stream = tokio::select! {
-                    stream = accepted(&listener) => stream,
+                    taken = listener.accept() => taken,
                     () = ends.cancelled() => return,
                 };
+                let Ok((stream, _)) = stream else {
+                    tokio::time::sleep(TICK).await;
+                    continue;
+                };
                 let Some(app) = app.upgrade() else { return };
+                if !is_ours(&stream, &app.part::<Log>()) {
+                    continue;
+                }
                 let carried = Carried {
                     reach: Some(reach.clone()),
                     ..Carried::local()

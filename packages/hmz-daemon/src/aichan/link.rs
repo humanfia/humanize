@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use tokio::net::UnixStream;
 use tokio::sync::Mutex;
 
-use super::links::reached;
+use crate::places::reached;
 use crate::rpc::{PROTOCOL_VERSION, catalog};
 use crate::seam::Failure;
 
@@ -57,10 +57,8 @@ impl Link {
             let why = format!("The daemon cannot be reached: {why}.");
             Failure::new("ConnectionError", why)
         };
-        let stream = reached(&self.at, |at| std::os::unix::net::UnixStream::connect(at));
-        let stream = stream.map_err(no)?;
-        stream.set_nonblocking(true).map_err(no)?;
-        let stream = UnixStream::from_std(stream).map_err(no)?;
+        let way = reached(&self.at).map_err(|why| no(std::io::Error::other(why)))?;
+        let stream = UnixStream::connect(&way.at).await.map_err(no)?;
         let uid = nix::unistd::geteuid().as_raw();
         if stream.peer_cred().map_err(no)?.uid() != uid {
             let why = format!("{} is another user's.", self.at.display());

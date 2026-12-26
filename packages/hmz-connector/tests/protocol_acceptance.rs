@@ -602,3 +602,65 @@ fn inv_con_003_pbt_signal_sealing_and_secret_derivation_integrity() {
         );
     }
 }
+
+/// REQ-CON-003: the secrets are those of the data directory `hmz-daemon` keeps them in: an earlier
+/// home that `HUMANIZE_HOME` names is not it, nor is a base directory that is no whole path.
+#[test]
+fn req_con_003_the_secrets_are_where_the_daemon_keeps_them() {
+    let tmp = TempDir::new().unwrap();
+    let (earlier, data) = (tmp.path().join("earlier"), tmp.path().join("data"));
+    std::fs::create_dir(&earlier).unwrap();
+    let secret = Secret::generate();
+    write_secrets(&data, &[("phone", &secret)]);
+    write_secrets(&tmp.path().join(".local/share"), &[("phone", &secret)]);
+    for data in [data.as_path(), Path::new("not/whole")] {
+        let mut child = Command::new(bin())
+            .args(["tcp", "127.0.0.1:0"])
+            .current_dir(tmp.path())
+            .env("HOME", tmp.path())
+            .env("HUMANIZE_HOME", &earlier)
+            .env("XDG_DATA_HOME", data)
+            .env("XDG_RUNTIME_DIR", tmp.path())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut said = BufReader::new(child.stdout.take().unwrap());
+        let (tells, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = said.read_line(&mut line);
+            let _ = tells.send(line);
+        });
+        let line = told.recv_timeout(Duration::from_secs(10));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let line = line.unwrap_or_default();
+        assert!(line.starts_with("tcp://127.0.0.1:"), "{data:?}: {line:?}");
+    }
+}
+
+/// REQ-CON-001: a socket is reached however long the way to it is.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn req_con_001_a_long_way_to_a_socket() {
+    let tmp = TempDir::new().unwrap();
+    let long = tmp.path().join("deep".repeat(30));
+    std::fs::create_dir(&long).unwrap();
+    std::os::unix::fs::symlink(&long, tmp.path().join("l")).unwrap();
+    let listener = UnixListener::bind(tmp.path().join("l/daemon.sock")).unwrap();
+    let route = format!("unix:{}", long.join("daemon.sock").display());
+    let child = tokio::task::spawn_blocking(move || {
+        Command::new(bin())
+            .args(["stdio", "--route", &route])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    });
+    let taken = tokio::time::timeout(Duration::from_secs(10), listener.accept()).await;
+    drop(taken);
+    let said = child.await.unwrap();
+    let why = String::from_utf8_lossy(&said.stderr);
+    assert_eq!(said.stdout, b"{\"hmz\":\"stdio/1\"}\n", "{why}");
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 2);
+}

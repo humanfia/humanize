@@ -179,7 +179,7 @@ impl Record for Writing {
 }
 
 fn unmade(why: &io::Error) -> Failure {
-    Failure::refused(400, format!("The record cannot be made: {why}"))
+    Failure::new("InternalError", format!("The record cannot be made: {why}"))
 }
 
 /// Why a record was not made.

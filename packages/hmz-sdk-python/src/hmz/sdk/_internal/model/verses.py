@@ -10,7 +10,7 @@ Here, at the bottom, because every end spells them: the interface draws a flow's
 reads one typed back, a command line takes one after `-f`, the daemon answers with them, and
 the runtime finds the flow each one names. None of that should need the runtime that keeps
 the clones to put a name together or take one apart. Which places there are, and what each
-holds, is the runtime's (:mod:`hmz.runtime.flowing.verses`); this is only how they are said.
+holds, is the daemon's; this is only how they are said.
 """
 
 from __future__ import annotations

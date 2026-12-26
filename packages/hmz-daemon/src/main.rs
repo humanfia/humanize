@@ -8,7 +8,8 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use hmz_daemon::api::workspace;
-use hmz_daemon::{runner, server};
+use hmz_daemon::places::Places;
+use hmz_daemon::{lifecycle, reach, runner, server};
 
 #[derive(Parser)]
 #[command(
@@ -84,21 +85,6 @@ impl Telling {
     }
 }
 
-/// Drops the entries of `PATH` that are not whole paths, for this process and all it starts: a
-/// program found by name comes from a directory named in full.
-fn path_kept_absolute() {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let kept: Vec<_> = std::env::split_paths(&path)
-        .filter(|one| one.is_absolute())
-        .collect();
-    let path = match std::env::join_paths(&kept) {
-        Ok(path) if !path.is_empty() => path,
-        _ => "/bin:/usr/bin".into(),
-    };
-    // SAFETY: before any other thread is started.
-    unsafe { std::env::set_var("PATH", path) };
-}
-
 /// Goes on as nobody's child, in a session of its own that it does not lead.
 fn detaches() -> std::io::Result<()> {
     // SAFETY: no other thread runs yet, and each parent exits without unwinding.
@@ -130,15 +116,29 @@ fn runs<T>(does: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
 
 fn main() -> ExitCode {
     let command = Cli::parse().command;
-    path_kept_absolute();
+    lifecycle::leaves_no_core();
+    // SAFETY: nothing has started another thread.
+    unsafe { reach::path_kept_absolute() };
     let mut telling = Telling(None);
     let said = match command {
-        Commands::Run => runs(server::serves(true, || {})),
+        Commands::Run => {
+            lifecycle::signals::keeps();
+            // SAFETY: as above.
+            unsafe { reach::takes_login() };
+            runs(server::serves(true, |_| {}))
+        }
         Commands::Daemon { ready_fd } => {
             telling = Telling::new(ready_fd);
+            lifecycle::signals::keeps();
+            let listens = |places: &Places| {
+                if let Err(why) = lifecycle::writes_to_log(places) {
+                    eprintln!("hmz-daemon: daemon.log cannot be written: {why}");
+                }
+                telling.says("listening");
+            };
             detaches()
                 .map_err(Into::into)
-                .and_then(|()| runs(server::serves(false, || telling.says("listening"))))
+                .and_then(|()| runs(server::serves(false, listens)))
         }
         Commands::Runner {
             workspace,
@@ -146,15 +146,14 @@ fn main() -> ExitCode {
             ready_fd,
         } => {
             telling = Telling::new(ready_fd);
-            runs(runner::holds(&workspace, &slot, || {
-                telling.says("listening")
-            }))
+            let ready = || telling.says("listening");
+            runs(runner::holds(&workspace, &slot, ready)).map(|()| 0)
         }
     };
-    let Err(why) = said else {
-        return ExitCode::SUCCESS;
+    let why = match said {
+        Ok(status) => return ExitCode::from(status),
+        Err(why) => format!("{why:#}"),
     };
-    let why = format!("{why:#}");
     eprintln!("hmz-daemon: {why}");
     telling.says(&why);
     ExitCode::FAILURE
