@@ -118,7 +118,8 @@ impl Notices {
                 None => &Value::Null,
             };
             noticed(&key, was, &status, (began, now.as_secs_f64()), &mut made);
-            stood.insert(key, kept(&status));
+            let left = kept(was, &status);
+            stood.insert(key, left);
         }
         // One whose link is down dials again for as long as it runs, and is no news then.
         stood.retain(|key, one| here.contains(key) || is_there(one));
@@ -197,11 +198,50 @@ fn reaches(at: &Path, id: i64) -> io::Result<()> {
     file.sync_data()
 }
 
-/// What of how a host stood the next look at it is held against.
-fn kept(status: &Value) -> Value {
-    let asked = ["pid", "started", "pending", "turn", "usage", "ended"];
+/// What of how a host stands, having stood as it `was`, the next look at it is held against.
+fn kept(was: &Value, status: &Value) -> Value {
+    let asked = ["pid", "started", "run", "pending", "turn", "ended"];
     let said = asked.map(|one| (one.to_owned(), status[one].clone()));
-    Value::Object(said.into_iter().collect())
+    let mut stood = Value::Object(said.into_iter().collect());
+    stood["usage"] = spent(status).clone();
+    stood["owed"] = json!(owes(was, status));
+    stood
+}
+
+/// What the run a host shows has spent, over or not, or null where it does not say.
+fn spent(status: &Value) -> &Value {
+    let usage = &status["usage"];
+    if usage.is_null() {
+        &status["spent"]
+    } else {
+        usage
+    }
+}
+
+/// Whether one is the host the other is, rather than another of the same place.
+fn is_same(was: &Value, now: &Value) -> bool {
+    !was.is_null() && (&was["pid"], &was["started"]) == (&now["pid"], &now["started"])
+}
+
+/// Whether a chat has ended a turn, or is in one, that nothing was told of when its host stood as
+/// it `was`: not after a `!` command, nor on a host that came up carrying it on.
+fn turned(was: &Value, now: &Value) -> bool {
+    let spent = spent(now);
+    if is_same(was, now) && was["run"] == now["run"] {
+        let more = !spent.is_null() && *spent != was["usage"];
+        more || was["turn"] != "done" || was["owed"] == true
+    } else {
+        !unspent(spent)
+    }
+}
+
+/// Whether a chat's last turn is still to be told of: it is once the chat waits for its next line
+/// or has ended, and a look may find it in between, its turn done already.
+fn owes(was: &Value, now: &Value) -> bool {
+    let pending = now["pending"].as_array().into_iter().flatten();
+    let listens = pending.into_iter().any(|one| one["mode"] == "listen");
+    let over = now["ended"].is_object() && now["ended"] != was["ended"];
+    now["epic_kind"] == "chat" && !listens && !over && turned(was, now)
 }
 
 /// Whether the process of a host runs, by how it stood.
@@ -214,6 +254,7 @@ fn is_there(stood: &Value) -> bool {
 /// questions waited already, and its epic had ended, but where it says it was since.
 fn before(status: &Value, began: f64) -> Value {
     let mut stood = status.clone();
+    stood["usage"] = spent(status).clone();
     let mut turned = false;
     if let Some(pending) = stood["pending"].as_array_mut() {
         pending.retain(|one| {
@@ -291,7 +332,7 @@ fn noticed(key: &Key, was: &Value, now: &Value, (began, at): (f64, f64), made: &
         let mut kind = how(ended["how"].as_str().unwrap_or(""));
         if chat && now["run"] == ended["run"] && kind != "failed" {
             // A chat ending is no news but where it ended in a turn not told of yet.
-            kind = if was["turn"] == "done" { "" } else { "done" };
+            kind = if turned(was, now) { "done" } else { "" };
         }
         if !kind.is_empty() {
             // Of a crash, the last line of its traceback.
@@ -311,8 +352,7 @@ fn noticed(key: &Key, was: &Value, now: &Value, (began, at): (f64, f64), made: &
         }
     }
     // Another host of the same place numbers its questions afresh.
-    let same = !was.is_null() && (&was["pid"], &was["started"]) == (&now["pid"], &now["started"]);
-    let asked = was["pending"].as_array().filter(|_| same);
+    let asked = was["pending"].as_array().filter(|_| is_same(was, now));
     let asked = |one: &Value| {
         let mut asked = asked.into_iter().flatten();
         asked.any(|was| was["question"] == one["question"])
@@ -327,14 +367,8 @@ fn noticed(key: &Key, was: &Value, now: &Value, (began, at): (f64, f64), made: &
             continue;
         }
         if chat && kind == "listening" {
-            // Waiting for its next line is a chat's turn done, but where it has taken none since
-            // it last was: after a `!` command, or on a host that came up carrying it on.
-            let idle = if same {
-                was["turn"] == "done" && now["usage"] == was["usage"]
-            } else {
-                unspent(&now["usage"])
-            };
-            if idle {
+            // Waiting for its next line is a chat's turn done, but where it has taken none.
+            if !turned(was, now) {
                 continue;
             }
             kind = "done";
