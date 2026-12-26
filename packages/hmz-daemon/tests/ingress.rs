@@ -68,7 +68,7 @@ fn logging(env: &IsolatedEnv) -> (DaemonGuard, Arc<Mutex<String>>) {
         }
     });
     let until = Instant::now() + Duration::from_secs(10);
-    while UnixStream::connect(env.sock()).is_err() {
+    while !daemon.listens(&env.sock()) {
         assert!(Instant::now() < until, "{}", log.lock().unwrap());
         std::thread::sleep(Duration::from_millis(20));
     }
