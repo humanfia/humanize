@@ -236,11 +236,9 @@ impl Chat {
             // It is still open while another conversation is had, for the person to stop.
             return answered.map(|one| one.text());
         }
-        {
-            let mut state = lock(&self.state);
-            state.turning = None;
-            state.between = true;
-        }
+        // There is none left to stop, but it is over only as it is said what it came to, which
+        // whoever waits for it goes by.
+        lock(&self.state).turning = None;
         // The answer waits on no driver that says nothing of its commands: those had stand.
         if let Ok(natives) = tokio::time::timeout(LISTING, session.natives()).await {
             lock(&self.state).natives = natives;

@@ -9,6 +9,7 @@ What its prompts say beside what the double's do:
 - `told <name>` answers a variable of its environment.
 - `leave` takes no word, is answered once there is no file `~/.talker/busy`, and then its process
   ends, whose pid is in `~/.talker/pid`.
+- `fails <kind> <why>` waits to be told a word, and fails.
 - `title ...` or a prompt for a title is answered with a title.
 
 It takes `/model` and `/effort` itself, unless its model is `fixed`, waiting to be told a word or
@@ -223,6 +224,10 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         waits("busy")
         threading.Timer(0.2, os._exit, (3,)).start()
         return "gone"
+    if does == "fails":
+        base.turned(*whose, "wait", base.going[whose])
+        kind, _, why = rest.partition(" ")
+        raise base.RefusedError(kind, why)
     if does == "where":
         return session["placement"]["workdir"]
     if does == "told":
