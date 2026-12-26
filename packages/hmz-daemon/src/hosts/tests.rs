@@ -366,12 +366,12 @@ async fn req_daemon_026_what_nobody_can_read_keeps_no_record() {
         fs::create_dir_all(&at).unwrap();
         fs::write(at.join(".held"), "").unwrap();
         let began = json!({"event": "began", "pid": pid, "workspace": "/work"});
-        fs::write(crate::epic::journal(&at), format!("{began}\n")).unwrap();
+        fs::write(at.join(crate::epic::JOURNAL), format!("{began}\n")).unwrap();
         at
     };
     let (unread, looping) = (epic("unread", 1), epic("looping", 1));
     may(&unread, 0);
-    let looped = crate::epic::journal(&looping);
+    let looped = looping.join(crate::epic::JOURNAL);
     fs::remove_file(&looped).unwrap();
     std::os::unix::fs::symlink(&looped, &looped).unwrap();
     let ended = |at: &Path| fs::read_to_string(at.join("host.log")).is_ok();
@@ -382,7 +382,7 @@ async fn req_daemon_026_what_nobody_can_read_keeps_no_record() {
         said["started"] = json!(said["started"].as_f64().unwrap() - 5.0);
         let own = epic(if stuck { "stuck" } else { "own" }, pid);
         if stuck {
-            may(&crate::epic::journal(&own), 0o400);
+            may(&own.join(crate::epic::JOURNAL), 0o400);
         }
         let (record, _) = daemon.record("", &said);
         assert!(daemon.hosts().settles(&record).await.unwrap());
