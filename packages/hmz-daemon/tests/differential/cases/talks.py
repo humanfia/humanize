@@ -183,7 +183,10 @@ def taken_first(on: Side) -> None:
 
     Rust says a line once an agent has it, and so after: a turn may be cut off before.
     """
-    for first, then in itertools.pairwise([one for one in on.kept if "told" in one]):
+    # What stands is told between the two.
+    records = [one for one in on.kept if "seq" in one.get("told", {})]
+    records.sort(key=lambda one: one["session"])
+    for first, then in itertools.pairwise(records):
         one, two = first["told"], then["told"]
         if (
             first["sub"] == then["sub"]

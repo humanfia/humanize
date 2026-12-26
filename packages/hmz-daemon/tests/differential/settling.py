@@ -217,12 +217,20 @@ def are_shared(said: dict[str, Any]) -> bool:
     A name is given once by a process, and each half of the time is one of a few: two processes
     that run one after the other give the same now and then.
     """
-    drawn: dict[str, str] = {}
-    for one in itertools.chain.from_iterable(sub["records"] for sub in said["told"]):
-        if one.get("type") != "started":
-            continue
-        for name in one["names"].values():
-            if drawn.setdefault(str(name), one["attempt"]) != one["attempt"]:
+    drawn: dict[str, object] = {}
+    for sub in said["told"]:
+        run: object = None
+        for one in sub["records"]:
+            names: list[str] = []
+            if one.get("type") == "started":
+                run = one.get("attempt") or one.get("began")
+                names = [str(name) for name in one["names"].values()]
+                if one.get("kind") == "chat" and one.get("resume"):
+                    # It goes on by the name it has.
+                    run = None
+            elif one.get("type") == "opened":
+                names = [one["agent"]]
+            if run and any(drawn.setdefault(name, run) != run for name in names):
                 return True
     return False
 
