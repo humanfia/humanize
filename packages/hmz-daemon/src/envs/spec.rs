@@ -138,7 +138,9 @@ pub fn choose(places: &Places, spec: &Spec) -> Result<Chosen, Failure> {
         );
         let named = words::repr(provider);
         match there.saved(driver, provider) {
-            Some(saved) if is_readable(&there, driver, provider) => drivers::config(provider, &saved),
+            Some(saved) if is_readable(&there, driver, provider) => {
+                drivers::config(provider, &saved)
+            }
             Some(_) => {
                 return Err(unavailable(format!(
                     "the {driver} runtime {named} cannot be read; fix or remove it: {kept}"
