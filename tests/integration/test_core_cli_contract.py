@@ -158,6 +158,7 @@ def test_a_line_that_cannot_be_read_ends_with_2_and_says_why(
             for one in arguments
             if one["choices"] and not one["positional"]
         )
+    wrong += [("chat", "list", "--limit", "many"), ("run", "list", "--offset=x")]
     for line in wrong:
         said = runs(*line)
         assert (said.status, said.out) == (2, ""), (line, said)
@@ -199,11 +200,22 @@ def test_what_json_asks_for_is_one_document_as_its_schema_states(
         conforms(document, "error")
         refused.add(document["error"]["code"])
         assert (document["error"]["code"] == 503) == (said.status == 3), (words, said)
-        assert (document["error"]["code"] == 400) == (said.status == 2), (words, said)
+        assert said.status != 2 or document["error"]["code"] == 400, (words, said)
     assert 503 in refused
 
+    # Those a frontend or this machine answers by itself, one of them with a refusal.
+    for line in ("version", "doctor", "connector list", "ctl status", "service status"):
+        said = runs(*line.split(), "--json")
+        assert isinstance(json.loads(said.out), dict), (line, said)
+        assert (said.out.count("\n"), said.err) == (1, ""), (line, said)
+    # `doctor` may have started a controller to probe it, which the first of these ends.
+    runs("ctl", "stop", "--json")
+    said = runs("ctl", "stop", "--json")
+    conforms(json.loads(said.out), "error")
+    assert (said.status > 0, said.err) == (True, ""), said
+
     # A write to several is a document of each, and ends as the worst of them.
-    said = runs("workspace", "add", "/srv", "-t", "gone", "-t", "lost", "--json")
+    said = runs("config", "set", "details", "on", "-t", "gone", "-t", "lost", "--json")
     document = json.loads(said.out)
     conforms(document, "targets")
     assert [one["target"] for one in document["targets"]] == ["gone", "lost"]

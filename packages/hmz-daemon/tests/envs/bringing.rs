@@ -104,7 +104,9 @@ async fn a_refusal_moves_an_environment_to_the_next_machine() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_machines_tried_are_the_first_ones_in_order() {
     let refuses = |fallback: &str| {
-        format!("does = \"refuse\"\nkind = \"ResourceUnmet\"\nwhy = \"none\"\nfallback = [{fallback}]\n")
+        format!(
+            "does = \"refuse\"\nkind = \"ResourceUnmet\"\nwhy = \"none\"\nfallback = [{fallback}]\n"
+        )
     };
     let home = Home::new(&format!(
         "[runtimes.double.a]\n{}[runtimes.double.b]\n{}[runtimes.double.c]\n{}\

@@ -10,6 +10,7 @@ import base64
 import contextlib
 import hashlib
 import http.client
+import os
 import re
 import socket
 import urllib.parse
@@ -117,14 +118,18 @@ def _key(site: Site) -> str:
 
 
 def _elsewhere() -> str:
-    """An address of this machine that is no loopback one, or skips."""
+    """An address of this machine that is no loopback one."""
     with contextlib.suppress(OSError), socket.socket(type=socket.SOCK_DGRAM) as asks:
         # Nothing is sent: it is only asked which address would be.
         asks.connect(("192.0.2.1", 9))
         found = asks.getsockname()[0]
         if not found.startswith("127."):
             return found
-    pytest.skip("this machine has no address but its loopback ones")
+    why = "this machine has no address but its loopback ones"
+    # Where every change is checked it has one, and nothing is to pass for want of it.
+    if os.environ.get("CI"):
+        pytest.fail(why)
+    pytest.skip(why)
 
 
 def _from(source: str, site: Site, path: str, host: str = "") -> Answer:
@@ -142,6 +147,7 @@ def _from(source: str, site: Site, path: str, host: str = "") -> Answer:
 
 
 def test_req_web_001_a_client_that_is_not_on_loopback_is_refused(site: Site) -> None:
+    """REQ-WEB-001."""
     source = _elsewhere()
     for path in ("/", f"/?key={_key(site)}", "/index.html", *PROTECTED):
         answer = _from(source, site, path)
@@ -152,6 +158,7 @@ def test_req_web_001_a_client_that_is_not_on_loopback_is_refused(site: Site) -> 
 
 
 def test_req_web_002_a_host_not_allowed_is_refused_before_all_that_follows() -> None:
+    """REQ-WEB-002."""
     with served(allow_hosts=["example.internal"]) as site:
         good = Browser(site, host="example.internal")
         assert good.signs_in().status == 303
@@ -173,6 +180,7 @@ def test_req_web_002_a_host_not_allowed_is_refused_before_all_that_follows() -> 
 
 
 def test_req_web_003_a_key_of_32_random_bytes_is_asked_for_at_each_start() -> None:
+    """REQ-WEB-003."""
     keys: set[str] = set()
     cookie = ""
     for _ in range(3):
@@ -233,7 +241,12 @@ def test_inv_web_002_the_checks_are_made_in_their_order() -> None:
             answer = named.get(path, **SAME)
             assert answer.status == 400
             _held(path, answer)
-        source = _elsewhere()
+
+
+def test_inv_web_002_who_is_not_on_loopback_is_refused_before_all_else() -> None:
+    """INV-WEB-002."""
+    source = _elsewhere()
+    with served(allow_hosts=["example.internal"]) as site:
         for path in ("/", *PROTECTED):
             for host in ("evil.invalid", "example.internal"):
                 assert _from(source, site, path, host).json() == {"error": NOT_LOOPBACK}
@@ -243,6 +256,7 @@ def test_inv_web_002_the_checks_are_made_in_their_order() -> None:
 
 
 def test_req_web_004_every_page_states_its_policy(site: Site) -> None:
+    """REQ-WEB-004."""
     static = Path(str(hmz.web.__file__)).parent / "static"
     pages = [one.relative_to(static).as_posix() for one in static.rglob("*.html")]
     assert "index.html" in pages
@@ -268,6 +282,18 @@ def test_inv_web_001_nothing_but_get_is_served(site: Site, method: str) -> None:
         assert answer.status == 405, path
         if method != "HEAD":
             _held(path, answer)
+
+
+@pytest.mark.parametrize("path", ["/rpc", "/dial?route=nothing"])
+def test_inv_web_001_a_handshake_is_answered_as_declared(site: Site, path: str) -> None:
+    """INV-WEB-001: the 101 that opens a WebSocket, and nothing of it but what is stated."""
+    browser = Browser(site)
+    browser.signs_in()
+    key = base64.b64encode(bytes(16)).decode()
+    asks = {"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Key": key}
+    answer = browser.get(path, **asks, **SAME, **{"Sec-WebSocket-Version": "13"})
+    assert answer.status == 101
+    _held(path, answer)
 
 
 def test_inv_web_001_every_answer_is_one_the_contract_declares(site: Site) -> None:

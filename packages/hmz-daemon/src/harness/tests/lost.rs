@@ -73,7 +73,9 @@ async fn req_hrndrv_027_every_turn_of_a_process_that_ends_fails() {
         held.push(session);
     }
     assert_eq!(bench.asked("plain", "driver.hello").len(), 1);
-    let [one, two, dies] = &held[..] else { panic!("three") };
+    let [one, two, dies] = &held[..] else {
+        panic!("three")
+    };
     let dying = async {
         while bench.prompts("plain").len() < 5 {
             tokio::time::sleep(Duration::from_millis(10)).await;

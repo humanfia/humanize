@@ -27,17 +27,6 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: What the contract states and no test names yet. It may only shrink: an id is taken out with
-#: the test that names it, and none is put in.
-AWAITED: frozenset[str] = frozenset(
-    {
-        "REQ-DAEMON-047",
-        "REQ-DAEMON-049",
-        "REQ-HRNDRV-028",
-        "REQ-HRNDRV-029",
-    }
-)
-
 #: How few draws a property may be held by.
 TRIALS = 100
 
@@ -247,18 +236,9 @@ def _trials(test: Test) -> int:
 
 
 def test_every_id_of_the_contract_is_named_by_a_test() -> None:
-    missing = sorted(_stated().keys() - _named().keys() - AWAITED)
+    missing = sorted(_stated().keys() - _named().keys())
 
     assert not missing, f"no test names {missing}"
-
-
-def test_an_id_awaited_is_one_no_test_names() -> None:
-    known = _stated()
-
-    assert sorted(AWAITED - known.keys()) == [], "awaited, and in no contract"
-    assert sorted(AWAITED & _named().keys()) == [], (
-        "named by a test now: take them out of AWAITED"
-    )
 
 
 def test_every_id_named_is_one_of_the_contract() -> None:
@@ -276,8 +256,6 @@ def test_every_id_named_is_one_of_the_contract() -> None:
     "one", sorted(one for one, how in _stated().items() if how == "pbt")
 )
 def test_a_property_is_held_by_draws_at_random(one: str) -> None:
-    if one in AWAITED:
-        pytest.skip("no test names it yet")
     tests = _named().get(one, [])
     drawing = {test.at: _trials(test) for test in tests if DRAWS.search(_whole(test))}
 
@@ -288,8 +266,10 @@ def test_a_property_is_held_by_draws_at_random(one: str) -> None:
 
 
 def test_the_reading_finds_tests_as_they_are_written() -> None:
+    # Written apart, for no other reader of this file to take them for ids of the contract.
+    unit = "A"
     rust = """
-/// REQ-A-001: said above.
+/// REQ-@-001: said above.
 #[tokio::test(flavor = "multi_thread")]
 async fn one() {
     for _ in 0..20 {
@@ -297,30 +277,45 @@ async fn one() {
     }
 }
 
-// REQ-A-002: of a helper, not a test.
+// REQ-@-002: of a helper, not a test.
 fn helper() {
 }
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
-    /// INV-A-003
+    /// INV-@-003
     #[test]
     fn drawn(a in any::<u8>()) {
     }
 }
-"""
+""".replace("@", unit)
     found = dict(_rust(rust))
     assert {name: _ids(said) for name, said in found.items()} == {
-        "one": {"REQ-A-001"},
-        "drawn": {"INV-A-003"},
+        "one": {f"REQ-{unit}-001"},
+        "drawn": {f"INV-{unit}-003"},
     }
     assert found["drawn"].startswith("proptest! cases: 128\n")
-    python = '# REQ-A-001\n@mark\ndef test_a():\n    """REQ-A-002"""\n\n\n# REQ-A-003\n\nx = 1\n'
-    assert _ids(dict(_python(python))["test_a"]) == {"REQ-A-001", "REQ-A-002"}
-    script = (
-        "// REQ-A-001\ntest('inv_a_002', () => {\n  // REQ-A-003\n})\n// REQ-A-004\n"
-    )
+    python = f'''# REQ-{unit}-001
+@mark
+def test_a():
+    """REQ-{unit}-002"""
+
+
+# REQ-{unit}-003
+
+x = 1
+'''
+    assert _ids(dict(_python(python))["test_a"]) == {
+        f"REQ-{unit}-001",
+        f"REQ-{unit}-002",
+    }
+    script = f"""// REQ-{unit}-001
+test('inv_a_002', () => {{
+  // REQ-{unit}-003
+}})
+// REQ-{unit}-004
+"""
     assert [(name, sorted(_ids(said))) for name, said in _script(script)] == [
-        ("inv_a_002", ["INV-A-002", "REQ-A-001", "REQ-A-003"])
+        ("inv_a_002", [f"INV-{unit}-002", f"REQ-{unit}-001", f"REQ-{unit}-003"])
     ]
