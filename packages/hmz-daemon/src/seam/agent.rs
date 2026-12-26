@@ -114,6 +114,8 @@ pub struct ToolAnswer {
 /// What answers one moment of a session.
 #[async_trait]
 pub trait Hook: Send + Sync {
+    /// A failure stops the turn the moment came in, which fails with it as it is; where that turn
+    /// is over, it stops no other.
     async fn fire(
         &self,
         session: Arc<dyn AgentSession>,
@@ -185,6 +187,8 @@ pub struct Opened {
     pub placement: Option<Placement>,
     /// Where its harness ran, for work on another machine: `local`, `env` or a machine; or "".
     pub harness: String,
+    /// What it may touch, where that is known.
+    pub permission: Option<Permission>,
 }
 
 /// Whoever follows the sessions of a run as they work.

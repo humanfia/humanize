@@ -2,6 +2,7 @@
 //! record of each: which there are, which harness logged them, and what they came to.
 
 mod cached;
+#[cfg(test)]
 mod figures;
 mod spend;
 

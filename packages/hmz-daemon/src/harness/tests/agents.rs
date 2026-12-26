@@ -150,7 +150,7 @@ async fn req_hrndrv_026_a_model_refused_is_told_by_the_list() {
 }
 
 /// A driver that will not say hello, or says it in no words of the contract, leaves no process
-/// behind.
+/// behind, whatever it does as its input ends; nor does one nobody waits for any more.
 #[tokio::test]
 async fn a_driver_that_refuses_hello_is_ended() {
     let bench = Bench::new();
@@ -158,29 +158,48 @@ async fn a_driver_that_refuses_hello_is_ended() {
         "code": 409, "message": "not today", "data": {"kind": "HarnessUnrecoverable"},
     }});
     let answers = [
-        ("rude", error, "rude/m: not today"),
+        ("rude", Some(error), "rude/m: not today"),
         (
             "odd",
-            json!({"result": {"protocol": "9"}}),
+            Some(json!({"result": {"protocol": "9"}})),
             "odd/m: The driver's driver.hello",
         ),
+        ("mute", None, ""),
     ];
     for (id, answer, said) in answers {
         bench.installs(id, |said| said);
-        let refuses = r#"
-import json, os, pathlib, sys
+        let stays = r#"
+import json, os, pathlib, sys, time
 pathlib.Path(__file__).with_name("pid").write_text(str(os.getpid()))
-for line in sys.stdin:
-    answer = json.loads(ANSWER)
-    print(json.dumps({"jsonrpc": "2.0", "id": json.loads(line)["id"], **answer}), flush=True)
+line = json.loads(sys.stdin.readline())
+if answer := json.loads(ANSWER):
+    print(json.dumps({"jsonrpc": "2.0", "id": line["id"], **answer}), flush=True)
+while True:
+    time.sleep(1)
 "#;
-        let refuses = refuses.replace("ANSWER", &format!("{:?}", answer.to_string()));
-        std::fs::write(bench.package(id).join("harness_driver.py"), refuses).unwrap();
-        let failed = refused(&bench, &format!("{id}/m")).await;
-        assert!(failed.message.starts_with(said), "{}", failed.message);
-        let pid = std::fs::read_to_string(bench.package(id).join("pid")).unwrap();
-        let pid: i32 = pid.parse().unwrap();
-        // SAFETY: a plain system call, which signals nothing.
-        waited("end of its process", || unsafe { libc::kill(pid, 0) } == -1).await;
+        let answers = json!(answer).to_string();
+        let stays = stays.replace("ANSWER", &format!("{answers:?}"));
+        std::fs::write(bench.package(id).join("harness_driver.py"), stays).unwrap();
+        let at = bench.package(id).join("pid");
+        let pid = || std::fs::read_to_string(&at).ok()?.parse::<i32>().ok();
+        if answer.is_some() {
+            let failed = refused(&bench, &format!("{id}/m")).await;
+            assert!(failed.message.starts_with(said), "{}", failed.message);
+        } else {
+            tokio::select! {
+                _ = refused(&bench, "mute/m") => panic!("it said nothing"),
+                () = waited("process", || pid().is_some()) => {}
+            }
+        }
+        let pid = pid().unwrap();
+        // Well before a process whose input ended is taken for one that stays.
+        let ended = async {
+            // SAFETY: a plain system call, which signals nothing.
+            while unsafe { libc::kill(pid, 0) } == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let ended = tokio::time::timeout(Duration::from_secs(10), ended).await;
+        ended.unwrap_or_else(|_| panic!("{id} is still there"));
     }
 }

@@ -149,7 +149,8 @@ impl Hosted {
 
     /// Asks the host what one frontend asked: what it answered, or what it refused it with.
     pub async fn ask(&self, client: &str, said: Map<String, Value>) -> Result<Value, RpcError> {
-        let runs = said.get("runs") == Some(&json!(true));
+        let runs = said.get("runs").and_then(Value::as_str);
+        let runs = runs.is_some_and(|one| !one.is_empty());
         match said.get("do").and_then(Value::as_str) {
             Some("start") => self.starts()?,
             Some("aside") if runs => self.starts()?,
@@ -227,7 +228,17 @@ impl Hosted {
 
     /// How the host stands. Of one that does not say, what is known without it, the rest null.
     pub async fn status(&self) -> Value {
-        let said = tokio::time::timeout(ANSWERING, self.call("status", json!({}))).await;
+        self.stands(json!({})).await
+    }
+
+    /// The same, and `at` in each question of `pending`, when it was asked, of a runner that says
+    /// so. It is no part of how a host stands as a client is told.
+    pub async fn waits(&self) -> Value {
+        self.stands(json!({"asked": true})).await
+    }
+
+    async fn stands(&self, asked: Value) -> Value {
+        let said = tokio::time::timeout(ANSWERING, self.call("status", asked)).await;
         if let Ok(Ok(said @ Value::Object(_))) = said {
             return said;
         }

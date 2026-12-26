@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import importlib.metadata
 import json
 import os
 import plistlib
 import signal
+import socket
 import subprocess
 import sys
+import threading
 import time
 import types
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
@@ -500,26 +504,83 @@ def test_serve_looks_a_while_for_the_controller_that_came_first(
     assert ("ctl exited with 1" in capfd.readouterr().err) is not comes
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
-def test_a_controller_is_told_from_what_is_left_of_it(
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_controller_is_told_by_its_pid_and_when_it_started(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    """hmz-serve(1): one that ended runs no more, though nobody reaped it or its pid is used."""
-    from hmz.cli.serve import recorded, since
+    """hmz-serve(1): one given the pid of the controller before it is another one."""
+    from hmz.cli.serve import recorded
 
-    running = subprocess.Popen(["sleep", "600"])
-    monkeypatch.setattr(_hmz_where, "held", lambda _: {"pid": running.pid})
-    first = recorded()
-    assert first is not None
-    assert first == recorded()
-    assert first[0] == running.pid
-    assert since(os.getpid()) not in (None, first[1])
-    running.kill()
-    os.waitid(os.P_PID, running.pid, os.WEXITED | os.WNOWAIT)
-    assert _hmz_where.alive(running.pid), "it waits to be reaped"
+    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path)
     assert recorded() is None
-    running.wait()
-    assert since(running.pid) is None
+    pid = os.getpid()
+    for started in ("2026-01-01T00:00:00Z", "2026-01-01T00:00:09Z"):
+        said = {"pid": pid, "started": started, "kind": "daemon", "protocol": 1}
+        (tmp_path / "daemon.json").write_text(json.dumps(said))
+        assert recorded() == (pid, started)
+
+
+@pytest.mark.parametrize(
+    "gone",
+    [
+        pytest.param(True, id="gone"),
+        pytest.param(
+            False,
+            id="busy",
+            marks=pytest.mark.skipif(
+                sys.platform == "darwin", reason="a full socket there refuses too"
+            ),
+        ),
+    ],
+)
+def test_serve_tells_a_controller_that_is_gone_from_one_that_is_busy(
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    tmp_path: Any,
+    gone: bool,
+) -> None:
+    """hmz-serve(1): one that ended unreaped keeps its pid and record, and listens no more."""
+    from hmz.cli import serve
+
+    monkeypatch.setattr(serve, "_LOOKS", 0.3)
+    _serve_beside(
+        tmp_path,
+        monkeypatch,
+        daemon="trap 'exit 0' TERM; kill -TERM $PPID; while :; do sleep 0.05; done",
+        connector="exit 0",
+    )
+    # Short enough for a socket's name.
+    home = Path(os.environ["XDG_RUNTIME_DIR"])
+    monkeypatch.setattr(_hmz_where, "at", lambda: home)
+    left = subprocess.Popen(["true"])
+    os.waitid(os.P_PID, left.pid, os.WEXITED | os.WNOWAIT)
+    said = {"pid": left.pid, "started": "2026-01-01T00:00:00Z"}
+    (home / "daemon.json").write_text(json.dumps(said))
+    listens = socket.socket(socket.AF_UNIX)
+    listens.bind(str(home / "daemon.sock"))
+    listens.listen(0)
+    waiting: list[socket.socket] = []
+
+    def later() -> None:
+        if gone:
+            listens.close()
+            return
+        # As many as it has room for: the next is told to try again.
+        with contextlib.suppress(BlockingIOError):
+            while True:
+                waiting.append(socket.socket(socket.AF_UNIX))
+                waiting[-1].setblocking(False)
+                waiting[-1].connect(str(home / "daemon.sock"))
+        threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGTERM)).start()
+
+    threading.Timer(0.5, later).start()
+    try:
+        assert main(["serve"]) == 0
+    finally:
+        for one in (listens, *waiting):
+            one.close()
+        left.wait()
+    ended = f"the controller (pid {left.pid}) ended; starting one"
+    assert (ended in capfd.readouterr().err) is gone
 
 
 def test_service_install_missing_daemon_exits_4(

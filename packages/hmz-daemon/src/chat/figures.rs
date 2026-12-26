@@ -2,6 +2,8 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::seam::money::spelled;
+
 /// A count of tokens, abbreviated once it stops fitting.
 pub(super) fn thousands(count: f64) -> String {
     if count < 1e3 {
@@ -25,26 +27,9 @@ pub(super) fn lasting(seconds: f64) -> String {
     }
 }
 
-/// A sum of dollars, to four places while it is under a cent: what cost something never reads as
-/// though it had not.
+/// A sum of dollars, all of it known.
 pub(super) fn money(dollars: f64) -> String {
-    if dollars >= 100.0 {
-        let whole = format!("{dollars:.0}");
-        let mut said = String::new();
-        for (at, one) in whole.chars().enumerate() {
-            if at > 0 && (whole.len() - at) % 3 == 0 {
-                said.push(',');
-            }
-            said.push(one);
-        }
-        format!("${said}")
-    } else if dollars >= 0.01 {
-        format!("${dollars:.2}")
-    } else if dollars > 0.0 {
-        format!("${dollars:.4}")
-    } else {
-        "$0.00".to_owned()
-    }
+    spelled(dollars, true)
 }
 
 /// What a chat spent, with each figure also said as a person reads it. One not known is said as
