@@ -54,6 +54,7 @@ use tokio::net::UnixStream;
 
 use crate::host::{Host, answered};
 use crate::hosts::CLOSED;
+use crate::places::reached;
 use crate::rpc::PROTOCOL_VERSION;
 use told::told;
 
@@ -180,6 +181,15 @@ pub struct Link {
     refused: bool,
 }
 
+/// Closed however the runner ends: one that a panic is ending answers nobody.
+impl Drop for Link {
+    fn drop(&mut self) {
+        if let Some(peer) = &self.peer {
+            peer.close();
+        }
+    }
+}
+
 impl Link {
     pub fn new(sock: PathBuf) -> Self {
         Self {
@@ -192,8 +202,8 @@ impl Link {
     }
 
     /// The link there is, taken from this for what is said last.
-    pub fn taken(self) -> Option<Peer> {
-        self.peer
+    pub fn taken(mut self) -> Option<Peer> {
+        self.peer.take()
     }
 
     /// Dials where there is no link, and waits for the one there is to close. Dropped while it
@@ -229,7 +239,8 @@ impl Link {
 
     /// Dials once: refused with what to write down, or None where no daemon answered.
     async fn dials(&self, carrier: &Arc<Carrier>) -> Result<Peer, Option<String>> {
-        let stream = UnixStream::connect(&self.sock).await.map_err(|_| None)?;
+        let sock = reached(&self.sock).map_err(|_| None)?;
+        let stream = UnixStream::connect(&sock.at).await.map_err(|_| None)?;
         let own = nix::unistd::getuid().as_raw();
         if !stream.peer_cred().is_ok_and(|one| one.uid() == own) {
             return Err(Some(

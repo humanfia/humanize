@@ -17,6 +17,7 @@ A pool role is typed as `EnvPool[E]`, where `E` is an `Env` subclass. `E`'s mixi
 import asyncio
 
 from hmz.flows import (
+    BashEnvMixin,
     Env,
     EnvPool,
     FilesEnvMixin,
@@ -29,7 +30,7 @@ from hmz.flows import (
 )
 
 
-class Bench(Env, ShellEnvMixin, FilesEnvMixin, GPUEnvMixin, ImageEnvMixin):
+class Bench(Env, BashEnvMixin, FilesEnvMixin, GPUEnvMixin, ImageEnvMixin):
     """A machine to benchmark a kernel on."""
 
     gpu_count = 1

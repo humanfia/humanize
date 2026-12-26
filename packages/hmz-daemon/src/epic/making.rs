@@ -179,7 +179,7 @@ impl Record for Writing {
 }
 
 fn unmade(why: &io::Error) -> Failure {
-    Failure::refused(400, format!("The record cannot be made: {why}"))
+    Failure::new("InternalError", format!("The record cannot be made: {why}"))
 }
 
 /// Why a record was not made.
@@ -484,6 +484,11 @@ impl Records for Making {
     }
 
     fn epic(&self, begins: EpicBegins) -> Result<Arc<dyn Record>, Failure> {
-        self.epic_where(begins, |_| Ok(()))
+        let cap = begins.cap.clone();
+        self.epic_where(begins, |from| {
+            let left = cap.over(from.spent, from.certified, &from.source)?;
+            let _ = cap.left.set(left);
+            Ok(())
+        })
     }
 }

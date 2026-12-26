@@ -19,7 +19,7 @@ python -m hmz ...
 
 | Line | What it does |
 | --- | --- |
-| `hmz` | Opens the terminal interface in the current directory. Takes no flags. See [The terminal interface](../user/terminal.md). |
+| `hmz` | Prints a short help and the plugins and extras installed, and exits 0. It starts no daemon. `hmz tui` opens [the terminal interface](../user/terminal.md). |
 | `hmz --version` | Prints `hmz <version>` and exits 0. Works only as the whole command line. |
 | `hmz --help`, `hmz -h` | Prints what `hmz` is, every command under what it is about, the options and exit statuses commands share, and what to run next. The same page as `hmz help`. |
 | `hmz COMMAND --help` | Prints the help of one command. |
@@ -62,7 +62,7 @@ python -m hmz ...
 
 `hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](settings.md) changes where `hmz update` looks.
 
-`hmz`, `run`, `web`, `daemon connect` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `migrate`, `update` and `help` do not, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--daemon <name>` for another machine's daemon.
+`tui`, `run`, `web`, `connector stdio`, `serve` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `migrate`, `update`, `help`, `ctl status` and `ctl stop` do not, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--daemon <name>` for another machine's daemon.
 
 When the terminal interface closes, it waits up to 15 seconds for queued backups.
 
@@ -70,14 +70,15 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 
 | Status | Meaning |
 | --- | --- |
-| `0` | The command succeeded. For `run`, the flow returned or spent its budget. For `web` and `daemon serve`, a signal stopped it. |
-| `1` | Execution failed: the daemon is unreachable or incompatible, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, a socket could not be listened on, or the network connector of `daemon serve` ended by itself. |
+| `0` | The command succeeded. For `run`, the flow returned or spent its budget. For `web`, `serve` and `ctl run`, a signal stopped it. |
+| `1` | Execution failed: the daemon is unreachable or incompatible, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, a socket could not be listened on, or the daemon `serve` started ended by itself. |
 | `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. |
-| `3` | A [declared command](#declared-commands) could not reach the daemon, or got no answer in time. |
+| `3` | A [declared command](#declared-commands) could not reach the daemon, or got no answer in time, or `ctl status` or `ctl stop` found none running. |
+| `4` | A part of Humanize the command needs is not installed: `hmz-daemon`, `hmz-connector`, or the extra of `tui` or `web`. |
 | `126` | `coganchor internal fence` could not put the fence up. |
 | `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
 | `129` | `run` or `chat` ended on SIGHUP. |
-| `130` | `run` or `chat` ended on SIGINT, or a [declared command](#declared-commands), or `daemon connect --stdio` was interrupted with Ctrl+C. |
+| `130` | `run` or `chat` ended on SIGINT, or a [declared command](#declared-commands), or `connector stdio` was interrupted with Ctrl+C. |
 | `143` | `run` or `chat` ended on SIGTERM. |
 
 A declared command's help lists any status of its own, such as the `4` of `hmz runtime
@@ -253,34 +254,82 @@ hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-
 
 A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` is set. SIGINT, SIGTERM or SIGHUP stops the server with exit 0 without stopping any epics. Exits 1 if the page cannot be served. See [The browser page](../user/web.md).
 
-## hmz daemon
+## hmz ctl
+
+Run or inspect this machine's daemon. It listens on Unix sockets of this machine alone, and opens no network port.
 
 ```text
-hmz daemon serve [--listen SPEC]...
-hmz daemon connect --stdio [--route ROUTE]
-hmz daemon install
-hmz daemon uninstall
+hmz ctl run
+hmz ctl status [--json]
+hmz ctl stop [--json]
+hmz ctl runners [--running] [--target NAME] [--json]
 ```
 
 | Subcommand | What it does |
 | --- | --- |
-| `serve` | Runs the daemon in the foreground until SIGINT or SIGTERM, and beside it the network connector, which opens the configured listeners and each `--listen` while a secret exists, printing `hmz daemon: listening on <route>` for each. SIGHUP is ignored, so closing the terminal does not stop it. Exits 1 if a daemon already runs, or once the network connector ends by itself, which stops the daemon. |
-| `connect --stdio` | Bridges standard input and output to this machine's daemon, or to the daemon at `--route`, writing the line `{"hmz":"stdio/1"}` first and then passing NDJSON lines through. `--stdio` is required. For a `tcp` or `p2p` route, the first line of standard input is `{"secret": "…"}`, and the TLS 1.3 connection is made here. |
-| `install` | Installs and starts a per-user login service for `hmz daemon serve` (launchd on macOS, systemd on Linux). Prints `hmz daemon: installed <path>`. Exits 1 on any other system. Exits 1 without writing anything where the daemon of hmz is not installed in the Python environment `hmz` runs from, or where no executable `hmz` is found for the service to run. The daemon is looked for only in the invoking environment, not in that of the `hmz` the service will run. |
-| `uninstall` | Stops and removes the login service at the manager's current path. Prints `hmz daemon: uninstalled <path>`. Exits 1 if none is installed there. An earlier systemd unit at a different path stays available for cleanup through `hmz migrate`. |
+| `run` | Runs `hmz-daemon` in the foreground until SIGINT or SIGTERM. SIGHUP is ignored, so closing the terminal does not stop it. Exits 1 if a daemon already runs. |
+| `status` | Prints `running (pid <pid>) at <socket>` and exits 0, or `not running (<socket>)` and exits 3. |
+| `stop` | Asks the daemon to stop. The hosts it started go on, and the next daemon takes them over. Exits 3 where none runs. |
+| `runners` | Lists the daemon's hosts, or with `--running` those running an epic. `-t`, `--target` asks the daemon kept under `NAME`. |
 
-| Option | Of | Value | What it does |
-| --- | --- | --- | --- |
-| `--listen` | `serve` | `SPEC` | An additional listener to open. Repeatable. |
-| `--stdio` | `connect` | | Required. |
-| `--route` | `connect` | `ROUTE` | The daemon to reach: `unix:[PATH]`, `tcp://HOST:PORT`, `ssh://…`, `wsl[:DISTRO]` or `p2p`. This machine's daemon where not given. |
+Each needs the `hmz-daemon` program, which the `hmz-daemon` package carries, and exits 4 where it is not installed. See [The daemon](../user/daemon.md).
+
+## hmz serve
+
+Run the daemon and the network connectors in the foreground, until SIGINT or SIGTERM.
+
+```text
+hmz serve [--listen SPEC]...
+```
+
+Starts the daemon where none runs, or once the one that does ends, and one connector for each listener of the setting [`listen`](settings.md) and each `--listen`. As a listener opens, prints `hmz serve: listening on <route>`. SIGHUP is ignored. A connector that ends by itself is started again after 1 second, and after twice as long each time it does so again, up to 60 seconds. If the daemon it started ends, `hmz serve` stops the connectors and exits 1.
 
 | Listener spec | Meaning |
 | --- | --- |
 | `tcp://ADDRESS:PORT` | A TCP listener, under TLS 1.3 with a key from one of the daemon's secrets. |
 | `p2p` | Answers p2p connections in the rooms of every secret of the daemon. |
 
-Either listener opens only while the daemon has at least one secret. The installed service runs without `--listen` flags, using only listeners from settings. See [The daemon](../user/daemon.md), [Connect to other machines](../user/daemons.md) and [Daemon and wire](daemon.md).
+Either listener opens only while the daemon has at least one secret, and needs the `hmz-connector` program. Without it, a `--listen` exits 4, and a listener of the settings is skipped with a line on stderr. See [Connect to other machines](../user/daemons.md) and [Daemon and wire](daemon.md).
+
+## hmz service
+
+Install, uninstall or inspect the login service that runs `hmz serve`: launchd on macOS, systemd on Linux.
+
+```text
+hmz service install [--json]
+hmz service uninstall [--json]
+hmz service status [--json]
+```
+
+| Subcommand | What it does |
+| --- | --- |
+| `install` | Installs and starts the service. Prints `hmz service: installed <path>`. Exits 4 without writing anything where `hmz-daemon` is not found from the environment `hmz` runs in, and 1 on any other system or where no executable `hmz` is found for the service to run. |
+| `uninstall` | Stops and removes the service at the manager's current path. Prints `hmz service: uninstalled <path>`. Exits 1 if none is installed there. An earlier systemd unit at a different path stays available for cleanup through `hmz migrate`. |
+| `status` | Prints whether the service is installed, whether it is active, and its file. |
+
+The service runs without `--listen`, using only the listeners of the settings. See [Run it at login](../user/daemon.md#run-it-at-login).
+
+## hmz connector
+
+Run one transport connector: a process of its own that carries clients to this machine's daemon.
+
+```text
+hmz connector list [--json]
+hmz connector stdio [--route ROUTE]
+hmz connector tcp ADDR:PORT
+hmz connector p2p
+```
+
+| Subcommand | What it does |
+| --- | --- |
+| `list` | Lists the kinds of connector and whether `hmz-connector` is available. |
+| `stdio` | Bridges standard input and output to this machine's daemon, or to the daemon at `--route`, writing the line `{"hmz":"stdio/1"}` first and then passing NDJSON lines through. For a `tcp` or `p2p` route, the first line of standard input is `{"secret": "…"}`, and the TLS 1.3 connection is made here. |
+| `tcp` | Listens on `ADDR:PORT` under TLS 1.3 with a key from one of the daemon's secrets. |
+| `p2p` | Answers p2p connections in the rooms of every secret of the daemon. |
+
+`ROUTE` is one of `unix:[PATH]`, `tcp://HOST:PORT`, `ssh://…`, `wsl[:DISTRO]` or `p2p`. Humanize Desktop and `ssh` and `wsl` routes run `hmz connector stdio` on the machine they reach.
+
+These run the separate `hmz-connector` program, and exit 4 where it is not installed. See [Install the connector](../user/install.md#install-the-connector).
 
 ## hmz migrate
 
@@ -312,7 +361,7 @@ Running daemons continue on the old release until restarted. See [Install and up
 
 ## Declared commands {#declared-commands}
 
-Every command but `run`, `web`, `daemon`, `migrate`, `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--daemon`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
+Every command but `version`, `doctor`, `run`, `tui`, `web`, `ctl`, `serve`, `service`, `connector`, `migrate`, `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--daemon`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
 
 | Option | What it does |
 | --- | --- |
@@ -352,7 +401,7 @@ error, under `--json` too.
 
 The sections from here to `coganchor` are written from the declarations by `tools/cli_reference.py`.
 
-<!-- declared commands: written by tools/cli_reference.py from hmz/src/hmz/cli/commands; do not edit by hand -->
+<!-- declared commands: written by tools/cli_reference.py from packages/hmz-cli/src/hmz/cli/commands; do not edit by hand -->
 
 ## hmz account
 

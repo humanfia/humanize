@@ -26,6 +26,8 @@ from hmz.coganchor._internal import atomic
 from hmz.coganchor._internal.model.accounts import Provider, Way, name_refused
 from hmz.coganchor._internal.places import data
 
+from . import lent
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -135,7 +137,9 @@ def at(provider: Provider) -> Path:
     if not provider.name:
         profile = backends.named(provider.cli)
         return profile.directory() if profile is not None else Path()
-    return where(provider.cli, provider.name)
+    return lent.directory(provider.cli, provider.name) or where(
+        provider.cli, provider.name
+    )
 
 
 def swaps(provider: Provider) -> tuple[tuple[str, str], ...]:
@@ -205,7 +209,10 @@ def grants(provider: Provider) -> tuple[list[Path], list[Path]]:
     if profile is None or not provider.name:
         return [], []
     root = at(provider)
-    store = under()
+    # One lent is kept where its owner says, which is whose word its directory is on.
+    store = (
+        under() if lent.directory(provider.cli, provider.name) is None else root.parent
+    )
     resolved = store.resolve()
     copied = {root / "home" / name for name in profile.rewrites}
     copied.update(root / "user" / name for _, name in profile.outside)
@@ -459,6 +466,13 @@ def find(cli: str, name: str) -> Provider | None:
         return None
     if name == LOCAL:
         return Stored(cli=profile.name, name=LOCAL, way="")
+    if lent.lent():
+        one = lent.account(profile.name, name)
+        return (
+            Stored(one.cli, one.name, one.way, one.env, one.args, one.made)
+            if one is not None
+            else None
+        )
     if name_refused(name):
         return None
     return _read(profile.name, under() / profile.name / name)

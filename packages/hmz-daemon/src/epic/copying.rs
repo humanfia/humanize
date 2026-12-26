@@ -195,7 +195,7 @@ fn copied(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Copies an open regular file to a name nothing has, with its mode and its times.
-fn filled(mut reading: File, to: &Path) -> io::Result<()> {
+pub(crate) fn filled(mut reading: File, to: &Path) -> io::Result<()> {
     let seen = reading.metadata()?;
     if !seen.is_file() {
         return Err(io::Error::from_raw_os_error(libc::EINVAL));
@@ -250,6 +250,13 @@ pub fn opened(at: &Path) -> io::Result<File> {
     } else {
         Err(io::Error::from_raw_os_error(libc::EINVAL))
     }
+}
+
+/// Opens the directory at a path to be read, reached from `/` through no link, as [`opened`] does.
+pub(crate) fn entered(at: &Path) -> io::Result<OwnedFd> {
+    let (above, name) = above(at)?;
+    let how = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    Ok(openat(&above, name, how, Mode::empty())?)
 }
 
 /// Whether a path is a regular file reached from `/` through no link. It is not opened: a

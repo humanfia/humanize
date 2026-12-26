@@ -5,6 +5,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use super::Hosted;
+use crate::epic;
+use crate::places::Places;
 use crate::rpc::RpcError;
 
 /// What starts the hosts of Ai-chan's conversations, the `ai:` slots, and follows them.
@@ -21,11 +23,39 @@ pub trait Conversations: Send + Sync {
     fn went(&self, slot: &str);
 }
 
+/// What the record of a runner that did not end well says of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Left {
+    pub workspace: String,
+    pub slot: String,
+    /// None where the record says no number a process can have.
+    pub pid: Option<u32>,
+    /// When it started, in seconds since 1970, or 0 where it does not say.
+    pub started: f64,
+    /// What it ended with, or None where it died without saying.
+    pub status: Option<i32>,
+}
+
 /// What writes down the end of the runs a runner left without one.
 #[async_trait]
 pub trait Settling: Send + Sync {
-    /// Settles what the runner of a slot left, which ended with `status`, or None where it died
-    /// without saying. Its record stays locked, and its process group is killed already.
-    async fn settles(&self, workspace: &str, slot: &str, status: Option<i64>)
-    -> anyhow::Result<()>;
+    /// Settles what a runner left, whose process group is killed already. Where it fails it is
+    /// asked again, by when another may run on that slot: what it did settle, it leaves as it is.
+    async fn settles(&self, left: &Left) -> anyhow::Result<()>;
+}
+
+/// Settles what a runner left in the records of its epics and chats.
+pub struct Records(pub Places);
+
+#[async_trait]
+impl Settling for Records {
+    async fn settles(&self, left: &Left) -> anyhow::Result<()> {
+        let (places, left) = (self.0.clone(), left.clone());
+        // No record says it was opened by a process of no number.
+        let Some(pid) = left.pid else {
+            return Ok(());
+        };
+        let ends = move || epic::settles(&places, &left.workspace, pid, left.started, left.status);
+        Ok(tokio::task::spawn_blocking(ends).await??)
+    }
 }

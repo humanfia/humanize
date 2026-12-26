@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::Ask;
+use crate::catalogue::Releases;
 use crate::rpc::{PROTOCOL_VERSION, RpcError, RpcResult, catalog, check_protocol_compat};
 
 methods! {
@@ -44,9 +45,9 @@ async fn hello(ask: Ask) -> RpcResult {
         "protocol": PROTOCOL_VERSION,
         "machine": machine.split('.').next(),
         "wsl": wsl.filter(|one| !one.is_empty()),
-        "newer": "",
+        "newer": ask.app.part::<Releases>().newer(ask.flag("newest")).await,
         "device": session.device,
-        "daemon": ask.app.places.daemon_id().map_err(|why| RpcError::internal(why.to_string()))?,
+        "daemon": ask.app.places.daemon_id().map_err(|why| RpcError::internal(format!("{why:#}")))?,
     }))
 }
 

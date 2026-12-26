@@ -11,12 +11,13 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
-use hmz_wire::harness::{Kept, NativeCommand, Permission};
+use hmz_wire::harness::{AgentCheckResult, Kept, NativeCommand, Permission};
 use serde_json::{Map, Value};
 
 use super::env::Placement;
 use super::failure::Failure;
 use super::money::{Usage, UsageSink};
+use super::reach::Route;
 
 /// One skill a session is given: its name, and its directory on this machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,8 +258,15 @@ pub trait AgentSession: Send + Sync {
     async fn turn(&self, request: TurnRequest, sink: Arc<dyn UsageSink>)
     -> Result<Answer, Failure>;
 
-    /// Puts words into the turn in flight; `queued` for them to wait until it can take them.
+    /// Has the turn in flight go on with these words: `queued` once it can take them, else by
+    /// cutting off what it is doing.
     async fn steer(&self, text: &str, queued: bool) -> Result<(), Failure>;
+
+    /// Puts words into what the CLI is doing now, and nowhere else: refused with the contract's
+    /// `refusal` where they did not go in, which leaves whoever said them to keep them.
+    async fn interject(&self, text: &str) -> Result<(), Failure> {
+        self.steer(text, true).await
+    }
 
     /// Copies the conversation as it stands under `sessions`, for another session to carry on.
     async fn keep(&self, sessions: &Path) -> Result<Kept, Failure>;
@@ -280,6 +288,28 @@ pub trait AgentSession: Send + Sync {
     async fn close(&self);
 }
 
+/// What an agent is asked before a run of it starts.
+#[derive(Debug, Clone)]
+pub struct Admission {
+    pub permission: Permission,
+    /// The directories of this machine it may work in.
+    pub dirs: Vec<PathBuf>,
+    /// Whether it may work on another machine.
+    pub elsewhere: bool,
+    /// Whether every machine it may work on says it cannot fence.
+    pub fenceless: bool,
+    /// Whether to ask this machine what it can put up.
+    pub probe: bool,
+}
+
+/// What one route an agent's turns may take says of an [`Admission`].
+#[derive(Debug, Clone)]
+pub struct Admitted {
+    pub route: Route,
+    /// The harness driver's answer to `agent.check`, or why the agent cannot be configured there.
+    pub said: Result<AgentCheckResult, Failure>,
+}
+
 /// One coding agent, which sessions are opened of.
 #[async_trait]
 pub trait AgentDriver: Send + Sync {
@@ -299,6 +329,13 @@ pub trait AgentDriver: Send + Sync {
     /// Whether its turns work in an environment at all.
     fn needs_environment(&self) -> bool {
         true
+    }
+
+    /// Asks every route its turns may take, its own first, whether it admits the agent. Starts
+    /// no session and spends nothing.
+    async fn check(&self, _asked: &Admission) -> Result<Vec<Admitted>, Failure> {
+        let why = format!("{} says nothing before it is started.", self.harness());
+        Err(Failure::new("UnsupportedOperation", why))
     }
 
     /// Opens a conversation. The leaf of `HarnessError` says why one cannot be.

@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::io::Read;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -223,6 +224,39 @@ fn req_daemon_016_a_chat_from_start_to_end() {
     assert_eq!(prompts, [&json!("echo hello"), &json!("echo again")]);
 }
 
+/// REQ-DAEMON-001: the flows a workspace offers are among what a chat may be told to do, by the
+/// names they are run by, whether or not each can be loaded.
+#[test]
+fn req_daemon_001_the_flows_on_offer_are_commands_of_a_chat() {
+    let home = Home::new();
+    for (at, about) in [
+        (home.env.workspace.join(".hmz/flows/own"), "the workspace's"),
+        (home.env.data.join("hmz/flows/mine"), "the user's"),
+    ] {
+        std::fs::create_dir_all(&at).unwrap();
+        let id = at.file_name().unwrap().to_str().unwrap();
+        let said = format!(
+            "format = \"0\"\ntype = \"flow\"\nid = \"{id}\"\nname = \"{id}\"\n\
+             description = \"{about}\"\n[entries.main]\nfunction = \"__init__:main\"\n"
+        );
+        std::fs::write(at.join("hmz.toml"), said).unwrap();
+    }
+    let mut chat = Chat::start(&home, "echo hello");
+    chat.between();
+    let given = chat.slot();
+    let commands = chat.client.does("chat.commands", given);
+    let entries = commands["entries"].as_array().unwrap().iter();
+    let flows: Vec<&Value> = entries.filter(|one| one["source"] == "flow").collect();
+    let entry = |name: &str, about: &str| json!({"sigil": "$", "name": name, "about": about, "how": "", "source": "flow"});
+    assert_eq!(
+        flows,
+        [
+            &entry("@local/own", "the workspace's"),
+            &entry("@user/mine", "the user's"),
+        ]
+    );
+}
+
 /// REQ-DAEMON-031: what the assistant asks mid-turn is put to whoever is attached, and the next
 /// line said to the chat answers it.
 #[test]
@@ -260,6 +294,35 @@ fn req_daemon_032_a_turn_is_steered_and_stopped() {
     chat.between();
     chat.say("echo still here");
     assert_eq!(chat.hears("result")["text"], json!("still here"));
+}
+
+/// REQ-DAEMON-025: whoever is attached as the daemon stops loses the connection, and is not told
+/// that the host has gone, which goes on.
+#[test]
+fn req_daemon_025_a_daemon_that_stops_ends_no_subscription() {
+    let mut home = Home::new();
+    let mut chat = Chat::start(&home, "wait");
+    chat.hears("text");
+    let mut clients: Vec<_> = (0..8).map(|_| home.client()).collect();
+    for client in &mut clients {
+        for nth in 0..8 {
+            let call = json!({"jsonrpc": "2.0", "id": format!("a{nth}"), "method": "epic.attach", "params": chat.slot()});
+            client.send_raw(&call.to_string());
+        }
+        let mut attached = 0;
+        while attached < 8 {
+            attached += u32::from(client.read_json().get("result").is_some());
+        }
+    }
+    let mut daemon = home.daemon.take().unwrap();
+    let pid = nix::unistd::Pid::from_raw(i32::try_from(daemon.0.id()).unwrap());
+    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+    for client in &mut clients {
+        let mut said = String::new();
+        client.reader.read_to_string(&mut said).unwrap();
+        assert!(!said.contains("\"gone\""), "{said}");
+    }
+    assert!(daemon.0.wait().unwrap().success());
 }
 
 /// REQ-DAEMON-025: a chat goes on while no daemon runs, and the next takes it over.

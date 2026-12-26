@@ -1,10 +1,12 @@
 //! Shared black-box harness: an isolated home, the real binary, and an NDJSON client.
 #![allow(dead_code)]
 
-mod contract;
+pub mod contract;
+pub mod drivers;
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -12,6 +14,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
+
+/// The settings of a new home, which ask nobody for prices or releases.
+const ASKS_NOBODY: &str = "prices = \"\"\nreleases = \"\"\n";
 
 pub fn daemon_bin() -> &'static str {
     env!("CARGO_BIN_EXE_hmz-daemon")
@@ -45,6 +50,10 @@ impl IsolatedEnv {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
+        // No test asks PyPI or OpenLLMPrices; see `learned` for one that writes settings of its own.
+        std::fs::create_dir(config.join("hmz")).unwrap();
+        let settings = config.join("hmz/settings.toml");
+        std::fs::write(settings, ASKS_NOBODY).unwrap();
         Self {
             tmp,
             config,
@@ -88,9 +97,44 @@ impl IsolatedEnv {
         self.config.join("hmz").join("settings.toml")
     }
 
+    /// Has what the settings name no source of be learned already, in a machine directory as the
+    /// daemon makes it.
+    fn learned(&self) {
+        let machine = self.runtime.join("hmz");
+        let made = std::fs::DirBuilder::new().mode(0o700).create(&machine);
+        assert!(made.is_ok() || machine.is_dir());
+        let settings = std::fs::read_to_string(self.settings_toml()).unwrap_or_default();
+        for (name, kept) in [("releases", r#"{"latest": "0.0.0"}"#), ("prices", "{}")] {
+            let at = machine.join(format!("{name}.json"));
+            if (settings == ASKS_NOBODY || !settings.contains(name)) && !at.exists() {
+                std::fs::write(at, kept).unwrap();
+            }
+        }
+    }
+
+    /// Installs the env driver double under an id, in place of one of Humanize's own.
+    pub fn env_driver(&self, id: &str) -> PathBuf {
+        let at = self.data.join("hmz/envdrivers").join(id);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::copy(
+            double("envdriver").join("env_driver.py"),
+            at.join("env_driver.py"),
+        )
+        .unwrap();
+        let manifest = std::fs::read_to_string(double("envdriver").join("hmz.toml")).unwrap();
+        let manifest = manifest.replace("id = \"double\"", &format!("id = \"{id}\""));
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+        at
+    }
+
     pub fn spawn_foreground(&self) -> DaemonGuard {
-        let child = self
-            .cmd()
+        self.spawns(self.cmd())
+    }
+
+    /// Starts the daemon as [`IsolatedEnv::cmd`] would, but for what a test sets on it.
+    pub fn spawns(&self, mut command: Command) -> DaemonGuard {
+        self.learned();
+        let child = command
             .arg("run")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -163,11 +207,36 @@ impl RpcClient {
         self.writer.flush().unwrap();
     }
 
+    /// Sends a line on a connection the daemon may be closing already, which is no failure.
+    pub fn send_unless_closed(&mut self, line: &str) {
+        let sent = self.writer.write_all(format!("{line}\n").as_bytes());
+        let gone = [ErrorKind::BrokenPipe, ErrorKind::ConnectionReset];
+        if let Err(why) = sent {
+            assert!(gone.contains(&why.kind()), "{why}");
+        }
+    }
+
+    /// Whether the daemon closed this with nothing more written. Closing with something still
+    /// unread resets it.
+    pub fn is_closed_unanswered(&mut self) -> bool {
+        let mut line = String::new();
+        let closed = match self.reader.read_line(&mut line) {
+            Ok(read) => read == 0,
+            Err(why) => why.kind() == ErrorKind::ConnectionReset,
+        };
+        closed && line.is_empty()
+    }
+
     pub fn read_json(&mut self) -> Value {
+        serde_json::from_str(&self.read_text()).unwrap()
+    }
+
+    /// The next message as it is written.
+    pub fn read_text(&mut self) -> String {
         let mut line = String::new();
         let n = self.reader.read_line(&mut line).unwrap();
         assert!(n > 0, "unexpected EOF from daemon");
-        serde_json::from_str(&line).unwrap()
+        line
     }
 
     pub fn call(&mut self, method: &str, params: Value) -> Value {

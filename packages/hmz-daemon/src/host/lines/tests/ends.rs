@@ -138,6 +138,7 @@ async fn a_write_that_does_not_return_holds_later_lines_back_a_while() {
     let again = Instant::now();
     assert_eq!(run.begins(&seat).await, ["four"]);
     assert!(again.elapsed() < Duration::from_secs(1));
+    settles().await;
     assert_eq!(landing(&next).0, "three");
     landing(&seat).1.send(Err(unsent())).unwrap();
     settles().await;

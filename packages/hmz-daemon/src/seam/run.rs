@@ -1,5 +1,6 @@
 //! A flow or a chat a host drives, and whoever is outside it.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -70,6 +71,18 @@ pub struct HeldEnv {
     pub driver: Arc<dyn EnvDriver>,
 }
 
+/// How an environment a run holds came to be, as a frontend's panels label it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Derived {
+    /// What a journal knows it by: where its root is, then `#` and each derivation. "" for a
+    /// root at the place its driver says.
+    pub chain: String,
+    /// The chain of the one it was derived from, or None for a root.
+    pub parent: Option<String>,
+    /// The environment mixins its role declares, by the names of `hmz.flows`.
+    pub declared: BTreeSet<String>,
+}
+
 /// One run: loaded, and driven once.
 #[async_trait]
 pub trait Running: Send + Sync {
@@ -90,7 +103,13 @@ pub trait Running: Send + Sync {
     fn usage(&self) -> Usage;
     /// The directory of its record, once it is in place.
     fn at(&self) -> Option<PathBuf>;
+    /// The environments it holds, the oldest first: two roles of one driver each of its own.
+    /// It answers them as they last stood until `run` returns.
     fn envs(&self) -> Vec<HeldEnv>;
+    /// How one of them came to be.
+    fn derived(&self, _held: &HeldEnv) -> Derived {
+        Derived::default()
+    }
     /// The flow calls going, the oldest first.
     fn calls(&self) -> Vec<LiveCall> {
         Vec::new()
@@ -101,6 +120,9 @@ pub trait Running: Send + Sync {
     }
 
     /// Runs it to its end, telling `told` as it goes. Refused, it wrote nothing down.
+    ///
+    /// It is called of every run a host took on, stopped already or not: one stopped before it
+    /// began runs nothing, lets go of what loading it opened and answers `Stopped`.
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure>;
 
     /// Has it end as soon as it can; `run` then answers `Stopped`.
@@ -198,10 +220,8 @@ pub trait Outworlder: Send + Sync {
         &self,
         ask: Ask,
         role: &str,
-        _checks: Arc<dyn Checks>,
-    ) -> Result<Value, Failure> {
-        self.run(ask, role).await
-    }
+        checks: Arc<dyn Checks>,
+    ) -> Result<Value, Failure>;
     /// Shows what nobody is asked to answer.
     fn show(&self, context: Vec<Value>, session: &str, role: &str);
     fn mount(&self, face: Face);
@@ -242,6 +262,8 @@ pub struct ChatRole {
 pub struct EpicSpec {
     pub workspace: PathBuf,
     pub said: Map<String, Value>,
+    /// Whether it is started in a conversation of Ai-chan's.
+    pub ai: bool,
 }
 
 /// What makes the runs a host drives.

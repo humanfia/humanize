@@ -15,7 +15,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use hmz_daemon::epic::{self, Check, Liveness, Making, Uncarried};
 use hmz_daemon::places::Places;
 use hmz_daemon::seam::Failure;
+use hmz_daemon::seam::money::{Budget, Cap, Limit};
 use hmz_daemon::seam::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
+use hmz_wire::harness::Strictness;
 use jsonschema::Validator;
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
@@ -247,6 +249,12 @@ fn one_epic_alone_goes_on_from_another() {
     for why in lost.into_iter().map(refused) {
         assert_eq!(why.code, Some(409), "{why:?}");
         assert_eq!(why.fields.get("unsaved"), None);
+        let (own, won) = (name(&epic), name(won.path()));
+        let said = format!(
+            "{own} cannot be resumed: it was picked up already by {won}; the newest epic of its \
+             line is {won}"
+        );
+        assert_eq!(why.message, said);
     }
     let began = recorded(won.path()).remove(0);
     assert_eq!(began["picked_up"], json!(name(&epic)));
@@ -548,7 +556,7 @@ fn what_a_dead_runner_held_is_ended_as_failed() {
     let started = started.as_secs_f64() - 5.0;
     let workspace = machine.workspace.to_str().unwrap();
     let settles = |pid: u32, started: f64| {
-        epic::settles(&machine.places, workspace, pid, started, Some(137));
+        epic::settles(&machine.places, workspace, pid, started, Some(137)).unwrap();
     };
     let theirs = other(&machine, &[&ended, own.path()]).unwrap();
     let chats = epic::chats(&machine.places, Some(&machine.workspace));
@@ -587,6 +595,42 @@ fn what_a_dead_runner_held_is_ended_as_failed() {
     assert!(!own.path().join("host.log").exists() && !ended.join("host.log").exists());
     assert_eq!(epic::liveness(own.path()), Liveness::Running);
     machine.resumes(theirs[0]).unwrap();
+}
+
+/// REQ-DAEMON-026: a record that cannot be read just now may be the dead runner's, and is told of
+/// so that it is tried again, once the others are ended; one that is broken is nobody's.
+#[test]
+fn what_cannot_be_read_is_not_taken_as_settled() {
+    let machine = Machine::new();
+    let made = || machine.epic(machine.begins()).unwrap().path().to_owned();
+    let [unread, broken, free] = [made(), made(), made()];
+    fs::write(epic::journal(&broken), "{\n{\"event\": \"noted\"}\n").unwrap();
+    let settles = || {
+        let workspace = machine.workspace.to_str().unwrap();
+        epic::settles(&machine.places, workspace, std::process::id(), 0.0, None)
+    };
+    let how = |one: &Path| epic::read(&machine.places, one).unwrap().unwrap().how;
+    let may = |at: &Path, mode| fs::set_permissions(at, fs::Permissions::from_mode(mode)).unwrap();
+    let kept = unread.parent().unwrap();
+    // Its record, its lock, itself and the directory of them all.
+    let lock = unread.join(".held");
+    for (at, mode) in [
+        (&*epic::journal(&unread), 0o600),
+        (&*lock, 0o600),
+        (&*unread, 0o700),
+        (kept, 0o700),
+    ] {
+        may(at, 0);
+        let why = settles();
+        may(at, mode);
+        let why = why.expect_err(&at.display().to_string()).to_string();
+        assert!(why.contains(at.to_str().unwrap()), "{why}");
+        assert_eq!(how(&unread), "");
+    }
+    assert_eq!(how(&free), "failed");
+    settles().unwrap();
+    assert_eq!(how(&unread), "failed");
+    assert!(!broken.join("host.log").exists());
 }
 
 /// REQ-DAEMON-029: of processes racing to pick one epic up, one does.
@@ -772,6 +816,18 @@ fn a_pick_up_that_cannot_claim_leaves_nothing() {
     machine.resumes(&epic).unwrap();
 }
 
+/// A machine an epic cannot be written down on turned nothing down: its epic did not go wrong as
+/// it was given, and is not told of as refused.
+#[test]
+fn an_epic_nobody_can_write_down_is_no_refusal() {
+    let machine = Machine::new();
+    fs::write(machine.places.data.parent().unwrap(), "in the way").unwrap();
+    let why = refused(machine.epic(machine.begins()));
+    assert_eq!((&*why.kind, why.code), ("InternalError", None), "{why}");
+    let said = "The record cannot be made: ";
+    assert!(why.message.starts_with(said), "{why}");
+}
+
 /// REQ-DAEMON-029: what refuses a pick-up under its lock leaves the epic to another.
 #[test]
 fn a_pick_up_refused_as_it_is_made_leaves_the_epic_to_another() {
@@ -791,6 +847,57 @@ fn a_pick_up_refused_as_it_is_made_leaves_the_epic_to_another() {
     assert_eq!(refused(made).message, "its budget is spent");
     assert!(before == machine.files());
     making.epic(begins()).unwrap();
+}
+
+/// REQ-DAEMON-029: what an epic may cost is its line's: looked at again as it is picked up, by
+/// what the line has spent by then, whatever was left of it as the run was admitted.
+#[test]
+fn a_pick_up_is_held_to_what_its_line_spent_by_then() {
+    let machine = Machine::new();
+    let epic = machine.saved();
+    // What a record says last is all it spent.
+    let spends = |cost: f64| {
+        let at = epic.join("epic.jsonl");
+        let mut record = fs::OpenOptions::new().append(true).open(at).unwrap();
+        let said = json!({"event": "usage", "at": "2026-01-01T00:00:00.000Z", "cost": cost});
+        writeln!(record, "{said}").unwrap();
+    };
+    let limit = |most| {
+        Some(Limit {
+            most,
+            graceful: true,
+        })
+    };
+    let budget = |most| Budget {
+        cost: limit(most),
+        duration: limit(60.0),
+        ..Budget::default()
+    };
+    let begins = |cap: &Cap| EpicBegins {
+        resumes: Some(epic.clone()),
+        cap: cap.clone(),
+        ..machine.begins()
+    };
+    spends(1.25);
+    let cap = Cap::new(budget(2.0), Strictness::Exact);
+    let admitted = cap.over(epic::outlay(&epic), epic::certified(&epic), &epic);
+    assert_eq!(admitted.unwrap(), budget(0.75));
+    spends(2.25);
+    let before = machine.files();
+    let why = refused(machine.epic(begins(&cap)));
+    let own = name(&epic);
+    let said = format!(
+        "{own} cannot be resumed: its line has spent $2.25 of cost=2 already; raise budget.cost \
+         to go on"
+    );
+    assert_eq!((why.code, why.message), (Some(409), said));
+    assert!(before == machine.files() && cap.left.get().is_none());
+
+    // One that holds takes what is left by now, and that is what the run goes on by.
+    let cap = Cap::new(budget(5.0), Strictness::Exact);
+    let made = machine.epic(begins(&cap)).unwrap();
+    assert_eq!(cap.left.get(), Some(&budget(2.75)));
+    assert_eq!(recorded(made.path())[0]["spent_before"], 2.25);
 }
 
 /// REQ-DAEMON-029: a commit a partial clone left out is looked for here alone.

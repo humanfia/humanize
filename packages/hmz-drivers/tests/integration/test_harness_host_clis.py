@@ -1,0 +1,403 @@
+"""A harness driver's process driving a CLI, over the wire: stand-ins on PATH, started for real."""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import TYPE_CHECKING, Any
+
+import psutil
+import pytest
+
+from tests.support import doubles_agents, doubles_core
+from tests.support.harness_owner import BUILTIN, ROOT, Owner
+from tests.support.harness_talk import Talk, agent, homed, opening, placement
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+
+def claude(**over: Any) -> dict[str, Any]:
+    return agent(harness="claude", model=doubles_core.MODEL, effort="low", **over)
+
+
+@pytest.fixture
+def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    project = doubles_core.install(tmp_path, monkeypatch)
+    (tmp_path / "home").mkdir()
+    return project
+
+
+@pytest.fixture
+def owner(work: Path) -> Iterator[Owner]:
+    del work
+    with Owner(BUILTIN / "claude") as one:
+        yield one
+
+
+def test_claude_takes_turn_after_turn_in_one_conversation(
+    owner: Owner, work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-008, REQ-HRNDRV-012, REQ-HRNDRV-018."""
+    talk = Talk(owner, work, agent=claude())
+    first = talk.turn(prompt="one")
+    assert (first["text"], first["model"]) == ("did: one", doubles_core.MODEL)
+    assert talk.turn(prompt="two")["text"] == "did: two"
+    (start,) = doubles_core.started(tmp_path)
+    (named,) = {one["conversation"] for one in owner.of("session.record")}
+    assert named == start["session"]
+    # Each turn is billed its own, of a CLI that says what the session came to.
+    for turn in ("s1-t1", "s1-t2"):
+        last = owner.of("turn.usage", turn_id=turn)[-1]
+        kinds = last["models"][doubles_core.MODEL]["kinds"]
+        assert (kinds["input"], kinds["output"]) == (10, doubles_core.TOKENS)
+        assert (last["counting"], last["billing"]) == ("exact", "subscribed")
+
+
+def test_a_failed_attempt_is_one_attempt_and_the_next_resumes(
+    owner: Owner, work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-010, REQ-HRNDRV-011."""
+    talk = Talk(owner, work, agent=claude())
+    talk.turn(prompt="one")
+    why = talk.start(prompt="fail: API Error: 529 overloaded").refused()
+    assert (why.kind, why.data["fault"]) == ("HarnessThrottled", "throttled")
+    assert len(doubles_core.started(tmp_path)) == 1
+    assert talk.turn(prompt="two", onward=True)["text"] == "did: two"
+    first, again = doubles_core.started(tmp_path)
+    assert "--resume" in again["argv"]
+    assert again["session"] == first["session"]
+
+
+def test_the_work_of_a_first_turn_cut_down_is_gone_on_with(
+    owner: Owner, work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-011."""
+    talk = Talk(owner, work, agent=claude())
+    answered = {
+        "type": "assistant",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "half"}]},
+    }
+    logs = f"{tmp_path}/claude/projects/*/*.jsonl"
+    dies = (
+        f"echo '{json.dumps(answered)}' >> $(ls -t {logs} | head -n 1); kill -9 $PPID"
+    )
+    ran = json.dumps([["/bin/sh", "-c", dies]])
+    why = talk.start(prompt=f"run: {ran}").refused()
+    assert (why.kind, why.data["fault"]) == ("HarnessKilled", "killed")
+    assert talk.turn(prompt="go on")["text"] == "did: go on"
+    first, again = doubles_core.started(tmp_path)
+    assert again["session"] == first["session"]
+    # The same prompt again is a retry, which holds what the agent has done about it.
+    third = Talk(owner, work, "s3", agent=claude())
+    third.start(prompt=f"run: {ran}").refused()
+    said = third.turn(prompt=f"run: {ran}", onward=True)["text"]
+    assert said.startswith("did: Your last reply was cut off")
+    # And one that left nothing to go on with is started afresh.
+    other = Talk(owner, work, "s2", agent=claude())
+    other.start(prompt="fail: nothing done").refused()
+    assert other.turn(prompt="again")["text"] == "did: again"
+    *_, one, two = doubles_core.started(tmp_path)
+    assert one["session"] != two["session"]
+
+
+def _dies(tmp_path: Path, once: Path) -> str:
+    """What kills Claude Code once it has answered in part, and the next time says `again`."""
+    answered = {
+        "type": "assistant",
+        "uuid": "half-an-answer",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "half"}]},
+    }
+    logs = f"{tmp_path}/claude/projects/*/*.jsonl"
+    return (
+        f"test -e {once} && exec echo again; touch {once};"
+        f"echo '{json.dumps(answered)}' >> $(ls -t {logs} | head -n 1);"
+        " kill -9 $PPID"
+    )
+
+
+def test_a_new_turn_says_its_prompt_whatever_the_one_before_it_said(
+    owner: Owner, work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-011."""
+    talk = Talk(owner, work, agent=claude())
+    dies = _dies(tmp_path, tmp_path / "once")
+    prompt = f"run: {json.dumps([['/bin/sh', '-c', dies]])}"
+    assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
+    assert json.loads(talk.turn(prompt=prompt)["text"]) == [[0, "again\n", ""]]
+    first, again = doubles_core.started(tmp_path)
+    assert again["session"] == first["session"]
+
+
+@pytest.mark.parametrize("fails", ["before it is asked", "as it is asked"])
+def test_a_new_turn_not_said_yet_is_said_as_it_is_tried_again(
+    work: Path, tmp_path: Path, fails: str
+) -> None:
+    """REQ-HRNDRV-011, REQ-HRNDRV-010."""
+    once, gone = tmp_path / "once", tmp_path / "gone"
+    before = (
+        "import pathlib\n"
+        "from hmz.drivers.harnessdriving import turn\n"
+        "from hmz.drivers.harnessdriving.faults import told\n"
+        "crossed = turn.crossed\n"
+        "def reads(*asked):\n"
+        f"    if pathlib.Path({str(gone)!r}).exists():\n"
+        "        raise told('HarnessDropped', 'the machine is away')\n"
+        "    crossed(*asked)\n"
+        "turn.crossed = reads\n"
+    )
+    prompt = f"run: {json.dumps([['/bin/sh', '-c', _dies(tmp_path, once)]])}"
+    with Owner(BUILTIN / "claude", before=before) as owner:
+        talk = Talk(owner, work, agent=claude())
+        assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
+        if fails == "before it is asked":
+            gone.touch()
+            assert talk.start(prompt=prompt).refused().kind == "HarnessDropped"
+            gone.unlink()
+        else:
+            asked = talk.start(prompt=prompt, effort="no-such")
+            assert asked.refused().kind == "HarnessMissing"
+        said = talk.turn(prompt=prompt, onward=True)["text"]
+        assert json.loads(said) == [[0, "again\n", ""]]
+
+
+def test_a_new_turn_claude_never_wrote_down_is_said_again(
+    owner: Owner, work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-011."""
+    talk = Talk(owner, work, agent=claude())
+    once, twice = tmp_path / "once", tmp_path / "twice"
+    # Killed as it had said who it is and written nothing down of what it was asked.
+    lost = (
+        f"if test -e {once} && ! test -e {twice}; then touch {twice};"
+        f" sed -i '$d' $(ls -t {tmp_path}/claude/projects/*/*.jsonl | head -n 1);"
+        " kill -9 $PPID; exit; fi;"
+    )
+    prompt = f"run: {json.dumps([['/bin/sh', '-c', lost + _dies(tmp_path, once)]])}"
+    assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
+    assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
+    said = talk.turn(prompt=prompt, onward=True)["text"]
+    assert json.loads(said) == [[0, "again\n", ""]]
+
+
+def test_a_session_moved_to_other_variables_is_fenced_for_them(
+    owner: Owner, work: Path
+) -> None:
+    """REQ-HRNDRV-008, REQ-HRNDRV-025."""
+
+    def there(name: str) -> dict[str, Any]:
+        said = {"ANTHROPIC_BASE_URL": f"https://{name}.example"}
+        return placement(work, harness={"kind": "auto", "env_vars": said})
+
+    closed = {"preset": "workspace-write", "network": False}
+    asked = opening(work, agent=claude(), permission=closed, placement=there("one"))
+    owner.call("session.open", **asked)
+
+    def fence() -> str:
+        return json.dumps(owner.call("session.fence", session_id="s1"))
+
+    assert "one.example" in fence()
+    moved = owner.call("session.move", session_id="s1", placement=there("two"))
+    assert moved == {"renamed": False}
+    assert "two.example" in fence()
+    assert "one.example" not in fence()
+
+
+def test_a_first_turn_interrupted_is_gone_on_with(
+    owner: Owner, work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-014."""
+    talk = Talk(owner, work, agent=claude())
+    going = talk.start(prompt='run: [["/bin/sleep", "60"]]')
+    owner.waits(lambda: owner.of("session.record"))
+    going.cancel()
+    assert going.refused().kind == "Cancelled"
+    assert talk.turn(prompt="go on", onward=True)["text"] == "did: go on"
+    first, again = doubles_core.started(tmp_path)
+    assert again["session"] == first["session"]
+
+
+def test_a_tool_of_the_flow_s_is_called_by_claude(owner: Owner, work: Path) -> None:
+    """REQ-HRNDRV-016."""
+    owner.on["tool.invoke"] = lambda params: {
+        "text": "n=" + str(params["call"]["arguments"]["n"]),
+        "failed": False,
+    }
+    takes = {"type": "object", "properties": {"n": {"type": "integer"}}}
+    talk = Talk(
+        owner,
+        work,
+        agent=claude(),
+        tools=[{"name": "count", "about": "Counts.", "takes": takes}],
+        clis=["tix"],
+    )
+    landed = talk.turn(prompt='tool: count {"n": 4}')
+    assert landed["text"] == "tools: count; said: n=4"
+    owner.on["tool.invoke"] = lambda params: {
+        "code": 2,
+        "out": "|".join(params["call"]["argv"]),
+        "err": "",
+    }
+    ran = talk.turn(prompt='run: [["tix", "a b", "c"]]')
+    assert json.loads(ran["text"]) == [[2, "a b|c", ""]]
+
+
+def test_a_conversation_kept_is_carried_on_in_a_later_run(
+    work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-017, REQ-HRNDRV-022."""
+    run = tmp_path / "run"
+    with Owner(BUILTIN / "claude") as owner:
+        talk = Talk(owner, work, agent=claude(), sessions=str(run))
+        kept_early = owner.refused("session.keep", session_id="s1", sessions=str(run))
+        assert kept_early.kind == "SessionError"
+        talk.turn(prompt="one")
+        kept = owner.call("session.keep", session_id="s1", sessions=str(run))
+        assert kept["harness"] == "claude"
+        assert talk.turn(prompt="two")["text"] == "did: two"
+    with Owner(BUILTIN / "claude") as owner:
+        later = Talk(owner, work, agent=claude(), carry_on=kept)
+        assert later.turn(prompt="three")["text"] == "did: three"
+        (named,) = {one["conversation"] for one in owner.of("session.record")}
+        assert named != kept["id"]
+        gone = {**kept, "at": str(tmp_path / "nowhere")}
+        why = owner.refused(
+            "session.open", **opening(work, "s2", agent=claude(), carry_on=gone)
+        )
+        assert why.kind == "SessionError"
+
+
+def test_a_variable_changed_reaches_the_cli_the_next_turn_starts(
+    owner: Owner, work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-025."""
+    talk = Talk(owner, work, agent=claude())
+    shows = 'run: [["/bin/sh", "-c", "echo $HARNESS_SAYS"]]'
+    assert json.loads(talk.turn(prompt=shows)["text"])[0][1] == "\n"
+    harness = {"kind": "auto", "env_vars": {"HARNESS_SAYS": "hello"}}
+    there = placement(work, harness=harness)
+    moved = owner.call("session.move", session_id="s1", placement=there)
+    assert moved == {"renamed": False}
+    assert json.loads(talk.turn(prompt=shows, onward=True)["text"])[0][1] == "hello\n"
+    first, again = doubles_core.started(tmp_path)
+    assert first["session"] == again["session"]
+
+
+def test_the_end_of_input_leaves_no_cli_running(work: Path) -> None:
+    """REQ-HRNDRV-022."""
+    owner = Owner(BUILTIN / "claude")
+    talk = Talk(owner, work, agent=claude())
+    talk.start(prompt='run: [["/bin/sleep", "60"]]')
+    host = psutil.Process(owner.process.pid)
+
+    def sleeping() -> list[psutil.Process]:
+        return [
+            one
+            for one in host.children(recursive=True)
+            if one.name() == "sleep" and one.is_running()
+        ]
+
+    owner.waits(sleeping)
+    (asleep,) = sleeping()
+    started = [*host.children(recursive=True)]
+    before = time.monotonic()
+    assert owner.ends() == 0
+    assert time.monotonic() - before < 40
+    _, alive = psutil.wait_procs([asleep, *started], timeout=5)
+    assert not alive
+    assert not owner.wrong
+
+
+# ----------------------------------------------------------------------- the other shapes
+
+
+def test_codex_app_server_over_the_wire(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-010, REQ-HRNDRV-012, REQ-HRNDRV-014."""
+    held = doubles_agents.standins(tmp_path, monkeypatch)
+    held.install("codex", doubles_agents.CODEX)
+    work = tmp_path / "project"
+    work.mkdir()
+    codex = agent(harness="codex", model="gpt-5.6-sol", effort="low")
+    with Owner(BUILTIN / "codex") as owner:
+        talk = Talk(owner, work, agent=codex)
+        assert talk.turn(prompt="hello")["text"]
+        assert owner.of("turn.usage", turn_id="s1-t1")[-1]["models"]
+        failed = talk.start(prompt="unfinished").refused()
+        assert "it could not finish" in failed.message
+        going = talk.start(prompt="hang")
+        with pytest.raises(TimeoutError):
+            going.result(timeout=1)
+        going.cancel()
+        assert going.refused().kind == "Cancelled"
+        crashed = talk.start(prompt="crash").refused()
+        assert crashed.kind != "Cancelled"
+        assert talk.turn(prompt="again", onward=True)["text"]
+
+
+def test_a_harness_that_starts_no_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-008, REQ-HRNDRV-017."""
+    work = homed(tmp_path, monkeypatch)
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    asks = agent(harness="litellm", model="openai/stand-in", effort="")
+    for held in doubles_agents.serving():
+        gate = {
+            "cli": "litellm",
+            "name": "gate",
+            "way": "openai-gateway",
+            "env": {
+                "LITELLM_GATEWAY_URL": held.url,
+                "LITELLM_GATEWAY_KEY": "k",
+                "LITELLM_GATEWAY_API": "openai",
+            },
+        }
+        with Owner(BUILTIN / "litellm") as owner:
+            talk = Talk(owner, work, agent={**asks, "account": gate})
+            assert talk.turn(prompt="one")["text"] == "one"
+            kinds = owner.of("turn.usage")[-1]["models"]["openai/stand-in"]["kinds"]
+            assert kinds["output"] == 7
+            fork = Talk(
+                owner, work, "s2", agent={**asks, "account": gate}, fork_of="s1"
+            )
+            assert fork.turn(prompt="two")["text"] == "two"
+            assert [one["content"] for one in held.asked[-1]["messages"]] == [
+                "one",
+                "one",
+                "two",
+            ]
+
+
+def test_a_driver_written_for_format_0(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-008."""
+    held = doubles_agents.standins(tmp_path, monkeypatch)
+    held.install(
+        "echo-cli",
+        """
+args = sys.argv[1:]
+said = sys.stdin.read()
+note(said)
+session = args[args.index("--resume") + 1] if "--resume" in args else "echo-0001"
+out({"session": session, "answer": said.strip(), "tokens": 3})
+""",
+    )
+    work = tmp_path / "project"
+    work.mkdir()
+    echo = ROOT / "tests" / "e2e" / "harnessdrivers" / "echo-cli"
+    with Owner(echo) as owner:
+        talk = Talk(owner, work, agent=agent(harness="echo-cli", model="echo-small"))
+        assert talk.turn(prompt="one")["text"] == "one"
+        assert talk.turn(prompt="two")["text"] == "two"
+        (named,) = {one["conversation"] for one in owner.of("session.record")}
+        assert named == "echo-0001"
+        # What its manifest does not name it has not.
+        goal = talk.start(prompt="goal", goal=True).refused()
+        assert goal.kind == "UnsupportedOperation"
+        steer = {"session_id": "s1", "turn_id": "s1-t2", "text": "x"}
+        assert owner.refused("turn.steer", **steer).kind == "UnsupportedOperation"
+        assert held.said("echo-cli") == ["one", "two"]

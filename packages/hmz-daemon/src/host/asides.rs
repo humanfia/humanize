@@ -232,8 +232,10 @@ struct Asked {
 async fn opens(parts: &Parts, state: &Path, asked: Asked) -> Result<(Beside, bool), No> {
     let made = Scratch::makes(state);
     let scratch = made.map_err(|why| No::new(format!("{why:#}")))?;
+    let name = asked.name.clone();
     let driving = Driving {
         name: asked.name,
+        copies: true,
         ..Driving::default()
     };
     let driver = parts.agents.open(&asked.spec, driving).await;
@@ -267,12 +269,22 @@ async fn opens(parts: &Parts, state: &Path, asked: Asked) -> Result<(Beside, boo
     };
     let forked = match asked.from {
         None => None,
-        Some(From::Open(of, sessions)) => driver.open(opening(Some(of), None, sessions)).await.ok(),
+        Some(From::Open(of, sessions)) => {
+            Some(driver.open(opening(Some(of), None, sessions)).await)
+        }
         Some(From::Kept(kept)) => {
             let sessions = scratch.0.clone();
-            driver.open(opening(None, Some(kept), sessions)).await.ok()
+            Some(driver.open(opening(None, Some(kept), sessions)).await)
         }
     };
+    // One that cannot be forked is asked about from what was seen of it, which `forked` says.
+    let forked = forked.and_then(|forked| {
+        let why = forked.as_ref().err().map(|why| &why.message);
+        if let Some(why) = why {
+            eprintln!("hmz-daemon: {name} is no fork of what it is about: {why}");
+        }
+        forked.ok()
+    });
     let (session, forked) = match forked {
         Some(session) => (session, true),
         None => match driver.open(opening(None, None, scratch.0.clone())).await {

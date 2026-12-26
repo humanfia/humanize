@@ -42,7 +42,7 @@ flows = "flows"
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `format` | yes | Always the string `"0"`. |
+| `format` | yes | The string `"0"` or `"1"`, which a flowverse and a ref read the same in. |
 | `type` | yes | `flowverse`. |
 | `name` | yes | What the flowverse is shown as. |
 | `flows` | yes | The directory searched for entries, relative to the root; `.` for the root itself. |
@@ -111,7 +111,7 @@ Nothing in the flowverse changes. Users see the new version once they fetch the 
 | Install a named version | That tag, the ref, or `current`, switching the installed version if one is already there. |
 | Update | The newest tag in order after the installed one. Offers prereleases only if a prerelease is installed. A flow installed at `current` or at a tag out of order is never offered one. |
 
-Installing copies the flow's directory at that version without running any code, and records the commit it came from.
+Installing copies the flow's directory at that version, and records the commit it came from. It runs none of a Python flow's code. A flow of [format `"1"`](../reference/hmz-toml.md#the-two-formats) whose `hmz.toml` names a `setup` has that command run once in the copy.
 
 ### In the terminal
 

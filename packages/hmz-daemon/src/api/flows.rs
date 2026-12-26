@@ -1,82 +1,112 @@
-//! `flows.*`: the flows found, checked and set up.
+//! `flows.*`: the flows of a workspace, what each declares, and what one is set up with.
 
-use super::{Ask, unfinished};
-use crate::placement::parse_env_spec;
-use crate::plugins::{Kind, discover_plugins};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde_json::{Map, Value};
+
+use super::workspace::{absolute, named, resolved};
+use super::{Ask, DaemonApp, Part};
+use crate::flow::Declaring;
+use crate::flow_names::agents::Agents;
+use crate::flow_names::finding::Finding;
+use crate::flow_names::serving::{Serving, Whose};
+use crate::flow_names::starts::Starts;
 use crate::rpc::{RpcError, RpcResult};
-use serde_json::{Value, json};
+use crate::run::parts::checking;
+use crate::seam::flow::Flows;
+use crate::seam::reach::SystemClock;
 
 methods! {
     "flows.list" => list,
     "flows.get" => get,
     "flows.backends" => backends,
-    "flows.setup" => unfinished,
+    "flows.setup" => setup,
     "flows.check" => check,
-    "flows.parse" => unfinished,
-    "flows.params" => unfinished,
-    "flows.fork" => unfinished,
+    "flows.parse" => parse,
+    "flows.params" => params,
+    "flows.fork" => fork,
+}
+
+impl Part for Serving {
+    fn new(app: &DaemonApp) -> Self {
+        let places = app.places.clone();
+        let flows: Arc<dyn Flows> = Arc::new(Finding::new(&places));
+        let asked = (places.clone(), flows.clone());
+        Self {
+            places,
+            flows,
+            declares: Arc::new(move |workspace: &Path| {
+                Arc::new(Declaring {
+                    places: asked.0.clone(),
+                    flows: asked.1.clone(),
+                    workspace: workspace.to_owned(),
+                    clock: Arc::new(SystemClock),
+                })
+            }),
+            installed: Arc::new(Agents(app.part())),
+        }
+    }
+}
+
+/// The workspace of a call that only reads, whether or not it is there; the home directory, whose
+/// own flows are the user's already, where it names none.
+fn whose(ask: &Ask) -> Result<Whose, RpcError> {
+    let said = ask.said("workspace");
+    Ok(Whose {
+        workspace: resolved(&absolute(said.unwrap_or("~"))?).into(),
+        own: said.is_some(),
+    })
+}
+
+fn said(ask: &Ask) -> Map<String, Value> {
+    ask.but(&["workspace"])
 }
 
 async fn list(ask: Ask) -> RpcResult {
-    let found = discover_plugins(&ask.app.places, Kind::Flow);
-    let flows: Vec<Value> = found
-        .values()
-        .map(|p| {
-            json!({
-                "name": p.manifest.id,
-                "ref": p.root.to_string_lossy(),
-                "description": p.manifest.description,
-                "origin": p.origin,
-            })
-        })
-        .collect();
-    Ok(json!({ "flows": flows }))
+    Ok(ask.app.part::<Serving>().listed(whose(&ask)?).await)
 }
 
 async fn get(ask: Ask) -> RpcResult {
-    let name = ask.params["name"].as_str().unwrap_or("");
-    let found = discover_plugins(&ask.app.places, Kind::Flow);
-    let p = found
-        .get(name)
-        .ok_or_else(|| RpcError::not_found(format!("No such flow `{name}`.")))?;
-    Ok(json!({
-        "name": p.manifest.id,
-        "ref": p.root.to_string_lossy(),
-        "description": p.manifest.description,
-        "resumable": false,
-        "resumes": [],
-        "resumed": null,
-        "agents": [],
-        "envs": [],
-        "params": {},
-        "remembered": null
-    }))
+    let flows = ask.app.part::<Serving>();
+    flows.got(whose(&ask)?, ask.text("name")).await
+}
+
+async fn params(ask: Ask) -> RpcResult {
+    let given = ask.params["params"].as_object().cloned();
+    let flows = ask.app.part::<Serving>();
+    let given = given.unwrap_or_default();
+    flows.params(whose(&ask)?, ask.text("flow"), given).await
 }
 
 async fn backends(ask: Ask) -> RpcResult {
-    let drivers = discover_plugins(&ask.app.places, Kind::Harness);
-    let list: Vec<Value> = drivers
-        .values()
-        .map(|d| json!({ "id": d.manifest.id, "name": d.manifest.name }))
-        .collect();
-    Ok(json!({ "backends": list }))
+    let flows = ask.app.part::<Serving>();
+    flows.backends(&whose(&ask)?.workspace).await
+}
+
+async fn parse(ask: Ask) -> RpcResult {
+    let flows = ask.app.part::<Serving>();
+    flows.parsed(&whose(&ask)?.workspace, &said(&ask)).await
+}
+
+async fn setup(ask: Ask) -> RpcResult {
+    let workspace = PathBuf::from(named(&ask, false)?);
+    let flows = ask.app.part::<Serving>();
+    flows.setup(&workspace, &said(&ask)).await
 }
 
 async fn check(ask: Ask) -> RpcResult {
-    if let Some(fe) = ask.params.get("flow_env").and_then(Value::as_str) {
-        parse_env_spec(fe)?;
-    }
-    if let Some(envs) = ask.params.get("envs").and_then(Value::as_object) {
-        for (_, v) in envs {
-            if let Some(s) = v.as_str() {
-                parse_env_spec(s)?;
-            }
-        }
-    }
-    let flow_name = ask.params["flow"].as_str().unwrap_or("");
-    let found = discover_plugins(&ask.app.places, Kind::Flow);
-    if !found.contains_key(flow_name) {
-        return Err(RpcError::not_found(format!("No such flow `{flow_name}`.")));
-    }
-    Ok(json!({ "ok": true, "problems": [] }))
+    let workspace = PathBuf::from(named(&ask, false)?);
+    let flows = ask.app.part::<Serving>();
+    let starts = Starts {
+        grounds: checking(&ask.app, &workspace),
+        declares: flows.declares.clone(),
+    };
+    flows.checked(&workspace, &said(&ask), &starts).await
+}
+
+async fn fork(ask: Ask) -> RpcResult {
+    let workspace = PathBuf::from(named(&ask, false)?);
+    let flows = ask.app.part::<Serving>();
+    flows.forked(&workspace, ask.text("flow")).await
 }

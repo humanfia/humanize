@@ -1,1 +1,237 @@
-//! Sessions of connectors: who may open one, and what one may do (`ingress.sock`).
+//! `ingress.sock`: the clients of untrusted carriers, each served as the device of a held secret
+//! (REQ-DAEMON-004, REQ-DAEMON-023).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+use time::OffsetDateTime;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
+use tokio::net::UnixListener;
+use tokio::sync::Semaphore;
+
+use crate::api::DaemonApp;
+use crate::lifecycle::Log;
+use crate::server::{TICK, is_ours};
+use crate::session::{Carried, Sessions};
+use crate::store::secrets::{Secrets, is_name};
+
+/// How many connections may await admission at once, for how long each may, and how long a line
+/// it says who it is in.
+const PENDING: usize = 64;
+const PATIENCE: Duration = Duration::from_secs(30);
+const LONGEST: usize = 1024;
+
+/// Takes the connections to `ingress.sock`, each let in on a task of its own.
+pub async fn takes(app: Arc<DaemonApp>, listener: UnixListener) {
+    let log = app.part::<Log>();
+    let pending = Arc::new(Semaphore::new(PENDING));
+    loop {
+        let stream = match listener.accept().await {
+            Ok((stream, _)) => stream,
+            Err(why) => {
+                log.says(format!("ingress.sock could not take a connection: {why}"));
+                tokio::time::sleep(TICK).await;
+                continue;
+            }
+        };
+        if !is_ours(&stream, &log) {
+            continue;
+        }
+        let Ok(place) = pending.clone().try_acquire_owned() else {
+            log.refuses(format!("{PENDING} clients are awaiting admission already"));
+            continue;
+        };
+        let (app, log) = (app.clone(), log.clone());
+        tokio::spawn(async move {
+            let mut pipe = Some(stream.into_split());
+            if let Some(why) = refused(&app, &mut pipe).await {
+                // Before it is closed, so that the refusals are logged in the order seen.
+                log.refuses(why);
+            }
+            drop(pipe);
+            drop(place);
+        });
+    }
+}
+
+/// Admits a client, or says why it is refused: None too where the daemon stops, which is nothing
+/// the client did.
+async fn refused<R, W>(app: &Arc<DaemonApp>, pipe: &mut Option<(R, W)>) -> Option<String>
+where
+    R: AsyncRead + Send + Unpin + 'static,
+    W: AsyncWrite + Send + Unpin + 'static,
+{
+    let why = admitted(app, pipe).await.err()?;
+    (!app.sessions.is_closed()).then_some(why)
+}
+
+/// Takes a client on as the device its carrier vouched for, and its pipe with it, or says why
+/// not.
+async fn admitted<R, W>(app: &Arc<DaemonApp>, pipe: &mut Option<(R, W)>) -> Result<(), String>
+where
+    R: AsyncRead + Send + Unpin + 'static,
+    W: AsyncWrite + Send + Unpin + 'static,
+{
+    let Some((from, _)) = pipe else {
+        return Ok(());
+    };
+    let device = tokio::time::timeout(PATIENCE, preamble(from))
+        .await
+        .map_err(|_| format!("not admitted within {} seconds", PATIENCE.as_secs()))?
+        .map_err(|why| format!("{why} (ingress.sock)"))?;
+    let secrets = app.part::<Secrets>();
+    let asks = {
+        let (secrets, device) = (secrets.clone(), device.clone());
+        move || secrets.identity(&device)
+    };
+    let unknown = || format!("unknown or revoked secret {device} (ingress.sock)");
+    let found = tokio::task::spawn_blocking(asks.clone()).await;
+    let identity = found.ok().flatten().ok_or_else(unknown)?;
+    let carried = Carried {
+        device: device.clone(),
+        identity: identity.clone(),
+        reach: None,
+    };
+    let Some(taken) = pipe.take() else {
+        return Ok(());
+    };
+    // Looked at again once the session is held: a secret changed before that is seen here, and
+    // one changed after it finds the session to close.
+    Sessions::admit(app, taken, carried, || asks().as_ref() == Some(&identity))
+        .ok_or_else(unknown)?;
+    app.part::<Log>()
+        .says(format!("{device} was admitted over ingress.sock"));
+    let used = move || secrets.used(&identity, OffsetDateTime::now_utc());
+    tokio::task::spawn_blocking(used);
+    Ok(())
+}
+
+/// The device a connector names in the line it writes first, which is that line alone: compact
+/// JSON of `trusted`, false, and `device`, a secret's name, each once.
+async fn preamble(from: &mut (impl AsyncRead + Unpin)) -> Result<String, &'static str> {
+    const NONE: &str = "its first line is not a downgrade preamble";
+    let mut line = Vec::new();
+    // A byte at a time: what follows the line is the client's.
+    loop {
+        match from.read_u8().await {
+            Err(_) => return Err("it ended before its downgrade preamble"),
+            Ok(b'\n') => break,
+            Ok(_) if line.len() + 2 > LONGEST => {
+                return Err("its first line is longer than a downgrade preamble");
+            }
+            Ok(one) => line.push(one),
+        }
+    }
+    let said: Value = serde_json::from_slice(&line).map_err(|_| NONE)?;
+    let device = said["device"].as_str().filter(|one| is_name(one));
+    let members = said.as_object().map_or(0, serde_json::Map::len);
+    match device {
+        // Written back as it came, it names no member twice and none in another way.
+        Some(device)
+            if members == 2 && said["trusted"] == false && said.to_string().as_bytes() == line =>
+        {
+            Ok(device.to_owned())
+        }
+        _ => Err(NONE),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use tokio::io::AsyncWriteExt;
+
+    use super::*;
+    use crate::places::Places;
+
+    const PHONE: &str = "{\"trusted\":false,\"device\":\"phone\"}\n";
+
+    fn daemon() -> (Arc<DaemonApp>, tempfile::TempDir) {
+        let root = tempfile::tempdir().unwrap();
+        let app = DaemonApp::new(Places::under(root.path()));
+        app.part::<Secrets>().generate("phone").unwrap();
+        (app, root)
+    }
+
+    /// asyncapi.yaml, server `ingress`: 30 seconds are given to the whole of the preamble,
+    /// however slowly it goes on coming.
+    #[tokio::test(start_paused = true)]
+    async fn req_daemon_004_a_preamble_too_slow_is_refused() {
+        let (app, _root) = daemon();
+        for (every, admits) in [(100, true), (1000, false)] {
+            let (mut ours, theirs) = tokio::io::duplex(1024);
+            let writes = tokio::spawn(async move {
+                for one in PHONE.bytes() {
+                    tokio::time::sleep(Duration::from_millis(every)).await;
+                    if ours.write_u8(one).await.is_err() {
+                        return;
+                    }
+                }
+                std::future::pending::<()>().await;
+            });
+            let said = admitted(&app, &mut Some(tokio::io::split(theirs))).await;
+            let late = Err("not admitted within 30 seconds".to_owned());
+            assert_eq!(said, if admits { Ok(()) } else { late });
+            writes.abort();
+        }
+    }
+
+    /// REQ-DAEMON-015, REQ-DAEMON-023: a client that comes as the daemon stops is let go of, and
+    /// not said to have a secret that is unknown.
+    #[tokio::test]
+    async fn req_daemon_015_a_client_that_comes_as_the_daemon_stops_is_not_refused() {
+        let (app, _root) = daemon();
+        for (stops, device, said) in [
+            (false, "tablet", Some("unknown or revoked secret tablet")),
+            (true, "tablet", None),
+            (true, "phone", None),
+        ] {
+            if stops {
+                app.sessions.closes();
+            }
+            let (mut ours, theirs) = tokio::io::duplex(1024);
+            let line = PHONE.replace("phone", device);
+            let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}});
+            let hello =
+                json!({"jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": hello});
+            let line = format!("{line}{hello}\n");
+            ours.write_all(line.as_bytes()).await.unwrap();
+            let why = refused(&app, &mut Some(tokio::io::split(theirs))).await;
+            let whole = said.map(|said| format!("{said} (ingress.sock)"));
+            assert_eq!(why, whole, "{device}, as it stops: {stops}");
+            let mut answered = String::new();
+            let reads = ours.read_to_string(&mut answered);
+            let closed = tokio::time::timeout(Duration::from_secs(5), reads).await;
+            assert!(closed.is_ok(), "{device} is still connected");
+            assert_eq!(answered, "");
+        }
+    }
+
+    /// REQ-DAEMON-023: a secret changed as a client is let in under it leaves no session of it.
+    #[tokio::test]
+    async fn req_daemon_023_a_secret_changed_as_a_client_comes_in() {
+        let (app, _root) = daemon();
+        let secrets = app.part::<Secrets>();
+        for _ in 0..50 {
+            let (mut ours, theirs) = tokio::io::duplex(1024);
+            ours.write_all(PHONE.as_bytes()).await.unwrap();
+            let changes = async {
+                let (secrets, sessions) = (secrets.clone(), app.clone());
+                let changed = tokio::task::spawn_blocking(move || {
+                    let gone = secrets.rotate("phone").unwrap().gone.unwrap();
+                    sessions.sessions.rekeyed(&gone);
+                    secrets.identity("phone").unwrap()
+                });
+                changed.await.unwrap()
+            };
+            let mut pipe = Some(tokio::io::split(theirs));
+            let admits = admitted(&app, &mut pipe);
+            let (_, now) = tokio::join!(admits, changes);
+            for one in app.sessions.listed() {
+                assert_eq!(one.identity, now);
+                one.close();
+            }
+        }
+    }
+}

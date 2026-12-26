@@ -16,6 +16,7 @@ pub mod line;
 pub mod peer;
 pub mod pyjson;
 pub mod shape;
+mod whole;
 
 pub use fault::Fault;
 pub use peer::{Call, Peer, PeerConfig, Pending, Serve};

@@ -1,0 +1,455 @@
+//! One conversation at one route, in whichever process of its harness driver serves it now.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use hmz_wire::Fault;
+use hmz_wire::harness::{
+    Charge, ErrorKind, Event, GivenSkill, HookInvokeParams, Kept, Nothing, SessionCloseParams,
+    SessionMoveParams, SessionMoveResult, SessionOpenParams, SessionRecordParams, ToolInvokeParams,
+    ToolInvokeResult, TurnResult, TurnStartParams, Verdict, method,
+};
+use serde_json::{Map, Value, json};
+
+use super::plan::Plan;
+use super::process::{Driving, Route};
+use super::session::Talk;
+use super::turn::{Flight, Running};
+use super::{hooks, said, tools};
+use crate::seam::Failure;
+use crate::seam::env::Placement;
+use crate::seam::record::SessionLine;
+use crate::session::lock;
+
+/// How long a turn given up is waited for to stop, before its driver is taken for hung.
+const STOPPING: Duration = Duration::from_secs(60);
+/// How long closing a session may take.
+pub(super) const CLOSING: Duration = Duration::from_secs(30);
+
+/// What a conversation goes on from, before its CLI has named it.
+pub(super) enum From {
+    Nothing,
+    /// The conversation of another session of the same agent, as it stood once it had been asked
+    /// for that many turns.
+    Fork(Arc<Seat>, u64),
+    Kept(Kept),
+}
+
+impl From {
+    pub fn fork(of: Arc<Seat>) -> Self {
+        let sent = lock(&of.state).sent;
+        Self::Fork(of, sent)
+    }
+}
+
+/// The session of a driver's process a conversation is had in.
+#[derive(Clone)]
+pub(super) struct Live {
+    pub id: String,
+    pub driving: Arc<Driving>,
+}
+
+struct State {
+    live: Option<Live>,
+    from: From,
+    /// Whether the conversation was named in the process it is in now, which can fork it.
+    named: bool,
+    /// What the CLI calls the conversation, and what holds it.
+    ident: Option<String>,
+    holder: Option<Value>,
+    /// What it was forked from, or "".
+    parent: String,
+    model: String,
+    effort: String,
+    /// How many attempts of a turn it was asked for.
+    sent: u64,
+}
+
+pub(super) struct Seat {
+    me: Weak<Seat>,
+    pub plan: Arc<Plan>,
+    talk: Weak<Talk>,
+    opening: tokio::sync::Mutex<()>,
+    state: Mutex<State>,
+}
+
+/// Lets go of what a session was being opened in, where it did not come to be.
+struct Opens<'a>(&'a Driving, Option<&'a str>);
+
+impl Drop for Opens<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.1 {
+            self.0.unroutes(id);
+        }
+    }
+}
+
+pub(super) fn session_error(why: impl Into<String>) -> Failure {
+    Failure::new(ErrorKind::SessionError.as_str(), why)
+}
+
+fn closed() -> Failure {
+    session_error("the session is closed")
+}
+
+impl Seat {
+    /// A conversation at a route, at a rung; opened with whatever it is first asked.
+    pub fn new(plan: Arc<Plan>, effort: String, from: From, talk: Weak<Talk>) -> Arc<Self> {
+        let parent = match &from {
+            From::Nothing => String::new(),
+            From::Fork(of, _) => of.ident().unwrap_or_default(),
+            From::Kept(kept) => kept.id.clone(),
+        };
+        let state = State {
+            live: None,
+            from,
+            named: false,
+            ident: None,
+            holder: None,
+            parent,
+            model: plan.model.clone(),
+            effort,
+            sent: 0,
+        };
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            plan,
+            talk,
+            opening: tokio::sync::Mutex::default(),
+            state: Mutex::new(state),
+        })
+    }
+
+    pub fn ident(&self) -> Option<String> {
+        lock(&self.state).ident.clone()
+    }
+
+    pub fn runs_at(&self) -> (String, String) {
+        let state = lock(&self.state);
+        (state.model.clone(), state.effort.clone())
+    }
+
+    /// Where it is had now, where its process still runs.
+    pub fn live(&self) -> Option<Live> {
+        let live = lock(&self.state).live.clone();
+        live.filter(|one| !one.driving.is_closed())
+    }
+
+    fn talk(&self) -> Result<Arc<Talk>, Failure> {
+        self.talk.upgrade().ok_or_else(closed)
+    }
+
+    /// Whether it is a fork, with no turn of its own yet, of a conversation that has gone on.
+    pub fn is_outrun(&self) -> bool {
+        match &lock(&self.state).from {
+            From::Fork(of, sent) => lock(&of.state).sent != *sent,
+            _ => false,
+        }
+    }
+
+    /// What a new session of a process goes on from: the conversation it had, however its process
+    /// went, or what it was to begin with.
+    fn goes_on(&self, driving: &Arc<Driving>) -> Result<(Option<String>, Option<Kept>), Failure> {
+        if self.is_outrun() {
+            return Err(session_error(format!(
+                "{}: the conversation this one was forked from has taken a turn since; fork it \
+                 again to branch from where it is now",
+                self.plan.harness
+            )));
+        }
+        let state = lock(&self.state);
+        let kept = |of: &Seat, id: String| -> Result<Kept, Failure> {
+            let sessions = self.talk()?.sessions().join(&of.plan.harness);
+            Ok(Kept {
+                harness: of.plan.harness.clone(),
+                id,
+                at: said(&sessions),
+            })
+        };
+        if let Some(ident) = &state.ident {
+            return Ok((None, Some(kept(self, ident.clone())?)));
+        }
+        match &state.from {
+            From::Nothing => Ok((None, None)),
+            From::Kept(kept) => Ok((None, Some(kept.clone()))),
+            From::Fork(of, _) => {
+                let (live, named) = {
+                    let of = lock(&of.state);
+                    (of.live.clone(), of.named)
+                };
+                let live = live.filter(|one| named && Arc::ptr_eq(&one.driving, driving));
+                if let Some(live) = live {
+                    return Ok((Some(live.id), None));
+                }
+                let none = "the session to fork has taken no turn to carry on from";
+                let ident = of.ident().ok_or_else(|| session_error(none))?;
+                Ok((None, Some(kept(of, ident)?)))
+            }
+        }
+    }
+
+    /// The session it is had in, opened where none is: in a new process, where the last is gone.
+    pub async fn opens(&self) -> Result<Live, Failure> {
+        let _opening = self.opening.lock().await;
+        if let Some(live) = self.live() {
+            return Ok(live);
+        }
+        let talk = self.talk()?;
+        if talk.is_closed() {
+            return Err(closed());
+        }
+        let who = &talk.who;
+        let driving = who.harnesses.driving(&self.plan.plugin).await?;
+        let (fork_of, carry_on) = self.goes_on(&driving)?;
+        let opening = &talk.opening;
+        let (model, effort) = self.runs_at();
+        let (tools, clis) = tools::offers(&opening.tools);
+        let skills = opening.skills.iter().map(|one| GivenSkill {
+            name: one.name.clone(),
+            at: said(&one.at),
+        });
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let asked = SessionOpenParams {
+            session_id: id.clone(),
+            agent: who.agent(&self.plan, &model, &effort, opening.memory.as_deref())?,
+            placement: talk.placement().wire,
+            permission: opening.permission.clone(),
+            skills: skills.collect(),
+            hooks: hooks::hung(&opening.hooks, &self.plan.capabilities()),
+            tools,
+            clis,
+            sessions: Some(said(talk.sessions())),
+            prices: match who.prices().map(|one| one.sheet()) {
+                Some(Value::Object(sheet)) => sheet,
+                _ => Map::new(),
+            },
+            fork_of,
+            carry_on,
+        };
+        // Before it is asked for: what the driver says of it may come ahead of the answer.
+        let route: Weak<dyn Route> = self.me.clone();
+        driving.routes(&id, route);
+        let mut opens = Opens(&driving, Some(&id));
+        driving
+            .call::<Nothing>(method::SESSION_OPEN, &asked)
+            .await?;
+        opens.1 = None;
+        let live = Live {
+            id: id.clone(),
+            driving: driving.clone(),
+        };
+        {
+            let mut state = lock(&self.state);
+            state.live = Some(live.clone());
+            state.named = false;
+        }
+        if talk.is_closed() {
+            // Closed meanwhile, which found none to close here.
+            self.close().await;
+            return Err(closed());
+        }
+        Ok(live)
+    }
+
+    /// Sends one attempt of a turn, until it lands, fails or is cut off, which it is answered by
+    /// the driver all the same.
+    pub async fn attempts(
+        &self,
+        flight: &Flight,
+        turn_id: &str,
+        asked: TurnStartParams,
+    ) -> Result<TurnResult, Failure> {
+        let cut = flight.cut();
+        let gone = || Failure::new(ErrorKind::Cancelled.as_str(), "The turn was cut off.");
+        let live = tokio::select! {
+            live = self.opens() => live?,
+            () = cut.cancelled() => return Err(gone()),
+        };
+        let talk = self.talk()?;
+        let asked = TurnStartParams {
+            session_id: live.id.clone(),
+            ..asked
+        };
+        talk.meter.opens(turn_id);
+        flight.attempts(turn_id);
+        let driving = &live.driving;
+        let mut asked = driving.ask(method::TURN_START, &asked).await?;
+        lock(&self.state).sent += 1;
+        flight.runs(Some(Running {
+            live: live.clone(),
+            turn_id: turn_id.to_owned(),
+        }));
+        let answered = tokio::select! {
+            answered = driving.answer(&mut asked) => Some(answered),
+            () = cut.cancelled() => None,
+        };
+        let answered: Result<TurnResult, Failure> = match answered {
+            Some(answered) => answered,
+            None => {
+                asked.cancel();
+                let answered = driving.answer(&mut asked);
+                match tokio::time::timeout(STOPPING, answered).await {
+                    Ok(answered) => answered,
+                    Err(_) => {
+                        // Nothing else of its process can be trusted to answer either.
+                        driving.kill();
+                        talk.meter.unknown(turn_id);
+                        let why = "The turn did not stop, and its driver was killed.";
+                        Err(Failure::new(ErrorKind::HarnessKilled.as_str(), why))
+                    }
+                }
+            }
+        };
+        flight.runs(None);
+        match &answered {
+            Ok(landed) => {
+                let mut state = lock(&self.state);
+                state.model.clone_from(&landed.model);
+                state.effort.clone_from(&landed.effort);
+                state.named = true;
+            }
+            Err(why) if why.kind == ErrorKind::HarnessDropped.as_str() && driving.is_closed() => {
+                talk.meter.unknown(turn_id);
+            }
+            Err(_) => {}
+        }
+        answered
+    }
+
+    /// Has it work somewhere else from its next turn on, and says whether it was renamed for it.
+    pub async fn moves(&self, placement: &Placement) -> Result<bool, Failure> {
+        let live = self.opens().await?;
+        let asked = SessionMoveParams {
+            session_id: live.id,
+            placement: placement.wire.clone(),
+        };
+        let moved = live.driving.call(method::SESSION_MOVE, &asked);
+        let moved: SessionMoveResult = moved.await?;
+        if moved.renamed {
+            let mut state = lock(&self.state);
+            if let Some(was) = state.ident.take() {
+                state.from = From::Kept(Kept {
+                    harness: self.plan.harness.clone(),
+                    at: said(&self.talk()?.sessions().join(&self.plan.harness)),
+                    id: was.clone(),
+                });
+                state.parent = was;
+            }
+            state.holder = None;
+        }
+        Ok(moved.renamed)
+    }
+
+    /// Has it go on from nothing, as a conversation that never was.
+    pub fn forgets(&self) {
+        let mut state = lock(&self.state);
+        state.from = From::Nothing;
+        state.ident = None;
+        state.holder = None;
+        state.parent.clear();
+    }
+
+    /// Ends its session. The conversation can still be gone on from.
+    pub async fn close(&self) {
+        let live = lock(&self.state).live.take();
+        let Some(live) = live else { return };
+        if !live.driving.is_closed() {
+            let asked = SessionCloseParams {
+                session_id: live.id.clone(),
+            };
+            let closed = live.driving.call::<Nothing>(method::SESSION_CLOSE, &asked);
+            let _ = tokio::time::timeout(CLOSING, closed).await;
+        }
+        live.driving.unroutes(&live.id);
+    }
+}
+
+#[async_trait]
+impl Route for Seat {
+    fn said(&self, event: Event) {
+        if let Some(talk) = self.talk.upgrade() {
+            talk.heard(event);
+        }
+    }
+
+    fn charged(&self, charge: Charge) {
+        if let Some(talk) = self.talk.upgrade() {
+            talk.charged(charge);
+        }
+    }
+
+    fn recorded(&self, record: SessionRecordParams) -> Result<(), Fault> {
+        let internal = |why: String| ErrorKind::InternalError.fault(why);
+        let talk = self.talk().map_err(|why| internal(why.message))?;
+        let line = SessionLine {
+            agent: talk.who.name.clone(),
+            backend: self.plan.harness.clone(),
+            provider: self.plan.provider.clone(),
+            holder: record.holder.as_ref().map(|one| json!(one)),
+            ident: record.conversation,
+            ..SessionLine::default()
+        };
+        let (known, parent) = {
+            let state = lock(&self.state);
+            let known = state.ident.as_ref() == Some(&line.ident);
+            let same = line.holder.is_none() || state.holder == line.holder;
+            // What it goes on from was written down where it was had.
+            if known && same || state.ident.is_none() && state.parent == line.ident {
+                return Ok(());
+            }
+            // Named again, it is a copy of what it was called.
+            let parent = state.ident.as_ref().unwrap_or(&state.parent);
+            (known, if known { &state.parent } else { parent }.clone())
+        };
+        let line = SessionLine { parent, ..line };
+        let written = if known {
+            talk.opening.record.held(&line)
+        } else {
+            talk.opening.record.session(&line)
+        };
+        written.map_err(|why| internal(why.to_string()))?;
+        let mut state = lock(&self.state);
+        state.ident = Some(line.ident);
+        state.parent = line.parent;
+        state.holder = line.holder.or(state.holder.take());
+        state.named = true;
+        state.from = From::Nothing;
+        Ok(())
+    }
+
+    async fn hook(&self, asked: HookInvokeParams) -> Result<Verdict, Fault> {
+        let talk = self.talk().map_err(|why| hooks::fault(&why))?;
+        // One that comes after its turn is of no turn: nothing it answers stops the next.
+        let flight = talk.flight().filter(|one| one.attempted(&asked.turn_id));
+        let cut = || talk.is_closed() || flight.as_ref().is_some_and(|one| one.is_cut());
+        let hung = &talk.opening.hooks;
+        let able = self.plan.capabilities();
+        let answered = hooks::answers(hung, &able, talk.clone(), &asked.moment, &cut).await;
+        answered.map_err(|why| {
+            let fault = hooks::fault(&why);
+            if let Some(flight) = &flight {
+                flight.fails(why);
+            }
+            fault
+        })
+    }
+
+    async fn tool(&self, asked: ToolInvokeParams) -> Result<ToolInvokeResult, Fault> {
+        let talk = self.talk().map_err(|why| hooks::fault(&why))?;
+        Ok(tools::calls(&talk.opening.tools, asked.call).await)
+    }
+}
+
+/// Whether a placement is a directory of this machine, and not one there is.
+pub(super) fn absent(placement: &Placement) -> Option<Failure> {
+    let at = &placement.wire;
+    let here = at.driver == "local" && at.anchor.is_none();
+    if !here || Path::new(&at.workdir).is_dir() {
+        return None;
+    }
+    let where_ = &at.workdir;
+    let why = format!("{where_} is not a directory to open a session in");
+    Some(session_error(why))
+}

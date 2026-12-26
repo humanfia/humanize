@@ -6,8 +6,9 @@ use hmz_wire::harness::Access;
 use hmz_wire::harness::{Grant, Kept, Permission, Preset};
 use serde_json::{Value, json};
 
-use crate::envs::LocalEnvs;
+use crate::envs::Environments;
 use crate::host::lines::doubles::{Client, Flows, Held, settles};
+use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentDriver, AgentSession, Opened, Opening};
 use crate::seam::fake::{FakeAgent, FakeClock, FakeRecords, Takes};
@@ -92,10 +93,17 @@ impl AgentDriver for Made {
 impl Making {
     fn held(self) -> (Arc<Self>, Held) {
         let making = Arc::new(self);
+        let root = tempfile::tempdir().unwrap();
+        let owner = hmz_wire::env::Owner {
+            pid: std::process::id().into(),
+            started: String::new(),
+            run: None,
+        };
+        let envs = Environments::new(Places::under(root.path()), owner, None);
         let held = Held::new(Flows {
             parts: Some(Parts {
                 agents: Arc::new(Opens(making.clone())),
-                envs: Arc::new(LocalEnvs),
+                envs: Arc::new(envs),
                 records: Arc::new(FakeRecords::default()),
                 clock: FakeClock::new(false),
             }),

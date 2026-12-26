@@ -1,5 +1,8 @@
 //! What is spent, and what may be.
 
+use std::sync::{Arc, OnceLock};
+
+use hmz_wire::harness::Strictness;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -90,9 +93,46 @@ impl Budget {
     }
 }
 
+/// How the budget of a run that picks an epic up is held: its cost limit is its line's, so that
+/// what the line spent before it counts against it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cap {
+    /// As it was asked for.
+    pub budget: Budget,
+    /// How well the cost has to be known.
+    pub level: Strictness,
+    /// What is left of the budget, set as the epic is picked up: its line may have spent more
+    /// since the run was admitted.
+    pub left: Arc<OnceLock<Budget>>,
+}
+
+impl Cap {
+    pub fn new(budget: Budget, level: Strictness) -> Self {
+        Self {
+            budget,
+            level,
+            left: Arc::default(),
+        }
+    }
+}
+
+/// Holds nothing back.
+impl Default for Cap {
+    fn default() -> Self {
+        Self::new(Budget::default(), Strictness::Off)
+    }
+}
+
 /// A duration as pydantic writes a `timedelta`: ISO 8601, a year being 365 days.
 pub fn lasting(seconds: f64) -> String {
-    let micros = (seconds.max(0.0) * 1e6).round() as u64;
+    let seconds = seconds.max(0.0);
+    // Apart, since the longest there is counts more microseconds than a float tells apart.
+    let part = (seconds.fract() * 1e6).round() as u128;
+    lasting_micros(seconds as u128 * 1_000_000 + part)
+}
+
+/// The same, of a length in microseconds.
+pub fn lasting_micros(micros: u128) -> String {
     let (whole, part) = (micros / 1_000_000, micros % 1_000_000);
     let (days, rest) = (whole / 86_400, whole % 86_400);
     let mut said = "P".to_owned();

@@ -10,13 +10,15 @@ import re
 import socket
 from typing import TYPE_CHECKING, Any
 
+from sides import ORACLE, PYTHON, REPO
+
 if TYPE_CHECKING:
     from sides import Side
 
 #: Members whose number is a time, a size of this machine, or the number of a process.
 NUMBERS = {
     "at", "mono", "wall", "began", "updated", "started", "ended", "mtime", "seconds", "pid",
-    "cpus", "memory", "fetched", "duration", "loads",
+    "cpus", "memory", "fetched", "duration", "loads", "ino", "since",
 }  # fmt: skip
 
 _KINDS = (
@@ -32,17 +34,51 @@ _WORKED = re.compile(r"\d+[dhms](?: ?\d+[dhms])*")
 _WORDS = re.compile("|".join(f"(?P<{name}>{pattern})" for name, pattern in _KINDS))
 #: A number in the text of a file, under one of the names above.
 _WRITTEN = re.compile(rf'("(?:{"|".join(sorted(NUMBERS))})": ?)(-?\d+\.\d+|-?\d+)')
+#: The end of a line and a quote, as they are and as they stand within JSON.
+_END, _QUOTE = r"(?:\n|\\n)", r"(?:\"|\\\")"
+_LINE = rf"(?:(?!{_END}).)*{_END}"
+#: What a traceback says of code that is not of the script: the daemon's own, or its interpreter's.
+_FRAMES = re.compile(
+    rf"(?:  File {_QUOTE}(?!<root>)[^\"\\]*{_QUOTE}, line \d+, in {_LINE}(?:    {_LINE})*)+"
+)
+#: What Python's own asyncio leaves before what a script raised, none of it the script's: that a
+#: run was started from no loop.
+_LOOPLESS = re.compile(
+    rf"Traceback \(most recent call last\):{_END}  <frames>{_END}"
+    rf"RuntimeError: no running event loop{_END}{{2}}"
+    rf"During handling of the above exception, another exception occurred:{_END}{{2}}"
+)
 
 
 class _Settles:
-    def __init__(self, on: Side, names: list[str]) -> None:
+    def __init__(
+        self,
+        on: Side,
+        names: list[str],
+        attempts: list[str],
+        handles: list[str],
+    ) -> None:
         self._seen: dict[str, str] = {}
         self._counts: dict[str, int] = {}
         self._own = [(str(on.root), "<root>"), (socket.gethostname(), "<host>")]
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
+        # What each side runs on. The oracle may be a link to the one of another worktree.
+        for oracle in dict.fromkeys((ORACLE, ORACLE.resolve())):
+            beside = (
+                PYTHON if on.side == "rust" else oracle / ".venv/bin/python"
+            ).parent
+            self._own += [
+                (str(beside / one), "<python>") for one in ("python3", "python")
+            ]
+            self._own.append((str(oracle), "<daemon>"))
+        self._own.append((str(REPO), "<repo>"))
         self._own.sort(key=lambda one: -len(one[0]))
-        self._names = names
+        self._named = [
+            *(("agent", one) for one in names),
+            *(("attempt", one) for one in attempts),
+            *(("handle", one) for one in handles),
+        ]
 
     def _label(self, kind: str, value: str) -> str:
         if value not in self._seen:
@@ -53,14 +89,17 @@ class _Settles:
     def text(self, said: str) -> str:
         for own, called in self._own:
             said = said.replace(own, called)
-        for name in self._names:
-            said = said.replace(name, self._label("agent", name))
+        said = _LOOPLESS.sub("", _FRAMES.sub(_framed, said))
+        for kind, name in self._named:
+            if name in said:
+                said = said.replace(name, self._label(kind, name))
         said = _WRITTEN.sub(lambda one: one[1] + _number(one[2]), said)
-        # A length of time is no name of anything.
+        # A length of time is no name of anything, nor is a time to the second: which two of a run
+        # are the same is chance.
         return _WORDS.sub(
             lambda one: (
-                "<lasting>"
-                if one.lastgroup == "lasting"
+                f"<{one.lastgroup}>"
+                if one.lastgroup in ("lasting", "time")
                 else self._label(str(one.lastgroup), one[0])
             ),
             said,
@@ -85,17 +124,31 @@ class _Settles:
         return said
 
 
+def _framed(said: re.Match[str]) -> str:
+    return "  <frames>" + ("\\n" if said[0].endswith("\\n") else "\n")
+
+
 def _number(said: str) -> str:
     return "<float>" if "." in said else "<int>"
 
 
 def settled(said: dict[str, Any], on: Side) -> Any:
     """What a side did, as it is compared."""
-    names = []
+    names: list[str] = []
+    attempts: list[str] = []
+    handles: list[str] = []
+    for one in said["calls"]:
+        result = one.get("result")
+        if isinstance(result, dict) and result.get("attempt"):
+            attempts.append(result["attempt"])
+        if isinstance(result, dict) and result.get("handle"):
+            handles.append(result["handle"])
     for sub in said["told"]:
         for one in sub["records"]:
             if one.get("type") == "opened" and one["agent"] not in names:
                 names.append(one["agent"])
-    settles = _Settles(on, names)
+            if one.get("type") == "started":
+                names += [name for name in one["names"].values() if name not in names]
+    settles = _Settles(on, names, attempts, handles)
     # The calls first: what is first named by an answer is numbered there.
     return {key: settles.value(said[key]) for key in ("calls", "told", "files")}

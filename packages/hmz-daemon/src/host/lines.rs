@@ -256,7 +256,7 @@ impl State {
 
     /// Says what a conversation was holding when its turn ended. A word still being written into
     /// it is settled as its write returns, and until when it holds others back is answered, for
-    /// [`Host::lets_go`].
+    /// [`Host::looks_again`].
     pub fn unholds(&mut self, run: u64, agent: &str, key: &str) -> Option<Instant> {
         let until = Instant::now() + LANDING;
         let mut holding = None;
@@ -410,7 +410,7 @@ impl Host {
             drop(state);
             let (host, text) = (self.clone(), given.unwrap_or_default());
             tokio::spawn(async move {
-                let went = session.steer(&text, false).await;
+                let went = session.interject(&text).await;
                 let went = went.map_or_else(Went::from, |()| Went::Written);
                 let ended = lock(&host.state).settles(run, &id, went);
                 if ended {
@@ -421,7 +421,7 @@ impl Host {
     }
 
     /// Has what was held back until then looked at again.
-    pub(super) fn lets_go(self: &Arc<Self>, until: Instant) {
+    pub(super) fn looks_again(self: &Arc<Self>, until: Instant) {
         let host = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep_until(until).await;

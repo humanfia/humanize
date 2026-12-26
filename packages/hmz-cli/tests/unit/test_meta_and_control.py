@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import os
+import plistlib
+import signal
+import subprocess
 import sys
 import types
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from unittest import mock
+
+import pytest
 
 import hmz.cli._internal.where as _hmz_where
 from hmz.cli import main, tree
-
-if TYPE_CHECKING:
-    import pytest
 
 
 def test_version_text_and_json(capsys: pytest.CaptureFixture[str]) -> None:
@@ -154,7 +157,7 @@ def test_ctl_run_status_stop_and_runners(
     assert "hmz-daemon is not installed" in capsys.readouterr().err
 
     # ctl status reports not running with exit 3.
-    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path / "daemon.sock")
+    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path)
 
     def _no_held(_at: object) -> dict[str, object]:
         return {}
@@ -163,6 +166,7 @@ def test_ctl_run_status_stop_and_runners(
     assert main(["ctl", "status", "--json"]) == 3
     status = json.loads(capsys.readouterr().out)
     assert status["running"] is False
+    assert status["socket"] == str(tmp_path / "daemon.sock")
 
     # ctl stop when not running exits 3.
     assert main(["ctl", "stop", "--json"]) == 3
@@ -196,6 +200,225 @@ def test_serve_missing_connector_for_explicit_listen_exits_4(
     assert main(["serve", "--listen", "tcp://127.0.0.1:7777"]) == 4
     err = capsys.readouterr().err
     assert "hmz-connector is not installed" in err
+
+
+@pytest.mark.parametrize("named", ["", "/opt/python3"])
+def test_the_daemon_installed_with_hmz_runs_drivers_on_the_python_hmz_runs_on(
+    tmp_path: Any, named: str
+) -> None:
+    """REQ-DAEMON-018: `pip install --user` leaves no `python3` beside `hmz-daemon`."""
+    python = tmp_path / "bin" / "python3"
+    python.parent.mkdir()
+    python.symlink_to(sys.executable)
+    daemon = python.with_name("hmz-daemon")
+    daemon.write_text('#!/bin/sh\nprintf %s "$HMZ_PYTHON"\n')
+    daemon.chmod(0o755)
+    ran = subprocess.run(
+        [
+            python,
+            "-c",
+            "import sys; from hmz.cli import main; sys.exit(main())",
+            "ctl",
+            "run",
+        ],
+        env={
+            "HOME": str(tmp_path),
+            "PATH": "/usr/bin:/bin",
+            "PYTHONPATH": os.pathsep.join(sys.path),
+            "HMZ_PYTHON": named,
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert ran.stdout == (named or str(python))
+
+
+@pytest.fixture
+def unit(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
+    """What `hmz service install` writes for systemd, as its lines: `(name, value)`."""
+    from hmz.cli import service
+    from hmz.cli._internal import where
+    from hmz.cli._internal.reach import daemon as daemon_bin
+
+    at = tmp_path / "hmz-daemon.service"
+    program = tmp_path / "hmz"
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "argv", [str(program)])
+    monkeypatch.setattr(where, "configured", lambda: tmp_path)
+    monkeypatch.setattr(where, "unit_path", mock.Mock(return_value=at))
+    monkeypatch.setattr(daemon_bin, "found", lambda: program)
+    done = subprocess.CompletedProcess[str]([], 0, "", "")
+    monkeypatch.setattr(service.subprocess, "run", mock.Mock(return_value=done))
+
+    def installed() -> list[tuple[str, str]]:
+        assert main(["service", "install"]) == 0
+        return [
+            (name, value)
+            for line in at.read_text().splitlines()
+            for name, sep, value in [line.partition("=")]
+            if sep
+        ]
+
+    return installed
+
+
+def test_the_login_service_keeps_trying_where_the_daemon_cannot_start(
+    unit: Any,
+) -> None:
+    """hmz-service(1): it runs `hmz serve`, which ends each time its daemon does.
+
+    systemd gives up on a unit that ends five times in ten seconds.
+    """
+    said = dict(unit())
+    assert said["Restart"] == "always"
+    assert int(said["RestartSec"]) * 5 > 10
+
+
+def test_the_login_service_leaves_the_runners_where_the_daemon_ends(unit: Any) -> None:
+    """hmz-ctl(1), REQ-DAEMON-025: runners go on through a restart of the controller.
+
+    `hmz serve` ends with the daemon it started, and systemd then ends all that is left of the
+    unit, runners too, unless the unit says to end that one process alone.
+    """
+    assert dict(unit())["KillMode"] == "process"
+
+
+def _beside_on_path(path: Any, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Has an `hmz-connector` on the caller's `PATH`; the path kept of it."""
+    from hmz.cli._internal.reach import connector as connector_bin
+
+    connector = path / "a 100% b" / connector_bin.BINARY
+    connector.parent.mkdir()
+    connector.write_text("#!/bin/sh\n")
+    connector.chmod(0o755)
+    monkeypatch.setenv("PATH", f"here::{connector.parent}:./there:/usr/bin")
+    return f"{connector.parent}:/usr/bin"
+
+
+def test_the_login_service_looks_for_programs_where_its_installer_does(
+    unit: Any, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hmz-service(1) records `PATH`: a manager's own has no `~/.local/bin`."""
+    kept = _beside_on_path(tmp_path, monkeypatch)
+    said = [json.loads(value) for name, value in unit() if name == "Environment"]
+    assert f"PATH={kept.replace('%', '%%')}" in said
+
+
+def test_the_launch_agent_looks_for_programs_where_its_installer_does(
+    unit: Any, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hmz-service(1) records `PATH`, which launchd gives a job none of the user's own of."""
+    del unit
+    kept = _beside_on_path(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert main(["service", "install"]) == 0
+    (at,) = (tmp_path / "Library" / "LaunchAgents").iterdir()
+    assert plistlib.loads(at.read_bytes())["EnvironmentVariables"]["PATH"] == kept
+
+
+def test_the_login_service_has_the_manager_s_path_where_its_installer_has_none(
+    unit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", "")
+    assert not [value for _, value in unit() if "PATH" in value]
+
+
+def _serve_beside(
+    path: Any, monkeypatch: pytest.MonkeyPatch, daemon: str, connector: str
+) -> None:
+    """Has `hmz serve` find these two scripts as its `hmz-daemon` and `hmz-connector`."""
+    from hmz.cli._internal.reach import connector as connector_bin
+    from hmz.cli._internal.reach import daemon as daemon_bin
+
+    monkeypatch.setattr(_hmz_where, "at", lambda: path / "daemon.sock")
+    for module, script in ((daemon_bin, daemon), (connector_bin, connector)):
+        program = path / module.BINARY
+        program.write_text(f"#!/bin/sh\n{script}\n")
+        program.chmod(0o755)
+        monkeypatch.setattr(module, "found", lambda at=program: at)
+
+
+def test_serve_ends_with_the_controller_it_started(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], tmp_path: Any
+) -> None:
+    """hmz-serve(1): it stops its connectors and exits 1 where its controller exits."""
+    ended = tmp_path / "ended"
+    _serve_beside(
+        tmp_path,
+        monkeypatch,
+        daemon=f"while [ ! -e {tmp_path}/up ]; do sleep 0.05; done; exit 3",
+        connector=(
+            f"trap 'echo x > {ended}; exit 0' TERM; echo > {tmp_path}/up; "
+            "while :; do sleep 0.05; done"
+        ),
+    )
+
+    assert main(["serve", "--listen", "tcp://127.0.0.1:7777"]) == 1
+
+    assert ended.is_file()
+    assert "ctl exited with 3" in capfd.readouterr().err
+
+
+def test_serve_goes_on_through_a_hangup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """hmz-serve(1): SIGHUP is ignored, and SIGTERM ends it cleanly."""
+    _serve_beside(
+        tmp_path,
+        monkeypatch,
+        daemon=(
+            "trap 'exit 0' TERM; kill -HUP $PPID; sleep 0.5; kill -TERM $PPID; "
+            "while :; do sleep 0.05; done"
+        ),
+        connector="exit 0",
+    )
+    was = signal.signal(signal.SIGHUP, signal.default_int_handler)
+    try:
+        assert main(["serve"]) == 0
+        assert signal.getsignal(signal.SIGHUP) is signal.default_int_handler
+    finally:
+        signal.signal(signal.SIGHUP, was)
+
+
+def test_serve_says_how_a_service_finds_the_connector_it_skips_a_listener_for(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], tmp_path: Any
+) -> None:
+    """hmz-serve(1): it logs the hint and skips a listener that only the settings have."""
+    from hmz.cli import serve
+    from hmz.cli._internal.reach import connector as connector_bin
+
+    _serve_beside(tmp_path, monkeypatch, daemon="exit 3", connector="exit 0")
+    monkeypatch.setattr(connector_bin, "found", lambda: None)
+    monkeypatch.setattr(serve, "_configured_listeners", lambda: ["p2p"])
+
+    assert main(["serve"]) == 1
+
+    said = capfd.readouterr().err
+    assert "skipping configured listener 'p2p'" in said
+    assert "run `hmz service uninstall` and `hmz service install`" in said
+
+
+def test_serve_goes_on_beside_a_controller_that_came_before_its_own(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """hmz-serve(1): it sees that a controller runs, and ends with the one it started alone."""
+    from hmz.cli import serve
+
+    # None is there, then a client starts one, and the one started here is refused.
+    controllers = iter([None, None])
+    monkeypatch.setattr(serve, "_controller", lambda: next(controllers, os.getpid()))
+    monkeypatch.setattr(serve, "_recorded", os.getpid)
+    _serve_beside(
+        tmp_path,
+        monkeypatch,
+        daemon="(sleep 1; kill -TERM $PPID) & exit 1",
+        connector="exit 0",
+    )
+    assert main(["serve"]) == 0
 
 
 def test_service_install_missing_daemon_exits_4(

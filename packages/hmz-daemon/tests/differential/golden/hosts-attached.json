@@ -41,7 +41,7 @@
     "pid": "<int>",
     "protocol": "4.16.0",
     "slot": "",
-    "started": "<time 1>",
+    "started": "<time>",
     "workspace": "<root>/project"
    },
    "session": "test"
@@ -54,7 +54,7 @@
      {
       "pid": "<int>",
       "slot": "",
-      "started": "<time 1>",
+      "started": "<time>",
       "workspace": "<root>/project"
      }
     ]

@@ -6,11 +6,10 @@ use super::{Ask, workspace};
 use crate::hosts::{CLOSED, Subscription, checked};
 use crate::rpc::{RpcError, RpcResult};
 use crate::session::lock;
-use crate::store::settings::read_settings_json;
 
 methods! {
     "epic.attach" => attach,
-    "epic.start" => start,
+    "epic.start" => crate::run::starting::start,
     "epic.say" => asks,
     "epic.unsay" => asks,
     "epic.answer" => asks,
@@ -87,35 +86,6 @@ async fn attach(ask: Ask) -> RpcResult {
         "sub": sub.sub, "client": sub.client(),
         "workspace": hosted.workspace, "slot": hosted.slot,
     }))
-}
-
-/// Starts an epic on the host attached, by the name its frontend attached with, once.
-async fn start(ask: Ask) -> RpcResult {
-    let sub = ask.session.subscription(ask.text("sub"))?;
-    let hosted = &sub.hosted;
-    if hosted.slot.starts_with("chat:") {
-        return Err(RpcError::conflict("a chat is started with chat.start"));
-    }
-    let attempt = std::mem::take(&mut *lock(&sub.attempt));
-    let _handing = if attempt.is_empty() {
-        None
-    } else {
-        let hosts = &ask.app.hosts;
-        Some(hosts.handing(&hosted.workspace, &attempt, &sub)?)
-    };
-    let settings = read_settings_json(&ask.app.places.settings_toml());
-    // Settings that cannot be read are not known to be off.
-    hosted.starts_epics(&settings.unwrap_or_else(|_| json!({"strict_cost_caps": true})))?;
-    // The epic is checked here as `flows.check` checks it, before its host is asked.
-    let mut said = ask.but(&["sub", "idem", "attempt"]);
-    said.insert("do".into(), json!("start"));
-    if !attempt.is_empty() {
-        said.insert("attempt".into(), json!(attempt));
-    }
-    let mut answer = hosted.ask(sub.client(), said).await?;
-    answer["slot"] = json!(hosted.slot);
-    answer["workspace"] = json!(hosted.workspace);
-    Ok(answer)
 }
 
 /// What an attached frontend asks its host, which answers it.

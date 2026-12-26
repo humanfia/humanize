@@ -20,7 +20,7 @@ use super::failure::Failure;
 use super::money::{Usage, UsageSink};
 use super::reach::{Agents, Clock, Driving};
 use super::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
-use super::run::{Ask, Face, Outworlder, Person, Told};
+use super::run::{Ask, Checks, Face, Outworlder, Person, Told};
 use crate::session::lock;
 
 /// A directory of this machine, as an agent is placed in it.
@@ -593,6 +593,8 @@ pub struct FakeOutworlder {
     pub answers: Mutex<VecDeque<Value>>,
     /// Every question asked, with its role.
     pub asked: Mutex<Vec<(String, Ask)>>,
+    /// What was wrong with each answer that was refused.
+    pub refused: Mutex<Vec<Vec<Value>>>,
     pub shown: Mutex<Vec<Value>>,
     pub faces: Mutex<Vec<Face>>,
 }
@@ -606,6 +608,23 @@ impl Outworlder for FakeOutworlder {
         lock(&self.asked).push((role.to_owned(), ask));
         let answer = lock(&self.answers).pop_front();
         answer.ok_or_else(|| Failure::new("OutworlderAway", format!("Nobody is there as {role}.")))
+    }
+    async fn checked(
+        &self,
+        ask: Ask,
+        role: &str,
+        checks: Arc<dyn Checks>,
+    ) -> Result<Value, Failure> {
+        let mut answer = self.run(ask, role).await?;
+        loop {
+            let wrong = checks.check(&answer).await?;
+            if wrong.is_empty() {
+                return Ok(answer);
+            }
+            lock(&self.refused).push(wrong);
+            let next = lock(&self.answers).pop_front();
+            answer = next.ok_or_else(|| Failure::new("OutworlderAway", "Nobody is there."))?;
+        }
     }
     fn show(&self, context: Vec<Value>, _session: &str, _role: &str) {
         lock(&self.shown).extend(context);
