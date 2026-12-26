@@ -1,0 +1,11 @@
+format = "1"
+type = "harness-driver"
+id = "hands"
+name = "Hands"
+description = "A coding agent that does what the scripts put to it say, for tests."
+
+[exec]
+command = ["python3", "harness_driver.py"]
+
+[driver]
+agent-mixins = ["ask-user-hook", "steering", "fork"]

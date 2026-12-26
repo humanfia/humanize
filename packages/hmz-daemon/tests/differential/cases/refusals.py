@@ -38,6 +38,12 @@ _SINCE = {
         r"-32602 epic\.attach takes since as \{epoch, seq\}\.",
     ),
 }
+_UNSAID = {
+    r"/calls/\d+/found/epic\.unsay/id: empty": (
+        "openrpc.json: epic.unsay states no 400",
+        r"409 a line id is required",
+    ),
+}
 _READ = {
     r"/calls/\d+/found/files\.write/data: odd": (
         "REQ-DAEMON-002: bytes that are no base64 are bad params",
@@ -290,7 +296,7 @@ def asks(on: Side, asked: str) -> None:
     on.says("refused", everything)
 
 
-@case(drives=True, differs=idem("talk") | _SINCE)
+@case(drives=True, differs=idem("talk") | _SINCE | _UNSAID)
 def of_talk(on: Side) -> None:
     asks(on, "talk")
 

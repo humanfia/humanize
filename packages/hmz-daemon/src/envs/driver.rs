@@ -199,7 +199,11 @@ impl Env {
         let clears = clears.map(|one| script(one, &[]));
         let ran = self.begins(false).does(|work| async move {
             let ran = machine::runs_git(&*machine, &work, &argv, &cwd).await;
-            if let (true, Some(clears)) = (work.is_called_off(), clears) {
+            // By this daemon, or by somebody else, as the kernel does where there is no room.
+            let is_killed = ran
+                .as_ref()
+                .is_ok_and(|(status, ..)| !(0..=128).contains(status));
+            if let (true, Some(clears)) = (is_killed || work.is_called_off(), clears) {
                 let work = Arc::default();
                 let clearing = machine::runs(&*machine, &work, &clears, &cwd);
                 let _ = tokio::time::timeout(CLEARED_WITHIN, clearing).await;

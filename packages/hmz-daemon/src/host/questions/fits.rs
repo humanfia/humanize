@@ -30,8 +30,9 @@ const NAMED: usize = 256 * 1024;
 type Wrong = Rc<(Option<Rc<Step>>, String)>;
 
 /// One place inside a value, and the place that is in: every place of an answer is held once,
-/// however long its names are and however much is wrong there.
-#[derive(PartialEq)]
+/// however long its names are and however much is wrong there. That it is `Eq` lets an `Rc` know
+/// the place it holds itself without reading its names, which is slow where they are long.
+#[derive(PartialEq, Eq)]
 struct Step {
     inside: Option<Rc<Step>>,
     name: Value,

@@ -438,7 +438,7 @@ Guides: [Environment roles](../builder/environments.md), [Worktrees, clones and 
 | --- | --- |
 | `EnvCollection` | Base class for declaring environment roles, read as `AgentCollection` is. |
 | `Env` | A working directory on a machine. Also a context manager: `with env:` makes it the default environment. |
-| `LocalEnv` | The environment the flow itself runs in: the run's starting workspace, or where `--flow-env` puts the flow. Filled by the run, and refused on `-e`. |
+| `LocalEnv` | An `Env` that is where the flow runs: the run's starting workspace, or what `--flow-env` names. `-e` can put it somewhere else. |
 | `EnvDriverKind` | An env driver's id: a `str` subclass taking any `[a-z][a-z0-9-]*`, with Humanize's own six as constants. |
 | `DriverEnv`, `DriverEnvPool[E]` | An environment or pool type bound to the driver its `driver` class attribute names. See [Driver-typed roles](environments.md#driver-typed-roles). |
 | `Machine` | The machine an `Env` is on, without its working directory. Opaque: compare two to tell whether two environments are on one machine. |

@@ -1,0 +1,206 @@
+//! Black-box tests of a `LocalEnv` role somebody gives an environment, which is the flow's own
+//! where nobody does.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use common::flows::{hears, leaves, tasked};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
+
+struct Home {
+    client: RpcClient,
+    sub: Value,
+    _daemon: DaemonGuard,
+    env: IsolatedEnv,
+}
+
+/// A role of an `EnvCollection`.
+fn role(name: &str, local: bool, more: &Value) -> Value {
+    let mut said = json!({"name": name, "required": true, "local": local, "capabilities": []});
+    let all = said.as_object_mut().unwrap();
+    all.extend(more.as_object().unwrap().clone());
+    said
+}
+
+impl Home {
+    fn new() -> Self {
+        let env = IsolatedEnv::new();
+        // Two whose machines are directories here.
+        for id in ["double", "bare"] {
+            let to = env.data.join("hmz/envdrivers").join(id);
+            std::fs::create_dir_all(&to).unwrap();
+            for one in std::fs::read_dir(double("env")).unwrap().flatten() {
+                if one.path().is_file() {
+                    std::fs::copy(one.path(), to.join(one.file_name())).unwrap();
+                }
+            }
+            if id == "bare" {
+                let manifest = std::fs::read_to_string(to.join("hmz.toml")).unwrap();
+                let manifest = manifest.replace("id = \"double\"", "id = \"bare\"");
+                std::fs::write(to.join("hmz.toml"), manifest).unwrap();
+            }
+        }
+        let _daemon = env.spawn_foreground();
+        let mut client = RpcClient::connect(&env.sock());
+        client.hello();
+        let workspace = env.workspace.to_string_lossy().into_owned();
+        let sub = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
+        Self {
+            client,
+            sub,
+            _daemon,
+            env,
+        }
+    }
+
+    fn directory(&self, name: &str) -> PathBuf {
+        let at = self.env.workspace.parent().unwrap().join(name);
+        std::fs::create_dir_all(&at).unwrap();
+        at.canonicalize().unwrap()
+    }
+
+    /// What `epic.start` is given for a flow of these roles, which keeps where it was put.
+    fn flow(&self, envs: &[Value], given: &Value) -> Value {
+        let mut start = tasked(&self.env, &self.sub, "return");
+        let at = self.at();
+        let spec = std::fs::read_to_string(at.join("spec.json")).unwrap();
+        let mut spec: Value = serde_json::from_str(&spec).unwrap();
+        spec["envs"] = json!(envs);
+        std::fs::write(at.join("spec.json"), spec.to_string()).unwrap();
+        std::fs::write(at.join("places"), "").unwrap();
+        let _ = std::fs::remove_file(at.join("placed.json"));
+        let all = start.as_object_mut().unwrap();
+        all.extend(given.as_object().unwrap().clone());
+        start
+    }
+
+    fn at(&self) -> PathBuf {
+        self.env.workspace.join("tasked")
+    }
+
+    /// The same, checked alone.
+    fn checks(&mut self, start: &Value) -> Value {
+        let mut asked = start.clone();
+        let all = asked.as_object_mut().unwrap();
+        all.retain(|name, _| !["sub", "task"].contains(&name.as_str()));
+        asked["workspace"] = json!(self.env.workspace);
+        self.client.call("flows.check", asked)
+    }
+
+    /// Runs an epic to its end: how it ended, and where each role and the flow itself were put.
+    fn ends(&mut self, start: Value) -> (Value, Value) {
+        let checked = self.checks(&start);
+        assert!(checked["error"].is_null(), "{checked}");
+        self.client.does("epic.start", start);
+        let ended = hears(&mut self.client, "ended");
+        let placed = std::fs::read_to_string(self.at().join("placed.json"));
+        let placed = placed.map_or(Value::Null, |said| serde_json::from_str(&said).unwrap());
+        (ended, placed)
+    }
+
+    /// What the record of the newest epic says of how it began.
+    fn began(&self) -> Value {
+        let all = walkdir::WalkDir::new(self.env.data.join("hmz/epics")).sort_by_file_name();
+        let all = all.into_iter().flatten();
+        let last = all.filter(|one| one.file_name() == "epic.jsonl").last();
+        let said = std::fs::read_to_string(last.unwrap().path()).unwrap();
+        serde_json::from_str(said.lines().next().unwrap()).unwrap()
+    }
+}
+
+fn works(placed: &Value, role: &str) -> PathBuf {
+    let at = placed["envs"][role]["workdir"].as_str().expect("a role");
+    Path::new(at).canonicalize().unwrap()
+}
+
+fn itself(placed: &Value) -> PathBuf {
+    let at = placed["default_env"]["workdir"].as_str().expect("a flow");
+    Path::new(at).canonicalize().unwrap()
+}
+
+/// REQ-DAEMON-013, REQ-FLOW-009: a `LocalEnv` role given an environment works there, and the flow
+/// itself and every other such role where they did.
+#[test]
+fn req_daemon_013_a_local_env_role_works_where_it_is_given() {
+    let mut home = Home::new();
+    let there = home.directory("there");
+    let own = home.env.workspace.canonicalize().unwrap();
+    let roles = [
+        role("repo", true, &json!({})),
+        role("docs", true, &json!({})),
+    ];
+    let start = home.flow(&roles, &json!({}));
+    let (ended, placed) = home.ends(start);
+    assert_eq!(ended["how"], "done", "{ended}");
+    assert_eq!(
+        (works(&placed, "repo"), works(&placed, "docs")),
+        (own.clone(), own.clone())
+    );
+    let spec = format!("double{}", there.display());
+    let start = home.flow(&roles, &json!({"envs": {"repo": spec}}));
+    let (ended, placed) = home.ends(start);
+    assert_eq!(ended["how"], "done", "{ended}");
+    assert_eq!(works(&placed, "repo"), there, "{placed}");
+    assert_eq!(
+        (works(&placed, "docs"), itself(&placed)),
+        (own.clone(), own),
+        "{placed}"
+    );
+    assert_eq!(home.began()["envs"], json!([format!("repo={spec}")]));
+    leaves(&home.env, &mut home.client);
+}
+
+/// REQ-DAEMON-013, REQ-DAEMON-011: what a `LocalEnv` role declares is held to what it is given, as
+/// that of any other role is: refused at the same moment and in the same words.
+#[test]
+fn req_daemon_013_a_local_env_role_is_held_to_what_it_declares() {
+    let mut home = Home::new();
+    let at = home.directory("there").display().to_string();
+    let given = |driver: &str| json!({"envs": {"repo": format!("{driver}{at}")}});
+    for (declares, driver, says) in [
+        (
+            json!({"amounts": {"gpu_count": 64}}),
+            "double",
+            "needs 64 GPUs",
+        ),
+        (
+            // One nothing serves.
+            json!({"capabilities": ["TapeEnvMixin"]}),
+            "bare",
+            "needs TapeEnvMixin",
+        ),
+    ] {
+        let [as_own, as_any] = [true, false].map(|local| {
+            let start = home.flow(&[role("repo", local, &declares)], &given(driver));
+            let (ended, placed) = home.ends(start);
+            assert_eq!(placed, Value::Null, "nothing of the flow ran");
+            (ended["how"].clone(), ended["why"].clone())
+        });
+        assert_eq!(as_own, as_any);
+        let why = as_own.1.as_str().unwrap();
+        assert!(why.contains(says) && as_own.0 != "done", "{as_own:?}");
+    }
+    // What is known before anything is brought up is refused before any epic is made.
+    for (declares, driver, says) in [
+        (json!({"driver": "bare"}), "double", "typed as bare's own"),
+        (json!({}), "nope", "'nope' is not a driver"),
+    ] {
+        let [as_own, as_any] = [true, false].map(|local| {
+            let start = home.flow(&[role("repo", local, &declares)], &given(driver));
+            let checked = home.checks(&start)["error"].clone();
+            let error = home.client.call("epic.start", start)["error"].clone();
+            assert_eq!(
+                checked["message"], error["message"],
+                "a check says the same"
+            );
+            error
+        });
+        assert_eq!(as_own, as_any);
+        let why = as_own["message"].as_str().unwrap();
+        assert!(why.contains(says), "{why}");
+    }
+    leaves(&home.env, &mut home.client);
+}

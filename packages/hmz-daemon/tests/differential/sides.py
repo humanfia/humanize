@@ -318,6 +318,8 @@ class Side:
         self._sessions: list[Session] = []
         self._daemon: subprocess.Popen[bytes] | None = None
         self._confined = True
+        #: What the daemon is run by, where a case holds it further than its machine does.
+        self.by: list[str] = []
         self.env = {
             "HOME": str(self.home),
             "PATH": f"{self.bin}:/usr/bin:/bin",
@@ -423,6 +425,7 @@ class Side:
             env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
         if self._confined:
             command = [sys.executable, str(CONFINED), *command]
+        command = [*self.by, *command]
         log = (self.root / "daemon.out").open("ab")
         self._daemon = subprocess.Popen(
             command, env=env, cwd=self.home, stdin=subprocess.DEVNULL, stdout=log, stderr=log,

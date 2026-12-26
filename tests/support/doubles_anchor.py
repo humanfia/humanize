@@ -472,8 +472,9 @@ def swarm(
 #: `sbatch`, `squeue`, `scancel` and `srun`, for a cluster whose one node is this machine. A
 #: job is its `--wrap`, or the script on `sbatch`'s stdin where there is none, run here in a
 #: session of its own, in the far home, writing where its `--output` says under the far root;
-#: it runs until it is cancelled or ends, and `squeue` says so. `srun --jobid=J ... ARGV` runs
-#: ARGV here, as `--export=HOME,USER` leaves it.
+#: it runs until it is cancelled or ends, and `squeue` says so; or until the process of the tests
+#: ends, however that does. `srun --jobid=J ... ARGV` runs ARGV here, as `--export=HOME,USER`
+#: leaves it.
 _SLURM = """
 import signal, subprocess
 
@@ -481,6 +482,8 @@ tool = os.path.basename(sys.argv[0])
 note(tool)
 state = os.environ["FAKE_SLURM"]
 args = sys.argv[1:]
+outlives = 'while kill -0 "$1"; do sleep 1; done; kill -KILL 0'
+job_is = f"({outlives}) </dev/null >/dev/null 2>&1 & " + 'exec /bin/sh -c "$0"'
 # Beside what `--export` lets through: where the machine directory is, which is the test's own.
 kept = {one: os.environ[one] for one in ("TMPDIR", "XDG_RUNTIME_DIR") if one in os.environ}
 
@@ -504,10 +507,11 @@ if tool == "sbatch":
         flags[flag] = "" if flag == "--parsable" else args.pop(0)
     jobs = sorted(int(one[:-5]) for one in os.listdir(state) if one.endswith(".json"))
     job = str((jobs[-1] if jobs else 100) + 1)
+    script = flags["--wrap"] if "--wrap" in flags else sys.stdin.read()
     output = rooted([flags.get("--output", os.devnull).replace("%j", job)])[0]
     with open(output, "ab") as out:
         made = subprocess.Popen(
-            ["/bin/sh", "-c", flags["--wrap"] if "--wrap" in flags else sys.stdin.read()],
+            ["/bin/sh", "-c", job_is, script, os.environ["FAKE_SLURM_OF"]],
             cwd=flags["--chdir"] if os.path.isdir(flags.get("--chdir", "")) else None,
             env={"HOME": os.environ["FAKE_HOME"], "USER": "me", "PATH": "/usr/bin:/bin", **kept},
             stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
@@ -561,6 +565,7 @@ def slurm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fakes:
         path.write_text(f"#!{sys.executable}\n{_COMMON}{_SLURM}")
         path.chmod(0o755)
     monkeypatch.setenv("FAKE_SLURM", str(jobs))
+    monkeypatch.setenv("FAKE_SLURM_OF", str(os.getpid()))
     return made
 
 

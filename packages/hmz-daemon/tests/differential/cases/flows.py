@@ -224,7 +224,22 @@ def loaded(on: Side) -> None:
                 "which may be secrets"
             ),
             NO_VALUES,
-        )
+        ),
+        r"/calls/6/error/message": (
+            (
+                "REQ-DAEMON-013: a `LocalEnv` role may be given an environment, whose spec is "
+                "held to what any other is"
+            ),
+            puts(
+                (
+                    "^.*$",
+                    (
+                        "-e 'repo=local': expected <role>=<driver>[@<provider>][/<workdir>]; "
+                        "/<workdir> may be left off only for a runtime saved with one"
+                    ),
+                )
+            ),
+        ),
     },
 )
 def checked(on: Side) -> None:

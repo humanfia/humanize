@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use hmz_wire::flow::{
     DriverGetParams, DriverGetResult, DriverType, EnvRole, ErrorKind, FlowResolveParams,
-    FlowResolveResult, Mode,
+    FlowResolveResult,
 };
 use serde_json::{Value, json};
 use tokio::sync::OnceCell;
@@ -152,18 +152,12 @@ fn states(kind: Kind, of: &PluginManifest) -> DriverGetResult {
             pool: pool.unwrap_or(hmz_wire::flow::Pool::None),
         };
     }
-    let environment = read("environment", json!(true)) != json!(false);
-    let modes = if environment {
-        vec![Mode::Cli, Mode::Mcp]
-    } else {
-        vec![Mode::Mcp]
-    };
     let named = of.words("agent-mixins").unwrap_or_default();
     let named = named.into_iter().map(str::to_owned).collect();
     DriverGetResult::Harness {
         agent_mixins: mixins::served(&named).into_iter().collect(),
-        reflective: serde_json::from_value(read("reflective", json!(null))).unwrap_or(modes),
-        environment,
+        reflective: serde_json::from_value(json!(of.reflective())).unwrap_or_default(),
+        environment: of.environment(),
     }
 }
 

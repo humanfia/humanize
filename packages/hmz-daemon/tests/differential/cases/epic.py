@@ -211,7 +211,11 @@ def of_a_chat(on: Side) -> None:
                 "which may be secrets"
             ),
             NO_VALUES,
-        )
+        ),
+        r"/calls/7/error/message": (
+            "REQ-DAEMON-013: a `LocalEnv` role may be given an environment, and is listed",
+            puts(("are none$", "are 'workspace'")),
+        ),
     }
 )
 def refused(on: Side) -> None:
