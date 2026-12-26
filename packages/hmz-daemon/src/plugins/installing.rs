@@ -17,7 +17,7 @@ use crate::catalog::git;
 use crate::catalog::installing::{RECORD, STALE, setup, written};
 use crate::catalog::manifest::{Manifest, read};
 use crate::catalog::names::quoted;
-use crate::catalog::placing::{Holding, Links, Turn, copied, put};
+use crate::catalog::placing::{Holding, Links, Turn, copied, keeps_private, put};
 use crate::catalog::source::{Source, downloaded, is_within, located, name_of};
 use crate::catalog::verses::away;
 use crate::catalog::{Catalog, offloaded};
@@ -94,6 +94,7 @@ impl Wanted {
         let held = holding.0.join(&manifest.id);
         let without = [".git", ".venv", "__pycache__", RECORD];
         copied(&at, &held, &without, Links::Refused)?;
+        keeps_private(&held)?;
         // Of the copy, as the source is somebody's to write into meanwhile.
         let same = match read(&held)? {
             Manifest::Package(one) => {
