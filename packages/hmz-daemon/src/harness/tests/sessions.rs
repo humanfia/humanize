@@ -320,14 +320,16 @@ async fn a_session_closed_is_not_opened_again() {
 
     let session = bench.session().await;
     assert!(bench.turn(&session, "die").await.is_err());
+    let held = bench.package("double").join("held");
+    std::fs::write(&held, "").unwrap();
     let asks = tokio::spawn({
         let session = session.clone();
         async move { session.natives().await }
     });
-    while bench.asked("double", "driver.hello").len() < 2 {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
+    let opening = || bench.asked("double", "session.open").len() == 3;
+    waited("session being opened", opening).await;
     session.close().await;
+    std::fs::remove_file(&held).unwrap();
     assert!(asks.await.unwrap().is_empty());
     let ids = |method: &str| {
         let asked = bench.asked("double", method);
@@ -336,5 +338,6 @@ async fn a_session_closed_is_not_opened_again() {
     };
     let opened = ids("session.open").split_off(2);
     let closed = ids("session.close").split_off(1);
+    assert_eq!(opened.len(), 1);
     assert_eq!(opened, closed);
 }

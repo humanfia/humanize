@@ -18,6 +18,8 @@
   - `fail`, a kind, with its `why` and the `data` it is said with;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
 
+No session is opened while there is a file `held` beside this one.
+
 An agent at the model `refused` cannot be configured, and one at the effort `odd` neither.
 
 Any other prompt is answered with itself. Every message heard is kept in `heard.jsonl` beside this
@@ -242,6 +244,8 @@ def described() -> dict:
 
 
 def opened(params: dict) -> None:
+    while Path(__file__).with_name("held").exists():
+        time.sleep(0.001)
     checked(params["agent"])
     of = params.get("fork_of")
     if of is not None and not sessions.get(of, {}).get("turns"):
