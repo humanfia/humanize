@@ -5,7 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use serde_json::json;
@@ -14,6 +14,7 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::api::{BEGUN, DaemonApp};
 use crate::going::Going;
+use crate::hosts;
 use crate::ingress;
 use crate::lifecycle::{self, Idle, Log, signals};
 use crate::places::{FileLock, Places, atomic_write, reached};
@@ -26,6 +27,10 @@ pub const TICK: Duration = Duration::from_millis(100);
 
 /// How long the calls still being carried out as the daemon stops are given to be given up.
 const STOPPING: Duration = Duration::from_secs(5);
+
+/// How long the lock of a daemon that has gone may stay held, and how often it is tried.
+const LEFT: Duration = Duration::from_secs(2);
+const LOOKED: Duration = Duration::from_millis(10);
 
 /// Serves this machine until it is told to stop, or, where not `kept`, until nobody is left, and
 /// gives the status to end with. `ready` is called once it listens and has taken on the runners
@@ -44,9 +49,11 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
 
     let places = Places::resolve();
     places.ensure_dirs()?;
-    let Some(_lock) = FileLock::try_exclusive(&places.daemon_lock())? else {
-        let record = crate::hosts::recorded(&places.daemon_json());
-        bail!("a daemon is already running (pid {})", record["pid"]);
+    let _lock = tokio::select! {
+        biased;
+        () = comes(&mut terminated) => return Ok(0),
+        () = comes(&mut interrupted) => return Ok(signals::status(libc::SIGINT)),
+        lock = alone(&places) => lock?,
     };
     let bound = Bound::new(&places);
     let (own, untrusted) = (
@@ -111,6 +118,24 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     let _ = tokio::time::timeout(STOPPING, app.part::<Going>().ended()).await;
     let _ = tokio::task::spawn_blocking(move || app.part::<Log>().closes()).await;
     Ok(status)
+}
+
+/// Takes the one daemon of this machine, refused at once where another runs. The lock of one that
+/// was killed is held by what it was starting, until that is exec'd: waited for a while where
+/// nobody that `daemon.json` names is there.
+async fn alone(places: &Places) -> anyhow::Result<FileLock> {
+    let until = Instant::now() + LEFT;
+    loop {
+        if let Some(lock) = FileLock::try_exclusive(&places.daemon_lock())? {
+            return Ok(lock);
+        }
+        let pid = &hosts::recorded(&places.daemon_json())["pid"];
+        let there = pid.as_i64().and_then(|pid| i32::try_from(pid).ok());
+        if there.is_some_and(hosts::exists) || Instant::now() > until {
+            bail!("a daemon is already running (pid {pid})");
+        }
+        tokio::time::sleep(LOOKED).await;
+    }
 }
 
 /// Waits for a signal: for ever where it is not listened for.

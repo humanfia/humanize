@@ -240,6 +240,55 @@ fn req_daemon_015_one_left_behind_is_not_taken_for_it() {
     assert!(served.join().unwrap().get("result").is_some());
 }
 
+/// The lock of a home, held as a program does that a killed daemon was just starting, beside the
+/// record of a daemon that has gone.
+fn held(env: &IsolatedEnv) -> nix::fcntl::Flock<std::fs::File> {
+    let mut gone = env.cmd().arg("--version").stdout(Stdio::null()).spawn();
+    let gone = gone.as_mut().unwrap();
+    gone.wait().unwrap();
+    let machine = env.runtime().join("hmz");
+    std::fs::create_dir(&machine).unwrap();
+    std::fs::set_permissions(&machine, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let record = json!({"pid": gone.id(), "started": "2026-01-02T03:04:05Z", "kind": "daemon"});
+    std::fs::write(env.daemon_json(), record.to_string()).unwrap();
+    let lock = std::fs::File::create(machine.join("daemon.lock")).unwrap();
+    let how = nix::fcntl::FlockArg::LockExclusiveNonblock;
+    nix::fcntl::Flock::lock(lock, how).unwrap()
+}
+
+/// hmz-daemon(1), `run`: it is a daemon that runs that keeps another from starting. The lock of
+/// one that was killed may be held for a moment more, by what it was starting.
+#[test]
+fn req_daemon_015_a_killed_one_does_not_keep_the_next_from_starting() {
+    let env = IsolatedEnv::new();
+    let lock = held(&env);
+    let lets_go = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        drop(lock);
+    });
+    let _daemon = env.spawn_foreground();
+    lets_go.join().unwrap();
+    local(&env).does("hosts.list", json!({}));
+}
+
+/// hmz-daemon(1), `run`: a lock that stays held is not waited for for ever, and a signal is not
+/// kept waiting meanwhile.
+#[test]
+fn req_daemon_015_a_lock_that_stays_held() {
+    let env = IsolatedEnv::new();
+    let _lock = held(&env);
+    let (code, why) = refused(&env);
+    assert_eq!(code, Some(1));
+    assert!(why.contains("a daemon is already running"), "{why}");
+    let mut command = env.cmd();
+    command.arg("run").stdout(Stdio::null());
+    let mut daemon = DaemonGuard(command.stderr(Stdio::null()).spawn().unwrap());
+    std::thread::sleep(Duration::from_millis(300));
+    signals(i64::from(daemon.0.id()), libc::SIGTERM);
+    let status = ended(&mut daemon.0, Duration::from_secs(1));
+    assert_eq!(status.code(), Some(0));
+}
+
 /// REQ-DAEMON-015: `run` ends on either signal with status 0, takes its files with it, and does
 /// not hear a hangup; an interrupt it was started ignoring stays ignored.
 #[test]
