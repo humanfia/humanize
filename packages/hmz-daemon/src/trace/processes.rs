@@ -300,10 +300,11 @@ mod tests {
         let mut all = running.iter();
         let one = *all.find(|one| one.pid == of.0.id() as i32).unwrap();
         assert_eq!(one.ppid, me);
-        // Between its fork and its exec it is still a copy of this program.
+        // Between its fork and its exec it is still a copy of this program, and amid its exec it
+        // has its name before its arguments.
         for _ in 0..200 {
             let about = table.about(&one).unwrap();
-            if about.name == "sleep" {
+            if about.name == "sleep" && !about.argv.is_empty() {
                 return (one, about);
             }
             std::thread::sleep(Duration::from_millis(10));

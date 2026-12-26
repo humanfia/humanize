@@ -1361,7 +1361,7 @@ def test_the_check_says_what_would_hold_each_route_of_a_balance(
         (["-a", "worker=no-such-cli/m"], "no-such-cli"),
         (["-a", f"worker={AGENT},stranger={AGENT}"], "stranger"),
         (["-a", f"worker={AGENT}", "-e", "workspace=nowhere/x"], "nowhere"),
-        (["-a", f"worker={AGENT}", "-e", "workspace=local/elsewhere"], "workspace"),
+        (["-a", f"worker={AGENT}", "-e", "workspace=local/elsewhere"], "elsewhere"),
         (["-a", f"worker={AGENT}", "-e", "stranger=local"], "stranger"),
         (["-a", f"worker={AGENT}", "-p", "rounds=3"], "rounds"),
         (["-a", f"worker={AGENT}", "-p", "budget.cost=lots"], "lots"),

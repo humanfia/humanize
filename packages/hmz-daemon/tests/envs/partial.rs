@@ -140,6 +140,57 @@ async fn a_rewind_needs_nothing_a_sparse_checkout_leaves_out() {
     }
 }
 
+/// Nor anything outside the directories of one that is of whole ones, be they in others.
+#[tokio::test]
+async fn a_rewind_needs_nothing_outside_the_directories_of_a_sparse_checkout() {
+    for is_older in [false, true] {
+        let there = there("b").await;
+        let work = there.home.work();
+        let beside = work.with_file_name("beside");
+        fs::remove_dir(&work).unwrap();
+        let clone = Partial::new(&work, &beside);
+        if is_older {
+            let tools = beside.join("tools");
+            older(&tools);
+            let path = format!("{}:{}", tools.display(), std::env::var("PATH").unwrap());
+            *there.double.path.lock().unwrap() = Some(path);
+        }
+        // What the clone was made without is in the way of none of this.
+        let names = ["d/x", "d/\u{e9}/y", "d/\u{e9}/deep/y", "d/c/x", "e/x"];
+        for said in ["one\n", "two\n"] {
+            for name in names {
+                fs::create_dir_all(work.join(name).parent().unwrap()).unwrap();
+                fs::write(work.join(name), format!("{name} {said}")).unwrap();
+            }
+            clone.git(&["add", "."]);
+            clone.git(&["commit", "-qm", said]);
+        }
+        let to = clone.git(&["rev-parse", "HEAD~1"]).trim().to_owned();
+        let lacks = |name: &str| {
+            let gone = clone.git(&["rev-parse", &format!("{to}:{name}")]);
+            let (dir, file) = gone.trim().split_at(2);
+            fs::remove_file(work.join(".git/objects").join(dir).join(file)).unwrap();
+        };
+        lacks("d/c/x");
+        lacks("e/x");
+        for (directory, lacked) in [("e", "e/x"), ("d", "d/c/x"), ("d/c", "d/c/x")] {
+            clone.git(&["sparse-checkout", "set", "--cone", directory]);
+            let why = there.env.rewind(&to, false).await.unwrap_err().to_string();
+            assert!(
+                why.contains(&format!("is without what {lacked} were at")),
+                "{why}"
+            );
+        }
+        clone.git(&["sparse-checkout", "set", "--cone", "d/\u{e9}"]);
+        there.env.rewind(&to, false).await.unwrap();
+        for name in &names[..3] {
+            assert_eq!(clone.reads(name), format!("{name} one\n"));
+        }
+        assert!(!work.join("d/c").exists() && !clone.is_asked());
+        there.env.close().await;
+    }
+}
+
 /// An index of files that are not here is kept as it is.
 #[tokio::test]
 async fn an_index_a_partial_clone_cannot_fill_is_kept() {

@@ -1,9 +1,9 @@
 use super::*;
 
-/// REQ-DAEMON-026: a folderless workspace is kept while a host starts or stands in it, though
+/// A folderless workspace is kept while a host starts or stands in it, though
 /// nothing of it is recorded yet, and is nobody's once that host is gone.
 #[tokio::test]
-async fn req_daemon_026_a_folderless_workspace_is_its_hosts() {
+async fn a_folderless_workspace_is_its_hosts() {
     let daemon = Daemon::new();
     let hosts = daemon.hosts();
     let at = daemon.app.places.nofolder().unwrap();
@@ -122,4 +122,31 @@ async fn req_daemon_025_an_answer_lost_is_said_apart() {
         assert_eq!((why.code, &*why.message), (409, "this host has closed"));
         assert_eq!(why.data, data);
     }
+}
+
+/// REQ-DAEMON-020; asyncapi.yaml, `EpicEvent`: what is told as a session falls behind, before the
+/// end of its subscription is, is sent no more than what that dropped: a record sent past those
+/// missed would have its client attach again from there, and never hear of them.
+#[tokio::test]
+async fn req_daemon_020_one_behind_is_told_nothing_past_what_it_missed() {
+    let daemon = Daemon::new();
+    let (_runner, _asked) = daemon.dials("", "9999.0");
+    let hosted = daemon.hosts().get("/work", "").unwrap();
+    let (session, _far, mut told) = daemon.session(None);
+    let sub = Subscription::new(session, hosted, None);
+    sub.opened();
+    let text = "x".repeat(1 << 20);
+    for seq in 1..=80 {
+        sub.told(json!({"type": "printed", "seq": seq, "text": text}));
+    }
+    let mut heard = 0;
+    let gone = loop {
+        let message = told.recv().await.unwrap().1["message"].take();
+        if message["type"] == "gone" {
+            break message;
+        }
+        heard += 1;
+        assert_eq!(message["seq"], heard, "some before it were missed");
+    };
+    assert_eq!(gone["why"], "too far behind; attach again");
 }

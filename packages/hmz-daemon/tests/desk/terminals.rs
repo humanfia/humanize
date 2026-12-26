@@ -383,6 +383,13 @@ async fn a_real_shell_is_typed_into() {
         .await;
     types("stty size\r").await;
     alice.drawn(&term, shows("9 40\r\n")).await;
+    // More than a terminal has room to say is the most it has, and never what is left of it: 0.
+    let most = json!({"term": term, "cols": 65_536, "rows": 1});
+    alice.does("env.term.resize", most).await;
+    types("stty size\r").await;
+    alice.drawn(&term, shows("1 65535\r\n")).await;
+    let back = json!({"term": term, "cols": 80, "rows": 24});
+    alice.does("env.term.resize", back).await;
     types("head -c 700000 /dev/zero | tr '\\0' z; echo; echo do''ne\r").await;
     alice.drawn(&term, shows("done\r\n")).await;
     types("exit 7\r").await;

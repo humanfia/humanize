@@ -10,7 +10,33 @@ use tokio::sync::Notify;
 use crate::golden::zoned;
 use crate::machine::Machine;
 use crate::running::{Client, going};
+use crate::searching::{TR_OF_CHARACTERS, stands_in};
 use crate::{TOOLS, b64, bare, bytes, git, hostile, put, repository};
+
+/// Where a link leads is told whole, be it no UTF-8.
+#[tokio::test]
+async fn a_link_that_leads_to_any_bytes_is_told_whole() {
+    use std::os::unix::{ffi::OsStrExt, fs::symlink};
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    repository(&work);
+    symlink("before", work.join("link")).unwrap();
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "-q", "-m", "first"]);
+    std::fs::remove_file(work.join("link")).unwrap();
+    let to = b"caf\xe9/there";
+    symlink(std::ffi::OsStr::from_bytes(to), work.join("link")).unwrap();
+    let tools = root.path().join("tools");
+    let machine = bare(&work, &tools, TOOLS);
+    stands_in(&tools, "tr", TR_OF_CHARACTERS);
+    let (_doing, client) = going(machine).await;
+    let said = client.asks("env.git.diff", json!({"path": "link"})).await;
+    assert_eq!(
+        said,
+        json!({"old": b64("before"), "new": b64(to), "binary": false})
+    );
+}
 
 #[tokio::test]
 async fn a_repository_is_read_and_changed() {

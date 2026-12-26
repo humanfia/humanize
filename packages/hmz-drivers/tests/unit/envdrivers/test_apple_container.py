@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 import socket
@@ -37,6 +38,9 @@ from hmz.envdrivers.sharing import (
 )
 
 WORK = "/Users/me/repo"
+
+#: How coganchor lists containers, which :class:`Mac` stands in for.
+ALLOCATIONS = coganchor_apple.allocations
 
 
 def _asked(**said: Any) -> OpenRequest:
@@ -152,9 +156,8 @@ class Mac:
             return self.status
 
         def allocations(
-            labels: dict[str, str] | None = None, *, seconds: float | None = None
+            labels: dict[str, str] | None = None, **_: Any
         ) -> list[Allocation]:
-            del seconds
             return [
                 one
                 for one in self.running
@@ -327,6 +330,47 @@ async def test_sweeping_takes_down_only_what_a_dead_run_left_on_the_runtime(
     await AppleContainerDriver().sweep(ContainerConfig(name="mac"))
 
     assert mac.deleted == ["humanize-mac-gone-1"]
+
+
+async def test_sweeping_takes_down_one_that_runs_no_more(
+    mac: Mac, monkeypatch: pytest.MonkeyPatch, dead: str
+) -> None:
+    """REQ-ENVDRV-015: as after the Mac was started again, which `list` alone passes over."""
+    del mac
+    ran = {"gone": "stopped", "runs": "running", "alive": "stopped"}
+
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        tool, does, *rest = argv
+        assert tool == coganchor_apple.CONTAINER
+        if does == "delete":
+            force, name = rest
+            assert force == "--force"
+            del ran[name]
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        assert does == "list"
+        there = [
+            {
+                "status": status,
+                "configuration": {
+                    "id": name,
+                    "labels": dict(
+                        _left(
+                            name, str(os.getpid()) if name == "alive" else dead
+                        ).labels
+                    ),
+                },
+            }
+            for name, status in ran.items()
+            if status == "running" or "--all" in rest
+        ]
+        return subprocess.CompletedProcess(argv, 0, json.dumps(there), "")
+
+    monkeypatch.setattr(coganchor_apple, "allocations", ALLOCATIONS)
+    monkeypatch.setattr(subprocess, "run", run)
+
+    await AppleContainerDriver().sweep(ContainerConfig())
+
+    assert ran == {"alive": "stopped"}
 
 
 async def test_a_container_another_process_brought_up_is_closed_by_its_name(

@@ -220,7 +220,8 @@ async fn a_terminal_is_typed_at_resized_and_read_to_its_end() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_is_killed_with_every_job_on_it() {
     let here = here().await;
-    let argv = ["bash", "--norc", "--noprofile", "-i"]
+    let at_home = format!("HOME={}", here.home.work().display());
+    let argv = ["env", &at_home, "bash", "--norc", "--noprofile", "-i"]
         .map(str::to_owned)
         .to_vec();
     let pty = here.env.pty(Some(argv), 80, 24).await.unwrap();

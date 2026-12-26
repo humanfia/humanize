@@ -293,7 +293,10 @@ fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
         (&chats["total"], &chats["chats"][0]["id"]),
         (&json!(1), &json!(ours))
     );
-    let mut going = Chat::start(&home, "!while [ ! -e landed ]; do sleep 0.05; done");
+    let mut going = Chat::start(
+        &home,
+        "!while [ -d \"$PWD\" ] && [ ! -e landed ]; do sleep 0.05; done",
+    );
     let all = home.client().does("hosts.list", json!({}));
     assert!(all["held"].as_array().unwrap().len() >= 2);
     // The host of the chat that ended there may be up still, and is hers to see.
@@ -319,8 +322,13 @@ fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
         found.find_map(|one| Some(one.ok()?).filter(|one| one.file_name() == "conversations.yaml"));
     let kept = kept.unwrap().into_path();
     let said = std::fs::read(&kept).unwrap();
-    std::fs::write(&kept, "{").unwrap();
-    let chats = ai.does("chat.list", json!({"workspace": mine}));
+    // The daemon may have been writing it down just then, whole and over this.
+    let chats = (0..20).find_map(|_| {
+        std::fs::write(&kept, "{").unwrap();
+        let chats = ai.does("chat.list", json!({"workspace": mine}));
+        (std::fs::read(&kept).unwrap() == b"{").then_some(chats)
+    });
+    let chats = chats.expect("the file is written again and again");
     assert_eq!(chats["total"], json!(0), "{chats}");
     std::fs::write(&kept, said).unwrap();
 

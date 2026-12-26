@@ -73,6 +73,8 @@ pub async fn is_going(app: &DaemonApp, counts: impl Fn(&str) -> bool) -> bool {
 async fn idle(ask: &Ask) -> Result<(), RpcError> {
     let runs = |slot: &str| !slot.starts_with("chat:") && !slot.starts_with("ai:");
     if is_going(&ask.app, runs).await {
+        // A workspace that is none is refused as that, whatever goes.
+        catalog(ask)?;
         let why = "An epic is running: flows change once none is.";
         return Err(RpcError::conflict(why));
     }

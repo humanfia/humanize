@@ -100,16 +100,9 @@ fn on_driver(canonical: &str, role: &EnvRole, driver: &dyn EnvDriver) -> Result<
         return Ok(());
     };
     let (name, given) = (quoted(&role.name), driver.spelled());
-    let why = if role.local {
-        format!(
-            "{canonical}: {name} is a LocalEnv, and the environment given is {given}, which is \
-             not this machine"
-        )
-    } else {
-        format!(
-            "{canonical}: {name} is typed as {typed}'s own, and the environment given is {given}"
-        )
-    };
+    let why = format!(
+        "{canonical}: {name} is typed as {typed}'s own, and the environment given is {given}"
+    );
     Err(failure(ErrorKind::CapabilityMissing, why))
 }
 
@@ -216,7 +209,7 @@ pub fn missing(canonical: &str, what: &str, role: &str) -> Failure {
 struct Asked<'a> {
     name: &'a str,
     required: bool,
-    /// Whether the runtime fills it.
+    /// Whether the runtime fills it where nobody does.
     filled: bool,
 }
 

@@ -428,7 +428,8 @@ def _swept(provider: str, *, sweeping: bool) -> list[sharing.Allocation]:
     """What the runtime's running containers hold.
 
     Called holding the runtime. Sweeping, those a dead run left are taken down first and not
-    counted; otherwise every one is counted and none taken down -- bringing one up is not
+    counted, one that runs no more among them, as after the Mac was started again; otherwise
+    every one that runs is counted and none taken down -- bringing one up is not
     sweeping: a host started again in place of one that ended would take the containers the
     first brought up, still its run's, for a dead run's.
 
@@ -439,7 +440,8 @@ def _swept(provider: str, *, sweeping: bool) -> list[sharing.Allocation]:
     from hmz.coganchor.machines.apple_container import allocations
 
     live: list[sharing.Allocation] = []
-    for one in allocations({sharing.PROVIDER: provider}, seconds=_ASKING):
+    marks = {sharing.PROVIDER: provider}
+    for one in allocations(marks, seconds=_ASKING, stopped=sweeping):
         held = sharing.Allocation(
             name=one.name,
             cpus=one.cpus,

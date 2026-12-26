@@ -110,7 +110,7 @@ In the form, enter a comma-separated list in `Falls back to`, such as `ssh:build
 
 ## From the command line
 
-Pass the machine name after `@` using the unified spec grammar `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`. Use `-e ROLE=SPEC` for environment roles, `--flow-env SPEC` to place the flow's own execution environment, which its `LocalEnv` roles are, and `-e SPEC` with `hmz chat`.
+Pass the machine name after `@` using the unified spec grammar `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`. Use `-e ROLE=SPEC` for environment roles, `--flow-env SPEC` to place the flow's own execution environment, which its `LocalEnv` roles are unless `-e` names them, and `-e SPEC` with `hmz chat`.
 
 ```sh
 hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box --flow-env ssh@gpu-box/srv/work -p budget.output_tokens=20000 "Add a discount code to checkout"
@@ -284,7 +284,7 @@ that machine in place of this one. See
 
 ## Clean up after a killed run
 
-When a run closes its environment, Humanize removes the container, swarm service, Apple container, or Slurm job it started. If a run is killed outright, those resources and the local mirror of the work directory stay behind. Start another run on this machine on the same `docker`, `swarm`, `apple-container`, or `slurm` runtime to remove them automatically.
+When a run closes its environment, Humanize removes the container, swarm service, Apple container, or Slurm job it started. If a run is killed outright, those resources and the local mirror of the work directory stay behind. Start another run on this machine on the same `docker`, `swarm`, `apple-container`, or `slurm` runtime to remove the container, service, or job automatically. On a `slurm` runtime that also removes the local mirror. On the others the mirror stays if it holds any file: delete its directory under `${XDG_STATE_HOME:-~/.local/state}/hmz/envs/mirrors/` once no epic or chat is active.
 
 Humanize checks its labels (`humanize=<uid>`, `humanize.host`, `humanize.pid`) and removes only resources that you started on this host from a process that is no longer running. It never removes resources for another user or host, or a running container named in **Container** on a Docker runtime.
 

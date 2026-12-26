@@ -4,8 +4,10 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::stage::{Client, House};
+use crate::runner_link::Carrier;
 use crate::session::lock;
 
 const STRICT: &str = "strict_cost_caps = true\n";
@@ -64,4 +66,38 @@ async fn what_was_refused_ahead_is_admitted_afresh() {
     assert_eq!(said.map_err(|no| no.why).unwrap()["run"], json!(1));
     assert_eq!(house.bench.fetched[0].load(Ordering::Relaxed), 2);
     readies.await.unwrap();
+}
+
+/// A start never overtakes what was said ahead of it on the same link, however close it follows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_start_finds_what_was_said_just_ahead_of_it() {
+    for _ in 0..20 {
+        let house = house();
+        let one = house.attaches();
+        house.bench.unpriced.store(true, Ordering::Relaxed);
+        let (mut theirs, ours) = tokio::io::duplex(1 << 16);
+        let (from, to) = tokio::io::split(ours);
+        let _link = Carrier::new(house.host.clone(), json!({})).over(from, to);
+        let ready = json!({"client": one.id, "said": start()});
+        let mut asked = ready.clone();
+        asked["said"]["do"] = json!("start");
+        let both = [("ready", ready), ("ask", asked)].map(|(method, params)| {
+            let call = json!({"jsonrpc": "2.0", "id": method, "method": method, "params": params});
+            format!("{call}\n")
+        });
+        // In one piece, as a runner that is slow to read has them.
+        theirs.write_all(both.concat().as_bytes()).await.unwrap();
+        let mut said = BufReader::new(theirs).lines();
+        for _ in both {
+            let said = said.next_line().await.unwrap().unwrap();
+            let said: Value = serde_json::from_str(&said).unwrap();
+            assert!(said["error"].is_null(), "{said}");
+            assert!(
+                said["id"] == "ready" || said["result"]["ok"] == false,
+                "{said}"
+            );
+        }
+        // What was refused ahead, and then the start.
+        assert_eq!(house.bench.fetched[0].load(Ordering::Relaxed), 2);
+    }
 }

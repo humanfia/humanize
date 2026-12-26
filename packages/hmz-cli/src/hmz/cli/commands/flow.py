@@ -574,7 +574,7 @@ _DECLARED = (
     Field(
         "envs[].auto",
         "boolean",
-        "whether the role is the folder the epic runs in, which takes no environment",
+        "whether the role is the folder the epic runs in unless given an environment",
     ),
     Field("envs[].cpu", "number|null", "how many CPUs the role asks for, or null"),
     Field("envs[].memory", "string|null", "how much memory the role asks for, or null"),

@@ -1,0 +1,3223 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "harnessdrivers.list",
+   "params": {},
+   "result": {
+    "harness_drivers": [
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/acp",
+      "dependencies": [],
+      "description": "Any CLI added by hand that speaks the Agent Client Protocol.",
+      "environment": true,
+      "error": "",
+      "id": "acp",
+      "installed": null,
+      "loads": true,
+      "name": "Agent Client Protocol",
+      "object": "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [
+       "antigravity"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/agy",
+      "dependencies": [],
+      "description": "Google's Antigravity CLI, held open on its stream-json protocol.",
+      "environment": true,
+      "error": "",
+      "id": "agy",
+      "installed": null,
+      "loads": true,
+      "name": "Antigravity",
+      "object": "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "blocking-pre-tool-use-hook",
+       "fork",
+       "goal-command",
+       "loop-command",
+       "memory",
+       "steering",
+       "permission-request-hook",
+       "subagent-start-hook",
+       "subagent-stop-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "claude-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/claude",
+      "dependencies": [],
+      "description": "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time.",
+      "environment": true,
+      "error": "",
+      "id": "claude",
+      "installed": null,
+      "loads": true,
+      "name": "Claude Code",
+      "object": "hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork",
+       "goal-command",
+       "memory",
+       "steering",
+       "permission-request-hook",
+       "subagent-start-hook",
+       "subagent-stop-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex",
+      "dependencies": [],
+      "description": "OpenAI's coding agent, driven through its app server.",
+      "environment": true,
+      "error": "",
+      "id": "codex",
+      "installed": null,
+      "loads": true,
+      "name": "Codex",
+      "object": "hmz.harnessdrivers.builtin.codex.codex_driver:CodexDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "subagent-start-hook",
+       "subagent-stop-hook"
+      ],
+      "aliases": [
+       "cursor-cli"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/cursor_agent",
+      "dependencies": [],
+      "description": "Cursor's coding agent on the command line, one print run a turn.",
+      "environment": true,
+      "error": "",
+      "id": "cursor-agent",
+      "installed": null,
+      "loads": true,
+      "name": "Cursor CLI",
+      "object": "hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver:CursorAgentDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [
+       "devin-cli"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/devin",
+      "dependencies": [],
+      "description": "Cognition's coding agent on the command line, held open over ACP for each conversation.",
+      "environment": true,
+      "error": "",
+      "id": "devin",
+      "installed": null,
+      "loads": true,
+      "name": "Devin CLI",
+      "object": "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "goal-command"
+      ],
+      "aliases": [
+       "deepseek-harness"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh",
+      "dependencies": [
+       "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
+       "python-dotenv>=1.2.3"
+      ],
+      "description": "DeepSeek's coding agent, driven through its Python SDK.",
+      "environment": true,
+      "error": "",
+      "id": "dsh",
+      "installed": null,
+      "loads": true,
+      "name": "DeepSeek Harness",
+      "object": "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "memory"
+      ],
+      "aliases": [
+       "grok-build",
+       "grokbuild"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/grok",
+      "dependencies": [],
+      "description": "xAI's coding agent CLI, held open over ACP for each conversation.",
+      "environment": true,
+      "error": "",
+      "id": "grok",
+      "installed": null,
+      "loads": true,
+      "name": "Grok Build",
+      "object": "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork",
+       "goal-command",
+       "steering",
+       "permission-request-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "kimi-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
+      "dependencies": [],
+      "description": "Moonshot AI's coding agent CLI, driven through the app server it serves itself from.",
+      "environment": true,
+      "error": "",
+      "id": "kimi",
+      "installed": null,
+      "loads": true,
+      "name": "Kimi Code",
+      "object": "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
+      "dependencies": [],
+      "description": "A model called directly through litellm: a chat completion a turn, no CLI.",
+      "environment": false,
+      "error": "",
+      "id": "litellm",
+      "installed": null,
+      "loads": true,
+      "name": "LiteLLM",
+      "object": "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "subagent-start-hook",
+       "subagent-stop-hook"
+      ],
+      "aliases": [
+       "minimax",
+       "minimax-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mcode",
+      "dependencies": [],
+      "description": "MiniMax's coding agent CLI, one run of `mcode exec` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "mcode",
+      "installed": null,
+      "loads": true,
+      "name": "MiniMax Code",
+      "object": "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [
+       "mimocode",
+       "mimo-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mimo",
+      "dependencies": [],
+      "description": "MiMo Code, opencode's fork, driven one `mimo run` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "mimo",
+      "installed": null,
+      "loads": true,
+      "name": "MiMo Code",
+      "object": "hmz.harnessdrivers.builtin.mimo.mimo_driver:MimoDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "steering",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "oh-my-pi"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/omp",
+      "dependencies": [],
+      "description": "Oh My Pi, pi's fork, held open in its RPC mode as pi is.",
+      "environment": true,
+      "error": "",
+      "id": "omp",
+      "installed": null,
+      "loads": true,
+      "name": "Oh My Pi",
+      "object": "hmz.harnessdrivers.builtin.omp.omp_driver:OmpDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/opencode",
+      "dependencies": [],
+      "description": "opencode, driven one `opencode run` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "opencode",
+      "installed": null,
+      "loads": true,
+      "name": "OpenCode",
+      "object": "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "steering",
+       "ask-user-hook"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/pi",
+      "dependencies": [],
+      "description": "pi, held open in its RPC mode and spoken to a JSON line at a time.",
+      "environment": true,
+      "error": "",
+      "id": "pi",
+      "installed": null,
+      "loads": true,
+      "name": "Pi",
+      "object": "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "blocking-pre-tool-use-hook",
+       "fork-in-place",
+       "memory"
+      ],
+      "aliases": [
+       "qwen-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/qwen",
+      "dependencies": [],
+      "description": "Qwen Code, Alibaba's coding agent CLI, held open over stream-json.",
+      "environment": true,
+      "error": "",
+      "id": "qwen",
+      "installed": null,
+      "loads": true,
+      "name": "Qwen Code",
+      "object": "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "shadowed": [],
+    "skipped": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "harnessdrivers.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "harness_drivers": [
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/acp",
+      "dependencies": [],
+      "description": "Any CLI added by hand that speaks the Agent Client Protocol.",
+      "environment": true,
+      "error": "",
+      "id": "acp",
+      "installed": null,
+      "loads": true,
+      "name": "Agent Client Protocol",
+      "object": "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [
+       "antigravity"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/agy",
+      "dependencies": [],
+      "description": "Google's Antigravity CLI, held open on its stream-json protocol.",
+      "environment": true,
+      "error": "",
+      "id": "agy",
+      "installed": null,
+      "loads": true,
+      "name": "Antigravity",
+      "object": "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "blocking-pre-tool-use-hook",
+       "fork",
+       "goal-command",
+       "loop-command",
+       "memory",
+       "steering",
+       "permission-request-hook",
+       "subagent-start-hook",
+       "subagent-stop-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "claude-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/claude",
+      "dependencies": [],
+      "description": "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time.",
+      "environment": true,
+      "error": "",
+      "id": "claude",
+      "installed": null,
+      "loads": true,
+      "name": "Claude Code",
+      "object": "hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork",
+       "goal-command",
+       "memory",
+       "steering",
+       "permission-request-hook",
+       "subagent-start-hook",
+       "subagent-stop-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex",
+      "dependencies": [],
+      "description": "OpenAI's coding agent, driven through its app server.",
+      "environment": true,
+      "error": "",
+      "id": "codex",
+      "installed": null,
+      "loads": true,
+      "name": "Codex",
+      "object": "hmz.harnessdrivers.builtin.codex.codex_driver:CodexDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "subagent-start-hook",
+       "subagent-stop-hook"
+      ],
+      "aliases": [
+       "cursor-cli"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/cursor_agent",
+      "dependencies": [],
+      "description": "Cursor's coding agent on the command line, one print run a turn.",
+      "environment": true,
+      "error": "",
+      "id": "cursor-agent",
+      "installed": null,
+      "loads": true,
+      "name": "Cursor CLI",
+      "object": "hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver:CursorAgentDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [
+       "devin-cli"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/devin",
+      "dependencies": [],
+      "description": "Cognition's coding agent on the command line, held open over ACP for each conversation.",
+      "environment": true,
+      "error": "",
+      "id": "devin",
+      "installed": null,
+      "loads": true,
+      "name": "Devin CLI",
+      "object": "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "goal-command"
+      ],
+      "aliases": [
+       "deepseek-harness"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh",
+      "dependencies": [
+       "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
+       "python-dotenv>=1.2.3"
+      ],
+      "description": "DeepSeek's coding agent, driven through its Python SDK.",
+      "environment": true,
+      "error": "",
+      "id": "dsh",
+      "installed": null,
+      "loads": true,
+      "name": "DeepSeek Harness",
+      "object": "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "memory"
+      ],
+      "aliases": [
+       "grok-build",
+       "grokbuild"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/grok",
+      "dependencies": [],
+      "description": "xAI's coding agent CLI, held open over ACP for each conversation.",
+      "environment": true,
+      "error": "",
+      "id": "grok",
+      "installed": null,
+      "loads": true,
+      "name": "Grok Build",
+      "object": "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork",
+       "goal-command",
+       "steering",
+       "permission-request-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "kimi-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
+      "dependencies": [],
+      "description": "Moonshot AI's coding agent CLI, driven through the app server it serves itself from.",
+      "environment": true,
+      "error": "",
+      "id": "kimi",
+      "installed": null,
+      "loads": true,
+      "name": "Kimi Code",
+      "object": "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
+      "dependencies": [],
+      "description": "A model called directly through litellm: a chat completion a turn, no CLI.",
+      "environment": false,
+      "error": "",
+      "id": "litellm",
+      "installed": null,
+      "loads": true,
+      "name": "LiteLLM",
+      "object": "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "subagent-start-hook",
+       "subagent-stop-hook"
+      ],
+      "aliases": [
+       "minimax",
+       "minimax-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mcode",
+      "dependencies": [],
+      "description": "MiniMax's coding agent CLI, one run of `mcode exec` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "mcode",
+      "installed": null,
+      "loads": true,
+      "name": "MiniMax Code",
+      "object": "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [
+       "mimocode",
+       "mimo-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mimo",
+      "dependencies": [],
+      "description": "MiMo Code, opencode's fork, driven one `mimo run` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "mimo",
+      "installed": null,
+      "loads": true,
+      "name": "MiMo Code",
+      "object": "hmz.harnessdrivers.builtin.mimo.mimo_driver:MimoDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "steering",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "oh-my-pi"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/omp",
+      "dependencies": [],
+      "description": "Oh My Pi, pi's fork, held open in its RPC mode as pi is.",
+      "environment": true,
+      "error": "",
+      "id": "omp",
+      "installed": null,
+      "loads": true,
+      "name": "Oh My Pi",
+      "object": "hmz.harnessdrivers.builtin.omp.omp_driver:OmpDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/opencode",
+      "dependencies": [],
+      "description": "opencode, driven one `opencode run` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "opencode",
+      "installed": null,
+      "loads": true,
+      "name": "OpenCode",
+      "object": "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "steering",
+       "ask-user-hook"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/pi",
+      "dependencies": [],
+      "description": "pi, held open in its RPC mode and spoken to a JSON line at a time.",
+      "environment": true,
+      "error": "",
+      "id": "pi",
+      "installed": null,
+      "loads": true,
+      "name": "Pi",
+      "object": "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "blocking-pre-tool-use-hook",
+       "fork-in-place",
+       "memory"
+      ],
+      "aliases": [
+       "qwen-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/qwen",
+      "dependencies": [],
+      "description": "Qwen Code, Alibaba's coding agent CLI, held open over stream-json.",
+      "environment": true,
+      "error": "",
+      "id": "qwen",
+      "installed": null,
+      "loads": true,
+      "name": "Qwen Code",
+      "object": "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/project/.hmz/harnessdrivers/mine",
+      "why": "mine runs only from an installed copy. Install or refresh it with hmz driver harness install <root>/project/.hmz/harnessdrivers/mine"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.add",
+   "params": {
+    "url": "<root>/theirs",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "installed": [],
+    "said": "added theirs",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.install",
+   "params": {
+    "source": "@theirs/one",
+    "version": "v1.0.0",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "env_drivers": [
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "dependencies": [],
+      "description": "A Linux container of its own per environment, on this Mac's Apple container",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "image"
+      ],
+      "here_default": true,
+      "id": "apple-container",
+      "installed": null,
+      "name": "Apple container",
+      "object": "hmz.envdrivers.builtin.apple_container:AppleContainerDriver",
+      "origin": "builtin",
+      "pool": "compute",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "dependencies": [],
+      "description": "A container of its own per environment, on a docker daemon.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "docker",
+      "installed": null,
+      "name": "Docker",
+      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "dependencies": [],
+      "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "local",
+      "installed": null,
+      "name": "This machine",
+      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "origin": "builtin",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<root>/data/hmz/flowverses/theirs/envdrivers/one",
+      "dependencies": [],
+      "description": "About one",
+      "env_mixins": [],
+      "here_default": false,
+      "id": "one",
+      "installed": {
+       "commit": "<hex 2>",
+       "path": "",
+       "url": "git+file://<root>/one",
+       "version": "v1.0.0"
+      },
+      "name": "The one",
+      "object": "one_driver:Driver",
+      "origin": "flowverse",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": "theirs"
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "dependencies": [],
+      "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "slurm",
+      "installed": null,
+      "name": "Slurm",
+      "object": "hmz.envdrivers.builtin.slurm:SlurmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "dependencies": [],
+      "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": false,
+      "id": "ssh",
+      "installed": null,
+      "name": "SSH",
+      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "dependencies": [],
+      "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "swarm",
+      "installed": null,
+      "name": "Docker swarm",
+      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "said": "installed @theirs/one v1.0.0",
+    "shadowed": [],
+    "skipped": [],
+    "touched": {
+     "at": "<root>/data/hmz/flowverses/theirs/envdrivers/one",
+     "dependencies": [],
+     "description": "About one",
+     "env_mixins": [],
+     "here_default": false,
+     "id": "one",
+     "installed": {
+      "commit": "<hex 2>",
+      "path": "",
+      "url": "git+file://<root>/one",
+      "version": "v1.0.0"
+     },
+     "name": "The one",
+     "object": "one_driver:Driver",
+     "origin": "flowverse",
+     "pool": "none",
+     "ready": true,
+     "requires_python": "",
+     "site": "",
+     "url": "",
+     "verse": "theirs"
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "theirs lists no version v9 of one; there are: v1.1.0, v1.0.0"
+   },
+   "method": "envdrivers.install",
+   "params": {
+    "source": "@theirs/one",
+    "version": "v9",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.get",
+   "params": {
+    "id": "one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "at": "<root>/data/hmz/flowverses/theirs/envdrivers/one",
+    "dependencies": [],
+    "description": "About one",
+    "env_mixins": [],
+    "here_default": false,
+    "id": "one",
+    "installed": {
+     "commit": "<hex 2>",
+     "path": "",
+     "url": "git+file://<root>/one",
+     "version": "v1.0.0"
+    },
+    "name": "The one",
+    "object": "one_driver:Driver",
+    "origin": "flowverse",
+    "pool": "none",
+    "ready": true,
+    "requires_python": "",
+    "shadowed": [],
+    "site": "",
+    "url": "",
+    "verse": "theirs"
+   },
+   "session": "test"
+  },
+  {
+   "method": "harnessdrivers.install",
+   "params": {
+    "source": "<root>/two",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "harness_drivers": [
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/acp",
+      "dependencies": [],
+      "description": "Any CLI added by hand that speaks the Agent Client Protocol.",
+      "environment": true,
+      "error": "",
+      "id": "acp",
+      "installed": null,
+      "loads": true,
+      "name": "Agent Client Protocol",
+      "object": "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [
+       "antigravity"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/agy",
+      "dependencies": [],
+      "description": "Google's Antigravity CLI, held open on its stream-json protocol.",
+      "environment": true,
+      "error": "",
+      "id": "agy",
+      "installed": null,
+      "loads": true,
+      "name": "Antigravity",
+      "object": "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "blocking-pre-tool-use-hook",
+       "fork",
+       "goal-command",
+       "loop-command",
+       "memory",
+       "steering",
+       "permission-request-hook",
+       "subagent-start-hook",
+       "subagent-stop-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "claude-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/claude",
+      "dependencies": [],
+      "description": "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time.",
+      "environment": true,
+      "error": "",
+      "id": "claude",
+      "installed": null,
+      "loads": true,
+      "name": "Claude Code",
+      "object": "hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork",
+       "goal-command",
+       "memory",
+       "steering",
+       "permission-request-hook",
+       "subagent-start-hook",
+       "subagent-stop-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex",
+      "dependencies": [],
+      "description": "OpenAI's coding agent, driven through its app server.",
+      "environment": true,
+      "error": "",
+      "id": "codex",
+      "installed": null,
+      "loads": true,
+      "name": "Codex",
+      "object": "hmz.harnessdrivers.builtin.codex.codex_driver:CodexDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "subagent-start-hook",
+       "subagent-stop-hook"
+      ],
+      "aliases": [
+       "cursor-cli"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/cursor_agent",
+      "dependencies": [],
+      "description": "Cursor's coding agent on the command line, one print run a turn.",
+      "environment": true,
+      "error": "",
+      "id": "cursor-agent",
+      "installed": null,
+      "loads": true,
+      "name": "Cursor CLI",
+      "object": "hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver:CursorAgentDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [
+       "devin-cli"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/devin",
+      "dependencies": [],
+      "description": "Cognition's coding agent on the command line, held open over ACP for each conversation.",
+      "environment": true,
+      "error": "",
+      "id": "devin",
+      "installed": null,
+      "loads": true,
+      "name": "Devin CLI",
+      "object": "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "goal-command"
+      ],
+      "aliases": [
+       "deepseek-harness"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh",
+      "dependencies": [
+       "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
+       "python-dotenv>=1.2.3"
+      ],
+      "description": "DeepSeek's coding agent, driven through its Python SDK.",
+      "environment": true,
+      "error": "",
+      "id": "dsh",
+      "installed": null,
+      "loads": true,
+      "name": "DeepSeek Harness",
+      "object": "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "memory"
+      ],
+      "aliases": [
+       "grok-build",
+       "grokbuild"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/grok",
+      "dependencies": [],
+      "description": "xAI's coding agent CLI, held open over ACP for each conversation.",
+      "environment": true,
+      "error": "",
+      "id": "grok",
+      "installed": null,
+      "loads": true,
+      "name": "Grok Build",
+      "object": "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork",
+       "goal-command",
+       "steering",
+       "permission-request-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "kimi-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
+      "dependencies": [],
+      "description": "Moonshot AI's coding agent CLI, driven through the app server it serves itself from.",
+      "environment": true,
+      "error": "",
+      "id": "kimi",
+      "installed": null,
+      "loads": true,
+      "name": "Kimi Code",
+      "object": "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
+      "dependencies": [],
+      "description": "A model called directly through litellm: a chat completion a turn, no CLI.",
+      "environment": false,
+      "error": "",
+      "id": "litellm",
+      "installed": null,
+      "loads": true,
+      "name": "LiteLLM",
+      "object": "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "subagent-start-hook",
+       "subagent-stop-hook"
+      ],
+      "aliases": [
+       "minimax",
+       "minimax-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mcode",
+      "dependencies": [],
+      "description": "MiniMax's coding agent CLI, one run of `mcode exec` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "mcode",
+      "installed": null,
+      "loads": true,
+      "name": "MiniMax Code",
+      "object": "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [
+       "mimocode",
+       "mimo-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mimo",
+      "dependencies": [],
+      "description": "MiMo Code, opencode's fork, driven one `mimo run` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "mimo",
+      "installed": null,
+      "loads": true,
+      "name": "MiMo Code",
+      "object": "hmz.harnessdrivers.builtin.mimo.mimo_driver:MimoDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "steering",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "oh-my-pi"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/omp",
+      "dependencies": [],
+      "description": "Oh My Pi, pi's fork, held open in its RPC mode as pi is.",
+      "environment": true,
+      "error": "",
+      "id": "omp",
+      "installed": null,
+      "loads": true,
+      "name": "Oh My Pi",
+      "object": "hmz.harnessdrivers.builtin.omp.omp_driver:OmpDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/opencode",
+      "dependencies": [],
+      "description": "opencode, driven one `opencode run` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "opencode",
+      "installed": null,
+      "loads": true,
+      "name": "OpenCode",
+      "object": "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "steering",
+       "ask-user-hook"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/pi",
+      "dependencies": [],
+      "description": "pi, held open in its RPC mode and spoken to a JSON line at a time.",
+      "environment": true,
+      "error": "",
+      "id": "pi",
+      "installed": null,
+      "loads": true,
+      "name": "Pi",
+      "object": "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "blocking-pre-tool-use-hook",
+       "fork-in-place",
+       "memory"
+      ],
+      "aliases": [
+       "qwen-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/qwen",
+      "dependencies": [],
+      "description": "Qwen Code, Alibaba's coding agent CLI, held open over stream-json.",
+      "environment": true,
+      "error": "",
+      "id": "qwen",
+      "installed": null,
+      "loads": true,
+      "name": "Qwen Code",
+      "object": "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [],
+      "at": "<root>/data/hmz/harnessdrivers/two",
+      "dependencies": [],
+      "description": "About two",
+      "environment": true,
+      "error": "ValueError: two_driver:Driver will not load: RuntimeError: not to be run",
+      "id": "two",
+      "installed": {
+       "commit": "",
+       "path": "",
+       "url": "<root>/two",
+       "version": "current"
+      },
+      "loads": false,
+      "name": "The two",
+      "object": "two_driver:Driver",
+      "origin": "user",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "said": "installed two",
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/project/.hmz/harnessdrivers/mine",
+      "why": "mine runs only from an installed copy. Install or refresh it with hmz driver harness install <root>/project/.hmz/harnessdrivers/mine"
+     }
+    ],
+    "touched": {
+     "agent_mixins": [],
+     "aliases": [],
+     "at": "<root>/data/hmz/harnessdrivers/two",
+     "dependencies": [],
+     "description": "About two",
+     "environment": true,
+     "error": "ValueError: two_driver:Driver will not load: RuntimeError: not to be run",
+     "id": "two",
+     "installed": {
+      "commit": "",
+      "path": "",
+      "url": "<root>/two",
+      "version": "current"
+     },
+     "loads": false,
+     "name": "The two",
+     "object": "two_driver:Driver",
+     "origin": "user",
+     "ready": true,
+     "reflective": [
+      "cli",
+      "mcp"
+     ],
+     "requires_python": "",
+     "site": "",
+     "url": "",
+     "verse": ""
+    }
+   },
+   "session": "test"
+  },
+  {
+   "method": "harnessdrivers.get",
+   "params": {
+    "id": "two",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "agent_mixins": [],
+    "aliases": [],
+    "at": "<root>/data/hmz/harnessdrivers/two",
+    "dependencies": [],
+    "description": "About two",
+    "environment": true,
+    "error": "ValueError: two_driver:Driver will not load: RuntimeError: not to be run",
+    "id": "two",
+    "installed": {
+     "commit": "",
+     "path": "",
+     "url": "<root>/two",
+     "version": "current"
+    },
+    "loads": false,
+    "name": "The two",
+    "object": "two_driver:Driver",
+    "origin": "user",
+    "ready": true,
+    "reflective": [
+     "cli",
+     "mcp"
+    ],
+    "requires_python": "",
+    "shadowed": [],
+    "site": "",
+    "url": "",
+    "verse": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "mine runs only from an installed copy. Install or refresh it with hmz driver harness install <root>/project/.hmz/harnessdrivers/mine"
+   },
+   "method": "harnessdrivers.get",
+   "params": {
+    "id": "mine",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "harnessdrivers.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "harness_drivers": [
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/acp",
+      "dependencies": [],
+      "description": "Any CLI added by hand that speaks the Agent Client Protocol.",
+      "environment": true,
+      "error": "",
+      "id": "acp",
+      "installed": null,
+      "loads": true,
+      "name": "Agent Client Protocol",
+      "object": "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [
+       "antigravity"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/agy",
+      "dependencies": [],
+      "description": "Google's Antigravity CLI, held open on its stream-json protocol.",
+      "environment": true,
+      "error": "",
+      "id": "agy",
+      "installed": null,
+      "loads": true,
+      "name": "Antigravity",
+      "object": "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "blocking-pre-tool-use-hook",
+       "fork",
+       "goal-command",
+       "loop-command",
+       "memory",
+       "steering",
+       "permission-request-hook",
+       "subagent-start-hook",
+       "subagent-stop-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "claude-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/claude",
+      "dependencies": [],
+      "description": "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time.",
+      "environment": true,
+      "error": "",
+      "id": "claude",
+      "installed": null,
+      "loads": true,
+      "name": "Claude Code",
+      "object": "hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork",
+       "goal-command",
+       "memory",
+       "steering",
+       "permission-request-hook",
+       "subagent-start-hook",
+       "subagent-stop-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex",
+      "dependencies": [],
+      "description": "OpenAI's coding agent, driven through its app server.",
+      "environment": true,
+      "error": "",
+      "id": "codex",
+      "installed": null,
+      "loads": true,
+      "name": "Codex",
+      "object": "hmz.harnessdrivers.builtin.codex.codex_driver:CodexDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "subagent-start-hook",
+       "subagent-stop-hook"
+      ],
+      "aliases": [
+       "cursor-cli"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/cursor_agent",
+      "dependencies": [],
+      "description": "Cursor's coding agent on the command line, one print run a turn.",
+      "environment": true,
+      "error": "",
+      "id": "cursor-agent",
+      "installed": null,
+      "loads": true,
+      "name": "Cursor CLI",
+      "object": "hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver:CursorAgentDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [
+       "devin-cli"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/devin",
+      "dependencies": [],
+      "description": "Cognition's coding agent on the command line, held open over ACP for each conversation.",
+      "environment": true,
+      "error": "",
+      "id": "devin",
+      "installed": null,
+      "loads": true,
+      "name": "Devin CLI",
+      "object": "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "goal-command"
+      ],
+      "aliases": [
+       "deepseek-harness"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh",
+      "dependencies": [
+       "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
+       "python-dotenv>=1.2.3"
+      ],
+      "description": "DeepSeek's coding agent, driven through its Python SDK.",
+      "environment": true,
+      "error": "",
+      "id": "dsh",
+      "installed": null,
+      "loads": true,
+      "name": "DeepSeek Harness",
+      "object": "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "memory"
+      ],
+      "aliases": [
+       "grok-build",
+       "grokbuild"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/grok",
+      "dependencies": [],
+      "description": "xAI's coding agent CLI, held open over ACP for each conversation.",
+      "environment": true,
+      "error": "",
+      "id": "grok",
+      "installed": null,
+      "loads": true,
+      "name": "Grok Build",
+      "object": "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork",
+       "goal-command",
+       "steering",
+       "permission-request-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "kimi-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
+      "dependencies": [],
+      "description": "Moonshot AI's coding agent CLI, driven through the app server it serves itself from.",
+      "environment": true,
+      "error": "",
+      "id": "kimi",
+      "installed": null,
+      "loads": true,
+      "name": "Kimi Code",
+      "object": "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
+      "dependencies": [],
+      "description": "A model called directly through litellm: a chat completion a turn, no CLI.",
+      "environment": false,
+      "error": "",
+      "id": "litellm",
+      "installed": null,
+      "loads": true,
+      "name": "LiteLLM",
+      "object": "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "subagent-start-hook",
+       "subagent-stop-hook"
+      ],
+      "aliases": [
+       "minimax",
+       "minimax-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mcode",
+      "dependencies": [],
+      "description": "MiniMax's coding agent CLI, one run of `mcode exec` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "mcode",
+      "installed": null,
+      "loads": true,
+      "name": "MiniMax Code",
+      "object": "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [
+       "mimocode",
+       "mimo-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mimo",
+      "dependencies": [],
+      "description": "MiMo Code, opencode's fork, driven one `mimo run` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "mimo",
+      "installed": null,
+      "loads": true,
+      "name": "MiMo Code",
+      "object": "hmz.harnessdrivers.builtin.mimo.mimo_driver:MimoDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "steering",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "oh-my-pi"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/omp",
+      "dependencies": [],
+      "description": "Oh My Pi, pi's fork, held open in its RPC mode as pi is.",
+      "environment": true,
+      "error": "",
+      "id": "omp",
+      "installed": null,
+      "loads": true,
+      "name": "Oh My Pi",
+      "object": "hmz.harnessdrivers.builtin.omp.omp_driver:OmpDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/opencode",
+      "dependencies": [],
+      "description": "opencode, driven one `opencode run` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "opencode",
+      "installed": null,
+      "loads": true,
+      "name": "OpenCode",
+      "object": "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "steering",
+       "ask-user-hook"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/pi",
+      "dependencies": [],
+      "description": "pi, held open in its RPC mode and spoken to a JSON line at a time.",
+      "environment": true,
+      "error": "",
+      "id": "pi",
+      "installed": null,
+      "loads": true,
+      "name": "Pi",
+      "object": "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "blocking-pre-tool-use-hook",
+       "fork-in-place",
+       "memory"
+      ],
+      "aliases": [
+       "qwen-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/qwen",
+      "dependencies": [],
+      "description": "Qwen Code, Alibaba's coding agent CLI, held open over stream-json.",
+      "environment": true,
+      "error": "",
+      "id": "qwen",
+      "installed": null,
+      "loads": true,
+      "name": "Qwen Code",
+      "object": "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [],
+      "at": "<root>/data/hmz/harnessdrivers/two",
+      "dependencies": [],
+      "description": "About two",
+      "environment": true,
+      "error": "ValueError: two_driver:Driver will not load: RuntimeError: not to be run",
+      "id": "two",
+      "installed": {
+       "commit": "",
+       "path": "",
+       "url": "<root>/two",
+       "version": "current"
+      },
+      "loads": false,
+      "name": "The two",
+      "object": "two_driver:Driver",
+      "origin": "user",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/project/.hmz/harnessdrivers/mine",
+      "why": "mine runs only from an installed copy. Install or refresh it with hmz driver harness install <root>/project/.hmz/harnessdrivers/mine"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.fetch",
+   "params": {
+    "name": "theirs",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "installed": [],
+    "said": "fetched theirs",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "harnessdrivers.remove",
+   "params": {
+    "id": "two",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "harness_drivers": [
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/acp",
+      "dependencies": [],
+      "description": "Any CLI added by hand that speaks the Agent Client Protocol.",
+      "environment": true,
+      "error": "",
+      "id": "acp",
+      "installed": null,
+      "loads": true,
+      "name": "Agent Client Protocol",
+      "object": "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [
+       "antigravity"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/agy",
+      "dependencies": [],
+      "description": "Google's Antigravity CLI, held open on its stream-json protocol.",
+      "environment": true,
+      "error": "",
+      "id": "agy",
+      "installed": null,
+      "loads": true,
+      "name": "Antigravity",
+      "object": "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "blocking-pre-tool-use-hook",
+       "fork",
+       "goal-command",
+       "loop-command",
+       "memory",
+       "steering",
+       "permission-request-hook",
+       "subagent-start-hook",
+       "subagent-stop-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "claude-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/claude",
+      "dependencies": [],
+      "description": "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time.",
+      "environment": true,
+      "error": "",
+      "id": "claude",
+      "installed": null,
+      "loads": true,
+      "name": "Claude Code",
+      "object": "hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork",
+       "goal-command",
+       "memory",
+       "steering",
+       "permission-request-hook",
+       "subagent-start-hook",
+       "subagent-stop-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex",
+      "dependencies": [],
+      "description": "OpenAI's coding agent, driven through its app server.",
+      "environment": true,
+      "error": "",
+      "id": "codex",
+      "installed": null,
+      "loads": true,
+      "name": "Codex",
+      "object": "hmz.harnessdrivers.builtin.codex.codex_driver:CodexDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "subagent-start-hook",
+       "subagent-stop-hook"
+      ],
+      "aliases": [
+       "cursor-cli"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/cursor_agent",
+      "dependencies": [],
+      "description": "Cursor's coding agent on the command line, one print run a turn.",
+      "environment": true,
+      "error": "",
+      "id": "cursor-agent",
+      "installed": null,
+      "loads": true,
+      "name": "Cursor CLI",
+      "object": "hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver:CursorAgentDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [
+       "devin-cli"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/devin",
+      "dependencies": [],
+      "description": "Cognition's coding agent on the command line, held open over ACP for each conversation.",
+      "environment": true,
+      "error": "",
+      "id": "devin",
+      "installed": null,
+      "loads": true,
+      "name": "Devin CLI",
+      "object": "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "goal-command"
+      ],
+      "aliases": [
+       "deepseek-harness"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh",
+      "dependencies": [
+       "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
+       "python-dotenv>=1.2.3"
+      ],
+      "description": "DeepSeek's coding agent, driven through its Python SDK.",
+      "environment": true,
+      "error": "",
+      "id": "dsh",
+      "installed": null,
+      "loads": true,
+      "name": "DeepSeek Harness",
+      "object": "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "memory"
+      ],
+      "aliases": [
+       "grok-build",
+       "grokbuild"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/grok",
+      "dependencies": [],
+      "description": "xAI's coding agent CLI, held open over ACP for each conversation.",
+      "environment": true,
+      "error": "",
+      "id": "grok",
+      "installed": null,
+      "loads": true,
+      "name": "Grok Build",
+      "object": "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork",
+       "goal-command",
+       "steering",
+       "permission-request-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "kimi-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
+      "dependencies": [],
+      "description": "Moonshot AI's coding agent CLI, driven through the app server it serves itself from.",
+      "environment": true,
+      "error": "",
+      "id": "kimi",
+      "installed": null,
+      "loads": true,
+      "name": "Kimi Code",
+      "object": "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
+      "dependencies": [],
+      "description": "A model called directly through litellm: a chat completion a turn, no CLI.",
+      "environment": false,
+      "error": "",
+      "id": "litellm",
+      "installed": null,
+      "loads": true,
+      "name": "LiteLLM",
+      "object": "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "subagent-start-hook",
+       "subagent-stop-hook"
+      ],
+      "aliases": [
+       "minimax",
+       "minimax-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mcode",
+      "dependencies": [],
+      "description": "MiniMax's coding agent CLI, one run of `mcode exec` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "mcode",
+      "installed": null,
+      "loads": true,
+      "name": "MiniMax Code",
+      "object": "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [
+       "mimocode",
+       "mimo-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mimo",
+      "dependencies": [],
+      "description": "MiMo Code, opencode's fork, driven one `mimo run` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "mimo",
+      "installed": null,
+      "loads": true,
+      "name": "MiMo Code",
+      "object": "hmz.harnessdrivers.builtin.mimo.mimo_driver:MimoDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "steering",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "oh-my-pi"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/omp",
+      "dependencies": [],
+      "description": "Oh My Pi, pi's fork, held open in its RPC mode as pi is.",
+      "environment": true,
+      "error": "",
+      "id": "omp",
+      "installed": null,
+      "loads": true,
+      "name": "Oh My Pi",
+      "object": "hmz.harnessdrivers.builtin.omp.omp_driver:OmpDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/opencode",
+      "dependencies": [],
+      "description": "opencode, driven one `opencode run` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "opencode",
+      "installed": null,
+      "loads": true,
+      "name": "OpenCode",
+      "object": "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "steering",
+       "ask-user-hook"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/pi",
+      "dependencies": [],
+      "description": "pi, held open in its RPC mode and spoken to a JSON line at a time.",
+      "environment": true,
+      "error": "",
+      "id": "pi",
+      "installed": null,
+      "loads": true,
+      "name": "Pi",
+      "object": "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "blocking-pre-tool-use-hook",
+       "fork-in-place",
+       "memory"
+      ],
+      "aliases": [
+       "qwen-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/qwen",
+      "dependencies": [],
+      "description": "Qwen Code, Alibaba's coding agent CLI, held open over stream-json.",
+      "environment": true,
+      "error": "",
+      "id": "qwen",
+      "installed": null,
+      "loads": true,
+      "name": "Qwen Code",
+      "object": "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "removed": true,
+    "said": "removed two",
+    "shadowed": [],
+    "skipped": [
+     {
+      "at": "<root>/project/.hmz/harnessdrivers/mine",
+      "why": "mine runs only from an installed copy. Install or refresh it with hmz driver harness install <root>/project/.hmz/harnessdrivers/mine"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.remove",
+   "params": {
+    "id": "one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "env_drivers": [
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "dependencies": [],
+      "description": "A Linux container of its own per environment, on this Mac's Apple container",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "image"
+      ],
+      "here_default": true,
+      "id": "apple-container",
+      "installed": null,
+      "name": "Apple container",
+      "object": "hmz.envdrivers.builtin.apple_container:AppleContainerDriver",
+      "origin": "builtin",
+      "pool": "compute",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "dependencies": [],
+      "description": "A container of its own per environment, on a docker daemon.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "docker",
+      "installed": null,
+      "name": "Docker",
+      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "dependencies": [],
+      "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "local",
+      "installed": null,
+      "name": "This machine",
+      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "origin": "builtin",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "dependencies": [],
+      "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "slurm",
+      "installed": null,
+      "name": "Slurm",
+      "object": "hmz.envdrivers.builtin.slurm:SlurmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "dependencies": [],
+      "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": false,
+      "id": "ssh",
+      "installed": null,
+      "name": "SSH",
+      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "dependencies": [],
+      "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "swarm",
+      "installed": null,
+      "name": "Docker swarm",
+      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "removed": true,
+    "said": "removed one",
+    "shadowed": [],
+    "skipped": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "envdrivers.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "env_drivers": [
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/apple_container",
+      "dependencies": [],
+      "description": "A Linux container of its own per environment, on this Mac's Apple container",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "image"
+      ],
+      "here_default": true,
+      "id": "apple-container",
+      "installed": null,
+      "name": "Apple container",
+      "object": "hmz.envdrivers.builtin.apple_container:AppleContainerDriver",
+      "origin": "builtin",
+      "pool": "compute",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/docker",
+      "dependencies": [],
+      "description": "A container of its own per environment, on a docker daemon.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "docker",
+      "installed": null,
+      "name": "Docker",
+      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/local",
+      "dependencies": [],
+      "description": "A directory of this machine, worked in directly: -e local/<path>, and a run's own workspace.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "local",
+      "installed": null,
+      "name": "This machine",
+      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "origin": "builtin",
+      "pool": "none",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/slurm",
+      "dependencies": [],
+      "description": "A job of its own on the Slurm cluster this machine submits to, reached by srun.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "slurm",
+      "installed": null,
+      "name": "Slurm",
+      "object": "hmz.envdrivers.builtin.slurm:SlurmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/ssh",
+      "dependencies": [],
+      "description": "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": false,
+      "id": "ssh",
+      "installed": null,
+      "name": "SSH",
+      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/envdrivers/builtin/swarm",
+      "dependencies": [],
+      "description": "A service of one task of its own on a docker swarm, on whichever node its scheduler puts it.",
+      "env_mixins": [
+       "cpu",
+       "memory",
+       "gpu",
+       "image"
+      ],
+      "here_default": true,
+      "id": "swarm",
+      "installed": null,
+      "name": "Docker swarm",
+      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "origin": "builtin",
+      "pool": "accelerated",
+      "ready": true,
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "shadowed": [],
+    "skipped": []
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/flows/theirs/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = \"<root>/theirs\"\n"
+  }
+ },
+ "told": []
+}

@@ -260,6 +260,9 @@ def test_a_chat_nobody_reads_is_held_for_a_minute_and_then_folds_away_by_itself(
 def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
     workspace: Path,
 ) -> None:
+    offered = workspace / ".hmz" / "flows"
+    offered.mkdir(parents=True)
+    written(offered, "waits", WAITS)
     link, heard, slot, name = _chat(workspace, "remember teal")
     assert name
 
@@ -279,8 +282,17 @@ def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
     commands = link.chat_commands()
     entries = commands["entries"]
     named = [(one["sigil"], one["name"], one["source"]) for one in entries]
-    assert named[0] == ("/", "compact", "native")
-    assert ("!", "", "native") in named
+    # The harness's own first, as it lists them, then what hmz serves, then the flows.
+    kinds = [source for _, _, source in named]
+    assert kinds == sorted(kinds, key=("native", "hmz", "flow").index)
+    assert ("$", "@local/waits", "flow") in named
+    natives = named[: kinds.count("native")]
+    assert natives[:3] == [
+        ("/", "compact", "native"),
+        ("/", "model", "native"),
+        ("/", "effort", "native"),
+    ]
+    assert natives[-2:] == [("!", "", "native"), ("@", "", "native")]
     assert {"clear", "resume", "prefer"} <= {
         one["name"] for one in entries if one["source"] == "hmz"
     }

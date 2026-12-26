@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.sdk._internal import where
+from hmz.sdk._internal.places import data
 from hmz.sdk._internal.rpc import PROTOCOL, Closed, Peer, hello
 from hmz.sdk._internal.rpc.pipe import SocketPipe
 from hmz.sdk.client import Client
@@ -27,7 +28,7 @@ from tests.support.doubles_daemon import admitted, knocked, paired, preamble, un
 if TYPE_CHECKING:
     import socket
 
-pytestmark = [pytest.mark.timeout(120), pytest.mark.usefixtures("daemon")]
+pytestmark = [pytest.mark.timeout(60), pytest.mark.usefixtures("daemon")]
 
 #: How many clients await admission at once, and for how long, at most.
 _AWAITING = 64
@@ -103,8 +104,8 @@ def test_a_session_whose_client_reads_nothing_is_closed_all_the_same(
         began = time.monotonic()
         near.secrets.revoke("laptop")
         # Written to until the daemon's end is gone: only that says it was let go of.
-        assert until(lambda: _gone(client), 20)
-        assert time.monotonic() - began < 20
+        assert until(lambda: _gone(client), 10)
+        assert time.monotonic() - began < 10
 
 
 def _asks_until_full(client: socket.socket) -> None:
@@ -133,6 +134,8 @@ def _gone(client: socket.socket) -> bool:
     return False
 
 
+# Waits out the whole of the daemon's own thirty seconds.
+@pytest.mark.timeout(120)
 def test_a_client_not_admitted_in_time_is_closed() -> None:
     """REQ-DAEMON-023: one that names no device is waited for a while, and no longer."""
     with Client.local():
@@ -143,6 +146,8 @@ def test_a_client_not_admitted_in_time_is_closed() -> None:
         assert time.monotonic() - began >= _ADMITTED_WITHIN - 2
 
 
+# Waits out the whole of the daemon's own thirty seconds.
+@pytest.mark.timeout(120)
 def test_a_client_admitted_too_late_is_not_taken_on() -> None:
     """REQ-DAEMON-023: its time is up whatever it sent, and however it went on sending."""
     with Client.local() as near:
@@ -161,7 +166,7 @@ def test_a_client_admitted_too_late_is_not_taken_on() -> None:
         assert laptop.used is None
 
 
-def test_closing_closes_a_client_awaiting_admission() -> None:
+def test_closing_closes_a_client_whose_preamble_is_not_whole() -> None:
     """REQ-DAEMON-023: a daemon that ends leaves nobody waiting on it."""
     with Client.local():
         ours = knocked()
@@ -169,6 +174,42 @@ def test_closing_closes_a_client_awaiting_admission() -> None:
         assert not _closed(ours, 1)
         os.kill(int(where.held(where.at())["pid"]), signal.SIGTERM)
         assert _closed(ours, 10)
+
+
+def test_closing_closes_a_client_awaiting_admission() -> None:
+    """REQ-DAEMON-023: nor one that said who it is, while its secret is still looked for."""
+    with Client.local() as near:
+        near.secrets.generate("laptop")
+        pid = int(where.held(where.at())["pid"])
+        # Read from a pipe nobody has written to yet, the secrets keep the daemon looking.
+        secrets = data() / "secrets.json"
+        beside = secrets.with_suffix(".pipe")
+        os.mkfifo(beside)
+        beside.replace(secrets)
+        ours = knocked()
+        ours.sendall(preamble("laptop"))
+        found: list[int] = []
+
+        def looks() -> bool:
+            with contextlib.suppress(OSError):
+                found.append(os.open(secrets, os.O_WRONLY | os.O_NONBLOCK))
+            return bool(found)
+
+        assert until(looks, 10)
+        try:
+            os.kill(pid, signal.SIGTERM)
+            assert _closed(ours, 10)
+            assert until(lambda: not _is_there(pid), 10)
+        finally:
+            os.close(found[0])
+
+
+def _is_there(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def test_no_more_clients_await_admission_at_once_than_the_daemon_takes() -> None:

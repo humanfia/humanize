@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import stat
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
@@ -236,13 +237,16 @@ def _check_service() -> Check:
             "service", "warn", f"login service not supported on {sys.platform}"
         )
     try:
-        at.stat()
+        # A link to /dev/null masks it.
+        installed = stat.S_ISREG(at.stat().st_mode)
     except (FileNotFoundError, NotADirectoryError):
-        return Check("service", "warn", "not installed")
+        installed = False
     except OSError as why:
         return Check(
             "service", "warn", f"cannot look for it at {at}: {why.strerror or why}"
         )
+    if not installed:
+        return Check("service", "warn", "not installed")
     return Check("service", "ok", f"installed at {at}")
 
 

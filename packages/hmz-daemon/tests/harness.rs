@@ -393,6 +393,39 @@ fn uninstallable(id: &str) -> (IsolatedEnv, DaemonGuard, RpcClient) {
     })
 }
 
+/// A harness that works in no environment has no shell, though its manifest does not say which tools
+/// it then takes: a check refuses it what a start would.
+#[test]
+fn a_check_refuses_a_harness_with_no_shell_a_tool_run_in_one() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let start = tasked(&env, &Value::Null, "return");
+    let manifest = env.data.join("hmz/harnessdrivers/double/hmz.toml");
+    let said = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&manifest, format!("{said}environment = false\n")).unwrap();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let given = json!({
+        "workspace": env.workspace, "flow": start["flow"], "budget": start["budget"],
+        "agents": start["agents"],
+    });
+    let spec = env.workspace.join("tasked/spec.json");
+    let said: Value = serde_json::from_slice(&std::fs::read(&spec).unwrap()).unwrap();
+    for (mode, refused) in [("mcp", false), ("cli", true)] {
+        let mut said = said.clone();
+        said["agents"][0]["tools"] = json!([{"name": "ask", "about": "", "mode": mode}]);
+        std::fs::write(&spec, said.to_string()).unwrap();
+        let said = client.call("flows.check", given.clone());
+        assert_eq!(said["error"].is_object(), refused, "{mode}: {said}");
+        if refused {
+            assert_eq!(said["error"]["code"], 400, "{said}");
+            let why = said["error"]["message"].as_str().unwrap();
+            let no_shell = "declares cli-mode tools, and double has no shell to run them";
+            assert!(why.contains(no_shell), "{said}");
+        }
+    }
+}
+
 /// What a driver installs what it depends on for, where that is not there yet.
 const INSTALLING: [&str; 4] = [
     "driver.prepare",

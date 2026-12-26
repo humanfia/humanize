@@ -286,6 +286,10 @@ fn req_daemon_042_flows_change_once_no_epic_is_going() {
             let why = "An epic is running: flows change once none is.";
             refused(&said, 409, why);
         }
+        let elsewhere = json!({ "name": "theirs", "workspace": "beside" });
+        let said = home.client().call("flowverses.remove", elsewhere);
+        let why = "Say the workspace as a whole path, not beside.";
+        refused(&said, 400, why);
         let more = home.at(going);
         put(&more.join("hmz.toml"), VERSE);
         let mut other = home.client();
@@ -436,13 +440,17 @@ fn no_answer_has_what_signs_a_url() {
     refers(
         &data.join("flows/signed"),
         "flowverse",
-        "git+https://me:key@x.test/r",
+        "git+https://me:its-secret@x.test/r",
     );
     let verse = home.at("theirs");
     put(&verse.join("hmz.toml"), VERSE);
-    let url = "git+https://me:key@x.test/r@v1.0.0#x";
+    let url = "git+https://me:its-secret@x.test/r@v1.0.0#x";
     refers(&verse.join("x"), "flow", url);
-    refers(&verse.join("bad"), "flow", "git+https://me:key@x.test/Bad");
+    refers(
+        &verse.join("bad"),
+        "flow",
+        "git+https://me:its-secret@x.test/Bad",
+    );
     let mut client = home.client();
     client.does("flowverses.add", json!({ "url": verse }));
     // As a release that kept what signs it wrote it down.
@@ -463,8 +471,9 @@ fn no_answer_has_what_signs_a_url() {
     assert!(why.starts_with("git+https://***@x.test/Bad "), "{why}");
     let signed = client.does("flowverses.get", json!({ "name": "signed" }));
     assert_eq!(signed["url"], "git+https://***@x.test/r");
+    // Not a word so short that the name of a temporary directory may hold it.
     for said in [listed, theirs, signed] {
-        assert!(!said.to_string().contains("key"), "{said}");
+        assert!(!said.to_string().contains("its-secret"), "{said}");
     }
 }
 
@@ -544,7 +553,7 @@ struct Waiting {
     url: String,
 }
 
-fn until(what: &str, holds: impl Fn() -> bool) {
+fn until(what: &str, mut holds: impl FnMut() -> bool) {
     let last = Instant::now() + Duration::from_secs(10);
     while !holds() {
         assert!(Instant::now() < last, "{what}");
@@ -714,6 +723,13 @@ fn req_daemon_045_a_newer_version_is_told_of_as_the_daemon_starts() {
     home.starts_again();
     let newer = json!([{ "flow": "@theirs/x", "from": "v1.0.0", "to": "v1.1.0" }]);
     until("v1.1.0 is not told of", || updates(&home) == newer);
+    // The last thing done as it starts: a git killed amid its work may leave a lock.
+    let clones = home.env.data.join("hmz/flowverses/zlast/clones");
+    until("the first start does not come to its end", || {
+        let mut clones = clones.read_dir().unwrap().map(|one| one.unwrap().path());
+        let log = std::fs::read_to_string(clones.next().unwrap().join(".git/logs/HEAD"));
+        log.is_ok_and(|log| log.contains("reset: moving to FETCH_HEAD"))
+    });
 
     std::fs::rename(&repository, home.at("elsewhere")).unwrap();
     flow(&last.join("y"), "y");
@@ -812,8 +828,15 @@ fn req_daemon_045_a_fetch_cut_short_is_no_edit() {
 /// tell whether anybody did.
 #[test]
 fn req_daemon_045_what_is_written_during_the_fetch_of_a_start_stays() {
-    for how in ["edited", "committed", "not to be told"] {
-        let home = Waiting::new("fetch");
+    // It is looked through with `ls-tree` once nobody was seen to have committed there.
+    let whiles = [
+        ("fetch", "edited"),
+        ("fetch", "committed"),
+        ("fetch", "not to be told"),
+        ("ls-tree", "committed"),
+    ];
+    for (amid, how) in whiles {
+        let home = Waiting::new(amid);
         std::fs::write(&home.goes, "").unwrap();
         let mut daemon = home.starts();
         let url = json!({ "url": home.url, "name": "theirs" });
@@ -840,7 +863,7 @@ fn req_daemon_045_what_is_written_during_the_fetch_of_a_start_stays() {
         command.env("PATH", &home.path);
         let to = std::fs::File::create(&log).unwrap();
         let _daemon = home.env.spawn_logging(command, to.into());
-        until("nothing is fetched", || home.asked.exists());
+        until(&format!("no {amid} is asked for"), || home.asked.exists());
         let at = manifest(&home.env.data.join("hmz/flowverses/theirs"));
         let mine = format!("{VERSE}# mine\n");
         std::fs::write(&at, &mine).unwrap();
@@ -852,12 +875,20 @@ fn req_daemon_045_what_is_written_during_the_fetch_of_a_start_stays() {
         let branch = at.with_file_name(".git/refs/heads/main");
         let stands = std::fs::read_to_string(&branch).unwrap();
         std::fs::write(&home.goes, "").unwrap();
-        until(&format!("{how}: nothing is said of it"), || {
+        until(&format!("{how} amid {amid}: nothing is said of it"), || {
             let said = std::fs::read_to_string(&log).unwrap();
             said.contains("theirs is not fetched")
         });
-        assert_eq!(std::fs::read_to_string(&at).unwrap(), mine, "{how}");
-        assert_eq!(std::fs::read_to_string(&branch).unwrap(), stands, "{how}");
+        assert_eq!(
+            std::fs::read_to_string(&at).unwrap(),
+            mine,
+            "{how} amid {amid}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&branch).unwrap(),
+            stands,
+            "{how} amid {amid}"
+        );
     }
 }
 
@@ -874,9 +905,13 @@ fn req_daemon_045_a_fetch_ends_with_the_daemon_that_is_killed() {
         json!({ "url": home.url, "name": "theirs" }),
     );
     home.asks(&mut client, "flowverses.fetch", json!({ "name": "theirs" }));
-    let git = || std::fs::read_to_string(&home.asked).unwrap_or_default();
-    until("git was not named", || git().ends_with('\n'));
-    let at = PathBuf::from("/proc").join(git().trim()).join("cmdline");
+    // It is written again and again, so what was read whole is what is gone by.
+    let mut git = String::new();
+    until("git was not named", || {
+        git = std::fs::read_to_string(&home.asked).unwrap_or_default();
+        git.ends_with('\n')
+    });
+    let at = PathBuf::from("/proc").join(git.trim()).join("cmdline");
     daemon.kill();
     // One that has ended says nothing of itself, whoever has yet to wait for it.
     until("git goes on", || {

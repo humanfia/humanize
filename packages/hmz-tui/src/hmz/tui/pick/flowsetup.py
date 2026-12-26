@@ -99,13 +99,14 @@ class Declared(NamedTuple):
       agents: The agent roles somebody chooses an agent for, in the order the flow declares
         them. An `Outworlder` role is whoever is at this prompt, and is not among them.
       envs: The environment roles somebody names a place for, and then the pools, which are
-        given a place as an environment role is. A `LocalEnv` role is the workspace a run is
-        started in, and is not among them either.
+        given a place as an environment role is. A `LocalEnv` role is where the flow itself
+        runs, and is not among them either.
       params: What the flow can be set up with, read back out of the schema the daemon
         answers it as.
       resumable: Whether a run of it can be picked up where it left off.
       outworlders: The `Outworlder` roles, by name, in the order the flow declares them:
         whoever is at this prompt, once apiece, each with a transcript of what it asks.
+      own: The `LocalEnv` roles, by name: a run that gave one a place is run again there.
     """
 
     agents: tuple[AgentRole, ...]
@@ -113,6 +114,7 @@ class Declared(NamedTuple):
     params: type[BaseModel]
     resumable: bool = False
     outworlders: tuple[str, ...] = ()
+    own: tuple[str, ...] = ()
 
     @property
     def roles(self) -> tuple[str, ...]:
@@ -251,6 +253,7 @@ def declared_of(flow: str, daemon: str | None = None) -> Declared | None:
         params,
         resumable=said.resumable,
         outworlders=tuple(one.name for one in said.agents if one.auto),
+        own=tuple(one.name for one in said.envs if one.auto),
     )
 
 

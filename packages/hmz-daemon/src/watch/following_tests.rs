@@ -326,8 +326,10 @@ async fn a_run_is_followed_until_its_last_turn_is_in() {
     );
     // Read back long after, it still ended when it did.
     let late = Following::new(Arc::new(Rows), Arc::new(Unpriced));
-    late.told(&json!({"type": "started", "run": 1, "began": began - 3600.0}));
-    late.told(&json!({"type": "ended", "run": 1, "mono": began - 3480.0}));
+    // Of whole seconds, between which nothing is rounded away.
+    let began = began.floor() - 3600.0;
+    late.told(&json!({"type": "started", "run": 1, "began": began}));
+    late.told(&json!({"type": "ended", "run": 1, "mono": began + 120.0}));
     assert_eq!(late.figures(mono()).unwrap()["lasting"], "2m00s");
     // One that is over stands still.
     assert_eq!(following.figures(mono() + 60.0), Some(last));

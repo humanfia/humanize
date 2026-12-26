@@ -7,6 +7,7 @@ use std::path::Path;
 use async_trait::async_trait;
 use hmz_wire::{Call, Peer, PeerConfig, Serve};
 use serde_json::json;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
 use super::*;
@@ -489,6 +490,28 @@ async fn req_daemon_026_the_next_daemon_settles_and_kills_nobody() {
     assert!(record.exists(), "the one that has the slot is let be");
 }
 
+/// REQ-DAEMON-025: a runner whose record is replaced while a daemon lists them is found all the
+/// same, by its lock.
+#[test]
+fn req_daemon_025_a_record_replaced_as_it_is_listed_is_found() {
+    let root = tempfile::tempdir().unwrap();
+    let at = |name: &str| root.path().join(name);
+    for one in [
+        "a.json",
+        "a.json.lock",
+        "b.json",
+        "gone.json.lock",
+        "a.sock",
+    ] {
+        fs::write(at(one), "").unwrap();
+    }
+    let listed = ["a.json.lock", "b.json", "gone.json.lock", "a.sock"];
+    let found = starting::records(listed.into_iter().map(at));
+    assert_eq!(found, [at("a.json"), at("b.json")].into());
+    let whole = fs::read_dir(root.path()).unwrap().flatten();
+    assert_eq!(starting::records(whole.map(|one| one.path())), found);
+}
+
 /// REQ-DAEMON-049, schemas/runner-record.schema.json: the record of a dead runner says that its
 /// group was killed for as long as its runs are not settled, and nothing is sent to the group of
 /// one that says so, whose runs are settled all the same.
@@ -606,10 +629,10 @@ async fn req_daemon_025_an_earlier_build_keeps_its_slot() {
     assert_eq!((why.code, why.message.as_str()), (409, held));
 }
 
-/// REQ-DAEMON-026: a folderless workspace is removed with its last host, unless something of it
+/// A folderless workspace is removed with its last host, unless something of it
 /// is recorded; a folder that is somebody's never is.
 #[tokio::test]
-async fn req_daemon_026_a_folderless_workspace_is_swept() {
+async fn a_folderless_workspace_is_swept() {
     let daemon = Daemon::new();
     let places = &daemon.app.places;
     let made = |kept: Option<PathBuf>| {
@@ -1110,6 +1133,61 @@ async fn req_daemon_026_nobody_attaches_to_a_host_told_to_stop() {
     while let Ok((method, _)) = asked.try_recv() {
         assert_ne!(method, "attach");
     }
+}
+
+/// A daemon that goes right after `ends` one host of two leaves the other running, and keeps the
+/// link of that one until it has heard: it takes in nothing more once it cannot write.
+async fn goes_after(ends: impl FnOnce(&Arc<Hosted>)) {
+    let daemon = Daemon::new();
+    let (kept, mut others) = daemon.dials("", "9999.0");
+    let (near, far) = tokio::io::duplex(1 << 20);
+    let near = tokio::io::split(near);
+    let session = Sessions::admit(&daemon.app, near, Carried::local(), || true).unwrap();
+    let said = json!({
+        "workspace": "/work", "slot": "exec:01", "pid": 1, "started": "", "protocol": "4.16.0",
+        "version": "9999.0",
+    });
+    daemon.hosts().hello(&session, &said).unwrap();
+    ends(&daemon.hosts().get("/work", "exec:01").unwrap());
+
+    let closing = daemon.hosts().release_all();
+    kept.closed().await;
+    assert!(others.try_recv().is_err());
+    assert_eq!(closing.len(), 1);
+    let told = tokio::spawn(async move { closing[0].hears_to_close().await });
+    let (from, mut to) = tokio::io::split(far);
+    let mut lines = BufReader::new(from).lines();
+    let mut said = Vec::new();
+    for _ in 0..2 {
+        let line = lines.next_line().await.unwrap().unwrap();
+        said.push(serde_json::from_str::<Value>(&line).unwrap());
+    }
+    assert_eq!(
+        (&said[0]["method"], &said[1]["method"]),
+        (&json!("close"), &json!("status"))
+    );
+    let more = tokio::time::timeout(Duration::from_millis(50), lines.next_line()).await;
+    assert!(more.is_err() && !told.is_finished(), "{more:?}");
+    let answer = json!({"jsonrpc": "2.0", "id": said[1]["id"], "result": {}});
+    to.write_all(format!("{answer}\n").as_bytes())
+        .await
+        .unwrap();
+    assert_eq!(lines.next_line().await.unwrap(), None);
+    told.await.unwrap();
+}
+
+/// REQ-DAEMON-026: a host whose stop was answered closes though the daemon goes before it has told
+/// it so, and only that one.
+#[tokio::test]
+async fn req_daemon_026_a_daemon_that_goes_leaves_no_host_it_was_to_stop() {
+    goes_after(|host| host.closes()).await;
+}
+
+/// REQ-DAEMON-026: so does one stopped without that, as Ai-chan's is that is forgotten, or did
+/// not start.
+#[tokio::test]
+async fn req_daemon_026_a_daemon_that_goes_leaves_no_host_it_stopped() {
+    goes_after(Hosted::stop).await;
 }
 
 /// Whether a child has ended, having had the time to.

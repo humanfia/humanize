@@ -71,7 +71,49 @@ fn told<T: Into<Value>>(said: Result<T, Failure>) -> Value {
     }
 }
 
-/// REQ-DAEMON-005, REQ-DAEMON-010: an epic is checked, and refused, as it was.
+/// What is said instead where the table refuses to give a role of the flow's own environment
+/// another, which REQ-DAEMON-013 has a start take; None where nothing is meant to differ.
+fn meant(given: &Value, was: &Value, work: &str) -> Option<Value> {
+    let why = was["refused"]["why"].as_str()?;
+    let refused = |why: String| Some(json!({"refused": {"why": why, "code": 0, "data": {}}}));
+    // It is among those that may be given.
+    let without = "put has no environment role 'zed'; available roles are ";
+    if let Some(others) = why.strip_prefix(without) {
+        return refused(format!("{without}'here', {others}"));
+    }
+    if why != "put: 'here' is the workspace the run started in and cannot be set with -e" {
+        return None;
+    }
+    // Held to what holds for any role: a directory of this machine has to be there.
+    if given["envs"]["here"] == json!(format!("local{work}/ghost")) {
+        return refused(format!(
+            "there is no directory {work}/ghost on this machine"
+        ));
+    }
+    assert_eq!(given["envs"]["here"], "ssh@[h.example]/~");
+    Some(json!({
+        "agents": {"a": "codex/n:low"},
+        "envs": {
+            "far": "ssh@gpu-box/srv/work", "here": "ssh@[h.example]/~",
+            "spool": "docker@gpubox/opt/x", "pool": "ssh@[h.example]/~",
+            "box": "docker@gpubox/opt/x",
+        },
+        "budget": {"duration": "PT5S", "cost": null, "output_tokens": null, "graceful": true},
+        "backup": ["b2", "b1"],
+        "flow_env": null,
+        "holders": {"a": [
+            ["codex/n:low (via a=slow)", "placement", ""],
+            ["claude/opus:high (via a=slow)", "native", ""],
+            ["codex/refuses (via a=slow)", "refused", "it refuses this"],
+        ]},
+        "reach": [[work, "/"], true, false],
+        "check_unheld": {"ok": null}, "unheld": {"ok": null},
+        "check": {"ok": ""}, "start": {"ok": ""}, "admit": {"ok": null},
+    }))
+}
+
+/// REQ-DAEMON-005, REQ-DAEMON-010, REQ-DAEMON-013: an epic is checked, and refused, as it was, but
+/// for what is `meant` to differ.
 #[tokio::test]
 async fn an_epic_is_admitted_or_refused_as_it_was() {
     let root = tempfile::tempdir().unwrap();
@@ -98,7 +140,7 @@ async fn an_epic_is_admitted_or_refused_as_it_was() {
         book: book(),
         ..Bench::default()
     });
-    let mut wrong = Vec::new();
+    let (mut wrong, mut differ) = (Vec::new(), 0);
     let cases = golden["cases"].as_array().unwrap();
     for case in cases {
         let (given, strict, expected) = (&case[0], &case[1], &case[3]);
@@ -143,7 +185,9 @@ async fn an_epic_is_admitted_or_refused_as_it_was() {
                 })
             }
         };
-        let mut expected = expected.clone();
+        let instead = meant(given, expected, &text(&work));
+        differ += usize::from(instead.is_some());
+        let mut expected = instead.unwrap_or_else(|| expected.clone());
         if let Some(holders) = expected.get_mut("holders").and_then(Value::as_object_mut) {
             for one in holders
                 .values_mut()
@@ -178,6 +222,7 @@ async fn an_epic_is_admitted_or_refused_as_it_was() {
         cases.len(),
         shown.join("\n")
     );
+    assert_eq!(differ, 4, "how many of the table are meant to differ");
 }
 
 /// A book which counts how often it is asked where turns may be taken: each time may wait a
