@@ -135,7 +135,11 @@ def flows(on: Side) -> None:
 
 
 def seen(on: Side, name: str, slot: str = "") -> None:
-    """Has another attach and go, once it is told of everything as it now stands."""
+    """Has another attach and go, once it is told of everything as it now stands.
+
+    A host looks at what it holds twice a second, and says what is spent once a second at most.
+    """
+    time.sleep(1.2)
     other = on.session(name, apart=True)
     sub = attached(other, str(on.project), slot, figures=True)
     other.until(lambda one: one["type"] == "figures")
@@ -183,7 +187,10 @@ def attached_to(on: Side) -> None:
     queued = client.until(
         lambda one: one["type"] == "waiting" and len(one["queued"]) > 1
     )["queued"]
-    client.call("epic.unsay", sub=sub, id=queued[-1]["id"])
+    # What is said to whoever is next goes into this turn or the next, as its agent is quick.
+    for one in queued:
+        if one["text"] != "for another":
+            client.call("epic.unsay", sub=sub, id=one["id"])
     (on.project / "go").touch()
     client.call("epic.answer", sub=sub, question=question, value={"verdict": "merge"})
     client.until(ended)
@@ -232,6 +239,7 @@ def as_it_stops(on: Side) -> None:
     holds(client)
     waits(on, (on.project / "going").exists)
     client.call("epic.say", sub=sub, text="to nobody yet")
+    time.sleep(1.2)
     client.call("epic.stop", sub=sub)
     client.until(lambda one: one["type"] == "run" and one["state"] != "running")
     seen(on, "midway")
@@ -310,7 +318,27 @@ def is_asked(one: dict[str, Any]) -> bool:
     return one["type"] == "asked" and one["mode"] != "listen"
 
 
-@case(drives=True, differs=SUBS)
+#: Why what an agent asks as it works is said to be of its conversation.
+WHOSE = (
+    'docs/reference/events.md: `session` is `key`, or "" for an event not about one session, '
+    "which what it asks in one is"
+)
+
+
+@case(
+    drives=True,
+    differs=SUBS
+    | {
+        r"/told/\d+/records/\d+/session": (
+            WHOSE,
+            lambda mine: "<agent 1>/1" if mine == "" else None,
+        ),
+        r"/told/\d+/records/\d+/ident": (
+            WHOSE,
+            lambda mine: "<uuid 1>" if mine == "" else None,
+        ),
+    },
+)
 def asked_by_its_agent(on: Side) -> None:
     """A question the agent of a chat asks as it works, with answers to choose from.
 

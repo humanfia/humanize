@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 import signal
+import time
 from typing import TYPE_CHECKING, Any
 
 from . import case
@@ -128,7 +130,7 @@ def environments_of_a_chat(on: Side) -> None:
     looked(client, at)
 
 
-@case()
+@case(drives=True)
 def of_another_machine(on: Side) -> None:
     """An epic with an environment over ssh, what is done there from outside, and one it cannot."""
     where, client, sub = visiting(on)
@@ -148,9 +150,50 @@ def of_another_machine(on: Side) -> None:
         rests(client, sub)
 
 
-@case()
+#: What the drive of a CLI on another machine writes of a home it could not make there.
+UNMADE = r"hmz: \[Errno 13\] could not build CLAUDE_CONFIG_DIR on the target, [^\n\"]*"
+
+
+def driven(mine: Any) -> object:
+    """The records of an agent on another machine as they are told of one here.
+
+    Where its harness ran is not said as it is opened, being known only of a turn
+    (harnessdriver/openrpc.json). What a CLI writes on stderr is in `host.log`
+    (docs/reference/files.md), and is not told as what the host printed.
+    """
+    kept = []
+    for one in mine:
+        if one["type"] == "printed" and re.fullmatch(UNMADE, one["text"]):
+            continue
+        said = {**one, "seq": len(kept)} if "seq" in one else dict(one)
+        if one["type"] == "opened":
+            said["harness"] = ""
+        kept.append(said)
+    return kept
+
+
+@case(
+    drives=True,
+    differs={
+        r"/told/\d+/records": (
+            (
+                "harnessdriver/openrpc.json and docs/reference/files.md: where a harness runs is "
+                "known of a turn, and what a CLI writes on stderr is in `host.log`"
+            ),
+            driven,
+        ),
+        r"/files/data/hmz/epics/.*/host\.log": (
+            "docs/reference/files.md: what the CLIs it started wrote to standard error",
+            r'\{"mode": "0o600", "text": "' + UNMADE + r'\\n"\}',
+        ),
+    },
+)
 def agent_on_another_machine(on: Side) -> None:
-    """An agent whose turn is on another machine: where it is said to be, and what it did."""
+    """An agent whose turn is on another machine: where it is said to be, and why it fails.
+
+    The other machine is this one, where neither side makes the CLI a home held to its fence: what
+    one that has its home there does is held by the tests of `hmz-coganchor`.
+    """
     on.fences()
     on.program("claude", standin())
     where, client, sub = visiting(on)
@@ -215,7 +258,8 @@ def runner_killed(on: Side) -> None:
         agents={"worker": AGENT}, budget={"duration": 60},
     )  # fmt: skip
     goes(on, client, started["run"])
-    waits(on, lambda: client.call("epic.status", sub=sub)["usage"])
+    # What it has spent is said once a second at most.
+    time.sleep(1.2)
     held = client.call("hosts.list")["held"]
     os.kill(next(one["pid"] for one in held if one["slot"] == slot), signal.SIGKILL)
     client.until(lambda one: one["type"] == "gone")
