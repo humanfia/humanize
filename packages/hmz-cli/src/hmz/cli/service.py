@@ -14,7 +14,7 @@ from hmz.cli._internal.reach import daemon as daemon_bin
 
 from .ctl import missing_daemon
 from .parsing import Parser
-from .tree import DONE, REFUSED, UNREAD
+from .tree import DONE, REFUSED
 
 __all__ = ["LABEL", "service"]
 
@@ -159,7 +159,7 @@ def _manage(*, install: bool, as_json: bool) -> int:
     else:
         msg = "hmz service runs on macOS and Linux alone"
         if as_json:
-            print(json.dumps({"error": {"code": 501, "message": msg}}))
+            print(json.dumps({"error": {"code": 0, "message": msg}}))
         else:
             print(f"hmz service: {msg}", file=sys.stderr)
         return REFUSED
@@ -167,7 +167,7 @@ def _manage(*, install: bool, as_json: bool) -> int:
     if not install and not at.exists():
         msg = f"no service is installed at {at}"
         if as_json:
-            print(json.dumps({"error": {"code": 404, "message": msg}}))
+            print(json.dumps({"error": {"code": 0, "message": msg}}))
         else:
             print(f"hmz service: {msg}", file=sys.stderr)
         return REFUSED
@@ -216,50 +216,99 @@ def _manage(*, install: bool, as_json: bool) -> int:
     return DONE
 
 
+def _asks(*argv: str) -> str:
+    """What the service manager says of what it is asked.
+
+    Raises:
+      OSError: If it cannot be run, or fails: with what it says of why.
+    """
+    ran = subprocess.run(argv, capture_output=True, text=True, check=False)
+    if ran.returncode:
+        raise OSError(
+            (ran.stderr or ran.stdout).strip() or f"{argv[0]} exited {ran.returncode}"
+        )
+    return ran.stdout
+
+
+def _launchd() -> tuple[bool, int | None]:
+    """Whether launchd starts the service at login, and its pid where it runs.
+
+    Raises:
+      OSError: If launchd does not say.
+    """
+    said = _asks("launchctl", "print-disabled", f"gui/{os.getuid()}")
+    disabled = re.search(rf'"{re.escape(LABEL)}" => (?:true|disabled)\b', said)
+    # It fails where it has not loaded the service, which then does not run.
+    listed = subprocess.run(
+        ["launchctl", "list", LABEL], capture_output=True, text=True, check=False
+    )
+    held = re.search(r'"PID" = ([0-9]+);', listed.stdout)
+    pid = int(held[1]) if held and listed.returncode == 0 else None
+    return disabled is None, pid
+
+
+def _systemd() -> tuple[bool, bool, int | None]:
+    """Whether systemd starts the service at login, whether it is active, and its pid.
+
+    Raises:
+      OSError: If systemd does not say.
+    """
+    from hmz.cli._internal.where import UNIT
+
+    asked = "--property=UnitFileState,ActiveState,MainPID"
+    lines = _asks("systemctl", "--user", "show", asked, UNIT).splitlines()
+    said = {name: value for name, _, value in (one.partition("=") for one in lines)}
+    return (
+        said.get("UnitFileState", "").startswith("enabled"),
+        said.get("ActiveState") == "active",
+        int(said.get("MainPID") or 0) or None,
+    )
+
+
 def _status(*, as_json: bool) -> int:
     found = _service_path()
     if found is None:
         msg = "hmz service runs on macOS and Linux alone"
         if as_json:
-            print(json.dumps({"error": {"code": 501, "message": msg}}))
+            print(json.dumps({"error": {"code": 0, "message": msg}}))
         else:
             print(f"hmz service: {msg}", file=sys.stderr)
         return REFUSED
 
     at, manager = found
     installed = at.exists()
-    active = False
+    enabled, active, pid = False, False, None
     if installed:
-        if manager == "launchd":
-            ran = subprocess.run(
-                ["launchctl", "list", LABEL],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            active = ran.returncode == 0
-        else:
-            from hmz.cli._internal.where import UNIT
-
-            ran = subprocess.run(
-                ["systemctl", "--user", "is-active", UNIT],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            active = ran.returncode == 0
+        try:
+            if manager == "launchd":
+                enabled, pid = _launchd()
+                active = pid is not None
+            else:
+                enabled, active, pid = _systemd()
+        except (OSError, ValueError) as why:
+            if as_json:
+                print(json.dumps({"error": {"code": 0, "message": str(why)}}))
+            else:
+                print(f"hmz service: {why}", file=sys.stderr)
+            return REFUSED
 
     payload = {
         "manager": manager,
         "installed": installed,
+        "enabled": enabled,
         "active": active,
+        "pid": pid,
         "path": str(at),
     }
     if as_json:
         print(json.dumps(payload, ensure_ascii=False))
     elif installed:
-        state = "active" if active else "inactive"
-        print(f"{manager} service {state} ({at})")
+        state = [
+            "active" if active else "inactive",
+            "enabled" if enabled else "disabled",
+            *([f"pid {pid}"] if pid is not None else []),
+        ]
+        print(f"{manager} service {', '.join(state)} ({at})")
     else:
         print(f"{manager} service not installed ({at})")
     return DONE
@@ -272,7 +321,7 @@ def service(argv: list[str]) -> int:
         allow_abbrev=False,
         description="Install, uninstall, or inspect the OS login service running `hmz serve`.",
     )
-    sub = parser.add_subparsers(dest="doing", metavar="COMMAND", required=True)
+    sub = parser.add_subparsers(dest="doing", metavar="COMMAND")
     for name, desc in (
         ("install", "install and start the login service running `hmz serve`"),
         ("uninstall", "stop and remove the login service"),
@@ -293,4 +342,6 @@ def service(argv: list[str]) -> int:
         return _manage(install=False, as_json=args.json)
     if args.doing == "status":
         return _status(as_json=args.json)
-    return UNREAD
+    # A group named with nothing under it is asking what there is.
+    parser.print_help()
+    return DONE
