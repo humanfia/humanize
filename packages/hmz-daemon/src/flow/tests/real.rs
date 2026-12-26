@@ -11,6 +11,7 @@ use super::bench::Bench;
 use super::ending::until;
 use crate::epic::{Making, events, journal};
 use crate::flow::Declaring;
+use crate::run::ending::ending;
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::flow::Declares;
@@ -137,10 +138,24 @@ async def blocks(task, *, agents: AgentCollection, envs: EnvCollection, params: 
 @flow
 async def raises(task, *, agents: AgentCollection, envs: EnvCollection, params: FlowParams, ctx):
     raise ValueError("mine")
+
+def failed():
+    error = EnvCommandFailed("it did not work")
+    error.returncode = 7
+    return error
+
+@flow
+async def refuses(task, *, agents: AgentCollection, envs: EnvCollection, params: FlowParams, ctx):
+    from hmz.sdk import Refused
+    class Stop(Refused, CostExceeded): ...
+    if task == "stops": raise Stop("declined")
+    if task == "alone": raise Refused("declined")
+    causes = {"over": CostExceeded("over"), "busy": HarnessThrottled("busy"), "command": failed()}
+    raise Refused("declined") from causes[task]
 "#;
 
-const ENTRIES: [&str; 7] = [
-    "main", "waits", "outer", "catches", "hard", "blocks", "raises",
+const ENTRIES: [&str; 8] = [
+    "main", "waits", "outer", "catches", "hard", "blocks", "raises", "refuses",
 ];
 
 /// One case, given no longer than a minute: one that hangs fails, and holds up nobody.
@@ -195,7 +210,7 @@ async fn bench(entry: &str, takes: Vec<Takes>) -> Bench {
     let params = declaring.params(&bench.launch.flow, given.clone()).await;
     assert_eq!(params.unwrap(), given);
     bench.launch.params = given;
-    if entry != "blocks" && entry != "raises" {
+    if !["blocks", "raises", "refuses"].contains(&entry) {
         bench.launch.agents = vec![("coder".into(), vec!["fake/model".into()])];
     }
     bench
@@ -356,6 +371,35 @@ async fn a_flow_that_raises_is_stopped_or_blocks_ends_as_it_did() {
             assert_eq!(ran.unwrap(), Outcome::Stopped, "{entry}");
             assert_eq!(ended, [json!("stopped"), json!(null)]);
             assert_eq!(printed(&bench), [prints]);
+        })
+        .await;
+    }
+}
+
+/// REQ-FLOW-034: an epic whose flow refuses it ends as refused, whatever else its class is, and
+/// names what of the flow API it was refused for.
+#[tokio::test(flavor = "multi_thread")]
+async fn req_flow_034_a_flow_that_refuses_ends_its_epic_as_refused() {
+    for (task, error, fields) in [
+        ("stops", "", json!({})),
+        ("alone", "", json!({})),
+        ("over", "", json!({})),
+        ("busy", "HarnessThrottled", json!({})),
+        ("command", "EnvCommandFailed", json!({"returncode": 7})),
+    ] {
+        limited(async {
+            let mut bench = bench("refuses", Vec::new()).await;
+            bench.launch.task = task.into();
+            let running = bench.loads().await.unwrap();
+            let ran = running.clone().run(bench.told.clone()).await;
+            let end = ending(ran);
+            assert_eq!(
+                (end.how, end.error.as_str(), end.why.as_str()),
+                ("refused", error, "declined"),
+                "{task}"
+            );
+            assert_eq!(json!(end.fields), fields, "{task}");
+            assert_eq!(ended(&running.at().unwrap())[0], "failed", "{task}");
         })
         .await;
     }
