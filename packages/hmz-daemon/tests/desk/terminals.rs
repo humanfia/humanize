@@ -77,6 +77,25 @@ async fn req_daemon_033_a_terminal_is_shown_to_each_who_looks_at_it() {
     assert_eq!(no, "There is no terminal t9.");
 }
 
+/// Of two sizes asked for at once a terminal has the one it is said to have.
+#[tokio::test(start_paused = true)]
+async fn a_terminal_has_the_size_it_is_listed_with() {
+    let root = tempfile::tempdir().unwrap();
+    let (doing, alice) = going(Machine::typed(root.path())).await;
+    let opened = alice
+        .asks("env.term.open", json!({"cols": 80, "rows": 24}))
+        .await;
+    let bob = alice.beside("bob");
+    let sized = |rows: u16| json!({"term": opened["term"], "cols": 90, "rows": rows});
+    tokio::join!(
+        alice.does("env.term.resize", sized(60)),
+        bob.does("env.term.resize", sized(10)),
+    );
+    let listed = alice.asks("env.term.list", json!({})).await;
+    let (_, rows) = *doing.machine(0).pty_at(0).size.lock().unwrap();
+    assert_eq!(listed["terms"][0]["rows"], rows);
+}
+
 /// REQ-DAEMON-033: one that ends by itself says its status, and is listed while it is looked at.
 #[tokio::test(start_paused = true)]
 async fn req_daemon_033_a_terminal_that_ended_says_how() {

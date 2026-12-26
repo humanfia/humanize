@@ -52,6 +52,8 @@ struct Term {
     room: Notify,
     /// Held as its output is taken and sent, so that every frontend is sent it in order.
     sending: Mutex<()>,
+    /// Held as it is resized, so that it has the size it is said to have.
+    sizing: tokio::sync::Mutex<()>,
     live: Mutex<Live>,
 }
 
@@ -176,18 +178,21 @@ impl Term {
     }
 
     async fn resizes(&self, cols: u16, rows: u16) -> Result<(), Failure> {
-        {
-            let mut live = lock(&self.live);
-            (live.cols, live.rows) = (cols, rows);
-            if live.status.is_some() {
-                return Ok(());
-            }
-        }
         let resized = async {
+            let _turn = self.sizing.lock().await;
+            {
+                let mut live = lock(&self.live);
+                (live.cols, live.rows) = (cols, rows);
+            }
             self.pty.resize(cols, rows).await;
             Ok(())
         };
-        self.env.on(resized, PATIENCE).await
+        if self.is_alive() {
+            return self.env.on(resized, PATIENCE).await;
+        }
+        let mut live = lock(&self.live);
+        (live.cols, live.rows) = (cols, rows);
+        Ok(())
     }
 
     fn lets_go(&self, client: &str) {
@@ -244,6 +249,7 @@ impl Desk {
             pty,
             room: Notify::new(),
             sending: Mutex::default(),
+            sizing: tokio::sync::Mutex::default(),
             live: Mutex::new(live),
         });
         lock(&self.terms.held).push(term.clone());
