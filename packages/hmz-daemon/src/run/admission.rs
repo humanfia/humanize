@@ -422,7 +422,11 @@ impl Admission {
         }
         Launch {
             workspace: self.workspace.clone(),
-            flow: self.found.clone(),
+            // As it was given: what it is found as may be another way to say it.
+            flow: Found {
+                named: self.named.clone(),
+                ..self.found.clone()
+            },
             spec: self.spec.clone(),
             task: task.to_owned(),
             attempt: attempt.to_owned(),
