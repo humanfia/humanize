@@ -133,3 +133,40 @@ pub fn role(places: &Places, slot: &str, said: &Entry, scratch: &str) -> Result<
         workdir,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// REQ-DAEMON-032: a reach is read as it was made: read-only and of the daemon where it says
+    /// so, and refused where it says what no reach has, as a network of its own, or not all it
+    /// needs.
+    #[test]
+    fn a_reach_that_says_more_than_one_has_is_refused() {
+        let read = |more: Value| {
+            let mut said = json!({"id": 1, "scope": "daemon", "preset": "read-only"});
+            let more = more.as_object().unwrap().clone();
+            said.as_object_mut().unwrap().extend(more);
+            read(said.as_object().unwrap())
+        };
+        assert_eq!(read(json!({})).unwrap().preset, "read-only");
+        for (more, why) in [
+            (json!({"network": false}), "Ai-chan's reach has no network."),
+            (json!({"tools": []}), "Ai-chan's reach has no tools."),
+            (
+                json!({"preset": "workspace-write"}),
+                "Ai-chan's reach names its scope and its preset.",
+            ),
+            (
+                json!({"scope": "workspace"}),
+                "A workspace scope names its workspace.",
+            ),
+            (
+                json!({"scope": "epic", "workspace": "/w"}),
+                "An epic scope names its epic.",
+            ),
+        ] {
+            assert_eq!(read(more).unwrap_err(), why);
+        }
+    }
+}

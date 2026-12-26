@@ -1,6 +1,8 @@
 //! A home whose harness keeps its conversations, and chats followed over the daemon's socket.
 #![allow(dead_code)]
 
+pub mod aichan;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
