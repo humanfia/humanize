@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import errno
-import io
 import os
+import subprocess
 import sys
 import types
 from importlib.metadata import version
@@ -20,6 +19,7 @@ from hmz.cli import COMMANDS, main, many, opens, output, summaries
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 
 @pytest.mark.parametrize(
@@ -338,24 +338,36 @@ def test_web_where_the_page_is_not_installed_says_what_to_install(
 
 
 def test_an_address_nobody_reads_is_no_controller_that_cannot_be_reached(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
 ) -> None:
     """hmz-web(1): 3 only where the controller "could not be reached or started"."""
-
-    def serve(*, shown: Callable[[str], None], **_: object) -> None:
-        shown("http://127.0.0.1:7777/")
-
-    page = mock.Mock(serve=serve)
-    monkeypatch.setattr("hmz.cli.web._page", lambda: page)
-    unread = io.StringIO()
-    broken = BrokenPipeError(errno.EPIPE, "Broken pipe")
-    monkeypatch.setattr(unread, "write", mock.Mock(side_effect=broken))
-    monkeypatch.setattr(sys, "stdout", unread)
-
-    assert main(["web", "--no-open"]) == 1
-    said = capsys.readouterr().err
-    assert said == (
-        "hmz web: the web interface cannot be served: [Errno 32] Broken pipe\n"
+    # Its own process: what is still unwritten as Python ends is written again.
+    serves = (
+        "import sys, types; from hmz.cli import main, web\n"
+        "def serve(*, shown, **_): shown('http://127.0.0.1:7777/')\n"
+        "web._page = lambda: types.SimpleNamespace(serve=serve)\n"
+        "sys.exit(main(['web', '--no-open']))"
+    )
+    read, write = os.pipe()
+    os.close(read)
+    try:
+        ran = subprocess.run(
+            [sys.executable, "-c", serves],
+            env={
+                "HOME": str(tmp_path),
+                "PATH": "/usr/bin:/bin",
+                "PYTHONPATH": os.pathsep.join(sys.path),
+            },
+            stdout=write,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+    finally:
+        os.close(write)
+    assert (ran.returncode, ran.stderr) == (
+        1,
+        "hmz web: the web interface cannot be served: [Errno 32] Broken pipe\n",
     )
 
 

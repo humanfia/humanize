@@ -28,7 +28,8 @@ impl Ref {
         if said.is_empty() {
             return Err(format!("{} is not a flow ref", shown(written)));
         }
-        if said.contains('#') || said.starts_with("git+") {
+        // In a path a `#` is a letter like any other.
+        if said.starts_with("git+") || said.contains('#') && !is_path(said) {
             return repository(said);
         }
         if let Some(key) = said.strip_prefix(':') {

@@ -82,8 +82,8 @@ impl Epics {
         }
         let readied = self.readied.takes(&spec.said).await;
         let admission = match readied {
-            // Refused or not, by a flow and settings that are as they were.
-            Some((Some(was), admitted)) if was.stands(&self.grounds).await => admitted?,
+            // By a flow and settings that are as they were. What refused one may be over by now.
+            Some((Some(was), Ok(admitted))) if was.stands(&self.grounds).await => admitted,
             _ => self.admits(&spec).await?,
         };
         let launch = admission.launch(&task, &attempt, spec.ai);

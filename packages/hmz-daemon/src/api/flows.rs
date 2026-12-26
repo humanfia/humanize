@@ -14,6 +14,7 @@ use crate::flow_names::serving::{Serving, Whose};
 use crate::flow_names::starts::Starts;
 use crate::rpc::{RpcError, RpcResult};
 use crate::run::parts::checking;
+use crate::run::waking::beside;
 use crate::seam::flow::Flows;
 use crate::seam::reach::SystemClock;
 
@@ -103,7 +104,9 @@ async fn check(ask: Ask) -> RpcResult {
     let starts = Starts {
         grounds: checking(&ask.app, &workspace),
     };
-    flows.checked(&workspace, &said(&ask), &starts).await
+    let said = said(&ask);
+    let checked = flows.checked(&workspace, &said, &starts);
+    beside(checked, starts.grounds.wakes(&said, true)).await
 }
 
 async fn fork(ask: Ask) -> RpcResult {

@@ -1,10 +1,9 @@
-//! What a flow declared as an epic of it was checked, told again to the start that follows. The
-//! epic itself is held to what its flow declares as it starts.
+//! What flows declared as epics of them were checked, told again for as long as none of their files
+//! changes. An epic itself is held to what its flow declares as it starts.
 
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
 
 use hmz_wire::flow::FlowSpec;
 use serde_json::{Map, Value};
@@ -14,9 +13,7 @@ use super::declares::Declaring;
 use crate::seam::flow::Found;
 use crate::session::lock;
 
-/// For how long it is told: a flow may load what is in none of the directories looked at.
-const TOLD: Duration = Duration::from_secs(60);
-/// How many of them are kept, the latest.
+/// How many of them are kept, those told the latest.
 const KEPT: usize = 8;
 /// The most files and directories of a flow that are looked at.
 const LOOKED_AT: usize = 4096;
@@ -111,13 +108,18 @@ struct One {
     flow: Found,
     given: Map<String, Value>,
     trees: Vec<Tree>,
-    at: Instant,
     said: (FlowSpec, Map<String, Value>),
 }
 
-/// What the flows checked last declared, each told once.
+impl One {
+    fn is_of(&self, workspace: &Path, flow: &Found, given: &Map<String, Value>) -> bool {
+        self.workspace == workspace && self.flow == *flow && self.given == *given
+    }
+}
+
+/// What the flows checked last declared, the latest told last.
 #[derive(Default)]
-pub struct Checked(Mutex<Vec<One>>);
+pub struct Checked(Mutex<Vec<Arc<One>>>);
 
 impl Checked {
     pub fn keeps(
@@ -131,28 +133,24 @@ impl Checked {
         let Some(trees) = lock(&loads.0).take() else {
             return;
         };
-        // Whatever was said of the same before is not to be told after this.
-        let _ = self.takes(by, flow, &given);
-        let mut all = lock(&self.0);
-        if all.len() == KEPT {
-            all.remove(0);
-        }
-        all.push(One {
+        let one = One {
             workspace: by.workspace.clone(),
             flow: flow.clone(),
             given,
             trees,
-            at: by.clock.now(),
             said,
-        });
+        };
+        self.puts(Arc::new(one));
     }
 
-    fn takes(&self, by: &Declaring, flow: &Found, given: &Map<String, Value>) -> Option<One> {
+    /// Keeps one as the latest, in place of what was said of the same before.
+    fn puts(&self, one: Arc<One>) {
         let mut all = lock(&self.0);
-        let is_it =
-            |one: &One| one.workspace == by.workspace && one.flow == *flow && one.given == *given;
-        let at = all.iter().position(is_it)?;
-        Some(all.remove(at))
+        all.retain(|other| !other.is_of(&one.workspace, &one.flow, &one.given));
+        if all.len() == KEPT {
+            all.remove(0);
+        }
+        all.push(one);
     }
 
     /// What was declared as this was checked last, where every file is as it was.
@@ -162,15 +160,20 @@ impl Checked {
         flow: &Found,
         given: &Map<String, Value>,
     ) -> Option<(FlowSpec, Map<String, Value>)> {
-        let one = self.takes(by, flow, given)?;
-        if by.clock.now().saturating_duration_since(one.at) >= TOLD {
-            return None;
-        }
+        let is_it = |one: &&Arc<One>| one.is_of(&by.workspace, flow, given);
+        let one = lock(&self.0).iter().find(is_it).cloned()?;
         for tree in &one.trees {
             if !tree.is_as_it_was().await {
+                lock(&self.0).retain(|other| !Arc::ptr_eq(other, &one));
                 return None;
             }
         }
-        Some(one.said)
+        // Unless it was checked again meanwhile.
+        let mut all = lock(&self.0);
+        if let Some(at) = all.iter().position(|other| Arc::ptr_eq(other, &one)) {
+            let latest = all.remove(at);
+            all.push(latest);
+        }
+        Some(one.said.clone())
     }
 }
