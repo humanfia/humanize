@@ -1,0 +1,855 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "writer": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "envs": {
+     "beside": "local/~/beside"
+    },
+    "flow": "<root>/flows/worked:worked",
+    "params": {
+     "does": "derives"
+    },
+    "sub": "s1",
+    "task": "it"
+   },
+   "result": {
+    "attempt": "<attempt 1>",
+    "run": 1,
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "",
+     "epic": "<stamp 1>",
+     "error": "",
+     "fields": {},
+     "flow": "<root>/flows/worked:worked",
+     "how": "done",
+     "kind": "flow",
+     "run": 1,
+     "task": "it",
+     "why": ""
+    },
+    "epic": "<stamp 1>",
+    "epic_kind": "flow",
+    "flow": "<root>/flows/worked:worked",
+    "flows": [],
+    "pending": [],
+    "run": 1,
+    "slot": "",
+    "starting": [],
+    "state": "idle",
+    "task": "it",
+    "usage": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "there is no directory <root>/home/gone on this machine"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "writer": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "envs": {
+     "beside": "local<root>/home/gone"
+    },
+    "flow": "<root>/flows/worked:worked",
+    "params": {
+     "does": "derives"
+    },
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "counts": {
+     "done": 1
+    },
+    "flows": [
+     "<root>/flows/worked:worked"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [
+     {
+      "agents": [
+       {
+        "name": "<agent 1>",
+        "role": "writer",
+        "runs": "claude/claude-haiku-4-5:auto"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "<root>/flows/worked:worked",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": false,
+      "sessions": 0,
+      "slot": "",
+      "spent": {
+       "cost": 0.0,
+       "money": "$0.00",
+       "output_tokens": 0,
+       "seconds": "<float>",
+       "tokens": "0",
+       "worked": "<lasting>"
+      },
+      "task": "it",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 1,
+    "unreadable": []
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"<root>/flows/worked:worked\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"worked:worked\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"writer\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [\"beside=local/~/beside\"], \"params\": {\"does\": \"derives\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"129:<hex 8>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 2>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "agents": {
+      "writer": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 1>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": null,
+      "duration": "PT2M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "client": "c1",
+     "envs": {
+      "beside": "local/~/beside"
+     },
+     "flow": "<root>/flows/worked:worked",
+     "kind": "flow",
+     "names": {
+      "writer": "<agent 1>"
+     },
+     "outworlders": [],
+     "params": {
+      "does": "derives"
+     },
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "worked:worked",
+     "resume": "",
+     "roles": [
+      "writer",
+      "reader",
+      "offline",
+      "ruled"
+     ],
+     "run": 1,
+     "seq": 1,
+     "task": "it",
+     "type": "started"
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "done",
+     "mono": "<float>",
+     "result": [
+      [
+       "exec",
+       [
+        3,
+        "<root>/project\n",
+        "err\n"
+       ]
+      ],
+      [
+       "checked",
+       [
+        "EnvCommandFailed",
+        "'sh -c echo out; exit 3' exited with status 3"
+       ]
+      ],
+      [
+       "script",
+       [
+        0,
+        "bash\nbash\n",
+        ""
+       ]
+      ],
+      [
+       "late",
+       [
+        "EnvCommandTimeout",
+        "the script 'echo began; sleep 30' ran past its timeout of 0.3s in <root>/project, and was killed"
+       ]
+      ],
+      [
+       "nothing",
+       [
+        "EnvFileNotFound",
+        "could not run 'no-such-program' in <root>/project: No such file or directory"
+       ]
+      ],
+      [
+       "stdin",
+       [
+        0,
+        "",
+        ""
+       ]
+      ],
+      [
+       "signal",
+       [
+        137,
+        "",
+        ""
+       ]
+      ],
+      [
+       "set",
+       [
+        0,
+        "so none\n",
+        ""
+       ]
+      ],
+      [
+       "got",
+       "so"
+      ],
+      [
+       "wrote",
+       null
+      ],
+      [
+       "read",
+       "one\n"
+      ],
+      [
+       "missing",
+       [
+        "EnvFileNotFound",
+        "could not read <root>/project/nowhere: No such file or directory"
+       ]
+      ],
+      [
+       "directory",
+       [
+        "EnvError",
+        "could not read <root>/project/made: Is a directory"
+       ]
+      ],
+      [
+       "out",
+       [
+        "EnvPermissionDenied",
+        "could not read ../home: it leads out of <root>/project"
+       ]
+      ],
+      [
+       "link",
+       [
+        0,
+        "",
+        ""
+       ]
+      ],
+      [
+       "led",
+       [
+        "EnvPermissionDenied",
+        "could not read <root>/project/led/hostname: it leads out of <root>/project"
+       ]
+      ],
+      [
+       "led to write",
+       [
+        "EnvPermissionDenied",
+        "could not write <root>/project/led/x: it leads out of <root>/project"
+       ]
+      ],
+      [
+       "kept",
+       "refs/hmz/snapshots/first"
+      ],
+      [
+       "rewrote",
+       null
+      ],
+      [
+       "removed",
+       [
+        0,
+        "",
+        ""
+       ]
+      ],
+      [
+       "rewound",
+       null
+      ],
+      [
+       "is as it was",
+       [
+        0,
+        "one\none\n?? led\n?? made/\n",
+        ""
+       ]
+      ],
+      [
+       "snapshots",
+       [
+        "refs/hmz/snapshots/first"
+       ]
+      ],
+      [
+       "no ref",
+       [
+        "RewindError",
+        "could not rewind <root>/project: git knows no commit nope"
+       ]
+      ],
+      [
+       "bad name",
+       [
+        "RewindError",
+        "could not snapshot <root>/project: a..b is not a name git keeps a ref under"
+       ]
+      ],
+      [
+       "worktree",
+       "<root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>",
+       true
+      ],
+      [
+       "in it",
+       [
+        0,
+        "<root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>\nHEAD\none\na.txt\nso\n",
+        ""
+       ]
+      ],
+      [
+       "its own",
+       null
+      ],
+      [
+       "not here",
+       "one\n"
+      ],
+      [
+       "kept there",
+       "refs/hmz/snapshots/second"
+      ],
+      [
+       "shared",
+       [
+        "refs/hmz/snapshots/first",
+        "refs/hmz/snapshots/second"
+       ]
+      ],
+      [
+       "rewound there",
+       null
+      ],
+      [
+       "after",
+       [
+        0,
+        "one\n",
+        ""
+       ]
+      ],
+      [
+       "named",
+       "<root>/named"
+      ],
+      [
+       "taken",
+       [
+        "WorktreeError",
+        "git worktree add <root>/named: fatal: '<root>/named' already exists"
+       ]
+      ],
+      [
+       "unknown",
+       [
+        "WorktreeError",
+        "git worktree add <root>/state/hmz/envs/project-<hex 3>/worktrees/nope-<hex 5>: fatal: invalid reference: nope"
+       ]
+      ],
+      [
+       "listed",
+       [
+        0,
+        "worktree <root>/project\nbranch refs/heads/main\n\nworktree <root>/named\ndetached\n\nworktree <root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>\ndetached\n\n",
+        ""
+       ]
+      ],
+      [
+       "under",
+       [
+        0,
+        "<root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>/x/y\n",
+        ""
+       ]
+      ],
+      [
+       "up",
+       "one\n"
+      ],
+      [
+       "further up",
+       [
+        "EnvPermissionDenied",
+        "could not read ../../../a.txt: it leads out of <root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>"
+       ]
+      ],
+      [
+       "no subdir",
+       "ValueError",
+       "'../z' is not a directory under <root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>"
+      ],
+      [
+       "copy",
+       "<root>/state/hmz/envs/project-<hex 3>/clones/copy-<hex 6>"
+      ],
+      [
+       "copied",
+       [
+        0,
+        "<root>/state/hmz/envs/project-<hex 3>/clones/copy-<hex 6>\n.git\n.gitignore\na.txt\nled\nmade\n?? led\n?? made/\n/etc\n",
+        ""
+       ]
+      ],
+      [
+       "changed",
+       null
+      ],
+      [
+       "copy gone",
+       false
+      ],
+      [
+       "a copy of a worktree",
+       [
+        0,
+        "1\n",
+        ""
+       ]
+      ],
+      [
+       "scratch",
+       "<root>/state/hmz/envs/project-<hex 3>/scratch/notes-<hex 7>"
+      ],
+      [
+       "noted",
+       null
+      ],
+      [
+       "notes",
+       [
+        0,
+        "<root>/state/hmz/envs/project-<hex 3>/scratch/notes-<hex 7>\nn\n",
+        ""
+       ]
+      ],
+      [
+       "scratch gone",
+       false
+      ],
+      [
+       "released",
+       [
+        "EnvUnavailable",
+        "the workdir <root>/state/hmz/envs/project-<hex 3>/scratch/notes-<hex 7> is not there"
+       ]
+      ],
+      [
+       "a worktree stays",
+       true
+      ],
+      [
+       "beside",
+       "<root>/home/beside",
+       true
+      ],
+      [
+       "exec beside",
+       [
+        0,
+        "<root>/home/beside\nx\n",
+        ""
+       ]
+      ],
+      [
+       "wrote beside",
+       null
+      ],
+      [
+       "reads beside",
+       "given\n"
+      ]
+     ],
+     "run": 1,
+     "seq": 2,
+     "type": "ended",
+     "why": ""
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [
+      {
+       "depth": 1,
+       "done": null,
+       "id": 0,
+       "name": "worked",
+       "parent": null,
+       "ref": "worked:worked",
+       "since": "<float>",
+       "total": null
+      }
+     ],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [
+      {
+       "available": true,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "beside",
+       "declared": [
+        "files",
+        "shell",
+        "bash"
+       ],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "1:local@<root>/home/beside",
+       "open": true,
+       "parent": null,
+       "provider": "",
+       "role": "beside",
+       "run": 1,
+       "workdir": "<root>/home/beside"
+      },
+      {
+       "available": true,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace",
+       "declared": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "1:local@<root>/project",
+       "open": true,
+       "parent": null,
+       "provider": "",
+       "role": "workspace",
+       "run": 1,
+       "workdir": "<root>/project"
+      },
+      {
+       "available": true,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace#worktree(,)",
+       "declared": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "1:local@<root>/project#worktree(,)",
+       "open": true,
+       "parent": "1:local@<root>/project",
+       "provider": "",
+       "role": "workspace",
+       "run": 1,
+       "workdir": "<root>/state/hmz/envs/project-<hex 3>/worktrees/head-<hex 4>"
+      }
+     ],
+     "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "agents": {
+      "writer": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 1>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": null,
+      "duration": "PT2M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "chat": "",
+     "client": "c1",
+     "envs": {
+      "beside": "local/~/beside"
+     },
+     "epic": "<stamp 1>",
+     "flow": "<root>/flows/worked:worked",
+     "kind": "flow",
+     "names": {
+      "writer": "<agent 1>"
+     },
+     "outworlders": [],
+     "params": {
+      "does": "derives"
+     },
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "worked:worked",
+     "resume": "",
+     "roles": [
+      "writer",
+      "reader",
+      "offline",
+      "ruled"
+     ],
+     "run": 1,
+     "slot": "",
+     "state": "running",
+     "stopping": null,
+     "task": "it",
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 1,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": 0.0,
+     "budget": {
+      "cost": null,
+      "duration": "PT2M",
+      "graceful": true,
+      "output_tokens": null
+     },
+     "cost_accounted": true,
+     "cost_complete": true,
+     "run": 1,
+     "type": "usage",
+     "usage": {
+      "cost": 0.0,
+      "duration": "<lasting>",
+      "output_tokens": 0
+     }
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}
