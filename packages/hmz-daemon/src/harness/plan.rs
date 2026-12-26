@@ -83,6 +83,9 @@ impl Plan {
     }
 }
 
+/// A route made out, or why nothing here can take a turn there, where more is known of that.
+pub type Planned = Result<Arc<Plan>, Option<Failure>>;
+
 /// One agent, as every session of it is driven.
 pub struct Who {
     pub harnesses: Arc<Harnesses>,
@@ -212,29 +215,29 @@ impl Who {
         Arc::ptr_eq(&of.plan, &self.own) || self.how.copies && self.owns(&at, opened)
     }
 
-    /// The route made out: this agent's own, another, or None where nothing here can take a turn
-    /// there.
-    pub async fn plan(&self, route: &Route, begins: Option<&str>) -> Option<Arc<Plan>> {
+    /// The route made out: this agent's own, another, or, where nothing here can take a turn
+    /// there, what is known of why.
+    pub async fn plan(&self, route: &Route, begins: Option<&str>) -> Planned {
         // As it was opened, whatever has become since of a CLI somebody added.
         if self.owns(route, begins) {
-            return Some(self.own.clone());
+            return Ok(self.own.clone());
         }
-        let harness = self.called(&route.harness)?;
+        let harness = self.called(&route.harness).ok_or(None)?;
         let route = Route {
             harness,
             ..route.clone()
         };
         if self.owns(&route, begins) {
-            return Some(self.own.clone());
+            return Ok(self.own.clone());
         }
         let found = self.harnesses.finds(&route.harness, Wanted::Driven).await;
-        let (plugin, command, _) = found.ok()??;
+        let (plugin, command, _) = found?.ok_or(None)?;
         let account = self.harnesses.account(&route.harness, &route.provider);
-        Some(Arc::new(Plan {
+        Ok(Arc::new(Plan {
             plugin,
             harness: route.harness,
             command,
-            account: account.ok()?,
+            account: account.map_err(|_| None)?,
             provider: route.provider,
             model: route.model,
             effort: named(&route.effort).unwrap_or_default().to_owned(),
@@ -309,7 +312,7 @@ impl Who {
     }
 
     /// Every other route its turns may take, made out.
-    pub async fn others(&self) -> Result<Vec<(Route, Option<Arc<Plan>>)>, Failure> {
+    pub async fn others(&self) -> Result<Vec<(Route, Planned)>, Failure> {
         let Some(nous) = self.book()? else {
             return Ok(Vec::new());
         };
@@ -323,7 +326,7 @@ impl Who {
         });
         let all = join_all(all).await.into_iter();
         let own = |plan: &Arc<Plan>| Arc::ptr_eq(plan, &self.own);
-        Ok(all.filter(|one| !one.1.as_ref().is_some_and(own)).collect())
+        Ok(all.filter(|one| !one.1.as_ref().is_ok_and(own)).collect())
     }
 }
 
