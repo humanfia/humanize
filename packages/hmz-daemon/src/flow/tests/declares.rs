@@ -7,7 +7,7 @@ use hmz_wire::flow::ErrorKind;
 use serde_json::{Map, Value, json};
 
 use super::bench::{Bench, Wire, spec};
-use crate::flow::Declaring;
+use crate::flow::{Declaring, Questions};
 use crate::seam::flow::Declares;
 use crate::seam::reach::SystemClock;
 use crate::session::lock;
@@ -18,7 +18,7 @@ pub fn declaring(bench: &Bench) -> Declaring {
         flows: bench.installed.clone(),
         workspace: bench.launch.workspace.clone(),
         clock: Arc::new(SystemClock),
-        questions: Some(Arc::default()),
+        questions: Arc::default(),
     }
 }
 
@@ -127,6 +127,33 @@ async fn a_worker_that_does_not_answer_is_ended() {
     bench.passes(21).await;
     // It is ended though nobody asks any more.
     gone(&bench).await;
+
+    // As the daemon stops, one still there 20 s after it was told to stop is killed, not before.
+    let (questions, given) = (Arc::<Questions>::default(), flow.clone());
+    let declaring = Declaring {
+        clock: clock.clone(),
+        questions: questions.clone(),
+        ..declaring(&bench)
+    };
+    let _ = std::fs::remove_file(flow.at.join("pid"));
+    let asked = tokio::spawn(async move {
+        let why = declaring.describe(&given).await.unwrap_err();
+        (declaring, why)
+    });
+    up().await;
+    let ends = tokio::spawn(async move { questions.end().await });
+    let (declaring, why) = asked.await.unwrap();
+    assert_eq!(why.message, "The daemon is stopping.");
+    bench.passes(19).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(bench.is_up() && !ends.is_finished());
+    bench.passes(2).await;
+    let ends = tokio::time::timeout(Duration::from_secs(20), ends).await;
+    ends.expect("none is left").unwrap();
+    assert!(!bench.is_up());
+    let _ = std::fs::remove_file(flow.at.join("pid"));
+    declaring.describe(&flow).await.unwrap_err();
+    assert!(!flow.at.join("pid").exists(), "none is started any more");
 }
 
 #[tokio::test(flavor = "multi_thread")]

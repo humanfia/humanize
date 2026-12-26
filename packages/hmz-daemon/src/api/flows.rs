@@ -43,7 +43,7 @@ impl Part for Serving {
                     flows: asked.1.clone(),
                     workspace: workspace.to_owned(),
                     clock: Arc::new(SystemClock),
-                    questions: Some(questions.clone()),
+                    questions: questions.clone(),
                 })
             }),
             installed: Arc::new(Agents(app.part())),

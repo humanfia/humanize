@@ -13,7 +13,6 @@ use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
 use super::descent;
-use super::questions::Questions;
 use super::socket::Socket;
 use super::talk::{Dispatch, Fate, Talk};
 use super::there::There;
@@ -113,16 +112,13 @@ pub fn command(flow: &Found) -> Result<&[String], Failure> {
 }
 
 impl Worker {
-    /// Starts the worker of a flow on this machine, in `workspace` where it is Humanize's own. It
-    /// is in the process group of this process, whose end is the end of the group, or in one of
-    /// its own, held by `questions`.
+    /// Starts the worker of a flow on this machine, in `workspace` where it is Humanize's own.
     pub async fn here(
         flow: &Found,
         workspace: Option<&Path>,
         (places, clock): (&Places, Arc<dyn Clock>),
         (talk, dispatch): (Arc<Talk>, Arc<dyn Dispatch>),
         prints: Prints,
-        questions: Option<Arc<Questions>>,
     ) -> Result<Self, Failure> {
         let launch = launch(flow, workspace).await?;
         let socket = Socket::open(&places.machine, talk.clone(), dispatch);
@@ -144,11 +140,8 @@ impl Worker {
         if let Some(cwd) = &launch.cwd {
             command.current_dir(cwd);
         }
-        let started = match &questions {
-            Some(questions) => questions.starts(&mut command),
-            None => command.spawn(),
-        };
-        let mut child = started.map_err(|why| {
+        // In the process group of this process, whose end is the end of the group.
+        let mut child = command.spawn().map_err(|why| {
             let program = launch.program.display();
             unstarted(format!(
                 "The worker of {} cannot be started: {program}: {why}",
@@ -162,12 +155,7 @@ impl Worker {
             tokio::spawn(passes(child.stderr.take(), prints)),
         ];
         let (tells, ended) = watch::channel(false);
-        let leaves = move || {
-            if let Some(questions) = questions {
-                questions.ends(pid);
-            }
-        };
-        tokio::spawn(attended(child, printing, talk.clone(), tells, leaves));
+        tokio::spawn(attended(child, printing, talk.clone(), tells));
         Ok(Self {
             talk,
             ended,
@@ -278,17 +266,14 @@ pub async fn passes(from: Option<impl AsyncRead + Unpin>, prints: Prints) {
     }
 }
 
-/// Waits for a worker to end, and has the conversation with it end then. `leaves` is called as it
-/// is gone, before anything is waited for that what it left running may hold up.
+/// Waits for a worker to end, and has the conversation with it end then.
 async fn attended(
     mut child: Child,
     printing: [tokio::task::JoinHandle<()>; 2],
     talk: Arc<Talk>,
     tells: watch::Sender<bool>,
-    leaves: impl FnOnce(),
 ) {
     let how = child.wait().await;
-    leaves();
     // What it printed last is still in its pipes, which a program it left behind may hold open.
     let printed = async {
         for one in printing {

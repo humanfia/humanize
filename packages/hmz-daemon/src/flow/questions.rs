@@ -1,22 +1,16 @@
-//! The workers a process started to ask what flows declare, where its own end does not end them.
+//! The questions of what flows declare this process asks, each of a worker started for it, so that
+//! none of the workers is left as the process goes.
 
-use std::collections::HashSet;
-use std::io;
-use std::sync::Mutex;
-
-use tokio::process::{Child, Command};
+use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 use crate::api::{DaemonApp, Part};
-use crate::session::lock;
+use crate::going::{Going, Held};
 
-/// The process group of each, which holds a worker and what the code of its flow started. None
-/// once all of them were ended, and none is started any more.
-pub struct Questions(Mutex<Option<HashSet<i32>>>);
-
-impl Default for Questions {
-    fn default() -> Self {
-        Self(Mutex::new(Some(HashSet::new())))
-    }
+/// The questions whose worker is not gone yet.
+#[derive(Default)]
+pub struct Questions {
+    asked: Going,
+    over: CancellationToken,
 }
 
 impl Part for Questions {
@@ -26,53 +20,22 @@ impl Part for Questions {
 }
 
 impl Questions {
-    /// Starts one in a process group of its own.
-    pub fn starts(&self, command: &mut Command) -> io::Result<Child> {
-        // Held as it starts, so that it is seen by whoever ends them all.
-        let mut held = lock(&self.0);
-        let groups = held
-            .as_mut()
-            .ok_or_else(|| io::Error::other("the daemon is stopping"))?;
-        let child = command.process_group(0).spawn()?;
-        groups.extend(child.id().and_then(|one| i32::try_from(one).ok()));
-        Ok(child)
+    /// Counts one, for as long as this is held; None once they are over.
+    pub fn hold(&self) -> Option<Held> {
+        // Counted first, so that whoever ends them waits for it or this sees that they are over.
+        let held = self.asked.hold();
+        (!self.over.is_cancelled()).then_some(held)
     }
 
-    /// Ends what one that is gone left running in its group.
-    pub fn ends(&self, group: i32) {
-        if let Some(groups) = &mut *lock(&self.0)
-            && groups.remove(&group)
-        {
-            kills(group);
-        }
+    /// Waits until they are over.
+    pub fn over(&self) -> WaitForCancellationFutureOwned {
+        self.over.clone().cancelled_owned()
     }
 
-    /// Ends all there are at once, and has no other start.
-    pub fn over(&self) {
-        lock(&self.0).take().into_iter().flatten().for_each(kills);
-    }
-}
-
-fn kills(group: i32) {
-    // SAFETY: a plain system call; the group is of a worker this process started.
-    unsafe { libc::killpg(group, libc::SIGKILL) };
-}
-
-#[cfg(test)]
-mod tests {
-    use std::process::Stdio;
-
-    use super::*;
-
-    #[tokio::test]
-    async fn none_starts_once_they_are_over() {
-        let questions = Questions::default();
-        let mut command = Command::new("sleep");
-        command.arg("600").stdin(Stdio::null());
-        let mut child = questions.starts(&mut command).unwrap();
-        questions.over();
-        assert!(!child.wait().await.unwrap().success());
-        let why = questions.starts(&mut command).unwrap_err();
-        assert_eq!(why.to_string(), "the daemon is stopping");
+    /// Has every worker told to stop and none started any more, and waits until all are gone: each
+    /// is killed that is still there 20 s after.
+    pub async fn end(&self) {
+        self.over.cancel();
+        self.asked.ended().await;
     }
 }

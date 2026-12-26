@@ -36,8 +36,7 @@ pub struct Declaring {
     pub flows: Arc<dyn Flows>,
     pub workspace: PathBuf,
     pub clock: Arc<dyn Clock>,
-    /// What holds the workers of a process that is not ended with its process group.
-    pub questions: Option<Arc<Questions>>,
+    pub questions: Arc<Questions>,
 }
 
 /// What a worker that runs no flow may ask: what its flows refer to as they are loaded.
@@ -107,6 +106,12 @@ impl Declaring {
         let (mut tells, told) = oneshot::channel();
         let workspace = stays.then(|| self.workspace.clone());
         let asking = async move {
+            let is_over = || failure(ErrorKind::Cancelled, "The daemon is stopping.");
+            // Until the worker is gone.
+            let Some(_held) = questions.hold() else {
+                let _ = tells.send(Err(is_over()));
+                return;
+            };
             let talk = Talk::new();
             let places = installed.places.clone();
             let hands = Hands::new(Arc::new(Loading(installed)));
@@ -118,7 +123,6 @@ impl Declaring {
                 (&places, clock.clone()),
                 (talk.clone(), hands.clone()),
                 prints,
-                questions,
             );
             let worker = match worker.await {
                 Ok(worker) => worker,
@@ -151,6 +155,7 @@ impl Declaring {
             let said = tokio::select! {
                 said = answers => said,
                 () = tells.closed() => Err(failure(ErrorKind::Cancelled, "Nobody waits for it.")),
+                () = questions.over() => Err(is_over()),
             };
             if stays
                 && let Ok(all) = &said
