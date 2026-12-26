@@ -60,6 +60,10 @@ struct State {
     answered: Option<String>,
     /// How long a turn that was held takes to let go.
     lag: Duration,
+    /// Whether one that is cut off says what it spent only then, once it is let go; and those cut
+    /// off so far.
+    owes: bool,
+    cut: Vec<String>,
 }
 
 /// What every session of one agent, and the records of one epic, share.
@@ -108,6 +112,29 @@ impl Steps {
     /// Has every turn that was held take that long to let go, however it does.
     pub fn lags(&self, lag: Duration) {
         lock(&self.state).lag = lag;
+    }
+
+    /// Has every turn that is cut off say what it spent only then, and once it is let go.
+    pub fn owes(&self) {
+        lock(&self.state).owes = true;
+    }
+
+    /// The prompts of the turns cut off that way, in order.
+    pub fn cut(&self) -> Vec<String> {
+        lock(&self.state).cut.clone()
+    }
+
+    /// Waits until a turn is let go, which is told to stop already.
+    async fn is_gone(&self, prompt: &str) {
+        loop {
+            let moved = self.moved.notified();
+            tokio::pin!(moved);
+            moved.as_mut().enable();
+            if lock(&self.state).gone.contains(prompt) {
+                return;
+            }
+            moved.await;
+        }
     }
 
     /// The prompts of the turns the agent took, in order.
@@ -291,7 +318,15 @@ impl AgentSession for Session {
         self.working.store(true, Ordering::SeqCst);
         let working = Working(&self.working);
         lock(&self.steps.state).asked.push(prompt.to_owned());
-        let word = self.at(Moment::UnderWay, prompt).await?;
+        let word = match self.at(Moment::UnderWay, prompt).await {
+            Err(why) if lock(&self.steps.state).owes => {
+                lock(&self.steps.state).cut.push(prompt.to_owned());
+                self.steps.is_gone(prompt).await;
+                self.steps.spends(prompt, &Limits::default(), &*sink)?;
+                return Err(why);
+            }
+            word => word?,
+        };
         drop(working);
         if self.steps.is_late(&request.limits) && !request.limits.deadline_graceful {
             return late("the turn ran past its deadline");

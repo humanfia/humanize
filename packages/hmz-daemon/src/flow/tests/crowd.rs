@@ -246,6 +246,58 @@ async fn a_hard_limit_reached_by_many_turns_together_stops_them_all() {
     }
 }
 
+/// REQ-DAEMON-044: turns that a limit stopped together each say what they spent only as they stop,
+/// one after another. All of it is counted, in the call of each and those around it, and the epic
+/// says what it spent once the last of them has.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_turns_say_they_spent_as_they_are_stopped_together_is_counted() {
+    let golden: Value = serde_json::from_str(GOLDEN).unwrap();
+    limited(async {
+        let most = json!({"output_tokens": 70, "graceful": false});
+        let (bench, steps) = crowded(&golden, &most, &json!(null)).await;
+        steps.owes();
+        let running = bench.loads().await.unwrap();
+        let ran = tokio::spawn(running.clone().run(bench.told.clone()));
+        let gone = lets_go(&bench, &steps, 69).await;
+        // Every first turn that is held, and the second one of each leaf whose first went.
+        let last = steps.asked().into_iter().filter(|one| !gone.contains(one));
+        let mut held: Vec<String> = last.collect();
+        held.sort_by_key(|one| order(one));
+        steps.lets_go(&held.remove(0));
+        until("each other is stopped", || steps.cut().len() == held.len()).await;
+        // The other way round than they were stopped in.
+        for (nth, one) in steps.cut().iter().rev().enumerate() {
+            let counted = || running.usage().output_tokens == 70 + nth as u64;
+            until("what the one before it spent is counted", counted).await;
+            let said = events(&journal(&running.at().unwrap()));
+            assert!(said.iter().all(|one| one["event"] != "usage"), "{nth}");
+            assert!(!ran.is_finished(), "{nth}");
+            steps.lets_go(one);
+        }
+        let Outcome::Done(value) = ran.await.unwrap().unwrap() else {
+            panic!("it returned")
+        };
+        let spent = steps.spent();
+        assert_eq!(spent.output_tokens, 70 + held.len() as u64);
+        let is_all = |said: &Value, tokens: &Value| {
+            let cost = said.as_f64().unwrap();
+            assert!((cost - spent.cost).abs() < 1e-9, "{said}");
+            assert_eq!(*tokens, spent.output_tokens);
+        };
+        let usage = usage(&*running);
+        is_all(&usage["cost"], &usage["output_tokens"]);
+        is_all(&value[1][0], &value[1][1]);
+        let mids = value[0].as_array().unwrap().iter();
+        let leaves = mids.flat_map(|mid| mid[0].as_array().unwrap());
+        let leaves = leaves.map(|leaf| leaf.as_array().unwrap().last().unwrap());
+        let of_leaves: u64 = leaves.map(|spent| spent[1].as_u64().unwrap()).sum();
+        assert_eq!(of_leaves, spent.output_tokens);
+        assert_eq!(subs(&running.at().unwrap())[0], 150);
+        assert!(steps.is_closed());
+    })
+    .await;
+}
+
 /// REQ-DAEMON-044: what was spent by the time a crowd of turns is cut off is in its record, and
 /// all it opened is closed.
 #[tokio::test(flavor = "multi_thread")]
