@@ -46,7 +46,7 @@ The `Agent.run` method SHALL accept `harness_env: Env | None = None` and reject 
 
 ### Requirement: REQ-FLOW-004 Automatic harness placement when harness_env is None
 
-WHEN `Agent.run` is called with `harness_env=None`, the flow engine SHALL run the harness in the target `work_env` if the harness CLI is installed and fenceable and hook-compatible there, or fall back to the default local harness env otherwise.
+WHEN `Agent.run` is called with `harness_env=None`, the flow engine SHALL run the harness in the target `work_env` if the harness CLI is installed and fenceable and hook-compatible there, or fall back to the default local harness env otherwise, refusing with `HarnessSandboxed` a session held to a permission in a `work_env` whose runtime says its machines cannot fence.
 
 #### Scenario: Auto selects target work_env when eligible
 - **GIVEN** a target `work_env` where the agent's harness CLI is installed and satisfies the session's fencing and hook requirements
@@ -54,9 +54,14 @@ WHEN `Agent.run` is called with `harness_env=None`, the flow engine SHALL run th
 - **THEN** the harness executes in `work_env`
 
 #### Scenario: Auto falls back to default local harness env when target is ineligible
-- **GIVEN** a target `work_env` where the harness CLI is missing, unfenceable for the session permission, or incompatible with a hung hook
+- **GIVEN** a target `work_env` whose runtime does not say that its machines cannot fence, and where the harness CLI is missing, unfenceable for the session permission, or incompatible with a hung hook
 - **WHEN** the flow calls `agent.run(prompt, session=session, env=work_env, harness_env=None)`
 - **THEN** the harness executes in the default local harness env instead of `work_env`
+
+#### Scenario: A runtime that says its machines cannot fence
+- **GIVEN** a target `work_env` for whose runtime `env.unfenced` answers `true`, and a session of the default permission
+- **WHEN** the flow calls `agent.run(prompt, session=session, env=work_env, harness_env=None)`
+- **THEN** the turn raises `HarnessSandboxed` with a message that names the runtime and the agent, and no harness is started
 
 ### Requirement: REQ-FLOW-005 Forced harness execution in target work_env
 
@@ -650,6 +655,54 @@ IF a flow ends by an exception that is an `hmz.sdk.Refused`, THEN the flow worke
 - **GIVEN** a flow worker that answers `flow.run` with `data` `{"kind": "CostExceeded", "own": false}`
 - **WHEN** the epic ends
 - **THEN** it ends `budget` with the `error` `CostExceeded`, as it did before
+
+#### Scenario: A refusal raised from a command that failed
+- **GIVEN** a flow that runs `raise Refused("no tests") from failed`, `failed` being the `EnvCommandFailed` of a command that exited with 3
+- **WHEN** `flow.run` is answered
+- **THEN** `data.refused` is `EnvCommandFailed` and `data.returncode` is `3`
+
+### Requirement: REQ-FLOW-035 Loading a flow in a script
+
+WHEN code that no flow worker runs calls `load` with a ref other than `:KEY`, the `hmz.flows` package SHALL answer a `Flow` that holds that ref, a path made absolute, without asking a daemon or looking for the flow.
+
+#### Scenario: A loaded flow is run
+- **GIVEN** a script in a workspace whose `.hmz/flows/goal` is a flow of one entry point
+- **WHEN** it runs `Hmz().run(load("@local/goal"), "win", agents={"worker": spec}, budget={"cost": 1})`
+- **THEN** the daemon starts the epic that `Hmz().run("@local/goal", ...)` starts
+
+#### Scenario: A relative path
+- **GIVEN** a script that loads `./flows/goal` and then changes its working directory
+- **WHEN** it hands the flow to `Hmz.run`
+- **THEN** the flow run is the one at `flows/goal` below the directory it was loaded in
+
+#### Scenario: A ref that is none
+- **GIVEN** a script
+- **WHEN** it calls `load("@local/")`
+- **THEN** `load` raises `FlowRefError`
+
+#### Scenario: A flow called with no run
+- **GIVEN** a script that loaded `@local/goal`
+- **WHEN** it awaits the flow
+- **THEN** `FlowRuntimeError` is raised and no agent is started
+
+### Requirement: REQ-FLOW-036 What a flow loaded in a script declares
+
+WHEN a script reads what a flow it loaded declares, the `hmz.flows` package SHALL import the flow from the files of this machine that the ref names and answer from it.
+
+#### Scenario: Params of an installed flow
+- **GIVEN** a script that loaded a flow installed on this machine
+- **WHEN** it reads `expected_params`
+- **THEN** it gets the `FlowParams` class the flow declares
+
+#### Scenario: Nothing of that name
+- **GIVEN** a script that loaded `@local/none`, which is not there
+- **WHEN** it reads `expected_params`
+- **THEN** `FlowNotFound` is raised
+
+#### Scenario: A flow of a repository
+- **GIVEN** a script that loaded `git+https://example.com/flows#check`
+- **WHEN** it reads `expected_params`
+- **THEN** `RuntimeError` is raised, saying that only the daemon fetches it, and nothing is fetched
 
 ## Invariants
 

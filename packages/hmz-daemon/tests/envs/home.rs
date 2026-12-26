@@ -129,7 +129,7 @@ impl Home {
 
     /// The environment a role is given, asked for on a machine of the double's.
     pub async fn settles(&self, machine: &str, need: &Need) -> Result<Arc<dyn EnvDriver>, Failure> {
-        let moved = |_: String| ();
+        let moved = |_: String, _: String| ();
         self.envs.open_for(&self.spec(machine), need, &moved).await
     }
 

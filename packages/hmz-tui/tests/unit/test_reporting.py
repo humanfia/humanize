@@ -93,7 +93,7 @@ def test_answering_no_stops_what_was_reporting(sent: Sentry) -> None:
     telemetry.answered(enable_sentry=False)
 
     assert sent.closed == 1
-    assert sent.inits[-1] == {"dsn": ""}
+    assert sent.inits[-1] == {"dsn": "", "spotlight": False}
     telemetry.crash(RuntimeError("after"))
     assert [str(why) for why in sent.crashes] == ["before"]
 
@@ -110,7 +110,7 @@ def test_an_answer_kept_elsewhere_is_taken_as_given_and_written_nowhere(
 
     telemetry.answered(enable_sentry=None)
     assert telemetry.enabled() is None
-    assert sent.inits[-1] == {"dsn": ""}
+    assert sent.inits[-1] == {"dsn": "", "spotlight": False}
     assert telemetry.start() is False
     assert at.read_text(encoding="utf-8") == "enable_sentry = false\n"
 

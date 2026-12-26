@@ -1,13 +1,10 @@
 //! The fence a flow's worker is started in, as `flow.start` says it.
 
-use std::collections::HashMap;
-
 use serde_json::{Map, Value};
 
 use crate::fence::policy::rules;
 use crate::fence::{Fence, wrap};
 use crate::node::control::{Refusal, refuse};
-use crate::transport::road::TEMPORARY_VARIABLES;
 
 /// What a fence is said by where it is drawn on this machine: rules, and what the network
 /// comes to.
@@ -59,14 +56,4 @@ pub(super) fn held(
     )
     .map(|fence| (!fence.open()).then_some(fence))
     .map_err(|why| refuse(409, format!("invalid flow fence: {why}")))
-}
-
-/// Whether a program started with `env`, or with this process's own where there is none, finds
-/// this machine's directory for the user where this process does.
-pub(super) fn beside(env: Option<&HashMap<String, String>>) -> bool {
-    env.is_none_or(|env| {
-        std::iter::once("XDG_RUNTIME_DIR")
-            .chain(TEMPORARY_VARIABLES)
-            .all(|name| env.get(name).map(Into::into) == std::env::var_os(name))
-    })
 }

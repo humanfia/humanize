@@ -34,6 +34,8 @@ struct Kept {
     dropped: u64,
     refused: u64,
     why: String,
+    /// Whether another user's connection was ever closed.
+    strangers: bool,
     /// When refusals were last written.
     said: Option<Instant>,
     /// Nothing more is taken: what is here is the last.
@@ -76,6 +78,14 @@ impl Log {
         }
         kept.lines.push_back(line.into());
         self.0.1.notify_all();
+    }
+
+    /// Has it written that another user's connection was closed: of the first alone, so that
+    /// whoever goes on connecting does not fill the log.
+    pub fn turns_away(&self) {
+        if !std::mem::replace(&mut lock(&self.0.0).strangers, true) {
+            self.says("closed a connection from another user");
+        }
     }
 
     /// Counts a connection of an untrusted carrier refused, and why.
@@ -180,6 +190,20 @@ mod tests {
         let (goes_on, waits) = mpsc::channel();
         let written = Arc::new(Mutex::new(String::new()));
         (Log::to(Slow(waits, written.clone())), goes_on, written)
+    }
+
+    /// Whoever goes on connecting as another user does not fill the log.
+    #[test]
+    fn that_another_user_was_turned_away_is_written_once() {
+        let (log, goes_on, written) = slow();
+        drop(goes_on);
+        for _ in 0..3 {
+            log.turns_away();
+        }
+        log.closes();
+        let written = lock(&written).clone();
+        assert_eq!(written.lines().count(), 1, "{written}");
+        assert!(written.ends_with(" hmz-daemon: closed a connection from another user\n"));
     }
 
     /// asyncapi.yaml, server `ingress`: whoever logs never waits on the log, and how many lines

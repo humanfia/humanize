@@ -292,6 +292,10 @@ impl AgentSession for Session {
         Ok(())
     }
 
+    async fn interject(&self, text: &str) -> Result<(), Failure> {
+        self.steer(text, true).await
+    }
+
     async fn keep(&self, _: &Path) -> Result<Kept, Failure> {
         Err(Failure::new("SessionError", "Nothing of it is kept."))
     }
@@ -307,11 +311,19 @@ impl AgentSession for Session {
     fn runs_at(&self) -> (String, String) {
         ("model".to_owned(), String::new())
     }
+    fn set_to(&self) -> String {
+        self.runs_at().0
+    }
     fn forks(&self) -> bool {
         false
     }
     fn copies(&self, _: &str) -> Arc<dyn AgentDriver> {
         unreachable!("nothing is asked beside it")
+    }
+
+    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+        let why = "what holds this session cannot be said";
+        Err(Failure::new("UnsupportedOperation", why))
     }
 
     fn interrupt(&self) {

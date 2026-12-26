@@ -34,7 +34,8 @@ nowhere it is asked to.
 Its efforts are those a file `efforts.json` beside this one lists, or four of its own. Its CLI
 reports the kinds of token `counts.json` lists, or those it says nothing of.
 
-An agent at the model `refused` cannot be configured, and one at the effort `odd` neither.
+An agent at the model `refused` cannot be configured, and one at the effort `odd` neither. One at
+the model `unfenced` can be, but not held to its permission as a session is opened.
 
 Any other prompt is answered with itself. Every message heard is kept in `heard.jsonl` beside this
 file.
@@ -316,7 +317,13 @@ def regained(params: dict) -> str:
 def opened(params: dict) -> None:
     while Path(__file__).with_name("held").exists():
         time.sleep(0.001)
-    checked(params["agent"])
+    agent = params["agent"]
+    checked(agent)
+    if agent["model"] == "unfenced":
+        whole = (
+            f"{agent['name']}={agent['harness']}/unfenced:{agent['effort'] or 'auto'}"
+        )
+        raise RefusedError("HarnessSandboxed", f"{whole}: cannot put the fence up here")
     of, carried = params.get("fork_of"), params.get("carry_on")
     named = {"turns": 0}
     if params.get("regain"):

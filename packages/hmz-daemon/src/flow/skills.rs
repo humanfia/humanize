@@ -176,9 +176,9 @@ async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
     let at = cache.join(cached(url));
     let shown = at.to_string_lossy().into_owned();
     if at.join(".git").exists() {
-        let fetched = git(&["-C", &shown, "fetch", "--depth", "1", "origin", "HEAD"]).await;
-        if fetched.is_ok() {
-            let _ = git(&["-C", &shown, "reset", "--hard", "FETCH_HEAD"]).await;
+        let fetches = ["-C", &shown, "fetch", "--depth", "1", "origin", "HEAD"];
+        if git(url, &fetches).await.is_ok() {
+            let _ = git(url, &["-C", &shown, "reset", "--hard", "FETCH_HEAD"]).await;
         }
         return Ok(at);
     }
@@ -190,7 +190,7 @@ async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
         uuid::Uuid::new_v4().simple()
     ));
     let into = beside.to_string_lossy().into_owned();
-    let cloned = git(&["clone", "--depth", "1", "--", url, &into]).await;
+    let cloned = git(url, &["clone", "--depth", "1", "--", url, &into]).await;
     let moved = cloned.and_then(|()| match std::fs::rename(&beside, &at) {
         // Cloned by another meanwhile.
         Err(_) if at.join(".git").exists() => Ok(()),
@@ -204,8 +204,9 @@ async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
     moved.map(|()| at)
 }
 
-async fn git(said: &[&str]) -> Result<(), String> {
-    let done = Command::from(repositories::git_told())
+/// Runs git for the repository at a URL.
+async fn git(url: &str, said: &[&str]) -> Result<(), String> {
+    let done = Command::from(repositories::git_told_of_skills(url))
         .args(said)
         .stdin(Stdio::null())
         .kill_on_drop(true)
@@ -394,6 +395,27 @@ mod tests {
             "{lost}"
         );
         assert!(brings(vec!["none".into()]).await.is_err());
+    }
+
+    /// What installing a flow fetched into it is brought by its URL, which need not be there any
+    /// more, and is no skill of the flow's own.
+    #[tokio::test]
+    async fn what_an_install_fetched_is_read_from_the_flow() {
+        let home = tempfile::tempdir().unwrap();
+        let [flow, cache] = ["flow", "cache"].map(|name| home.path().join(name));
+        holds(&flow, &["own", "theirs"]);
+        let url = format!("file://{}#theirs", home.path().join("gone").display());
+        let record = json!({"id": "f", "skills": {&url: ["theirs"]}});
+        std::fs::write(flow.join(INSTALLED), record.to_string()).unwrap();
+        let brings =
+            async |skills: &[&str]| brought("local/top:FLOW", &flow, &role(skills), &cache).await;
+        let found = brings(&["own", &url]).await.unwrap();
+        assert_eq!(names(&found, "own"), ["own"]);
+        assert_eq!(names(&found, &url), ["theirs"]);
+        assert!(found[&url][0].at.starts_with(&flow));
+        let why = brings(&["theirs"]).await.unwrap_err();
+        assert!(why.message.contains("the skill 'theirs'"), "{why}");
+        assert!(!cache.exists(), "nothing is fetched");
     }
 
     #[test]

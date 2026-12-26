@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import threading
-from typing import TYPE_CHECKING
+import time
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -17,10 +18,12 @@ from hmz.harnessdrivers.builtin.claude import claude_agent as driver
 from hmz.harnessdrivers.builtin.claude import claude_reading
 from hmz.harnessdrivers.builtin.claude.background import Background
 from tests.support.doubles_agents import Standins, standins
+from tests.support.harness_owner import BUILTIN, Owner
+from tests.support.harness_talk import Talk, agent
 from tests.support.homes import setting
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
     from hmz.coganchor.agents import Occasion, Usage
@@ -1092,3 +1095,103 @@ def test_a_child_still_writing_as_its_turn_fails_is_charged_once_at_its_model(
         "claude-stand-in": (0, 6),
         "claude-dear": (10, 4),
     }
+
+
+# --------------------------------------------------------- a flow's turns, in their process
+
+
+WORKER = agent(harness="claude", model="claude-haiku-4-5", effort="")
+#: Waits no longer than this for background work, until a file says that it is to wait on.
+WAITS = """
+import pathlib, threading, time
+from hmz.harnessdrivers.builtin.claude import claude_reading
+
+claude_reading.BACKGROUND_WAIT = {wait}
+
+
+def longer():
+    while not pathlib.Path({asked!r}).exists():
+        time.sleep(0.01)
+    claude_reading.BACKGROUND_WAIT = 60
+    pathlib.Path({done!r}).touch()
+
+
+threading.Thread(target=longer, daemon=True).start()
+"""
+
+
+@pytest.fixture
+def flow(
+    claude: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Callable[..., Owner]:
+    """Starts the harness's process, whose waits for background work are this long."""
+    del claude
+    for name in ("DATA", "CACHE", "STATE", "CONFIG"):
+        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name.lower()))
+    asked, done = tmp_path / "asked", tmp_path / "done"
+
+    def starts(wait: float) -> Owner:
+        said = WAITS.format(wait=wait, asked=str(asked), done=str(done))
+        return Owner(BUILTIN / "claude", before=said)
+
+    return starts
+
+
+def _spent(owner: Owner, turn: str) -> float:
+    """The output tokens a turn was last said to have come to."""
+    told = [
+        said["models"]
+        for method, said in owner.heard
+        if method == "turn.usage" and said["turn_id"] == turn
+    ]
+    kinds = [one["kinds"] for one in told[-1].values()] if told else []
+    return sum(one.get("output", 0) for one in kinds)
+
+
+def test_a_turn_is_answered_in_its_shape_once_its_background_work_is_over(
+    flow: Callable[..., Owner], tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-008: an answer that comes in no shape is given as it was said."""
+    shape = {
+        "type": "object",
+        "properties": {"value": {"type": "string"}},
+        "required": ["value"],
+    }
+    with flow(5) as owner:
+        talk = Talk(owner, tmp_path, agent=WORKER)
+        said = talk.turn(prompt="shape", output_schema=shape)
+        assert json.loads(said["text"]) == {"value": "late"}
+        assert _spent(owner, talk.turn_id) == 6
+        assert talk.turn(prompt="invalid", output_schema=shape)["text"] == "late"
+
+
+def test_what_is_spent_is_told_while_a_turn_waits_and_the_wait_can_be_given_up(
+    flow: Callable[..., Owner], claude: Standins, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-014, REQ-HRNDRV-029."""
+    with flow(40) as owner:
+        talk = Talk(owner, tmp_path, agent=WORKER)
+        waits = talk.start(prompt="cut")
+        owner.waits(lambda: _spent(owner, talk.turn_id) == 3)
+        assert not waits.done
+        waits.cancel()
+        assert waits.refused(20).kind == "Cancelled"
+        assert claude.said().count("cut") == 1
+
+
+def test_a_turn_that_goes_on_keeps_the_deadline_of_the_wait_before(
+    flow: Callable[..., Owner], claude: Standins, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-008: a word or a Stop hook of the flow's sends it on, not a new turn."""
+    with flow(0.15) as owner:
+        talk = Talk(owner, tmp_path, agent=WORKER)
+        assert talk.turn(prompt="grace")["text"] == "stopped"
+        # The deadline has passed: one begun again would now outlast the test.
+        (tmp_path / "asked").touch()
+        ends = time.monotonic() + 20
+        while not (tmp_path / "done").exists():
+            assert time.monotonic() < ends
+            time.sleep(0.01)
+        onward: Any = talk.start(prompt="grace", onward=True)
+        assert onward.result(30)["text"] == "stopped"
+    assert claude.said()[-4:] == ["grace", "stop a", "grace", "stop a"]

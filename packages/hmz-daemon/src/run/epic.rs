@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::admission::{Admission, Grounds, conflict};
 use super::readied::{Readied, Stands};
 use super::waking::beside;
+use crate::host::Board;
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
 use crate::seam::flow::Engine;
@@ -135,6 +136,9 @@ impl Running for Admitted {
     }
     fn calls(&self) -> Vec<LiveCall> {
         self.running.calls()
+    }
+    fn board(&self) -> Option<Arc<Board>> {
+        self.running.board()
     }
 
     async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {

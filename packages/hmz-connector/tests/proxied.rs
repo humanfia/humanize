@@ -1,6 +1,7 @@
-//! The WebSocket media go out by the HTTP proxy the environment names (hmz-connector(1),
+//! The WebSocket media and IPFS go out by the HTTP proxy the environment names (hmz-connector(1),
 //! ENVIRONMENT; `protocol/connector/effects.yaml`: `{proxy:url}` and `HTTP_PROXY`, `HTTPS_PROXY`,
-//! `ALL_PROXY`, `NO_PROXY`). Relay, tracker and proxy are this test's own, on this machine.
+//! `ALL_PROXY`, `NO_PROXY`; REQ-CON-008 of their names in small letters). Relay, tracker, router
+//! and proxy are this test's own, on this machine.
 
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -10,6 +11,8 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::{SinkExt, StreamExt};
+use hmz_connector::p2p::board::Board;
+use hmz_connector::p2p::ipns::Ipns;
 use hmz_connector::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
 use hmz_connector::p2p::mqtt::Mqtt;
 use hmz_connector::p2p::nostr::Nostr;
@@ -30,7 +33,16 @@ use tokio::sync::broadcast;
 use tokio_openssl::SslStream;
 use tokio_tungstenite::tungstenite::Message;
 
-const VARIABLES: [&str; 4] = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
+const VARIABLES: [&str; 8] = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+];
 /// A name nothing resolves: whoever reaches it had the proxy find it.
 const NOWHERE: &str = "meets.invalid";
 
@@ -213,6 +225,43 @@ async fn met(medium: Arc<dyn Medium>, waiting: &Mutex<usize>) -> anyhow::Result<
     came.map_err(|_| anyhow::anyhow!("nobody met"))?
 }
 
+/// A router of IPFS that keeps nothing: each name asked of it is one it has none of. Gives its
+/// port, and how many have asked.
+async fn router(by: SslAcceptor) -> (u16, Arc<Mutex<usize>>) {
+    let listener = TcpListener::bind(("localhost", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = Arc::new(Mutex::new(0));
+    let counted = Arc::clone(&asked);
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (by, counted) = (by.clone(), Arc::clone(&counted));
+            tokio::spawn(async move {
+                let mut stream = secured(stream, Some(&by)).await?;
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(stream.read_u8().await.ok()?);
+                }
+                *counted.lock().unwrap() += 1;
+                let none =
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                stream.write_all(none.as_bytes()).await.ok()?;
+                stream.shutdown().await.ok()
+            });
+        }
+    });
+    (port, asked)
+}
+
+/// What is found at a place by a router at a URL: `Ok` of nothing where it is reached.
+async fn looks(url: &str) -> Result<(), String> {
+    let seed: SeedFn = Arc::new(|_| [7; 32]);
+    let found = Ipns::new(url.to_owned()).read(&seed, b"a place").await;
+    let found = found.map_err(|why| format!("{why:#}"))?;
+    assert_eq!(found, None);
+    Ok(())
+}
+
 fn both(url: &str) -> [Arc<dyn Medium>; 2] {
     let urls = vec![url.to_owned()];
     [
@@ -229,8 +278,22 @@ async fn fails(medium: &Arc<dyn Medium>) -> String {
         Arc::new(|_| [7; 32]),
         Arc::new(|_| true),
     );
-    let asked = tokio::time::timeout(Duration::from_secs(20), asks).await;
-    asked.expect("an answer in time").unwrap_err().to_string()
+    // One that goes on trying says it beside.
+    let troubles = async {
+        while medium.trouble().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        medium.trouble().join("; ")
+    };
+    let said = async {
+        tokio::select! {
+            asked = asks => asked.unwrap_err().to_string(),
+            said = troubles => said,
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), said)
+        .await
+        .expect("an answer in time")
 }
 
 fn runs(does: impl Future<Output = ()>) {
@@ -244,7 +307,7 @@ fn runs(does: impl Future<Output = ()>) {
 
 /// One test, since the variables are the whole program's.
 #[test]
-fn the_web_socket_media_go_by_the_proxy_the_environment_names() {
+fn the_media_go_by_the_proxy_the_environment_names() {
     let (authority, unknown) = (signed("a test", None), signed("nobody", None));
     let kept = tempfile::NamedTempFile::new().unwrap();
     let trusted = String::from_utf8(authority.0.to_pem().unwrap()).unwrap();
@@ -393,6 +456,114 @@ fn the_web_socket_media_go_by_the_proxy_the_environment_names() {
         });
     }
 
+    // IPFS too, and each by the name in small letters where the one in capitals is not set.
+    for set_by in ["HTTPS_PROXY", "ALL_PROXY", "https_proxy", "all_proxy"] {
+        runs(async {
+            let (to, waiting) = meets(Some(answering(NOWHERE, &authority))).await;
+            let (port, heads) = proxy(to, None, None).await;
+            let given = format!("http://ada:p%40ss@localhost:{port}");
+            // Not for `https`, whatever it says.
+            set(&[(set_by, &given), ("http_proxy", "http://localhost:1")]);
+            for medium in both(&format!("wss://{NOWHERE}")) {
+                let came = met(Arc::clone(&medium), &waiting).await.unwrap();
+                assert_eq!(came, b"to an offer", "{} by {set_by}", medium.name());
+            }
+            assert_eq!(heads.lock().unwrap().len(), 4, "{set_by}");
+
+            let (to, asked) = router(answering(NOWHERE, &authority)).await;
+            let (port, heads) = proxy(to, None, None).await;
+            set(&[(set_by, &format!("http://ada:p%40ss@localhost:{port}"))]);
+            looks(&format!("https://{NOWHERE}/routing/v1"))
+                .await
+                .unwrap();
+            assert_eq!(*asked.lock().unwrap(), 1);
+            let heads = heads.lock().unwrap();
+            assert_eq!(heads.len(), 1, "{set_by}: {heads:?}");
+            let head = heads[0].to_ascii_lowercase();
+            assert!(head.starts_with(&format!("connect {NOWHERE}:443 http/1.1\r\n")));
+            assert!(
+                head.contains("\r\nproxy-authorization: basic ywrhonbac3m=\r\n"),
+                "{head}"
+            );
+        });
+    }
+    runs(async {
+        let (to, waiting) = meets(None).await;
+        let (port, heads) = proxy(to, None, None).await;
+        let given = format!("http://localhost:{port}");
+        set(&[("http_proxy", &given)]);
+        for medium in both(&format!("ws://{NOWHERE}")) {
+            assert_eq!(met(medium, &waiting).await.unwrap(), b"to an offer");
+        }
+        assert_eq!(heads.lock().unwrap().len(), 4);
+    });
+
+    // The one in capitals goes before the one in small letters, and `no_proxy` is read as well.
+    runs(async {
+        let (to, asked) = router(near.clone()).await;
+        let (port, heads) = proxy(to, None, None).await;
+        let (good, gone) = (format!("http://localhost:{port}"), "http://localhost:1");
+        let url = format!("https://localhost:{to}");
+        set(&[("HTTPS_PROXY", &good), ("https_proxy", gone)]);
+        looks(&url).await.unwrap();
+        set(&[("HTTPS_PROXY", ""), ("https_proxy", &good)]);
+        looks(&url).await.unwrap();
+        assert_eq!(heads.lock().unwrap().len(), 2);
+        set(&[("https_proxy", gone)]);
+        looks(&url).await.unwrap_err();
+        assert_eq!(
+            *asked.lock().unwrap(),
+            2,
+            "one was reached around the proxy"
+        );
+        for given in [
+            [("https_proxy", gone), ("no_proxy", "localhost")],
+            [("HTTPS_PROXY", gone), ("no_proxy", "localhost")],
+            [("HTTPS_PROXY", gone), ("NO_PROXY", "*")],
+        ] {
+            set(&given);
+            looks(&url).await.unwrap();
+        }
+        set(&[
+            ("https_proxy", gone),
+            ("no_proxy", "localhost"),
+            ("NO_PROXY", "other.invalid"),
+        ]);
+        looks(&url).await.unwrap_err();
+        assert_eq!(heads.lock().unwrap().len(), 2);
+        assert_eq!(*asked.lock().unwrap(), 5);
+    });
+
+    // A socks proxy named in capitals is refused by each, and one in small letters that is no URL.
+    runs(async {
+        let (to, waiting) = meets(None).await;
+        let (port, asked) = router(near.clone()).await;
+        for (name, given, why) in [
+            (
+                "ALL_PROXY",
+                "socks5://ada:secret@localhost:1",
+                "only http and https proxies are supported",
+            ),
+            ("all_proxy", "http://ada:1/secret@localhost:1", "all_proxy"),
+        ] {
+            set(&[(name, given)]);
+            let mut all = vec![
+                looks(&format!("https://localhost:{port}"))
+                    .await
+                    .unwrap_err(),
+            ];
+            for medium in both(&format!("ws://localhost:{to}")) {
+                all.push(fails(&medium).await);
+            }
+            for said in all {
+                assert!(said.contains(why) && said.contains(name), "{said}");
+                assert!(!said.contains("secret") && !said.contains("ada"), "{said}");
+            }
+        }
+        let reached = (*waiting.lock().unwrap(), *asked.lock().unwrap());
+        assert_eq!(reached, (0, 0), "one was reached around the proxy");
+    });
+
     // One that refuses, is none, is of a kind not spoken, or is no URL, be it for a password that
     // was not escaped: never gone around, and told of without what it is asked with.
     let refused = "407 Proxy Authentication Required";
@@ -466,5 +637,60 @@ fn the_web_socket_media_go_by_the_proxy_the_environment_names() {
             assert!(said.contains(why) && !said.contains("secret"), "{said}");
             assert_eq!(waits(&[("HTTP_PROXY", &given)]).await, "", "said once");
         }
+    });
+
+    // A socks proxy named in small letters is left aside, by each, and said once without its value.
+    let before = logged();
+    runs(async {
+        let (to, waiting) = meets(None).await;
+        let (port, asked) = router(near.clone()).await;
+        set(&[("all_proxy", "socks5://ada:secret@localhost:1080")]);
+        for medium in both(&format!("ws://localhost:{to}")) {
+            assert_eq!(met(medium, &waiting).await.unwrap(), b"to an offer");
+        }
+        looks(&format!("https://localhost:{port}")).await.unwrap();
+        assert_eq!(*asked.lock().unwrap(), 1);
+        let all = logged();
+        let said = all.strip_prefix(&before).unwrap();
+        assert_eq!(said.lines().count(), 1, "{said}");
+        assert!(
+            said.contains("WARN") && said.contains("all_proxy"),
+            "{said}"
+        );
+        for one in ["secret", "ada", "localhost", "1080"] {
+            assert!(!said.contains(one), "{said}");
+        }
+
+        // As though it were not set: another that is one is gone by.
+        let (port, heads) = proxy(to, None, None).await;
+        set(&[
+            ("http_proxy", "socks5://localhost:1080"),
+            ("ALL_PROXY", &format!("http://localhost:{port}")),
+        ]);
+        for medium in both(&format!("ws://{NOWHERE}")) {
+            assert_eq!(met(medium, &waiting).await.unwrap(), b"to an offer");
+        }
+        assert_eq!(heads.lock().unwrap().len(), 4);
+    });
+
+    // Who waits for peers over IPFS says what is wrong with the proxy too.
+    runs(async {
+        set(&[("HTTPS_PROXY", "socks4://ada:secret@localhost:1")]);
+        let before = logged();
+        let (answer, seed): (AnswerFn, SeedFn) = (
+            Arc::new(|_| Box::pin(async { None })),
+            Arc::new(|_| [7; 32]),
+        );
+        let ipfs = Ipns::new("https://localhost:1".to_owned());
+        let serves = ipfs.serve([3; 20], answer, seed);
+        let ended = tokio::time::timeout(Duration::from_secs(1), serves).await;
+        assert!(ended.is_err());
+        let all = logged();
+        let said = all.strip_prefix(&before).unwrap();
+        assert_eq!(said.lines().count(), 1, "{said}");
+        assert!(
+            said.contains("socks4") && !said.contains("secret"),
+            "{said}"
+        );
     });
 }

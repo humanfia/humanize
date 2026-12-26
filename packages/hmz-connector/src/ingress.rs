@@ -84,8 +84,9 @@ async fn unheard(client: &mut (impl AsyncRead + Unpin)) {
 }
 
 /// Splices a client to the daemon without half-close: once either ends, both are closed. What
-/// the daemon said last is passed on for as long as the client takes it; one that takes nothing
-/// is closed soon after the daemon, whose end would else never be read up to.
+/// either said last is passed on: the client's to its end, though it takes no more itself, and the
+/// daemon's for as long as the client takes it. One that takes nothing is closed soon after the
+/// daemon, whose end would else never be read up to.
 pub async fn splice_no_half_close<A>(client: A, daemon: UnixStream)
 where
     A: AsyncRead + AsyncWrite + Unpin,
@@ -127,7 +128,12 @@ where
             };
             tokio::select! {
                 biased;
-                passed = passes => if passed.is_err() { return false },
+                passed = passes => if passed.is_err() {
+                    // It has gone, and what it said before may still be on its way: the daemon is
+                    // read on, which would else wait to be, and read no more itself.
+                    while let Ok(1..) = daemon_read.read(&mut held).await {}
+                    return false;
+                },
                 () = given_up => return false,
             }
         }
@@ -181,5 +187,24 @@ mod tests {
         }
         assert_eq!(said, 65536);
         splicing.await.unwrap();
+    }
+
+    /// A client that leaves while the daemon still talks to it is heard to its last word.
+    #[tokio::test]
+    async fn what_a_client_said_last_reaches_a_daemon_that_goes_on_talking() {
+        const SAID: usize = 1024 * 1024;
+        let (mut client, ours) = tokio::io::duplex(64 * 1024);
+        let (theirs, daemon) = UnixStream::pair().unwrap();
+        tokio::spawn(splice_no_half_close(ours, theirs));
+        let (mut hears, mut talks) = daemon.into_split();
+        tokio::spawn(async move { while talks.write_all(&[b'x'; 4096]).await.is_ok() {} });
+        tokio::spawn(async move { client.write_all(&[b'y'; SAID]).await });
+        let (mut heard, mut held) = (0, vec![0; 16 * 1024]);
+        while let Ok(read @ 1..) = hears.read(&mut held).await {
+            heard += read;
+            // So that some of it always waits to be read.
+            sleep(LOOKS / 250).await;
+        }
+        assert_eq!(heard, SAID);
     }
 }

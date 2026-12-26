@@ -98,11 +98,13 @@ mod tests {
     use serde_json::{Map, Value};
 
     use super::*;
+    use crate::host::Board;
     use crate::places::Places;
     use crate::seam::agent::{AgentDriver, HookTable, Opening};
+    use crate::seam::env::EnvDriver;
     use crate::seam::fake::{FakeAgent, FakeClock, FakeRecord, Heard, placed};
     use crate::seam::money::Usage;
-    use crate::seam::run::HeldEnv;
+    use crate::seam::run::{HeldEnv, LiveCall};
     use crate::session::lock;
     use crate::store::epics::{Harness, Harnesses};
 
@@ -122,8 +124,14 @@ mod tests {
         fn kind(&self) -> &'static str {
             "flow"
         }
+        fn flow(&self) -> &str {
+            ""
+        }
         fn about(&self) -> Map<String, Value> {
             Map::new()
+        }
+        fn budget(&self) -> Option<Value> {
+            None
         }
         fn usage(&self) -> Usage {
             Usage::default()
@@ -134,11 +142,23 @@ mod tests {
         fn envs(&self) -> Vec<HeldEnv> {
             Vec::new()
         }
+        fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+            Vec::new()
+        }
+        fn calls(&self) -> Vec<LiveCall> {
+            Vec::new()
+        }
+        fn board(&self) -> Option<Arc<Board>> {
+            None
+        }
         async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
             told.began(&self.0);
             panic!("it is broken");
         }
         fn stop(&self) {}
+        fn force(&self) {
+            self.stop();
+        }
     }
 
     /// REQ-DAEMON-037: an epic is backed up at its end though it panicked, and it is a panic still
@@ -187,8 +207,14 @@ mod tests {
         fn kind(&self) -> &'static str {
             "flow"
         }
+        fn flow(&self) -> &str {
+            ""
+        }
         fn about(&self) -> Map<String, Value> {
             Map::new()
+        }
+        fn budget(&self) -> Option<Value> {
+            None
         }
         fn usage(&self) -> Usage {
             Usage::default()
@@ -198,6 +224,15 @@ mod tests {
         }
         fn envs(&self) -> Vec<HeldEnv> {
             Vec::new()
+        }
+        fn roots(&self) -> Vec<(String, Arc<dyn EnvDriver>)> {
+            Vec::new()
+        }
+        fn calls(&self) -> Vec<LiveCall> {
+            Vec::new()
+        }
+        fn board(&self) -> Option<Arc<Board>> {
+            None
         }
         async fn run(self: Arc<Self>, told: Arc<dyn Told>) -> Result<Outcome, Failure> {
             told.began(&self.0);
@@ -224,6 +259,9 @@ mod tests {
             Ok(Outcome::Stopped)
         }
         fn stop(&self) {}
+        fn force(&self) {
+            self.stop();
+        }
     }
 
     /// REQ-DAEMON-037: a session that closes once its epic is over is backed up all the same.

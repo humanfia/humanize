@@ -87,9 +87,11 @@ pub async fn listen(
                     serving = Serving::new(servers(&ice.servers), Arc::clone(&handler), media.clone());
                     last_sync = tokio::time::Instant::now() - refresh_interval();
                 }
-                if last_sync.elapsed() >= refresh_interval() {
+                if last_sync.elapsed() >= refresh_interval()
+                    && let Some(held) = secrets.known()
+                {
                     last_sync = tokio::time::Instant::now();
-                    let active: Vec<_> = secrets.all().into_values().collect();
+                    let active: Vec<_> = held.into_values().collect();
                     serving.sync(&active);
                 }
             }

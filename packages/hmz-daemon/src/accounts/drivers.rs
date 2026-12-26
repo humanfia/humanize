@@ -18,7 +18,7 @@ use super::profile::{added, program};
 use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::drivers::{Drivers as Pool, Stamp};
-use crate::plugins::{Unusable, python};
+use crate::plugins::{Unusable, Wanted, python};
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -89,9 +89,13 @@ impl Drivers {
         };
         let python = tokio::task::spawn_blocking(python).await;
         let python = python.unwrap_or_else(|why| Err(why.to_string()));
-        let driven = self
-            .pool
-            .first(&self.places, nearest, &harness.behind, &python);
+        let driven = self.pool.first(
+            &self.places,
+            nearest,
+            &harness.behind,
+            &python,
+            Wanted::Known,
+        );
         let (one, said) = driven.await;
         if let Err(why) = &said {
             let id = &harness.id;

@@ -72,10 +72,10 @@ async fn a_start_there_that_hangs_gives_way() {
     }
 }
 
-/// What a worker there prints is cut at the length a line of one here is, and what it writes to
-/// its standard error is told to nobody.
+/// What a worker there prints is told a line at a time, as it is but for one no line of a session
+/// carries, and what it writes to its standard error is told to nobody.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_line_without_an_end_is_not_kept_whole() {
+async fn a_printed_line_is_told_as_it_is_and_one_without_an_end_is_not_kept_whole() {
     let mut bench = Bench::new(json!({}));
     afar(&mut bench);
     let reaches = Reaches::of(&bench, None);
@@ -88,8 +88,12 @@ async fn a_line_without_an_end_is_not_kept_whole() {
         };
         let says = |text: &str| writes(1, text);
         writes(2, "unsaid\n");
-        for _ in 0..50 {
-            says(&"x".repeat(40_000));
+        says("\n  as it is\t \r\n");
+        let long = "x".repeat(1_000_000);
+        says(&long);
+        says("\n");
+        for _ in 0..34 {
+            says(&long);
         }
         says("the end\nnext\nla");
         says("st");
@@ -100,7 +104,11 @@ async fn a_line_without_an_end_is_not_kept_whole() {
     let printed = printed.filter(|one| one.0 == "printed").map(|one| one.1);
     let mut printed: Vec<String> = printed.collect();
     printed.retain(|one| !["far up", "and"].contains(&one.as_str()));
-    assert_eq!(printed, ["(a line too long to be shown)", "next", "last"]);
+    let long = "x".repeat(1_000_000);
+    let too_long = "(a line too long to be shown)";
+    let told = ["  as it is\t \r", &long, too_long, "next", "last"];
+    let sizes: Vec<usize> = printed.iter().map(String::len).collect();
+    assert!(printed == told, "{sizes:?}");
 }
 
 /// REQ-FLOW-016: a worker there that hangs up on the `worker.take` it waits for is taken for

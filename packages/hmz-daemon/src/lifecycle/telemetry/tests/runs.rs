@@ -9,7 +9,10 @@ use crate::run::stage::{Acting, House, Stage, bench};
 use crate::seam::agent::{AgentDriver, Opening, Said};
 use crate::seam::fake::{FakeAgent, FakeRecord, placed};
 use crate::seam::flow::Engine;
-use crate::seam::run::{Ask, Checks, EpicSpec, Face, Outcome, Outworlder, Running};
+use crate::seam::reach::Envs as _;
+use crate::seam::run::{
+    Ask, Checks, Derived, EpicSpec, Face, HeldEnv, LiveCall, Outcome, Outworlder, Running, mono,
+};
 
 /// Somebody outside a flow, who answers once told to.
 #[derive(Default)]
@@ -181,6 +184,10 @@ impl crate::seam::agent::Watch for Hush {
     ) {
     }
     fn said(&self, _: &Arc<dyn crate::seam::agent::AgentSession>, _: &Said) {}
+    fn closed(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) {}
+    async fn waiting(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) -> Vec<String> {
+        Vec::new()
+    }
     async fn may_begin(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) {}
 }
 
@@ -196,6 +203,15 @@ impl crate::seam::run::Told for Hush {
 #[tokio::test]
 async fn an_epic_that_stands_still_is_reported() {
     let going = Going::new("claude@work/opus:high").await;
+    let call = |number: u64, name: &str| LiveCall {
+        number,
+        parent: number.checked_sub(1),
+        canonical: format!("team/{name}:F"),
+        depth: u32::try_from(number).unwrap(),
+        since: mono(),
+        ..LiveCall::default()
+    };
+    *lock(&going.run.calling) = vec![call(0, "one"), call(1, "inner")];
     going.passes(HALT - Duration::from_secs(1)).await;
     going.says().await;
     going.passes(HALT - Duration::from_secs(1)).await;
@@ -206,10 +222,18 @@ async fn an_epic_that_stands_still_is_reported() {
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0][2]["message"], "halt: no progress");
     assert_eq!(sent[0][2]["tags"]["doing"], "a flow");
+    let mut said = flow(&sent);
+    for one in said["running"].as_array_mut().unwrap() {
+        // As this machine counts, which is little.
+        assert!(one["for"].take().as_i64().unwrap() < 60);
+    }
     assert_eq!(
-        flow(&sent),
+        said,
         json!({
-            "flow": "team/one:F", "calls": 0, "running": [],
+            "flow": "team/one:F", "calls": 2, "running": [
+                {"flow": "team/one:F", "deep": 0, "under": "", "for": null},
+                {"flow": "team/inner:F", "deep": 1, "under": "team/one:F", "for": null},
+            ],
             "agents": [{
                 "flow": "team/one:F", "called": "coder", "cli": "claude", "model": "opus",
                 "effort": "high", "account": "work",
@@ -360,4 +384,47 @@ async fn an_epic_that_crashes_is_reported() {
     assert!(about("no such thing").contains("flow: team/one:F"));
     assert!(!about("the end").contains("team/one:F"));
     assert!(process("", "crashes").await.is_empty());
+}
+
+/// The names a host answers for of an epic two of whose roles share one environment.
+pub(super) async fn names() -> Vec<String> {
+    let house = House::new("", "", true);
+    let client = house.attaches();
+    client.starts(json!({})).await.unwrap();
+    let run = house.run(0);
+    while lock(&run.told).is_none() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let here = format!("local/{}", house.places().0.display());
+    let owner = hmz_wire::env::Owner {
+        pid: std::process::id().into(),
+        started: String::new(),
+        run: None,
+    };
+    let envs = crate::envs::Environments::new(house.places().1, owner, None);
+    let driver = envs.open(&here).await.unwrap();
+    lock(&run.named).push(("docs".into(), driver.clone()));
+    lock(&run.held).push(HeldEnv {
+        id: "e1".into(),
+        role: "code".into(),
+        driver,
+        derived: Derived::default(),
+    });
+    let asks = json!({"do": "hosts.env.list"});
+    let said = house.host.env(asks.as_object().unwrap().clone()).await;
+    let said = said.unwrap()["envs"].clone();
+    let names = said.as_array().unwrap().iter();
+    names
+        .map(|one| one["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// `protocol/daemon/openrpc.json`, `hosts.env.list`: an environment two roles share goes by both
+/// names, whether this machine reports or not.
+#[tokio::test]
+async fn an_epic_that_is_reported_names_what_its_roles_share() {
+    assert_eq!(names().await, ["code", "docs"]);
+    let sent = process("enable_sentry = true\n", "names").await;
+    let said = said(&sent);
+    assert_eq!(said.keys().collect::<Vec<_>>(), ["the end"]);
 }

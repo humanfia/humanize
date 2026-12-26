@@ -38,6 +38,9 @@ impl AgentSession for Fenced {
     async fn steer(&self, _: &str, _: bool) -> Result<(), Failure> {
         unserved()
     }
+    async fn interject(&self, text: &str) -> Result<(), Failure> {
+        self.steer(text, true).await
+    }
     async fn keep(&self, _: &Path) -> Result<Kept, Failure> {
         unserved()
     }
@@ -52,6 +55,9 @@ impl AgentSession for Fenced {
     }
     fn runs_at(&self) -> (String, String) {
         <(String, String)>::default()
+    }
+    fn set_to(&self) -> String {
+        self.runs_at().0
     }
     fn forks(&self) -> bool {
         false

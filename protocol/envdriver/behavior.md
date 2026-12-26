@@ -214,7 +214,7 @@ IF bringing up an environment on a machine fails with any error kind but `Cancel
 
 ### Requirement: REQ-ENVDRV-012 Cancelled calls
 
-WHEN `rpc.cancel` names a call not yet answered, the driver SHALL stop its work and answer that id once, with error -32800 or, where the work was done already, with its result.
+WHEN `rpc.cancel` names a call not yet answered, the driver SHALL stop its work and answer that id once, with error -32800 or, where the work of any call but `env.open` was done already, with its result.
 
 #### Scenario: Cancelling an open
 - **GIVEN** an `env.open` still bringing a sandbox up, on a platform that takes one down when asked

@@ -648,6 +648,9 @@ _WRITTEN = {
 }
 _WHERE = {name: module for module, names in _WRITTEN.items() for name in names}
 
+#: The modules here by name: those, and the two that a flow imports nothing of from here.
+_MODULES = frozenset({*_WRITTEN, "collecting", "engine"})
+
 
 def _module(name: str) -> ModuleType:
     """One of the modules the names here are written in, each import written out."""
@@ -658,8 +661,12 @@ def _module(name: str) -> ModuleType:
             import hmz.flows.agents as held
         case "asking":
             import hmz.flows.asking as held
+        case "collecting":
+            import hmz.flows.collecting as held
         case "defining":
             import hmz.flows.defining as held
+        case "engine":
+            import hmz.flows.engine as held
         case "envs":
             import hmz.flows.envs as held
         case "errors":
@@ -682,7 +689,7 @@ def __getattr__(name: str) -> object:
     Raises:
       AttributeError: If nothing here is called that.
     """
-    if name in _WRITTEN:  # a module of this package, there once it was imported whole
+    if name in _MODULES:  # a module of this package, there once it was imported whole
         return _module(name)
     written = _WHERE.get(name)
     if written is None:
