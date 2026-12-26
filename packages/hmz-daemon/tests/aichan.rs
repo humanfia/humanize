@@ -470,6 +470,9 @@ fn req_daemon_001_a_conversation_of_an_epic_reaches_it_alone() {
 fn req_daemon_001_her_program_calls_the_daemon_over_her_link() {
     let home = Home::new();
     let mut one = made(&home, json!({}));
+    let told = one.chat.answered("told HUMANIZE_AICHAN_LINK");
+    let slot = one.chat.slot()["slot"].as_str().unwrap().to_owned();
+    assert_eq!(told, link(&home, &slot).to_string_lossy());
     let mut runs = |words: &str| one.chat.answered(&format!("tool hmz-ai {words}"));
     let said = runs("hmz-call --method workspaces.list");
     assert!(said.starts_with("0 {\"here\": \"\", "), "{said}");
@@ -673,4 +676,31 @@ fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
     // One whose record cannot be read is read the next time.
     let words = [json!("Her last words"), json!("echo other")];
     assert_eq!(latest, [Some(&words[0]), Some(&words[1]), None]);
+}
+
+/// REQ-DAEMON-024: a conversation and a chat that are to be remembered in a settings file that
+/// cannot be read are refused, naming it, before anything of them is there; a chat that is not is
+/// started.
+#[test]
+fn req_daemon_024_nothing_is_started_that_cannot_be_remembered() {
+    let home = Home::new();
+    let at = home.env.settings_toml();
+    let broken = std::fs::read_to_string(&at).unwrap() + "details = [\n";
+    std::fs::write(&at, &broken).unwrap();
+    let why = format!("{} cannot be read: correct or remove it", at.display());
+    let agent = "talker/m:high";
+    let chat = json!({"workspace": home.workspace(), "agent": agent, "task": "echo one"});
+    let mut remembered = chat.clone();
+    remembered["remember"] = json!(true);
+    let hers = json!({"scope": "daemon", "nous": agent, "task": "echo one"});
+    let mut client = home.client();
+    for (method, given) in [("aichan.create", hers), ("chat.start", remembered)] {
+        assert_eq!(refused(&client.call(method, given)), (-32603, why.clone()));
+    }
+    assert_eq!(client.does("hosts.list", json!({}))["held"], json!([]));
+    assert_eq!(listed(&home), Vec::<Value>::new());
+    assert_eq!(client.does("chat.list", json!({}))["total"], json!(0));
+
+    client.does("chat.start", chat);
+    assert_eq!(std::fs::read_to_string(&at).unwrap(), broken);
 }
