@@ -18,6 +18,7 @@
   - `wait`, for a word put into the turn, which it `took`, with the `notices` it gives where it is
     cut off instead, or `deaf`, for as long, the turn taking
     none from its beginning;
+  - `hosted`, a process its CLI is said to run in, `of` this turn or another;
   - `stuck`, for ever, whatever cuts the turn off;
   - `fail`, a kind, with its `why` and the `data` it is said with;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
@@ -199,6 +200,9 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
                         "Cancelled", "The turn was interrupted.", said=text
                     )
                 says("took", word)
+            case {"hosted": pid, **of}:
+                said_of = {**whose, "turn_id": of.get("of", turn_id), "pid": pid}
+                tell({"method": "turn.process", "params": said_of})
             case {"forgets": _}:
                 session["unnamed"] = True
             case {"stuck": _}:

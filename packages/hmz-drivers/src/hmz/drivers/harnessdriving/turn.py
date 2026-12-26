@@ -175,6 +175,8 @@ class Turn:
             self._running = self._sent = True
             onward = asked.onward and not session.unasked
             session.unasked = False
+        # One held open since a turn before is this one's too.
+        session.hosts()
         try:
             for event in conversation.attempt(
                 asked.prompt,

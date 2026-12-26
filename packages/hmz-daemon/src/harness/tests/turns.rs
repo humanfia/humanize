@@ -4,6 +4,7 @@ use hmz_wire::harness::ErrorKind;
 
 use super::*;
 use crate::seam::agent::{Opened, Said, ToolAnswer, ToolCall, Watch};
+use crate::trace::own;
 
 /// A tool that says what it was asked, and fails where it is asked to.
 pub(super) struct Says;
@@ -22,6 +23,59 @@ impl ToolCall for Says {
             err: "noted".into(),
             status: 0,
         })
+    }
+}
+
+/// REQ-HRNDRV-032: a process a turn's CLI runs in is a program of the run until the turn is
+/// answered, however it ends; one told for a turn there is not, or that has ended, is none.
+#[tokio::test]
+async fn req_hrndrv_032_the_process_of_a_turn_is_the_runs_until_it_is_answered() {
+    let sleeping = || {
+        let started = std::process::Command::new("sleep").arg("60").spawn();
+        started.unwrap()
+    };
+    let counted = |pid: u32| {
+        let turns = own::roots().turns;
+        turns.iter().filter(|one| one.pid as u32 == pid).count()
+    };
+    let bench = Bench::new();
+    let holds = bench.holds(HookKind::PreToolUse, |_| {
+        Ok(Verdict::PreToolUse {
+            block: false,
+            reason: String::new(),
+        })
+    });
+    let session = bench.session().await;
+    let (mut its, mut other, mut ended) = (sleeping(), sleeping(), sleeping());
+    ended.kill().unwrap();
+    ended.wait().unwrap();
+    let ends = [
+        json!({"answer": "done"}),
+        json!({"fail": "HarnessError", "why": "no"}),
+    ];
+    for (before, end) in ends.into_iter().enumerate() {
+        let told = json!([
+            {"hosted": other.id(), "of": "another"},
+            {"hosted": ended.id()},
+            {"hosted": its.id()},
+            {"hosted": its.id()},
+            {"say": "told"},
+            {"hook": {"hook": "pre_tool_use", "tool": "sh", "input": {}}},
+            &end,
+        ]);
+        let told = does(told);
+        let went = tokio::join!(bench.turn(&session, &told), async {
+            holds.asked_of(before + 1).await;
+            assert_eq!(counted(its.id()), 1);
+            assert_eq!(counted(other.id()) + counted(ended.id()), 0);
+            holds.opens();
+        });
+        assert_eq!(went.0.is_ok(), end.get("answer").is_some());
+        assert_eq!(counted(its.id()), 0);
+    }
+    for one in [&mut its, &mut other] {
+        one.kill().unwrap();
+        one.wait().unwrap();
     }
 }
 

@@ -9,8 +9,8 @@ use hmz_wire::Fault;
 use hmz_wire::harness::{
     self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, Holder, HolderKind, HookInvokeParams,
     Kept, Nothing, SessionCloseParams, SessionMoveParams, SessionMoveResult, SessionOpenParams,
-    SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnResult, TurnStartParams, Verdict,
-    method,
+    SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnProcess, TurnResult,
+    TurnStartParams, Verdict, method,
 };
 use serde_json::{Map, Value, json};
 
@@ -639,6 +639,13 @@ impl Route for Seat {
     fn charged(&self, charge: Charge) {
         if let Some(talk) = self.talk.upgrade() {
             talk.charged(charge);
+        }
+    }
+
+    fn hosted(&self, process: TurnProcess) {
+        let flight = self.talk.upgrade().and_then(|talk| talk.flight());
+        if let (Some(flight), Ok(pid)) = (flight, i32::try_from(process.pid)) {
+            flight.hosts(&process.turn_id, pid);
         }
     }
 

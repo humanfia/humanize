@@ -207,6 +207,47 @@ def test_a_new_turn_claude_has_worked_on_is_not_said_again(
     assert len({one["session"] for one in doubles_core.started(tmp_path)}) == 1
 
 
+@pytest.mark.parametrize("preset", ["danger-full-access", "workspace-write"])
+def test_the_process_of_a_cli_the_controller_started_is_told(
+    owner: Owner, work: Path, tmp_path: Path, preset: str
+) -> None:
+    """REQ-HRNDRV-032: of each turn, before its answer, of a CLI held open over them too."""
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    grant = {"preset": preset, "network": True}
+    talk = Talk(owner, work, agent=claude(), sessions=str(sessions), permission=grant)
+    for turn in ("s1-t1", "s1-t2"):
+        done = work / turn
+        waits = f"until test -e {done}; do sleep 0.0625; done"
+        going = talk.start(prompt=f"run: {json.dumps([['/bin/sh', '-c', waits]])}")
+        try:
+            owner.waits(lambda turn=turn: owner.of("turn.process", turn_id=turn))
+            (told,) = owner.of("turn.process", turn_id=turn)
+            assert told["session_id"] == "s1"
+            cli = psutil.Process(told["pid"])
+            # Whatever a fence puts between them, the agent's programs are under it.
+            owner.waits(
+                lambda cli=cli, done=done: any(
+                    str(done) in " ".join(one.cmdline())
+                    for one in cli.children(recursive=True)
+                )
+            )
+            assert owner.process.pid not in {one.pid for one in cli.parents()}
+        finally:
+            done.touch()
+        going.result()
+        assert owner.of("turn.process", turn_id=turn) == [told]
+
+
+def test_the_process_of_a_cli_its_driver_started_is_not_told(
+    owner: Owner, work: Path
+) -> None:
+    """REQ-HRNDRV-032."""
+    talk = Talk(owner, work, agent=claude())
+    assert talk.turn(prompt="one")["text"] == "did: one"
+    assert owner.of("turn.process") == []
+
+
 def test_a_session_moved_to_other_variables_is_fenced_for_them(
     owner: Owner, work: Path
 ) -> None:

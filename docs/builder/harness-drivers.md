@@ -303,6 +303,10 @@ it, it says in answer to `driver.info`.
 Where `command` is a script that starts the real driver, end it with `exec`. `hmz run
 --profile-environment` may otherwise record the driver itself as a program of the run.
 
+Where the CLI is started by another program than the driver, such as a service of its own on the
+same machine, send `turn.process` with its pid in each turn. What the agent runs is otherwise
+missing from the profile.
+
 ## Bind a role to one driver
 
 A role that only makes sense on your harness is typed as a `HarnessAgent` subclass setting

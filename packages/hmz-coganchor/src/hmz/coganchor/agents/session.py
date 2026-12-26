@@ -561,6 +561,8 @@ class SessionBase(ABC):
         #: What holds the process this session's turns now run in (:meth:`_runs_in`): its
         #: own, or the server's its turns run on; None while they have run in none.
         self._held_by: Holding | None = None
+        #: What is called as that is said (:meth:`pid_told`).
+        self._tells_pid: Callable[[], None] | None = None
         #: What fenced the commands its processes ran on another machine, as its record says
         #: it: each once, in the order first said, whichever of them said it.
         self._fenced_there: list[str] = []
@@ -3271,6 +3273,24 @@ class SessionBase(ABC):
 
         if (holding := Launch.of(launch).holding) is not None:
             self._held_by = holding
+        if self._tells_pid is not None:
+            self._tells_pid()
+
+    @property
+    def pid_here(self) -> int | None:
+        """The process of this machine this session's turns run in, where another started it.
+
+        None while its turns have run in none, or it has ended; for a child of this process;
+        and for one on another machine (:attr:`~hmz.coganchor.holding.Holding.process`).
+        """
+        return None if self._held_by is None else self._held_by.process
+
+    def pid_told(self, told: Callable[[], None]) -> None:
+        """Has `told` called each time the session is told what process its turns run in.
+
+        On whichever thread starts or takes it; :attr:`pid_here` says which it is.
+        """
+        self._tells_pid = told
 
     def _holder(self) -> dict[str, Any] | None:
         """What holds this session now, as its record says it.
