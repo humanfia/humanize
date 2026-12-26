@@ -350,10 +350,10 @@ impl Seat {
         if let Err(mut why) = opened {
             driving.unroutes(&live.id);
             if asked.carry_on.is_some() && refuses(&why) {
-                why.lost = Some(Lost {
+                why.lost = Some(Box::new(Lost {
                     why: why.message.clone(),
                     ..Lost::default()
-                });
+                }));
             }
             return Err(why);
         }
