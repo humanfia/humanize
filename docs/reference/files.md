@@ -20,7 +20,7 @@ Every file and directory Humanize writes: the home, the machine directory, a wor
 | Workspace directory | `<workspace>/.hmz/` | Flows of the flowverse `local`. |
 | Machine directory | `$XDG_RUNTIME_DIR/hmz/`, else `<tmp>/hmz-<uid>/` | The daemon's socket and log, caches, locks. `$XDG_RUNTIME_DIR` counts only when it names an absolute path to a directory you own. `<tmp>` is the temporary directory: the first of `$TMPDIR`, `$TEMP`, `$TMP` that exists and is writable, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is. `<uid>` is your numeric user id. |
 
-The config, data, state and cache directories are the home. A variable that is empty or not an absolute path counts as unset. Humanize normally creates each directory when it first writes a file there. It never removes these directories.
+The config, data, state and cache directories are the home. A variable that is empty or not an absolute path counts as unset. Humanize normally creates each directory when it first writes a file there; the daemon creates a missing data directory as it starts, with mode `0700`. It never removes these directories.
 
 To set up a [bubblewrap fence](../user/sandbox.md#how-exclusions-affect-directories), Humanize creates any missing config, data, state and cache directories that a broader grant would expose, unless neither Humanize nor the fenced program could create one, which it then skips. To set up a Seatbelt fence, it creates each of these directories, the earlier homes, the old caches and the desktop app's directories that is missing where the fenced program could create it. It creates them empty, with mode `0700`, and gives any missing parents it creates the same mode.
 
