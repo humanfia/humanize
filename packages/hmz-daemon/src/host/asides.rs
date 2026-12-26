@@ -276,10 +276,13 @@ async fn opens(parts: &Parts, state: &Path, asked: Asked) -> Result<(Beside, boo
     };
     let (placement, env) = match asked.placement {
         Some(placement) => (placement, None),
-        None => {
-            let env = parts.envs.local(&asked.cwd).await.map_err(refused)?;
-            (env.placement(), Some(env))
-        }
+        None => match parts.envs.local(&asked.cwd).await {
+            Ok(env) => (env.placement(), Some(env)),
+            Err(why) => {
+                driver.close().await;
+                return Err(refused(why));
+            }
+        },
     };
     let opening = |fork_of, carry_on, sessions| Opening {
         role: "btw".to_owned(),
@@ -319,6 +322,7 @@ async fn opens(parts: &Parts, state: &Path, asked: Asked) -> Result<(Beside, boo
         None => match driver.open(opening(None, None, scratch.0.clone())).await {
             Ok(session) => (session, false),
             Err(why) => {
+                driver.close().await;
                 if let Some(env) = env {
                     env.close().await;
                 }

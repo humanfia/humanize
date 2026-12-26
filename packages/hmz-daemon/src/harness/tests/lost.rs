@@ -8,13 +8,17 @@ fn gone(session: &Arc<dyn AgentSession>) -> String {
     format!("{} is not at its place", session.id().unwrap())
 }
 
+/// When a driver finds that there is nothing to go on with: as a session is opened for it, or, as
+/// one whose harness runs on another machine does, only as that is to take a turn.
+const FOUND: [&str; 2] = ["sole", "missing"];
+
 /// Has nothing `plain` had be where a process of it can go on with it.
-fn loses(bench: &Bench) {
-    std::fs::write(bench.package("plain").join("sole"), "").unwrap();
+fn loses(bench: &Bench, found: &str) {
+    std::fs::write(bench.package("plain").join(found), "").unwrap();
 }
 
 /// A bench whose harness `plain` finds no conversation again, for an agent walked along these steps.
-fn bench(root: &'static str, steps: &[Step]) -> Bench {
+fn bench(root: &'static str, steps: &[Step], found: &str) -> Bench {
     let mut roots = HashMap::new();
     roots.insert(root, steps.to_vec());
     let bench = Bench::new().walked(Book {
@@ -22,7 +26,7 @@ fn bench(root: &'static str, steps: &[Step]) -> Bench {
         ..Book::default()
     });
     bench.installs("plain", |said| said);
-    loses(&bench);
+    loses(&bench, found);
     bench.installs("other", |said| said);
     bench
 }
@@ -33,7 +37,7 @@ fn bench(root: &'static str, steps: &[Step]) -> Bench {
 async fn req_hrndrv_028_a_conversation_that_is_not_at_its_place_is_refused() {
     let bench = Bench::new();
     bench.installs("plain", |said| said);
-    loses(&bench);
+    loses(&bench, "sole");
     let agent = bench.agent("plain/m").await;
     let session = agent.open(bench.opening()).await.unwrap();
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
@@ -53,21 +57,50 @@ async fn req_hrndrv_028_a_conversation_that_is_not_at_its_place_is_refused() {
     assert_eq!(bench.prompts("plain").len(), 3);
 }
 
+/// REQ-HRNDRV-028: one its CLI says that it does not have, which on another machine it alone can say,
+/// is lost as well, and the turn was sent to nobody.
+#[tokio::test]
+async fn req_hrndrv_028_a_conversation_its_cli_does_not_have_is_lost() {
+    let bench = Bench::new();
+    bench.installs("plain", |said| said);
+    loses(&bench, "missing");
+    let agent = bench.agent("plain/m").await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    // Of one that carries none on, it is no more than the failure it is.
+    let failed = json!([{"fail": "SessionError", "why": "no", "data": {"lost": true}}]);
+    let failed = bench.turn(&session, &format!("do {failed}")).await;
+    assert_eq!(failed.unwrap_err().lost, None);
+    assert!(bench.turn(&session, "die").await.is_err());
+    let written = bench.record.sessions().len();
+    for _ in 0..2 {
+        let refused = bench.turn(&session, "echo b").await.unwrap_err();
+        assert_eq!(refused.kind, "SessionError");
+        assert_eq!(refused.message, gone(&session));
+        assert!(refused.fields.get("lost").is_none());
+        let lost = refused.lost.unwrap();
+        assert!(!lost.asked && lost.went.is_none());
+    }
+    assert_eq!(bench.asked("plain", "session.open").len(), 2);
+    assert_eq!(bench.record.sessions().len(), written);
+}
+
 /// REQ-DAEMON-043, REQ-HRNDRV-027: a turn that is tried again fails with what its last attempt did,
 /// and not with the refusal of its conversation, which is asked for once.
 #[tokio::test]
 async fn req_daemon_043_a_turn_lost_with_its_process_says_that_it_was() {
-    let bench = bench(PLAIN, &[take(PLAIN), take(PLAIN), take(PLAIN), take(PLAIN)]);
-    let agent = bench.agent(PLAIN).await;
-    let session = agent.open(bench.opening()).await.unwrap();
-    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
-    let failed = bench.turn(&session, "die").await.unwrap_err();
-    assert_eq!(failed.kind, "HarnessDropped");
-    assert!(failed.message.contains("plain is gone"), "{failed}");
-    let lost = failed.lost.unwrap();
-    assert_eq!((&*lost.why, lost.asked), (&*gone(&session), true));
-    assert_eq!(lost.went.unwrap().message, failed.message);
-    assert_eq!(bench.asked("plain", "session.open").len(), 2);
+    for found in FOUND {
+        let bench = bench(PLAIN, &vec![take(PLAIN); 4], found);
+        let agent = bench.agent(PLAIN).await;
+        let session = agent.open(bench.opening()).await.unwrap();
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+        let failed = bench.turn(&session, "die").await.unwrap_err();
+        assert_eq!(failed.kind, "HarnessDropped");
+        assert!(failed.message.contains("plain is gone"), "{failed}");
+        let lost = failed.lost.unwrap();
+        assert_eq!((&*lost.why, lost.asked), (&*gone(&session), true));
+        assert_eq!(lost.went.unwrap().message, failed.message);
+        assert_eq!(bench.asked("plain", "session.open").len(), 2);
+    }
 }
 
 /// REQ-DAEMON-043: a turn whose conversation is lost goes on at the next route, and the next turn
@@ -75,34 +108,42 @@ async fn req_daemon_043_a_turn_lost_with_its_process_says_that_it_was() {
 #[tokio::test]
 async fn req_daemon_043_a_turn_goes_on_where_its_conversation_is_lost() {
     let there = "other/n:low";
-    let bench = bench(PLAIN, &[take(PLAIN), take(PLAIN), take(there)]);
-    let agent = bench.agent(PLAIN).await;
-    let session = agent.open(bench.opening()).await.unwrap();
-    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
-    let why = gone(&session);
-    let dies = |step| does(json!({"plain": [{"die": 1}], "other": [step]}));
-    let landed = bench.turn(&session, &dies(json!({"say": "there"}))).await;
-    assert_eq!(landed, text("there"));
-    let notice = bench.said("notice").pop().unwrap();
-    assert!(notice.contains("; carrying on as other/n:low"), "{notice}");
-    assert_eq!(session.runs_at(), ("n".into(), "low".into()));
+    // Whichever it is told by, the route begins anew once.
+    for (found, carries) in [
+        ("sole", &[false, true, true, false][..]),
+        ("missing", &[false, true, false]),
+    ] {
+        let bench = bench(PLAIN, &[take(PLAIN), take(PLAIN), take(there)], found);
+        let agent = bench.agent(PLAIN).await;
+        let session = agent.open(bench.opening()).await.unwrap();
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+        let why = gone(&session);
+        let dies = |step| does(json!({"plain": [{"die": 1}], "other": [step]}));
+        let landed = bench.turn(&session, &dies(json!({"say": "there"}))).await;
+        assert_eq!(landed, text("there"));
+        let notice = bench.said("notice").pop().unwrap();
+        assert!(notice.contains("; carrying on as other/n:low"), "{notice}");
+        assert_eq!(session.runs_at(), ("n".into(), "low".into()));
 
-    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
-    let notice = bench.said("notice").pop().unwrap();
-    assert_eq!(
-        notice,
-        format!(
-            "what was said to plain before could not be carried on ({why}); beginning anew there"
-        )
-    );
-    assert_eq!(session.runs_at(), ("m".into(), "high".into()));
-    assert_eq!(bench.prompts("plain").len(), 3);
-    let opened = bench.asked("plain", "session.open");
-    let carried: Vec<_> = opened
-        .iter()
-        .map(|one| one["carry_on"].is_object())
-        .collect();
-    assert_eq!(carried, [false, true, true, false]);
+        assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+        let notice = bench.said("notice").pop().unwrap();
+        assert_eq!(
+            notice,
+            format!(
+                "what was said to plain before could not be carried on ({why}); beginning anew there"
+            )
+        );
+        assert_eq!(session.runs_at(), ("m".into(), "high".into()));
+        // The conversation is a new one, and the turn its first.
+        let last = bench.asked("plain", "turn.start").pop().unwrap();
+        assert_ne!(last["onward"], json!(true));
+        let opened = bench.asked("plain", "session.open");
+        let carried: Vec<_> = opened
+            .iter()
+            .map(|one| one["carry_on"].is_object())
+            .collect();
+        assert_eq!(carried, carries);
+    }
 }
 
 /// REQ-DAEMON-043, REQ-DAEMON-032: one lost between turns fails the next, wherever it was had, and
@@ -114,7 +155,7 @@ async fn req_daemon_043_a_turn_with_nothing_tried_fails_where_its_conversation_i
         &[take(PLAIN), take(there)][..],
         &[take(there), take(PLAIN), take(there)],
     ] {
-        let bench = bench(PLAIN, root);
+        let bench = bench(PLAIN, root, "sole");
         let agent = bench.agent(PLAIN).await;
         let session = agent.open(bench.opening()).await.unwrap();
         assert_eq!(bench.turn(&session, "echo a").await, text("a"));

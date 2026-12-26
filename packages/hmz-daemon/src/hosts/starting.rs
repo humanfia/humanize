@@ -176,8 +176,9 @@ pub fn signal(pid: i32, how: i32) {
 impl Hosts {
     /// Starts the runner of a host apart from this daemon, and waits for it to dial in.
     ///
-    /// One already running there dials by itself, and is waited for as it is; one still on its
-    /// way out is waited out, and another started after it, with `env` beside this one's own.
+    /// One already running there dials by itself: it is waited for as it is, or is the answer where
+    /// it has. One still on its way out is waited out, and another started after it, with `env`
+    /// beside this one's own.
     pub(super) async fn starts(
         self: &Arc<Self>,
         workspace: &str,
@@ -186,7 +187,15 @@ impl Hosts {
     ) -> anyhow::Result<Arc<Hosted>> {
         let record = self.places.host_record(workspace, slot);
         let (sends, mut waiting) = oneshot::channel();
-        lock(&self.state).waiting.insert(record.clone(), sends);
+        {
+            let mut state = lock(&self.state);
+            // One that dialled since this was asked for was handed to nobody, and dials no more.
+            let held = state.find(workspace, slot);
+            if let Some(held) = held.filter(|one| !one.peer.is_closed()) {
+                return Ok(held.clone());
+            }
+            state.waiting.insert(record.clone(), sends);
+        }
         let until = Instant::now() + PATIENCE + BACKING;
         let mut started = false;
         let said = loop {

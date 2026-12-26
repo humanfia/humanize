@@ -158,6 +158,7 @@ def opened(params: dict[str, Any]) -> dict[str, Any]:
         "placement": params["placement"],
         "named": f"conversation-{params['session_id'][:8]}",
         "said": [],
+        "carries": params.get("carry_on") is not None,
     }
     if (kept := params.get("carry_on")) is not None:
         log = Path(kept["at"], "logs", f"{kept['id']}.jsonl")
@@ -240,8 +241,11 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
 def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
     session = base.sessions[params["session_id"]]
     whose = (params["session_id"], params["turn_id"])
-    session["turns"] += 1
     try:
+        if session["carries"] and (HOME / "missing").exists():
+            why = "nothing of it is kept"
+            raise base.RefusedError("SessionError", why, lost=True)
+        session["turns"] += 1
         if session["turns"] == 1:
             keeps(session, session["said"])
             holder = {"kind": "none", "limitations": []}

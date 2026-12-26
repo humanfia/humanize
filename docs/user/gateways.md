@@ -65,7 +65,7 @@ hmz chat start -a litellm/anthropic/claude-haiku-4-5:low "Summarise this plan in
 
 The `litellm` harness runs a bare model without a coding CLI. Each turn sends the conversation history as a chat completion. The model reads no files and runs no commands, which fits roles like a reviewer; its only tools are a flow's `mcp`-mode reflective tools, each answered by a request of its own. It needs the `litellm` extra of the `hmz` package.
 
-Supported efforts are `high`, `medium`, `low`, `minimal` and `none`. Without an account, it reads the vendor's standard environment variable, such as `ANTHROPIC_API_KEY`. With an account, write `litellm@NAME/MODEL`. In chat, every line is sent as plain text, so `/`, `!` and `@` have no special meaning. Humanize never picks `litellm` as the default agent.
+Supported efforts are `high`, `medium`, `low`, `minimal` and `none`. Without an account, it reads the vendor's standard environment variables, such as `ANTHROPIC_API_KEY`, and sends the key to the address a variable such as `ANTHROPIC_BASE_URL` names, where one is exported. It reads no `.env` file: export the variables, or save the key as an account. With an account, write `litellm@NAME/MODEL`: the key goes to that account's own provider or gateway, whatever address the environment names. In chat, every line is sent as plain text, so `/`, `!` and `@` have no special meaning. Humanize never picks `litellm` as the default agent.
 
 See [Agent roles](../builder/agents.md) to declare a bare-model role in a flow.
 

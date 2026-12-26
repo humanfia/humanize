@@ -704,6 +704,48 @@ def test_a_conversation_had_here_goes_on_here_once_its_session_works_elsewhere(
         refusal(lambda where=asked: goes_on(where), "UnsupportedOperation")
 
 
+# ------------------------------------------------------------- where it says that it runs
+
+
+def said_of_harness(host: Host) -> list[object]:
+    told = [said for method, said in host.peer.told if method == "session.record"]
+    return [said.get("harness") for said in told]
+
+
+@pytest.mark.parametrize(("returncode", "said"), [(0, "env"), (69, "local")])
+def test_a_harness_placed_by_its_driver_is_said_where(
+    host: Host, asking: Asking, returncode: int, said: str
+) -> None:
+    """REQ-HRNDRV-031."""
+    asking.returncode = returncode
+    session = host.opens(SHADOW)
+    assert said_of_harness(host) == []
+
+    host.turn(session, json.dumps([["held", "fence"]]))
+
+    assert runs(session) == (NATIVE if said == "env" else IN_MIRROR)
+    assert set(said_of_harness(host)) == {said}
+    # So is the one it goes on in elsewhere.
+    before = len(said_of_harness(host))
+    assert moves(session, SHADOW, workdir="/w/other")
+    host.turn(session)
+    assert set(said_of_harness(host)[before:]) == {said}
+
+
+def test_a_harness_placed_by_its_owner_is_not_said_where(
+    host: Host, asking: Asking, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-031."""
+    del asking
+    for anchor, asked in ((SHADOW, ENV), (SHADOW, HERE), (SHADOW, GPU), (None, AUTO)):
+        at = str(tmp_path) if anchor is None else "/w/desk"
+        host.turn(host.opens(anchor, asked, workdir=at))
+
+    assert said_of_harness(host) == [None] * 4
+    told = [said for method, said in host.peer.told if method == "session.record"]
+    assert not any("harness" in one for one in told)
+
+
 # --------------------------------------------- its own, after its driver process was lost
 
 
@@ -830,24 +872,105 @@ def test_nothing_is_regained_without_the_conversation_it_is_of(
         host.opens(SHADOW, HERE, **lost)
 
 
+#: A CLI's words for a conversation there is none of, and for one another process has open.
+GONE = [
+    'conversation "told" not found',
+    "No conversation found with session ID: told",
+    "Session told does not exist",
+]
+HAD = [
+    "Session told is already in use by process 7",
+    "no session told, or it is still open",
+]
+
+
 @pytest.mark.parametrize(
-    "said",
-    ['conversation "told" not found', "Session told is already in use by process 7"],
+    ("said", "gone"), [*((one, True) for one in GONE), *((one, False) for one in HAD)]
 )
 def test_a_lost_conversation_its_cli_withholds_is_a_session_error(
-    host: Host, asking: Asking, lost_there: dict[str, Any], said: str
+    host: Host,
+    asking: Asking,
+    lost_there: dict[str, Any],
+    said: str,
+    gone: bool,
 ) -> None:
     """REQ-HRNDRV-028: which only a CLI on another machine can say, in its first turn."""
     del asking
     withheld = json.dumps([["fail", 1, said]])
     session = host.opens(SHADOW, ENV, **lost_there)
 
-    assert said in refusal(lambda: host.turn(session, withheld), "SessionError")
+    with pytest.raises(Fault) as why:
+        host.turn(session, withheld)
+    assert (why.value.kind, said in str(why.value)) == ("SessionError", True)
+    # Only of one that is not there will no later turn land either.
+    assert why.value.data.get("lost") is (True if gone else None)
+    assert recorded(host) == []
     # Of anything else that is not found, and once a turn has landed, it says nothing.
     other = json.dumps([["fail", 1, "the file was not found"]])
     refusal(lambda: host.turn(session, other), "HarnessUnrecoverable")
     host.turn(session)
     refusal(lambda: host.turn(session, withheld), "HarnessUnrecoverable")
+
+
+@pytest.mark.parametrize("asked", [ENV, GPU])
+def test_a_lost_conversation_is_forked_before_its_next_turn(
+    host: Host, asking: Asking, lost_there: dict[str, Any], asked: dict[str, Any]
+) -> None:
+    """REQ-HRNDRV-028, REQ-HRNDRV-017: wherever its CLI runs."""
+    del asking
+    session = host.opens(SHADOW, asked, **lost_there)
+    session.conversation.said = ["papaya"]  # what its CLI there has of it
+
+    fork = host.opens(
+        SHADOW, asked, sessions=lost_there["sessions"], forked=session.origin()
+    )
+
+    assert runs(fork) == runs(session)
+    assert host.turn(fork, "recall")["text"] == "papaya"
+    assert host.turn(session, "recall")["text"] == "papaya"
+    named, own = recorded(host)
+    assert own == "told"
+    assert named != own
+
+
+@pytest.mark.parametrize("asked", [ENV, GPU])
+def test_a_lost_conversation_moves_before_its_next_turn(
+    host: Host, asking: Asking, lost_there: dict[str, Any], asked: dict[str, Any]
+) -> None:
+    """REQ-HRNDRV-028: and once more before it has taken one."""
+    del asking
+    session = host.opens(SHADOW, asked, **lost_there)
+    was = runs(session)
+    session.conversation.said = ["papaya"]
+
+    # Its harness stays where it ran.
+    other = GPU if asked is ENV else ENV
+    refusal(lambda: moves(session, SHADOW, other), "UnsupportedOperation")
+    for workdir in ("/w/other", "/w/third"):
+        assert moves(session, SHADOW, asked, workdir=workdir)
+        assert runs(session) == was
+
+    said = json.loads(host.turn(session, "where")["text"])
+    assert said["cwd"] == "/w/third"
+    assert host.turn(session, "recall")["text"] == "papaya\nwhere"
+    (named,) = set(recorded(host))
+    assert named != "told"
+
+
+def test_a_harness_that_makes_no_copies_moves_no_lost_conversation(
+    package: Path, host: Host, asking: Asking, lost_there: dict[str, Any]
+) -> None:
+    """REQ-HRNDRV-028: it is left where it was, and goes on there."""
+    del asking
+    _traitless(package, "forks")
+    session = host.opens(SHADOW, ENV, **lost_there)
+
+    refusal(
+        lambda: moves(session, SHADOW, ENV, workdir="/w/other"), "UnsupportedOperation"
+    )
+
+    host.turn(session)
+    assert recorded(host) == ["told"]
 
 
 def test_a_kept_conversation_that_is_another_s_or_gone_is_refused(

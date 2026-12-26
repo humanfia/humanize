@@ -194,7 +194,7 @@ impl Hosts {
     async fn comes_up(self: &Arc<Self>, key: &Key) -> Result<Arc<Hosted>, RpcError> {
         let Some(ai) = self.ai.get().filter(|_| key.1.starts_with("ai:")) else {
             let said = self.starts(&key.0, &key.1, Vec::new()).await;
-            return self.started(key, said);
+            return Ok(self.started(key, said)?.0);
         };
         let said = match ai.before(&key.0, &key.1).await {
             Ok(env) => self.starts(&key.0, &key.1, env).await,
@@ -203,7 +203,11 @@ impl Hosts {
         if said.is_err() {
             ai.went(&key.1);
         }
-        let hosted = self.started(key, said)?;
+        let (hosted, is_new) = self.started(key, said)?;
+        if !is_new {
+            // Followed since it dialled, by the conversation it has.
+            return Ok(hosted);
+        }
         // An older runner that dialled meanwhile holds its conversation still.
         let talks = if hosted.older {
             ai.again(&hosted).await
@@ -221,12 +225,12 @@ impl Hosts {
             .unwrap_or_else(|why| RpcError::conflict(format!("Ai-chan could not start: {why}"))))
     }
 
-    /// Settles what those waiting on a start are answered.
+    /// Settles what those waiting on a start are answered, and whether the host is held only now.
     fn started(
         &self,
         key: &Key,
         said: anyhow::Result<Arc<Hosted>>,
-    ) -> Result<Arc<Hosted>, RpcError> {
+    ) -> Result<(Arc<Hosted>, bool), RpcError> {
         let mut state = lock(&self.state);
         state.starting.remove(key);
         state.since = Some(Instant::now());
@@ -241,8 +245,11 @@ impl Hosts {
             }
             Ok(hosted) => {
                 state.ever = true;
-                state.held.push(hosted.clone());
-                Ok(hosted)
+                let is_new = !state.held.iter().any(|one| Arc::ptr_eq(one, &hosted));
+                if is_new {
+                    state.held.push(hosted.clone());
+                }
+                Ok((hosted, is_new))
             }
         }
     }

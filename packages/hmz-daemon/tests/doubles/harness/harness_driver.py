@@ -28,14 +28,17 @@ once its input has ended, and goes on until no file `lingers` is there.
 Where its manifest names no mixin that forks, no conversation is forked or carried on in a copy. One
 is regained where it was had, which a line of `had.jsonl` beside this file says of each. While there
 is a file `afar` there, one had on another machine is carried on in no copy, and while there is one
-`sole`, none is carried on at all. Where its manifest says that it works in no environment, it runs
-nowhere it is asked to.
+`sole`, none is carried on at all. While there is one `missing`, a session that carries one on finds
+that it is not there only as it is to take a turn. Where its manifest says that it works in no
+environment, it runs nowhere it is asked to; where that is left to it, on another machine, it says
+what a file `ran` there does of where that was.
 
 Its efforts are those a file `efforts.json` beside this one lists, or four of its own. Its CLI
 reports the kinds of token `counts.json` lists, or those it says nothing of.
 
 An agent at the model `refused` cannot be configured, and one at the effort `odd` neither. One at
-the model `unfenced` can be, but not held to its permission as a session is opened.
+the model `unfenced` can be, but not held to its permission as a session is opened, nor any where a
+session is moved to a directory `unfenced`.
 
 Any other prompt is answered with itself. Every message heard is kept in `heard.jsonl` beside this
 file.
@@ -285,11 +288,15 @@ def forks() -> bool:
     return bool({"fork", "fork-in-place"} & {*driver()["agent-mixins"]})
 
 
+def asked_of(params: dict) -> str:
+    """Where its harness is asked to run."""
+    return (params["placement"].get("harness") or {"kind": "auto"})["kind"]
+
+
 def placed(params: dict) -> str:
     """Where a session works, where its harness can run as it is asked to."""
     placement = params["placement"]
-    asked = placement.get("harness") or {"kind": "auto"}
-    if asked["kind"] != "auto" and not driver().get("environment", True):
+    if asked_of(params) != "auto" and not driver().get("environment", True):
         raise RefusedError("UnsupportedOperation", "It starts no program of its own.")
     return placement["workdir"]
 
@@ -314,16 +321,24 @@ def regained(params: dict) -> str:
     return kept["id"]
 
 
+def unfenced(agent: dict) -> RefusedError:
+    route = f"{agent['harness']}/{agent['model']}:{agent['effort'] or 'auto'}"
+    why = f"{agent['name']}={route}: cannot put the fence up here"
+    return RefusedError("HarnessSandboxed", why)
+
+
+def has_had(session: dict) -> bool:
+    """Whether there is a conversation of it: a turn, or the one it goes on with in its place."""
+    return bool(session.get("turns") or session.get("conversation"))
+
+
 def opened(params: dict) -> None:
     while Path(__file__).with_name("held").exists():
         time.sleep(0.001)
     agent = params["agent"]
     checked(agent)
     if agent["model"] == "unfenced":
-        whole = (
-            f"{agent['name']}={agent['harness']}/unfenced:{agent['effort'] or 'auto'}"
-        )
-        raise RefusedError("HarnessSandboxed", f"{whole}: cannot put the fence up here")
+        raise unfenced(agent)
     of, carried = params.get("fork_of"), params.get("carry_on")
     named = {"turns": 0}
     if params.get("regain"):
@@ -339,13 +354,17 @@ def opened(params: dict) -> None:
         one.get("conversation") == carried["id"] for one in sessions.values()
     ):
         raise RefusedError("SessionError", f"{carried['id']} is open")
-    if of is not None and not sessions.get(of, {}).get("turns"):
+    if of is not None and not has_had(sessions.get(of, {})):
         raise RefusedError("SessionError", "It has taken no turn.")
     at = placed(params)
     if params["session_id"] in given_up:
         raise RefusedError("Cancelled", "It was closed as it was opened.")
     session = {"agent": params["agent"], "at": at, "place": place(params)}
-    session |= {"untold": True, **named}
+    session |= named
+    session["carries"] = (params.get("carry_on") or {}).get("id")
+    if place(params)[-1] is not None and asked_of(params) == "auto":
+        ran = Path(__file__).with_name("ran")
+        session["ran"] = ran.read_text() if ran.exists() else None
     sessions[params["session_id"]] = session
 
 
@@ -366,8 +385,13 @@ def serve(number: object, method: str, params: dict) -> dict:
             session, at = sessions[params["session_id"]], placed(params)
             if at.endswith("/nowhere"):
                 raise RefusedError("UnsupportedOperation", "It cannot be moved there.")
-            renamed, session["at"] = bool(session["turns"]) and at != session["at"], at
-            session["place"] = place(params)
+            if at.endswith("/unfenced"):
+                raise unfenced(session["agent"])
+            renamed = has_had(session) and at != session["at"]
+            if renamed and not forks():
+                why = f"{session['agent']['harness']} cannot move a session"
+                raise RefusedError("UnsupportedOperation", why)
+            session["place"], session["at"] = place(params), at
             session["unnamed"] = renamed
             return {"renamed": renamed}
         case "driver.hello":
@@ -419,35 +443,54 @@ def serve(number: object, method: str, params: dict) -> dict:
     raise RefusedError("MethodNotFound", f"There is no method {method}.")
 
 
+def names(session_id: str, conversation: str) -> None:
+    """Says what the conversation of a session is called, and keeps it."""
+    session = sessions[session_id]
+    holder = {"kind": "none", "limitations": []}
+    named = {"conversation": conversation, "holder": holder}
+    if session.get("ran"):
+        named["harness"] = session["ran"]
+    session |= {"conversation": conversation, "told": True}
+    with Path(__file__).with_name("had.jsonl").open("a") as had:
+        had.write(json.dumps([conversation, session["place"]]) + "\n")
+    ask("session.record", session_id=session_id, **named)
+
+
+def lands(session_id: str) -> None:
+    """Names one gone on with in its place once a turn has landed in it, and none before."""
+    session = sessions.get(session_id, {})
+    if session.get("conversation") and not session.get("told"):
+        names(session_id, session["conversation"])
+    session["carries"] = None
+
+
 def start(number: object, params: dict) -> dict:
     session = sessions[params["session_id"]]
     whose = (params["session_id"], params["turn_id"])
     words = going[whose]
-    session["turns"] += 1
     try:
-        # In a new one where it moved; else named once, by the name it had if it was regained.
-        unnamed, untold = session.pop("unnamed", False), session.pop("untold", False)
-        if unnamed or untold:
+        if session["carries"] and Path(__file__).with_name("missing").exists():
+            why = f"{session['carries']} is not at its place"
+            raise RefusedError("SessionError", why, lost=True)
+        session["turns"] += 1
+        # In a new one where it moved.
+        if session.pop("unnamed", False) or session.get("conversation") is None:
             moved = f"-{session['turns']}" if session["turns"] > 1 else ""
-            conversation = f"conversation-{params['session_id'][:8]}{moved}"
-            if not unnamed:
-                conversation = session.get("conversation", conversation)
-            holder = {"kind": "none", "limitations": []}
-            named = {"conversation": conversation, "holder": holder}
-            session["conversation"] = conversation
-            with Path(__file__).with_name("had.jsonl").open("a") as had:
-                had.write(json.dumps([conversation, session["place"]]) + "\n")
-            ask("session.record", session_id=params["session_id"], **named)
+            names(
+                params["session_id"], f"conversation-{params['session_id'][:8]}{moved}"
+            )
         model, effort = session["agent"]["model"], session["agent"]["effort"]
         first, _, script = params["prompt"].partition(" ")
         if first == "do":
             landed = does(*whose, script, words)
+            lands(params["session_id"])
             return {"model": model, "effort": effort, **landed}
         text = turned(*whose, params["prompt"], words)
         spent = {"kinds": {"input": 10, "output": 3}}
         charge = {"models": {model: spent}, "counting": "exact", "billing": "metered"}
         ids = {"session_id": params["session_id"], "turn_id": params["turn_id"]}
         tell({"method": "turn.usage", "params": {**ids, **charge}})
+        lands(params["session_id"])
         return {"text": text, "model": model, "effort": effort}
     finally:
         going.pop(whose, None)

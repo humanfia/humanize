@@ -298,7 +298,7 @@ litellm
   OPENAI_API_KEY OPENROUTER_API_KEY VERTEXAI_LOCATION VERTEXAI_PROJECT XAI_API_KEY
 ```
 
-`litellm` is a model called from its driver's own process, not a CLI.
+`litellm` is a model called from its driver's own process, not a CLI: nothing is stripped, and the account's key, address and other answers are passed with each call instead. A turn under an account fails while `USE_LITELLM_PROXY` is `true`, which would send every call to a proxy.
 
 ## Set by Humanize
 
@@ -335,7 +335,7 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `NVIDIA_VISIBLE_DEVICES` | containers of Docker environments | `void`, except when Docker's `--gpus` hands out the GPUs |
 | `HOME` | containers of Docker and Apple container environments | `/tmp`, unless the environment's own variables set it |
 | `TERM` | a terminal opened in an environment | `xterm-256color` |
-| `LITELLM_LOCAL_MODEL_COST_MAP` | the process a `litellm` turn is called from, unless already set | `True` |
+| `LITELLM_LOCAL_MODEL_COST_MAP`, `LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS` | the process a `litellm` turn is called from, unless already set | `True` |
 | `GIT_TERMINAL_PROMPT` | the `git` that backs up epics | `0` |
 | `SSH_ASKPASS_REQUIRE` | the `ssh` that checks a runtime | `never`: fails rather than prompts |
 

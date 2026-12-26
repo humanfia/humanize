@@ -20,9 +20,11 @@ trace read it.
 
 The account is whatever litellm is handed: under an account of Humanize's, its key, its
 gateway or its cloud, passed on the call rather than through the environment -- a turn is a
-call in this process, and this process's environment is everybody's. With no account, litellm
-reads the variables it always reads, which is the machine's own account for every vendor it
-speaks.
+call in this process, and this process's environment is everybody's. The address goes with it,
+so that no variable leads an account's key anywhere but to its own provider. With no account,
+litellm reads the variables it always reads, which is the machine's own account for every
+vendor it speaks. A variable is one somebody exported: litellm is kept from the `.env` it
+would load by itself.
 
 In a chat every line is said as text, with no catalog of native input: there is no harness to
 read a `/`, `!` or `@`, only a model, and a line is what the model is sent.
@@ -103,6 +105,9 @@ class _LiteLLM(Protocol):
     def completion(self, **kwargs: object) -> Iterable[object]: ...
 
     def supports_response_schema(self, model: str) -> bool: ...
+
+    @property
+    def model_cost(self) -> Mapping[str, object]: ...
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -208,7 +213,7 @@ class LiteLLMSession(SessionBase):
                 # A parameter one provider takes and another refuses -- a reasoning effort
                 # sent to a model with none -- is left off rather than failing the turn.
                 "drop_params": True,
-                **self._credentials(),
+                **self._credentials(module, model),
             }
             if effort := self.effort:
                 call["reasoning_effort"] = effort
@@ -463,22 +468,37 @@ class LiteLLMSession(SessionBase):
         """The litellm model string this turn is sent to, as :func:`litellm_params.spelled` says."""
         return litellm_params.spelled(self._agent.config.model, self._agent.provider)
 
-    def _credentials(self) -> dict[str, str]:
+    def _credentials(self, module: _LiteLLM, model: str) -> dict[str, str]:
         """What the account this turn runs under is, as litellm's own parameters.
 
         Passed on the call rather than set in the environment, which is this process's and
         every other turn's. Nothing at all with no account, for litellm to read the variables
         of this machine's own as it always does.
 
+        Args:
+          module: litellm, whose catalogue says which models have locations of their own.
+          model: The model the turn is sent to.
+
         Raises:
-          Failed: For an account made some way this backend does not offer.
+          Failed: For an account made some way this backend does not offer, or while every
+            call of litellm's is sent to its proxy.
         """
         provider = self._agent.provider
+        if provider is None:
+            return {}
         try:
-            return litellm_params.credentials(provider)
+            if os.environ.get(_PROXIED, "").strip().lower() == "true":
+                raise ValueError(  # noqa: TRY301 -- said as the other refusals are
+                    f"{_PROXIED} has litellm send every call to a proxy, and the account "
+                    f"{provider.name!r} goes to its own provider; unset it, or use no account"
+                )
+            known = _mapping(module.model_cost.get(model))
+            served = [str(one) for one in _listed(known.get("supported_regions"))]
+            return litellm_params.credentials(provider, model, served)
         except ValueError as why:
-            named = provider.name if provider is not None else ""
-            raise Failed(1, ["litellm", named], output="", stderr=str(why)) from why
+            raise Failed(
+                1, ["litellm", provider.name], output="", stderr=str(why)
+            ) from why
 
     def _file(self, session_id: str) -> Path:
         """Where one conversation of this agent is kept."""
@@ -589,16 +609,43 @@ class LiteLLMSession(SessionBase):
 #: being asked for, spent reaching GitHub, and a machine with no route there waits it out.
 LOCAL_MAP = "LITELLM_LOCAL_MODEL_COST_MAP"
 
+#: The same for its table of Anthropic's beta headers, which it would fetch in the first turn
+#: that needs one.
+LOCAL_HEADERS = "LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS"
+
+#: What litellm reads as it is imported to say whether to load the nearest `.env` above the
+#: directory it is installed in: that of the home as a rule, whose addresses and keys nobody
+#: said were for it.
+_MODE = "LITELLM_MODE"
+
+#: What sends every call of litellm's to a proxy of its own, whatever a call says.
+_PROXIED = "USE_LITELLM_PROXY"
+
+#: Held while litellm is loaded.
+_LOADING = threading.Lock()
+
 
 def _litellm() -> _LiteLLM:
     """Loads litellm only when a turn needs it."""
     os.environ.setdefault(LOCAL_MAP, "True")
-    try:
-        module = importlib.import_module("litellm")
-    except ModuleNotFoundError as why:
-        if why.name != "litellm":
-            raise
-        raise ModuleNotFoundError(_EXTRA) from why
+    os.environ.setdefault(LOCAL_HEADERS, "True")
+    # One at a time, for two first turns at once would each put back what the other had said.
+    with _LOADING:
+        said = os.environ.get(_MODE)
+        os.environ[_MODE] = "PRODUCTION"
+        try:
+            module = importlib.import_module("litellm")
+        except ModuleNotFoundError as why:
+            if why.name != "litellm":
+                raise
+            raise ModuleNotFoundError(_EXTRA) from why
+        finally:
+            # Said for this import alone: a program started from here may be a litellm of
+            # somebody's own.
+            if said is None:
+                del os.environ[_MODE]
+            else:
+                os.environ[_MODE] = said
     return cast("_LiteLLM", module)
 
 
