@@ -470,6 +470,9 @@ fn req_daemon_001_a_conversation_of_an_epic_reaches_it_alone() {
     let said = json!({"workspace": mine, "slot": ours.slot, "text": "echo by her"});
     ai.does("chat.say", said);
     assert_eq!(ours.between(), "by her");
+    // Of the user's session, a subscription is none of hers.
+    let sub = json!({"sub": ours.sub, "text": "echo"});
+    assert_eq!(refused(&ai.call("epic.say", sub)).0, 410);
     // A host of another is not hers to see, to join or to stop; and none, its own among them, is
     // hers to start an epic on, which would be another.
     let theirs = Chat::start(&home, "echo two");
@@ -486,9 +489,6 @@ fn req_daemon_001_a_conversation_of_an_epic_reaches_it_alone() {
     let new = json!({"sub": joined["sub"], "flow": "goal", "task": "x"});
     let out = format!("epic.start is out of Ai-chan's scope: the workspace {mine}.");
     assert_eq!(no(&mut ai, "epic.start", new), out);
-    // Of the user's session, a subscription is none of hers.
-    let sub = json!({"sub": ours.sub, "text": "echo"});
-    assert_eq!(refused(&ai.call("epic.say", sub)).0, 410);
 }
 
 /// REQ-DAEMON-001: whatever her scope, no conversation of hers is reached, nor is an aside whose
