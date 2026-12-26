@@ -276,6 +276,15 @@ async fn a_repository_with_no_commit_and_a_directory_in_none_are_read() {
         .await;
     let said = client.asks("env.git.status", json!({})).await;
     assert_eq!(said["files"][0]["state"], "untracked");
+    // Though it was written to since it was staged, which git would have nobody lose.
+    client.asks("env.git.stage", json!({"paths": ["a"]})).await;
+    put(&work, "a", "more\n");
+    client
+        .asks("env.git.unstage", json!({"paths": ["a"]}))
+        .await;
+    let said = client.asks("env.git.status", json!({})).await;
+    assert_eq!(said["files"][0]["state"], "untracked");
+    assert_eq!(std::fs::read_to_string(work.join("a")).unwrap(), "more\n");
 }
 
 /// Looking at a repository starts no program its settings name, whoever wrote them: they may be an
@@ -427,6 +436,58 @@ async fn a_directory_discarded_is_put_back_and_cleared_of_what_is_new() {
         assert_eq!(held(name), holds, "{name}");
     }
     assert!(!work.join("dir/fresh").exists() && !work.join("dir/new").exists());
+}
+
+/// What stands where the directory of a file to put back was is lost to nobody who did not name it,
+/// and a repository of its own is not said to be gone where git leaves it.
+#[tokio::test]
+async fn a_discard_removes_nothing_it_does_not_name_and_says_what_it_leaves() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    repository(&work);
+    for name in ["dir/one", "dir/two", "linked/one", "other"] {
+        put(&work, name, "kept\n");
+    }
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "-qm", "first"]);
+    for name in ["dir", "linked"] {
+        std::fs::remove_dir_all(work.join(name)).unwrap();
+    }
+    put(&work, "dir", "mine\n");
+    put(&work, "other", "lost\n");
+    std::os::unix::fs::symlink("/", work.join("linked")).unwrap();
+    let (_doing, client) = going(Machine::at(&work)).await;
+    let holds = |name: &str| std::fs::read_to_string(work.join(name)).unwrap();
+    for (path, way) in [("dir/one", "dir"), ("linked/one", "linked")] {
+        let paths = json!({"paths": ["other", path]});
+        let no = client.refused("env.git.discard", paths).await;
+        assert!(
+            no.contains(&format!("{way} is in the way of {path}")),
+            "{no}"
+        );
+    }
+    assert_eq!(
+        (holds("dir"), holds("other")),
+        ("mine\n".into(), "lost\n".into())
+    );
+    assert!(work.join("linked").is_symlink());
+    // Named as well, in whichever order, it goes.
+    let paths = json!({"paths": ["dir/one", "dir", "linked", "linked/one"]});
+    client.asks("env.git.discard", paths).await;
+    for name in ["dir/one", "dir/two", "linked/one"] {
+        assert_eq!(holds(name), "kept\n", "{name}");
+    }
+
+    put(&work, "new/file", "mine\n");
+    std::fs::create_dir_all(work.join("new/theirs")).unwrap();
+    git(&work.join("new/theirs"), &["init", "-q"]);
+    put(&work, "new/theirs/file", "theirs\n");
+    let paths = json!({"paths": ["new"]});
+    let no = client.refused("env.git.discard", paths).await;
+    assert!(no.contains("new/theirs/"), "{no}");
+    assert_eq!(holds("new/theirs/file"), "theirs\n");
+    assert!(!work.join("new/file").exists());
 }
 
 #[tokio::test]

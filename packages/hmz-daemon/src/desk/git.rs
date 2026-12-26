@@ -43,11 +43,12 @@ g commit -q \"$@\" && g rev-parse HEAD";
 
 /// Changed, new and deleted alike.
 pub(super) const STAGE: &str = "g add -A -- \"$@\"";
-/// Back as `HEAD` has them, or before the first commit out of the index.
+/// Back as `HEAD` has them, or before the first commit out of the index, though what is staged is
+/// neither in a commit nor in the file any more.
 pub(super) const UNSTAGE: &str = "if g rev-parse -q --verify HEAD >/dev/null; then
   g restore --staged -- \"$@\"
 else
-  g rm --cached -r -q --ignore-unmatch -- \"$@\"
+  g rm --cached -r -f -q --ignore-unmatch -- \"$@\"
 fi";
 pub(super) const DISCARD: &str = include_str!("discard.sh");
 
