@@ -29,6 +29,8 @@ _KINDS = (
     ("hex", r"(?<![0-9A-Za-z])(?=[a-f]*[0-9])[0-9a-f]{8,64}(?![0-9A-Za-z])"),
     ("lasting", r"PT\d+(?:\.\d+)?S"),
 )
+#: How long something worked, as a list of chats or runs says it.
+_WORKED = re.compile(r"\d+[dhms](?: ?\d+[dhms])*")
 _WORDS = re.compile("|".join(f"(?P<{name}>{pattern})" for name, pattern in _KINDS))
 #: A number in the text of a file, under one of the names above.
 _WRITTEN = re.compile(rf'("(?:{"|".join(sorted(NUMBERS))})": ?)(-?\d+\.\d+|-?\d+)')
@@ -76,6 +78,8 @@ class _Settles:
                 }
             case list():
                 return [self.value(one, key) for one in said]
+            case str() if key == "worked" and _WORKED.fullmatch(said):
+                return "<lasting>"
             case str():
                 return self.text(said)
             case bool() | None:
