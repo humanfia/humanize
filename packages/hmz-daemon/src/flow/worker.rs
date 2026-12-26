@@ -151,7 +151,8 @@ impl Worker {
         if let Some(cwd) = &launch.cwd {
             command.current_dir(cwd);
         }
-        // In the process group of this process, whose end is the end of the group.
+        // In the process group of this process, which a runner that dies takes with it. Nothing
+        // ends that of a daemon, which waits for the workers it asked instead.
         let mut child = command.spawn().map_err(|why| {
             let program = launch.program.display();
             unstarted(format!(
