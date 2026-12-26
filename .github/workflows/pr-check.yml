@@ -120,6 +120,8 @@ jobs:
               - *unit
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - packages/hmz-sdk-python/tests/unit/**
+              - tests/support/core/doubles_trust.py
+              - tests/support/core/memory.py
             unit-hmz-tui:
               - *unit
               - packages/hmz-tui/src/hmz/tui/**
