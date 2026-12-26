@@ -1,1 +1,45 @@
-//! Starting, admitting, stopping and settling a run, whatever drives it.
+//! Starting an epic: what it is given checked against what its flow declares, the epic it picks up
+//! claimed, and what is to run handed to what runs it.
+
+pub mod admission;
+pub mod budget;
+pub mod drivers;
+pub mod duration;
+pub mod ending;
+pub mod epic;
+pub mod figures;
+pub mod grounds;
+pub mod holding;
+pub mod items;
+pub mod lines;
+pub mod live;
+pub mod parts;
+pub mod record;
+pub mod remembering;
+pub mod resuming;
+pub mod roles;
+pub mod routes;
+pub mod setting;
+pub mod specs;
+pub mod spent;
+pub mod starting;
+pub mod taking;
+
+#[cfg(test)]
+mod admitted;
+#[cfg(test)]
+mod bench;
+#[cfg(test)]
+mod checking;
+#[cfg(test)]
+mod doubles;
+#[cfg(test)]
+mod hosted;
+#[cfg(test)]
+mod remembered;
+#[cfg(test)]
+mod resumed;
+#[cfg(test)]
+mod spelled;
+#[cfg(test)]
+mod stage;

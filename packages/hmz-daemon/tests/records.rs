@@ -772,6 +772,18 @@ fn a_pick_up_that_cannot_claim_leaves_nothing() {
     machine.resumes(&epic).unwrap();
 }
 
+/// A machine an epic cannot be written down on turned nothing down: its epic did not go wrong as
+/// it was given, and is not told of as refused.
+#[test]
+fn an_epic_nobody_can_write_down_is_no_refusal() {
+    let machine = Machine::new();
+    fs::write(machine.places.data.parent().unwrap(), "in the way").unwrap();
+    let why = refused(machine.epic(machine.begins()));
+    assert_eq!((&*why.kind, why.code), ("InternalError", None), "{why}");
+    let said = "The record cannot be made: ";
+    assert!(why.message.starts_with(said), "{why}");
+}
+
 /// REQ-DAEMON-029: what refuses a pick-up under its lock leaves the epic to another.
 #[test]
 fn a_pick_up_refused_as_it_is_made_leaves_the_epic_to_another() {
