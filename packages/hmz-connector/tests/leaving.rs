@@ -347,6 +347,14 @@ async fn comes(within: Duration, is: impl Fn() -> bool) -> bool {
 
 /// `hmz-connector stdio --route p2p` as a client runs it, its session open.
 fn dialing(listener: &Listener) -> Child {
+    let (child, mut said) = dialed(listener);
+    // What the daemon says back is read to the end, as a client does.
+    std::thread::spawn(move || std::io::copy(&mut said, &mut std::io::sink()));
+    child
+}
+
+/// The same, with what it says from then on.
+fn dialed(listener: &Listener) -> (Child, impl std::io::Read + Send + use<>) {
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["dials", "--exact", "--nocapture"])
         .env(DIALS_IN, listener.meet())
@@ -366,9 +374,7 @@ fn dialing(listener: &Listener) -> Child {
         let read = std::io::BufRead::read_line(&mut said, &mut line).unwrap();
         assert_ne!(read, 0, "it ended before its session was open");
     }
-    // What the daemon says back is read to the end, as a client does.
-    std::thread::spawn(move || std::io::copy(&mut said, &mut std::io::sink()));
-    child
+    (child, said)
 }
 
 /// asyncapi.yaml: "when either side ends, both directions close". A client closes the standard
@@ -406,6 +412,33 @@ async fn what_a_client_says_last_arrives_and_that_it_left() {
         assert_eq!(last, Some(format!("the last of {sessions}")), "{signaled}");
         assert!(over, "the session with the daemon stands: {signaled}");
     }
+    listener.child.kill().unwrap();
+}
+
+/// The same of a client that closes both ends at once, whatever the daemon still says to it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_client_says_last_arrives_though_it_reads_no_more() {
+    let mut listener = Listener::begun();
+    let (mut client, said) = dialed(&listener);
+    let mut stdin = client.stdin.take().unwrap();
+    drop(said);
+    for at in 0..2000 {
+        writeln!(stdin, "{at:0100}").unwrap();
+    }
+    writeln!(stdin, "the last").unwrap();
+    drop(stdin);
+    let ended = tokio::task::spawn_blocking(move || client.wait());
+    assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
+    assert!(comes(Duration::from_secs(3), || listener.over() == 1).await);
+    let heard = listener
+        .heard
+        .lock()
+        .unwrap()
+        .iter()
+        .flatten()
+        .last()
+        .cloned();
+    assert_eq!(heard.as_deref(), Some("the last"));
     listener.child.kill().unwrap();
 }
 

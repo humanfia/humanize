@@ -30,7 +30,8 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the last of a session has to go out, and the other side to hear that it ended. A client
 /// kills a connector it told to end after five seconds.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(4);
-/// How long after SIGTERM the standard input is read to its end.
+/// How long after SIGTERM, or after nobody reads the standard output any more, the standard input is
+/// read to its end.
 const LAST_WORDS: Duration = Duration::from_millis(500);
 /// `hmz` gives the daemon 10 seconds of its own, and says so where it took longer.
 const DAEMON_START_TIMEOUT: Duration = Duration::from_secs(30);
@@ -219,8 +220,16 @@ where
             if n == 0 {
                 break;
             }
-            stdout.write_all(&buf[..n]).await?;
-            stdout.flush().await?;
+            let passes = async {
+                stdout.write_all(&buf[..n]).await?;
+                stdout.flush().await
+            };
+            if let Err(why) = passes.await {
+                // A client that reads no more may have said something before it left.
+                let reads_on = async { while let Ok(1..) = sr.read(&mut buf).await {} };
+                let _ = tokio::time::timeout(LAST_WORDS, reads_on).await;
+                return Err(why);
+            }
         }
         Ok::<(), std::io::Error>(())
     };
