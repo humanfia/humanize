@@ -11,7 +11,6 @@ from .chat import standin
 if TYPE_CHECKING:
     from sides import Side
 
-HOST = "the Python host of the built-in drivers"
 KEY = "sk-of-nobody"
 OWN = {
     r"/calls/\d+/result/argv/0": "the command is run by the Python of its own daemon"
@@ -23,12 +22,12 @@ def later() -> None:
     time.sleep(1.1)
 
 
-@case(drives=True, due=HOST)
+@case(drives=True)
 def none(on: Side) -> None:
     on.start().call("accounts.list")
 
 
-@case(drives=True, due=HOST)
+@case(drives=True)
 def kept(on: Side) -> None:
     client = on.start()
     mine = {"cli": "claude", "name": "mine"}
@@ -51,7 +50,7 @@ def kept(on: Side) -> None:
     client.call("accounts.list")
 
 
-@case(drives=True, due=HOST, differs=OWN)
+@case(drives=True, differs=OWN)
 def refused(on: Side) -> None:
     client = on.start()
     for said in (
@@ -73,7 +72,7 @@ def refused(on: Side) -> None:
     client.call("accounts.models", cli="nobody", name="a")
 
 
-@case(drives=True, due=HOST, differs=OWN)
+@case(drives=True, differs=OWN)
 def signed_into(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()
