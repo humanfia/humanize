@@ -74,6 +74,8 @@ struct Script {
     /// Whether its sessions can be kept by nobody.
     unkept: AtomicBool,
     over: AtomicBool,
+    /// The commands of the harness's own that each session lists.
+    natives: Mutex<Vec<NativeCommand>>,
 }
 
 /// An agent whose turns are written ahead: past the last, each answers its prompt.
@@ -151,6 +153,11 @@ impl FakeAgent {
     /// The turns at an effort of their own it was asked about before they were taken.
     pub fn rungs(&self) -> Vec<Rung> {
         lock(&self.script.rungs).clone()
+    }
+
+    /// Has every session list these commands of its harness's own.
+    pub fn lists(&self, natives: Vec<NativeCommand>) {
+        *lock(&self.script.natives) = natives;
     }
 
     /// The sessions opened, and those closed.
@@ -388,7 +395,7 @@ impl AgentSession for FakeSession {
     }
 
     async fn natives(&self) -> Vec<NativeCommand> {
-        Vec::new()
+        lock(&self.script.natives).clone()
     }
 
     fn runs_at(&self) -> (String, String) {
