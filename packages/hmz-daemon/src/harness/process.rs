@@ -2,6 +2,7 @@
 //! `protocol/harnessdriver/openrpc.json` states it.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -31,6 +32,9 @@ const KEPT: u64 = 1 << 30;
 const AROUND: usize = 1024;
 /// How long a process is given to say hello.
 const HELLO: Duration = Duration::from_secs(60);
+/// How long one whose input ended may take to end the programs it runs, which outlive it where it is
+/// killed: each is in a session of its own.
+const ENDING: Duration = Duration::from_secs(12);
 
 /// One session, as what its driver says and asks of it reaches it. Told in the order the driver
 /// says things; what the driver waits for an answer to may take its time.
@@ -218,11 +222,17 @@ pub struct Driving {
     blobs: Arc<Blobs>,
     routes: Arc<Routes>,
     info: tokio::sync::OnceCell<DriverInfo>,
+    /// Whether it said hello.
+    greeted: AtomicBool,
 }
 
 impl Drop for Driving {
-    /// Ends the process with the last who used it: nobody else closes its standard input.
+    /// Ends the process with the last who used it: nobody else closes its standard input. One that
+    /// said no hello has nothing to end, and nobody left to see that it goes.
     fn drop(&mut self) {
+        if !self.greeted.load(Ordering::SeqCst) {
+            self.process.kill();
+        }
         self.process.peer.close();
     }
 }
@@ -243,6 +253,7 @@ impl Driving {
             blobs,
             routes,
             info: tokio::sync::OnceCell::new(),
+            greeted: AtomicBool::new(false),
         };
         let plugin = serde_json::from_value(Process::plugin(plugin));
         let hello = DriverHelloParams {
@@ -252,9 +263,11 @@ impl Driving {
         };
         let hello = driving.call::<DriverHelloResult>(method::DRIVER_HELLO, &hello);
         match tokio::time::timeout(HELLO, hello).await {
-            Ok(said) => said.map(|_| driving),
+            Ok(said) => said.map(|_| {
+                driving.greeted.store(true, Ordering::SeqCst);
+                driving
+            }),
             Err(_) => {
-                driving.process.kill();
                 let why = format!("The driver {} did not say hello.", driving.process.id);
                 Err(Failure::new(ErrorKind::HarnessDropped.as_str(), why))
             }
@@ -275,8 +288,11 @@ impl Driving {
         self.process.close().await;
     }
 
-    pub fn kill(&self) {
-        self.process.kill();
+    /// Ends a process that does not do as it is asked: nothing more is asked of it, and it is killed
+    /// where the end of its input does not end it.
+    pub async fn ends(&self) {
+        self.process.peer.close();
+        self.process.close_within(ENDING).await;
     }
 
     /// Has what the driver says of a session reach it, for as long as there is anybody to.

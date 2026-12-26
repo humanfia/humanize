@@ -75,13 +75,14 @@ fn as_said<T: serde::de::DeserializeOwned>(one: &impl serde::Serialize) -> Resul
 
 /// Puts a moment of a harness to the hook hung there. A tool its hook does not refuse is refused
 /// all the same where its turn has been `cut` off by then. What the hook failed with is the turn's,
-/// which it stops.
+/// which it stops. No hook is asked once its session has `ended`.
 pub async fn answers(
     hooks: &HookTable,
     capabilities: &BTreeSet<String>,
     session: Arc<dyn AgentSession>,
     asked: &harness::Moment,
     cut: &(dyn Fn() -> bool + Send + Sync),
+    ended: bool,
 ) -> Result<harness::Verdict, Failure> {
     let moment: Moment = as_said(asked)?;
     let kind = moment.hook();
@@ -89,6 +90,9 @@ pub async fn answers(
     let Some(hook) = hook else {
         return Ok(unchanged(asked, None));
     };
+    if ended {
+        return Ok(unchanged(asked, Some(CUT)));
+    }
     let mut verdict = hook.fire(session, moment).await?;
     if verdict.hook() != kind {
         let why = format!("A hook answered {verdict:?} to a moment of another kind.");
@@ -120,9 +124,24 @@ pub async fn answers(
     as_said(&verdict)
 }
 
+/// Writes down what a hook failed with that was of no turn to fail with it.
+pub fn astray(why: &Failure) {
+    eprintln!("hmz-daemon: a hook failed outside of any turn: {why}");
+}
+
 /// What a driver whose hook failed is answered.
 pub fn fault(why: &Failure) -> Fault {
     ErrorKind::InternalError.fault(why.message.clone())
+}
+
+/// The same of the hook of a moment. An agent is told what its tool is refused for, and what went
+/// wrong in a flow is not for it to read.
+pub fn failed(asked: &harness::Moment, why: &Failure) -> Fault {
+    use harness::Moment as At;
+    match asked {
+        At::PreToolUse { .. } | At::PermissionRequest { .. } => ErrorKind::InternalError.fault(CUT),
+        _ => fault(why),
+    }
 }
 
 /// Fires a moment that brackets a turn, where a hook is hung there.

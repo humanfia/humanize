@@ -9,6 +9,7 @@ import os
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import tempfile
 import time
@@ -51,6 +52,25 @@ PATIENCE = 15.0
 
 #: What each side starts under, and writes its files' modes by, whoever runs this.
 UMASK = 0o022
+
+
+def listener(at: Path) -> int | None:
+    """The pid of what listens at a socket, if anything does.
+
+    A daemon that was killed may leave a listener behind for a moment, where a connection
+    is taken and answered by nobody.
+    """
+    with socket.socket(socket.AF_UNIX) as reached:
+        try:
+            reached.connect(str(at))
+        except OSError:
+            return None
+        said = reached.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+        return struct.unpack("3i", said)[0]
+
+
+class Elsewhere(Exception):  # noqa: N818 -- nothing failed
+    """A case found that this machine has not what it needs, which it says."""
 
 
 class Session:
@@ -173,7 +193,7 @@ class Side:
 
     def __exit__(self, kind: object, *_: object) -> None:
         self.stop()
-        if kind is not None:
+        if kind not in {None, Elsewhere}:
             for one in ("state/hmz/daemon.log", "daemon.out"):
                 with contextlib.suppress(OSError):
                     print(
@@ -223,7 +243,7 @@ class Side:
         )  # fmt: skip
         until = time.monotonic() + PATIENCE
         while True:
-            with contextlib.suppress(OSError):
+            if listener(self.runtime / "hmz/daemon.sock") == self._daemon.pid:
                 return self.session()
             if self._daemon.poll() is not None or time.monotonic() > until:
                 raise AssertionError((self.root / "daemon.out").read_text())

@@ -61,12 +61,8 @@ fn lets_go(pipe: &mut File) {
 }
 
 fn started(env: &IsolatedEnv, mut command: Command) -> DaemonGuard {
-    let daemon = DaemonGuard(command.spawn().unwrap());
-    let until = Instant::now() + Duration::from_secs(10);
-    while UnixStream::connect(env.sock()).is_err() {
-        assert!(Instant::now() < until, "the daemon did not come up");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let mut daemon = DaemonGuard(command.spawn().unwrap());
+    daemon.comes_up(&env.sock());
     daemon
 }
 

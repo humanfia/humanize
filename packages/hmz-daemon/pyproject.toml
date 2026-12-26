@@ -17,6 +17,7 @@ dependencies = [
     "hmz-flowrt",
     "hmz-drivers",
     "hmz-coganchor",
+    "dateparser>=1.4.3",
 ]
 
 [project.optional-dependencies]
